@@ -22,6 +22,8 @@ public static class NativeBattleQuezacotlPathCallbacks
     {
         NativeBattleQuezacotlPathResources? resources = effect.Binding.NativeQuezacotlResources?.Paths;
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C7800 requires its retained row and task memory.");
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
+        int RowOffset(uint pointer) => NativeBattleQuezacotlPathProducer.RowOffset(pointer, arena);
         int address = checked((int)(pool.BankAddress - NativeBattleQuezacotlPathProducer.ArenaAddress) + index * pool.Stride);
         byte[] task = arena.Read(address + 12, 20);
         List<(int Offset, int Length)> taskWrites = [];
@@ -85,7 +87,7 @@ public static class NativeBattleQuezacotlPathCallbacks
                     return ReleaseAll();
                 }
                 uint pointer = checked(NativeBattleQuezacotlPathProducer.ArenaAddress + (uint)row);
-                int previous = NativeBattleQuezacotlPathProducer.RowOffset(T32(0x1C));
+                int previous = RowOffset(T32(0x1C));
                 arena = NativeBattleQuezacotlParticleProducer.Dword(arena, previous + 0x18, pointer);
                 Set16(0xC, unchecked((short)(T16(0xC) + 1)));
                 Set32(0x1C, pointer);
@@ -111,13 +113,13 @@ public static class NativeBattleQuezacotlPathCallbacks
             NativeBattleQuezacotlPathBatch drawn;
             try
             {
-                drawn = NativeBattleQuezacotlPathPackets.Emit6C79A0(T32(0x18), count, (pointer, offset, length) => arena.Read(checked(NativeBattleQuezacotlPathProducer.RowOffset(pointer) + offset), length).ToImmutableArray(), ReadVertex, captured, projection, distance, incomingDepthFifo4, outlineDirection, NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]), (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlPathProducer.ArenaAddress + NativeBattleQuezacotlPathProducer.Rows, (NativeBattleQuezacotlPathProducer.RowOffset(first) - NativeBattleQuezacotlPathProducer.Rows) / NativeBattleQuezacotlPathProducer.RowSize, (NativeBattleQuezacotlPathProducer.RowOffset(second) - NativeBattleQuezacotlPathProducer.Rows) / NativeBattleQuezacotlPathProducer.RowSize), projectionPolicy);
+                drawn = NativeBattleQuezacotlPathPackets.Emit6C79A0(T32(0x18), count, (pointer, offset, length) => arena.Read(checked(RowOffset(pointer) + offset), length).ToImmutableArray(), ReadVertex, captured, projection, distance, incomingDepthFifo4, outlineDirection, NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]), (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlPathProducer.ArenaAddress + (uint)layout.PathRows, (RowOffset(first) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize, (RowOffset(second) - layout.PathRows) / NativeBattleQuezacotlPathProducer.RowSize), projectionPolicy);
             }
             catch (NotSupportedException error)
             {
                 throw new NotSupportedException($"Native6C7800 task{index}, head0x{T32(0x18):X8}, count{count}, direction{(outlineDirection is uint value ? $"0x{value:X8}" : "unknown")}: {error.Message}", error);
             }
-            NativeBattleGfGeometryBatch writes = new(drawn.RowWrites.Select(write => write.Attempt with { ByteOffsetRelative = NativeBattleQuezacotlPathProducer.RowOffset(write.Address) }).ToImmutableArray(), 0);
+            NativeBattleGfGeometryBatch writes = new(drawn.RowWrites.Select(write => write.Attempt with { ByteOffsetRelative = RowOffset(write.Address) }).ToImmutableArray(), 0);
             NativeBattleEffectPacketWrite stored = NativeBattleEffectPacketArena.Append(memory with { Arena = arena }, 0, ordering, writes);
             NativeBattleQuezacotlPacketWrite emitted = NativeBattleQuezacotlPacketArena.Append(stored.Memory, effect, stored.Ordering, drawn.EffectPackets);
             memory = emitted.Memory;
@@ -132,18 +134,18 @@ public static class NativeBattleQuezacotlPathCallbacks
         {
             while (true)
             {
-                int head = NativeBattleQuezacotlPathProducer.RowOffset(T32(0x18));
+                int head = RowOffset(T32(0x18));
                 if (R16(head + 0x14) > 32)
                 {
                     break;
                 }
                 uint next = R32(head + 0x18);
-                int following = NativeBattleQuezacotlPathProducer.RowOffset(next);
+                int following = RowOffset(next);
                 if (R16(following + 0x14) > 32)
                 {
                     break;
                 }
-                arena = NativeBattleQuezacotlParticleProducer.Dword(arena, NativeBattleQuezacotlPathProducer.CachedRow, T32(0x18));
+                arena = NativeBattleQuezacotlParticleProducer.Dword(arena, layout.PathCache, T32(0x18));
                 arena = NativeBattleQuezacotlParticleProducer.Word(arena, head, -1);
                 Set16(0xC, unchecked((short)(T16(0xC) - 1)));
                 Set32(0x18, next);
@@ -159,7 +161,7 @@ public static class NativeBattleQuezacotlPathCallbacks
 
         NativeBattleQuezacotlPathStep ReleaseAll()
         {
-            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, NativeBattleQuezacotlPathProducer.CachedRow, T32(0x18));
+            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, layout.PathCache, T32(0x18));
             foreach (int row in Chain())
             {
                 arena = NativeBattleQuezacotlParticleProducer.Word(arena, row, -1);
@@ -216,7 +218,7 @@ public static class NativeBattleQuezacotlPathCallbacks
                 {
                     throw new InvalidDataException("Native6C7800 retained row chain contains a cycle.");
                 }
-                int row = NativeBattleQuezacotlPathProducer.RowOffset(pointer);
+                int row = RowOffset(pointer);
                 rows.Add(row);
                 pointer = R32(row + 0x18);
             }

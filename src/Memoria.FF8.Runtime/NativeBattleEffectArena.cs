@@ -14,6 +14,7 @@ public sealed record NativeBattleEffectUnknownRegion([property: JsonRequired] in
 public partial record NativeBattleEffectArena : INativeBattleStorageNode
 {
     public const int Length = 0x100000;
+    internal const int RemasteredLength = 0xE00000;
     private ImmutableArray<NativeBattleEffectMemoryRegion> initialRegions;
     private ImmutableArray<NativeBattleEffectUnknownRegion> initialUnknown = [];
     private ImmutableDictionary<int, NativeBattleResourcePointer?>? initialPointers;
@@ -139,12 +140,13 @@ public partial record NativeBattleEffectArena : INativeBattleStorageNode
     }
 
     public static NativeBattleEffectArena Clear() => new([]);
+    internal static NativeBattleEffectArena ClearRemastered() => new([], RemasteredLength);
     public static NativeBattleEffectArena CreateUnknown(int logicalLength) => new(new NativeBattleWorkingMemory(logicalLength, false), 0, logicalLength, false);
 
     internal static NativeBattleEffectArena BorrowWorking(NativeBattleWorkingMemory owner, int offset, int length)
     {
         ArgumentNullException.ThrowIfNull(owner);
-        if (offset < 0 || length < 0 || length > Length || offset > owner.LogicalLength - length)
+        if (offset < 0 || !SupportsLogicalLength(length) || offset > owner.LogicalLength - length)
         {
             throw new InvalidDataException("Native borrowed arena exceeds its physical working authority.");
         }
@@ -645,11 +647,13 @@ public partial record NativeBattleEffectArena : INativeBattleStorageNode
 
     private static void RequireLogicalLength(int logicalLength)
     {
-        if (logicalLength < 0 || logicalLength > Length)
+        if (!SupportsLogicalLength(logicalLength))
         {
             throw new InvalidDataException("Native arena logical length exceeds its physical capacity.");
         }
     }
+
+    internal static bool SupportsLogicalLength(int logicalLength) => logicalLength is >= 0 and <= Length || logicalLength == RemasteredLength;
 
     private void RequireImportMetadata()
     {

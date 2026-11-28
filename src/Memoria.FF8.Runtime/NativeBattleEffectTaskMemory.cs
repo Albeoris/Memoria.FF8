@@ -67,7 +67,7 @@ public static partial class NativeBattleEffectTaskMemory
             {
                 continue;
             }
-            if (ArenaOffset(pool) is not null)
+            if (ArenaOffset(pool, memory.Arena) is not null)
             {
                 NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native task bank requires its retained arena owner.");
                 pool.BindArena(arena);
@@ -88,7 +88,7 @@ public static partial class NativeBattleEffectTaskMemory
         foreach (NativeBattleEffectTaskPool pool in effect.Pools)
         {
             pool.Validate();
-            if (ArenaOffset(pool) is null)
+            if (ArenaOffset(pool, arena) is null)
             {
                 retained.Add(pool);
                 continue;
@@ -127,8 +127,8 @@ public static partial class NativeBattleEffectTaskMemory
         }
         NativeBattleEffectTaskPool pool = effect.Pools[index];
         pool.Validate();
-        _ = ArenaOffset(pool) ?? throw new NotSupportedException("Native descriptor reassignment requires its actual arena-backed bank.");
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native descriptor reassignment requires its retained arena owner.");
+        _ = ArenaOffset(pool, arena) ?? throw new NotSupportedException("Native descriptor reassignment requires its actual arena-backed bank.");
         if (!pool.IsBoundToStorage(arena, ArenaAddress))
         {
             throw new InvalidOperationException("Native descriptor reassignment requires its bound canonical physical owner.");
@@ -187,15 +187,20 @@ public static partial class NativeBattleEffectTaskMemory
         }
     }
 
-    internal static int? ArenaOffset(NativeBattleEffectTaskPool pool)
+    internal static int? ArenaOffset(NativeBattleEffectTaskPool pool, NativeBattleEffectArena? arena = null)
     {
         long offset = (long)pool.BankAddress - ArenaAddress;
         long length = (long)pool.Stride * pool.Slots.Length;
-        if (offset >= 0 && offset <= NativeBattleEffectArena.Length - length)
+        // A relocated pool carries its explicit binding so unrelated banks at original absolute addresses keep their owners.
+        int extent = arena is { LogicalLength: NativeBattleEffectArena.RemasteredLength } &&
+            (pool.IsBoundToStorage(arena, ArenaAddress) || !pool.IsSnapshot && pool.RestoredArenaBinding == true || pool.SnapshotArenaBinding == true)
+            ? arena.LogicalLength
+            : NativeBattleEffectArena.Length;
+        if (offset >= 0 && offset <= extent - length)
         {
             return (int)offset;
         }
-        if (offset < NativeBattleEffectArena.Length && offset + length > 0)
+        if (offset < extent && offset + length > 0)
         {
             throw new NotSupportedException("Native task bank partially overlaps its retained arena extent.");
         }

@@ -22,7 +22,7 @@ public static class NativeBattleQuezacotlRibbonProducer
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C87B0 requires its initialized effect arena.");
         NativeBattleEffectTaskPool pool = effect.Pools.Single(pool => pool.DescriptorAddress == 0x2521728);
         pool.Validate();
-        if (pool.BankAddress != 0x211B514 || pool.Stride != 0x80 || pool.Slots.Length != 16)
+        if (pool.BankAddress != NativeBattleQuezacotlParticleProducer.ArenaAddress + (uint)NativeBattleQuezacotlWorkspaceLayout.Resolve(arena).RibbonTasks || pool.Stride != 0x80 || pool.Slots.Length != 16)
         {
             throw new InvalidDataException("Native6C87B0 lost its phase86 ribbon bank.");
         }

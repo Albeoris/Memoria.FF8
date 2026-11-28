@@ -30,6 +30,8 @@ public static class NativeBattleQuezacotlParticleCallbacks
     {
         NativeBattleQuezacotlRibbonResources resources = effect.Binding.NativeQuezacotlResources?.Ribbon ?? throw new NotSupportedException("Native6C7EA0 requires its actual immutable particle and trail resources.");
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C7EA0 requires its current linked row bank.");
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
+        int RowOffset(uint pointer) => NativeBattleQuezacotlParticleProducer.RowOffset(pointer, arena);
         int address = checked((int)(pool.BankAddress - NativeBattleQuezacotlParticleProducer.ArenaAddress) + index * pool.Stride);
         byte[] task = arena.Read(address + 12, pool.Stride - 12);
         List<(int Offset, int Length)> taskWrites = [];
@@ -77,7 +79,7 @@ public static class NativeBattleQuezacotlParticleCallbacks
                     continue;
                 }
                 uint rowPointer = checked(NativeBattleQuezacotlParticleProducer.ArenaAddress + (uint)row);
-                int previous = NativeBattleQuezacotlParticleProducer.RowOffset(T32(0x14));
+                int previous = RowOffset(T32(0x14));
                 arena = NativeBattleQuezacotlParticleProducer.Dword(arena, previous + 0x24, rowPointer);
                 Set32(0x14, rowPointer);
                 Set16(0xE, unchecked((short)(T16(0xE) + 1)));
@@ -166,8 +168,8 @@ public static class NativeBattleQuezacotlParticleCallbacks
         {
             ImmutableArray<int?> actualDepths = trace.DepthFifo4;
             ImmutableArray<int> fifo = actualDepths.All(depth => depth.HasValue) ? actualDepths.Select(depth => depth!.Value).ToImmutableArray() : [];
-            NativeBattleQuezacotlTrailBatch trail = NativeBattleQuezacotlTrailPackets.Emit6C84C0(T32(0x10), count, (pointer, offset, length) => arena.Read(checked(NativeBattleQuezacotlParticleProducer.RowOffset(pointer) + offset), length).ToImmutableArray(), resources.DistanceBytes16384, fifo, NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]), pointer => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(view, RVec(NativeBattleQuezacotlParticleProducer.RowOffset(pointer))), projection), (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlParticleProducer.ArenaAddress + NativeBattleQuezacotlParticleProducer.Rows, (NativeBattleQuezacotlParticleProducer.RowOffset(first) - NativeBattleQuezacotlParticleProducer.Rows) / NativeBattleQuezacotlParticleProducer.RowSize, (NativeBattleQuezacotlParticleProducer.RowOffset(second) - NativeBattleQuezacotlParticleProducer.Rows) / NativeBattleQuezacotlParticleProducer.RowSize), projectionPolicy);
-            NativeBattleGfGeometryBatch rowStores = new(trail.RowWrites.Select(write => write.Attempt with { ByteOffsetRelative = NativeBattleQuezacotlParticleProducer.RowOffset(write.Address) }).ToImmutableArray(), 0);
+            NativeBattleQuezacotlTrailBatch trail = NativeBattleQuezacotlTrailPackets.Emit6C84C0(T32(0x10), count, (pointer, offset, length) => arena.Read(checked(RowOffset(pointer) + offset), length).ToImmutableArray(), resources.DistanceBytes16384, fifo, NativeBattlePilotVisualLifetimes.Identity(116, pool.Slots[index]), pointer => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(view, RVec(RowOffset(pointer))), projection), (first, second) => NativeBattleQuezacotlVisualGeometry.RowIdentity(arena, NativeBattleQuezacotlParticleProducer.ArenaAddress + (uint)layout.ParticleRows, (RowOffset(first) - layout.ParticleRows) / NativeBattleQuezacotlParticleProducer.RowSize, (RowOffset(second) - layout.ParticleRows) / NativeBattleQuezacotlParticleProducer.RowSize), projectionPolicy);
+            NativeBattleGfGeometryBatch rowStores = new(trail.RowWrites.Select(write => write.Attempt with { ByteOffsetRelative = RowOffset(write.Address) }).ToImmutableArray(), 0);
             NativeBattleEffectPacketWrite stored = NativeBattleEffectPacketArena.Append(memory with { Arena = arena }, 0, ordering, rowStores);
             NativeBattleQuezacotlPacketWrite drawn = NativeBattleQuezacotlPacketArena.Append(stored.Memory, effect, stored.Ordering, trail.EffectPackets);
             memory = drawn.Memory;
@@ -182,7 +184,7 @@ public static class NativeBattleQuezacotlParticleCallbacks
             {
                 arena = NativeBattleQuezacotlParticleProducer.WriteVector(arena, row, Add(RVec(row), RVec(row + 8)));
             }
-            int head = NativeBattleQuezacotlParticleProducer.RowOffset(T32(0x10));
+            int head = RowOffset(T32(0x10));
             while (R16(head + 0x20) == 0)
             {
                 uint next = R32(head + 0x24);
@@ -190,12 +192,12 @@ public static class NativeBattleQuezacotlParticleCallbacks
                 {
                     break;
                 }
-                int following = NativeBattleQuezacotlParticleProducer.RowOffset(next);
+                int following = RowOffset(next);
                 if (R16(following + 0x20) != 0)
                 {
                     break;
                 }
-                arena = NativeBattleQuezacotlParticleProducer.Dword(arena, NativeBattleQuezacotlParticleProducer.CachedRow, checked(NativeBattleQuezacotlParticleProducer.ArenaAddress + (uint)head));
+                arena = NativeBattleQuezacotlParticleProducer.Dword(arena, layout.ParticleCache, checked(NativeBattleQuezacotlParticleProducer.ArenaAddress + (uint)head));
                 arena = NativeBattleQuezacotlParticleProducer.Word(arena, head + 6, -1);
                 Set32(0x10, next);
                 Set16(0xE, unchecked((short)(T16(0xE) - 1)));
@@ -255,7 +257,7 @@ public static class NativeBattleQuezacotlParticleCallbacks
                 {
                     throw new InvalidDataException("Native6C7EA0 trail links cycle or leave their original256-row bank.");
                 }
-                int row = NativeBattleQuezacotlParticleProducer.RowOffset(next);
+                int row = RowOffset(next);
                 rows.Add(row);
                 next = R32(row + 0x24);
             }

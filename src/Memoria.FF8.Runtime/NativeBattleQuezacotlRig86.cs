@@ -63,7 +63,7 @@ public static partial class NativeBattleQuezacotlRig86
         Byte(Model + 0x6D, 0);
         Dword(Model + 0x28, 0x808080);
         int[] sections = Enumerable.Range(0, 4).Select(index => checked(Resource + BinaryPrimitives.ReadInt32LittleEndian(arena.Read(Resource + 4 + index * 4, 4)))).ToArray();
-        if (sections[0] < Resource + 20 || !sections.SequenceEqual(sections.Order()) || sections[3] > NativeBattleEffectArena.Length)
+        if (sections[0] < Resource + 20 || !sections.SequenceEqual(sections.Order()) || sections[3] > NativeBattleQuezacotlWorkspaceLayout.Resolve(arena).RibbonTasks)
         {
             throw new InvalidDataException("Native6EC060 section pointers leave their current effect resource.");
         }
@@ -141,27 +141,28 @@ public static partial class NativeBattleQuezacotlRig86
         NativeBattleCameraPose camera = cameraState.CurrentPose ?? throw new NotSupportedException("Native86 requires its actual current eye/target globals.");
         short eyePadding = cameraState.EyePaddingF6 ?? throw new NotSupportedException("Native86 copies current camera WORD B8B7F6; explicitly migrate this standalone's proved padding owner.");
         short targetPadding = cameraState.TargetPaddingFE ?? throw new NotSupportedException("Native86 copies current camera WORD B8B7FE; explicitly migrate this standalone's proved padding owner.");
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
         byte[] sine = new byte[32];
         for (int index = 0; index < 16; index++)
         {
             BinaryPrimitives.WriteInt16LittleEndian(sine.AsSpan(index * 2), unchecked((short)NativeBattleCameraMath.Sine(index * 2048 / 15)));
         }
-        arena = arena.Write(0x3C25C, sine);
+        arena = arena.Write(layout.RibbonEnvelope, sine);
         ImmutableArray<NativeBattleEffectTaskPool> pools = effect.Pools;
-        AddPool(0x2521728, 0x3BA5C, 0x80, 16);
-        AddPool(0x2521718, 0x3C27C, 0x3C, 32);
-        AddPool(0x2521708, 0x3F200, 0x20, 128);
+        AddPool(0x2521728, layout.RibbonTasks, 0x80, 16);
+        AddPool(0x2521718, layout.ParticleTasks, 0x3C, 32);
+        AddPool(0x2521708, layout.PathTasks, 0x20, 128);
         using NativeBattleEffectArenaWriter writer = new(arena);
         for (int index = 0; index < 256; index++)
         {
-            writer.Write(0x3CA02 + index * 0x28, [0xFF, 0xFF]);
+            writer.Write(layout.ParticleRows + index * 0x28 + 6, [0xFF, 0xFF]);
         }
-        writer.Write(0x3F1FC, [0, 0, 0, 0]);
+        writer.Write(layout.ParticleCache, [0, 0, 0, 0]);
         for (int index = 0; index < 512; index++)
         {
-            writer.Write(0x40200 + index * 0x1C, [0xFF, 0xFF]);
+            writer.Write(layout.PathRows + index * 0x1C, [0xFF, 0xFF]);
         }
-        writer.Write(0x43A00, [0, 0, 0, 0]);
+        writer.Write(layout.PathCache, [0, 0, 0, 0]);
         arena = writer.Freeze();
         byte[] savedCamera = new byte[16];
         BinaryPrimitives.WriteInt16LittleEndian(savedCamera, camera.Target.X);

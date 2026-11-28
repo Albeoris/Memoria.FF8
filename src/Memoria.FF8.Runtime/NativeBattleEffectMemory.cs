@@ -376,7 +376,9 @@ public sealed partial record NativeBattleEffectMemory([property: JsonRequired] N
         QuezacotlExecutableMemory?.Validate();
     }
 
-    public NativeBattleEffectMemory BeginLoad(int selectedIndex)
+    public NativeBattleEffectMemory BeginLoad(int selectedIndex) => BeginLoad(selectedIndex, false);
+
+    internal NativeBattleEffectMemory BeginLoad(int selectedIndex, bool remasteredArena)
     {
         Validate();
         ImmutableArray<NativeBattleEffectHeapAllocation?> allocations = Allocations;
@@ -384,7 +386,7 @@ public sealed partial record NativeBattleEffectMemory([property: JsonRequired] N
         {
             allocations = allocations.SetItem(index, null);
         }
-        return this with { Arena = NativeBattleEffectArena.Clear(), Cursor = 0, AllocationCount = 0, Allocations = allocations, Active = 1, SelectedIndex = selectedIndex, EffectIo = EffectIo is { } io ? io with { Callback = 0x534150 } : null, Textures = Textures?.OpenTextureFile(null) };
+        return this with { Arena = remasteredArena ? NativeBattleEffectArena.ClearRemastered() : NativeBattleEffectArena.Clear(), Cursor = 0, AllocationCount = 0, Allocations = allocations, Active = 1, SelectedIndex = selectedIndex, EffectIo = EffectIo is { } io ? io with { Callback = 0x534150 } : null, Textures = Textures?.OpenTextureFile(null) };
     }
 
     public NativeBattleEffectMemory LoadIntoArena(ReadOnlySpan<byte> bytes, NativeBattleTextureFileIdentity? identity = null)

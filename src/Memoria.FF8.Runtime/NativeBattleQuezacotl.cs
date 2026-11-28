@@ -7,6 +7,8 @@ public sealed record NativeBattleEffectFileAsset(short FileId, string Name, Immu
 public sealed partial record NativeBattleQuezacotlResources(NativeBattleEffectInitializerAsset Initializer, NativeBattleEffectHeapAllocation WorkSeed0, NativeBattleEffectHeapAllocation WorkSeed1, NativeVibrationBank Vibration)
 {
     public ImmutableArray<NativeBattleEffectFileAsset> Files { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RemasteredWorkspace { get; init; }
     public uint? InitialSound { get; init; }
     public uint? Frame65Sound { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -30,8 +32,8 @@ public static class NativeBattleQuezacotl
     public static (NativeBattleEffectMemory Memory, NativeBattleOriginalEffectState Effect) Initialize6C3560(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect)
     {
         NativeBattleQuezacotlResources resources = RequireResources(effect);
-        //50AF20 first selects534150, then571870 clears only the separate1MB effect arena.
-        memory = memory.BeginLoad(effect.SelectedIndex);
+        //50AF20 first selects534150, then571870 clears the separate effect arena.
+        memory = memory.BeginLoad(effect.SelectedIndex, resources.RemasteredWorkspace);
         NativeBattleEffectIoState io = memory.EffectIo ?? throw new NotSupportedException("Native6C3560 requires its retained original effect IO callback owner.");
         int start = memory.Cursor;
         memory = memory.LoadIntoArena(resources.Initializer.Data.AsSpan(), new(resources.Initializer.Name, NativeBattleTextureDomain.Magic));

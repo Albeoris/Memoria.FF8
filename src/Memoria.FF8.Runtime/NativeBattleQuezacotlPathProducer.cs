@@ -63,7 +63,8 @@ public static class NativeBattleQuezacotlPathProducer
         }
         NativeBattleEffectTaskPool pool = effect.Pools.Single(existing => existing.DescriptorAddress == Descriptor);
         pool.Validate();
-        if (pool.BankAddress != BankAddress || pool.Stride != 0x20 || pool.Slots.Length != 128)
+        uint bankAddress = ArenaAddress + (uint)NativeBattleQuezacotlWorkspaceLayout.Resolve(memory.Arena!).PathTasks;
+        if (pool.BankAddress != bankAddress || pool.Stride != 0x20 || pool.Slots.Length != 128)
         {
             throw new InvalidDataException("Native6C76E0 lost its original128x20 path task bank.");
         }
@@ -84,33 +85,34 @@ public static class NativeBattleQuezacotlPathProducer
         BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(0x14), checked(source + 2));
         BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(0x18), checked(ArenaAddress + (uint)row));
         BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(0x1C), checked(ArenaAddress + (uint)row));
-        NativeBattleEffectArena arena = memory.Arena!.Write(checked((int)(BankAddress - ArenaAddress) + index * 0x20), raw);
+        NativeBattleEffectArena arena = memory.Arena!.Write(checked((int)(bankAddress - ArenaAddress) + index * 0x20), raw);
         if (tail is int previous)
         {
-            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, checked((int)(BankAddress - ArenaAddress) + previous * 0x20 + 4), checked(BankAddress + (uint)index * 0x20));
+            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, checked((int)(bankAddress - ArenaAddress) + previous * 0x20 + 4), checked(bankAddress + (uint)index * 0x20));
         }
         pool = pool.WriteSlot(index, pool.Slots[index].WriteRetainedBytes(12, raw.AsSpan(12)));
         ImmutableArray<uint> heads = memory.QuezacotlSecondaryHeads ?? throw new NotSupportedException("Native6C76E0 requires its retained secondary descriptor heads.");
-        heads = heads.SetItem(2, pool.Head is int head ? checked(BankAddress + (uint)head * 0x20) : 0);
+        heads = heads.SetItem(2, pool.Head is int head ? checked(bankAddress + (uint)head * 0x20) : 0);
         return new(memory with { Arena = arena, QuezacotlSecondaryHeads = heads }, effect with { Pools = effect.Pools.Select(existing => existing.DescriptorAddress == Descriptor ? pool : existing).ToImmutableArray() }, index, row);
     }
 
     public static NativeBattleQuezacotlParticleRow Allocate6C7790(NativeBattleEffectMemory memory, short vertex, short width, short intensity, short decay)
     {
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C7790 requires its current phase86 row bank.");
-        uint cached = BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(CachedRow, 4));
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
+        uint cached = BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(layout.PathCache, 4));
         int row;
         if (cached != 0)
         {
-            row = RowOffset(cached);
-            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, CachedRow, 0);
+            row = RowOffset(cached, arena);
+            arena = NativeBattleQuezacotlParticleProducer.Dword(arena, layout.PathCache, 0);
         }
         else
         {
             row = -1;
             for (int index = 0; index < RowCount; index++)
             {
-                int candidate = Rows + index * RowSize;
+                int candidate = layout.PathRows + index * RowSize;
                 if (BinaryPrimitives.ReadInt16LittleEndian(arena.Read(candidate, 2)) == -1)
                 {
                     row = candidate;
@@ -129,14 +131,18 @@ public static class NativeBattleQuezacotlPathProducer
         NativeBattleQuezacotlParticleProducer.Word(writer, row + 0x16, decay);
         NativeBattleQuezacotlParticleProducer.Dword(writer, row + 0x18, 0);
         arena = writer.Freeze();
-        NativeBattlePilotVisualLifetimes.Allocated(arena, ArenaAddress + Rows, (row - Rows) / RowSize);
+        NativeBattlePilotVisualLifetimes.Allocated(arena, ArenaAddress + (uint)layout.PathRows, (row - layout.PathRows) / RowSize);
         return new(memory with { Arena = arena }, row);
     }
 
-    public static int RowOffset(uint pointer)
+    public static int RowOffset(uint pointer) => RowOffset(pointer, Rows);
+
+    internal static int RowOffset(uint pointer, NativeBattleEffectArena arena) => RowOffset(pointer, NativeBattleQuezacotlWorkspaceLayout.Resolve(arena).PathRows);
+
+    private static int RowOffset(uint pointer, int rows)
     {
         long offset = (long)pointer - ArenaAddress;
-        if (offset < Rows || offset >= Rows + RowSize * RowCount || (offset - Rows) % RowSize != 0)
+        if (offset < rows || offset >= rows + RowSize * RowCount || (offset - rows) % RowSize != 0)
         {
             throw new NotSupportedException("Native6C7800 row pointer leaves its retained512x1C bank.");
         }

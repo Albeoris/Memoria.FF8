@@ -6,7 +6,12 @@ public static class NativeBattleQuezacotlPathResourcesReader
 {
     public static NativeBattleQuezacotlPathResources Read(byte[] executable)
     {
-        NativeBattleQuezacotlPathResources resources = new(0x12AFE58, NativeBattleEffectStaticResourcesReader.Read(executable, 0x12AFE58, 1944));
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleQuezacotlPathResources Read(IGameNativeMemorySource memory)
+    {
+        NativeBattleQuezacotlPathResources resources = new(0x12AFE58, NativeBattleEffectStaticResourcesReader.Read(memory, 0x12AFE58, 1944));
         resources.Validate();
         return resources;
     }

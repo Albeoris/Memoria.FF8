@@ -12,6 +12,7 @@ public sealed class NativeBattleQuezacotlRig86Tests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleQuezacotlResources resources = game.ReadNativeQuezacotlResources();
+        Assert.SkipUnless(!resources.RemasteredWorkspace, "Select Classic resources for the original Quezacotl rig contract.");
         NativeBattleEffectFileAsset file = resources.Files.Single(file => file.FileId == 512);
         Assert.Equal(41920, NativeBattleStorageSnapshots.Capture(file).Data.Length);
         NativeBattleEffectMemory memory = game.ReadColdProcessNativeBattleMemory().EffectMemory!.BeginLoad(116);
@@ -102,5 +103,34 @@ public sealed class NativeBattleQuezacotlRig86Tests
         Assert.Equal(0, ribbon.Returned);
         Assert.NotEmpty(ribbon.CommonPackets.Attempts);
         Console.WriteLine($"Actual MAG115_H.07 pair1 ribbon: packets={ribbon.CommonPackets.Attempts.Length}, allocated={ribbon.CommonPackets.AllocationBytes}, random={ribbon.Random17A0}");
+    }
+
+    [Fact]
+    public void RemasteredSecondaryPoolsPreserveTheInstalledLargerRig()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleQuezacotlResources resources = game.ReadNativeQuezacotlResources();
+        Assert.SkipUnless(resources.RemasteredWorkspace, "Select Remastered resources for the relocated Quezacotl rig contract.");
+        ImmutableArray<byte> rig = NativeBattleStorageSnapshots.Capture(resources.Files.Single(file => file.FileId == 512)).Data;
+        Assert.Equal(60944, rig.Length);
+        NativeBattleEffectMemory memory = game.ReadColdProcessNativeBattleMemory().EffectMemory!.BeginLoad(116, remasteredArena: true);
+        memory = memory with { Arena = memory.Arena!.Write(NativeBattleQuezacotlRig86.Resource, rig.AsSpan()) };
+        NativeBattleEffectTaskPool child = NativeBattleEffectTaskPool.Initialize(0x2521738, 0x20DFAB8, 0x8D0, 1);
+        (child, _) = child.Append(0x6C3940);
+        NativeBattleOriginalEffectState effect = new(116, 115, new(116, 0x6C3550, 0x6C3560), null, null) { Pools = [child], Quezacotl = new(1, 0, 3690) };
+        NativeBattleQuezacotlRigWrite initialized = NativeBattleQuezacotlRig86.InitializeBeforeSecondWindow(memory, effect);
+        NativeBattleCameraState camera = NativeBattleCameraState.FromColdProcess() with { CurrentPose = new(new(0, 0, 0), new(0, 0, 0), 216, 0) };
+        NativeBattleQuezacotlRigWrite pools = NativeBattleQuezacotlRig86.InitializeAfterSecondWindow(initialized.Memory, initialized.Effect, camera);
+        NativeBattleEffectArena arena = pools.Memory.Arena!;
+        Assert.Equal(0xE00000, arena.LogicalLength);
+        Assert.Equal(0x20DFAB8u + 0x43A5Cu, pools.Effect.Pools.Single(pool => pool.DescriptorAddress == 0x2521728).BankAddress);
+        Assert.Equal(0x20DFAB8u + 0xFF200u, pools.Effect.Pools.Single(pool => pool.DescriptorAddress == 0x2521708).BankAddress);
+        Assert.Equal(rig.AsSpan()[2296..].ToArray(), arena.Read(NativeBattleQuezacotlRig86.Resource + 2296, rig.Length - 2296));
+
+        NativeBattleEffectMemory restored = NativeBattleSnapshotJson.Deserialize<NativeBattleEffectMemory>(NativeBattleSnapshotJson.Serialize(pools.Memory))!;
+        NativeBattleQuezacotlRigWrite composed = NativeBattleQuezacotlRig86.Compose5095B0(restored, pools.Effect);
+        NativeBattleActionMatrix view = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
+        NativeBattleQuezacotlSkinBatch skin = NativeBattleQuezacotlRig86.Emit6C6770(composed.Memory, composed.Effect, new(view, 216, 160, 108), new(0, 0, 1f / 4096, 4503601774854144d), -70);
+        Assert.Equal(1414 * 2, skin.Writes.Count(write => write.Bank == NativeBattleQuezacotlSkinBank.VertexScratch));
     }
 }

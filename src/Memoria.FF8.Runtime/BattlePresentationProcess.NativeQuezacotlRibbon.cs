@@ -61,7 +61,7 @@ public sealed partial class BattlePresentationProcess
                     throw new NotSupportedException("Native6C8850 requires its actual bound control rows and current rig directory pointer.");
                 }
                 NativeBattleQuezacotlRibbonBank bank = resources.ResolveBank(pair, controls);
-                byte[] envelopeBytes = memory.Arena.Read(0x3C25C, 32);
+                byte[] envelopeBytes = memory.Arena.Read(NativeBattleQuezacotlWorkspaceLayout.Resolve(memory.Arena).RibbonEnvelope, 32);
                 ImmutableArray<short> envelope = Enumerable.Range(0, 16).Select(point => BinaryPrimitives.ReadInt16LittleEndian(envelopeBytes.AsSpan(point * 2))).ToImmutableArray();
                 NativeBattleCameraProjection projection = NativeCamera?.Projection ?? throw new NotSupportedException("Native6C8850 requires its prior camera projection.");
                 NativeBattleQuezacotlRibbonStep ribbon = NativeBattleQuezacotlRibbon.Advance6C8850(task, resources, bank, (int)((pair - bank.PairAddress) / 8), selector => NativeBattleQuezacotlRig86.ReadBoneMatrix(memory, selector), envelope, effect.Quezacotl!.Random17A0, memory.QuezacotlPause != 0, projection.View ?? throw new NotSupportedException("Native6C8850 requires its prior view matrix."), projection, depthTrace.Push, incomingDirection, NativeBattlePilotVisualLifetimes.Identity(116, current.Slots[index]), presentationRibbonProjectionPolicy);

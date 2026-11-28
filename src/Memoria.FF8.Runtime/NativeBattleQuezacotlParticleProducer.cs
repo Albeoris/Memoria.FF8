@@ -30,19 +30,20 @@ public static class NativeBattleQuezacotlParticleProducer
     public static NativeBattleQuezacotlParticleRow Allocate6C7E30(NativeBattleEffectMemory memory, NativeBattleVector position, short width)
     {
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C7E30 requires its phase86 row bank.");
-        uint cached = BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(CachedRow, 4));
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
+        uint cached = BinaryPrimitives.ReadUInt32LittleEndian(arena.Read(layout.ParticleCache, 4));
         int row;
         if (cached != 0)
         {
-            row = RowOffset(cached);
-            arena = arena.Write(CachedRow, [0, 0, 0, 0]);
+            row = RowOffset(cached, arena);
+            arena = arena.Write(layout.ParticleCache, [0, 0, 0, 0]);
         }
         else
         {
             row = -1;
             for (int index = 0; index < RowCount; index++)
             {
-                int offset = Rows + index * RowSize;
+                int offset = layout.ParticleRows + index * RowSize;
                 if (BinaryPrimitives.ReadInt16LittleEndian(arena.Read(offset + 6, 2)) == -1)
                 {
                     row = offset;
@@ -64,7 +65,7 @@ public static class NativeBattleQuezacotlParticleProducer
         Word(writer, row + 0x22, 768);
         writer.Write(row + 0x24, [0, 0, 0, 0]);
         arena = writer.Freeze();
-        NativeBattlePilotVisualLifetimes.Allocated(arena, ArenaAddress + Rows, (row - Rows) / RowSize);
+        NativeBattlePilotVisualLifetimes.Allocated(arena, ArenaAddress + (uint)layout.ParticleRows, (row - layout.ParticleRows) / RowSize);
         return new(memory with { Arena = arena }, row);
     }
 
@@ -79,7 +80,7 @@ public static class NativeBattleQuezacotlParticleProducer
         NativeBattleEffectArena arena = memory.Arena!;
         NativeBattleEffectTaskPool pool = effect.Pools.Single(pool => pool.DescriptorAddress == 0x2521718);
         pool.Validate();
-        if (pool.BankAddress != 0x211BD34 || pool.Stride != 0x3C || pool.Slots.Length != 32)
+        if (pool.BankAddress != ArenaAddress + (uint)NativeBattleQuezacotlWorkspaceLayout.Resolve(arena).ParticleTasks || pool.Stride != 0x3C || pool.Slots.Length != 32)
         {
             throw new InvalidDataException("Native6C7D10 lost its phase86 particle task bank.");
         }
@@ -132,10 +133,14 @@ public static class NativeBattleQuezacotlParticleProducer
         return new(memory with { Arena = arena, QuezacotlSecondaryHeads = heads }, effect with { Pools = effect.Pools.Select(existing => existing.DescriptorAddress == pool.DescriptorAddress ? pool : existing).ToImmutableArray() }, slot, row);
     }
 
-    public static int RowOffset(uint pointer)
+    public static int RowOffset(uint pointer) => RowOffset(pointer, Rows);
+
+    internal static int RowOffset(uint pointer, NativeBattleEffectArena arena) => RowOffset(pointer, NativeBattleQuezacotlWorkspaceLayout.Resolve(arena).ParticleRows);
+
+    private static int RowOffset(uint pointer, int rows)
     {
         long offset = (long)pointer - ArenaAddress;
-        if (offset < Rows || offset >= Rows + RowSize * RowCount || (offset - Rows) % RowSize != 0)
+        if (offset < rows || offset >= rows + RowSize * RowCount || (offset - rows) % RowSize != 0)
         {
             throw new NotSupportedException("Native Quezacotl particle pointer leaves its observed256x40 row bank.");
         }

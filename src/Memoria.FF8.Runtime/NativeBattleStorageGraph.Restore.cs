@@ -26,7 +26,7 @@ internal sealed partial class NativeBattleStorageRestoreContext
         Dictionary<int, NativeBattleStorageAuthority> definitions = [];
         foreach (NativeBattleStorageAuthority authority in graph.Authorities)
         {
-            if (authority.Id <= 0 || authority.LogicalLength < 0 || authority.LogicalLength > NativeBattleEffectArena.Length || authority.StoredLength < 0 || authority.StoredLength > authority.LogicalLength || authority.DataFootprint.IsDefault || authority.ClassifiedRanges.IsDefault || !definitions.TryAdd(authority.Id, authority))
+            if (authority.Id <= 0 || !NativeBattleEffectArena.SupportsLogicalLength(authority.LogicalLength) || authority.StoredLength < 0 || authority.StoredLength > authority.LogicalLength || authority.DataFootprint.IsDefault || authority.ClassifiedRanges.IsDefault || !definitions.TryAdd(authority.Id, authority))
             {
                 throw new InvalidOperationException("Battle ownership metadata contains an invalid authority.");
             }
