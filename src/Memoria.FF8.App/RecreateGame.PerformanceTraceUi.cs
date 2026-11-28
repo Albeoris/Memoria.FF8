@@ -138,6 +138,7 @@ internal sealed partial class RecreateGame
 
     private void DrawPerformanceTraceModal(GameTime time)
     {
+        BeginMeasuredFrame();
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
         GraphicsDevice.Clear(Color.Black);
         text.BeginFrame();
@@ -151,6 +152,7 @@ internal sealed partial class RecreateGame
         {
             tracePrompt.Draw(uiCanvas, uiTheme, new UiRect(0, 0, bounds.Width, bounds.Height), uiPreferences.UiFontFamily);
         }
+        DrawFps(bounds);
         batch.End();
     }
 

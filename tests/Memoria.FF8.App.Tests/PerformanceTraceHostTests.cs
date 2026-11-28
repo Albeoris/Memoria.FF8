@@ -9,9 +9,11 @@ namespace Memoria.FF8.App.Tests;
 public sealed class PerformanceTraceHostTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void F2OpensDebugRoomAndStopsRecordingAfterAnExplicitStart(bool preserveSettingsMenu)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void F2OpensDebugRoomAndStopsRecordingAfterAnExplicitStart(bool preserveSettingsMenu, bool showFps)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_GRAPHICS_HOST_TEST") == "1", "An installed-game graphics host is required.");
         string gameDirectory = TestResources.GameDirectory;
@@ -19,6 +21,7 @@ public sealed class PerformanceTraceHostTests
         PerformanceTrace? trace = null;
         try
         {
+            new UiPreferences { ShowFps = showFps }.Save(new GlobalSettingsPaths(isolatedDirectory: directory).UiPreferencesPath);
             LaunchOptions options = new()
             {
                 GameDirectory = gameDirectory,
@@ -92,6 +95,8 @@ public sealed class PerformanceTraceHostTests
             Frame();
             Frame(Keys.C);
             Assert.Null(HostField("traceReport").GetValue(game));
+            Frame();
+            Assert.Equal(length, new FileInfo(path).Length);
             Assert.Equal(preserveSettingsMenu, menu.IsOpen);
             if (preserveSettingsMenu)
             {

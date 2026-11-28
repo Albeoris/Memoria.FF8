@@ -25,6 +25,14 @@ Press **F2** to open Debug Room, then select **Start FPS trace** and reproduce t
 
 Press **F2** again to stop and review the report. Select **Report performance** to prepare a ZIP and open a GitHub draft. Attach the ZIP, describe what you were doing when the frame rate dropped, and submit the issue. **Details** shows the original CSV path.
 
+The game writes the CSV while recording. If it closes before the report opens, look for the latest `performance-*.csv` in the performance reports directory. The last few rows may still have been buffered.
+
+| Platform | Performance reports |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Memoria.FF8\reports\Performance` |
+| macOS | `~/Library/Application Support/Memoria/FF8/reports/Performance` |
+| Linux | `$XDG_DATA_HOME/Memoria/FF8/reports/Performance` (defaults to `~/.local/share/Memoria/FF8/reports/Performance`) |
+
 The CSV has one row per interval between presented frames. Compare `interval_ms` with the target frame duration (16.7 ms at 60 FPS). Use the scene and field or encounter ID to locate the slowdown. Update and draw timings include their respective subphases. Present time includes time waiting for the graphics backend. Pacing wait measures time the host spends waiting for its frame limit, and GC pause measures the change in process-wide garbage collection pause time. The ZIP also records the graphics adapter, renderer, resolution, VSync and configured frame limits.
 
 ## Gameplay rules
