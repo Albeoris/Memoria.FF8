@@ -11,7 +11,11 @@ public static class NativeBattleEffect140ResourcesReader
 {
     public static NativeBattleEffect140Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableDictionary<int, NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, files);
+    }
+
+    internal static NativeBattleEffect140Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableDictionary<int, NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag139.tim\0")
         {
             throw new InvalidDataException("Effect140 initializer texture name changed.");
@@ -52,8 +56,7 @@ public sealed partial class GameAssets
     {
         if (nativeEffect140Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
-            NativeExecutableMemory memory = new(executable);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive magic = OpenArchive("magic");
             using IFlArchive battle = OpenArchive("battle");
             ImmutableDictionary<int, NativeBattleEffectFileAsset>.Builder files = ImmutableDictionary.CreateBuilder<int, NativeBattleEffectFileAsset>();
@@ -69,7 +72,7 @@ public sealed partial class GameAssets
                 }
                 files.Add(id, new(checked((short)id), expected, Read(battle, expected).ToImmutableArray()));
             }
-            nativeEffect140Resources = NativeBattleEffect140ResourcesReader.Read(executable, new("mag139.tim", Read(magic, "mag139.tim").ToImmutableArray()), files.ToImmutable());
+            nativeEffect140Resources = NativeBattleEffect140ResourcesReader.Read(memory, new("mag139.tim", Read(magic, "mag139.tim").ToImmutableArray()), files.ToImmutable());
         }
         return nativeEffect140Resources;
     }
