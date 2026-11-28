@@ -6,6 +6,28 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StrategicAutoPlayBattleTests
 {
     [Fact]
+    public void APartyWithoutItsStartingGuardianForcesStopsBeforeCombat()
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")), "Select Remastered resources for the installed strategic encounter check.");
+        using GameAssets assets = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()));
+        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
+        using GameWorld world = new(session, directory, sharedAssets: assets);
+        ExpandedBattleInstalledEntry.Prepare(world, session, _ => { }, formation: 89, allies: 3, additionalEnemies: 0);
+        AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("The encounter should remain pending."), TestResources.ArtifactFile("strategic-gf-admission"))
+        {
+            StrategicCombat = true
+        };
+        controller.StartFromCurrentState();
+        controller.Advance(1);
+
+        Assert.Contains("requires an acquired Guardian Force", controller.Error);
+        Assert.NotNull(session.State.RandomEncounters?.Pending);
+        Assert.Null(world.Battle);
+    }
+
+    [Fact]
     public void ScansEachAllocationAndFillsEligibleDrawStockBeforeOffense()
     {
         string directory = TestResources.GameDirectory;
@@ -46,11 +68,17 @@ public sealed class StrategicAutoPlayBattleTests
         }
 
         bool fighting = false;
-        for (int step = 0; step < 1600 && ReferenceEquals(world.Battle, battle); step++)
+        int repeatedQuezacotlPhase = 0;
+        ushort? previousQuezacotlPhase = null;
+        for (int step = 0; step < 400 && ReferenceEquals(world.Battle, battle); step++)
         {
             controller.Advance(1);
             Assert.True(controller.Error is null, $"Battle frame {battle.Frame}, Quezacotl phase {battle.StrategicAutoPlayQuezacotlPhase}. {controller.Error}");
             Assert.Null(battle.DebugOutcome);
+            ushort? quezacotlPhase = battle.StrategicAutoPlayQuezacotlPhase;
+            repeatedQuezacotlPhase = quezacotlPhase is not null && quezacotlPhase == previousQuezacotlPhase ? repeatedQuezacotlPhase + 1 : 0;
+            previousQuezacotlPhase = quezacotlPhase;
+            Assert.True(repeatedQuezacotlPhase < 4, $"Quezacotl phase {quezacotlPhase} is unchanged across four controller advances at frame {battle.Frame}. {DescribeQuezacotlIo(battle)}");
             if (fighting)
             {
                 continue;
@@ -68,9 +96,21 @@ public sealed class StrategicAutoPlayBattleTests
             }
         }
         Assert.True(fighting);
-        Assert.Equal(BattleOutcome.Victory, battle.Outcome);
+        Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected Victory at frame {battle.Frame}. Outcome {battle.Outcome}, Quezacotl phase {battle.StrategicAutoPlayQuezacotlPhase}, active action {battle.ActiveAction?.Ability}/{battle.ActiveAction?.ActionId}, ready {string.Join(", ", battle.ReadyPlayerCommandOrder.Select(actor => actor.Id))}, actors {string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp} ATB {actor.Atb} busy {actor.IsBusy}"))}, last event {battle.Events.LastOrDefault()?.Kind}.");
         Assert.Null(world.Battle);
         Assert.Equal(appliedBattles + 1, session.State.AppliedBattleResultIds.Length);
         Assert.NotEmpty(controller.State.StrategicCombatActions!);
+    }
+
+    private static string DescribeQuezacotlIo(BattleSession battle)
+    {
+        BattlePresentationProcess? presentation = battle.Presentation;
+        NativeBattleEffectMemory? memory = presentation?.NativeEffectMemory;
+        if (memory?.Arena is not { } arena || memory.EffectIo?.BaseOffset is not int offset)
+        {
+            return "The effect I/O controller is absent.";
+        }
+        NativeBattleFileIoState? scheduler = presentation!.NativeFileIo;
+        return $"Effect I/O {offset:X}: {Convert.ToHexString(arena.Read(offset, 32))}, scheduler count {scheduler?.ActiveCount}, slot {scheduler?.CurrentSlot}, callback frames {battle.Frame}.";
     }
 }

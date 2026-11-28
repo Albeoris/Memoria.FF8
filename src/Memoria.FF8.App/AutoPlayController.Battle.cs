@@ -53,6 +53,11 @@ internal sealed partial class AutoPlayController
                 SaveAndStop(AutoPlayStopBoundary.Immediately);
                 return true;
             }
+            if (StrategicCombatEnabled && session.State.CharacterVitals?.GuardianForces.Any(guardian => (guardian.Flags & 1) != 0) != true)
+            {
+                throw new InvalidOperationException("Strategic combat requires an acquired Guardian Force so the party can equip Magic and Draw. Acquire the starting Guardian Forces through the native field interaction before entering combat.");
+            }
+            RetainPreparationCheckpoint("before-first-battle", () => CaptureState(world));
             // The exploration seed also makes the submitted encounter seed reproducible.
             world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: session.State.GameplayPreferences.AtbMode, NativeSeed: checked((byte)run.Seed)));
             ResetIdleDeadline();
@@ -108,6 +113,10 @@ internal sealed partial class AutoPlayController
             world.ApplyBattleInput(input);
             if (!ReferenceEquals(world.Battle, active))
             {
+                if (input.Kind == BattleInputKind.Return && active.Outcome == BattleOutcome.Victory)
+                {
+                    RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
+                }
                 run.LastProgressStep = run.Steps;
                 ResetIdleDeadline();
                 return true;
@@ -146,8 +155,8 @@ internal sealed partial class AutoPlayController
         };
     }
 
-    private static (bool EntryReady, BattleOutcome Outcome, BattleActionPhase? ActionPhase, ushort? SummonPhase, int ScanCount, string Actors) BattleProgress(BattleSession active)
+    private static (bool EntryReady, BattleOutcome Outcome, BattleActionPhase? ActionPhase, ushort? QuezacotlPhase, ushort? PhoenixAge, int ScanCount, string Actors) BattleProgress(BattleSession active)
     {
-        return (active.NativeEntryReady, active.Outcome, active.ActiveAction?.Phase, active.StrategicAutoPlayQuezacotlPhase, active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
+        return (active.NativeEntryReady, active.Outcome, active.ActiveAction?.Phase, active.StrategicAutoPlayQuezacotlPhase, active.StrategicAutoPlayPhoenixAge, active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
     }
 }

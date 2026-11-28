@@ -147,7 +147,11 @@ public sealed partial class BattleSession
             ExpandedHostedPrefix prefix = candidate.PrepareExpandedHostedPrefix(process, allocations: allocations, guardianForm: form);
             admission = prefix.Dispatch;
             candidate.BindExpandedHostedPrefix(prefix, admission.Packets.Roster);
-            hostedEvent = new(command, candidate.ActiveAction!, callback, admission.Completion?.Request.Token, CompletionOwner: completionOwner);
+            hostedEvent = new(command, candidate.ActiveAction!, callback, admission.Completion?.Request.Token, CompletionOwner: completionOwner)
+            {
+                ExecutesPlayerCommand = strategicAutoPlayObserving &&
+                    candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0)
+            };
         }
         PreparedActionPublication publication = new(this, candidate, RestoreSnapshot(before, null, ownedDefinition), ownedDefinition);
         if (admission is not null)

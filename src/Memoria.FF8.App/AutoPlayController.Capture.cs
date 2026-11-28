@@ -12,6 +12,8 @@ internal sealed partial class AutoPlayRunState
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InterruptedFieldCallbackEntry { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<string>? RetainedPreparationCheckpoints { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -22,8 +24,10 @@ internal sealed partial class AutoPlayController
     private bool pendingLocationCheckpoint;
     internal const int DefaultCaptureBudgetMiB = 128;
     internal int CaptureBudgetMiB { get; init; } = DefaultCaptureBudgetMiB;
+    internal bool RetainPreparationCheckpoints { get; init; }
     private sealed record CaptureRootSet(string[] Dependencies, string? Snapshot);
     private CaptureRootSet? bundleCaptureRoots;
+    private readonly Dictionary<string, CaptureRootSet> preparationCaptureRoots = new(StringComparer.OrdinalIgnoreCase);
     private (string Name, GameState State)? stagedAttempt;
 
     private static CaptureRootSet FreezeCaptureRoots(AutoPlayRunState state) => new(CaptureDependencies(state).ToArray(), state.Snapshot);
@@ -31,9 +35,51 @@ internal sealed partial class AutoPlayController
     private void ResetCaptureRoots()
     {
         bundleCaptureRoots = null;
+        preparationCaptureRoots.Clear();
         stagedAttempt = null;
         pendingLocationCheckpoint = false;
         DiagnosticFailurePath = null;
+    }
+
+    internal void RetainPreparationCheckpoint(string milestone, Func<GameState> capture)
+    {
+        if (!RetainPreparationCheckpoints || run.RetainedPreparationCheckpoints?.Contains(milestone) == true)
+        {
+            return;
+        }
+
+        using IDisposable suspended = idleDeadline.Suspend();
+        GameState snapshot = capture();
+        RequireDurableAutoPlayState(snapshot);
+        HashSet<string> checkpoints = run.RetainedPreparationCheckpoints ??= new(StringComparer.Ordinal);
+        checkpoints.Add(milestone);
+        try
+        {
+            string manifest = SaveBundle($"anchor-{milestone}-{run.Steps:D10}", snapshot);
+            preparationCaptureRoots.Add(Path.GetFileName(manifest), bundleCaptureRoots!);
+        }
+        catch
+        {
+            checkpoints.Remove(milestone);
+            throw;
+        }
+    }
+
+    private void RetainClassroomPreparationCheckpoint(GameWorld world)
+    {
+        GameState state = session.State;
+        if (!RetainPreparationCheckpoints || state.Scene != SceneKind.Field || !world.HasCurrentFieldAllocation || world.HasPendingBattle || ReadStoryWord(state) != 14)
+        {
+            return;
+        }
+        if (state.FieldId == 232 && world.Events.IsUserControlEnabled)
+        {
+            RetainPreparationCheckpoint("classroom", () => CaptureState(world));
+        }
+        else if (state.FieldId == 235 && world.Events.EventMemory.Read(1024, 1).Values is [2] && world.Events.EventMemory.Read(1025, 1).Values is [0])
+        {
+            RetainPreparationCheckpoint("classroom-terminal", () => CaptureState(world));
+        }
     }
 
     internal static bool EnteredLocation(GameState before, GameState after)
@@ -315,6 +361,11 @@ internal sealed partial class AutoPlayController
         }
         KeepStandalone(bundleCaptureRoots);
         HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { "latest.run.json" };
+        foreach ((string manifest, CaptureRootSet roots) in preparationCaptureRoots)
+        {
+            manifests.Add(manifest);
+            KeepStandalone(roots);
+        }
         if (latestBundleManifest is not null)
         {
             manifests.Add(Path.GetFileName(latestBundleManifest));

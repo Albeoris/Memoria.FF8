@@ -482,6 +482,10 @@ internal sealed partial class AutoPlayController
                         ResetIdleDeadline();
                         run.LastProgressStep = run.Steps;
                     }
+                    if (location is { FieldId: 74, MovieIndex: 30 } && session.State.MoviePlayback is { Completed: true, Skipped: false })
+                    {
+                        RetainPreparationCheckpoint("after-opening", () => CaptureState());
+                    }
                     waitingForDisplay = true;
                 });
                 if (stopAfterCurrentBattle)
@@ -637,7 +641,8 @@ internal sealed partial class AutoPlayController
                 ObserveSurveySegmentChanges(world);
             }
             world.EnsureField();
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded))
+            RetainClassroomPreparationCheckpoint(world);
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions))
             {
                 run.StrategicScanSeeded = true;
             }
@@ -903,6 +908,10 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
+        if (TryDriveStrategicStarterPanel(world))
+        {
+            return;
+        }
         if (run.ActiveObservedInput is { Masks.Count: > 0 } observedInput && run.ActiveField == session.State.FieldId)
         {
             run.ActiveObservedInput = null;
@@ -1045,7 +1054,7 @@ internal sealed partial class AutoPlayController
         string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproach);
         string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproach);
         string? departure = AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
-        if (AvailableProgressionPassage(visit, departure) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
+        if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
             resumedWalk = null;
@@ -2075,6 +2084,10 @@ internal sealed partial class AutoPlayController
             return;
         }
         string key = $"{VisitKey()}:{dialogue.ObjectId}:{dialogue.ScriptId}:{dialogue.Operation}:{dialogue.MessageId}:{first}:{last}";
+        if (TryChooseStrategicStarterPanelPower(dialogue, key))
+        {
+            return;
+        }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);
         if (key == "555:1740:0:4:104:3:1:4")
         {

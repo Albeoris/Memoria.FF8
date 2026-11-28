@@ -8,27 +8,33 @@ internal sealed partial class GameWorld
 {
     private NativeCharacterVitals? strategicAutoPlayPreparedVitals;
     private byte[]? strategicAutoPlayJunctionKernel;
+    private int strategicAutoPlayPreparedBattleCount = -1;
+    private int strategicAutoPlayPreparedUses = -1;
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
-    internal bool PrepareStrategicAutoPlayParty(bool seedScan)
+    internal bool PrepareStrategicAutoPlayParty(bool seedScan, IReadOnlySet<int>? usedActions = null)
     {
         if (session.State.CharacterVitals is not { } vitals)
         {
             return false;
         }
-        if (!seedScan && ReferenceEquals(vitals, strategicAutoPlayPreparedVitals))
+        int battleCount = session.State.AppliedBattleResultIds.Length;
+        int uses = usedActions?.Count ?? 0;
+        if (!seedScan && ReferenceEquals(vitals, strategicAutoPlayPreparedVitals) && strategicAutoPlayPreparedBattleCount == battleCount && strategicAutoPlayPreparedUses == uses)
         {
             return true;
         }
 
         strategicAutoPlayJunctionKernel ??= assets.ReadResource(new ResourceKey("main/kernel.bin"));
-        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan);
+        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount);
         if (!ReferenceEquals(vitals, prepared))
         {
             session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
         }
         strategicAutoPlayPreparedVitals = session.State.CharacterVitals;
+        strategicAutoPlayPreparedBattleCount = battleCount;
+        strategicAutoPlayPreparedUses = uses;
         return true;
     }
 }
@@ -38,8 +44,9 @@ internal static class StrategicAutoPlayParty
     internal const int ScanSpell = 50;
     private const int StrengthJunction = 2;
     private const int EncNone = 81;
+    private static readonly byte[] rotationCommands = [7, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 38];
 
-    internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan)
+    internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0)
     {
         NativeCharacterVitals party = original;
         if (seedScan)
@@ -82,12 +89,14 @@ internal static class StrategicAutoPlayParty
                 }
             }
         }
+        int[][] commands = roster.Select((row, index) => ReadDesiredCommands(party, row, index % 2 == 0
+            ? [magicAbility, drawAbility, summonAbility, itemAbility]
+            : [magicAbility, drawAbility, itemAbility, summonAbility])).ToArray();
+        SelectLearnedCommands(party, activeRows, commands, magicAbility, drawAbility, summonAbility, itemAbility, usedActions, completedBattles);
         for (int index = 0; index < roster.Length; index++)
         {
             int row = roster[index];
-            party = index % 2 == 0
-                ? EquipCommands(party, row, [magicAbility, drawAbility, summonAbility, itemAbility])
-                : EquipCommands(party, row, [magicAbility, drawAbility, itemAbility, summonAbility]);
+            party = EquipCommands(party, row, commands[index]);
             party = NativeTutorialCatalog.AutoJunctionAttack(party, row, kernel, ScanSpell);
         }
         return party;
@@ -155,15 +164,55 @@ internal static class StrategicAutoPlayParty
         return party;
     }
 
-    private static NativeCharacterVitals EquipCommands(NativeCharacterVitals party, int row, int[] priority)
+    private static int[] ReadDesiredCommands(NativeCharacterVitals party, int row, int[] priority)
     {
         IReadOnlySet<int> learned = party.JunctionLearnedAbilities(row);
         uint commands = party.Records[row].Junction.Commands;
         int[] current = [(byte)commands, (byte)(commands >> 8), (byte)(commands >> 16)];
-        int[] desired = priority.Concat(current).Where(ability => ability != 0 && learned.Contains(ability)).Distinct().Take(current.Length).ToArray();
-        for (int slot = 0; slot < current.Length; slot++)
+        return priority.Concat(current).Where(ability => ability != 0 && learned.Contains(ability)).Distinct().Concat(Enumerable.Repeat(0, current.Length)).Take(current.Length).ToArray();
+    }
+
+    private static void SelectLearnedCommands(NativeCharacterVitals party, byte[] activeRows, int[][] commands, int magic, int draw, int summon, int item, IReadOnlySet<int>? usedActions, int completedBattles)
+    {
+        int[] available = rotationCommands.Select(command => ResolveCommandAbility(party, command)).Where(ability => ability != 0).ToArray();
+        if (available.Length == 0)
         {
-            int ability = slot < desired.Length ? desired[slot] : 0;
+            return;
+        }
+        HashSet<int> usedCommands = usedActions is null ? [] : usedActions.Select(key => key & ~0xFFFF).ToHashSet();
+        int first = completedBattles % available.Length;
+        int[] ranked = available.Skip(first).Concat(available.Take(first)).OrderBy(ability =>
+            usedCommands.Contains(BattleSession.StrategicAutoPlayActionKey(BattleAbility.NativeCommand, party.MenuDefinitions.CommandAbilityCommands[ability - 20] << 16))).ToArray();
+        HashSet<int> assigned = [];
+        for (int index = 0; index < activeRows.Length; index++)
+        {
+            IReadOnlySet<int> learned = party.JunctionLearnedAbilities(activeRows[index]);
+            int ability = ranked.FirstOrDefault(candidate => learned.Contains(candidate) && !assigned.Contains(candidate));
+            if (ability == 0)
+            {
+                continue;
+            }
+            int[] own = commands[index];
+            if (own.Contains(ability))
+            {
+                assigned.Add(ability);
+                continue;
+            }
+            int slot = Array.FindLastIndex(own, equipped => equipped == 0 || equipped != magic && equipped != draw &&
+                ((equipped != summon && equipped != item) || commands.Take(activeRows.Length).Count(row => row.Contains(equipped)) > 1));
+            if (slot >= 0)
+            {
+                own[slot] = ability;
+                assigned.Add(ability);
+            }
+        }
+    }
+
+    private static NativeCharacterVitals EquipCommands(NativeCharacterVitals party, int row, int[] desired)
+    {
+        for (int slot = 0; slot < desired.Length; slot++)
+        {
+            int ability = desired[slot];
             if ((byte)(party.Records[row].Junction.Commands >> (8 * slot)) != ability)
             {
                 party = party.SetJunctionAbility(row, slot, ability, command: true);

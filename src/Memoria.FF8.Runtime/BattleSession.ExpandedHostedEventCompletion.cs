@@ -123,7 +123,7 @@ public sealed partial class BattleSession
         {
             ObserveDiagnosticParticipantCallback(new(participant, BattleParticipantCallbackPhase.Completed, []) { Completion = receipt });
         }
-        if (nextEvent.LogicallyComplete)
+        if (nextEvent.LogicallyComplete && hostedEvent.ExecutesPlayerCommand)
         {
             ObserveStrategicAutoPlayCompletion(hostedEvent.ActivePresentation);
         }

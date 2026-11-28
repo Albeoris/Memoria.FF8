@@ -88,6 +88,30 @@ public sealed class AutoPlayCaptureRootCacheTests
         Assert.Null(test.Controller.Error);
     }
 
+    [Fact]
+    public void PreparationAnchorKeepsItsStandaloneAndFrozenDependenciesAcrossRollingCapture()
+    {
+        using TestRun test = new(retainPreparation: true);
+        string dependency = test.WriteDependency("before-terminal.json");
+        test.Controller.State.ActiveBeforeCheckpoint = Path.GetFileName(dependency);
+        test.Controller.RetainPreparationCheckpoint("classroom", () => test.Session.State with { X = 42 });
+        string anchor = Assert.Single(Directory.GetFiles(test.RunDirectory, "anchor-classroom-*.run.json"));
+
+        test.Controller.State.ActiveBeforeCheckpoint = null;
+        string discarded = test.WriteDependency("discarded.json");
+        test.Controller.SaveBundle("replacement", test.Session.State);
+        test.Controller.MaintainCapture();
+        test.Controller.RetainPreparationCheckpoint("classroom", () => throw new InvalidOperationException("A retained milestone cannot capture twice."));
+
+        Assert.False(File.Exists(discarded));
+        Assert.True(AutoPlayCheckpointStore.IsStored(dependency));
+        Assert.Equal(130, AutoPlayCheckpointStore.Load(dependency).FieldId);
+        Assert.Single(Directory.GetFiles(test.RunDirectory, "anchor-classroom-*.run.json"));
+        test.Controller.ResumeFrom(anchor);
+        Assert.Equal(42, test.Session.State.X);
+        Assert.Contains("classroom", test.Controller.State.RetainedPreparationCheckpoints!);
+    }
+
     private sealed class TestRun : IDisposable
     {
         public string Directory { get; } = Path.Combine(Path.GetTempPath(), "autoplay-root-cache-" + Guid.NewGuid().ToString("N"));
@@ -95,10 +119,13 @@ public sealed class AutoPlayCaptureRootCacheTests
         public AutoPlayController Controller { get; }
         public string RunDirectory { get; }
 
-        public TestRun()
+        public TestRun(bool retainPreparation = false)
         {
             Session.Restore(Session.State with { Scene = SceneKind.Field, FieldId = 130 });
-            Controller = new(Session, () => throw new InvalidOperationException("Retention must not allocate a world."), Session.Restore, Directory);
+            Controller = new(Session, () => throw new InvalidOperationException("Retention must not allocate a world."), Session.Restore, Directory)
+            {
+                RetainPreparationCheckpoints = retainPreparation
+            };
             Controller.StartFromCurrentState();
             RunDirectory = System.IO.Directory.GetDirectories(Directory).Single();
         }

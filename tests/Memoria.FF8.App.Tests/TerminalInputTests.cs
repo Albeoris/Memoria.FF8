@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Events;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -91,6 +92,74 @@ public sealed class TerminalInputTests
         Assert.Equal(world.Render(TimeSpan.Zero), rebuilt.Render(TimeSpan.Zero));
     }
 
+    [Fact]
+    public void StrategicPlayTakesTheOriginalStudyPanelRouteBeforeLeavingTheClassroom()
+    {
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-starter-study-panel");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        GameWorld OpenWorld(GameSession game) => new(game, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        GameSession session = new(RecreateClassroom(directory, OpenWorld));
+        using GameWorld world = OpenWorld(session);
+        AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("The starter study-panel route requires no exploration rollback."), output)
+        {
+            StrategicCombat = true,
+            RetainPreparationCheckpoints = true
+        };
+        Assert.All(session.State.CharacterVitals!.GuardianForces.Take(2), guardian => Assert.Equal(0, guardian.Flags & 1));
+        int appliedBattles = session.State.AppliedBattleResultIds.Length;
+        controller.StartFromCurrentState();
+
+        bool returned = false;
+        HashSet<int> fields = [];
+        Dictionary<int, string> namePrompts = [];
+        List<string> transitions = [];
+        int previousField = -1;
+        for (int step = 0; step < 420; step++)
+        {
+            controller.Advance(1);
+            fields.Add(session.State.FieldId);
+            if (previousField != session.State.FieldId)
+            {
+                previousField = session.State.FieldId;
+                transitions.Add($"{previousField}@{step}");
+            }
+            if (world.Events.PendingNameSubject is int subject && world.Events.PendingNameDefault is string name)
+            {
+                namePrompts[subject] = name;
+            }
+            Assert.True(controller.Error is null, controller.Error);
+            Assert.Null(session.State.RandomEncounters?.Pending);
+            if (fields.Contains(235) && session.State.FieldId == 232 && world.Events.CanAcceptMovementInput)
+            {
+                returned = true;
+                break;
+            }
+        }
+
+        Assert.True(returned, $"{controller.Status}; transitions={string.Join("/", transitions)}; message={world.CurrentDialogue?.MessageId}; names={string.Join("/", namePrompts.Values)}; flags={string.Join("/", session.State.CharacterVitals!.GuardianForces.Take(2).Select(guardian => guardian.Flags))}; movement={world.Events.CanAcceptMovementInput}");
+        Assert.Equal(new[] { 232, 234, 235 }, fields.Order());
+        Assert.Single(Directory.GetFiles(output, "anchor-classroom-0*.run.json", SearchOption.AllDirectories));
+        Assert.Single(Directory.GetFiles(output, "anchor-classroom-terminal-*.run.json", SearchOption.AllDirectories));
+        Assert.Equal(appliedBattles, session.State.AppliedBattleResultIds.Length);
+        Assert.Equal(2, world.Events.EventMemory.Read(384, 1).RequireExact() & 2);
+        Assert.Equal("Quezacotl", namePrompts[GameNames.GuardianForceSubject(0)]);
+        Assert.Equal("Shiva", namePrompts[GameNames.GuardianForceSubject(1)]);
+        NativeCharacterVitals prepared = session.State.CharacterVitals!;
+        Assert.All(prepared.GuardianForces.Take(2), guardian => Assert.Equal(1, guardian.Flags & 1));
+        Assert.Equal(new[] { 0, 1 }, prepared.Records.SelectMany(record => record.Junction.GuardianForceAssignments).Order());
+        Assert.All(Enumerable.Range(0, prepared.Records.Length), row => Assert.Equal(100, prepared.GetMagicCount(row, StrategicAutoPlayParty.ScanSpell)));
+        int leader = Assert.Single(prepared.GetBattlePartyRows(3));
+        uint commands = prepared.Records[leader].Junction.Commands;
+        byte[] native = Enumerable.Range(0, NativeCharacterJunction.EquippedCommandCount)
+            .Select(slot => prepared.MenuDefinitions.CommandAbilityCommands[(byte)(commands >> (8 * slot)) - 20]).ToArray();
+        Assert.Contains((byte)2, native);
+        Assert.Contains((byte)6, native);
+        Assert.Contains(native, command => command is 3 or 4);
+    }
+
     private static void OpenPersonalTerminal(GameWorld world, GameSession session)
     {
         world.EnsureField();
@@ -149,10 +218,10 @@ public sealed class TerminalInputTests
         Assert.True(reached(), $"Expected terminal boundary was not reached at field{world.Events.FieldId}/frame{world.Events.Frame}.");
     }
 
-    private static GameState RecreateClassroom(string directory)
+    private static GameState RecreateClassroom(string directory, Func<GameSession, GameWorld>? openWorld = null)
     {
         var session = new GameSession(SnapshotFixtures.Require("MEMORIA_FF8_CLASSROOM_SNAPSHOT", 232));
-        using var world = new GameWorld(session, directory);
+        using GameWorld world = openWorld?.Invoke(session) ?? new GameWorld(session, directory);
         world.EnsureField();
         for (int tick = 0; tick < 3000 && world.Events.NextTrigger.Kind != PlayerTriggerKind.Playable; tick++)
         {

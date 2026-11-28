@@ -18,6 +18,7 @@ internal sealed partial class RecreateGame
             case "start":
             case "start-before-battle":
             case "load":
+            case "load-before-battle":
                 StartRenderedAutoPlay(request);
                 break;
             case "stop":
@@ -27,7 +28,7 @@ internal sealed partial class RecreateGame
                 }
                 break;
             default:
-                throw new ArgumentException("Rendered autoplay controls are status, start, start-before-battle, load and stop.");
+                throw new ArgumentException("Rendered autoplay controls are status, start, start-before-battle, load, load-before-battle and stop.");
         }
 
         GameState state = session.State;
@@ -57,9 +58,14 @@ internal sealed partial class RecreateGame
             Movie = state.Scene == SceneKind.Movie ? state.MovieIndex : (int?)null,
             MovieFrame = state.MoviePlayback?.FrameIndex,
             MoviePresented = movie?.HasFrame == true,
+            PendingEncounter = state.RandomEncounters?.Pending?.Formation ?? world?.Events.PendingInteractiveBattle?.Encounter,
             Encounter = ActiveBattle?.EncounterId,
             BattleFrame = ActiveBattle?.Frame,
+            BattleActionPhase = ActiveBattle?.ActiveAction?.Phase,
+            QuezacotlPhase = ActiveBattle?.StrategicAutoPlayQuezacotlPhase,
+            PhoenixAge = ActiveBattle?.StrategicAutoPlayPhoenixAge,
             StrategicCombatProgress = options.StrategicCombat ? ActiveBattle?.ReadStrategicAutoPlayProgress() ?? autoPlay?.State.StrategicCombatLastEncounter : null,
+            DistinctTechniques = autoPlay?.State.StrategicCombatActions?.Count ?? 0,
             Renderer = GraphicsHostReadiness.Backend,
             RenderWidth = GraphicsDevice.Viewport.Width,
             RenderHeight = GraphicsDevice.Viewport.Height,
@@ -80,14 +86,15 @@ internal sealed partial class RecreateGame
             throw new InvalidOperationException("Wait for startup and its resource publication to finish.");
         }
 
-        bool resume = request.Name!.Equals("load", StringComparison.OrdinalIgnoreCase);
+        bool resume = request.Name!.StartsWith("load", StringComparison.OrdinalIgnoreCase);
         string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
         string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
         autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
         {
             PlayMovies = true,
             StrategicCombat = options.StrategicCombat,
-            StopBeforeBattle = request.Name.Equals("start-before-battle", StringComparison.OrdinalIgnoreCase)
+            RetainPreparationCheckpoints = options.StrategicCombat,
+            StopBeforeBattle = request.Name.EndsWith("-before-battle", StringComparison.OrdinalIgnoreCase)
         };
         renderedAutoPlay = true;
         EnterAchievementToolSession();

@@ -42,12 +42,34 @@ public sealed class StrategicAutoPlayPartyTests
         Assert.Same(next, StrategicAutoPlayParty.Prepare(next, 3, CreateKernel(), seedScan: false));
     }
 
-    private static NativeCharacterVitals CreateParty()
+    [Fact]
+    public void RotatesUnusedLearnedCommandsWithoutLosingCollectionOrPartyCoverage()
+    {
+        NativeCharacterVitals party = CreateParty(withTechniqueCommands: true);
+        byte[] kernel = CreateKernel();
+        NativeCharacterVitals first = StrategicAutoPlayParty.Prepare(party, 3, kernel, seedScan: true);
+        Assert.Equal(25, (byte)(first.Records[0].Junction.Commands >> 16));
+        HashSet<int> used = [BattleSession.StrategicAutoPlayActionKey(BattleAbility.NativeCommand, 26 << 16)];
+        NativeCharacterVitals second = StrategicAutoPlayParty.Prepare(first, 3, kernel, seedScan: false, usedActions: used, completedBattles: 1);
+
+        Assert.Equal(24, (byte)(second.Records[0].Junction.Commands >> 16));
+        Assert.Equal(22, (byte)(second.Records[1].Junction.Commands >> 16));
+        Assert.Equal(21, (byte)(second.Records[2].Junction.Commands >> 16));
+        Assert.All(second.Records.Take(3), row =>
+        {
+            Assert.Equal(20, (byte)row.Junction.Commands);
+            Assert.Equal(23, (byte)(row.Junction.Commands >> 8));
+        });
+        Assert.Same(second, StrategicAutoPlayParty.Prepare(second, 3, kernel, seedScan: false, usedActions: used, completedBattles: 1));
+    }
+
+    private static NativeCharacterVitals CreateParty(bool withTechniqueCommands = false)
     {
         NativeStatCurve curve = new(100, 0, 1, 10, 10);
         NativeStatModifier modifier = new(0, 0, 0);
         const ulong learnedLow = (1UL << 2) | (1UL << 10) | (1UL << 12) | (1UL << 20) | (1UL << 21) | (1UL << 22) | (1UL << 23);
-        NativeGuardianForceLearnedBank learned = new(learnedLow, 1UL << (81 - 64));
+        ulong techniques = withTechniqueCommands ? (1UL << 24) | (1UL << 25) : 0;
+        NativeGuardianForceLearnedBank learned = new(learnedLow | techniques, 1UL << (81 - 64));
         return new NativeCharacterVitals
         {
             Version = 1,
@@ -65,7 +87,7 @@ public sealed class StrategicAutoPlayPartyTests
             DreamEnabled = false,
             GuardianForces = Enumerable.Range(0, 16).Select(id => new NativeGuardianForceVital(0, (byte)(id < 5 ? 1 : 0), 10, learned, 10, new byte[21].ToImmutableArray(), 0, 0)).ToArray(),
             Definitions = new NativeStatDefinitions(Enumerable.Repeat(curve, 11).ToImmutableArray(), new byte[57].ToImmutableArray(), Enumerable.Repeat(modifier, 19).ToImmutableArray(), Enumerable.Repeat(curve, 16).ToImmutableArray(), Enumerable.Repeat(modifier, 9).ToImmutableArray()),
-            MenuDefinitions = new NativeGuardianForceMenuDefinitions(Enumerable.Range(0, 16).Select(_ => Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray()).ToImmutableArray(), new byte[116].ToImmutableArray(), [2, 3, 4, 6, .. Enumerable.Repeat((byte)0, 15)], new byte[5].ToImmutableArray()),
+            MenuDefinitions = new NativeGuardianForceMenuDefinitions(Enumerable.Range(0, 16).Select(_ => Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray()).ToImmutableArray(), new byte[116].ToImmutableArray(), [2, 3, 4, 6, withTechniqueCommands ? (byte)29 : (byte)0, withTechniqueCommands ? (byte)26 : (byte)0, .. Enumerable.Repeat((byte)0, 13)], new byte[5].ToImmutableArray()),
             DreamWeapons = new byte[3],
             JunctionPartyBackup = new byte[6]
         };

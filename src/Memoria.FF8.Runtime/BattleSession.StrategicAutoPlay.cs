@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies, int Scanned, int EligibleUnscanned, int DrawEntries, int Stocked, int EligibleUnstocked);
+public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies, int Scanned, int EligibleUnscanned, int DrawEntries, int Stocked, int EligibleUnstocked, int MagicCommandOwners = 0, int DrawCommandOwners = 0);
 
 public sealed partial class BattleSession
 {
@@ -12,6 +12,8 @@ public sealed partial class BattleSession
     private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayDrawable = [];
     private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayGathered = [];
     private readonly HashSet<int> strategicAutoPlayCompletedUses = [];
+    private readonly HashSet<string> strategicAutoPlayMagicOwners = new(StringComparer.Ordinal);
+    private readonly HashSet<string> strategicAutoPlayDrawOwners = new(StringComparer.Ordinal);
     private bool strategicAutoPlayObserving;
 
     public static int StrategicAutoPlayActionKey(BattleAbility ability, int action) => ((int)ability << 24) | action;
@@ -22,13 +24,19 @@ public sealed partial class BattleSession
         ? child.Slots[index].ReadWord(12)
         : null;
 
+    public ushort? StrategicAutoPlayPhoenixAge => Presentation?.Graphics?.OriginalEffect is { Binding.Entry: NativeBattleEffect140Profile.Entry } effect &&
+        effect.Pools.FirstOrDefault(pool => pool.DescriptorAddress == 0x2517AD8) is { Head: int index } main
+        ? main.Slots[index].ReadWord(0xC)
+        : null;
+
     public BattleStrategicAutoPlayProgress ReadStrategicAutoPlayProgress()
     {
         HashSet<string> scanned = ScanKnowledge.Observations.Where(observation => observation.Observer == BattleObserverSide.Party).Select(observation => observation.TargetId).ToHashSet(StringComparer.Ordinal);
         int stocked = strategicAutoPlayDrawable.Count(entry => entry.Spell >= 64
             ? guardianForces.GetValueOrDefault(entry.Spell - 64)?.Acquired == true
             : strategicAutoPlayGathered.Contains(entry));
-        return new(EncounterId, strategicAutoPlayEnemies.Count, scanned.Count, strategicAutoPlayScannable.Count(enemy => !scanned.Contains(enemy)), strategicAutoPlayDrawEntries.Count, stocked, strategicAutoPlayDrawable.Count - stocked);
+        return new(EncounterId, strategicAutoPlayEnemies.Count, scanned.Count, strategicAutoPlayScannable.Count(enemy => !scanned.Contains(enemy)),
+            strategicAutoPlayDrawEntries.Count, stocked, strategicAutoPlayDrawable.Count - stocked, strategicAutoPlayMagicOwners.Count, strategicAutoPlayDrawOwners.Count);
     }
 
     private void ObserveStrategicAutoPlayCompletion(BattleActionPresentation action)
@@ -91,6 +99,8 @@ public sealed partial class BattleSession
             strategicAutoPlayEnemies.Add(enemy.Id);
             strategicAutoPlayDrawEntries.UnionWith(enemy.NativeDrawSlots.Where(slot => slot.Id > 0).Select(slot => (enemy.Id, (int)slot.Id)));
         }
+        strategicAutoPlayMagicOwners.UnionWith(allies.Where(actor => actor.IsActive && actor.Abilities.Contains(BattleAbility.Magic) && !IsPlayerCommandSealed(actor, 2)).Select(actor => actor.Id));
+        strategicAutoPlayDrawOwners.UnionWith(allies.Where(actor => actor.IsActive && actor.Abilities.Contains(BattleAbility.Draw) && !IsPlayerCommandSealed(actor, 6)).Select(actor => actor.Id));
         BattleCombatant[] targets = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive && !enemy.Untargetable).ToArray();
         BattleCombatant[] ready = ReadyPlayerCommandOrder.Where(actor => GetGuardianForm(actor.Id) is null).ToArray();
         if (targets.Length == 0 || ready.Length == 0 || allies.Any(actor => actor.IsBusy))
@@ -368,7 +378,7 @@ public sealed partial class BattleSession
         {
             double ScoreRecipient(BattleCombatant recipient)
             {
-                return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native);
+                return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native, fresh);
             }
 
             double score = ScoreRecipient(target);
@@ -415,6 +425,21 @@ public sealed partial class BattleSession
         {
             return !urgentOnly && injured && CanUseInvincibilityItem(actor, action, target) ? target.MaximumHp * 0.45 : 0;
         }
+        if (!urgentOnly && fresh && native.Command == 23 && injured && (NativeBattleStatusBits(target) & 0x80000) == 0)
+        {
+            return target.MaximumHp * 0.35;
+        }
+        if (!urgentOnly && fresh && native.Command == 24 && target.CurrentHp * 4L >= target.MaximumHp * 3L &&
+            enemies.Count(enemy => enemy.IsActive && enemy.IsAlive && !enemy.Untargetable) >= 2 &&
+            (NativeSavedStatusBits(target) & 0x20) == 0)
+        {
+            return target.MaximumHp * 0.15;
+        }
+        if (!urgentOnly && fresh && IsExpandedMiniMogAction(native) && ReadMiniMogFailure() is null &&
+            target.EquipmentIds.Any(id => guardianForces.GetValueOrDefault(id) is { Acquired: true } gf && gf.HitPoints * 2 <= gf.MaximumHitPoints))
+        {
+            return target.MaximumHp * 0.35;
+        }
         if (!urgentOnly && fresh && native.UsesMagicDamageFormula && native.Power == 0)
         {
             const uint beneficial = 0x60172u;
@@ -428,7 +453,7 @@ public sealed partial class BattleSession
         return score;
     }
 
-    private double ScoreStrategicOffense(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native)
+    private double ScoreStrategicOffense(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native, bool fresh = true)
     {
         ushort saved = NativeSavedStatusBits(target);
         uint statuses = NativeBattleStatusBits(target);
@@ -438,8 +463,47 @@ public sealed partial class BattleSession
         }
         if (IsExpandedTargetedSpecial(native))
         {
-            return native.AttackType == 17 && CanTargetExpandedSpecial(native, target) && target.NativeSpecial is { } special &&
-                (special.CommonCard != 255 || special.RareCard != 255) && target.CurrentHp * 4L <= target.MaximumHp ? target.CurrentHp * 1.5 : 0;
+            if (!fresh || !CanTargetExpandedSpecial(native, target) || target.NativeSpecial is not { } special)
+            {
+                return 0;
+            }
+            if (native.AttackType == 17)
+            {
+                return (special.CommonCard != 255 || special.RareCard != 255) && target.CurrentHp * 4L <= target.MaximumHp ? target.CurrentHp * 1.5 : 0;
+            }
+            if (target.NativeAi is { } ai && !special.DevourEffects.IsDefaultOrEmpty && (uint)ai.LevelBand < special.DevourEffects.Length && special.DevourEffects[ai.LevelBand] is byte id &&
+                id < definition.NativeDevourEffects.Length && definition.NativeDevourEffects[id] is { Effect: 30 } diet && target.CurrentHp * 2L <= actor.CurrentHp)
+            {
+                bool growth = diet.StatFlags != 0 || diet.HitPointBonus != 0;
+                bool useful = growth ? actor.NativeGrowth is not null : actor.CurrentHp < actor.MaximumHp && diet.Quantity != 0;
+                return useful && (saved & 4) == 0 ? target.CurrentHp * 1.25 : 0;
+            }
+            return 0;
+        }
+        if (native.Command == 33)
+        {
+            return fresh && target.Level >= actor.Level + 5 && target.CurrentHp * 2L >= target.MaximumHp && (target.NativeCombatantFlags & 0x8000) == 0
+                ? target.MaximumHp * 0.35
+                : 0;
+        }
+        if (action.Ability == BattleAbility.Item && native.AttackType == 14)
+        {
+            if (!fresh || native.ActionId == 30 && (definition.NativePocketStation is not { } pocket || (pocket.Flags & 3) != 1) ||
+                native.ActionId != 30 && !HasAcquiredGuardianForce ||
+                native.ActionId == 31 && (definition.NativeSavedBattleFlagsKnownMask != 255 || definition.NativeFieldBattleRules is not byte rules || (rules & 0x40) != 0 ||
+                    !allies.Any(member => member.IsActive && !member.IsAlive && (NativeSavedStatusBits(member) & 0x40) == 0)))
+            {
+                return 0;
+            }
+            BattleIndependentGuardianInvocation invocation = PrepareIndependentGuardianInvocation(actor, native);
+            if (invocation.Action is not { } summon)
+            {
+                return 0;
+            }
+            double revival = native.ActionId == 31 ? allies.Where(member => member.IsActive && !member.IsAlive && (NativeSavedStatusBits(member) & 0x40) == 0).Sum(member => member.MaximumHp) : 0;
+            action = action with { Level = invocation.Level };
+            native = summon;
+            return ScoreStrategicOffense(actor, target, action, native, fresh) + revival;
         }
 
         if ((saved & 0x40) != 0 && native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32)
