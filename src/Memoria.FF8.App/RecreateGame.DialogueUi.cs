@@ -12,6 +12,7 @@ internal sealed partial class RecreateGame
     private UiView? timerUi;
     private UiLabel? timerUiText;
     private readonly DialoguePageCache dialoguePages = new();
+    private readonly FieldDialogueInput fieldDialogueInput = new();
 
     private (IReadOnlyList<DialogueVisualPage> Pages, DialoguePager Pager) GetDialoguePages(DialogueState dialogue)
     {
@@ -145,15 +146,37 @@ internal sealed partial class RecreateGame
         return presentation.Pager.IsPageRevealed(presentation.Pages[presentation.Pager.PageIndex]);
     }
 
-    private bool AdvanceDialoguePages()
+    private bool UpdateFieldDialogueInput(InputFrame input, ushort heldButtons, bool allowVoiceAdvance)
     {
-        var channels = VisibleDialogues.Select(dialogue =>
+        DialogueState? dialogue = events!.CurrentDialogue;
+        DialoguePresentation.UpdateDraft(dialogue, ref presentedDialogue, session.State.DialogueDraft, ref selectedChoice, ref enteredName, events.PendingNameDefault ?? "Squall");
+        if (allowVoiceAdvance && dialogue is { CanConfirm: true, FirstChoice: null, IsNamePrompt: false } && !input.Confirm && !input.Cancel && !input.CardChallenge && CanVoiceAutoAdvance(dialogue))
+        {
+            input = input with { Confirm = true };
+        }
+        bool hasAutomaticDialogue = (input.Confirm || input.CardChallenge) && events.DialogueTemplates.Any(item => item.CanConfirm && item.FirstChoice is null && !item.IsNamePrompt);
+        var routed = fieldDialogueInput.Route(dialogue, hasAutomaticDialogue, input, heldButtons, AdvanceDialoguePages, ref selectedChoice, enteredName);
+        if (!options.ControlStep && (events.ButtonInput?.PhysicalHeld ?? 0) != routed.HeldButtons)
+        {
+            world!.Apply(new PlayerAction(PlayerActionKind.FieldButtons, routed.HeldButtons));
+        }
+        if (routed.Action is { } action && world!.Apply(action).Accepted && dialogue is not null && (dialogue.FirstChoice is null || action.Kind == PlayerActionKind.Choose))
+        {
+            dialoguePages.Complete(dialogue);
+            session.SetDialogueDraft(null);
+        }
+        return routed.Handled;
+    }
+
+    private bool AdvanceDialoguePages(bool includeChoices = true)
+    {
+        var channels = VisibleDialogues.Where(dialogue => dialogue.CanConfirm && (includeChoices || dialogue.FirstChoice is null)).Select(dialogue =>
         {
             var presentation = GetDialoguePages(dialogue);
             return (Dialogue: dialogue, presentation.Pager, presentation.Pages);
         }).ToArray();
         bool revealed = false;
-        foreach (var channel in channels.Where(channel => channel.Dialogue.CanConfirm))
+        foreach (var channel in channels)
         {
             revealed |= channel.Pager.RevealCurrentPage(channel.Pages[channel.Pager.PageIndex]);
         }

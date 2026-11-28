@@ -578,15 +578,7 @@ public sealed partial class EventEngine
         }
         if (dialogue.FirstChoice is null && !dialogue.IsNamePrompt)
         {
-            //529FF0 broadcasts the same global confirm edge to ready automatic windows.
-            foreach (DialogueState automatic in dialogues.Values.Where(item => item.CanConfirm && CanReceiveDialogueInput(item) && item.FirstChoice is null && !item.IsNamePrompt && (NativeRuntimeProfile is not { IsVerified: true } || NativeDialogueChannelOccupied(item.Channel))).ToArray())
-            {
-                RecordDialogueOutcome(automatic, null, null);
-                if (!TryConfirmNativeBlockingDialogue(automatic, null))
-                {
-                    CloseDialogue(automatic.Channel);
-                }
-            }
+            ConfirmAutomaticDialogues();
             return;
         }
         if (dialogue.FirstChoice is int first)

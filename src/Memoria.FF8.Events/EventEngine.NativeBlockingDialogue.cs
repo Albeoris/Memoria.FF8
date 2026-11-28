@@ -92,14 +92,7 @@ public sealed partial class EventEngine
         //Persistent MESSYNC closes in529900; selected choices close in their VM poll.
         if (ButtonInput?.Pressed is ushort pressed && (pressed & 0xC0) != 0)
         {
-            foreach (DialogueState automatic in dialogues.Values.Where(item => item.CanConfirm && CanReceiveDialogueInput(item) && item.FirstChoice is null && !item.IsNamePrompt && (NativeRuntimeProfile is not { IsVerified: true } || NativeDialogueChannelOccupied(item.Channel))).ToArray())
-            {
-                RecordDialogueOutcome(automatic, null, null);
-                if (!TryConfirmNativeBlockingDialogue(automatic, null))
-                {
-                    CloseDialogue(automatic.Channel);
-                }
-            }
+            ConfirmAutomaticDialogues();
         }
         foreach (Fiber fiber in fibers)
         {
@@ -118,6 +111,26 @@ public sealed partial class EventEngine
                 CloseDialogue(consumer.Channel);
             }
         }
+    }
+
+    private bool ConfirmAutomaticDialogues(bool textPresented = false, ushort mappedPulse = 0)
+    {
+        // 529FF0 broadcasts confirmation to eligible automatic windows. The graphical host
+        // can acknowledge text it has fully displayed using its own font and reveal cadence.
+        DialogueState[] ready = dialogues.Values.Where(item => item.CanConfirm && item.FirstChoice is null && !item.IsNamePrompt && (textPresented ? item.NativeWindow is not { Delta: < 0 } : CanReceiveDialogueInput(item)) && (NativeRuntimeProfile is not { IsVerified: true } || NativeDialogueChannelOccupied(item.Channel))).ToArray();
+        if (ready.Length > 0 && mappedPulse != 0)
+        {
+            QueueButtonEdge(mappedPulse);
+        }
+        foreach (DialogueState automatic in ready)
+        {
+            RecordDialogueOutcome(automatic, null, null);
+            if (!TryConfirmNativeBlockingDialogue(automatic, null))
+            {
+                CloseDialogue(automatic.Channel);
+            }
+        }
+        return ready.Length > 0;
     }
     private bool PollNativeBlockingDialogue(Fiber fiber)
     {

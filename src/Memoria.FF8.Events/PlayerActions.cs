@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Events;
@@ -67,7 +68,11 @@ public enum PlayerTriggerKind
     NativeGameOver
 }
 
-public sealed record PlayerAction(PlayerActionKind Kind, int Value = 0, string? Text = null, float Horizontal = 0, float Vertical = 0, int Frames = 1, int? Quantity = null, float CameraHorizontal = 0, bool WaitWhilePlayable = false, ushort WorldButtons = 0);
+public sealed record PlayerAction(PlayerActionKind Kind, int Value = 0, string? Text = null, float Horizontal = 0, float Vertical = 0, int Frames = 1, int? Quantity = null, float CameraHorizontal = 0, bool WaitWhilePlayable = false, ushort WorldButtons = 0)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DialogueTextPresented { get; init; }
+}
 public sealed record PlayerTrigger(PlayerTriggerKind Kind, int FieldId, long Frame, int? MessageId, string? Text);
 public sealed record PlayerActionResult(bool Accepted, PlayerTrigger Trigger, int FramesAdvanced, string? Detail = null, bool NativeInputObserved = false);
 public sealed record PlayerActionObservation(long Index, int FieldId, long Frame, PlayerAction Action, PlayerActionResult Result);
@@ -242,6 +247,16 @@ public sealed partial class EventEngine
             {
                 switch (action.Kind)
                 {
+                    case PlayerActionKind.CardChallenge when action.DialogueTextPresented:
+                    case PlayerActionKind.Confirm when action.DialogueTextPresented:
+                    case PlayerActionKind.Cancel when action.DialogueTextPresented:
+                        accepted = ConfirmAutomaticDialogues(textPresented: true, mappedPulse: action.Kind switch
+                        {
+                            PlayerActionKind.Confirm => 0x40,
+                            PlayerActionKind.Cancel => 0x10,
+                            _ => 0
+                        });
+                        break;
                     case PlayerActionKind.CardChallenge:
                         accepted = SelectInteractionTarget() is int cardTarget && (action.Value < 0 || action.Value == cardTarget) && TalkTo(cardTarget, true);
                         if (accepted)

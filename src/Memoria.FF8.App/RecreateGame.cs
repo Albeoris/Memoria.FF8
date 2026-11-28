@@ -682,9 +682,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 movieDiscIndex = movieClock.SourceDiscIndex;
                 error = null;
             }
-            if (!automatic && world is not null && !options.ControlStep && (world.Events.ButtonInput?.PhysicalHeld ?? 0) != keyboard.HeldFieldButtons)
+            if (!automatic && world?.HasCurrentFieldAllocation == true)
             {
-                world.Apply(new PlayerAction(PlayerActionKind.FieldButtons, keyboard.HeldFieldButtons));
+                UpdateFieldDialogueInput(input, keyboard.HeldFieldButtons, allowVoiceAdvance: false);
             }
             int playbackField = session.State.FieldId;
             int playbackMovie = session.State.MovieIndex;
@@ -789,32 +789,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 UpdatePartyMenu(elapsed, input);
                 return;
             }
-            ushort fieldButtons = locationMovement.FilterButtons(keyboard.HeldFieldButtons);
-            if (!options.ControlStep && (events!.ButtonInput?.PhysicalHeld ?? 0) != fieldButtons)
-            {
-                world.Apply(new PlayerAction(PlayerActionKind.FieldButtons, fieldButtons));
-            }
-            UpdateDialoguePages(elapsed);
             SynchronizeFieldVoices();
-            DialogueState? dialogue = events!.CurrentDialogue;
             NativeLimitProgress? previousLimits = session.State.LimitProgress;
-            DialoguePresentation.UpdateDraft(dialogue, ref presentedDialogue, session.State.DialogueDraft, ref selectedChoice, ref enteredName, events.PendingNameDefault ?? "Squall");
-            if (dialogue is { CanConfirm: true, IsNamePrompt: false })
-            {
-                if (dialogue.FirstChoice is null && !input.Confirm && !input.Cancel && CanVoiceAutoAdvance(dialogue))
-                {
-                    input = input with { Confirm = true };
-                }
-                if (DialoguePresentation.ResolveInput(dialogue, input, ref selectedChoice, enteredName) is PlayerAction action && !AdvanceDialoguePages())
-                {
-                    if (world.Apply(action).Accepted)
-                    {
-                        dialoguePages.Complete(dialogue);
-                        session.SetDialogueDraft(null);
-                    }
-                }
-            }
-            else if (events.IsUserControlEnabled)
+            bool handledDialogue = UpdateFieldDialogueInput(input, locationMovement.FilterButtons(keyboard.HeldFieldButtons), allowVoiceAdvance: true);
+            UpdateDialoguePages(elapsed);
+            if (!handledDialogue && events.IsUserControlEnabled)
             {
                 ActorState? player = events.PlayerActor;
                 if (player is { Active: true, Visible: true })
