@@ -226,8 +226,12 @@ internal sealed partial class RecreateGame
             bool separateHost = change.Candidate is not null;
             if (separateHost)
             {
-                if (prepared && !candidate.Mods.CommitPending())
+                if (prepared && !candidate.Mods.CommitPending(out bool superseded))
                 {
+                    if (superseded)
+                    {
+                        return;
+                    }
                     throw LanguagePreparationFailure(candidate);
                 }
                 if (candidate.LanguageProfile != profile || !PublishedLanguageMatches(candidate, packageId, change.PreviousPackageId))
@@ -270,9 +274,13 @@ internal sealed partial class RecreateGame
             else
             {
                 selected.Save(LanguageSettingsPath);
-                if (prepared && !candidate.Mods.CommitPending())
+                if (prepared && !candidate.Mods.CommitPending(out bool superseded))
                 {
                     preferences.Save(LanguageSettingsPath);
+                    if (superseded)
+                    {
+                        return;
+                    }
                     throw LanguagePreparationFailure(candidate);
                 }
             }

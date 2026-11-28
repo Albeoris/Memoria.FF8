@@ -428,8 +428,15 @@ public sealed class GameLanguageDistributionTests : IDisposable
             GameLanguageOffer original = Inventory(library, activated).Groups.Single(group => group.DisplayTag == "en").Offers[0];
             using LanguageSelectionChange switchBack = activated.StageLanguageSelection(original, null, offer.ToChoice(packageId));
             Assert.True(activated.PreparePending(force: true));
+            activated.RequestRefresh();
+            Assert.False(activated.CommitPending(out bool superseded));
+            Assert.True(superseded);
+            Assert.Contains(activated.Catalog.Packages, package => package.Id == packageId && package.Status == ModEffectiveStatus.Active);
+            Assert.True(activated.PreparePending(force: true));
+            Assert.True(activated.PendingLanguageMatches(null, packageId));
             Assert.True(activated.CommitPending());
             switchBack.Commit();
+            Assert.Contains(activated.Catalog.Packages, package => package.Id == packageId && package.Status == ModEffectiveStatus.Disabled);
             Assert.Contains(activated.Catalog.Packages, package => package.Id == media.RuntimePackageId && package.Status == ModEffectiveStatus.Disabled);
         }
         if (update is null)

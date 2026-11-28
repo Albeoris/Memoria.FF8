@@ -622,6 +622,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
     /// <summary>Publishes only on the thread which constructed this runtime, after all preparation succeeded.</summary>
     public bool CommitPending()
     {
+        return CommitPending(out _);
+    }
+
+    /// <summary>Reports when a new refresh superseded a prepared generation before publication.</summary>
+    public bool CommitPending(out bool superseded)
+    {
         if (Environment.CurrentManagedThreadId != ownerThread)
         {
             throw new InvalidOperationException("Mod generations must be committed on the runtime's owning thread.");
@@ -632,8 +638,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
         lock (gate)
         {
             ThrowIfDisposed();
+            superseded = false;
             if (explicitTextureImport is not null || pending is null || reloadRequested)
             {
+                superseded = explicitTextureImport is null && pending is not null && reloadRequested && updateOutcome == ModUpdateOutcome.Updating;
                 return false;
             }
             try

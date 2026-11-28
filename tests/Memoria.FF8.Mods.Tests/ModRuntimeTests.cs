@@ -341,7 +341,8 @@ public sealed class ModRuntimeTests : IDisposable
         reject = true;
         Assert.True(runtime.SetEnabled("Demaster/example", false).Success);
         Assert.True(runtime.PreparePending());
-        Assert.False(runtime.CommitPending());
+        Assert.False(runtime.CommitPending(out bool superseded));
+        Assert.False(superseded);
         Assert.Same(original, runtime.Catalog);
         Assert.True(runtime.IsReloadPending);
     }
