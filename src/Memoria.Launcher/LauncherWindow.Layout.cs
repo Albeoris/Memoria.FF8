@@ -195,6 +195,7 @@ internal sealed partial class LauncherWindow
         installationContent.Children.Add(selection);
         installationContent.Children.Add(installationProblem);
         installationContent.Children.Add(cancel);
+        installationContent.Children.Add(CreateGameLanguageControl());
         content.Children.Add(LauncherCard("Game installation", "English Steam (2013) or Remastered. Remastered support is partial.", installationContent));
 
         return content;
@@ -249,9 +250,6 @@ internal sealed partial class LauncherWindow
         graphics.Children.Add(graphicsStatus);
         graphics.Children.Add(tryAuto);
         page.Children.Add(LauncherCard("Graphics backend", "Choose the renderer for the shared engine.", graphics));
-
-        page.Children.Add(LauncherCard("Language", "Choose an original edition or a translation for the selected installation.", gameLanguage));
-
 
         achievementsLocalOnly.Margin = new Thickness(0);
         achievementsLocalOnly.Content = "Keep achievements local";

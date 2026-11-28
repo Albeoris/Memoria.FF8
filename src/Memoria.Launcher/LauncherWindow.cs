@@ -77,7 +77,6 @@ internal sealed partial class LauncherWindow : Window
             await Task.WhenAll(ValidateSelectionAsync(), RecheckOfficialModSelectionAsync());
         };
         achievementsLocalOnly.IsCheckedChanged += (_, _) => SaveSelection();
-        gameLanguage.Click += async (_, _) => await OpenGameLanguagesAsync();
         graphicsBackend.ItemsSource = GraphicsBackendSelection.Available(HostPlatforms.Current);
         graphicsBackend.SelectionChanged += async (_, _) => await SaveGraphicsBackendAsync();
         tryAuto.Click += async (_, _) => await TryAutoAsync();

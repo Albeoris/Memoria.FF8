@@ -1,7 +1,9 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Assets.Localization;
@@ -15,15 +17,49 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private readonly Button gameLanguage = new() { Content = "Choose language…", MinHeight = 32 };
+    private readonly Button gameLanguage = new() { IsEnabled = false, MinHeight = 32, Padding = new Thickness(12, 4), Background = LauncherBackground };
+    private readonly TextBlock gameLanguageTitle = new() { Text = "Choose language…", Foreground = LauncherText };
+    private readonly TextBlock gameLanguageUpdate = new() { IsVisible = false, FontSize = 11, Foreground = LauncherSuccess };
 
     private GameLanguageProfile? LauncherLanguageProfile => EffectiveResourceLanguage is { } language ? new(selectedResourceLanguages.Edition.ToString(), language) : null;
 
+    private Control CreateGameLanguageControl()
+    {
+        gameLanguage.Content = new StackPanel { Spacing = 2, Children = { gameLanguageTitle, gameLanguageUpdate } };
+        gameLanguage.Click += async (_, _) => await OpenGameLanguagesAsync();
+        ToolTip.SetTip(gameLanguage, "Choose an original edition or a translation for the selected installation.");
+        TextBlock label = new() { Text = "Language", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
+        AutomationProperties.SetLabeledBy(gameLanguage, label);
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { label, gameLanguage } };
+    }
+
     private void UpdateGameLanguageControl()
     {
-        gameLanguage.IsEnabled = !busy && LauncherLanguageProfile is not null;
-        string? tag = selectedLanguageChoice?.Profile == LauncherLanguageProfile ? selectedLanguageChoice?.DisplayTag : LauncherLanguageProfile?.ResourceLanguage;
-        gameLanguage.Content = tag is not null ? LanguageName(tag) + "…" : "Choose language…";
+        GameLanguageProfile? profile = LauncherLanguageProfile;
+        gameLanguage.IsEnabled = !busy && profile is not null;
+        string? tag = selectedLanguageChoice?.Profile == profile ? selectedLanguageChoice?.DisplayTag : profile?.ResourceLanguage;
+        gameLanguageTitle.Text = tag is not null ? LanguageName(tag) + "…" : "Choose language…";
+
+        string? update = null;
+        if (selectedLanguageChoice?.PackageId is not null && profile is not null && launcherModTarget is { } target && target.Profile == profile
+            && installations.SelectedItem is GameInstallation installation && LauncherCapabilities.PathComparer.Equals(target.Directory, installation.Directory)
+            && launcherModLibrary?.View.LanguageEntries is { Count: > 0 } entries)
+        {
+            GameLanguageOffer? offer = CreateLauncherLanguageInventory(profile, entries).Groups.SelectMany(group => group.Offers)
+                .FirstOrDefault(offer => offer.CanUpdate && IsCurrentGameLanguage(offer));
+            if (offer is { Release: { } release, Version: { } version })
+            {
+                update = release.CompareVersion(version) is > 0 ? $"Update to {release.Version}" : "Update available";
+            }
+        }
+        gameLanguageUpdate.Text = update;
+        gameLanguageUpdate.IsVisible = update is not null;
+        AutomationProperties.SetName(gameLanguage, update is null ? gameLanguageTitle.Text : $"{gameLanguageTitle.Text} {update}");
+    }
+
+    private GameLanguageInventory CreateLauncherLanguageInventory(GameLanguageProfile profile, IReadOnlyList<RemoteModEntry> entries)
+    {
+        return GameLanguageInventory.Create(selectedResourceLanguages.NativeProfiles, profile, launcherMods?.InstalledPackages ?? [], [], entries);
     }
 
     private async Task OpenGameLanguagesAsync()
@@ -90,7 +126,7 @@ internal sealed partial class LauncherWindow
             lastEntries = entries;
             lastGeneration = generation;
             branches.Children.Clear();
-            GameLanguageInventory inventory = GameLanguageInventory.Create(selectedResourceLanguages.NativeProfiles, profile, launcherMods?.InstalledPackages ?? [], [], entries);
+            GameLanguageInventory inventory = CreateLauncherLanguageInventory(profile, entries);
             foreach (GameLanguageGroup group in inventory.Groups)
             {
                 bool activeLanguage = group.Offers.Any(IsCurrentGameLanguage);

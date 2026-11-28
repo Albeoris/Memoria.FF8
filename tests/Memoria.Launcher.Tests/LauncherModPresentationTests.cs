@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Text;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
@@ -9,12 +10,109 @@ using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 
 namespace Memoria.Launcher.Tests;
 
 [Collection("Incident dialog UI")]
 public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture)
 {
+    [Fact]
+    public async Task PlayShowsUpdatesOnlyForTheSelectedLanguageInTheCurrentInstallation()
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = DistributionPaths.GetFullPath(Path.Combine(Path.GetTempPath(), "launcher-language-" + Guid.NewGuid().ToString("N")));
+            string modsRoot = Path.Combine(root, "Mods");
+            string install = Path.Combine(modsRoot, "Junction", "ILP");
+            Directory.CreateDirectory(Path.Combine(install, "Assets", "movies"));
+            LauncherWindow window = new();
+            try
+            {
+                Guid id = Guid.Parse("3d7436a1-2cd7-4503-821a-910b0f7aa7e3");
+                File.WriteAllText(Path.Combine(install, "Assets", "movies", "intro.cam"), "fixture");
+                File.WriteAllText(Path.Combine(install, "mod.xml"), $"""
+                    <ModInfo><Name>ILP</Name><ID>{id}</ID><Version>1.8</Version>
+                    <GameLanguage>EN</GameLanguage><ModFolder Folder="Assets" />
+                    <ConfigOption><Type>List</Type><Default>2</Default><ID>Language</ID><Name>Language</Name>
+                    <Option Value="2" Name="French" /></ConfigOption></ModInfo>
+                    """);
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                mods.PreparePending(force: true);
+                mods.CommitPending();
+                ModPackage package = Assert.Single(mods.InstalledPackages);
+                GameLanguageProfile profile = new("Classic", "en");
+                GameLanguageGroup group = GameLanguageInventory.Create([profile], profile, [package], [], []).Groups.Single(group => group.DisplayTag == "fr");
+                GameLanguageOffer offer = Assert.Single(group.Offers);
+                using (LanguageSelectionChange change = mods.StageLanguageSelection(offer, package.Id, null))
+                {
+                    mods.PreparePending(force: true);
+                    mods.CommitPending();
+                    change.Commit();
+                }
+                Assert.True(mods.PendingLanguageMatches(package.Id, null));
+
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true);
+                await library.StopAsync();
+                Set(window, "launcherMods", mods);
+                Set(window, "launcherModLibrary", library);
+                Set(window, "launcherModTarget", (root, profile));
+                Set(window, "updatingInstallationSelection", true);
+                Set(window, "selectedResourceLanguages", new InstalledResourceLanguages(GameDataEdition.Classic, "en", ["en"]));
+                Set(window, "configuredResourceLanguage", "en");
+                Set(window, "selectedLanguageChoice", offer.ToChoice(package.Id));
+                GameInstallation first = new(root, "Classic");
+                GameInstallation second = new(Path.Combine(root, "other"), "Classic");
+                ComboBox installations = Get<ComboBox>(window, "installations");
+                installations.ItemsSource = new[] { first, second };
+                installations.SelectedItem = first;
+                Set(window, "resourceLanguageInstallationDirectory", first.Directory);
+
+                Button language = Get<Button>(window, "gameLanguage");
+                TextBlock update = Get<TextBlock>(window, "gameLanguageUpdate");
+                TabItem[] tabs = Get<TabControl>(window, "launcherPages").Items.OfType<TabItem>().ToArray();
+                Assert.Contains(language, ((Control)tabs.Single(tab => Equals(tab.Header, "Play")).Content!).GetLogicalDescendants());
+                Assert.DoesNotContain(language, ((Control)tabs.Single(tab => Equals(tab.Header, "Settings")).Content!).GetLogicalDescendants());
+
+                void PublishCatalog(long revision, string version)
+                {
+                    RemoteModEntry entry = new(RemoteModCatalogAdapter.SourceId, id, "ILP", version) { Tags = ["language", "French"] };
+                    ModLibrarySnapshot snapshot = new(revision, new([entry], null, false, false, null), [], "Classic/en/test", true) { LanguageEntries = [entry] };
+                    typeof(ModLibraryService).GetField("view", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(library, snapshot);
+                    typeof(LauncherWindow).GetMethod("PollLauncherMods", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null);
+                }
+
+                PublishCatalog(1, "1.8");
+                Assert.Equal("French…", AutomationProperties.GetName(language));
+                Assert.False(update.IsVisible);
+
+                PublishCatalog(2, "1.9");
+                Assert.Equal("French… Update to 1.9", AutomationProperties.GetName(language));
+                Assert.True(update.IsVisible);
+
+                Set(window, "selectedLanguageChoice", new GameLanguageChoice("en", "original", null, profile, null));
+                PublishCatalog(3, "1.9");
+                Assert.Equal("English…", AutomationProperties.GetName(language));
+                Assert.False(update.IsVisible);
+
+                installations.SelectedItem = second;
+                Set(window, "resourceLanguageInstallationDirectory", second.Directory);
+                Set(window, "selectedLanguageChoice", offer.ToChoice(package.Id));
+                PublishCatalog(4, "1.9");
+                Assert.Equal("French…", AutomationProperties.GetName(language));
+                Assert.False(update.IsVisible);
+            }
+            finally
+            {
+                window.Close();
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task InstalledLocalJunctionArchiveOffersDeleteWithoutAnInstallerReceipt()
     {

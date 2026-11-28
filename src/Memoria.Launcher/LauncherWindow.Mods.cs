@@ -66,6 +66,7 @@ internal sealed partial class LauncherWindow
     private ModRuntime? launcherMods;
     private ModLibraryService? launcherModLibrary;
     private string? launcherModIdentity;
+    private (string Directory, GameLanguageProfile Profile)? launcherModTarget;
     private long launcherModRevision = -1;
     private long launcherModGeneration = -1;
     private int launcherModInitialization;
@@ -376,6 +377,7 @@ internal sealed partial class LauncherWindow
             string? officialDownloads = ModLibraryProfile.OfficialDownloadsDirectory(locations.LegacyDefault, paths);
             launcherModLibrary = new ModLibraryService(Path.Combine(paths.Cache, "mod-library", targetIdentity), installer, launcherMods, profile, junction, openDownloadPage: OpenLauncherModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: true, applyPendingChanges: cancellationToken => ApplyLauncherModChangesAsync(installers, mods, cancellationToken), previousInstallers: previousInstallers, officialDownloadsDirectory: officialDownloads, refreshCatalogOnStartup: true);
             launcherModIdentity = libraryIdentity;
+            launcherModTarget = (selected.Directory, new(edition.ToString(), language));
             launcherModTimer.Start();
             PollLauncherMods();
         }
@@ -470,6 +472,8 @@ internal sealed partial class LauncherWindow
         launcherModLibrary = null;
         launcherMods = null;
         launcherModIdentity = null;
+        launcherModTarget = null;
+        UpdateGameLanguageControl();
         launcherModInitializationError = null;
         launcherModActionStatus.Text = "";
         launcherModActionStatus.IsVisible = false;
@@ -496,6 +500,7 @@ internal sealed partial class LauncherWindow
         {
             launcherModRevision = snapshot.Revision;
             launcherModGeneration = launcherMods.Catalog.Generation;
+            UpdateGameLanguageControl();
             RenderLauncherMods();
         }
     }
