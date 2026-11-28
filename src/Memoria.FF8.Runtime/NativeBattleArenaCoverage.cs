@@ -3,7 +3,7 @@ namespace Memoria.FF8.Runtime;
 /// <summary>Monotonic explicit data/unknown classification; implicit cleared holes are not classified stores.</summary>
 internal sealed class NativeBattleArenaCoverage : INativeBattleCheckpointParticipant
 {
-    internal readonly List<(int Offset, int End)> Ranges = [];
+    internal NativeBattleArenaRangeList Ranges = new();
     private readonly record struct Undo(int Index, int Kind, (int Offset, int End) Value);
     private List<Undo>? undo;
     private List<int>? marks;
@@ -90,6 +90,11 @@ internal sealed class NativeBattleArenaCoverage : INativeBattleCheckpointPartici
 
     internal void Clear()
     {
+        if (MarkCount == 0)
+        {
+            Ranges.Clear();
+            return;
+        }
         for (int index = Ranges.Count - 1; index >= 0; index--)
         {
             Delete(index);
@@ -138,20 +143,7 @@ internal sealed class NativeBattleArenaCoverage : INativeBattleCheckpointPartici
         {
             return;
         }
-        int first = 0;
-        int last = Ranges.Count;
-        while (first < last)
-        {
-            int middle = first + (last - first) / 2;
-            if (Ranges[middle].End <= offset)
-            {
-                first = middle + 1;
-            }
-            else
-            {
-                last = middle;
-            }
-        }
+        int first = Ranges.FindFirstEndingAfter(offset, includeTouching: false);
         for (int index = first; index < Ranges.Count && Ranges[index].Offset < end; index++)
         {
             var range = Ranges[index];
@@ -184,20 +176,7 @@ internal sealed class NativeBattleArenaCoverage : INativeBattleCheckpointPartici
             return;
         }
         int end = offset + length;
-        int first = 0;
-        int last = Ranges.Count;
-        while (first < last)
-        {
-            int middle = first + (last - first) / 2;
-            if (Ranges[middle].End < offset)
-            {
-                first = middle + 1;
-            }
-            else
-            {
-                last = middle;
-            }
-        }
+        int first = Ranges.FindFirstEndingAfter(offset, includeTouching: true);
         int after = first;
         while (after < Ranges.Count && Ranges[after].Offset <= end)
         {

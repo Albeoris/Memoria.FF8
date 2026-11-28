@@ -90,6 +90,68 @@ public sealed class NativeBattleArenaCoverageTests
     }
 
     [Fact]
+    public void Large_scattered_ranges_preserve_exact_boundaries_across_nested_publication_and_rollback()
+    {
+        const int byteCount = 16_384;
+        NativeBattleArenaCoverage coverage = new();
+        bool[] expected = new bool[byteCount];
+        for (int offset = 0; offset < byteCount; offset += 8)
+        {
+            coverage.Add(offset, 2);
+            expected.AsSpan(offset, 2).Fill(true);
+        }
+        var original = coverage.Ranges.ToArray();
+        coverage.BeginCheckpoint();
+        Random choices = new(591);
+        for (int index = 0; index < 1_024; index++)
+        {
+            int length = choices.Next(1, 33);
+            int offset = choices.Next(byteCount - length);
+            bool covered = choices.Next(2) == 1;
+            coverage.Reserve(2, reserveJournal: false);
+            if (covered)
+            {
+                coverage.Add(offset, length);
+            }
+            else
+            {
+                coverage.Remove(offset, length);
+            }
+            expected.AsSpan(offset, length).Fill(covered);
+        }
+        coverage.BeginCheckpoint();
+        coverage.Remove(9, 8_192);
+        expected.AsSpan(9, 8_192).Fill(false);
+        coverage.Add(200, 2_000);
+        expected.AsSpan(200, 2_000).Fill(true);
+        coverage.CommitCheckpoint();
+
+        List<(int Offset, int End)> expectedRanges = [];
+        for (int offset = 0; offset < expected.Length;)
+        {
+            if (!expected[offset])
+            {
+                offset++;
+                continue;
+            }
+            int first = offset++;
+            while (offset < expected.Length && expected[offset])
+            {
+                offset++;
+            }
+            expectedRanges.Add((first, offset));
+        }
+        Assert.Equal(expectedRanges, coverage.Ranges);
+        coverage.RollbackCheckpoint();
+        Assert.Equal(original, coverage.Ranges);
+
+        coverage.Clear();
+        Assert.Empty(coverage.Ranges);
+        coverage.Add(0, 8);
+        Assert.Equal(8, coverage.Prefix);
+    }
+
+    [Fact]
     public void Removal_preserves_touching_gaps_and_can_rollback_a_middle_write()
     {
         NativeBattleArenaCoverage coverage = new();

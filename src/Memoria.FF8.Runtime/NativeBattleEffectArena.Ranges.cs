@@ -33,16 +33,16 @@ internal readonly struct NativeBattleArenaRanges(NativeBattleArenaCoverage cover
 
     internal struct Enumerator(NativeBattleArenaCoverage coverage)
     {
-        private int index = -1;
+        private NativeBattleArenaRangeList.Enumerator ranges = coverage.Ranges.GetEnumerator();
         public NativeBattleEffectStorageRange Current
         {
             get
             {
-                var range = coverage.Ranges[index];
+                var range = ranges.Current;
                 return new(range.Offset, range.End - range.Offset);
             }
         }
-        public bool MoveNext() => ++index < coverage.Ranges.Count;
+        public bool MoveNext() => ranges.MoveNext();
     }
 }
 
