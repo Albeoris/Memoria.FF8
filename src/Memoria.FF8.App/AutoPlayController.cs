@@ -14,6 +14,14 @@ internal sealed partial class AutoPlayRunState
     public int Version { get; set; } = 1;
     public int Seed { get; set; } = 1;
     public bool? FullBattlePlaythroughOverride { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrategicCombat { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrategicScanSeeded { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HashSet<int>? StrategicCombatActions { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleStrategicAutoPlayProgress? StrategicCombatLastEncounter { get; set; }
     public long Steps { get; set; }
     public AutoPlayPlannerState Coverage { get; set; } = new();
     public string? ActiveVisit { get; set; }
@@ -109,10 +117,12 @@ internal sealed partial class AutoPlayController
         requestedBattlePolicy = fullBattlePlaythroughOverride;
         idleDeadline = new(deadlineTime ?? TimeProvider.System, MaximumIdleTime);
         this.createColdProcess = createColdProcess ?? (() => GameSession.CreateColdProcess());
+        Func<bool> strategicPartyEnabled = () => Running && StrategicCombatEnabled;
         this.getWorld = () =>
         {
             using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("World.Get");
             GameWorld world = getWorld();
+            world.ReadStrategicAutoPlayPartyEnabled = strategicPartyEnabled;
             world.Events.AutoPlayCodeEntry = advancing ? request =>
             {
                 int answer = AutoPlayDirectCodeEntry.Answer(run.DirectCodeEntry, request);
@@ -137,9 +147,13 @@ internal sealed partial class AutoPlayController
         };
         this.restore = state =>
         {
-            if ((requestedBattlePolicy ?? run.FullBattlePlaythroughOverride) is bool fullCombat)
+            if ((StrategicCombatEnabled ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride) is bool fullCombat)
             {
                 state = state with { FullBattlePlaythrough = fullCombat ? true : null };
+            }
+            if (StrategicCombatEnabled)
+            {
+                state = state with { RandomEncounters = EnableStrategicRandomEncounters(state.RandomEncounters) };
             }
             using IDisposable suspended = idleDeadline.Suspend();
             using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Restore");
@@ -174,8 +188,10 @@ internal sealed partial class AutoPlayController
     public string? Error { get; private set; }
     public string? ReproductionPath { get; private set; }
     public string? ResumeCommand => ReproductionPath is null ? null : $"--auto-play --resume \"{ReproductionPath}\"" +
+        (StrategicCombatEnabled ? " --strategic-combat" : string.Empty) +
         (CaptureBudgetMiB == DefaultCaptureBudgetMiB ? string.Empty : $" --capture-budget-mib {CaptureBudgetMiB}");
     internal AutoPlayRunState State => run;
+    internal string? LatestCheckpoint => latestBundleManifest;
     internal void WritePerformanceProfile() => performance.Write();
 
     public void Start()
@@ -199,12 +215,18 @@ internal sealed partial class AutoPlayController
     {
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
-        bool? policy = requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
-        run = new() { FullBattlePlaythroughOverride = policy };
+        bool? policy = StrategicCombat ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
+        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat };
         if (policy is bool fullCombat)
         {
             session.SetFullBattlePlaythrough(fullCombat);
             initial = initial with { FullBattlePlaythrough = fullCombat ? true : null };
+        }
+        if (StrategicCombat)
+        {
+            RandomEncounterSessionState encounters = EnableStrategicRandomEncounters(initial.RandomEncounters);
+            session.SetRandomEncounters(encounters);
+            initial = initial with { RandomEncounters = encounters };
         }
         planner = new(run.Coverage, (visit, item) => AutoPlayTraversalPolicy.PhaseOrder(visit.Region, item.Order), ProgressionEntryOrder);
         runDirectory = Path.Combine(outputDirectory, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"));
@@ -220,6 +242,11 @@ internal sealed partial class AutoPlayController
         ResetIdleDeadline();
         // This initial standalone also reproduces field allocation failures.
         SaveBundle("start", initial);
+    }
+
+    private static RandomEncounterSessionState EnableStrategicRandomEncounters(RandomEncounterSessionState? encounters)
+    {
+        return encounters is null ? new(true, NativeRandomEncounterState.FromColdProcess(), null) : encounters with { Enabled = true };
     }
 
     public void Pause()
@@ -392,7 +419,12 @@ internal sealed partial class AutoPlayController
         {
             directRetryContext.BeforeCheckpoint = ImportCheckpoint(directRetryContext.BeforeCheckpoint);
         }
-        saved.FullBattlePlaythroughOverride = requestedBattlePolicy ?? saved.FullBattlePlaythroughOverride;
+        saved.StrategicCombat |= StrategicCombat;
+        if (saved.StrategicCombat && (requestedBattlePolicy == false || FleeRandomEncounters))
+        {
+            throw new ArgumentException("This strategic combat save requires playing all battles through their native outcomes.");
+        }
+        saved.FullBattlePlaythroughOverride = saved.StrategicCombat ? true : requestedBattlePolicy ?? saved.FullBattlePlaythroughOverride;
         run.FullBattlePlaythroughOverride = saved.FullBattlePlaythroughOverride;
         GameState restoredState = ReadCheckpoint(Path.Combine(directory, saved.Snapshot));
         run = saved;
@@ -422,7 +454,7 @@ internal sealed partial class AutoPlayController
     }
 
     /// <summary>Runs immediately, bounded by wall time only for keeping the graphical host responsive.</summary>
-    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null)
+    public void Advance(int stepBudget = 256, Action<BattleSession>? advanceBattlePresentation = null, Action<float, float>? advanceMoviePresentation = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(stepBudget, 1);
         if (!Running || Paused)
@@ -441,6 +473,15 @@ internal sealed partial class AutoPlayController
                 Tick(advanceBattlePresentation is null ? null : active =>
                 {
                     advanceBattlePresentation(active);
+                    waitingForDisplay = true;
+                }, advanceMoviePresentation is null ? null : (horizontal, vertical) =>
+                {
+                    advanceMoviePresentation(horizontal, vertical);
+                    if (location.MoviePlayback != session.State.MoviePlayback || EnteredLocation(location, session.State))
+                    {
+                        ResetIdleDeadline();
+                        run.LastProgressStep = run.Steps;
+                    }
                     waitingForDisplay = true;
                 });
                 if (stopAfterCurrentBattle)
@@ -584,7 +625,7 @@ internal sealed partial class AutoPlayController
         return session.PrepareSnapshot();
     }
 
-    private void Tick(Action<BattleSession>? advanceBattlePresentation)
+    private void Tick(Action<BattleSession>? advanceBattlePresentation, Action<float, float>? advanceMoviePresentation)
     {
         GameWorld world;
         using (idleDeadline.Suspend())
@@ -596,6 +637,10 @@ internal sealed partial class AutoPlayController
                 ObserveSurveySegmentChanges(world);
             }
             world.EnsureField();
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded))
+            {
+                run.StrategicScanSeeded = true;
+            }
         }
         if (!stopAfterCurrentBattle)
         {
@@ -730,11 +775,11 @@ internal sealed partial class AutoPlayController
         if (session.State.Scene == SceneKind.Movie && ((!PlayMovies && !InteractiveFieldMovies.RequiresPlayerInput(session.State)) || world.CurrentDialogue is not { CanConfirm: true } movieDialogue || !world.Events.CanReceiveDialogueInput(movieDialogue)))
         {
             run.SettleFrames = 0;
-            if (TryDriveCurrentLadderInput(world))
+            if (TryDriveCurrentLadderInput(world, advanceMoviePresentation))
             {
                 return;
             }
-            if (TryDriveAirborneRescueMovie())
+            if (TryDriveAirborneRescueMovie(advanceMoviePresentation))
             {
                 return;
             }
@@ -742,7 +787,19 @@ internal sealed partial class AutoPlayController
             if (InteractiveFieldMovies.IsPrisonBridgeCollapse(session.State))
             {
                 var axes = world.Events.AutoPlayMovementAxes(new(-1, 0));
-                Apply(world.Events.CanAcceptMovementInput ? new(PlayerActionKind.Move, Horizontal: axes.X, Vertical: axes.Y, Frames: 120) : new(PlayerActionKind.Wait));
+                bool canMove = world.Events.CanAcceptMovementInput;
+                if (advanceMoviePresentation is not null)
+                {
+                    advanceMoviePresentation(canMove ? axes.X : 0, canMove ? axes.Y : 0);
+                }
+                else
+                {
+                    Apply(canMove ? new(PlayerActionKind.Move, Horizontal: axes.X, Vertical: axes.Y, Frames: 120) : new(PlayerActionKind.Wait));
+                }
+            }
+            else if (advanceMoviePresentation is not null)
+            {
+                advanceMoviePresentation(0, 0);
             }
             else if (PlayMovies)
             {
@@ -1506,7 +1563,7 @@ internal sealed partial class AutoPlayController
         return input is { PhysicalHeld: 0, RawHeld: 0, RawPressed: 0, PendingPulse: 0, Held: 0, Pressed: 0 } && input.SampledFieldId == field && input.SampledFrame == frame;
     }
 
-    private bool TryDriveCurrentLadderInput(GameWorld world)
+    private bool TryDriveCurrentLadderInput(GameWorld world, Action<float, float>? advanceMoviePresentation = null)
     {
         if (!world.Events.IsUserControlEnabled || world.Events.PlayerActor is not { NativeMovementCompletion542: 1 } player)
         {
@@ -1514,18 +1571,18 @@ internal sealed partial class AutoPlayController
         }
         if (player.NativeLadder is { Active: true, AutomaticCompletion: false } ladder)
         {
-            return TryDriveOwnedLadderInput(world, player, ladder);
+            return TryDriveOwnedLadderInput(world, player, ladder, advanceMoviePresentation);
         }
         return player.NativeLadderMode3 is { Active: true } owner &&
-            DriveLadderInput(world, player, owner.Up, () => player.NativeLadderMode3 is { Active: true } current && current.FiberSequence == owner.FiberSequence && current.ScriptId == owner.ScriptId && current.Operation == owner.Operation && current.Up == owner.Up);
+            DriveLadderInput(world, player, owner.Up, () => player.NativeLadderMode3 is { Active: true } current && current.FiberSequence == owner.FiberSequence && current.ScriptId == owner.ScriptId && current.Operation == owner.Operation && current.Up == owner.Up, advanceMoviePresentation);
     }
 
-    private bool TryDriveOwnedLadderInput(GameWorld world, ActorState player, NativeLadderState owner)
+    private bool TryDriveOwnedLadderInput(GameWorld world, ActorState player, NativeLadderState owner, Action<float, float>? advanceMoviePresentation)
     {
-        return !owner.AutomaticCompletion && DriveLadderInput(world, player, owner.Up, () => player.NativeLadder is { Active: true, AutomaticCompletion: false } current && current.FiberSequence == owner.FiberSequence && current.ScriptId == owner.ScriptId && current.Operation == owner.Operation && current.Up == owner.Up);
+        return !owner.AutomaticCompletion && DriveLadderInput(world, player, owner.Up, () => player.NativeLadder is { Active: true, AutomaticCompletion: false } current && current.FiberSequence == owner.FiberSequence && current.ScriptId == owner.ScriptId && current.Operation == owner.Operation && current.Up == owner.Up, advanceMoviePresentation);
     }
 
-    private bool DriveLadderInput(GameWorld world, ActorState player, bool up, Func<bool> ownsLadder)
+    private bool DriveLadderInput(GameWorld world, ActorState player, bool up, Func<bool> ownsLadder, Action<float, float>? advanceMoviePresentation = null)
     {
         int field = world.Events.FieldId;
         bool HasOwner()
@@ -1546,6 +1603,11 @@ internal sealed partial class AutoPlayController
                 Apply(new(PlayerActionKind.FieldButtons, physical));
                 if (session.State.Scene == SceneKind.Movie)
                 {
+                    if (advanceMoviePresentation is not null)
+                    {
+                        advanceMoviePresentation(0, 0);
+                        return true;
+                    }
                     Apply(new(PlayerActionKind.Wait));
                 }
                 else

@@ -1,0 +1,557 @@
+using System.Numerics;
+
+namespace Memoria.FF8.Runtime;
+
+public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies, int Scanned, int EligibleUnscanned, int DrawEntries, int Stocked, int EligibleUnstocked);
+
+public sealed partial class BattleSession
+{
+    private readonly HashSet<string> strategicAutoPlayEnemies = new(StringComparer.Ordinal);
+    private readonly HashSet<string> strategicAutoPlayScannable = new(StringComparer.Ordinal);
+    private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayDrawEntries = [];
+    private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayDrawable = [];
+    private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayGathered = [];
+    private readonly HashSet<int> strategicAutoPlayCompletedUses = [];
+    private bool strategicAutoPlayObserving;
+
+    public static int StrategicAutoPlayActionKey(BattleAbility ability, int action) => ((int)ability << 24) | action;
+
+    public IReadOnlySet<int> StrategicAutoPlayCompletedUses => strategicAutoPlayCompletedUses;
+    public ushort? StrategicAutoPlayQuezacotlPhase => Presentation?.Graphics?.OriginalEffect is { Quezacotl: not null } effect &&
+        effect.Pools.FirstOrDefault(pool => pool.DescriptorAddress == 0x2521738) is { Head: int index } child
+        ? child.Slots[index].ReadWord(12)
+        : null;
+
+    public BattleStrategicAutoPlayProgress ReadStrategicAutoPlayProgress()
+    {
+        HashSet<string> scanned = ScanKnowledge.Observations.Where(observation => observation.Observer == BattleObserverSide.Party).Select(observation => observation.TargetId).ToHashSet(StringComparer.Ordinal);
+        int stocked = strategicAutoPlayDrawable.Count(entry => entry.Spell >= 64
+            ? guardianForces.GetValueOrDefault(entry.Spell - 64)?.Acquired == true
+            : strategicAutoPlayGathered.Contains(entry));
+        return new(EncounterId, strategicAutoPlayEnemies.Count, scanned.Count, strategicAutoPlayScannable.Count(enemy => !scanned.Contains(enemy)), strategicAutoPlayDrawEntries.Count, stocked, strategicAutoPlayDrawable.Count - stocked);
+    }
+
+    private void ObserveStrategicAutoPlayCompletion(BattleActionPresentation action)
+    {
+        if (!strategicAutoPlayObserving || action.NativePlayerReaction is not null || !GetActor(action.ActorId).IsPlayer)
+        {
+            return;
+        }
+        if (definition.DrawOncePerSpell && action is { Ability: BattleAbility.Draw, DrawCast: false, NativeDraw.Added: > 0 })
+        {
+            strategicAutoPlayGathered.Add((action.TargetId, action.ActionId));
+        }
+        if (action.Ability is BattleAbility.Magic or BattleAbility.Item or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak ||
+            action is { Ability: BattleAbility.Draw, DrawCast: true, NativeDraw.Failed: false })
+        {
+            strategicAutoPlayCompletedUses.Add(StrategicAutoPlayActionKey(action.Ability, action.ActionId));
+        }
+    }
+
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions)
+    {
+        strategicAutoPlayObserving = true;
+        if (CanReturnToField)
+        {
+            return new(BattleInputKind.Return);
+        }
+        if (Outcome != BattleOutcome.Active || !NativeEntryReady || Presentation?.UiState.Paused != false)
+        {
+            return new(BattleInputKind.Tick);
+        }
+        if (CanQueueNativeScanInput)
+        {
+            return new(BattleInputKind.ScanInput) { ScanButton = BattleScanButton.Confirm };
+        }
+        if (NativeRenzokukenTriggerWindowOpen)
+        {
+            TriggerNativeRenzokuken();
+            return new(BattleInputKind.Tick);
+        }
+        if (GunbladeTriggerWindowOpen)
+        {
+            return new(BattleInputKind.GunbladeTrigger);
+        }
+        if (NativeGuardianBoost is { Enabled: true, Phase: 4, Window: 1, PendingPress: false, Remaining: > 30 } &&
+            Presentation?.PendingGuardianBoost is null)
+        {
+            return new(BattleInputKind.GuardianBoost);
+        }
+        foreach ((string actorId, BattleNativeShotState shot) in nativeShotProcesses)
+        {
+            if (shot is { Phase: BattleNativeShotPhase.Ready, RemainingTimer: > 0, RemainingAmmo: > 0, FireRequested: false })
+            {
+                return new(BattleInputKind.ShotTrigger, ActorId: actorId);
+            }
+        }
+        DriveStrategicDuel();
+
+        foreach (BattleCombatant enemy in enemies.Where(enemy => enemy.IsActive && enemy.IsAlive))
+        {
+            strategicAutoPlayEnemies.Add(enemy.Id);
+            strategicAutoPlayDrawEntries.UnionWith(enemy.NativeDrawSlots.Where(slot => slot.Id > 0).Select(slot => (enemy.Id, (int)slot.Id)));
+        }
+        BattleCombatant[] targets = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive && !enemy.Untargetable).ToArray();
+        BattleCombatant[] ready = ReadyPlayerCommandOrder.Where(actor => GetGuardianForm(actor.Id) is null).ToArray();
+        if (targets.Length == 0 || ready.Length == 0 || allies.Any(actor => actor.IsBusy))
+        {
+            return WaitForStrategicTurn();
+        }
+
+        List<(BattleInput Input, double Score)> options = [];
+        foreach (BattleCombatant actor in ready)
+        {
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true);
+        }
+        if (BestStrategicOption(options) is { } urgent)
+        {
+            return urgent;
+        }
+
+        if (PlanStrategicGathering(targets, ready) is { } preparation)
+        {
+            return preparation;
+        }
+
+        foreach (BattleCombatant actor in ready)
+        {
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false);
+            AddStrategicDrawCastOptions(actor, targets, usedActions, options);
+            AddStrategicLimitOptions(actor, targets, usedActions, options);
+        }
+        return BestStrategicOption(options) ?? WaitForStrategicTurn();
+    }
+
+    private BattleInput? PlanStrategicGathering(BattleCombatant[] targets, BattleCombatant[] ready)
+    {
+        BattleCombatant[] available = allies.Where(actor => actor.IsActive && actor.CanAct && !actor.Suspended && !RequiresNativeCompelledCommand(actor) && GetGuardianForm(actor.Id) is null).ToArray();
+        BattleActionDefinition? scan = definition.ActionDefinitions.FirstOrDefault(action => action is { Ability: BattleAbility.Magic, Effect: BattleActionEffect.Scan, Available: true } && SupportsExpandedAction(action));
+        bool waitingToScan = false;
+        if (scan is not null)
+        {
+            foreach (BattleCombatant target in targets)
+            {
+                if ((target.NativeCombatantFlags & 0x2000) != 0 || target.ModelId is < 0 or >= 160 ||
+                    ScanKnowledge.Observations.Any(observation => observation.Observer == BattleObserverSide.Party && observation.TargetId == target.Id) ||
+                    NativeActionReflects(target, scan.NativeAction!))
+                {
+                    continue;
+                }
+                BattleCombatant[] casters = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) &&
+                    GetAvailableMagicCasts(actor.Id, scan.Id) > 0 && IsValidSelectedActionTarget(actor, scan, target)).ToArray();
+                if (casters.Length != 0)
+                {
+                    strategicAutoPlayScannable.Add(target.Id);
+                }
+                if (casters.FirstOrDefault(ready.Contains) is { } caster)
+                {
+                    return StrategicAction(caster, target, scan.Ability, scan.Id);
+                }
+                waitingToScan |= casters.Length != 0;
+            }
+        }
+
+        bool waitingToDraw = false;
+        List<(BattleInput Input, double Score)> draws = [];
+        BattleCombatant[] drawers = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Draw, 6)).ToArray();
+        foreach (BattleCombatant source in targets)
+        {
+            foreach (NativeBattleDrawSlot slot in source.NativeDrawSlots.Where(slot => slot.Id > 0))
+            {
+                if (slot.Id >= 64)
+                {
+                    if (guardianForces.GetValueOrDefault(slot.Id - 64) is { Acquired: false } && drawers.Length != 0)
+                    {
+                        strategicAutoPlayDrawable.Add((source.Id, slot.Id));
+                        waitingToDraw = true;
+                        if (drawers.FirstOrDefault(ready.Contains) is { } drawer)
+                        {
+                            return StrategicAction(drawer, source, BattleAbility.Draw, slot.Id);
+                        }
+                    }
+                    continue;
+                }
+                if (strategicAutoPlayGathered.Contains((source.Id, slot.Id)) || !definition.ActionDefinitions.Any(action => action.Ability == BattleAbility.Magic && action.Id == slot.Id))
+                {
+                    continue;
+                }
+                bool canStock = false;
+                foreach (BattleCombatant drawer in drawers)
+                {
+                    if (PreviewDrawQuantity(drawer, source, slot.Id, 31) == 0)
+                    {
+                        continue;
+                    }
+                    int capacity = StrategicDrawCapacity(drawer, slot.Id);
+                    if (capacity <= 0)
+                    {
+                        if (drawer.MagicStocks.Any(stock => stock.Id == slot.Id && stock.Count == 100))
+                        {
+                            strategicAutoPlayDrawable.Add((source.Id, slot.Id));
+                        }
+                        continue;
+                    }
+                    strategicAutoPlayDrawable.Add((source.Id, slot.Id));
+                    canStock = true;
+                    waitingToDraw = true;
+                    if (ready.Contains(drawer))
+                    {
+                        int expected = Math.Min(capacity, PreviewDrawQuantity(drawer, source, slot.Id, 15));
+                        draws.Add((StrategicAction(drawer, source, BattleAbility.Draw, slot.Id), expected + 1));
+                    }
+                }
+                if (!canStock && drawers.Length != 0)
+                {
+                    strategicAutoPlayGathered.Add((source.Id, slot.Id));
+                }
+            }
+        }
+        return BestStrategicOption(draws) ?? (waitingToScan || waitingToDraw ? WaitForStrategicTurn() : null);
+    }
+
+    private int StrategicDrawCapacity(BattleCombatant actor, int spell)
+    {
+        if (magicVitals is not null && actor.MagicRecordId is int row)
+        {
+            return spell <= 56 && magicVitals.GetMagicCapacity(row, spell) == 0 ? 100 - magicVitals.GetMagicCount(row, spell) : 0;
+        }
+        int? count = actor.MagicStocks.FirstOrDefault(stock => stock.Id == spell)?.Count;
+        return count is int current ? 100 - current : actor.NativeMagicInventory.Any(slot => slot.SpellId == 0) ? 100 : 0;
+    }
+
+    private bool CanUseStrategicCommand(BattleCombatant actor, BattleAbility ability, byte nativeCommand)
+    {
+        return actor.Abilities.Contains(ability) && !IsPlayerCommandSealed(actor, nativeCommand) &&
+            (ability is not (BattleAbility.Magic or BattleAbility.Draw) || !HasStatus(actor, BattleStatusKind.Silence));
+    }
+
+    private BattleInput WaitForStrategicTurn()
+    {
+        return Mode == BattleAtbMode.TurnBased && CanAdvanceTurnBasedTime && allies.Any(actor => actor.IsReady) && combatants.Any(actor => actor.CanAct && !actor.IsReady && !actor.Suspended)
+            ? new(BattleInputKind.AdvanceTurn)
+            : new(BattleInputKind.Tick);
+    }
+
+    private static BattleInput? BestStrategicOption(List<(BattleInput Input, double Score)> options) =>
+        options.OrderByDescending(option => option.Score).FirstOrDefault().Input;
+
+    private static BattleInput StrategicAction(BattleCombatant actor, BattleCombatant target, BattleAbility ability, int actionId = 0) =>
+        new(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: ability, ActionId: actionId);
+
+    private void AddStrategicDrawCastOptions(BattleCombatant actor, BattleCombatant[] enemies, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options)
+    {
+        if (!CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
+        {
+            return;
+        }
+        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => IsSmartSpell(action) && SupportsExpandedAction(action)))
+        {
+            foreach (BattleCombatant source in enemies.Where(enemy => enemy.NativeDrawSlots.Any(slot => slot.Id == spell.Id)))
+            {
+                if (PreviewDrawQuantity(actor, source, spell.Id, 31) == 0)
+                {
+                    continue;
+                }
+                foreach (BattleCombatant target in enemies.Where(target => IsValidSelectedActionTarget(actor, spell, target) && !NativeActionReflects(target, spell.NativeAction!)))
+                {
+                    BattleDamageForecast forecast = ForecastMagic(actor, target, spell.NativeAction!, 1, source, spell.DrawResist);
+                    double score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);
+                    if (score > 0)
+                    {
+                        BattleInput choice = new(BattleInputKind.Action, ActorId: actor.Id, TargetId: source.Id, Ability: BattleAbility.Draw, ActionId: spell.Id, DrawCast: true) { DrawCastTargetId = target.Id };
+                        options.Add((choice, usedActions?.Contains(StrategicAutoPlayActionKey(BattleAbility.Draw, spell.Id)) == true ? score : score * 1.5));
+                    }
+                }
+            }
+        }
+    }
+
+    private void AddStrategicLimitOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options)
+    {
+        if (actor.NativeLimit is not { } limit || IsPlayerCommandSealed(actor, limit.Command) || !SupportsPlayerLimitSelection(actor.Id))
+        {
+            return;
+        }
+        byte crisis = nativeLimitLevels.TryGetValue(actor.Id, out byte current) ? current : RefreshNativeLimit(actor.Id);
+        if (crisis == 0)
+        {
+            return;
+        }
+        if (limit.Command == 16 && !SelphieCardSlots && GetNativeSlotsRoll(actor.Id) is null)
+        {
+            RollNativeSlots(actor.Id);
+        }
+        foreach (BattleActionDefinition choice in GetNativePlayerActionChoices(actor.Id, limits: true).Where(choice => choice.Available))
+        {
+            if (limit.Command is 5 or 11)
+            {
+                foreach (BattleCombatant target in targets.Where(target => limit.Command == 11 || target.NativeRenzokukenMagicIds.Length == 7))
+                {
+                    double score = StrategicDamageScore(target, ForecastPhysical(actor, target).ExpectedDamage * 3, 0);
+                    if (score > 0)
+                    {
+                        options.Add((StrategicAction(actor, target, BattleAbility.LimitBreak, choice.Id), score));
+                    }
+                }
+            }
+            else if (limit.Command == 16 && choice.NativeAction is { } slots)
+            {
+                BattleCombatant[] side = choice.Allies ? allies.ToArray() : targets;
+                BattleCombatant? target = side.FirstOrDefault(target => IsValidSelectedActionTarget(actor, choice, target));
+                if (target is not null)
+                {
+                    double score = side.Where(recipient => IsValidSelectedActionTarget(actor, choice, recipient))
+                        .Average(recipient => choice.Allies ? ScoreStrategicSupport(actor, recipient, choice, slots, false) : ScoreStrategicOffense(actor, recipient, choice, slots));
+                    if (score > 0)
+                    {
+                        options.Add((StrategicAction(actor, target, BattleAbility.LimitBreak, choice.Id), score));
+                    }
+                }
+            }
+            else
+            {
+                AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly: false);
+            }
+        }
+    }
+
+    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly)
+    {
+        List<BattleActionDefinition> choices = [];
+        foreach (BattleActionDefinition action in definition.ActionDefinitions.Where(action => action.Available && action.Effect != BattleActionEffect.Scan))
+        {
+            bool selectable = action.Ability switch
+            {
+                BattleAbility.Magic => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && GetAvailableMagicCasts(actor.Id, action.Id) > 0,
+                BattleAbility.Item => CanUseStrategicCommand(actor, BattleAbility.Item, 4) && nativeItems.Any(stock => stock.ItemId == action.Id && stock.Count > 0) && !IsGuardianCommandBlocked(action.NativeAction),
+                BattleAbility.GuardianForce => !urgentOnly && actor.Abilities.Contains(BattleAbility.GuardianForce) && CanSelectExpandedGuardianForce(actor.Id, action.Id),
+                _ => false
+            };
+            if (selectable && SupportsExpandedAction(action))
+            {
+                choices.Add(action);
+            }
+        }
+        choices.AddRange(GetNativePlayerActionChoices(actor.Id, limits: false));
+        foreach (BattleActionDefinition choice in choices)
+        {
+            AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly);
+        }
+        if (!urgentOnly && CanUseStrategicCommand(actor, BattleAbility.Attack, PhysicalCommand(actor)))
+        {
+            foreach (BattleCombatant target in targets)
+            {
+                BattleDamageForecast attack = ForecastPhysical(actor, target);
+                double score = StrategicDamageScore(target, attack.ExpectedDamage, attack.KillProbability);
+                if (PhysicalCommand(actor) == 12 && HasMugItem(target))
+                {
+                    score += target.MaximumHp * 0.35;
+                }
+                options.Add((StrategicAction(actor, target, BattleAbility.Attack), Math.Max(0.01, score)));
+            }
+        }
+    }
+
+    private void AddStrategicActionOptions(BattleCombatant actor, BattleActionDefinition action, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly)
+    {
+        if (action.NativeAction is not { } native)
+        {
+            return;
+        }
+        BattleCombatant[] side = action.Allies ? allies.ToArray() : targets;
+        IEnumerable<BattleCombatant> anchors = action.Allies && !urgentOnly && CanSelectEitherTargetSide(action) && native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32
+            ? side.Concat(targets.Where(target => (NativeSavedStatusBits(target) & 0x40) != 0))
+            : side;
+        bool fresh = usedActions?.Contains(StrategicAutoPlayActionKey(action.Ability, action.Id)) != true;
+        foreach (BattleCombatant target in anchors.Where(target => IsValidSelectedActionTarget(actor, action, target) &&
+            (action.Ability is not (BattleAbility.NativeCommand or BattleAbility.LimitBreak) || IsExpandedPlayerActionTarget(actor, target, action))))
+        {
+            double ScoreRecipient(BattleCombatant recipient)
+            {
+                return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native);
+            }
+
+            double score = ScoreRecipient(target);
+            if (action.AllTargets)
+            {
+                BattleCombatant[] recipients = target.IsPlayer ? allies.ToArray() : targets;
+                score += recipients.Where(other => other != target && HasValidTargetLifeState(action, other)).Sum(ScoreRecipient);
+            }
+            if (score <= 0)
+            {
+                continue;
+            }
+            if (fresh)
+            {
+                score *= 1.5;
+            }
+            if (action.Ability == BattleAbility.GuardianForce)
+            {
+                score *= 0.75;
+            }
+            options.Add((StrategicAction(actor, target, action.Ability, action.Id), score));
+        }
+    }
+
+    private double ScoreStrategicSupport(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native, bool urgentOnly, bool fresh = true)
+    {
+        if (NativeActionReflects(target, native))
+        {
+            return 0;
+        }
+        BattleStatusPresentation removable = ReadRemovableRecoveryStatuses(target.Id, action);
+        if (!target.IsAlive)
+        {
+            return (removable.Saved & 1) != 0 ? target.MaximumHp * (native.AttackType == 6 ? 2.0 : 1.25) : 0;
+        }
+        int missingHp = target.MaximumHp - target.CurrentHp;
+        bool injured = target.CurrentHp * (urgentOnly ? 5L : 4L) <= target.MaximumHp * (urgentOnly ? 2L : 3L);
+        double score = (BitOperations.PopCount(removable.Saved) + BitOperations.PopCount(removable.Battle)) * target.MaximumHp * 0.2;
+        if (injured && ForecastRecoveryMagic(actor, target, action) is { ExpectedDamage: > 0 } recovery)
+        {
+            score += Math.Min(missingHp, recovery.ExpectedDamage) * (urgentOnly ? 1.5 : 0.8);
+        }
+        if (BattleSession.IsInvincibilityItem(action))
+        {
+            return !urgentOnly && injured && CanUseInvincibilityItem(actor, action, target) ? target.MaximumHp * 0.45 : 0;
+        }
+        if (!urgentOnly && fresh && native.UsesMagicDamageFormula && native.Power == 0)
+        {
+            const uint beneficial = 0x60172u;
+            uint useful = native.AppliedBattleStatuses & beneficial;
+            if (action.Ability == BattleAbility.GuardianForce && native.AppliedBattleStatuses == 0x80 && (NativeBattleStatusBits(target) & 0x80) == 0)
+            {
+                useful |= 0x80;
+            }
+            score += BitOperations.PopCount(useful & ~NativeBattleStatusBits(target)) * target.MaximumHp * 0.2;
+        }
+        return score;
+    }
+
+    private double ScoreStrategicOffense(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native)
+    {
+        ushort saved = NativeSavedStatusBits(target);
+        uint statuses = NativeBattleStatusBits(target);
+        if (NativeActionReflects(target, native) || NativeOffensiveContactBlocked(native, saved, statuses))
+        {
+            return 0;
+        }
+        if (IsExpandedTargetedSpecial(native))
+        {
+            return native.AttackType == 17 && CanTargetExpandedSpecial(native, target) && target.NativeSpecial is { } special &&
+                (special.CommonCard != 255 || special.RareCard != 255) && target.CurrentHp * 4L <= target.MaximumHp ? target.CurrentHp * 1.5 : 0;
+        }
+
+        if ((saved & 0x40) != 0 && native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32)
+        {
+            if (native.AttackType is 3 or 5 or 6 or 21 && NativeMagicContactBlocked(native, saved, statuses))
+            {
+                return 0;
+            }
+            int damage = native.AttackType switch
+            {
+                3 => NativeBattleDamage.Cure(actor.Magic, native.Power, 128),
+                4 => 50 * native.Power,
+                5 or 6 => NativeBattleDamage.Magic(actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.Power, 128, false, Difficulty),
+                21 or 32 => target.MaximumHp * native.Power / 16,
+                25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
+                _ => 0
+            };
+            return StrategicDamageScore(target, damage, damage >= target.CurrentHp ? 0.5 : 0);
+        }
+
+        double score = 0;
+        if (native.AttackType is 2 or 22 && native.Power > 0)
+        {
+            BattleDamageForecast forecast = ForecastMagic(actor, target, native, 1);
+            score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);
+        }
+        else if (native.UsesPhysicalDamageFormula || native.UsesMagicDamageFormula || native.UsesFixedDamageFormula)
+        {
+            int spirit = EffectiveStat(target, BattleStatId.Spirit);
+            int damage = native.AttackType switch
+            {
+                8 when !BlocksPercentageDamage(target) => target.CurrentHp * native.Power / 16,
+                11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
+                20 when !BlocksPercentageDamage(target) => action.Level * target.MaximumHp / Math.Max(1, (native.PowerModifier ?? 0) - (native.LevelModifier ?? 0) + 100),
+                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => NativeBattleDamage.Magic(actor.Magic, spirit, native.Power, 128, false, Difficulty),
+                27 => 100 * native.Power - (native.Hit ?? 255),
+                28 => target.CurrentHp - 1,
+                29 => 1000 * (native.Power * action.Level / 1000 + 1),
+                33 when definition.NativeElapsedCounter is uint elapsed => unchecked((int)(native.Power * (elapsed / 1000))),
+                35 => 1,
+                7 or 8 or 20 or 26 or 33 or 34 => 0,
+                _ when native.UsesPhysicalDamageFormula => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), native.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality), native.Power, 128),
+                _ => 0
+            };
+            if (native.UsesMagicDamageFormula)
+            {
+                damage = ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses), false);
+            }
+            if (native.Command == 28 && actor.CurrentHp <= actor.MaximumHp / 5)
+            {
+                return 0;
+            }
+            if (native.Command == 28)
+            {
+                damage *= 3;
+            }
+            score = StrategicDamageScore(target, (long)damage * native.HitCount, damage >= target.CurrentHp ? 0.7 : 0);
+        }
+        ulong availableStatuses = ((ulong)native.AppliedBattleStatuses << 16 | (uint)(native.Statuses0 & 0x7F)) & ~((ulong)statuses << 16 | saved);
+        for (; availableStatuses != 0; availableStatuses &= availableStatuses - 1)
+        {
+            NativeStatusId status = (NativeStatusId)BitOperations.TrailingZeroCount(availableStatuses);
+            double value = status switch
+            {
+                NativeStatusId.Ko or NativeStatusId.Petrify or NativeStatusId.Eject => 1,
+                NativeStatusId.Stop or NativeStatusId.Vit0 or NativeStatusId.Confuse => 0.45,
+                NativeStatusId.Poison or NativeStatusId.Blind or NativeStatusId.Silence or NativeStatusId.Sleep or NativeStatusId.Slow or NativeStatusId.Doom => 0.25,
+                _ => 0
+            };
+            if (value > 0)
+            {
+                int index = (int)status < 16 ? (int)status : (int)status - 8;
+                if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.StatusAttack, null))
+                {
+                    score += target.CurrentHp * value;
+                }
+            }
+        }
+        return score;
+    }
+
+    private static double StrategicDamageScore(BattleCombatant target, double damage, double killProbability) =>
+        Math.Min(target.CurrentHp, damage) + target.MaximumHp * killProbability * 0.3;
+
+    private void DriveStrategicDuel()
+    {
+        foreach ((string actorId, BattleNativeDuelState duel) in nativeDuelProcesses.ToArray())
+        {
+            if (duel.PreviousButtons != 0)
+            {
+                SubmitNativeDuelInput(0);
+            }
+            else if (duel is { Phase: BattleNativeDuelPhase.Ready, WidgetPhase: 3 or 4, PendingPulse: 0 } &&
+                (RequireNativeDuelProgress().Options978!.Value & 2) == 0 &&
+                GetNativeDuelChoices(actorId).Where(choice => choice.Learned && !choice.Buttons.IsDefaultOrEmpty).OrderBy(choice => choice.Finisher).ThenBy(choice => choice.Buttons.Length).FirstOrDefault() is { } choice)
+            {
+                int matched = choice.Buttons.Length - 1;
+                for (; matched > 0; matched--)
+                {
+                    bool prefixMatches = true;
+                    for (int index = 0; index < matched; index++)
+                    {
+                        int ringIndex = (duel.InputCursor - matched + index + 1) & 7;
+                        prefixMatches &= duel.InputRing[ringIndex] == choice.Buttons[index];
+                    }
+                    if (prefixMatches)
+                    {
+                        break;
+                    }
+                }
+                SubmitNativeDuelInput(choice.Buttons[matched]);
+            }
+        }
+    }
+}

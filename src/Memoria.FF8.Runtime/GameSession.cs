@@ -516,10 +516,22 @@ public sealed partial class GameSession : IEventServices
 
     public void SetCharacterVitals(NativeCharacterVitals vitals)
     {
+        SetCharacterVitals(vitals, updateFieldCheckpoints: false);
+    }
+
+    public void SetCharacterVitals(NativeCharacterVitals vitals, bool updateFieldCheckpoints)
+    {
         vitals = vitals.NormalizeGuardianForceCompatibility().WithoutPartyAbilityJunctions();
         vitals.Validate();
         ValidateLiveEventMemoryOwners(State with { CharacterVitals = vitals }, State.EventMemory);
-        State = State with { CharacterVitals = vitals.DeepCopy(), SavedBattleFlags = SynchronizeSavedBattleFlags(vitals) };
+        if (updateFieldCheckpoints)
+        {
+            PublishMagicVitals(vitals);
+        }
+        else
+        {
+            State = State with { CharacterVitals = vitals.DeepCopy(), SavedBattleFlags = SynchronizeSavedBattleFlags(vitals) };
+        }
     }
 
     public void InitializeNewGameCharacterAppearance(NativeCharacterAppearance appearance)

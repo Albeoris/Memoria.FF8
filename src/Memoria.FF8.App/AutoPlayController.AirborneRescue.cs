@@ -41,7 +41,7 @@ internal sealed partial class AutoPlayController
         return true;
     }
 
-    private bool TryDriveAirborneRescueMovie()
+    private bool TryDriveAirborneRescueMovie(Action<float, float>? advanceMoviePresentation)
     {
         // NG-050: The airborne fight executes its field input scripts during both movies.
         if (!InteractiveFieldMovies.IsAirborneRescue(session.State))
@@ -57,10 +57,17 @@ internal sealed partial class AutoPlayController
 
         int field = session.State.FieldId;
         HoldAirbornePunch();
-        PlayerActionResult result = Apply(new(PlayerActionKind.Wait, Frames: 120));
-        if (!result.Accepted || result.FramesAdvanced == 0 && session.State.Scene == SceneKind.Movie)
+        if (advanceMoviePresentation is not null)
         {
-            throw new NotSupportedException($"The airborne rescue movie did not advance its input callbacks: {result.Detail}");
+            advanceMoviePresentation(0, 0);
+        }
+        else
+        {
+            PlayerActionResult result = Apply(new(PlayerActionKind.Wait, Frames: 120));
+            if (!result.Accepted || result.FramesAdvanced == 0 && session.State.Scene == SceneKind.Movie)
+            {
+                throw new NotSupportedException($"The airborne rescue movie did not advance its input callbacks: {result.Detail}");
+            }
         }
         if ((session.State.Scene != SceneKind.Movie || session.State.FieldId != field) && session.State.FieldButtonInput is { } input)
         {

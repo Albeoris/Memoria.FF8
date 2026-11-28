@@ -13,6 +13,7 @@ internal static class AutoPlayCommand
         bool stopBeforeBattle = false;
         bool playMovies = false;
         bool fleeRandomEncounters = false;
+        bool strategicCombat = false;
         int captureBudgetMiB = AutoPlayController.DefaultCaptureBudgetMiB;
         List<string> launch = [];
         for (int index = 0; index < args.Length; index++)
@@ -36,6 +37,11 @@ internal static class AutoPlayCommand
             if (argument == "--flee-random-encounters")
             {
                 fleeRandomEncounters = true;
+                continue;
+            }
+            if (argument == "--strategic-combat")
+            {
+                strategicCombat = true;
                 continue;
             }
             if (argument is "--output" or "--resume" or "--max-steps" or "--capture-budget-mib")
@@ -81,6 +87,10 @@ internal static class AutoPlayCommand
         {
             throw new ArgumentException("Stopping before a battle requires full battle playthrough.");
         }
+        if (strategicCombat && (battlePolicy == false || fleeRandomEncounters))
+        {
+            throw new ArgumentException("Strategic combat requires playing all battles through their native outcomes.");
+        }
         output ??= resume is null ? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay") : Directory.GetParent(Path.GetDirectoryName(resume)!)!.FullName;
         GameSession session = options.StatePath is null ? GameWorld.CreateColdProcess(options.GameDirectory) : new(options.InitialState);
         using GameResourceHost resources = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, connectEncounterMods: true);
@@ -105,6 +115,7 @@ internal static class AutoPlayCommand
             StopBeforeBattle = stopBeforeBattle,
             PlayMovies = playMovies,
             FleeRandomEncounters = fleeRandomEncounters,
+            StrategicCombat = strategicCombat,
             CaptureBudgetMiB = captureBudgetMiB
         };
         try

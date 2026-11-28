@@ -268,13 +268,50 @@ public sealed class NativeAutomaticGuardianTests
         return battle.Events.Any(item => item.Kind == "Queued" && item.ActorId == "party-0" && item.Amount == 1);
     }
 
-    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000)
+    [Fact]
+    public void StrategicPhoenixUsesNativeRevivalWithoutUnlockAndAddsOneGrowthAcrossQueuedContinuation()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        BattleSession battle = CreateFatalBattle(game, assets, 0, 0, 2, includeKoAlly: true, strategicPhoenix: true);
+        for (int frame = 0; frame < 600 && !PhoenixQueued(battle); frame++)
+        {
+            battle.Tick();
+        }
+        Assert.True(PhoenixQueued(battle));
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.False(actor.IsAlive));
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(battle.CaptureForContinuation());
+        for (int frame = 0; frame < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0 ||
+            !battle.Events.Any(item => item.Kind == "EffectHealing" && item.ActorId == "party-0")); frame++)
+        {
+            battle.Tick();
+            restored.Tick();
+        }
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
+        Assert.Single(battle.Events, item => item.Kind == "Queued" && item.ActorId == "party-0" && item.Amount == 1);
+        Assert.Equal(new[] { "party-0", "party-1" }, battle.Events.Where(item => item.Kind == "EffectHealing").Select(item => item.TargetId));
+        Assert.Equal(1, battle.Combatants[0].NativeGrowth!.HitPointBonus);
+        Assert.All(battle.Combatants[0].NativeGrowth!.StatBonuses, value => Assert.Equal((byte)1, value));
+        Assert.Equal(9999, battle.Combatants[1].NativeGrowth!.HitPointBonus);
+        Assert.All(battle.Combatants[1].NativeGrowth!.StatBonuses, value => Assert.Equal(byte.MaxValue, value));
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.True(actor.IsAlive));
+        Assert.Equal(battle.Events, restored.Events);
+        Assert.True(battle.Combatants[0].NativeGrowth!.SameSources(restored.Combatants[0].NativeGrowth!));
+        Assert.True(battle.Combatants[1].NativeGrowth!.SameSources(restored.Combatants[1].NativeGrowth!));
+    }
+
+    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000, bool strategicPhoenix = false)
     {
         BattleNativeAction attack = assets.NativeActions.First(action => action.Command == 8) with { ActionId = 1000, AttackType = 27, Power = 1, Hit = 0, HitCount = 1, AttackFlags = 0, Statuses0 = 0, Statuses1 = 0, Element = 0 };
         BattleEncounter formation = assets.LoadEncounter(94);
         BattleStage stage = assets.LoadStage(formation.StageId);
         BattleCombatantDefinition squall = new() { Id = "party-0", Name = "Squall", IsPlayer = true, ModelId = 0, WeaponId = 0, MaximumHp = 100, CurrentHp = 10, NativeDeathCount = 0, Speed = 1 };
         BattleCombatantDefinition quistis = new() { Id = "party-1", Name = "Quistis", IsPlayer = true, ModelId = 3, WeaponId = assets.WeaponDefinitions.First(weapon => weapon.CharacterId == 3).Id, MaximumHp = 240, CurrentHp = 0, NativeStatus0 = 1, NativeDeathCount = 0, Speed = 1 };
+        if (strategicPhoenix)
+        {
+            squall = squall with { NativeGrowth = new(0, [0, 0, 0, 0, 0, 0]) };
+            quistis = quistis with { NativeGrowth = new(9999, [255, 255, 255, 255, 255, 255]) };
+        }
         BattleCombatantDefinition ifrit = new() { Id = "enemy", Name = "Ifrit", ModelId = 61, Information246 = assets.ReadEnemyNativeInformation246(61), SceneSlot = formation.Enemies.Single(enemy => enemy.ModelId == 61).Slot, MaximumHp = 10000, CurrentHp = enemyHp, Speed = 1, NativeStatusResistances = new byte[40] };
         BattleCombatantDefinition[] actors = includeKoAlly ? [squall, quistis, ifrit] : [squall, ifrit];
         NativeBattleMusicEntryPreparation musicEntry = NativeBattleMusicFixture.Prepare(game, formation.Id);
@@ -283,6 +320,8 @@ public sealed class NativeAutomaticGuardianTests
         ushort phoenixEffect = assets.NativeActions.Single(action => action is { Command: 245, ActionId: 1 }).MagicId;
         definition = definition with
         {
+            StrategicPhoenixRecovery = strategicPhoenix,
+            GuardianForces = strategicPhoenix ? [] : definition.GuardianForces,
             NativeGlobalMessages = assets.ReadNativeGlobalBattleMessages(),
             NativeMessageSpeed = game.ReadNewGameInputConfiguration().BattleMessageSpeed,
             NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects(new[] { attack.MagicId, phoenixEffect }.Where(effect => effect != 0)),

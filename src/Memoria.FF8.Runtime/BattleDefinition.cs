@@ -250,6 +250,8 @@ public sealed record BattleDefinition
     public GameplayTuning Tuning { get; init; } = new();
     public ImmutableArray<StatusStatModifier> StatusStatModifiers { get; init; } = [];
     public bool RareItem { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrategicPhoenixRecovery { get; init; }
 }
 
 public enum BattleActionPhase

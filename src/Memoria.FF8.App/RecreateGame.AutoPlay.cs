@@ -9,6 +9,7 @@ internal sealed partial class RecreateGame
     private AutoPlayController? autoPlay;
     private bool autoPlayAdvancedThisFrame;
     private bool autoPlayFailureHeld;
+    private bool renderedAutoPlay;
     private string? autoPlayHostError;
 
     private void StopAutoPlayForPlayerSession()
@@ -17,6 +18,7 @@ internal sealed partial class RecreateGame
         autoPlay = null;
         autoPlayAdvancedThisFrame = false;
         autoPlayFailureHeld = false;
+        renderedAutoPlay = false;
         autoPlayHostError = null;
     }
 
@@ -133,7 +135,18 @@ internal sealed partial class RecreateGame
             return true;
         }
         autoPlayAdvancedThisFrame = true;
-        autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime));
+        autoPlay.Advance(256, active => AdvanceAutoPlayBattlePresentation(active, gameTime.ElapsedGameTime), renderedAutoPlay ? (horizontal, vertical) => UpdateMovie(gameTime, new InputFrame(-horizontal, vertical, false, false, false, false), automatic: true) : null);
+        if (renderedAutoPlay)
+        {
+            PreserveCompletedMovieFrame();
+            if (!session.IsMoviePlaying && movie is not null)
+            {
+                movie.Dispose();
+                movie = null;
+                movieIndex = -1;
+                world?.ReleaseMovieRenderer();
+            }
+        }
         fieldSeconds = 0;
         presentedDialogue = null;
         dialoguePages.Clear();

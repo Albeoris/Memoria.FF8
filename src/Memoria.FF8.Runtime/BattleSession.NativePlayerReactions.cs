@@ -101,7 +101,7 @@ public sealed partial class BattleSession
         byte learned = definition.LimitProgress?.AngeloFlags ?? 0;
         bool supportOwner = reaction switch
         {
-            BattleNativePlayerReaction.AutomaticGuardian when native is { Command: 245, ActionId: 1 } => definition.EncounterId != 317 && PhoenixRecoveryUnlocked(),
+            BattleNativePlayerReaction.AutomaticGuardian when native is { Command: 245, ActionId: 1 } => definition.StrategicPhoenixRecovery || definition.EncounterId != 317 && PhoenixRecoveryUnlocked(),
             BattleNativePlayerReaction.AngeloPeriodic or BattleNativePlayerReaction.AutomaticGuardian or BattleNativePlayerReaction.PhoenixRevival => nativeSupport is { EntryInitialized: true },
             _ => true
         };

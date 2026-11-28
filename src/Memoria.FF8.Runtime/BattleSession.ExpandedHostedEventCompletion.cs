@@ -123,6 +123,10 @@ public sealed partial class BattleSession
         {
             ObserveDiagnosticParticipantCallback(new(participant, BattleParticipantCallbackPhase.Completed, []) { Completion = receipt });
         }
+        if (nextEvent.LogicallyComplete)
+        {
+            ObserveStrategicAutoPlayCompletion(hostedEvent.ActivePresentation);
+        }
         PublishHostedGuardianFormAudio(form);
     }
 

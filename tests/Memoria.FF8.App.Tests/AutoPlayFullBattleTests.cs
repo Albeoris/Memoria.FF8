@@ -186,7 +186,7 @@ public sealed class AutoPlayFullBattleTests
         differences.Add(path + ": " + first.GetRawText()[..Math.Min(first.GetRawText().Length, 80)] + " != " + second.GetRawText()[..Math.Min(second.GetRawText().Length, 80)]);
     }
 
-    private sealed class PausedInspectionClock : TimeProvider
+    internal sealed class PausedInspectionClock : TimeProvider
     {
         public override long GetTimestamp() => 0;
     }

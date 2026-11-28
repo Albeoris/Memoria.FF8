@@ -23,6 +23,7 @@ public sealed record LaunchOptions
     public string? ResourceLanguage { get; init; }
     public string? ModelSourceDirectory { get; init; } = Environment.GetEnvironmentVariable("MEMORIA_FF8_MODEL_SOURCE_DIR");
     public string? ModsDirectory { get; init; }
+    public bool IsolatedMods { get; init; }
     public ModDirectories? ModLocations { get; init; }
     public string? StatePath { get; init; }
     public string SavePath { get; init; } = ApplicationPaths.Current.DefaultCheckpoint;
@@ -57,6 +58,7 @@ public sealed record LaunchOptions
     }
     public string? UpdateControlDirectory { get; init; }
     public bool ControlStep { get; init; }
+    public bool StrategicCombat { get; init; }
     public bool MuteAudio { get; init; }
     public bool AudioEnabled => !MuteAudio && (ControlDirectory is null || IsDiagnosticGraphicalHost) && !System.Diagnostics.Debugger.IsAttached;
     public int WorldRenderLimit { get; init; } = 2048;
@@ -97,6 +99,7 @@ public sealed record LaunchOptions
                 "--model-source-dir" => options with { ModelSourceDirectory = Path.GetFullPath(Value()) },
                 "--achievements-local-only" => options with { AchievementsLocalOnly = true },
                 "--mods-dir" => options with { ModsDirectory = Path.GetFullPath(Value()) },
+                "--isolated-mods" => options with { IsolatedMods = true },
                 "--state" when ff7DebugRequested => options with { CrossoverStatePath = Path.GetFullPath(Value()) },
                 "--state" => options with { StatePath = Path.GetFullPath(Value()) },
                 "--save-state" => options with { SavePath = Path.GetFullPath(Value()) },
@@ -118,6 +121,7 @@ public sealed record LaunchOptions
                 "--control-exclusive" => options with { ControlExclusive = true },
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },
                 "--control-step" => options with { ControlStep = true },
+                "--strategic-combat" => options with { StrategicCombat = true },
                 "--mute-audio" => options with { MuteAudio = true },
                 "--world-render-limit" => options with { WorldRenderLimit = int.Parse(Value()) },
                 "--software-renderer" => options with { SoftwareRenderer = true },
@@ -175,6 +179,11 @@ public sealed record LaunchOptions
             applicationPaths = applicationPaths with { Configuration = settingsDirectory };
         }
         LauncherSettings launcherSettings = LauncherSettings.Load(applicationPaths.LauncherSettings);
+        if (options.IsolatedMods)
+        {
+            string root = options.ModsDirectory ?? throw new ArgumentException("--isolated-mods requires an explicit --mods-dir.");
+            options = options with { ModLocations = new(root, [root], root, root) };
+        }
         if (options.ModsDirectory is null && !options.IsDiagnosticGraphicalHost && !options.ControlExclusive && !string.IsNullOrWhiteSpace(options.GameDirectory))
         {
             string data = ApplicationInstallation.DataDirectory;
@@ -207,6 +216,10 @@ public sealed record LaunchOptions
         if (options.ControlStep && options.ControlDirectory is null)
         {
             throw new ArgumentException("--control-step requires --control-dir.");
+        }
+        if (options.StrategicCombat && (!options.ControlExclusive || options.ControlStep || options.Ff7Debug || options.IsDiagnosticGraphicalHost))
+        {
+            throw new ArgumentException("Graphical --strategic-combat requires an isolated real-time FFVIII control host.");
         }
         if (options.WorldRenderLimit is < 64 or > 4096)
         {

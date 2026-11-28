@@ -21,6 +21,10 @@ public sealed partial class BattleSession
 
     private bool TryQueueExpandedPhoenixRecovery()
     {
+        if (TryQueueStrategicPhoenixRecovery())
+        {
+            return true;
+        }
         // 486450 reaches 483270 after the death callbacks, with a KO party row and a capable enemy.
         // NG-005: Original483270 excludes encounter317.
         if (definition.EncounterId == 317 || !PhoenixRecoveryUnlocked() || IsGuardianSummonOccupied ||
@@ -31,6 +35,38 @@ public sealed partial class BattleSession
         }
         QueueExpandedAutomaticGuardian(1);
         return true;
+    }
+
+    private bool TryQueueStrategicPhoenixRecovery()
+    {
+        if (!IsStrategicPartyWipe() || !ExpandedAutomaticGuardianTargets().Any(IsNativeBattleCapable))
+        {
+            return false;
+        }
+        if (!IsGuardianSummonOccupied)
+        {
+            QueueExpandedAutomaticGuardian(1);
+        }
+        return true;
+    }
+
+    private bool IsStrategicPartyWipe()
+    {
+        if (!definition.StrategicPhoenixRecovery)
+        {
+            return false;
+        }
+        BattleCombatant[] party = allies.Where(actor => actor.IsActive && actor.Slot.HasValue).ToArray();
+        return party.Length != 0 && party.All(actor => (NativeSavedStatusBits(actor) & 5) == 1);
+    }
+
+    private void AwardStrategicPhoenixGrowth()
+    {
+        foreach (BattleCombatant actor in allies.Where(actor => actor.IsActive && actor.Slot.HasValue))
+        {
+            BattleNativeCharacterGrowth growth = actor.NativeGrowth ?? throw new InvalidDataException("Strategic Phoenix recovery requires saved character growth for every party member.");
+            actor.NativeGrowth = growth.Add("phoenix-recovery", 1, [1, 1, 1, 1, 1, 1], definition.Tuning.LevelBasedStatBonuses);
+        }
     }
 
     private BattleCombatant[] ExpandedAutomaticGuardianTargets()

@@ -61,6 +61,11 @@ public sealed partial class BattleSession
         return checked((byte)(acquired.Sum(gf => FindAction(BattleAbility.GuardianForce, gf.Id).Level) / acquired.Length));
     }
 
+    private byte IndependentSupportLevel(BattleNativeAction action)
+    {
+        return definition.StrategicPhoenixRecovery && action is { Command: 245, ActionId: 1 } && !HasAcquiredGuardianForce ? (byte)1 : IndependentGuardianLevel();
+    }
+
     private void ValidateIndependentGuardianItem(BattleCombatant actor, BattleNativeAction item)
     {
         if (!actor.IsPlayer || item.AttackType != 14)
@@ -100,7 +105,7 @@ public sealed partial class BattleSession
         BattleNativeAction? item = IndependentGuardianItem(command);
         if (item?.Command is 240 or 245)
         {
-            return command with { IndependentGuardian = new(item, IndependentGuardianLevel(), null) };
+            return command with { IndependentGuardian = new(item, IndependentSupportLevel(item), null) };
         }
         if (!actor.IsPlayer || item?.AttackType != 14)
         {
@@ -189,7 +194,7 @@ public sealed partial class BattleSession
         if (item?.Command is 240 or 245)
         {
             BattleIndependentGuardianInvocation support = command.IndependentGuardian ?? throw new InvalidDataException("Native support action lacks its prepared acquired-GF level owner.");
-            if (support.Level != IndependentGuardianLevel() || support.FailureMessage is not null || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(support.Action), System.Text.Json.JsonSerializer.SerializeToElement(item)))
+            if (support.Level != IndependentSupportLevel(item) || support.FailureMessage is not null || !System.Text.Json.JsonElement.DeepEquals(System.Text.Json.JsonSerializer.SerializeToElement(support.Action), System.Text.Json.JsonSerializer.SerializeToElement(item)))
             {
                 throw new InvalidDataException("Saved native support invocation differs from its original action and acquired-GF level.");
             }

@@ -102,7 +102,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
         ff8PlayerSaves.SetQuickSaveCount(uiPreferences.QuickSaveCount);
         ff7PlayerSaves.SetQuickSaveCount(uiPreferences.QuickSaveCount);
         WorldProcessHandoff? transfer = WorldProcessHandoff.Current;
-        ConfigurePresentation(uiPreferences, options, () => uiPreferences, "Memoria - Final Fantasy VIII", !options.IsDiagnosticGraphicalHost, transfer?.Specification.Window);
+        bool maximize = !options.IsDiagnosticGraphicalHost && !options.ResolutionSpecified && !options.ControlExclusive;
+        ConfigurePresentation(uiPreferences, options, () => uiPreferences, "Memoria - Final Fantasy VIII", maximize, transfer?.Specification.Window);
         Window.TextInput += OnTextInput;
         session.StateChanged += LogSessionState;
         achievementsSuspended = transfer is not null;
@@ -648,11 +649,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return next;
     }
 
-    private void UpdateMovie(GameTime gameTime, InputFrame input)
+    private void UpdateMovie(GameTime gameTime, InputFrame input, bool automatic = false)
     {
         try
         {
-            if (movieSkipGesture.Update(gameTime.ElapsedGameTime, keyboard.CancelHeld, skipAllowed: !InteractiveFieldMovies.RequiresPlayerInput(session.State)))
+            if (!automatic && movieSkipGesture.Update(gameTime.ElapsedGameTime, keyboard.CancelHeld, skipAllowed: !InteractiveFieldMovies.RequiresPlayerInput(session.State)))
             {
                 world ??= CreateWorld();
                 world.EnsureField();
@@ -680,7 +681,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 movieDiscIndex = movieClock.SourceDiscIndex;
                 error = null;
             }
-            if (world is not null && !options.ControlStep && (world.Events.ButtonInput?.PhysicalHeld ?? 0) != keyboard.HeldFieldButtons)
+            if (!automatic && world is not null && !options.ControlStep && (world.Events.ButtonInput?.PhysicalHeld ?? 0) != keyboard.HeldFieldButtons)
             {
                 world.Apply(new PlayerAction(PlayerActionKind.FieldButtons, keyboard.HeldFieldButtons));
             }
@@ -716,6 +717,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
             session.SetMoviePosition(movie.PositionSeconds);
             if (movie.Error is string playbackError)
             {
+                if (automatic)
+                {
+                    throw new InvalidDataException(playbackError);
+                }
                 if (error != playbackError)
                 {
                     Console.Error.WriteLine(playbackError);
@@ -728,14 +733,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 session.CompleteMovie();
             }
         }
-        catch (EventScriptException exception)
+        catch (EventScriptException exception) when (!automatic)
         {
             error = exception.Message;
             fieldFaulted = true;
             CaptureErrorIncident(exception, "game runtime");
             Console.Error.WriteLine(exception);
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!automatic)
         {
             error = $"Movie playback failed: {exception.Message}";
             CaptureErrorIncident(exception, "game runtime");
@@ -1455,6 +1460,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (updateSave.Paused && !request.Command.Equals("status", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("The game is paused for an update. Cancel the update before changing the game.");
+        }
+        if (request.Command.Equals("autoplay", StringComparison.OrdinalIgnoreCase))
+        {
+            return DispatchRenderedAutoPlay(request);
         }
         if (request.Command.Equals("save-for-update", StringComparison.OrdinalIgnoreCase))
         {

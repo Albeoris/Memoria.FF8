@@ -1,0 +1,114 @@
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed partial class RecreateGame
+{
+    private object DispatchRenderedAutoPlay(ControlRequest request)
+    {
+        if (!options.ControlExclusive || options.ControlStep || options.SoftwareRenderer || options.IsDiagnosticGraphicalHost)
+        {
+            throw new InvalidOperationException("Rendered autoplay requires an isolated real-time GPU control host.");
+        }
+
+        switch (request.Name?.ToLowerInvariant())
+        {
+            case "status":
+                break;
+            case "start":
+            case "start-before-battle":
+            case "load":
+                StartRenderedAutoPlay(request);
+                break;
+            case "stop":
+                if (autoPlay?.Running == true)
+                {
+                    autoPlay.SaveAndStop();
+                }
+                break;
+            default:
+                throw new ArgumentException("Rendered autoplay controls are status, start, start-before-battle, load and stop.");
+        }
+
+        GameState state = session.State;
+        return new
+        {
+            Ready = startup.Active == false && resourceHost?.Mods.Catalog.Generation > 0,
+            Startup = startup.Stage,
+            StartupSeconds = startup.Elapsed.TotalSeconds,
+            Status = autoPlay?.Status,
+            Running = autoPlay?.Running == true,
+            Ending = autoPlay?.State.ReachedEnding == true,
+            CreditsSkipped = state.Ff8Completion?.CreditsSkipped,
+            Error = autoPlayHostError ?? autoPlay?.Error ?? (startupFaulted || fieldRenderFaulted ? error : null),
+            Checkpoint = autoPlay?.ReproductionPath,
+            LatestCheckpoint = autoPlay?.LatestCheckpoint,
+            Diagnostic = autoPlay?.DiagnosticFailurePath,
+            Steps = autoPlay?.State.Steps,
+            state.Scene,
+            state.FieldId,
+            state.FieldName,
+            KernelSha256 = state.CharacterVitals?.KernelSha256,
+            FullCombat = state.FullBattlePlaythrough == true,
+            RandomEncounters = state.RandomEncounters?.Enabled,
+            ScanSeeded = autoPlay?.State.StrategicScanSeeded == true,
+            Story = state.WorldEntryMemory?.StoryWord ?? state.EventMemory.KnownValues.GetValueOrDefault(256),
+            Frame = state.Scene == SceneKind.WorldMap ? state.World?.Frame : world?.Events.Frame,
+            Movie = state.Scene == SceneKind.Movie ? state.MovieIndex : (int?)null,
+            MovieFrame = state.MoviePlayback?.FrameIndex,
+            MoviePresented = movie?.HasFrame == true,
+            Encounter = ActiveBattle?.EncounterId,
+            BattleFrame = ActiveBattle?.Frame,
+            StrategicCombatProgress = options.StrategicCombat ? ActiveBattle?.ReadStrategicAutoPlayProgress() ?? autoPlay?.State.StrategicCombatLastEncounter : null,
+            Renderer = GraphicsHostReadiness.Backend,
+            RenderWidth = GraphicsDevice.Viewport.Width,
+            RenderHeight = GraphicsDevice.Viewport.Height,
+            Audio = options.AudioEnabled,
+            Focused = HasWindowInputFocus(),
+            Packages = resourceHost?.Mods.Catalog.Packages.Select(package => new { package.Id, package.Status }).ToArray()
+        };
+    }
+
+    private void StartRenderedAutoPlay(ControlRequest request)
+    {
+        if (autoPlay is not null)
+        {
+            throw new InvalidOperationException("This host already owns an autoplay run.");
+        }
+        if (startup.Active || resourceHost?.Mods.Catalog.Generation is null or 0)
+        {
+            throw new InvalidOperationException("Wait for startup and its resource publication to finish.");
+        }
+
+        bool resume = request.Name!.Equals("load", StringComparison.OrdinalIgnoreCase);
+        string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
+        string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
+        autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
+        {
+            PlayMovies = true,
+            StrategicCombat = options.StrategicCombat,
+            StopBeforeBattle = request.Name.Equals("start-before-battle", StringComparison.OrdinalIgnoreCase)
+        };
+        renderedAutoPlay = true;
+        EnterAchievementToolSession();
+        gameMenus!.Close();
+        try
+        {
+            if (manifest is null)
+            {
+                autoPlay.Start();
+            }
+            else
+            {
+                autoPlay.ResumeFrom(manifest);
+            }
+        }
+        catch (Exception exception)
+        {
+            autoPlayHostError = exception.Message;
+            autoPlay.Stop();
+            ShowAutoPlayFailure();
+            throw;
+        }
+    }
+}

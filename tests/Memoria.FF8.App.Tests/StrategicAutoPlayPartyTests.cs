@@ -1,0 +1,90 @@
+using System.Buffers.Binary;
+using System.Collections.Immutable;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Tests;
+
+public sealed class StrategicAutoPlayPartyTests
+{
+    [Fact]
+    public void SeedsPersonalStockOnceAndBalancesAcquiredGuardiansAcrossAvailableRecords()
+    {
+        NativeCharacterVitals party = CreateParty();
+        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(party, 3, CreateKernel(), seedScan: true);
+
+        Assert.All(Enumerable.Range(0, prepared.Records.Length), row => Assert.Equal(100, prepared.GetMagicCount(row, StrategicAutoPlayParty.ScanSpell)));
+        Assert.Equal(0, party.GetMagicCount(0, StrategicAutoPlayParty.ScanSpell));
+        Assert.Equal(new[] { 2, 1, 1, 1, 0, 0, 0, 0 }, prepared.Records.Select(row => row.Junction.GuardianForceAssignments.Count()));
+        Assert.Equal(Enumerable.Range(0, 5), prepared.Records.SelectMany(row => row.Junction.GuardianForceAssignments).Order());
+        Assert.All(prepared.Records.Take(4), row => Assert.Equal((byte)2, row.Junction.MagicJunctions[1]));
+        Assert.All(prepared.Records, row =>
+        {
+            Assert.Equal((byte)0, row.Junction.MagicJunctions[9]);
+            Assert.All(row.Junction.MagicJunctions[11..15], spell => Assert.Equal((byte)0, spell));
+            Assert.DoesNotContain((byte)StrategicAutoPlayParty.ScanSpell, row.Junction.MagicJunctions);
+        });
+        Assert.All(prepared.Records.Take(3), row =>
+        {
+            Assert.Equal(20, (byte)row.Junction.Commands);
+            Assert.Equal(23, (byte)(row.Junction.Commands >> 8));
+        });
+        Assert.False(prepared.GuardianForcePassiveAbilityEnabled(0, 81));
+        Assert.True(party.GuardianForcePassiveAbilityEnabled(0, 81));
+        Assert.Equal(70, prepared.GetMagicCount(0, 2));
+
+        NativeCharacterVitals next = prepared.ChangeMagicStock(0, StrategicAutoPlayParty.ScanSpell, -1, MagicOperationReason.OrdinaryCast, out _);
+        next = next.SetGuardianForcePassiveAbilityEnabled(0, 81, enabled: true);
+        next = StrategicAutoPlayParty.Prepare(next with { CombatParty = [3, 1, 2] }, 3, CreateKernel(), seedScan: false);
+
+        Assert.Equal(99, next.GetMagicCount(0, StrategicAutoPlayParty.ScanSpell));
+        Assert.Equal(new[] { 1, 1, 1, 2, 0, 0, 0, 0 }, next.Records.Select(row => row.Junction.GuardianForceAssignments.Count()));
+        Assert.False(next.GuardianForcePassiveAbilityEnabled(0, 81));
+        Assert.Same(next, StrategicAutoPlayParty.Prepare(next, 3, CreateKernel(), seedScan: false));
+    }
+
+    private static NativeCharacterVitals CreateParty()
+    {
+        NativeStatCurve curve = new(100, 0, 1, 10, 10);
+        NativeStatModifier modifier = new(0, 0, 0);
+        const ulong learnedLow = (1UL << 2) | (1UL << 10) | (1UL << 12) | (1UL << 20) | (1UL << 21) | (1UL << 22) | (1UL << 23);
+        NativeGuardianForceLearnedBank learned = new(learnedLow, 1UL << (81 - 64));
+        return new NativeCharacterVitals
+        {
+            Version = 1,
+            Rule = NativeCharacterVitals.InitializationRule,
+            InitOutSha256 = new string('0', 64),
+            KernelSha256 = new string('0', 64),
+            Records = Enumerable.Range(0, 8).Select(row =>
+            {
+                byte[] junctions = new byte[20];
+                junctions[9] = 1;
+                junctions[11] = 1;
+                return new NativeCharacterVital((byte)row, new NativeHpWord(10, 10), 0, new NativeCharacterJunction(0, 0, 0, junctions), 0, 0, 0, new byte[6], [new(1, 100), new(2, 70), .. Enumerable.Repeat(new NativeMagicStock(0, 0), 30)], (ushort)(row < 4 ? 1 : 0), 0);
+            }).ToArray(),
+            CombatParty = [0, 1, 2],
+            DreamEnabled = false,
+            GuardianForces = Enumerable.Range(0, 16).Select(id => new NativeGuardianForceVital(0, (byte)(id < 5 ? 1 : 0), 10, learned, 10, new byte[21].ToImmutableArray(), 0, 0)).ToArray(),
+            Definitions = new NativeStatDefinitions(Enumerable.Repeat(curve, 11).ToImmutableArray(), new byte[57].ToImmutableArray(), Enumerable.Repeat(modifier, 19).ToImmutableArray(), Enumerable.Repeat(curve, 16).ToImmutableArray(), Enumerable.Repeat(modifier, 9).ToImmutableArray()),
+            MenuDefinitions = new NativeGuardianForceMenuDefinitions(Enumerable.Range(0, 16).Select(_ => Enumerable.Repeat(new NativeGuardianForceLearningRule(0, 255, 0), 21).ToImmutableArray()).ToImmutableArray(), new byte[116].ToImmutableArray(), [2, 3, 4, 6, .. Enumerable.Repeat((byte)0, 15)], new byte[5].ToImmutableArray()),
+            DreamWeapons = new byte[3],
+            JunctionPartyBackup = new byte[6]
+        };
+    }
+
+    private static byte[] CreateKernel()
+    {
+        const int start = 228;
+        const int recordSize = 60;
+        byte[] kernel = new byte[start + 57 * recordSize];
+        BinaryPrimitives.WriteInt32LittleEndian(kernel, 56);
+        BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(8), start);
+        BinaryPrimitives.WriteInt32LittleEndian(kernel.AsSpan(12), kernel.Length);
+        kernel[start + recordSize + 0x18] = 2;
+        kernel[start + recordSize * 2 + 0x18] = 4;
+        kernel[start + recordSize + 0x20] = 1;
+        kernel[start + recordSize + 0x21] = 20;
+        kernel[start + recordSize + 0x22] = 1;
+        kernel[start + recordSize + 0x23] = 20;
+        return kernel;
+    }
+}

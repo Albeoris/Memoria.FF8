@@ -23,7 +23,7 @@ internal sealed class DiagnosticBackgroundWindow : IDisposable
 
     internal static IDisposable? FromEnvironment(LaunchOptions options)
     {
-        if (!options.IsDiagnosticGraphicalHost || Environment.GetEnvironmentVariable("MEMORIA_FF8_DIAGNOSTIC_BACKGROUND_WINDOW") != "1")
+        if ((!options.IsDiagnosticGraphicalHost && !options.ControlExclusive) || Environment.GetEnvironmentVariable("MEMORIA_FF8_DIAGNOSTIC_BACKGROUND_WINDOW") != "1")
         {
             return null;
         }

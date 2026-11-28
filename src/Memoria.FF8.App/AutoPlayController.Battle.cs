@@ -16,10 +16,12 @@ internal sealed partial class AutoPlayController
     internal bool WaitingToStopAfterBattle => stopAfterCurrentBattle;
     internal bool StopBeforeBattle { get; init; }
     internal bool FleeRandomEncounters { get; init; }
+    internal bool StrategicCombat { get; init; }
+    private bool StrategicCombatEnabled => StrategicCombat || run.StrategicCombat;
 
     private void ApplyBattlePolicy(GameWorld world)
     {
-        if (run.FullBattlePlaythroughOverride is not bool fullCombat)
+        if ((StrategicCombatEnabled ? true : run.FullBattlePlaythroughOverride) is not bool fullCombat)
         {
             return;
         }
@@ -38,7 +40,7 @@ internal sealed partial class AutoPlayController
             return false;
         }
         run.SettleFrames = 0;
-        bool flee = FleeRandomEncounters && session.State.FullBattlePlaythrough == true && session.State.RandomEncounters?.Pending is not null;
+        bool flee = !StrategicCombatEnabled && FleeRandomEncounters && session.State.FullBattlePlaythrough == true && session.State.RandomEncounters?.Pending is not null;
         if (world.Battle is null)
         {
             if (session.State.FullBattlePlaythrough != true)
@@ -66,7 +68,15 @@ internal sealed partial class AutoPlayController
             Status = stopAfterCurrentBattle
                 ? $"Finishing current battle {active.EncounterId} before saving and stopping."
                 : $"Battle {active.EncounterId} · frame {active.Frame} · {run.Steps} steps";
-            BattleInput input = PlanBattleInput(active);
+            if (StrategicCombatEnabled && active.StrategicAutoPlayCompletedUses.Count != 0)
+            {
+                (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
+            }
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions) : PlanBattleInput(active);
+            if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
+            {
+                run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
+            }
             if (flee && active.Outcome == BattleOutcome.Active)
             {
                 if (!active.EscapeDisabled)
@@ -80,7 +90,7 @@ internal sealed partial class AutoPlayController
                     return true;
                 }
             }
-            if (!stopAfterCurrentBattle && session.State.FullBattlePlaythrough != true && active.Outcome == BattleOutcome.Active)
+            if (!StrategicCombatEnabled && !stopAfterCurrentBattle && session.State.FullBattlePlaythrough != true && active.Outcome == BattleOutcome.Active)
             {
                 input = new(active.CanAdmitDebugOutcome ? BattleInputKind.InstantVictory : BattleInputKind.Tick);
             }
@@ -90,6 +100,7 @@ internal sealed partial class AutoPlayController
                 advanceBattlePresentation(active);
                 if (!ReferenceEquals(world.Battle, active) || before != BattleProgress(active))
                 {
+                    run.LastProgressStep = run.Steps;
                     ResetIdleDeadline();
                 }
                 return true;
@@ -97,10 +108,16 @@ internal sealed partial class AutoPlayController
             world.ApplyBattleInput(input);
             if (!ReferenceEquals(world.Battle, active))
             {
+                run.LastProgressStep = run.Steps;
                 ResetIdleDeadline();
                 return true;
             }
-            if (input.Kind != BattleInputKind.Tick || before != BattleProgress(active))
+            bool progressed = before != BattleProgress(active);
+            if (progressed)
+            {
+                run.LastProgressStep = run.Steps;
+            }
+            if (input.Kind != BattleInputKind.Tick || progressed)
             {
                 ResetIdleDeadline();
             }
@@ -129,8 +146,8 @@ internal sealed partial class AutoPlayController
         };
     }
 
-    private static (bool EntryReady, BattleOutcome Outcome, string Actors) BattleProgress(BattleSession active)
+    private static (bool EntryReady, BattleOutcome Outcome, BattleActionPhase? ActionPhase, ushort? SummonPhase, int ScanCount, string Actors) BattleProgress(BattleSession active)
     {
-        return (active.NativeEntryReady, active.Outcome, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
+        return (active.NativeEntryReady, active.Outcome, active.ActiveAction?.Phase, active.StrategicAutoPlayQuezacotlPhase, active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
     }
 }

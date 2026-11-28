@@ -175,6 +175,42 @@ public sealed class AutoPlayControllerTests
     }
 
     [Fact]
+    public void StrategicStartEnablesNativeRandomEncountersBeforeRestoringAndSavingNewGame()
+    {
+        using TestRun run = new();
+        AutoPlayController controller = new(run.Session, () => throw new InvalidOperationException("Startup must not allocate a field."), state =>
+        {
+            Assert.Equal(new RandomEncounterSessionState(true, NativeRandomEncounterState.FromColdProcess(), null), state.RandomEncounters);
+            run.Session.Restore(state);
+        }, run.Directory) { StrategicCombat = true };
+
+        controller.Start();
+
+        Assert.True(run.Session.State.FullBattlePlaythrough);
+        string manifest = Assert.Single(Directory.GetFiles(run.Directory, "start.run.json", SearchOption.AllDirectories));
+        GameState saved = GameSession.Load(Path.Combine(Path.GetDirectoryName(manifest)!, ReadManifest(manifest).Snapshot!));
+        Assert.Equal(run.Session.State.RandomEncounters, saved.RandomEncounters);
+    }
+
+    [Fact]
+    public void StrategicResumeEnablesNativeRandomEncountersWithoutResettingFieldOrWorldProgress()
+    {
+        using TestRun run = new();
+        NativeRandomEncounterState native = NativeRandomEncounterState.FromColdProcess().InitializeWorld(133) with { FieldIndex = 27, FieldStep = 44, FieldDanger = 120, WorldStep = 17, WorldDanger = 51 };
+        run.Session.StartNewGame();
+        run.Session.SetRandomEncounters(new(false, native, null));
+        AutoPlayController previous = run.Create(() => throw new InvalidOperationException("Saving must not allocate a field."));
+        previous.StartFromCurrentState();
+        string manifest = Assert.Single(Directory.GetFiles(run.Directory, "start.run.json", SearchOption.AllDirectories));
+        AutoPlayController strategic = new(run.Session, () => throw new InvalidOperationException("Restoring must not allocate a field."), run.Session.Restore, run.Directory) { StrategicCombat = true };
+
+        strategic.ResumeFrom(manifest);
+
+        Assert.Equal(new RandomEncounterSessionState(true, native, null), run.Session.State.RandomEncounters);
+        Assert.True(run.Session.State.FullBattlePlaythrough);
+    }
+
+    [Fact]
     public void ColdResourceFailureKeepsReplayableSnapshotAndRepeatsTheSameFault()
     {
         using TestRun run = new();

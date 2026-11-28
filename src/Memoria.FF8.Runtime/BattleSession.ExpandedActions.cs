@@ -232,6 +232,7 @@ public sealed partial class BattleSession
         (BattleActionPresentation Command, ImmutableArray<ExpandedBattleContact> Contacts, NativeBattleActionHeaderPreparation Header)? phoenixRevival = null;
         bool phoenixPinion = command is { Ability: BattleAbility.Item, ActionId: 31, IndependentGuardian.Action: not null };
         bool automaticPhoenix = command.NativePlayerReaction == BattleNativePlayerReaction.AutomaticGuardian && originalNative is { Command: 245, ActionId: 1 };
+        bool strategicPhoenix = automaticPhoenix && IsStrategicPartyWipe();
         ReserveExpandedAiInvocation(resolved, hostedHeader);
         resolvingNativeAction = formulaCommand;
         expandedRecoverSourceHp = native.AttackType == 25 ? actor.CurrentHp : null;
@@ -290,6 +291,10 @@ public sealed partial class BattleSession
             if (phoenixPinion || automaticPhoenix)
             {
                 phoenixRevival = ResolveExpandedPhoenixRevival(actor, resolved);
+                if (strategicPhoenix && !phoenixRevival.Value.Contacts.IsEmpty)
+                {
+                    AwardStrategicPhoenixGrowth();
+                }
             }
         }
         finally
