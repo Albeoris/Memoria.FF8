@@ -16,6 +16,10 @@ internal sealed partial class AutoPlayRunState
     public bool? FullBattlePlaythroughOverride { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicCombat { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleAtbMode? StrategicBattleAtbMode { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StrategicBattleSpeedMultiplier { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicScanSeeded { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -217,6 +221,7 @@ internal sealed partial class AutoPlayController
         stopAfterCurrentBattle = false;
         bool? policy = StrategicCombat ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
         run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat };
+        ConfigureStrategicBattlePacing(run);
         if (policy is bool fullCombat)
         {
             session.SetFullBattlePlaythrough(fullCombat);
@@ -347,6 +352,8 @@ internal sealed partial class AutoPlayController
         {
             throw new InvalidDataException("Unsupported automatic play manifest or seed.");
         }
+        saved.StrategicCombat |= StrategicCombat;
+        ConfigureStrategicBattlePacing(saved);
         foreach (AutoPlayChoiceCoverage choice in saved.Coverage.Choices.Where(choice => choice.SupersededInputDomain is not null))
         {
             HashSet<string> chain = [choice.Key];
@@ -419,7 +426,6 @@ internal sealed partial class AutoPlayController
         {
             directRetryContext.BeforeCheckpoint = ImportCheckpoint(directRetryContext.BeforeCheckpoint);
         }
-        saved.StrategicCombat |= StrategicCombat;
         if (saved.StrategicCombat && (requestedBattlePolicy == false || FleeRandomEncounters))
         {
             throw new ArgumentException("This strategic combat save requires playing all battles through their native outcomes.");

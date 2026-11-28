@@ -59,6 +59,8 @@ public sealed record LaunchOptions
     public string? UpdateControlDirectory { get; init; }
     public bool ControlStep { get; init; }
     public bool StrategicCombat { get; init; }
+    public BattleAtbMode? StrategicBattleAtbMode { get; init; }
+    public int? StrategicBattleSpeedMultiplier { get; init; }
     public bool MuteAudio { get; init; }
     public bool AudioEnabled => !MuteAudio && (ControlDirectory is null || IsDiagnosticGraphicalHost) && !System.Diagnostics.Debugger.IsAttached;
     public int WorldRenderLimit { get; init; } = 2048;
@@ -122,6 +124,8 @@ public sealed record LaunchOptions
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },
                 "--control-step" => options with { ControlStep = true },
                 "--strategic-combat" => options with { StrategicCombat = true },
+                "--strategic-battle-mode" => options with { StrategicBattleAtbMode = ParseStrategicBattleMode(Value()) },
+                "--strategic-battle-speed" => options with { StrategicBattleSpeedMultiplier = ParseStrategicBattleSpeed(Value()) },
                 "--mute-audio" => options with { MuteAudio = true },
                 "--world-render-limit" => options with { WorldRenderLimit = int.Parse(Value()) },
                 "--software-renderer" => options with { SoftwareRenderer = true },
@@ -221,6 +225,10 @@ public sealed record LaunchOptions
         {
             throw new ArgumentException("Graphical --strategic-combat requires an isolated real-time FFVIII control host.");
         }
+        if (!options.StrategicCombat && (options.StrategicBattleAtbMode is not null || options.StrategicBattleSpeedMultiplier is not null))
+        {
+            throw new ArgumentException("Strategic battle mode and speed require --strategic-combat.");
+        }
         if (options.WorldRenderLimit is < 64 or > 4096)
         {
             throw new ArgumentOutOfRangeException(nameof(args), "World render limit must be within64..4096 pixels on the longest side.");
@@ -229,6 +237,22 @@ public sealed record LaunchOptions
     }
 
     private static bool IsWithin(string path, string root) => string.Equals(Path.TrimEndingDirectorySeparator(path), Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase) || path.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private static BattleAtbMode ParseStrategicBattleMode(string value) => value.ToLowerInvariant() switch
+    {
+        "normal" => BattleAtbMode.Normal,
+        "turn-based" => BattleAtbMode.TurnBased,
+        _ => throw new ArgumentException("Strategic battle mode must be normal or turn-based.")
+    };
+
+    private static int ParseStrategicBattleSpeed(string value)
+    {
+        if (!int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int multiplier) || multiplier is < 1 or > 10)
+        {
+            throw new ArgumentException("Strategic battle speed must be a multiplier between 1 and 10.");
+        }
+        return multiplier;
+    }
 
     private static LaunchOptions SetField(LaunchOptions options, string value)
     {

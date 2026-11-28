@@ -8,7 +8,11 @@ public static class NativeBattleProtectResourcesReader
 {
     public static NativeBattleProtectResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleProtectResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource shield = new(0x15F3B24, NativeBattleEffectStaticResourcesReader.Read(memory, 0x15F3B24, 0x4754));
         _ = new NativeBattleGfAnimationWorkspace(new byte[0x470].ToImmutableArray()).Initialize7016B0(shield, 0x470);
         ImmutableArray<byte> flash = NativeBattleEffectStaticResourcesReader.Read(memory, 0x15F3B14, 12);
@@ -22,6 +26,6 @@ public sealed partial class GameAssets
 
     public NativeBattleProtectResources ReadNativeProtectResources()
     {
-        return nativeProtectResources ??= NativeBattleProtectResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeProtectResources ??= NativeBattleProtectResourcesReader.Read(ReadNativeMemory());
     }
 }

@@ -15,7 +15,8 @@ public sealed class NativeBattleStatusMagicResourcesTests
     public void Original_status_layouts_complete_every_native_part_and_restore_the_same_draw(ushort effect, int layout, int workspaceBytes, int nodes, int duration, int geometries, uint sound)
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleStatusMagicResources resources = game.ReadNativeStatusMagicResources(effect);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+        NativeBattleStatusMagicResources resources = Assert.IsType<NativeBattleStatusMagicResources>(binding.StatusMagicResources);
         Assert.Same(resources, game.ReadNativeStatusMagicResources(effect));
         Assert.Equal(sound, resources.Sound);
         NativeBattleGfAnimationSource source = resources.Layouts[layout];

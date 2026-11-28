@@ -6,21 +6,25 @@ public sealed class NativeRenzokukenVariantResourcesTests
 {
     [Theory]
     [InlineData(141, 5, 4)]
+    [InlineData(160, 4, 4)]
     [InlineData(259, 6, 4)]
     [InlineData(332, 7, 5)]
     [InlineData(333, 8, 5)]
-    public void OriginalVariantResourcesDecodeTheirOwnActorSpritesMeshesAndContactBanks(int effect, int contacts, int meshes)
+    public void OriginalVariantResourcesDecodeTheirOwnActorSpritesMeshesAndContactBanks(ushort effect, int contacts, int meshes)
     {
         using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
         NativeBattleRenzokuken160Resources resources = effect switch
         {
-            141 => game.ReadNativeRenzokuken141Resources(),
-            259 => game.ReadNativeRenzokuken259Resources(),
-            332 => game.ReadNativeRenzokuken332Resources(),
-            333 => game.ReadNativeRenzokuken333Resources(),
+            141 => Assert.IsType<NativeBattleRenzokuken160Resources>(binding.Renzokuken141Resources),
+            160 => Assert.IsType<NativeBattleRenzokuken160Resources>(binding.Renzokuken160Resources),
+            259 => Assert.IsType<NativeBattleRenzokuken160Resources>(binding.Renzokuken259Resources),
+            332 => Assert.IsType<NativeBattleRenzokuken160Resources>(binding.Renzokuken332Resources),
+            333 => Assert.IsType<NativeBattleRenzokuken160Resources>(binding.Renzokuken333Resources),
             _ => throw new InvalidOperationException()
         };
         Assert.Equal(effect, resources.ActorResource.MagicId);
+        Assert.Same(game.ReadNativeRenzokukenResources().Single(resource => resource.MagicId == effect), resources.ActorResource);
         Assert.Equal(contacts, resources.ActorResource.Timeline.InputThresholds.Length);
         Assert.Equal(contacts, resources.ContactLeadFrames.Length);
         Assert.False(resources.Animation.Data.IsDefaultOrEmpty);

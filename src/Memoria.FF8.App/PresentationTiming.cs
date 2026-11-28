@@ -132,8 +132,7 @@ internal sealed class PresentationTiming
     {
         // At high battle speeds, a display interval may contain multiple native
         // callbacks. Give the update work budget a chance to yield between them.
-        double rate = Math.Max(60, nativeCallbackRate);
-        return TimeSpan.FromSeconds(1d / rate);
+        return nativeCallbackRate > 60 ? TimeSpan.FromTicks(checked((long)(TimeSpan.TicksPerSecond / nativeCallbackRate))) : SimulationStep;
     }
 
     public void Accumulate(TimeSpan elapsed)

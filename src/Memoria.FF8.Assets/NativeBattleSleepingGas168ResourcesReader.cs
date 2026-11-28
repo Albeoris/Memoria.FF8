@@ -8,7 +8,11 @@ public static class NativeBattleSleepingGas168ResourcesReader
 {
     public static NativeBattleSleepingGas168Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleSleepingGas168Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> model = NativeBattleEffectStaticResourcesReader.Read(memory, 0xD6EDE4, 0x988);
         if (BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan()) != 0x3D8 || BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan().Slice(4)) != 122 || BinaryPrimitives.ReadInt32LittleEndian(model.AsSpan().Slice(0x3E4)) != 60)
         {
@@ -22,5 +26,8 @@ public static class NativeBattleSleepingGas168ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSleepingGas168Resources? nativeSleepingGas168Resources;
-    public NativeBattleSleepingGas168Resources ReadNativeSleepingGas168Resources() => nativeSleepingGas168Resources ??= NativeBattleSleepingGas168ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSleepingGas168Resources ReadNativeSleepingGas168Resources()
+    {
+        return nativeSleepingGas168Resources ??= NativeBattleSleepingGas168ResourcesReader.Read(ReadNativeMemory());
+    }
 }

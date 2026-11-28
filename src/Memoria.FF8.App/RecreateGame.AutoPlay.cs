@@ -130,7 +130,7 @@ internal sealed partial class RecreateGame
             UpdateGameUi(gameTime.ElapsedGameTime, input, hostOnly: true);
             return true;
         }
-        if (autoPlayFailureHeld || autoPlay!.Paused || autoPlayAdvancedThisFrame)
+        if (autoPlayFailureHeld || autoPlay!.Paused || (autoPlayAdvancedThisFrame && RenderedAutoPlayBattleSpeed is not > 1))
         {
             return true;
         }
@@ -156,9 +156,13 @@ internal sealed partial class RecreateGame
         return true;
     }
 
+    private int? RenderedAutoPlayBattleSpeed => renderedAutoPlay && ActiveBattle is not null && autoPlay is { Running: true, Paused: false } controller
+        ? controller.StrategicBattleSpeedMultiplier
+        : null;
+
     private void AdvanceAutoPlayBattlePresentation(BattleSession active, TimeSpan presentationElapsed)
     {
-        TimeSpan elapsed = gameplayClock.Advance(presentationElapsed, session.State.Scene, events?.RequiresRealTimeFieldInput == true, true);
+        TimeSpan elapsed = gameplayClock.Advance(presentationElapsed, session.State.Scene, events?.RequiresRealTimeFieldInput == true, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
         using IDisposable visibleArea = BeginBattleUpdateVisibleArea();
         AdvanceMeasuredBattlePresentation(active, elapsed);
         battlePresentationUpdated = true;

@@ -19,7 +19,22 @@ internal sealed partial class AutoPlayController
     internal bool StopBeforeBattle { get; init; }
     internal bool FleeRandomEncounters { get; init; }
     internal bool StrategicCombat { get; init; }
+    internal BattleAtbMode? RequestedStrategicBattleAtbMode { get; init; }
+    internal int? RequestedStrategicBattleSpeedMultiplier { get; init; }
+    internal BattleAtbMode EffectiveBattleAtbMode => run.StrategicBattleAtbMode ?? session.State.GameplayPreferences.AtbMode;
+    internal int? StrategicBattleSpeedMultiplier => StrategicCombatEnabled ? run.StrategicBattleSpeedMultiplier : null;
     private bool StrategicCombatEnabled => StrategicCombat || run.StrategicCombat;
+
+    private void ConfigureStrategicBattlePacing(AutoPlayRunState state)
+    {
+        state.StrategicBattleAtbMode = RequestedStrategicBattleAtbMode ?? state.StrategicBattleAtbMode;
+        state.StrategicBattleSpeedMultiplier = RequestedStrategicBattleSpeedMultiplier ?? state.StrategicBattleSpeedMultiplier;
+        if (state.StrategicBattleAtbMode is BattleAtbMode mode && !Enum.IsDefined(mode) || state.StrategicBattleSpeedMultiplier is < 1 or > 10 ||
+            !state.StrategicCombat && (state.StrategicBattleAtbMode is not null || state.StrategicBattleSpeedMultiplier is not null))
+        {
+            throw new InvalidDataException("Invalid strategic battle mode or speed in the autoplay run configuration.");
+        }
+    }
 
     private void ApplyBattlePolicy(GameWorld world)
     {
@@ -61,7 +76,7 @@ internal sealed partial class AutoPlayController
             }
             RetainPreparationCheckpoint("before-first-battle", () => CaptureState(world));
             // The exploration seed also makes the submitted encounter seed reproducible.
-            world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: session.State.GameplayPreferences.AtbMode, NativeSeed: checked((byte)run.Seed)));
+            world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: EffectiveBattleAtbMode, NativeSeed: checked((byte)run.Seed)));
             ResetIdleDeadline();
             return true;
         }
@@ -123,7 +138,11 @@ internal sealed partial class AutoPlayController
                 ResetIdleDeadline();
                 return true;
             }
-            bool progressed = before != BattleProgress(active);
+            if (input.Kind != BattleInputKind.Tick && advanceBattlePresentation is not null && StrategicBattleSpeedMultiplier is > 1 && active.Outcome == BattleOutcome.Active)
+            {
+                advanceBattlePresentation(active);
+            }
+            bool progressed = !ReferenceEquals(world.Battle, active) || before != BattleProgress(active);
             if (progressed)
             {
                 run.LastProgressStep = run.Steps;

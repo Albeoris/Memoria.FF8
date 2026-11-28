@@ -225,6 +225,45 @@ public sealed class AutoPlayControllerTests
     }
 
     [Fact]
+    public void StrategicPacingOverridePersistsAcrossResumesWithoutChangingTheSourceCampaign()
+    {
+        using TestRun run = new();
+        run.Session.StartNewGame();
+        run.Session.SetGameplayPreferences(run.Session.State.GameplayPreferences with { AtbMode = BattleAtbMode.Normal });
+        NativeRandomEncounterState counters = NativeRandomEncounterState.FromColdProcess() with { FieldIndex = 27, FieldStep = 44, FieldDanger = 120 };
+        RandomEncounterSessionState encounters = new(true, counters, new(SceneKind.Field, 74, 2, 58, new string('A', 64)));
+        run.Session.SetRandomEncounters(encounters);
+        GameWorld RejectAllocation() => throw new InvalidOperationException("Pacing configuration must not allocate a field or advance a battle.");
+        AutoPlayController source = new(run.Session, RejectAllocation, run.Session.Restore, run.Directory) { StrategicCombat = true };
+        source.StartFromCurrentState();
+        string original = Assert.IsType<string>(source.LatestCheckpoint);
+        byte[] originalManifest = File.ReadAllBytes(original);
+        string originalSnapshot = Path.Combine(Path.GetDirectoryName(original)!, ReadManifest(original).Snapshot!);
+        byte[] originalState = File.ReadAllBytes(originalSnapshot);
+
+        Assert.Equal(BattleAtbMode.Normal, source.EffectiveBattleAtbMode);
+        Assert.Null(source.StrategicBattleSpeedMultiplier);
+        AutoPlayController configured = new(run.Session, RejectAllocation, run.Session.Restore, run.Directory)
+        {
+            StrategicCombat = true,
+            RequestedStrategicBattleAtbMode = BattleAtbMode.TurnBased,
+            RequestedStrategicBattleSpeedMultiplier = 6
+        };
+        configured.ResumeFrom(original);
+        string resumed = Assert.IsType<string>(configured.LatestCheckpoint);
+
+        AutoPlayController inherited = new(run.Session, RejectAllocation, run.Session.Restore, run.Directory);
+        inherited.ResumeFrom(resumed);
+
+        Assert.Equal(BattleAtbMode.TurnBased, inherited.EffectiveBattleAtbMode);
+        Assert.Equal(6, inherited.StrategicBattleSpeedMultiplier);
+        Assert.Equal(BattleAtbMode.Normal, run.Session.State.GameplayPreferences.AtbMode);
+        Assert.Equal(encounters, run.Session.State.RandomEncounters);
+        Assert.Equal(originalManifest, File.ReadAllBytes(original));
+        Assert.Equal(originalState, File.ReadAllBytes(originalSnapshot));
+    }
+
+    [Fact]
     public void ColdResourceFailureKeepsReplayableSnapshotAndRepeatsTheSameFault()
     {
         using TestRun run = new();

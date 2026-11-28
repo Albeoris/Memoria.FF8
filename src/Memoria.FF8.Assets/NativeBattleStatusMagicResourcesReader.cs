@@ -73,7 +73,7 @@ public sealed partial class GameAssets
     {
         if (!nativeStatusMagicResources.TryGetValue(effect, out NativeBattleStatusMagicResources? resources))
         {
-            resources = NativeBattleStatusMagicResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            resources = NativeBattleStatusMagicResourcesReader.Read(ReadNativeMemory(), effect);
             nativeStatusMagicResources.Add(effect, resources);
         }
         return resources;

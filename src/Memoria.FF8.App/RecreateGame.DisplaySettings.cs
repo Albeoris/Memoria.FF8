@@ -38,7 +38,7 @@ internal sealed partial class RecreateGame
         presentationTiming.RunUpdates(workBudget, () =>
         {
             gameplayClock.Configure(uiPreferences.FastForwardMultiplier, uiPreferences.BattleSpeedPercent);
-            double nativeCallbackRate = ActiveBattle is null ? 0 : BattlePresentationTiming.CallbacksPerSecond * gameplayClock.EffectiveSpeed(session.State.Scene, battle: true);
+            double nativeCallbackRate = ActiveBattle is null ? 0 : BattlePresentationTiming.CallbacksPerSecond * gameplayClock.EffectiveSpeed(session.State.Scene, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
             return PresentationTiming.UpdateStep(nativeCallbackRate);
         }, step =>
         {

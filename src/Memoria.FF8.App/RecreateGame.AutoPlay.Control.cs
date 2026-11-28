@@ -62,6 +62,8 @@ internal sealed partial class RecreateGame
             MoviePresented = movie?.HasFrame == true,
             PendingEncounter = state.RandomEncounters?.Pending?.Formation ?? world?.Events.PendingInteractiveBattle?.Encounter,
             Encounter = battle?.EncounterId,
+            BattleMode = (battle?.Mode ?? autoPlay?.EffectiveBattleAtbMode)?.ToString(),
+            BattleSpeedMultiplier = autoPlay?.StrategicBattleSpeedMultiplier,
             BattleFrame = battle?.Frame,
             BattleEntry = AutoPlayController.ReadBattleEntryProgress(battle?.Presentation?.Graphics),
             BattleGraphicsCallback = battle?.Presentation?.Graphics.Callback,
@@ -100,6 +102,8 @@ internal sealed partial class RecreateGame
         {
             PlayMovies = true,
             StrategicCombat = options.StrategicCombat,
+            RequestedStrategicBattleAtbMode = options.StrategicBattleAtbMode,
+            RequestedStrategicBattleSpeedMultiplier = options.StrategicBattleSpeedMultiplier,
             RetainPreparationCheckpoints = options.StrategicCombat,
             StopBeforeBattle = request.Name.EndsWith("-before-battle", StringComparison.OrdinalIgnoreCase)
         };

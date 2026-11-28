@@ -25,20 +25,20 @@ internal sealed class GameplayClock
         battleSpeedPercent = battlePercent;
     }
 
-    public double EffectiveSpeed(SceneKind scene, bool scriptedInterface = false, bool battle = false)
+    public double EffectiveSpeed(SceneKind scene, bool scriptedInterface = false, bool battle = false, int? battleMultiplier = null)
     {
         if (battle)
         {
-            return SpeedMultiplier * (battleSpeedPercent / 100d);
+            return battleMultiplier ?? SpeedMultiplier * (battleSpeedPercent / 100d);
         }
         return !scriptedInterface && (scene is SceneKind.Field or SceneKind.WorldMap) ? SpeedMultiplier : 1;
     }
 
-    public TimeSpan Advance(TimeSpan elapsed, SceneKind scene, bool scriptedInterface = false, bool battle = false)
+    public TimeSpan Advance(TimeSpan elapsed, SceneKind scene, bool scriptedInterface = false, bool battle = false, int? battleMultiplier = null)
     {
         // Movie callbacks follow decoded frames and real PCM playback together.
         // Scripted interfaces and controlled ladder phases sample held buttons at real time.
-        double multiplier = EffectiveSpeed(scene, scriptedInterface, battle);
+        double multiplier = EffectiveSpeed(scene, scriptedInterface, battle, battleMultiplier);
         TimeSpan simulationElapsed = elapsed * multiplier;
         Total += simulationElapsed;
         return simulationElapsed;

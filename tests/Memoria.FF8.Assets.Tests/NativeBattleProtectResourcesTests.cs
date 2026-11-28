@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -32,7 +31,7 @@ public sealed class NativeBattleProtectResourcesTests
         BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(2), 4096);
         BinaryPrimitives.WriteInt16LittleEndian(skeleton.AsSpan(16), -1);
         NativeBattlePoseSource pose = new(skeleton.ToImmutableArray(), new byte[] { 1, 0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0 }.ToImmutableArray());
-        NativeBattleGraphicsModel Model(BattleModelOwner owner) => new(0) { Transform = new(new(0, 0, 0), new(0, -100, 0), 0, 0, 4096), Rotation14 = 0, SequenceState = new() { Pose = 0, PoseFrame114 = 1 } };
+        NativeBattleGraphicsModel Model(BattleModelOwner owner) => NativeBattleBodyBoneMatrices.Publish508C90(new(0) { Transform = new(new(0, 0, 0), new(0, -100, 0), 0, 0, 4096), Rotation14 = 0, SequenceState = new() { Pose = 0, PoseFrame114 = 1 } }, pose);
         List<int> contacts = [];
         List<int> sounds = [];
         List<int> flashes = [];
@@ -80,9 +79,10 @@ public sealed class NativeBattleProtectResourcesTests
             frame = NativeBattleProtectController.Advance(frame, resources, inputs);
             if (now == 30)
             {
-                string json = NativeBattleSnapshotJson.Serialize(frame);
-                frame = NativeBattleSnapshotJson.Deserialize<NativeBattleProtectFrame>(json)!;
-                Assert.Equal(json, NativeBattleSnapshotJson.Serialize(frame));
+                NativeBattleProtectFrame original = frame;
+                frame = NativeBattleStorageSnapshots.Fork(original);
+                Assert.NotSame(original.Memory, frame.Memory);
+                Assert.Equal(original.Effect.Parameters, frame.Effect.Parameters);
             }
             if (now < 49)
             {

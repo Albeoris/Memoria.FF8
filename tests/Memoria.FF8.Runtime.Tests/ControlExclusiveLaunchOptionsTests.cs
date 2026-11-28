@@ -19,6 +19,20 @@ public sealed class ControlExclusiveLaunchOptionsTests
         Assert.Equal(Path.Combine(Root, "save", "player-saves"), options.IsolatedPlayerSaveDirectory);
     }
 
+    [Fact]
+    public void StrategicBattleOptionsRequireExplicitOptInAndPreserveUnspecifiedDefaults()
+    {
+        LaunchOptions unchanged = LaunchOptions.Parse([.. Arguments(), "--strategic-combat"]);
+        LaunchOptions accelerated = LaunchOptions.Parse([.. Arguments(), "--strategic-combat", "--strategic-battle-mode", "turn-based", "--strategic-battle-speed", "6"]);
+
+        Assert.Null(unchanged.StrategicBattleAtbMode);
+        Assert.Null(unchanged.StrategicBattleSpeedMultiplier);
+        Assert.Equal(BattleAtbMode.TurnBased, accelerated.StrategicBattleAtbMode);
+        Assert.Equal(6, accelerated.StrategicBattleSpeedMultiplier);
+        Assert.Throws<ArgumentException>(() => LaunchOptions.Parse([.. Arguments(), "--strategic-battle-speed", "6"]));
+        Assert.Throws<ArgumentException>(() => LaunchOptions.Parse([.. Arguments(), "--strategic-combat", "--strategic-battle-speed", "0"]));
+    }
+
     [Theory]
     [InlineData("--control-dir")]
     [InlineData("--settings-dir")]

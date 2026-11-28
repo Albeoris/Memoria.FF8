@@ -4,6 +4,29 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class GameplayClockTests
 {
+    [Fact]
+    public void Strategic_battle_multiplier_sets_native_callback_cadence_and_leaves_other_scenes_at_normal_speed()
+    {
+        const int speed = 6;
+        GameplayClock clock = new();
+        clock.Configure(4, 75);
+        TimeSpan step = PresentationTiming.UpdateStep(BattlePresentationTiming.CallbacksPerSecond * clock.EffectiveSpeed(SceneKind.Field, battle: true, battleMultiplier: speed));
+        BattlePresentationCallbackStep native = default;
+        long callbacks = 0;
+        for (int update = 0; update < 930; update++)
+        {
+            TimeSpan elapsed = clock.Advance(step, SceneKind.Field, battle: true, battleMultiplier: speed);
+            native = BattlePresentationTiming.Advance(native.Subticks, native.HalfSubtick, elapsed);
+            Assert.InRange(native.Callbacks, 0, 1);
+            callbacks += native.Callbacks;
+        }
+        Assert.InRange(callbacks, 929, 930);
+        Assert.Equal(0.75, clock.EffectiveSpeed(SceneKind.Field, battle: true));
+        Assert.Equal(1, clock.EffectiveSpeed(SceneKind.Field, battleMultiplier: speed));
+        Assert.Equal(1, clock.EffectiveSpeed(SceneKind.WorldMap, battleMultiplier: speed));
+        Assert.Equal(1, clock.EffectiveSpeed(SceneKind.Movie, battleMultiplier: speed));
+    }
+
     [Theory]
     [InlineData(50, 2, 0.5, 1)]
     [InlineData(100, 3, 1, 3)]
