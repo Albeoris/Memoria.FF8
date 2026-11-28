@@ -32,6 +32,8 @@ internal sealed partial class RecreateGame
         }
 
         GameState state = session.State;
+        BattleSession? battle = ActiveBattle;
+        BattleActionPresentation? action = battle?.ActiveAction;
         return new
         {
             Ready = startup.Active == false && resourceHost?.Mods.Catalog.Generation > 0,
@@ -59,12 +61,17 @@ internal sealed partial class RecreateGame
             MovieFrame = state.MoviePlayback?.FrameIndex,
             MoviePresented = movie?.HasFrame == true,
             PendingEncounter = state.RandomEncounters?.Pending?.Formation ?? world?.Events.PendingInteractiveBattle?.Encounter,
-            Encounter = ActiveBattle?.EncounterId,
-            BattleFrame = ActiveBattle?.Frame,
-            BattleActionPhase = ActiveBattle?.ActiveAction?.Phase,
-            QuezacotlPhase = ActiveBattle?.StrategicAutoPlayQuezacotlPhase,
-            PhoenixAge = ActiveBattle?.StrategicAutoPlayPhoenixAge,
-            StrategicCombatProgress = options.StrategicCombat ? ActiveBattle?.ReadStrategicAutoPlayProgress() ?? autoPlay?.State.StrategicCombatLastEncounter : null,
+            Encounter = battle?.EncounterId,
+            BattleFrame = battle?.Frame,
+            BattleEntry = AutoPlayController.ReadBattleEntryProgress(battle?.Presentation?.Graphics),
+            BattleGraphicsCallback = battle?.Presentation?.Graphics.Callback,
+            BattleSwirlCounter = battleEntryTransition?.Counter,
+            BattleActionPhase = action?.Phase,
+            BattleAction = action is null ? null : new { action.ActorId, action.TargetId, action.Ability, action.ActionId, action.NativeQueuedCommand, Command = action.NativeAction?.Command, MagicId = action.NativeAction?.MagicId },
+            QuezacotlPhase = battle?.StrategicAutoPlayQuezacotlPhase,
+            PhoenixAge = battle?.StrategicAutoPlayPhoenixAge,
+            ScanProgress = battle?.ReadStrategicAutoPlayScanProgress(),
+            StrategicCombatProgress = options.StrategicCombat ? battle?.ReadStrategicAutoPlayProgress() ?? autoPlay?.State.StrategicCombatLastEncounter : null,
             DistinctTechniques = autoPlay?.State.StrategicCombatActions?.Count ?? 0,
             Renderer = GraphicsHostReadiness.Backend,
             RenderWidth = GraphicsDevice.Viewport.Width,

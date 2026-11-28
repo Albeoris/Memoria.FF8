@@ -8,7 +8,11 @@ public static class NativeBattleGastricJuice169ResourcesReader
 {
     public static NativeBattleGastricJuice169Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleGastricJuice169Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> mesh = NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0xD6A8C4).Bytes;
         ImmutableArray<byte> puddle = NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0xD6B534).Bytes;
         if (mesh.Length != 0xA20 || puddle.Length != 0x6E8 || BinaryPrimitives.ReadInt32LittleEndian(mesh.AsSpan().Slice(4)) != 73)
@@ -23,5 +27,8 @@ public static class NativeBattleGastricJuice169ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleGastricJuice169Resources? nativeGastricJuice169Resources;
-    public NativeBattleGastricJuice169Resources ReadNativeGastricJuice169Resources() => nativeGastricJuice169Resources ??= NativeBattleGastricJuice169ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleGastricJuice169Resources ReadNativeGastricJuice169Resources()
+    {
+        return nativeGastricJuice169Resources ??= NativeBattleGastricJuice169ResourcesReader.Read(ReadNativeMemory());
+    }
 }

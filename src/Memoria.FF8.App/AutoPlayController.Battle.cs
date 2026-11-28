@@ -8,6 +8,8 @@ internal enum AutoPlayStopBoundary
     Immediately
 }
 
+internal sealed record AutoPlayBattleEntryProgress(byte Lifecycle, byte GatePhase, byte BarrierCompletion, int ModelLoads, byte? StageResource, string QueuedDescriptors, string ActiveTasks);
+
 internal sealed partial class AutoPlayController
 {
     private readonly bool? requestedBattlePolicy;
@@ -155,8 +157,26 @@ internal sealed partial class AutoPlayController
         };
     }
 
-    private static (bool EntryReady, BattleOutcome Outcome, BattleActionPhase? ActionPhase, ushort? QuezacotlPhase, ushort? PhoenixAge, int ScanCount, string Actors) BattleProgress(BattleSession active)
+    internal static AutoPlayBattleEntryProgress? ReadBattleEntryProgress(NativeBattleGraphicsState? graphics)
     {
-        return (active.NativeEntryReady, active.Outcome, active.ActiveAction?.Phase, active.StrategicAutoPlayQuezacotlPhase, active.StrategicAutoPlayPhoenixAge, active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
+        if (graphics is null || graphics.EntryReady)
+        {
+            return null;
+        }
+
+        NativeBattleDescriptorState descriptors = graphics.Descriptors;
+        string queue = string.Join('|', descriptors.Queue.Select(slot =>
+        {
+            NativeBattleDescriptorPacket packet = descriptors.Packets[slot];
+            return $"{slot}:{packet.Serial}:{packet.Command}:{packet.PriorityState}";
+        }));
+        string tasks = string.Join('|', descriptors.Tasks.Where(task => task.Flags != 0 && task.Kind != NativeBattleDescriptorTaskKind.Pump500CC0).Select(task => $"{task.Kind}:{task.PacketSlot}:{task.Phase}"));
+        return new(graphics.EntryLifecycle, graphics.EntryGatePhase, graphics.EntryBarrierCompletion, graphics.ModelLoadCount, graphics.StageResourceIndex98990, queue, tasks);
+    }
+
+    private static (bool EntryReady, AutoPlayBattleEntryProgress? Entry, BattleOutcome Outcome, BattleActionPhase? ActionPhase, byte? NativeActionPhase, ushort? QuezacotlPhase, ushort? PhoenixAge, BattleStrategicScanProgress? Scan, int ScanCount, string Actors) BattleProgress(BattleSession active)
+    {
+        byte? nativeActionPhase = active.Presentation?.Graphics.Descriptors.Tasks.FirstOrDefault(task => task is { Flags: not 0, Kind: NativeBattleDescriptorTaskKind.Action104 })?.Phase;
+        return (active.NativeEntryReady, ReadBattleEntryProgress(active.Presentation?.Graphics), active.Outcome, active.ActiveAction?.Phase, nativeActionPhase, active.StrategicAutoPlayQuezacotlPhase, active.StrategicAutoPlayPhoenixAge, active.ReadStrategicAutoPlayScanProgress(), active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
     }
 }

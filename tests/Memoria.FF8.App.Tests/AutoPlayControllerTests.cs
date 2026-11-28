@@ -7,6 +7,20 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayControllerTests
 {
     [Fact]
+    public void BattleEntryWatchdogCountsNativeAdmissionButNotRepeatedGraphicsCallbacks()
+    {
+        NativeBattleGraphicsState graphics = new(new BattleActorModels([]), NativeBattleModelBoundary.FromRetainedMemory(null), 0, 0, NativeBattleEffectsState.Clear(BattleContactTaskStorageContract.ExpandableArena));
+        AutoPlayBattleEntryProgress? start = AutoPlayController.ReadBattleEntryProgress(graphics);
+
+        Assert.NotNull(start);
+        Assert.Equal(start, AutoPlayController.ReadBattleEntryProgress(graphics with { Callback = 500 }));
+        Assert.NotEqual(start, AutoPlayController.ReadBattleEntryProgress(graphics with { EntryLifecycle = 1 }));
+        Assert.NotEqual(start, AutoPlayController.ReadBattleEntryProgress(graphics with { EntryGatePhase = 1 }));
+        Assert.NotEqual(start, AutoPlayController.ReadBattleEntryProgress(graphics with { ModelLoadCount = 1 }));
+        Assert.Null(AutoPlayController.ReadBattleEntryProgress(graphics with { EntryReady = true, EntryLifecycle = 4 }));
+    }
+
+    [Fact]
     public void RetiringOnePredicateCountsAsProgressWithoutCompletionOrRepeatCredit()
     {
         AutoPlayRunState state = new();

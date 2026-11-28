@@ -3,6 +3,69 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleAiDrawTests
 {
     [Theory]
+    [InlineData(0, 2, 2, 0, 0)]
+    [InlineData(100, 2, 1, 1, 0)]
+    [InlineData(0, 120, 1, 0, 1)]
+    public void StrategicAuditObservesDrawBeforeTheCasterIsAvailable(int startingStock, int secondSpellResistance, int eligible, int capped, int resisted)
+    {
+        BattleSession battle = CreateStrategicDrawFixture(40, startingStock, secondSpellResistance);
+
+        Assert.Equal(BattleInputKind.Tick, battle.PlanStrategicAutoPlayInput(null).Kind);
+
+        BattleStrategicAutoPlayProgress progress = battle.ReadStrategicAutoPlayProgress();
+        Assert.Equal(1, progress.DrawCommandOwners);
+        Assert.Equal(2, progress.DrawEntries);
+        Assert.Equal(eligible, progress.EligibleUnstocked);
+        Assert.Equal(0, progress.Stocked);
+        Assert.Equal(capped, progress.DrawStockCapped);
+        Assert.Equal(resisted, progress.DrawNoSuccessfulRoll);
+    }
+
+    [Fact]
+    public void StrategicDrawRechecksScanCapacityAfterTheCastDebitsStock()
+    {
+        const int scan = 50;
+        BattleSession battle = CreateStrategicDrawFixture(scan, 100, secondSpellResistance: 120);
+        BattleCombatant caster = battle.Combatants[0];
+        Assert.Equal(BattleInputKind.Tick, battle.PlanStrategicAutoPlayInput(null).Kind);
+        Assert.Equal(1, battle.ReadStrategicAutoPlayProgress().DrawStockCapped);
+
+        caster.ConsumeMagic(scan);
+        Assert.Equal(99, caster.MagicStocks.Single(stock => stock.Id == scan).Count);
+        caster.IsBusy = false;
+        caster.Atb = BattleSession.AtbMaximum;
+
+        BattleInput draw = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(BattleInputKind.Action, draw.Kind);
+        Assert.Equal(BattleAbility.Draw, draw.Ability);
+        Assert.Equal(scan, draw.ActionId);
+        Assert.Equal(0, battle.ReadStrategicAutoPlayProgress().DrawStockCapped);
+    }
+
+    private static BattleSession CreateStrategicDrawFixture(byte firstSpell, int startingStock, int secondSpellResistance)
+    {
+        BattleNativeAction[] spells = [Spell(firstSpell), Spell(41)];
+        BattleDefinition definition = new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeActions = spells,
+            ActionDefinitions = [new(BattleAbility.Magic, firstSpell, spells[0].Name!, BattleActionEffect.Status, 0, false, DrawResist: 2) { NativeAction = spells[0] }, new(BattleAbility.Magic, 41, spells[1].Name!, BattleActionEffect.Status, 0, false, DrawResist: secondSpellResistance) { NativeAction = spells[1] }],
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, Level = 7, Magic = 12, Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], MagicStocks = startingStock == 0 ? [] : [new(firstSpell, startingStock)] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 15, Level = 8, NativeDrawSlots = [new(firstSpell, 0), new(41, 0), new(0, 0), new(0, 0)] }
+            ]
+        };
+        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        var (roster, aliases) = battle.ReadBattlePresentationPacketBindings();
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, _ => new(0));
+        NativeBattleHostedTestFixture.BindProcess(battle, graphics with { EntryReady = true, UiServices = NativeBattleUiServices.Initialize() });
+        battle.Combatants[0].IsBusy = true;
+        return battle;
+    }
+
+    [Theory]
     [InlineData(41, "Drew 1 Spell2 stock")]
     [InlineData(46, "Party has Spell2 stocked")]
     public void DrawUsesPhysicalInventorySlotsAndThePreviousQueuedTarget(byte opcode, string expected)
