@@ -12,7 +12,6 @@ public sealed partial class MenuController
     private Action<GameLanguageOffer>? removeLanguage;
     private Action? declineLanguageOffer;
     private Action? cancelLanguageChange;
-    private string? offeredDisplayLanguage;
     private bool browsingDisplayLanguageOffer;
     private string? selectedLanguageOffer;
     private string? selectedLanguageReleaseVersion;
@@ -54,17 +53,9 @@ public sealed partial class MenuController
             Entries = _ => LanguageConfirmationEntries(),
             Details = _ => LanguageDetails()
         });
-        Register(new MenuScreenDefinition
-        {
-            Id = "language-offer",
-            Title = "Use your display language?",
-            Help = "",
-            TitleText = c => c.LanguageText("offer", "Use your display language?"),
-            Entries = _ => LanguageOfferEntries()
-        });
     }
 
-    internal bool IsLanguageScreen => ScreenId is "language" or "language-confirm" or "language-offer";
+    internal bool IsLanguageScreen => ScreenId is "language" or "language-confirm";
     internal bool LanguageChangeFromConfig => ScreenId == "language-confirm" && _history.Count == 2 && _history.Last() == "config";
     private bool LanguageChangeInProgress => ScreenId == "language-confirm" && languageChangeProgress is not null;
 
@@ -94,20 +85,11 @@ public sealed partial class MenuController
 
     internal void OfferDisplayLanguage(GameLanguageGroup group)
     {
-        offeredDisplayLanguage = group.DisplayTag;
-        Open("language-offer");
-        SelectEntry("language-offer", "keep");
-    }
-
-    private IReadOnlyList<MenuEntry> LanguageOfferEntries()
-    {
-        GameLanguageGroup? group = readLanguages!().Groups.FirstOrDefault(group => group.DisplayTag == offeredDisplayLanguage);
-        string help = FormatSystemText("language.offer.help", "Compatible editions are available for {0}.", group?.Label ?? offeredDisplayLanguage ?? "");
-        return
-        [
-            new("view", LanguageText("offer.view", "View editions"), help, Action: new("language-view-offer"), Enabled: group?.Offers.Any(offer => offer.CanSelect) == true),
-            new("keep", LanguageText("offer.decline", "Keep current language"), help, Action: new("language-decline"))
-        ];
+        GameLanguageOffer offer = group.Offers.First(candidate => candidate.CanSelect);
+        browsingDisplayLanguageOffer = true;
+        expandedLanguageGroups.Add(group.DisplayTag);
+        Open("language");
+        SelectEntry("language", "language-provider-" + LanguageOfferKey(offer));
     }
 
     private IReadOnlyList<MenuEntry> LanguageEntries()
@@ -342,16 +324,6 @@ public sealed partial class MenuController
             case "language-refresh" when ScreenId == "language":
                 modLibrary?.RefreshCatalog();
                 break;
-            case "language-view-offer" when ScreenId == "language-offer" && offeredDisplayLanguage is { } tag:
-                offeredDisplayLanguage = null;
-                browsingDisplayLanguageOffer = true;
-                expandedLanguageGroups.Add(tag);
-                Open("language");
-                SelectEntry("language", "language-group-" + tag);
-                break;
-            case "language-decline" when ScreenId == "language-offer":
-                Back();
-                break;
             case "language-choose" when ScreenId == "language" && FindLanguageOffer(action.SubjectId) is { } selected:
                 languageFailure = null;
                 if (languageIsCurrent!(selected) && !selected.CanUpdate)
@@ -391,11 +363,6 @@ public sealed partial class MenuController
         if (!IsOpen)
         {
             return false;
-        }
-        if (ScreenId == "language-offer" && offeredDisplayLanguage is not null)
-        {
-            declineLanguageOffer!();
-            offeredDisplayLanguage = null;
         }
         if (ScreenId == "language" && browsingDisplayLanguageOffer)
         {

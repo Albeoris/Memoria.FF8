@@ -42,30 +42,39 @@ public sealed class TitleLanguageMenuTests
         Assert.Equal("de", chosen.DisplayTag);
     }
 
-    [Fact]
-    public void FirstRunDismissalAndLeavingItsEditionListRecordDecline()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FirstRunOpensOnTheTranslationAndDeclinesOnlyWhenLeavingTheList(bool reviewEdition)
     {
-        GameLanguageInventory inventory = GameLanguageInventory.Create([English, German], English, [], [], []);
-        GameLanguageGroup group = Assert.IsType<GameLanguageGroup>(inventory.OfferForDisplayCulture(CultureInfo.GetCultureInfo("de-DE"), "en"));
+        GameLanguageInventory inventory = GameLanguageInventory.Create([English], English, [], [], [TranslationRelease(English, "ru")]);
+        GameLanguageGroup group = Assert.IsType<GameLanguageGroup>(inventory.OfferForDisplayCulture(CultureInfo.GetCultureInfo("ru-RU"), "en"));
         List<GameLanguageOffer> applied = [];
         int declines = 0;
         MenuController menus = Connect(inventory, applied.Add, decline: () => declines++);
 
         menus.OfferDisplayLanguage(group);
-        Assert.Equal("keep", menus.SelectedEntry?.Id);
+        Assert.Equal("language", menus.ScreenId);
+        UiList tree = Assert.IsType<UiList>(menus.BuildView().FocusedElement);
+        Assert.Equal("Translation", tree.Items[tree.SelectedIndex]);
+        Assert.Equal((1, null), tree.TreeRow!(tree.SelectedIndex));
+        Assert.Equal((0, true), tree.TreeRow(tree.SelectedIndex - 1));
+        if (reviewEdition)
+        {
+            menus.Navigate(MenuInput.Confirm);
+            Assert.Equal("language-confirm", menus.ScreenId);
+            menus.Navigate(MenuInput.Cancel);
+            Assert.Equal("language", menus.ScreenId);
+        }
+        Assert.Empty(applied);
+        Assert.Equal(0, declines);
         menus.Navigate(MenuInput.Cancel);
         Assert.Equal(1, declines);
         Assert.False(menus.IsOpen);
 
-        menus.OfferDisplayLanguage(group);
-        menus.SelectEntry("language-offer", "view");
-        menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("language", menus.ScreenId);
-        Assert.Equal("language-group-de", menus.SelectedEntry?.Id);
-        Assert.Contains(menus.Entries, entry => entry.Label == "Original game");
-        Assert.Empty(applied);
+        menus.Open("language");
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal(2, declines);
+        Assert.Equal(1, declines);
     }
 
     [Fact]
@@ -303,7 +312,7 @@ public sealed class TitleLanguageMenuTests
     private static MenuController Connect(GameLanguageInventory inventory, Action<GameLanguageOffer> apply, Action? decline = null, Action? cancel = null)
     {
         MenuController menus = new();
-        menus.ConnectLanguages(() => inventory, offer => offer.Profile == English, () => true, (offer, _, _) => apply(offer), _ => { }, decline ?? (() => { }), cancel ?? (() => { }));
+        menus.ConnectLanguages(() => inventory, offer => offer.IsOriginal && offer.Profile == English, () => true, (offer, _, _) => apply(offer), _ => { }, decline ?? (() => { }), cancel ?? (() => { }));
         return menus;
     }
 
