@@ -273,13 +273,50 @@ public sealed partial class NativePcSaveConverterTests
         Assert.SkipUnless(!string.IsNullOrWhiteSpace(fixture), "Set MEMORIA_FF8_PC_SAVE_FIXTURE to an original PC save.");
         using GameAssets assets = new(TestResources.GameDirectory);
         GameState imported = NativePcSaveConverter.Import(File.ReadAllBytes(fixture!), assets);
-        GameState transferred = NativePcSaveConverter.Import(NativePcSaveConverter.Export(imported), assets);
+        byte[] exported = NativePcSaveConverter.Export(imported, assets.ReadNewGameCharacterVitals(), allowGuardianForceLoss: true);
+        GameState transferred = NativePcSaveConverter.Import(exported, assets);
         Assert.Equal(imported.FieldId, transferred.FieldId);
         Assert.Equal(imported.FieldArrival, transferred.FieldArrival);
         Assert.Equal(imported.Economy!.Gil, transferred.Economy!.Gil);
         Assert.Equal(imported.CharacterVitals!.Records.Select(row => row.Experience), transferred.CharacterVitals!.Records.Select(row => row.Experience));
         Assert.Equal(imported.CardInventory!.Cards, transferred.CardInventory!.Cards);
         Assert.Equal(imported.OriginalSave!.Names.OrderBy(pair => pair.Key), transferred.OriginalSave!.Names.OrderBy(pair => pair.Key));
+    }
+
+    [Theory]
+    [InlineData(78)]
+    [InlineData(79)]
+    [InlineData(80)]
+    [InlineData(81)]
+    [InlineData(82)]
+    public void NativeImportUsesSavedCharacterAssignmentsToInitializeLearnedPartyPassives(int ability)
+    {
+        GameState defaults = Defaults();
+        NativePcSaveData original = NativePcSaveCodec.Decode(NativePcSaveConverter.Export(defaults));
+        int main = NativePcSaveData.MainOffset;
+        ulong learned = 1UL << (ability - 64);
+        int otherAbility = ability == 78 ? 79 : 78;
+        BinaryPrimitives.WriteUInt64LittleEndian(original.Block.AsSpan(main + 28), learned | (1UL << (otherAbility - 64)));
+        BinaryPrimitives.WriteUInt64LittleEndian(original.Block.AsSpan(main + 68 + 28), learned);
+        original.Block[main + 1088 + 80] = (byte)ability;
+
+        GameState unassigned = NativePcSaveConverter.Import(NativePcSaveCodec.Encode(original), defaults, _ => "fixture", "en");
+        NativeCharacterVitals disabled = new GameSession(unassigned).State.CharacterVitals!;
+        Assert.True(disabled.GuardianForces[0].HasLearnedAbility(ability));
+        Assert.True(disabled.GuardianForces[1].HasLearnedAbility(ability));
+        Assert.False(disabled.GuardianForcePassiveAbilityEnabled(0, ability));
+        Assert.False(disabled.GuardianForcePassiveAbilityEnabled(1, ability));
+        Assert.False(disabled.HasActivePassiveAbility(ability));
+
+        const int reserve = 3;
+        original.Block[main + 1088 + reserve * 152 + 87] = (byte)ability;
+        GameState assigned = NativePcSaveConverter.Import(NativePcSaveCodec.Encode(original), defaults, _ => "fixture", "en");
+        NativeCharacterVitals enabled = new GameSession(assigned).State.CharacterVitals!;
+        Assert.DoesNotContain((byte)reserve, enabled.CombatParty);
+        Assert.True(enabled.GuardianForcePassiveAbilityEnabled(0, ability));
+        Assert.True(enabled.GuardianForcePassiveAbilityEnabled(1, ability));
+        Assert.True(enabled.HasActivePassiveAbility(ability));
+        Assert.False(enabled.GuardianForcePassiveAbilityEnabled(0, otherAbility));
     }
 
     [Fact]

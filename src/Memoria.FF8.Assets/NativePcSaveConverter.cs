@@ -193,7 +193,8 @@ public static partial class NativePcSaveConverter
             NativeCharacterVital character = characters[index];
             characters[index] = character.WithBonusSources(NativeStatBonusSources.FromLegacy(character.HitPointBonus, character.StatBonuses, hpBonus, statBonus));
         }
-        return (defaults with { LevelBasedStatBonuses = false, Records = characters, GuardianForces = guardianForces, CombatParty = block.AsSpan(Main + 2724, 3).ToArray(), DreamWeapons = block.AsSpan(Main + 2744, 3).ToArray(), DreamEnabled = (block[Main + 3282] & 1) != 0, JunctionPartyBackup = block.AsSpan(Event + 188, 6).ToArray() }).RebuildParty();
+        NativeCharacterVitals vitals = defaults with { LevelBasedStatBonuses = false, Records = characters, GuardianForces = guardianForces, CombatParty = block.AsSpan(Main + 2724, 3).ToArray(), DreamWeapons = block.AsSpan(Main + 2744, 3).ToArray(), DreamEnabled = (block[Main + 3282] & 1) != 0, JunctionPartyBackup = block.AsSpan(Event + 188, 6).ToArray() };
+        return vitals.InitializeOriginalPartyPassives().RebuildParty();
     }
 
     private static ushort ReadWord(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));

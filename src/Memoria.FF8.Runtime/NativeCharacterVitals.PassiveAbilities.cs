@@ -59,7 +59,41 @@ public sealed partial record NativeCharacterVitals
             throw new InvalidOperationException("Only an acquired GF's learned passive can be toggled.");
         }
         NativeGuardianForceVital[] next = GuardianForces.ToArray();
-        next[id] = ability switch
+        next[id] = WithGuardianForcePassiveAbilityEnabled(gf, ability, enabled);
+        return this with { GuardianForces = next };
+    }
+
+    /// <summary>Initializes learned GF passive preferences from the original save's character ability slots.</summary>
+    public NativeCharacterVitals InitializeOriginalPartyPassives()
+    {
+        HashSet<int> equipped = [];
+        foreach (NativeCharacterVital character in Records)
+        {
+            for (int shift = 0; shift < 32; shift += 8)
+            {
+                equipped.Add((byte)(character.Junction.Abilities >> shift));
+            }
+        }
+
+        NativeGuardianForceVital[] guardianForces = GuardianForces.ToArray();
+        for (int ability = FirstPartyAbility; ability <= LastPartyAbility; ability++)
+        {
+            bool enabled = equipped.Contains(ability);
+            for (int id = 0; id < guardianForces.Length; id++)
+            {
+                NativeGuardianForceVital gf = guardianForces[id];
+                if (gf.HasLearnedAbility(ability))
+                {
+                    guardianForces[id] = WithGuardianForcePassiveAbilityEnabled(gf, ability, enabled);
+                }
+            }
+        }
+        return this with { GuardianForces = guardianForces };
+    }
+
+    private static NativeGuardianForceVital WithGuardianForcePassiveAbilityEnabled(NativeGuardianForceVital gf, int ability, bool enabled)
+    {
+        return ability switch
         {
             78 => gf with { AlertDisabled = !enabled },
             79 => gf with { MoveFindDisabled = !enabled },
@@ -68,7 +102,6 @@ public sealed partial record NativeCharacterVitals
             82 => gf with { RareItemDisabled = !enabled },
             _ => throw new ArgumentOutOfRangeException(nameof(ability))
         };
-        return this with { GuardianForces = next };
     }
 
     /// <summary>Clears former party ability slots while retaining every other assignment and its slot.</summary>

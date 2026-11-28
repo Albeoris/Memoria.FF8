@@ -49,6 +49,8 @@ The original banks read and write `slot1_save01.ff8` through `slot1_save30.ff8` 
 
 In either the Load or Save menu, select an occupied slot and click **Copy to original** or **Copy to Memoria**, or press **Card / detail** (default **S**, Xbox **X**, PlayStation **Square**). The menu switches to the other save format. Select the destination bank and slot, then Confirm. An occupied destination requires a second confirmation. Cancel backs out of overwrite confirmation, then cancels the transfer and returns to the source. The source is preserved. Saving a running game directly into an original bank and loading from either format also use these bank tabs.
 
+When you load or copy an original save into Memoria, learned GF party abilities such as Enc-None start off unless a character had them equipped in that save. An assignment on a reserve character counts. You can toggle these abilities in the Ability menu after loading.
+
 Original saves initialize unsupported or absent Memoria state with defaults. Export retains supported persistent progress and discards Memoria gameplay rules, tuning, pending settings and feature usage histories. Shared magic is moved into native personal banks, preserving Junction ownership and stock quantities within the original limit of 32 spells per character. Export fails if the stock cannot fit or casts are still reserved. GF configuration changes require review of their conversion losses. The source snapshot and running session retain their full configuration. Exact movie, battle or event processing cannot transfer. Original banks operate on local files; Steam cloud synchronization is managed by Steam and the original game.
 
 The command-line converters remain available. Run these commands from an extracted release directory:
