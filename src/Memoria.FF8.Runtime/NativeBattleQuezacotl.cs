@@ -97,7 +97,9 @@ public static class NativeBattleQuezacotl
         }
         NativeBattleModulePoolTask task = main.Slots[0];
         uint buffer = task.ReadDword(16);
-        int draw = buffer != 0 ? 0x2E50 : 0x15E50;
+        NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C3760 requires its current effect arena.");
+        NativeBattleQuezacotlWorkspaceLayout layout = NativeBattleQuezacotlWorkspaceLayout.Resolve(arena);
+        int draw = buffer == 0 ? layout.FirstDrawBank : layout.SecondDrawBank;
         task.WriteDword(16, buffer != 0 ? 0u : 1u);
         short phase = unchecked((short)task.ReadWord(12));
         ImmutableArray<NativeBattleEffectTaskPool> pools = effect.Pools;
@@ -112,7 +114,6 @@ public static class NativeBattleQuezacotl
             BinaryPrimitives.WriteUInt16LittleEndian(physical, 1);
             BinaryPrimitives.WriteUInt32LittleEndian(physical.AsSpan(8), 0x6C3940);
             child.Slots[index].ReadRawPayloadSpan().CopyTo(physical.AsSpan(12));
-            NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native6C3760 requires the actual cleared571B50 arena for its8D0 task.");
             memory = memory with { Arena = arena.Write(0, physical).Write(0x28E50, [1, 0, 0, 0]) };
             child.BindArena(arena, NativeBattleTaskStorageBinding.AdoptPhysicalState);
             memory = NativeBattleEffectIo.Initialize534110(memory, 0x28E54);

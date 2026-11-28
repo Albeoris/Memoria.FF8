@@ -57,11 +57,11 @@ public sealed class NativeBattleQuezacotlResourcesTests
         restored.Validate();
         NativeBattleQuezacotlPreparation firstFrame = NativeBattleQuezacotl.Prepare6C3760(entered.Memory, restored, null, null);
         Assert.False(firstFrame.ChildBoundary);
-        Assert.Equal(0x15E50, firstFrame.Effect.DrawArenaOffset);
+        Assert.Equal(resources.RemasteredWorkspace ? 0xA0000 : 0x15E50, firstFrame.Effect.DrawArenaOffset);
         Assert.Equal((ushort)1, firstFrame.Effect.Pools[0].Slots[0].ReadWord(12));
         NativeBattleQuezacotlPreparation secondFrame = NativeBattleQuezacotl.Prepare6C3760(firstFrame.Memory, firstFrame.Effect, null, null);
         Assert.False(secondFrame.ChildBoundary);
-        Assert.Equal(0x2E50, secondFrame.Effect.DrawArenaOffset);
+        Assert.Equal(resources.RemasteredWorkspace ? 0x80000 : 0x2E50, secondFrame.Effect.DrawArenaOffset);
         Assert.Equal((ushort)2, secondFrame.Effect.Pools[0].Slots[0].ReadWord(12));
         NativeBattleActionMatrix view = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 1, 2, 3, 4096);
         NativeBattleQuezacotlPreparation childPrefix = NativeBattleQuezacotl.Prepare6C3760(secondFrame.Memory, secondFrame.Effect, NativeVibrationProcessState.FromColdProcess(), view);
