@@ -6,6 +6,11 @@ public static class NativeBattleDrawStock15NodeResourcesReader
 {
     public static NativeBattleCuragaExecutableSource Read(byte[] executable)
     {
-        return NativeBattleCuragaResourcesReader.ReadExecutableSource(executable, 15);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleCuragaExecutableSource Read(IGameNativeMemorySource memory)
+    {
+        return NativeBattleCuragaResourcesReader.ReadExecutableSource(memory, 15);
     }
 }

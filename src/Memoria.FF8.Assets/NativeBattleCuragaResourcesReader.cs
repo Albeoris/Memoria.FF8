@@ -24,8 +24,13 @@ public static class NativeBattleCuragaResourcesReader
 
     public static NativeBattleCuragaExecutableSource ReadExecutableSource(byte[] executable, ushort effect = 28)
     {
+        return ReadExecutableSource(new NativeExecutableMemory(executable), effect);
+    }
+
+    public static NativeBattleCuragaExecutableSource ReadExecutableSource(IGameNativeMemorySource memory, ushort effect = 28)
+    {
         NativeBattleCuragaFamilyProfile profile = NativeBattleCuragaFamilyProfile.ForGenericNodes(effect);
-        ImmutableArray<byte> originalBank = NativeBattleEffectStaticResourcesReader.Read(executable, profile.ExecutableAddress, profile.ExecutableLength);
+        ImmutableArray<byte> originalBank = NativeBattleEffectStaticResourcesReader.Read(memory, profile.ExecutableAddress, profile.ExecutableLength);
         if (BinaryPrimitives.ReadUInt32LittleEndian(originalBank.AsSpan()) != 0)
         {
             throw new InvalidDataException("Native Curaga catalog requires the original uninitialized executable resource.");
