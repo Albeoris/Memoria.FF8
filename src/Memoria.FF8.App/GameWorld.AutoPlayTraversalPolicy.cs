@@ -437,6 +437,23 @@ internal static class AutoPlayTraversalPolicy
         };
     }
 
+    internal static string? GardenOpeningPassage(string visitKey, bool quistisPresent, Func<string, bool> canApproach)
+    {
+        // NG-137: Use the original front walk to Quistis before optional Garden routes.
+        string[] passages = visitKey switch
+        {
+            "165:17" => ["165:gateway:0", "165:gateway:1", "165:gateway:2"],
+            "163:17" => ["163:line:17", "163:line:18"],
+            "162:17" => ["162:gateway:0", "162:gateway:1", "162:gateway:2"],
+            "161:17" => ["161:gateway:3"],
+            "160:17" => ["160:gateway:1"],
+            "159:17" when quistisPresent => ["159:line:13"],
+            "159:17" => ["159:line:11"],
+            _ => []
+        };
+        return passages.FirstOrDefault(canApproach);
+    }
+
     internal static string? BalambStationPassage(string visitKey)
     {
         // NG-125: Reuse the ordinary exits even when their survey is complete.

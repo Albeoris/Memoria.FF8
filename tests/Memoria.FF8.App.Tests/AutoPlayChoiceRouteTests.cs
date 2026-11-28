@@ -1,11 +1,117 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlayChoiceRouteTests
 {
+    [Fact]
+    public void TravelChoicesStayOwnedByTheirExactContactVariant()
+    {
+        AutoPlayEventRoute route = new("destination", "entry", false, [new("input", 0)], "door:0");
+
+        Assert.Same(route, AutoPlayController.TravelRouteForTarget(route, "door:0"));
+        Assert.Null(AutoPlayController.TravelRouteForTarget(route, "door:1"));
+
+        AutoPlayRunState restored = new()
+        {
+            ActiveVisit = "source", ActiveNavigationKey = "source:nav", ActiveEvent = "door", ActiveConditionSignature = "entry", ActiveBeforeCheckpoint = "attempt.json",
+            ActiveTargetId = "door:1", ActiveTravelRoute = route, ActiveSelections = [new("input", 0)]
+        };
+        restored.ActiveNavigationSource = new("source:nav", "door", "entry", "door:0");
+        AutoPlayController.ReconcileRestoredTravelVariant(restored);
+        Assert.Same(route, restored.ActiveTravelRoute);
+        restored.ActiveNavigationSource = new("source:nav", "door", "entry", "door:1");
+        AutoPlayController.ReconcileRestoredTravelVariant(restored);
+        Assert.Null(restored.ActiveTravelRoute);
+        Assert.Equal(new[] { new AutoPlayChoiceSelection("input", 0) }, restored.ActiveSelections);
+        Assert.Equal("attempt.json", restored.ActiveBeforeCheckpoint);
+    }
+
+    [Fact]
+    public void AlternateTravelVariantResumesItsOriginalInputFromTheExactSavedBoundary()
+    {
+        VerifyInstalledTravel("App.Tests.AutoPlayChoiceRouteTests.1", (controller, session, source) =>
+        {
+            const int field = 177;
+            Assert.Equal(field, session.State.FieldId);
+            Assert.Equal("165:line:26:0:1", source.ActiveTargetId);
+            Assert.Equal("165:line:26:0:0", source.ActiveTravelRoute?.TargetId);
+            Assert.Null(controller.State.ActiveTravelRoute);
+            RandomEncounterSessionState? encounters = session.State.RandomEncounters;
+            bool sampled = false;
+            for (int step = 0; step < 12 && !sampled; step++)
+            {
+                Assert.Equal(field, session.State.FieldId);
+                controller.Advance(1);
+                Assert.Null(controller.Error);
+                sampled = controller.State.InputSearch?.Frames.Any(frame => frame.FieldId == field && frame.Trials.Any(trial => trial.SampledQuery is { ObjectId: 0, ScriptId: 1, Opcode: "KEYSCAN" })) == true;
+            }
+            Assert.True(sampled, controller.Status);
+            Assert.Equal(encounters, session.State.RandomEncounters);
+        });
+    }
+
+    [Fact]
+    public void StrategicGardenOpeningTakesTheReachableFrontDoorFromTheSavedLobby()
+    {
+        VerifyInstalledTravel("App.Tests.AutoPlayChoiceRouteTests.2", (controller, session, _) =>
+        {
+            Assert.Equal(165, session.State.FieldId);
+            for (int step = 0; step < 12 && session.State.FieldId == 165; step++)
+            {
+                controller.Advance(1);
+                Assert.Null(controller.Error);
+            }
+            Assert.True(session.State.FieldId == 163, $"Expected the original front door at 163. {controller.Status}");
+            Assert.Contains(controller.State.RecentActions, action => action.Field == 165 && action.Action.StartsWith("Plan 165:gateway:", StringComparison.Ordinal));
+        });
+    }
+
+    private static void VerifyInstalledTravel(string fixture, Action<AutoPlayController, GameSession, AutoPlayRunState> advance)
+    {
+        string manifest = TestResources.FixturePath(fixture);
+        byte[] originalManifest = File.ReadAllBytes(manifest);
+        AutoPlayRunState source = JsonSerializer.Deserialize<AutoPlayRunState>(originalManifest, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, source.Snapshot!);
+        byte[] originalSnapshot = SHA256.HashData(File.ReadAllBytes(snapshot));
+        GameState initial = AutoPlayCheckpointStore.Load(snapshot);
+        GameSession session = new(initial);
+        string output = TestResources.ArtifactFile(fixture);
+        string directory = TestResources.GameDirectory;
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        GameWorld? world = null;
+        GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        void Restore(GameState state)
+        {
+            world?.Dispose();
+            world = null;
+            session.Restore(state);
+        }
+
+        try
+        {
+            AutoPlayController controller = new(session, OpenWorld, Restore, output);
+            controller.ResumeFrom(manifest);
+            Assert.True(JsonElement.DeepEquals(initial.EventState!.Value, session.State.EventState!.Value));
+            Assert.Equal(initial.RandomEncounters, session.State.RandomEncounters);
+            advance(controller, session, source);
+            Assert.Equal(initial.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+            Assert.Equal(initial.RandomEncounters!.Enabled, session.State.RandomEncounters!.Enabled);
+            Assert.Equal(originalManifest, File.ReadAllBytes(manifest));
+            Assert.Equal(originalSnapshot, SHA256.HashData(File.ReadAllBytes(snapshot)));
+        }
+        finally
+        {
+            world?.Dispose();
+        }
+    }
+
     [Fact]
     public void UnexpectedTravelDestinationCannotChangeCoverageOrRequestResources()
     {

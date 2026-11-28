@@ -421,6 +421,7 @@ internal sealed partial class AutoPlayController
         ImportInputSearch(saved, directory, ImportCheckpoint, document.RootElement);
         saved.PrimaryContinuation = ImportCheckpoint(saved.PrimaryContinuation);
         saved.ActiveBeforeCheckpoint = ImportCheckpoint(saved.ActiveBeforeCheckpoint);
+        ReconcileRestoredTravelVariant(saved);
         saved.DirectCodeEntry.TrainRetryCheckpoint = ImportCheckpoint(saved.DirectCodeEntry.TrainRetryCheckpoint);
         if (saved.DirectCodeEntry.TrainRetryContext is { } directRetryContext)
         {
@@ -1059,7 +1060,9 @@ internal sealed partial class AutoPlayController
         }
         string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproach);
         string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproach);
-        string? departure = AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
+        string? gardenOpening = StrategicCombatEnabled && ReadStoryWord(session.State) == 17
+            ? AutoPlayTraversalPolicy.GardenOpeningPassage(visit, IsQuistisInOpeningParty(), CanApproach) : null;
+        string? departure = gardenOpening ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
@@ -1103,7 +1106,7 @@ internal sealed partial class AutoPlayController
             run.ActiveObjectId = selected.ObjectId;
             run.ActiveConditionSignature = source.ConditionSignature;
             run.ActiveSelections = [];
-            run.ActiveTravelRoute = next.Route;
+            run.ActiveTravelRoute = TravelRouteForTarget(next.Route, selected.Id);
             run.ActiveTravelForwarded = false;
             run.ActiveTravelGoal = next.Goal;
             run.ActiveBeforeCheckpoint = checkpoint;
@@ -1884,7 +1887,9 @@ internal sealed partial class AutoPlayController
         run.ActiveAvailabilityFingerprint = null;
         run.SceneFrames = 0;
         SaveLocationEntry();
-        AutoPlayPlanStep next = AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
+        AutoPlayPlanStep? cavern = StrategicCombatEnabled && visit == "world:17" && session.State.FieldId == 159 && IsQuistisInOpeningParty()
+            ? targets.Where(target => target.DestinationField == 136).Select(target => AvailableProgressionPassage(visit, target.Id)).FirstOrDefault(passage => passage is not null) : null;
+        AutoPlayPlanStep next = cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
         UpdateExhaustedSurveyTarget(run, next.RefreshVisitKey);
         WorldAutoPlayTarget target = targets.Single(item => item.Id == next.Event.Id);
         string beforeCheckpoint = StageAttempt($"world-{run.Steps:D10}.json", CaptureState());
@@ -1899,7 +1904,7 @@ internal sealed partial class AutoPlayController
         run.ActiveObjectId = -1;
         run.ActiveConditionSignature = signature;
         run.ActiveSelections = [];
-        run.ActiveTravelRoute = next.Route;
+        run.ActiveTravelRoute = TravelRouteForTarget(next.Route, target.Id);
         run.ActiveTravelForwarded = false;
         run.ActiveTravelGoal = next.Goal;
         run.ActiveBeforeCheckpoint = beforeCheckpoint;
@@ -1922,6 +1927,11 @@ internal sealed partial class AutoPlayController
             }
             ClearNativeUnavailableInteraction();
         }
+    }
+
+    private bool IsQuistisInOpeningParty()
+    {
+        return session.State.CharacterVitals is { } party && party.GetBattlePartyRows(3).Any(row => party.Records[row].CharacterId == 3);
     }
 
     private int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
@@ -2160,6 +2170,22 @@ internal sealed partial class AutoPlayController
     internal static int SelectRecordedTravelChoice(AutoPlayEventRoute route, IReadOnlyList<AutoPlayChoiceSelection>? executed, string key, int first, int last)
     {
         return AutoPlayTravelChoice.SelectRecordedSelection(route, executed, key, first, last);
+    }
+
+    internal static AutoPlayEventRoute? TravelRouteForTarget(AutoPlayEventRoute? route, string targetId)
+    {
+        return route is { TargetId: string recordedTarget } && recordedTarget != targetId ? null : route;
+    }
+
+    internal static void ReconcileRestoredTravelVariant(AutoPlayRunState state)
+    {
+        if (state.ActiveTravelRoute is { } route && state.ActiveTargetId is string target && TravelRouteForTarget(route, target) is null &&
+            state.ActiveVisit is not null && state.ActiveEvent is string eventId && state.ActiveNavigationKey is string navigation && state.ActiveBeforeCheckpoint is not null &&
+            state.ActiveNavigationSource == new AutoPlayNavigationEventSource(navigation, eventId, state.ActiveConditionSignature, target))
+        {
+            // Earlier runs carried the preferred variant's route into an alternate approach.
+            state.ActiveTravelRoute = null;
+        }
     }
 
     internal void ObserveCutsceneConfirmation(string visit, DialogueState opened, DialogueOutcome closed)
