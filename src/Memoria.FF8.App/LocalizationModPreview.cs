@@ -468,7 +468,7 @@ internal sealed class LocalizationModPreview(ModPreviewResourcesProfile profile,
         {
             DialogueState dialogue = side.LocalizeDialogue(native);
             IReadOnlyDictionary<int, string> textNames = side.Session.State.Scene == SceneKind.Field ? world.FieldDialogueNames(dialogue.Text) : world.Events.Scene.Names;
-            DialogueDocument document = DialogueTextFormatter.Parse(dialogue.Text, textNames, world.Events.MessageVariables, terms: world.TextTerms);
+            DialogueDocument document = DialogueTextFormatter.Parse(dialogue.Text, textNames, world.Events.MessageVariables, terms: world.TextTerms, fieldSource: side.Session.State.Scene == SceneKind.Field && native.MessageId >= 0 && !native.IsNamePrompt ? native.Text : null);
             if (world.CurrentDialogue == native && dialogue.FirstChoice is int first && dialogue.LastChoice is int last)
             {
                 int selected = choiceOwner is null ? dialogue.InitialChoice ?? first : Math.Clamp(first + choice, first, last);

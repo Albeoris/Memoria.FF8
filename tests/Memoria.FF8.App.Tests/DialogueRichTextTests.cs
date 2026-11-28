@@ -227,6 +227,40 @@ public sealed class DialogueRichTextTests
     }
 
     [Fact]
+    public void Unquoted_field_translation_uses_the_speaker_heading_from_each_source_page()
+    {
+        const string source = "{Char Squall}{Line}{Pause 12}”First.“{Next}Instructor{Line}「Second";
+        const string target = "{Char Squall}{Line}Привет.{Next}Инструктор{Line}До встречи.";
+        DialogueDocument document = DialogueTextFormatter.Parse(target, new Dictionary<int, string> { [0] = "Леон" }, fieldSource: source);
+        Assert.Equal("Леон", document.Pages[0].Speaker);
+        Assert.Equal("Инструктор", document.Pages[1].Speaker);
+        Assert.All(document.Pages, page =>
+        {
+            Assert.True(page.Lines[0].IsSpeaker);
+            Assert.False(page.Lines[1].IsQuoteStart);
+            Assert.Empty(page.Lines[1].HangingIndent);
+        });
+        Assert.All(DialogueTextFormatter.Parse(target, originalCompatible: true, fieldSource: source).Pages, page => Assert.Null(page.Speaker));
+    }
+
+    [Fact]
+    public void Repaginated_translation_inherits_the_first_heading_and_keeps_continuation_lines_in_the_body()
+    {
+        DialogueDocument document = DialogueTextFormatter.Parse("Сид{Line}Начнём.{Next}Первая часть{Line}продолжения.", fieldSource: "Cid{Line}“Let’s begin.”");
+        Assert.All(document.Pages, page => Assert.Equal("Сид", page.Speaker));
+        Assert.All(document.Pages[1].Lines, line => Assert.False(line.IsSpeaker));
+    }
+
+    [Theory]
+    [InlineData("A «title»{Line}“Body”")]
+    [InlineData("Title{Line}Plain body")]
+    [InlineData("Title{Line}{Line}“Body”")]
+    public void Field_translation_requires_a_source_heading(string source)
+    {
+        Assert.Null(Assert.Single(DialogueTextFormatter.Parse("Название{Line}Текст", fieldSource: source).Pages).Speaker);
+    }
+
+    [Fact]
     public void Speaker_can_change_at_a_source_page_and_custom_names_are_resolved_first()
     {
         DialogueDocument document = DialogueTextFormatter.Parse("{Char Squall}{Line}“First.”{Next}{Char Rinoa}{Line}“Second.”", new Dictionary<int, string> { [0] = "Leon", [1] = "Cecilia" });

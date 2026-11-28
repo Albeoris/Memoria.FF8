@@ -88,7 +88,8 @@ internal sealed partial class RecreateGame
         {
             names = editingAuthoringBinding?.Arguments.OfType<IReadOnlyDictionary<int, string>>().LastOrDefault();
         }
-        return DialogueTextFormatter.Parse(body, names, CapturedAuthoringVariables(), editingAuthoringHit?.ButtonBindings ?? (_ => throw new NotSupportedException("Captured button-binding context is unavailable for this historical occurrence.")), editingAuthoringHit?.Terms, originalCompatible: originalCompatible);
+        string? fieldSource = localizationWorkbench.Session?.Base.Identity.Category == "Fields" ? editingAuthoringHit?.Dialogue?.Text ?? editingAuthoringBinding?.Source : null;
+        return DialogueTextFormatter.Parse(body, names, CapturedAuthoringVariables(), editingAuthoringHit?.ButtonBindings ?? (_ => throw new NotSupportedException("Captured button-binding context is unavailable for this historical occurrence.")), editingAuthoringHit?.Terms, originalCompatible: originalCompatible, fieldSource: fieldSource);
     }
 
     private void DrawDetachedAuthoringPreview(Rectangle bounds)

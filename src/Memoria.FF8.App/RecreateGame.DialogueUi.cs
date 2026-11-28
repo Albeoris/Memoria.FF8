@@ -17,6 +17,7 @@ internal sealed partial class RecreateGame
     private (IReadOnlyList<DialogueVisualPage> Pages, DialoguePager Pager) GetDialoguePages(DialogueState dialogue)
     {
         DialogueState display = LocalizedDialogue(dialogue);
+        string? fieldSource = session.State.Scene == SceneKind.Field && dialogue.MessageId >= 0 && !dialogue.IsNamePrompt && dialogue.Text != display.Text ? dialogue.Text : null;
         if (display.Text.Contains("{Item ", StringComparison.Ordinal))
         {
             EnsureLiveMenuCatalog();
@@ -36,7 +37,7 @@ internal sealed partial class RecreateGame
         string key = expanded + "\u0002" + display.X + "," + display.Y + "," + display.FirstChoice + "," + display.LastChoice + "\u0003" + terms.Generation + "\u0004" + uiPreferences.TextFontMode + ":" + uiPreferences.TextLayoutMode + ":" + nativeTextFont?.ProfileFor(NativeDialogueContext)?.Id + ":" + nativeTextFont?.Revision + "\u0005" + window?.Width + "," + window?.Height;
         IReadOnlyList<DialogueVisualPage> CreatePresentation()
         {
-            var document = authoringDraftPreview is not null && IsEditingAuthoringOccurrence(dialogue) && authoringDraftPreview.Length > 0 ? ParseAuthoringPreview(authoringDraftPreview, OriginalTextLayout) : DialogueTextFormatter.Parse(display.Text, textNames, events.MessageVariables, ButtonPrompt, terms, originalCompatible: OriginalTextLayout);
+            var document = authoringDraftPreview is not null && IsEditingAuthoringOccurrence(dialogue) && authoringDraftPreview.Length > 0 ? ParseAuthoringPreview(authoringDraftPreview, OriginalTextLayout) : DialogueTextFormatter.Parse(display.Text, textNames, events.MessageVariables, ButtonPrompt, terms, originalCompatible: OriginalTextLayout, fieldSource: fieldSource);
             float size = uiPreferences.DialogueFontSize;
             string font = uiPreferences.DialogueFontFamily;
             if (NativeGameFonts)
