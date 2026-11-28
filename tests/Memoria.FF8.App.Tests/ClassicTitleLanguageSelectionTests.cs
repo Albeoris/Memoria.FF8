@@ -27,6 +27,7 @@ public sealed class ClassicTitleLanguageSelectionTests
         using GameResourceHost current = new(game.GameDirectory, root, watch: false, resourceLanguage: "en", modLocations: locations, connectEncounterMods: true);
         GameLanguageProfile english = new("Classic", "en");
         Assert.Equal(english, current.LanguageProfile);
+        Assert.Equal("game-edition=Classic resource-language=en translation-packages=[]", current.DescribeStartupLanguage());
         Assert.Equal(SceneKind.Title, current.CreateColdSession().State.Scene);
         ResourceKey kernel = new("main/kernel.bin");
         byte[] originalKernel = current.Resources.Read(kernel);
@@ -43,6 +44,7 @@ public sealed class ClassicTitleLanguageSelectionTests
         ModPackage active = Assert.Single(translated.Mods.Catalog.Packages, package => package.Id == packageId && package.Status == ModEffectiveStatus.Active);
         Assert.Equal(5, active.JunctionMetadata!.Options["Language"]);
         Assert.Equal(english, translated.LanguageProfile);
+        Assert.Equal($"game-edition=Classic resource-language=en translation-packages=[\"{packageId}\"]", translated.DescribeStartupLanguage());
         Assert.True(translated.Resources.HasEncodedReplacement(kernel));
         Assert.False(originalKernel.AsSpan().SequenceEqual(translated.Resources.Read(kernel)));
         Assert.NotEqual(originalMagic, ReadMagicDescription(translated, options));
@@ -82,11 +84,13 @@ public sealed class ClassicTitleLanguageSelectionTests
         ApplyOnCurrentHost(translated, null);
         Assert.Equal(english, current.LanguageProfile);
         Assert.Equal("ru", current.EffectiveContentLanguage);
+        Assert.Equal($"game-edition=Classic resource-language=en translation-packages=[\"{id}\"]", current.DescribeStartupLanguage());
         Assert.Equal("Продолжить", ReadTitleContinue());
         Assert.Contains(current.Mods.Catalog.Packages, package => package.Descriptor?.IsLanguageDependency == true && package.Status == ModEffectiveStatus.Active);
 
         ApplyOnCurrentHost(Assert.Single(offers, offer => offer.IsOriginal), translated.ToChoice(id));
         Assert.Equal("en", current.EffectiveContentLanguage);
+        Assert.Equal("game-edition=Classic resource-language=en translation-packages=[]", current.DescribeStartupLanguage());
         Assert.Equal("Continue", ReadTitleContinue());
         Assert.DoesNotContain(current.Mods.Catalog.Packages, package => (package.Id == id || package.Descriptor?.IsLanguageDependency == true) && package.Status == ModEffectiveStatus.Active);
 

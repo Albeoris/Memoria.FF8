@@ -113,6 +113,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     protected override void LoadGameContent()
     {
         resourceHost = new GameResourceHost(options.GameDirectory, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, connectEncounterMods: true);
+        Console.WriteLine(resourceHost.DescribeStartupLanguage());
         resourceHost.ConfigureGlobalSceneClock(globalSettings);
         movieClock.ResolveGameFile = resourceHost.ResolveGameFile;
         controller = new ControllerDevice();

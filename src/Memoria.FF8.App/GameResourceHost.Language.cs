@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
@@ -8,6 +9,16 @@ namespace Memoria.FF8;
 internal sealed partial class GameResourceHost
 {
     internal GameLanguageProfile LanguageProfile => new(Resources.Source.Edition.ToString(), GameResourceLanguages.Normalize(Resources.ResourceLanguage) ?? Resources.ResourceLanguage);
+
+    internal string DescribeStartupLanguage()
+    {
+        ModPackage[] active = Mods.Catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToArray();
+        var activeIds = active.Select(package => package.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var localization = (CommittedLocalizations?.RequestedOrder ?? []).Where(activeIds.Contains);
+        var junction = active.Where(package => package.Format == ModFormat.Junction && LanguagePackages.IsLanguage(package)).Select(package => package.Id);
+        var source = Resources.Source;
+        return $"game-edition={source.Edition} resource-language={source.Language} translation-packages={JsonSerializer.Serialize(localization.Concat(junction))}";
+    }
 
     internal GameResourceHost? OpenLanguageCandidateIfNeeded(LaunchOptions options, GameLanguageOffer offer, GameLanguageChoice? previous, BattleDifficulty difficulty, CancellationToken cancellationToken)
     {
