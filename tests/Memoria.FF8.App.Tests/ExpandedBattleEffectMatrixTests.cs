@@ -3,6 +3,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.BattleEffects;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -548,12 +549,12 @@ public sealed partial class ExpandedBattleEffectMatrixTests(ITestOutputHelper ou
         Assert.Equal(countBefore + amount, caster.MagicStocks.Single(stock => stock.Id == fire.Id).Count);
     }
 
-    internal static GameState PrepareField(string directory, NativeBattleRetainedMemory? suppliedColdMemory = null)
+    internal static GameState PrepareField(string directory, NativeBattleRetainedMemory? suppliedColdMemory = null, ResourceService? selectedResources = null)
     {
-        using GameAssets assets = new(directory);
+        using GameAssets assets = new(directory, resources: selectedResources);
         GameSession initial = GameSession.CreateColdProcess(suppliedColdMemory ?? assets.ReadColdProcessNativeBattleMemory());
         initial.StartNewGame();
-        using GameWorld bootstrap = new(initial, directory);
+        using GameWorld bootstrap = new(initial, directory, resources: selectedResources);
         bootstrap.EnsureField();
         initial.SetEventState(bootstrap.Events.Capture());
         return initial.State with
@@ -567,11 +568,11 @@ public sealed partial class ExpandedBattleEffectMatrixTests(ITestOutputHelper ou
         };
     }
 
-    internal static GameWorld StartBattle(string directory, GameState field, ushort formation, BattleActionDefinition? action = null, bool requireMaximumParty = true, BattleNativeAction? limit = null, BattleNativeAction? equipped = null, byte nativeSeed = 0, Action<GameSession>? captureSession = null, bool prepareHigherBand = false, Action<NativeCharacterVital[]>? prepareParty = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareVitals = null, int examSeconds = 600, int additionalEnemies = 10, int allies = 11)
+    internal static GameWorld StartBattle(string directory, GameState field, ushort formation, BattleActionDefinition? action = null, bool requireMaximumParty = true, BattleNativeAction? limit = null, BattleNativeAction? equipped = null, byte nativeSeed = 0, Action<GameSession>? captureSession = null, bool prepareHigherBand = false, Action<NativeCharacterVital[]>? prepareParty = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareVitals = null, int examSeconds = 600, int additionalEnemies = 10, int allies = 11, ResourceService? selectedResources = null)
     {
         GameSession session = new(field with { NativeBattleMemory = NativeBattleStorageSnapshots.Fork(field.NativeBattleMemory!) });
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
-        GameWorld world = new(session, directory);
+        GameWorld world = new(session, directory, resources: selectedResources);
         try
         {
             world.EnsureField();

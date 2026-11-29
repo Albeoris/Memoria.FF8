@@ -57,6 +57,13 @@ public sealed class ExpandedNativePresentationTests
     }
 
     [Fact]
+    public void Selected_loose_Full_Cure_Slots_draws_and_reaches_all_native_contacts()
+    {
+        using RemasteredGameDataSource source = OpenSelectedLooseBattleResources();
+        NativeBattleSlotsContinuationTests.VerifySupportSlots(51, 280, new ResourceService(source, "en"));
+    }
+
+    [Fact]
     public void Installed_heartbreak_draws_and_delivers_its_native_contact()
     {
         using RemasteredGameDataSource source = OpenSelectedLooseBattleResources();

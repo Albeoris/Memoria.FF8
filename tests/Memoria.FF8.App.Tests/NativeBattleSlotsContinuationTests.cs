@@ -1,5 +1,6 @@
 using System.Reflection;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -141,15 +142,20 @@ public sealed class NativeBattleSlotsContinuationTests
     [InlineData(52, 189)]
     public void Installed_support_slots_retains_the_group_without_preflight_rng(ushort actionId, ushort effect)
     {
+        VerifySupportSlots(actionId, effect);
+    }
+
+    internal static void VerifySupportSlots(ushort actionId, ushort effect, ResourceService? selectedResources = null)
+    {
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(directory), "Select the installed original game resources.");
-        using BattleAssets assets = new(directory);
+        using BattleAssets assets = new(directory, selectedResources);
         BattleNativeAction action = Assert.Single(assets.NativeActions, row => row is { KernelSection: 1, Command: 16 } && row.ActionId == actionId);
         Assert.Equal(effect, action.MagicId);
-        GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory);
+        GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory, selectedResources: selectedResources);
         foreach (byte seed in new byte[] { 7, 11, 12, 13 })
         {
-            using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, 22, limit: action with { CharacterId = 5 }, nativeSeed: seed);
+            using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, 22, limit: action with { CharacterId = 5 }, nativeSeed: seed, selectedResources: selectedResources);
             BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
             BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == 5);
             if (!TrySelectRoll(world, battle, caster, roll => roll.MagicId == actionId))
@@ -169,10 +175,20 @@ public sealed class NativeBattleSlotsContinuationTests
             Assert.Equal(command.NativeSlots.Repetitions, command.MagicCasts.Length);
             Assert.Equal(before.Indexes.ToArray(), battle.Capture().Random!.Indexes.ToArray());
 
+            BattlePresentationProcess presentation = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+            BattleScenePresentation? scene = selectedResources is null ? null : new(world.BattleResources, battle.ReadDefinition());
+            bool rendered = false;
             for (int callback = 0; callback < 1600 && caster.IsBusy; callback++)
             {
                 battle.Tick();
+                if (!rendered && scene is not null && presentation.Graphics.OriginalEffect is { RequestedEffect: 280, Pools.Length: 4 } &&
+                    battle.PreparedPresentation is { } prepared && prepared.Primitives.LastCommands.Any(packet => packet.Command.PilotGeometry?.Identity.Effect == effect))
+                {
+                    Assert.NotEmpty(scene.Render(battle, 320, 240));
+                    rendered = true;
+                }
             }
+            Assert.True(scene is null || rendered);
             Assert.False(caster.IsBusy);
             Assert.Contains(battle.Events.Skip(start), entry => entry.Kind == "ActionComplete" && entry.ActorId == caster.Id);
             string[] contacts = battle.Events.Skip(start).Where(entry => entry.ActorId == caster.Id && entry.Kind == "EffectContact" &&

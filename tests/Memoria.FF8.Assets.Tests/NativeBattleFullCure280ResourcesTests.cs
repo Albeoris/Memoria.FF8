@@ -12,7 +12,28 @@ public sealed class NativeBattleFullCure280ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleFullCure280Resources resources = game.ReadNativeFullCure280Resources();
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        AssertLayoutAndSparks(resources, GameDataResources.ReadNativeMemory(game.Resources));
+    }
+
+    [Fact]
+    public void Selected_Remastered_catalog_materializes_Full_Cure_presentation_from_guest_memory()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory) && File.Exists(Path.Combine(directory!, "main.zzz")), "Select optional Remastered resources with MEMORIA_FF8_REMASTERED_GAME_DIR.");
+        using GameAssets game = new(directory!);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([280])[279];
+        Assert.Equal((ushort)280, binding.Effect);
+        Assert.Equal(0x67E730u, binding.Entry);
+        Assert.Equal(0x67E740u, binding.Initializer);
+        IGameNativeMemorySource image = GameDataResources.ReadNativeMemory(game.Resources);
+        NativeBattleFullCure280Resources resources = Assert.IsType<NativeBattleFullCure280Resources>(binding.FullCure280Resources);
+        Assert.Equal(image.Read(0x10AAFEC, 0x138), resources.Camera.Data.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(image.Read(0x10AB124, 4)), resources.Sound);
+        AssertLayoutAndSparks(resources, image);
+    }
+
+    private static void AssertLayoutAndSparks(NativeBattleFullCure280Resources resources, IGameNativeMemorySource image)
+    {
         Assert.All(image.ReadLoader(0x2508050, 32), value => Assert.Equal((byte)0, value));
         Assert.Equal((ushort)0, NativeBattleFullCure280State.FromColdProcess().EntryRandom);
         Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(image.ReadLoader(0x2508040, 4)));

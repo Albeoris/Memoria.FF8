@@ -74,6 +74,8 @@ public sealed class NativeBattleFullCure280Tests
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
         }, BattleAtbMode.Normal);
         BattlePresentationProcess process = NativeBattleHostedTestFixture.SeedProcess(session, graphics);
+        // This direct callback fixture owns synthetic preview models, without a hosted logical frame.
+        NativeBattleHostedTestFixture.SetField(process, "hostedEntryRoster", null);
         var arena = NativeBattleEffectArena.Clear().Write(320 + 12, [0x81]);
         NativeBattleHostedTestFixture.SetProperty(process, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess() with { Arena = arena, FullCure280 = NativeBattleFullCure280State.FromColdProcess() });
         SetProperty(nameof(BattlePresentationProcess.NativeFileStaging), NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()));
