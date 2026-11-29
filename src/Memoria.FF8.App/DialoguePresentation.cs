@@ -1,5 +1,6 @@
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -31,10 +32,15 @@ internal static class DialoguePresentation
         {
             // Native WINSIZE (529A20) positions the authored rectangle before MES opens it.
             // Tightening a short presentation page must not move that established origin down.
-            (x, y) = Position(unchecked((short)window.X), unchecked((short)window.Y), unchecked((short)window.Width), unchecked((short)window.Height));
+            (x, y) = Position(window);
         }
         (x, y) = Position(x, y, width, height);
         return new PixelBounds(viewport.X + (int)MathF.Round(x * scale), viewport.Y + (int)MathF.Round(y * scale), Math.Max(1, (int)MathF.Ceiling(width * scale)), Math.Max(1, (int)MathF.Ceiling(height * scale)));
+    }
+
+    private static (float X, float Y) Position(DialogueWindow window)
+    {
+        return Position(unchecked((short)window.X), unchecked((short)window.Y), unchecked((short)window.Width), unchecked((short)window.Height));
     }
 
     private static (float X, float Y) Position(float x, float y, float width, float height)
@@ -51,6 +57,22 @@ internal static class DialoguePresentation
         x = Math.Max(8, x);
         y = Math.Max(8, y);
         return (x, y);
+    }
+
+    internal static UiRect? FieldArtworkChoicePointer(DialogueState dialogue, DialogueWindow? window, DialogueVisualPage page, int nativeRow, PixelBounds viewport)
+    {
+        if (!page.HasChoices || page.Lines.Any(line => line.IsChoice && line.Runs.Any(run => run.Run.IsInlineObject || !string.IsNullOrWhiteSpace(run.Run.Text))))
+        {
+            return null;
+        }
+
+        // An empty choice list in a panel-less field message points at labels painted on the field.
+        // Use the script's window and absolute row even when a translation reflows the heading.
+        (float x, float y) = window is null ? (dialogue.X, dialogue.Y) : Position(window);
+        float scale = viewport.Width / 320f;
+        float fieldScaleY = viewport.Height / 224f;
+        // The field hand starts at the window inset (6,6) plus (4,5 + 16 * row).
+        return new UiRect(viewport.X + (x + 10) * scale, viewport.Y + (y + 11 + 16 * nativeRow) * fieldScaleY, 24 * scale, 16 * scale);
     }
 
     public static PlayerAction? ResolveInput(DialogueState dialogue, InputFrame input, ref int selectedChoice, string enteredName)

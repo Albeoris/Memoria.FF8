@@ -131,10 +131,4 @@ internal sealed partial class RecreateGame
         }
         return new(native.Channel, context.Position?.X ?? window?.X ?? native.X, context.Position?.Y ?? window?.Y ?? native.Y, context.Size?.Width ?? window!.Width, context.Size?.Height ?? window!.Height);
     }
-
-    private int LocalizedChoiceLine(DialogueState native, int nativeLine)
-    {
-        DialogueState display = LocalizedDialogue(native);
-        return native.FirstChoice is int original && display.FirstChoice is int translated ? nativeLine + translated - original : nativeLine;
-    }
 }

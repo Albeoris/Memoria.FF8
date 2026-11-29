@@ -1,6 +1,7 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Runtime;
 
@@ -48,6 +49,41 @@ public sealed class DialogueWindowTests
         Assert.Single(document.Pages);
         DialogueVisualPage page = Assert.Single(DialogueLayout.Create(document, dialogue, null, measure.LineHeight, measure.Measure));
         Assert.Equal(document.Pages[0].Lines.Count, page.Lines.Count);
+    }
+
+    [Theory]
+    [InlineData(320, 240, 10)]
+    [InlineData(1280, 720, 22)]
+    public void Seal_choice_fingertip_tracks_each_painted_label(int width, int height, float lineHeight)
+    {
+        using GameAssets assets = new(TestResources.GameDirectory);
+        FieldAssets field = assets.LoadField(98);
+        DialogueState dialogue = new(1, 9, field.Messages[9], 70, 38, FirstChoice: 1, LastChoice: 8);
+        DialogueVisualPage page = Assert.Single(DialogueLayout.Create(DialogueTextFormatter.Parse(dialogue.Text), dialogue, null, lineHeight, value => value.Length * lineHeight / 2), candidate => candidate.HasChoices);
+        PixelBounds viewport = ViewportLayout.Fit(320, 240, width, height);
+        byte[] fieldPixels = new FieldRenderer(field, width, height).Render(new Dictionary<int, int>(), [], TimeSpan.Zero);
+        int selected = 1;
+        for (int index = 0; index < 8; index++)
+        {
+            UiRect pointer = Assert.IsType<UiRect>(DialoguePresentation.FieldArtworkChoicePointer(dialogue, null, page, selected, viewport));
+            float scale = viewport.Width / 320f;
+            int tipY = (int)(pointer.Y + 3 * scale);
+            int bracketX = viewport.X + (int)(110 * scale);
+            Assert.InRange((bracketX - pointer.Right) / scale, 0, 8);
+            Assert.InRange((tipY - viewport.Y) * 224f / viewport.Height, 62 + 16 * index, 73 + 16 * index);
+            Assert.True(fieldPixels[(tipY * width + bracketX) * 4] > 0);
+            DialoguePresentation.ResolveInput(dialogue, default(InputFrame) with { MenuVertical = 1 }, ref selected, "");
+        }
+    }
+
+    [Theory]
+    [InlineData("Yes")]
+    [InlineData("{Key Confirm}")]
+    public void A_visible_answer_keeps_even_blank_siblings_in_the_text_layout(string answer)
+    {
+        DialogueState dialogue = new(1, 0, "Choose{Line}{Line}" + answer, 40, 20, FirstChoice: 1, LastChoice: 2);
+        DialogueVisualPage page = Assert.Single(DialogueLayout.Create(DialogueTextFormatter.Parse(dialogue.Text), dialogue, null, 10, value => value.Length));
+        Assert.Null(DialoguePresentation.FieldArtworkChoicePointer(dialogue, null, page, 1, new(0, 0, 320, 240)));
     }
 
     [Fact]

@@ -197,8 +197,8 @@ internal sealed partial class RecreateGame
         float scale = viewport.Width / 320f;
         var presentation = GetDialoguePages(dialogue);
         var page = presentation.Pages[presentation.Pager.PageIndex];
-        DialogueWindow? window = dialogue.X == 0 && dialogue.Y == 0 ? events!.Scene.DialogueWindows.GetValueOrDefault(dialogue.Channel) : null;
-        window = LocalizedWindow(dialogue, window);
+        DialogueWindow? scriptWindow = dialogue.X == 0 && dialogue.Y == 0 ? events!.Scene.DialogueWindows.GetValueOrDefault(dialogue.Channel) : null;
+        DialogueWindow? window = LocalizedWindow(dialogue, scriptWindow);
         PixelBounds panelBounds = DialoguePresentation.Bounds(display, window, viewport, page.Width * scale, page.Height * scale);
         PixelBounds nativeOrigin = panelBounds;
         if (localizationWorkbench.Enabled && nativeTextFont?.Ready == true)
@@ -243,7 +243,8 @@ internal sealed partial class RecreateGame
         int remaining = presentation.Pager.VisibleCharacters;
         bool nativeWorldChoice = session.State.Scene == SceneKind.WorldMap && dialogue.Operation == WorldMapScene.NativeEventChoiceOperation;
         int choice = nativeWorldChoice ? dialogue.InitialChoice ?? 0 : selectedChoice;
-        int choiceLine = LocalizedChoiceLine(dialogue, DialoguePresentation.ResolveSelection(dialogue, choice));
+        int translatedRowOffset = display.FirstChoice.GetValueOrDefault() - dialogue.FirstChoice.GetValueOrDefault();
+        int choiceLine = DialoguePresentation.ResolveSelection(dialogue, choice) + translatedRowOffset;
         if (authoringDraftPreview is not null && IsEditingAuthoringOccurrence(dialogue) && localizationWorkbench.Session?.Mode == Localization.Authoring.LocalizationSessionMode.Preview)
         {
             choiceLine = AuthoringPreviewChoiceLine(page, localizationWorkbench.PreviewChoice, choiceLine);
@@ -252,7 +253,8 @@ internal sealed partial class RecreateGame
         {
             if (line.IsChoice && line.SourceLineIndex == choiceLine && (!nativeWorldChoice || dialogue.CanConfirm))
             {
-                uiCanvas!.MenuPointer(new UiRect(position.X, position.Y, DialogueLayout.ChoiceIndent(lineHeight) - DialogueLayout.ChoicePointerGap, lineHeight));
+                UiRect? artworkPointer = !style.HasPanel && DialogueField is not null ? DialoguePresentation.FieldArtworkChoicePointer(dialogue, scriptWindow, page, choiceLine - translatedRowOffset, viewport) : null;
+                uiCanvas!.MenuPointer(artworkPointer ?? new UiRect(position.X, position.Y, DialogueLayout.ChoiceIndent(lineHeight) - DialogueLayout.ChoicePointerGap, lineHeight));
             }
             foreach (var run in line.Runs)
             {
