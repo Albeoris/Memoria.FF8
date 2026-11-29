@@ -1579,14 +1579,15 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private object ControlStatus(bool compact = false)
     {
+        bool fieldDialogue = DialogueField is not null;
         string StatusText(string text)
         {
-            IReadOnlyDictionary<int, string>? names = session.State.Scene == SceneKind.Field ? world?.FieldDialogueNames(text) : events?.Scene.Names;
+            IReadOnlyDictionary<int, string>? names = fieldDialogue ? world!.FieldDialogueNames(text) : events?.Scene.Names;
             return DialogueTextFormatter.Format(text, names, events?.MessageVariables, keyboard.NativeButtonBindingHint, world?.TextTerms);
         }
         DialogueState StatusDialogue(DialogueState dialogue)
         {
-            string text = session.State.Scene == SceneKind.Field ? LocalizedDialogue(dialogue).Text : dialogue.Text;
+            string text = fieldDialogue ? LocalizedDialogue(dialogue).Text : dialogue.Text;
             return dialogue with { Text = StatusText(text) };
         }
         DialogueState? currentDialogue = world?.CurrentDialogue;

@@ -63,6 +63,7 @@ public sealed class LocalizationDialogueSourceTests
 
     [Theory]
     [InlineData(SceneKind.Field)]
+    [InlineData(SceneKind.Movie)]
     [InlineData(SceneKind.WorldMap)]
     public void TableBackedMessagesStillResolveCurrentTranslationsIncludingOrdinalZero(SceneKind scene)
     {
@@ -73,7 +74,7 @@ public sealed class LocalizationDialogueSourceTests
             resources.PrepareLocalization(Catalog(text)).Commit();
             Assert.Equal(text, Invoke<DialogueState>(host, "LocalizedDialogue", native).Text);
             Assert.Equal("Original", native.Text);
-            if (scene == SceneKind.Field)
+            if (scene is SceneKind.Field or SceneKind.Movie)
             {
                 DialogueWindow window = Invoke<DialogueWindow>(host, "LocalizedWindow", native, null);
                 Assert.Equal(240, window.Width);

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using Albeoris.Games.FF8.TextEncoding.Tags;
 using Albeoris.Games.FF8.TextEncoding;
@@ -27,9 +28,10 @@ public static class LocalizationTextValidation
             throw new InvalidDataException($"{row.Key}: translated text contains a raw control character.");
         }
         string? source = row.Category == "System" && row.File == SystemTextCatalog.File && SystemSources.TryGetValue(row.Key, out string? authored) ? authored : row.SourcePresent ? row.Source : null;
-        if (row.Category == "System" && LocalizationCompositeFormatValidation.TryReadSource(source ?? "", out var composite))
+        CompositeFormat? composite = null;
+        if (row.Category == "System" && (source is null || LocalizationCompositeFormatValidation.TryReadSource(source, out composite)))
         {
-            LocalizationCompositeFormatValidation.Validate(composite!, target, row.Key);
+            LocalizationCompositeFormatValidation.Validate(composite, target, row.Key);
             return;
         }
         Dictionary<string, int> translated = Placeholders(target, row.Key, out _, validateKeyPresentation: true);

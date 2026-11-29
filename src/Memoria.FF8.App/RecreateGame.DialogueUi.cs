@@ -17,7 +17,8 @@ internal sealed partial class RecreateGame
     private (IReadOnlyList<DialogueVisualPage> Pages, DialoguePager Pager) GetDialoguePages(DialogueState dialogue)
     {
         DialogueState display = LocalizedDialogue(dialogue);
-        string? fieldSource = session.State.Scene == SceneKind.Field && dialogue.MessageId >= 0 && !dialogue.IsNamePrompt && dialogue.Text != display.Text ? dialogue.Text : null;
+        bool fieldDialogue = DialogueField is not null;
+        string? fieldSource = fieldDialogue && dialogue.MessageId >= 0 && !dialogue.IsNamePrompt && dialogue.Text != display.Text ? dialogue.Text : null;
         if (display.Text.Contains("{Item ", StringComparison.Ordinal))
         {
             EnsureLiveMenuCatalog();
@@ -27,7 +28,7 @@ internal sealed partial class RecreateGame
         window = LocalizedWindow(dialogue, window);
         string ButtonPrompt(ushort button) => keyboard.NativeButtonBindingPrompt(DialogueButtonMask(dialogue, button));
         string expanded = DialogueTextFormatter.ExpandButtonBindings(NativeMessageVariables.Expand(display.Text, events!.MessageVariables), ButtonPrompt);
-        IReadOnlyDictionary<int, string> textNames = session.State.Scene == SceneKind.Field ? world!.FieldDialogueNames(expanded) : events.Scene.Names;
+        IReadOnlyDictionary<int, string> textNames = fieldDialogue ? world!.FieldDialogueNames(expanded) : events.Scene.Names;
         foreach (var name in textNames.OrderBy(pair => pair.Key))
         {
             expanded += "\u0001" + name.Key + "=" + name.Value;
@@ -202,7 +203,7 @@ internal sealed partial class RecreateGame
         PixelBounds nativeOrigin = panelBounds;
         if (localizationWorkbench.Enabled && nativeTextFont?.Ready == true)
         {
-            IReadOnlyDictionary<int, string> textNames = session.State.Scene == SceneKind.Field ? world!.FieldDialogueNames(display.Text) : events!.Scene.Names;
+            IReadOnlyDictionary<int, string> textNames = DialogueField is not null ? world!.FieldDialogueNames(display.Text) : events!.Scene.Names;
             DialogueDocument nativeDocument = DialogueTextFormatter.Parse(display.Text, textNames, events!.MessageVariables, button => keyboard.NativeButtonBindingPrompt(DialogueButtonMask(dialogue, button)), world!.TextTerms, originalCompatible: true);
             DialogueVisualPage nativePage = DialogueLayout.CreateNative(nativeDocument, display, window, NativeDialogueLineHeight, value => nativeTextFont.Measure(value, NativeDialogueContext), icon => uiCanvas!.DialogueIconAdvance(icon, NativeDialogueLineHeight))[0];
             nativeOrigin = DialoguePresentation.Bounds(display, window, viewport, nativePage.Width * scale, nativePage.Height * scale);

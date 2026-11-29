@@ -12,12 +12,12 @@ public sealed class LocalizationPlayerExportTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "memoria-player-export-" + Guid.NewGuid().ToString("N"));
 
     [Theory]
-    [InlineData("ui.register.details.choose.a.refinement.ability")]
-    [InlineData("ui.retired.prompt.")]
-    public void ExtraSystemKeysDoNotPreventLoadingOtherTranslations(string previousId)
+    [InlineData("ui.register.details.choose.a.refinement.ability", "Choose a refinement ability.", "Выберите умение для преобразования.")]
+    [InlineData("ui.retired.prompt.", "Choose a refinement ability.", "Выберите умение для преобразования.")]
+    [InlineData("language.offer.help", "Compatible editions are available for {0}.", "Есть совместимые издания для языка «{0}».")]
+    public void ExtraSystemKeysDoNotPreventLoadingOtherTranslations(string previousId, string source, string target)
     {
         const string currentId = "ui.register.details.choose.an.ability";
-        const string target = "Выберите умение для преобразования.";
         CancellationToken cancellation = TestContext.Current.CancellationToken;
         string authoring = Path.Combine(root, "authoring");
         string player = Path.Combine(root, "player");
@@ -30,7 +30,7 @@ public sealed class LocalizationPlayerExportTests : IDisposable
             },
             Entries =
             [
-                new() { Category = "System", File = SystemTextCatalog.File, Key = SystemTextCatalog.Key(previousId), Source = "Choose a refinement ability.", Target = target },
+                new() { Category = "System", File = SystemTextCatalog.File, Key = SystemTextCatalog.Key(previousId), Source = source, Target = target },
                 new() { Category = "System", File = SystemTextCatalog.File, Key = SystemTextCatalog.Key("title.continue"), Source = "Continue", Target = "Продолжить" }
             ]
         };

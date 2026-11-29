@@ -40,7 +40,7 @@ public static class LocalizationCompositeFormatValidation
         }
     }
 
-    public static void Validate(CompositeFormat source, string target, string key)
+    public static void Validate(CompositeFormat? source, string target, string key)
     {
         try
         {
@@ -48,8 +48,13 @@ public static class LocalizationCompositeFormatValidation
             {
                 throw new FormatException("The System format exceeds the supported validation length.");
             }
-            Dictionary<(int Index, string Format), int> required = Read(source);
             Dictionary<(int Index, string Format), int> translated = Read(CompositeFormat.Parse(target));
+            if (source is null)
+            {
+                // Player packages can retain older keys whose source template is no longer registered.
+                return;
+            }
+            Dictionary<(int Index, string Format), int> required = Read(source);
             if (required.Count != translated.Count || required.Any(pair => translated.GetValueOrDefault(pair.Key) != pair.Value))
             {
                 throw new InvalidDataException($"{key}: translated System text must preserve its runtime argument IDs, occurrence counts and owner-defined format components.");

@@ -15,6 +15,9 @@ internal sealed partial class RecreateGame
     private string? visibleLocalizationFingerprint;
     private string? promptedLocalizationStack;
 
+    private FieldAssets? DialogueField => session.State.Scene is Runtime.SceneKind.Field or Runtime.SceneKind.Movie
+        && world?.Field is { } currentField && currentField.Id == session.State.FieldId ? currentField : null;
+
     private void ConnectLocalizationTools()
     {
         gameMenus!.ConnectLocalizationAuthoring(LocalizationProjectController.CreateServices(options.GameDirectory, Path.Combine(resourceHost!.Mods.PrimaryModsDirectory, "Memoria"), resourceHost.Mods.Refresh, () => (resourceHost.LocalizationPreview?.Layers ?? []).Select(layer => layer.Project.Manifest.TargetLanguage).ToArray(), () => resourceHost.CommittedLocalizations?.Layers ?? [], () => resourceHost.CommittedLocalizations?.RequestedOrder ?? []));
@@ -93,7 +96,7 @@ internal sealed partial class RecreateGame
     private LocalizationFieldText? ResolveLocalizedField(DialogueState native)
     {
         // Generated/common-bank dialogue has no ordinal in the current field's message table.
-        if (resourceHost is null || native.MessageId < 0 || world?.Field is not { } field || session.State.Scene != Runtime.SceneKind.Field || native.IsNamePrompt)
+        if (resourceHost is null || native.MessageId < 0 || DialogueField is not { } field || native.IsNamePrompt)
         {
             return null;
         }
