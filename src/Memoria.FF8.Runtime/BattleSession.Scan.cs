@@ -9,6 +9,11 @@ public sealed partial class BattleSession
 
     public BattleScanKnowledge ScanKnowledge => scanKnowledge;
 
+    public bool CanRecordPartyScan(BattleCombatant target)
+    {
+        return nativeScannedModels is not null && (uint)target.ModelId < 160;
+    }
+
     private void ResolveNativeScan(BattleCombatant actor, BattleCombatant recipient)
     {
         NativeScannedModels? history = actor.IsPlayer ? nativeScannedModels ?? throw new NotSupportedException("Native Scan requires the current saved160-bit model history; an old unknown bank must be explicitly migrated.") : null;

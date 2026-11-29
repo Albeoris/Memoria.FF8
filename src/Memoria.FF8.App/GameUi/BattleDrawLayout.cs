@@ -2,9 +2,13 @@ namespace Memoria.FF8.GameUi;
 
 internal readonly record struct BattleDrawLayout(int Count, int Columns, int Rows)
 {
-    public static BattleDrawLayout Calculate(int count)
+    public static BattleDrawLayout Calculate(int count, bool singleColumn = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(count);
+        if (singleColumn)
+        {
+            return new(count, 1, Math.Max(4, count));
+        }
         int columns = 1;
         int capacity = 4;
         bool addColumn = true;

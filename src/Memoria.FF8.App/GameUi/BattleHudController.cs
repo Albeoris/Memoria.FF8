@@ -32,6 +32,7 @@ public sealed partial class BattleHudController
     public BattleHudController(BattleSession session, Action<string, string> attack, Action openDebug, Action advanceTurn, Action? complete = null, Action<BattleInput>? execute = null, Func<BattleRewardSummary?>? previewRewards = null, Func<int, string>? guardianForceName = null, Func<int, string>? itemName = null, Func<int, string>? cardName = null, IReadOnlyDictionary<int, string>? battleNames = null, Func<BattlePresentationUiState>? readPresentationUi = null)
     {
         this.session = session;
+        scanCommandSpell = session.ActionDefinitions.FirstOrDefault(action => action is { Ability: BattleAbility.Magic, Effect: BattleActionEffect.Scan, Available: true } && session.SupportsExpandedAction(action));
         this.execute = execute;
         this.attack = attack;
         this.complete = complete;
@@ -80,6 +81,10 @@ public sealed partial class BattleHudController
     {
         get
         {
+            if (scanCommandPage)
+            {
+                return BattleAbility.Magic;
+            }
             IReadOnlyList<BattleAbility> commands = Commands;
             return commands.Count == 0 ? BattleAbility.Attack : commands[Math.Clamp(commandIndex, 0, commands.Count - 1)];
         }
@@ -144,6 +149,10 @@ public sealed partial class BattleHudController
     {
         get
         {
+            if (scanCommandPage)
+            {
+                return scanCommandSpell;
+            }
             if (HasGuardianFormCommands)
             {
                 return SelectedGuardianFormCommand.Action;
@@ -152,13 +161,17 @@ public sealed partial class BattleHudController
             return actions.ElementAtOrDefault(Math.Clamp(actionIndex, 0, Math.Max(0, actions.Count - 1)));
         }
     }
-    public IReadOnlyList<string> ChoiceLabels => SelectingNativeSlots ? [SystemText("battle.ui.choicelabels.do.over", "Do over"), SystemText("battle.ui.choicelabels.cast", "Cast")] : SelectingGuardianFormAction ? [SystemText("battle.ui.choicelabels.summon", "Summon")] : HasGuardianFormCommands ? GuardianFormChoiceLabels : NativeDuelChoiceLabels ?? (SelectingAction ? ActionChoices.Select(ChoiceLabel).ToArray() : PlayerCommandChoices.Select(CommandLabel).ToArray());
-    public int ChoiceIndex => SelectingNativeSlots ? nativeSlotsChoice : SelectingGuardianFormAction ? 0 : SelectingAction ? Math.Clamp(actionIndex, 0, Math.Max(0, ActionChoices.Count - 1)) : Math.Clamp(commandIndex, 0, Math.Max(0, Commands.Count - 1));
+    public IReadOnlyList<string> ChoiceLabels => ShowingScanCommandPage ? [ScanCommandLabel] : SelectingNativeSlots ? [SystemText("battle.ui.choicelabels.do.over", "Do over"), SystemText("battle.ui.choicelabels.cast", "Cast")] : SelectingGuardianFormAction ? [SystemText("battle.ui.choicelabels.summon", "Summon")] : HasGuardianFormCommands ? GuardianFormChoiceLabels : NativeDuelChoiceLabels ?? (SelectingAction ? ActionChoices.Select(ChoiceLabel).ToArray() : PlayerCommandChoices.Select(CommandLabel).ToArray());
+    public int ChoiceIndex => ShowingScanCommandPage ? 0 : SelectingNativeSlots ? nativeSlotsChoice : SelectingGuardianFormAction ? 0 : SelectingAction ? Math.Clamp(actionIndex, 0, Math.Max(0, ActionChoices.Count - 1)) : Math.Clamp(commandIndex, 0, Math.Max(0, Commands.Count - 1));
     public int ChoiceStart => Math.Clamp(ChoiceIndex - 1, 0, Math.Max(0, ChoiceLabels.Count - 4));
     public IReadOnlyList<BattleCombatant> Targets
     {
         get
         {
+            if (SelectingScanTargets)
+            {
+                return ScanCommandTargets();
+            }
             BattleAbility command = SelectedCommand;
             if (command == BattleAbility.Draw)
             {
@@ -182,6 +195,10 @@ public sealed partial class BattleHudController
     {
         get
         {
+            if (SelectingScanTargets)
+            {
+                return ScanCommandTargets();
+            }
             if (HasGuardianFormCommands)
             {
                 return GuardianFormTargets;
@@ -192,7 +209,7 @@ public sealed partial class BattleHudController
         }
     }
 
-    internal bool IsTargetUnavailable(BattleCombatant target) => SelectedCommand == BattleAbility.Item && SelectedAction is { } action && BattleSession.IsInvincibilityItem(action) && !session.CanReceiveInvincibility(target, action.NativeAction!);
+    internal bool IsTargetUnavailable(BattleCombatant target) => SelectingScanTargets ? !session.IsPartyScanKnown(target) && !CanCastScan(target) : SelectedCommand == BattleAbility.Item && SelectedAction is { } action && BattleSession.IsInvincibilityItem(action) && !session.CanReceiveInvincibility(target, action.NativeAction!);
 
     private bool SelectingBothSides(BattleActionDefinition? action)
     {
@@ -209,7 +226,7 @@ public sealed partial class BattleHudController
         return session.Combatants.Where(target => !target.Untargetable && (target.IsPlayer || target.IsAlive) && BattleSession.HasValidTargetLifeState(action, target)).ToArray();
     }
 
-    public bool CanChangeTargetSide => SelectingTarget && !SelectingBothSides(SelectedAction) && !CardSlotsOwnsInput && !CommandMenuHidden && SelectedTarget is { } current && SelectableTargets.Any(target => target.IsPlayer != current.IsPlayer);
+    public bool CanChangeTargetSide => SelectingTarget && !SelectingScanTargets && !SelectingBothSides(SelectedAction) && !CardSlotsOwnsInput && !CommandMenuHidden && SelectedTarget is { } current && SelectableTargets.Any(target => target.IsPlayer != current.IsPlayer);
 
     public void ChangeTargetSide()
     {
@@ -232,7 +249,7 @@ public sealed partial class BattleHudController
         {
             return;
         }
-        BattleDrawLayout grid = BattleDrawLayout.Calculate(targets.Count);
+        BattleDrawLayout grid = BattleDrawLayout.Calculate(targets.Count, singleColumn: SelectingScanTargets);
         int index = targets.ToList().FindIndex(target => target.Id == current);
         bool horizontal = input is MenuInput.Left or MenuInput.Right;
         if (horizontal && CanChangeTargetSide && (SelectingTargetGroup || grid.MoveHorizontal(index, direction) < 0))
@@ -268,7 +285,7 @@ public sealed partial class BattleHudController
     {
         get
         {
-            if (!SelectingTarget)
+            if (!SelectingTarget || SelectingScanTargets)
             {
                 return false;
             }
@@ -315,6 +332,10 @@ public sealed partial class BattleHudController
         RefreshNativeLimitSelection();
         RefreshGuardianFormSelection();
         RefreshDrawSelection();
+        if (session.Outcome != BattleOutcome.Active)
+        {
+            ResetScanCommand();
+        }
         PresentNativeShot();
         CollectBattleMessages();
         BattleEvent? notification = session.Events.LastOrDefault(item => item.Kind is "Scan" or "GunbladeTrigger");
@@ -376,6 +397,10 @@ public sealed partial class BattleHudController
                     Complete();
                 }
             }
+            return;
+        }
+        if (NavigateScanCommand(input))
+        {
             return;
         }
         if (NavigateNativeSlots(input))
@@ -478,6 +503,11 @@ public sealed partial class BattleHudController
         if (session.Outcome != BattleOutcome.Active || SelectedActor is not BattleCombatant actor)
         {
             SetSystemMessage(() => SystemText("battle.ui.attack.waiting.for.a.character.s.atb.gauge", "Waiting for a character's ATB gauge."));
+            return;
+        }
+        if (scanCommandPage)
+        {
+            ConfirmScanCommand();
             return;
         }
         if (PrepareNativeLimitFamilySelection(actor))
@@ -640,6 +670,14 @@ public sealed partial class BattleHudController
         {
             return;
         }
+        if (scanCommandPage)
+        {
+            if (ShowingScanCommandPage && index == 0)
+            {
+                ConfirmScanCommand();
+            }
+            return;
+        }
         if (SelectingGuardianFormAction)
         {
             Attack();
@@ -677,7 +715,7 @@ public sealed partial class BattleHudController
         {
             return;
         }
-        if (!NativeTimedLimitActive && !CommandMenuHidden && Party.Any(actor => actor.Id == actorId && CanChooseCommand(actor)))
+        if (KnownScanTarget is null && !NativeTimedLimitActive && !CommandMenuHidden && Party.Any(actor => actor.Id == actorId && CanChooseCommand(actor)))
         {
             SelectingGuardianFormAction = false;
             guardianFormMenuActorId = null;
@@ -689,6 +727,7 @@ public sealed partial class BattleHudController
             selectedTargetId = null;
             session.CloseNativeActionMenu();
             SelectingTarget = false;
+            ResetScanCommand();
             if (SelectedActor?.Id != actorId)
             {
                 SoundRequested?.Invoke(MenuSound.Move);
@@ -722,7 +761,7 @@ public sealed partial class BattleHudController
 
     public void SelectTarget(string targetId, bool confirm)
     {
-        if (CardSlotsOwnsInput)
+        if (CardSlotsOwnsInput || KnownScanTarget is not null)
         {
             return;
         }
@@ -763,7 +802,7 @@ public sealed partial class BattleHudController
 
     public void AdvanceTurn()
     {
-        if (CardSlotsOwnsInput)
+        if (CardSlotsOwnsInput || KnownScanTarget is not null)
         {
             return;
         }
@@ -810,6 +849,11 @@ public sealed partial class BattleHudController
         }
         if (CommandMenuHidden)
         {
+            return;
+        }
+        if (scanCommandPage)
+        {
+            CancelScanCommand();
             return;
         }
         if (CancelNativeLimitFamilySelection())

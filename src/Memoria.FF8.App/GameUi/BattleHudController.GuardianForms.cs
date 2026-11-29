@@ -209,6 +209,7 @@ public sealed partial class BattleHudController
             selectedTargetId = null;
             RestoreCommandCursor(SelectedActor);
             session.CloseNativeActionMenu();
+            ResetScanCommand();
         }
         guardianFormSelectionActorId = actorId;
         guardianFormWasActive = active;

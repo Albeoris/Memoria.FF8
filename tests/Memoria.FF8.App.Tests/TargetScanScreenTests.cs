@@ -27,12 +27,11 @@ public sealed class TargetScanScreenTests
     public void Scan_shows_signed_resistance_with_the_same_colors_as_battle_hints()
     {
         NativeBattlePreparedScanActor actor = new(16, "Target", false, false);
-        NativeBattlePreparedScan prepared = new(null!, null!, null!, ImmutableDictionary<int, NativeBattlePreparedScanExtra>.Empty, ImmutableDictionary<byte, ImmutableArray<byte>>.Empty, null, null, actor);
         byte[] status = Enumerable.Repeat((byte)100, 40).ToArray();
         status[6] = 90;
         status[24] = 200;
         NativeBattleScanTargetData facts = new(32, 7, 320, 800, 11, 22, 33, 44, 55, 66, [700, 850, 800, 800, 800, 800, 900, 1000], [.. status]);
-        TargetScanData scan = Ff8TargetScan.Create(prepared, facts, actor.Name, "", "en", (key, original) => original);
+        TargetScanData scan = Ff8TargetScan.Create(null, facts, actor.Name, "", "en", (key, original) => original);
 
         Assert.Equal(new[] { -100, 50, 0, 0, 0, 0, 100, 200 }, scan.Elements.Select(row => row.Percent));
         Assert.Equal(new TargetScanResistance("Eject", new UiImageSource(UiImageKind.Icon, TargetScanScreen.HolyIcon), 100), scan.Statuses[^1]);
@@ -62,6 +61,87 @@ public sealed class TargetScanScreenTests
     }
 
     [Fact]
+    public void Known_enemy_scan_uses_live_stats_and_resistances_with_masked_vitals()
+    {
+        NativeScannedModels history = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]);
+        BattleSession battle = new(new BattleDefinition
+        {
+            NativeScannedModels = history.Add(16),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true },
+                new()
+                {
+                    Id = "known", Name = "Known", ModelId = 16, Level = 7, CurrentHp = 320, MaximumHp = 800,
+                    Attack = 11, Defense = 22, Magic = 44, Spirit = 55, Speed = 33, Evasion = 66,
+                    ExpandedEnemyBaseStatistics = [11, 22, 44, 55, 33, 66],
+                    NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray()
+                },
+                new() { Id = "unknown", Name = "Unknown", ModelId = 17 }
+            ]
+        }, BattleAtbMode.TurnBased);
+        BattleCombatant known = battle.Combatants.Single(actor => actor.Id == "known");
+        Assert.Null(battle.ReadKnownEnemyScan(battle.Combatants.Single(actor => actor.Id == "unknown")));
+
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        LocalizationBattlePresentation localization = new(new ResourceService(source));
+        const string description = "Current monster description.";
+        NativeBattleScanTextResources text = new([.. new ushort[33]], [.. NativeTextEncoding.Create("en").GetBytes(description), 0])
+        {
+            KernelMiscOffsets = [.. Enumerable.Repeat(ushort.MaxValue, 0x6D)],
+            KernelMiscBytes = [],
+            KernelMiscDirectoryFileOffset = 0,
+            KernelMiscTextFileOffset = 0
+        };
+        TargetScanData before = ReadScan(maskVitals: true);
+        known.CurrentHp = 280;
+        known.SetNativeStatMultiplier(0, 20);
+        known.SetNativeElementDefense(0, 700);
+        known.MutableNativeStatusResistances[1] = 150;
+        TargetScanData after = ReadScan(maskVitals: true);
+
+        Assert.Equal("Known", after.Name);
+        Assert.Equal(description, after.Description);
+        Assert.Equal(11, before.Strength);
+        Assert.Equal((22, 22, 33, 44, 55, 66), (after.Strength, after.Vitality, after.Speed, after.Magic, after.Spirit, after.Evasion));
+        Assert.Equal(0, before.Elements[0].Percent);
+        Assert.Equal(-100, after.Elements[0].Percent);
+        Assert.Equal(0, before.Statuses.Single(row => row.Name == "Poison").Percent);
+        Assert.Equal(50, after.Statuses.Single(row => row.Name == "Poison").Percent);
+        Assert.Null(after.Level);
+        Assert.Null(after.Hp);
+        Assert.Null(after.MaximumHp);
+
+        UiRect gauge = new(673, 47, 260, 7);
+        RecordingCanvas masked = Draw(after);
+        Assert.Contains(masked.Texts, row => row.Value == "Lv ???");
+        Assert.Contains(masked.Texts, row => row.Value == "HP ???? / ????");
+        Assert.DoesNotContain(gauge, masked.Fills);
+        RecordingCanvas revealed = Draw(ReadScan(maskVitals: false));
+        Assert.Contains(revealed.Texts, row => row.Value == "Lv 7");
+        Assert.Contains(revealed.Texts, row => row.Value == "HP 280 / 800");
+        Assert.Contains(gauge, revealed.Fills);
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        Assert.Empty(battle.ScanKnowledge.Observations);
+
+        TargetScanData ReadScan(bool maskVitals)
+        {
+            NativeBattlePreparedScanActor actor = Assert.IsType<NativeBattlePreparedScanActor>(battle.ReadKnownEnemyScan(known));
+            NativeBattleScanTargetData facts = Assert.IsType<NativeBattleScanTargetData>(actor.TargetData);
+            var (name, textDescription) = localization.TargetScanText(text, actor, facts.DescriptionIndex, new Dictionary<int, string>());
+            return Ff8TargetScan.Create(text, facts, name, textDescription, "en", (_, original) => original, maskVitals);
+        }
+
+        static RecordingCanvas Draw(TargetScanData scan)
+        {
+            RecordingCanvas canvas = new();
+            TargetScanScreen.Draw(canvas, new VectorUiTheme(), new(new UiRect(0, 0, 960, 672)), 1, scan, null);
+            return canvas;
+        }
+    }
+
+    [Fact]
     public void Installed_scan_uses_the_allocated_enemy_description_and_standard_element_labels()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -72,7 +152,7 @@ public sealed class TargetScanScreenTests
         NativeBattlePreparedScan prepared = new(null!, null!, null!, ImmutableDictionary<int, NativeBattlePreparedScanExtra>.Empty, ImmutableDictionary<byte, ImmutableArray<byte>>.Empty, game.ReadNativeScanTextResources(), null, actor);
         NativeBattleScanTargetData facts = new(104, 7, 320, 800, 11, 22, 33, 44, 55, 66, [800, 800, 800, 800, 800, 800, 800, 800], []);
         var (name, description) = new LocalizationBattlePresentation(new ResourceService(source)).TargetScanText(prepared, actor, facts.DescriptionIndex);
-        TargetScanData scan = Ff8TargetScan.Create(prepared, facts, name, description, "en", (key, original) => original);
+        TargetScanData scan = Ff8TargetScan.Create(prepared.Resources, facts, name, description, "en", (key, original) => original);
         Assert.Equal("Edea", scan.Name);
         Assert.Contains("sorceress", scan.Description, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(new[] { "Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy" }, scan.Elements.Select(row => row.Name));
@@ -112,6 +192,7 @@ public sealed class TargetScanScreenTests
     {
         public List<(string Value, UiRect Bounds, UiColor Color, float FontSize, UiTextFlow Flow)> Texts { get; } = [];
         public List<UiImageSource> Images { get; } = [];
+        public List<UiRect> Fills { get; } = [];
 
         public UiSize MeasureText(string text, float fontSize, float maximumWidth)
         {
@@ -135,7 +216,7 @@ public sealed class TargetScanScreenTests
 
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment) => Text(text, fontSize, bounds, color);
         public void Image(UiImageSource source, UiRect bounds) => Images.Add(source);
-        public void Fill(UiRect bounds, UiColor color) { }
+        public void Fill(UiRect bounds, UiColor color) => Fills.Add(bounds);
         public void Line(float x1, float y1, float x2, float y2, UiColor color, float thickness) { }
         public void MenuPointer(UiRect bounds) { }
         public void PushClip(UiRect bounds) { }

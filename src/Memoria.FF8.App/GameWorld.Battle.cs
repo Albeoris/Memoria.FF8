@@ -30,6 +30,11 @@ internal sealed partial class GameWorld
     public BattleRewardSummary? LastBattleRewards { get; private set; }
     public BattleAssets BattleResources => battleAssets ??= new BattleAssets(assets.GameDirectory, resources, modelOverrides);
 
+    internal NativeBattleScanTextResources ReadNativeScanTextResources()
+    {
+        return assets.ReadNativeScanTextResources();
+    }
+
     private ImmutableArray<BattleGuardianFormResources> ReadGuardianFormResources()
     {
         return modelOverrides is GameResourceHost host ? host.GuardianForms.Resources : (standaloneGuardianForms ??= InstalledGuardianForms.Read(assets, modelOverrides)).Resources;

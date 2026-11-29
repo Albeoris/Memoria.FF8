@@ -24,12 +24,12 @@ internal static class Ff8TargetScan
         return null;
     }
 
-    public static TargetScanData Create(NativeBattlePreparedScan scan, NativeBattleScanTargetData data, string name, string description, string language, Func<string, string, string> localize)
+    public static TargetScanData Create(NativeBattleScanTextResources? resources, NativeBattleScanTargetData data, string name, string description, string language, Func<string, string, string> localize, bool maskVitals = false)
     {
         var encoding = NativeTextEncoding.Create(language);
         string? Misc(int id)
         {
-            if (scan.Resources?.ReadEncodedMiscText(id) is not { } bytes)
+            if (resources?.ReadEncodedMiscText(id) is not { } bytes)
             {
                 return null;
             }
@@ -55,7 +55,7 @@ internal static class Ff8TargetScan
             statuses.Add(TargetScanScreen.Eject(data.StatusResistances[24] - 100, localize));
         }
         string title = SystemTextCatalog.Translate(localize, "battle.scan.title", "Scan");
-        return new(title, name, description, data.Level, data.Hp, data.MaximumHp, data.Strength, data.Vitality, data.Speed, data.Magic, data.Spirit, data.Evasion, elements, statuses);
+        return new(title, name, description, maskVitals ? null : data.Level, maskVitals ? null : data.Hp, maskVitals ? null : data.MaximumHp, data.Strength, data.Vitality, data.Speed, data.Magic, data.Spirit, data.Evasion, elements, statuses);
     }
 
     private static readonly NativeStatusId[] AdditionalStatuses = [NativeStatusId.Doom, NativeStatusId.Petrifying, NativeStatusId.Vit0];

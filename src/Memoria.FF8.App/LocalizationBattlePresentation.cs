@@ -85,7 +85,7 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources, 
         {
             return original;
         }
-        BoundLocalizationText? description = actor.IsPlayer ? null : ScanDescription(scan, actor.TargetData?.DescriptionIndex ?? actor.ModelId + 16);
+        BoundLocalizationText? description = actor.IsPlayer ? null : ScanDescription(scan.Resources, actor.TargetData?.DescriptionIndex ?? actor.ModelId + 16);
         BoundLocalizationText? name = ScanName(actor);
         Dictionary<int, string> names = ScanNames(scan);
         return original.Select(window =>
@@ -109,9 +109,13 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources, 
 
     public (string Name, string Description) TargetScanText(NativeBattlePreparedScan scan, NativeBattlePreparedScanActor actor, int descriptionIndex, IReadOnlyDictionary<int, string>? battleNames = null)
     {
+        return TargetScanText(scan.Resources, actor, descriptionIndex, battleNames ?? ScanNames(scan));
+    }
+
+    public (string Name, string Description) TargetScanText(NativeBattleScanTextResources? scanResources, NativeBattlePreparedScanActor actor, int descriptionIndex, IReadOnlyDictionary<int, string> names)
+    {
         BoundLocalizationText? boundName = ScanName(actor);
-        BoundLocalizationText? description = ScanDescription(scan, descriptionIndex);
-        IReadOnlyDictionary<int, string> names = battleNames ?? ScanNames(scan);
+        BoundLocalizationText? description = ScanDescription(scanResources, descriptionIndex);
         string name = actor.IsPlayer ? actor.Name : Format(boundName) ?? FormatText(actor.Name, CharacterNames(actor.Name, names));
         return (name, Format(description) ?? "");
 
@@ -134,9 +138,9 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources, 
         return actor.IsPlayer || actor.HasNativeDisplayNameOverride ? null : BoundTable($"c0m{actor.ModelId:000}_names", 0, actor.Name);
     }
 
-    private BoundLocalizationText? ScanDescription(NativeBattlePreparedScan scan, int descriptionIndex)
+    private BoundLocalizationText? ScanDescription(NativeBattleScanTextResources? text, int descriptionIndex)
     {
-        if (scan.Resources is not { } text || (uint)descriptionIndex >= text.DescriptionOffsets.Length)
+        if (text is null || (uint)descriptionIndex >= text.DescriptionOffsets.Length)
         {
             return null;
         }

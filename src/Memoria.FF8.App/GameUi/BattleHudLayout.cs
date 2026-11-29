@@ -188,9 +188,9 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         return (new UiRect(54, y, columnWidth * columns, height), columnWidth, rowHeight, contentOffset);
     }
 
-    public BattleHudTargetList MeasureTargetList(IUiCanvas canvas, UiTheme theme, string[] names, float textScale, float helpSpace, float maximumWidth, int previousRow, int selectedIndex, BattleTargetResistanceRow[]? hintRows = null, float leadingWidth = 0)
+    public BattleHudTargetList MeasureTargetList(IUiCanvas canvas, UiTheme theme, string[] names, float textScale, float helpSpace, float maximumWidth, int previousRow, int selectedIndex, BattleTargetResistanceRow[]? hintRows = null, float leadingWidth = 0, bool singleColumn = false)
     {
-        BattleDrawLayout grid = BattleDrawLayout.Calculate(names.Length);
+        BattleDrawLayout grid = BattleDrawLayout.Calculate(names.Length, singleColumn);
         float scale = Scale;
         float fontSize = 24 * scale * textScale;
         if (names.Length <= 4)

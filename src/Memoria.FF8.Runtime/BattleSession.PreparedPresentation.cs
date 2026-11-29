@@ -21,10 +21,16 @@ public sealed partial class BattleSession
 
     private NativeBattlePreparedScanActor? ReadPreparedScanActor(BattleModelOwner owner)
     {
-        if (!byId.TryGetValue(RequireCanonicalGraphicsActorId(owner), out BattleCombatant? actor))
-        {
-            return null;
-        }
+        return byId.TryGetValue(RequireCanonicalGraphicsActorId(owner), out BattleCombatant? actor) ? ReadScanActor(actor) : null;
+    }
+
+    public NativeBattlePreparedScanActor? ReadKnownEnemyScan(BattleCombatant target)
+    {
+        return IsPartyScanKnown(target) ? ReadScanActor(target) : null;
+    }
+
+    private NativeBattlePreparedScanActor ReadScanActor(BattleCombatant actor)
+    {
         bool hidden = (actor.NativeCombatantFlags & 0x2000) != 0;
         return new(actor.ModelId, actor.Name, actor.IsPlayer, actor.HasNativeDisplayNameOverride)
         {

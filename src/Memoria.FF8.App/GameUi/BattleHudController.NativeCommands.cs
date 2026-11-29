@@ -62,8 +62,9 @@ public sealed partial class BattleHudController
             return;
         }
         nativeCommandHeldButtons = buttons;
+        suppressLimitUntilRightReleased &= (buttons & 0x2000) != 0;
         RefreshNativeLimitSelection();
-        if (!CommandMenuHidden && !SelectingAction && !SelectingTarget)
+        if (!CommandMenuHidden && !scanCommandPage && !SelectingAction && !SelectingTarget)
         {
             SelectNativeLimit((buttons & 0x2000) != 0 && (buttons & 0x5000) == 0);
         }
@@ -71,7 +72,7 @@ public sealed partial class BattleHudController
 
     private void SelectNativeLimit(bool selected)
     {
-        bool next = selected && commandIndex == 0 && NativeLimitInspectable;
+        bool next = selected && !suppressLimitUntilRightReleased && commandIndex == 0 && NativeLimitInspectable;
         if (next != nativeLimitCommandSelected)
         {
             nativeLimitCommandSelected = next;
@@ -267,6 +268,7 @@ public sealed partial class BattleHudController
             magicCastCount = 1;
             magicCastCountSelected = false;
             session.CloseNativeActionMenu();
+            ResetScanCommand();
         }
         SelectingNativeLimitFamilies = false;
         nativeLimitFamilyChosen = false;

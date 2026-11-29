@@ -17,7 +17,7 @@ internal sealed partial class BattleHudElement : UiElement
     private float CommandPanelHeight { get; set; } = 132;
     private BattleHudTargetList targetList;
     private string[] drawnTargetIds = [];
-    private (UiRect Bounds, float TextScale, BattleScanHintMode HintMode, bool SelectingScanTarget) drawnTargetLayout;
+    private (UiRect Bounds, float TextScale, BattleScanHintMode HintMode, bool SelectingScanTarget, bool SelectingScanTargets) drawnTargetLayout;
     private int? requestedTargetListStart;
     private string? lastDrawnTargetId;
     private UiRect targetHelpBounds;
@@ -131,18 +131,19 @@ internal sealed partial class BattleHudElement : UiElement
             return;
         }
         IReadOnlyList<string> choices = controller.SelectingTarget ? [] : controller.ChoiceLabels;
-        string caption = session.Outcome != BattleOutcome.Active ? controller.SystemText("battle.hud.result", "RESULT") : controller.SelectingTarget ? controller.SystemText("battle.hud.target", "TARGET") : controller.SelectingGuardianFormAction ? controller.SystemText("battle.hud.guardian-action", "GF ACTION") : controller.SelectingNativeSlots ? controller.SystemText("battle.hud.slots", "SLOTS") : controller.SelectingAction ? controller.CommandLabel(controller.SelectedCommand) : controller.SystemText("battle.hud.command", "COMMAND");
+        string command = controller.SystemText("battle.hud.command", "COMMAND");
+        string caption = session.Outcome != BattleOutcome.Active ? controller.SystemText("battle.hud.result", "RESULT") : controller.SelectingTarget ? controller.SystemText("battle.hud.target", "TARGET") : controller.SelectingGuardianFormAction ? controller.SystemText("battle.hud.guardian-action", "GF ACTION") : controller.SelectingNativeSlots ? controller.SystemText("battle.hud.slots", "SLOTS") : controller.SelectingAction ? controller.CommandLabel(controller.SelectedCommand) : controller.ShowingScanCommandPage ? $"{command}  >" : $"<  {command}";
         IReadOnlyList<BattleActionDefinition> actions = !controller.SelectingTarget && controller.SelectingAction && !controller.SelectingNativeSlots && !controller.SelectingGuardianFormAction && !controller.HasGuardianFormCommands ? controller.ActionChoices : [];
         string[] values = actions.Select(controller.ChoiceValue).ToArray();
         bool guardianHpColumn = controller.SelectedCommand == BattleAbility.GuardianForce && values.Any(value => value.Length > 0);
         bool[] rightArrows = Enumerable.Range(0, choices.Count).Select(index => actions.Count > index
             ? controller.CanOpenGuardianFormActions(actions[index])
-            : !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.NativeLimitAvailable && controller.Commands.ElementAtOrDefault(index) == BattleAbility.Attack).ToArray();
+            : !controller.ShowingScanCommandPage && !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.NativeLimitAvailable && controller.Commands.ElementAtOrDefault(index) == BattleAbility.Attack).ToArray();
         float arrowWidth = rightArrows.Any(value => value) ? 22 : 0;
         float fontSize = 20 * controller.TextScale;
         float valueWidth = 0;
         float maximumWidth = drewExpandedParty ? partyList.Panel.X - BattleHudLayout.CommandX - 12 : 440;
-        string? revealingLimit = canAttack && !controller.SelectingAction && !controller.SelectingTarget && controller.LimitCommandReveal > 0 && controller.NativeLimitAvailable
+        string? revealingLimit = canAttack && !controller.ShowingScanCommandPage && !controller.SelectingAction && !controller.SelectingTarget && controller.LimitCommandReveal > 0 && controller.NativeLimitAvailable
             ? controller.CommandLabel(BattleAbility.LimitBreak)
             : null;
         string ordinaryFirstCommand = revealingLimit is null ? string.Empty : controller.OrdinaryFirstCommandLabel;
@@ -231,10 +232,17 @@ internal sealed partial class BattleHudElement : UiElement
                     Layout.DrawCommandPointer(canvas, theme, BattleHudLayout.CommandX, y);
                 }
                 bool unavailable = actions.Count > start + row && (!actions[start + row].Available || controller.SelectedCommand == BattleAbility.Magic && controller.SelectedActor is { } caster && !session.QuoteMagic(caster.Id, actions[start + row].Id).Allowed);
-                unavailable |= controller.IsCommandChoiceSealed(start + row);
-                unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.Draw && !controller.DrawAvailable;
-                unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.Magic && !controller.MagicAvailable;
-                unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.LimitBreak && !controller.NativeLimitAvailable;
+                if (controller.ShowingScanCommandPage)
+                {
+                    unavailable = !controller.ScanCommandAvailable;
+                }
+                else
+                {
+                    unavailable |= controller.IsCommandChoiceSealed(start + row);
+                    unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.Draw && !controller.DrawAvailable;
+                    unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.Magic && !controller.MagicAvailable;
+                    unavailable |= !controller.SelectingAction && !controller.HasGuardianFormCommands && controller.Commands.ElementAtOrDefault(start + row) == BattleAbility.LimitBreak && !controller.NativeLimitAvailable;
+                }
                 float valueLeft = 30 + CommandWidth - 8 - valueWidth - (guardianHpColumn ? 0 : arrowWidth);
                 float ownerLeft = valueLeft - (valueWidth > 0 ? 12 : 0) - (guardianHpColumn ? arrowWidth : 0);
                 float labelWidth = Math.Max(0, ownerLeft - 60);
@@ -458,8 +466,8 @@ internal sealed partial class BattleHudElement : UiElement
         bool group = controller.SelectingTargetGroup;
         string? selectedTargetId = controller.SelectedTarget?.Id;
         DrawTargetModelPointers(canvas, theme, targets, group, selectedTargetId);
-        string action = controller.TargetActionCaption;
-        string help = controller.CanConfirmMagicTargets ? controller.MagicConfirmCaption : group ? controller.TargetGroupDescription : controller.PhysicalOverrideCaption;
+        string action = controller.SelectingScanTargets ? controller.ScanCommandLabel : controller.TargetActionCaption;
+        string help = controller.SelectingScanTargets ? controller.SystemText("battle.hud.scan.targets-help", "Review known data or cast Scan.") : controller.CanConfirmMagicTargets ? controller.MagicConfirmCaption : group ? controller.TargetGroupDescription : controller.PhysicalOverrideCaption;
         bool expanded = targets.Count > 4;
         float maximumWidth = expanded ? Layout.ViewportRight - 54 - 26 : 442;
         float actionFont = 20 * Scale * controller.TextScale;
@@ -485,11 +493,11 @@ internal sealed partial class BattleHudElement : UiElement
         bool sameTargets = drawnTargetIds.SequenceEqual(ids);
         int previousStart = sameTargets ? requestedTargetListStart ?? targetList.StartRow : 0;
         bool revealSelection = !group || !sameTargets || requestedTargetListStart is null && lastDrawnTargetId != selectedTargetId;
-        targetList = Layout.MeasureTargetList(canvas, theme, names, controller.TextScale, helpPanelHeight + helpGap, maximumWidth, previousStart, revealSelection ? Array.IndexOf(ids, selectedTargetId) : -1, hintRows, scanMarkerWidth);
+        targetList = Layout.MeasureTargetList(canvas, theme, names, controller.TextScale, helpPanelHeight + helpGap, maximumWidth, previousStart, revealSelection ? Array.IndexOf(ids, selectedTargetId) : -1, hintRows, scanMarkerWidth, singleColumn: controller.SelectingScanTargets);
         requestedTargetListStart = null;
         lastDrawnTargetId = selectedTargetId;
         drawnTargetIds = ids;
-        drawnTargetLayout = (Bounds, controller.TextScale, controller.ScanHintMode, selectingScanTarget);
+        drawnTargetLayout = (Bounds, controller.TextScale, controller.ScanHintMode, selectingScanTarget, controller.SelectingScanTargets);
         UiRect panel = targetList.Panel;
         float captionSize = UiTheme.DefaultCaptionFontSize * Scale * controller.TextScale;
         string caption = controller.CanChangeTargetSide ? controller.SelectedTarget?.IsPlayer == true ? controller.SystemText("battle.hud.target-allies", "TARGET  < ALLIES >") : controller.SystemText("battle.hud.target-enemies", "TARGET  < ENEMIES >") : controller.SystemText("battle.hud.target", "TARGET");
@@ -497,6 +505,7 @@ internal sealed partial class BattleHudElement : UiElement
         foreach (int index in targetList.VisibleIndices())
         {
             BattleCombatant actor = targets[index];
+            bool unavailable = controller.IsTargetUnavailable(actor);
             UiRect row = targetList.Cell(index);
             bool measured = targetList.Expanded;
             float statusOffset = measured ? row.Height - targetList.StatusHeight : BattleHudLayout.CompactTargetStatusOffset;
@@ -517,7 +526,7 @@ internal sealed partial class BattleHudElement : UiElement
             }
             if (showScanStatus && !actor.IsPlayer)
             {
-                DrawScanMarker(canvas, actor, Rect(row.X + 30, row.Y, scanMarkerSize, Math.Min(statusOffset, 24 * controller.TextScale)), scanMarkerSize * Scale);
+                DrawScanMarker(canvas, actor, Rect(row.X + 30, row.Y, scanMarkerSize, Math.Min(statusOffset, 24 * controller.TextScale)), scanMarkerSize * Scale, unavailable ? theme.Muted : new UiColor(255, 200, 87));
             }
             canvas.PushClip(text);
             try
@@ -530,7 +539,7 @@ internal sealed partial class BattleHudElement : UiElement
                     font *= Math.Min(1, text.Width / Math.Max(1, nameWidth));
                     flow = UiTextFlow.SingleLine;
                 }
-                canvas.Text(names[index], font, text, controller.IsTargetUnavailable(actor) ? theme.Muted : theme.Foreground, UiAlignment.Start, flow);
+                canvas.Text(names[index], font, text, unavailable ? theme.Muted : theme.Foreground, UiAlignment.Start, flow);
             }
             finally
             {
@@ -686,7 +695,7 @@ internal sealed partial class BattleHudElement : UiElement
 
     private bool TargetListIsCurrent()
     {
-        return drawnTargetLayout == (Bounds, controller.TextScale, controller.ScanHintMode, controller.SelectingScanTarget) && drawnTargetIds.SequenceEqual(controller.VisibleTargets.Select(target => target.Id));
+        return drawnTargetLayout == (Bounds, controller.TextScale, controller.ScanHintMode, controller.SelectingScanTarget, controller.SelectingScanTargets) && drawnTargetIds.SequenceEqual(controller.VisibleTargets.Select(target => target.Id));
     }
 
     private void ScrollTargetPage(int direction)

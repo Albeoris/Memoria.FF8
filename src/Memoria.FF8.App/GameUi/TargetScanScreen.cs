@@ -5,7 +5,7 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed record TargetScanData(string Title, string Name, string Description, int Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses);
+internal sealed record TargetScanData(string Title, string Name, string Description, int? Level, long? Hp, long? MaximumHp, int Strength, int Vitality, int Speed, int Magic, int Spirit, int Evasion, IReadOnlyList<TargetScanResistance> Elements, IReadOnlyList<TargetScanResistance> Statuses);
 internal readonly record struct TargetScanResistance(string Name, UiImageSource? Icon, int Percent);
 
 internal static class TargetScanScreen
@@ -63,8 +63,10 @@ internal static class TargetScanScreen
         theme.Panel(canvas, layout.Rect(8, 8, 944, 58));
         Label(data.Title, 22, 20, 14, 139, 44);
         Label(data.Name, 34, 173, 14, 340, 44);
-        Label(Format("battle.scan.level", "Lv {0}", data.Level), 23, 524, 14, 136, 44);
-        Label(Format("battle.scan.hp", "{0} {1} / {2}", Text("stat.hp", "HP"), data.Hp?.ToString(CultureInfo.CurrentCulture) ?? "???", data.MaximumHp?.ToString(CultureInfo.CurrentCulture) ?? "???"), 23, 673, 10, 266, 33);
+        object level = data.Level is int knownLevel ? knownLevel : "???";
+        Label(Format("battle.scan.level", "Lv {0}", level), 23, 524, 14, 136, 44);
+        string unknownHp = data.Level is null ? "????" : "???";
+        Label(Format("battle.scan.hp", "{0} {1} / {2}", Text("stat.hp", "HP"), data.Hp?.ToString(CultureInfo.CurrentCulture) ?? unknownHp, data.MaximumHp?.ToString(CultureInfo.CurrentCulture) ?? unknownHp), 23, 673, 10, 266, 33);
         if (data.Hp is long hp && data.MaximumHp is > 0)
         {
             UiRect gauge = layout.Rect(673, 47, 260, 7);

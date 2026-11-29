@@ -29,7 +29,8 @@ internal sealed partial class RecreateGame
     private bool slotsInputReleasePending;
     private bool SlotsModalBlocksGameplay => ActiveBattle is { } active && (active.PendingSlotsDeal is not null || ReferenceEquals(active, presentedBattle) && (battleHud?.CardSlotsOwnsInput == true || slotsInputReleasePending));
     private bool DuelOwnsInput => ActiveBattle is { } active && active.Combatants.Any(actor => active.GetNativeDuel(actor.Id) is { WidgetClosed: false });
-    private bool BattleModalBlocksGameplay => SlotsModalBlocksGameplay || DuelOwnsInput || Ff8TargetScan.VisibleActor(ActiveBattle?.PreparedPresentation?.Scan) is not null;
+    private bool KnownScanReviewOwnsInput => ActiveBattle is { Outcome: BattleOutcome.Active } active && ReferenceEquals(active, presentedBattle) && battleHud?.KnownScanTarget is not null;
+    private bool BattleModalBlocksGameplay => SlotsModalBlocksGameplay || DuelOwnsInput || KnownScanReviewOwnsInput || Ff8TargetScan.VisibleActor(ActiveBattle?.PreparedPresentation?.Scan) is not null;
     private BattleSession? presentedBattle;
     private BattleDebugPresets? battleDebugPresets;
     private BattleSession? ActiveBattle => debugBattle ?? world?.Battle;
@@ -134,6 +135,19 @@ internal sealed partial class RecreateGame
         }
         slotsOwned |= SlotsModalBlocksGameplay;
         bool scanOwnsInput = !slotsOwned && !duelOwned && Ff8TargetScan.VisibleActor(active.PreparedPresentation?.Scan) is not null;
+        if (!slotsOwned && !duelOwned && !scanOwnsInput && KnownScanReviewOwnsInput)
+        {
+            active.PublishNativeEscapeButtons(0);
+            bool clicked = !options.IsDiagnosticGraphicalHost && physicalInput.CanRead && mouseHeld && !previousBattleMouse;
+            if (clicked || input.Cancel || keyboard.UiCancelRequested || input.MenuHorizontal > 0 || input.Confirm || keyboard.UiConfirmRequested)
+            {
+                battleHud!.Navigate(MenuInput.Cancel);
+            }
+            previousBattleMouse = mouseHeld;
+            battlePresentationUpdated = true;
+            SynchronizeBattleAudio();
+            return true;
+        }
         bool skipInput = !slotsOwned && !duelOwned && !scanOwnsInput && keyboard.GuardianFormSkipRequested && active.CanSkipGuardianFormFinisher;
         bool boostInput = !slotsOwned && !duelOwned && !scanOwnsInput && keyboard.GuardianBoostRequested && active.NativeGuardianBoost is not null && battleHud.PresentationUi.GuardianBoostOwnsInput;
         if (boostInput)
@@ -744,12 +758,14 @@ internal sealed partial class RecreateGame
         bool slotsOwned = SlotsModalBlocksGameplay;
         if (!slotsOwned && presentation?.Scan is { } targetScan && Ff8TargetScan.VisibleActor(targetScan) is { TargetData: { } target } actor)
         {
-            var resources = (resourceHost ?? throw new InvalidOperationException("Native scan text requires its resource source.")).Resources;
-            LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
-            var (name, description) = localization.TargetScanText(targetScan, actor, target.DescriptionIndex, battleHud!.TextNames());
-            TargetScanData data = Ff8TargetScan.Create(targetScan, target, name, description, resources.Source.Language, LocalizeUiText);
-            float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
-            TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);
+            DrawTargetScan(targetScan.Resources, actor, target);
+            return;
+        }
+        if (!slotsOwned && battleHud!.KnownScanTarget is { } knownTarget && !DuelOwnsInput && active.ReadKnownEnemyScan(knownTarget) is { TargetData: { } knownData } knownActor)
+        {
+            NativeBattleScanTextResources scanResources = world?.ReadNativeScanTextResources() ??
+                (practiceBattleGameAssets ??= new GameAssets(options.GameDirectory, resources: resourceHost?.Resources, modelOverrides: resourceHost)).ReadNativeScanTextResources();
+            DrawTargetScan(scanResources, knownActor, knownData, maskVitals: true);
             return;
         }
 
@@ -771,6 +787,16 @@ internal sealed partial class RecreateGame
         if (!slotsOwned && active.NativeExamTimer is { DisplayEnabled: true } timer)
         {
             DrawTimerUi(bounds, timer);
+        }
+
+        void DrawTargetScan(NativeBattleScanTextResources? scanResources, NativeBattlePreparedScanActor actor, NativeBattleScanTargetData target, bool maskVitals = false)
+        {
+            var resources = (resourceHost ?? throw new InvalidOperationException("Scan text requires its resource source.")).Resources;
+            LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
+            var (name, description) = localization.TargetScanText(scanResources, actor, target.DescriptionIndex, battleHud!.TextNames());
+            TargetScanData data = Ff8TargetScan.Create(scanResources, target, name, description, resources.Source.Language, LocalizeUiText, maskVitals);
+            float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
+            TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);
         }
     }
 

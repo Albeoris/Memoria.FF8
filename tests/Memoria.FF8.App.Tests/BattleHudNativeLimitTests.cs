@@ -123,6 +123,26 @@ public sealed class BattleHudNativeLimitTests
     }
 
     [Fact]
+    public void Right_returns_from_scan_before_a_fresh_press_can_reveal_a_limit()
+    {
+        BattleHudController hud = Hud(Create());
+        Assert.True(hud.NativeLimitAvailable);
+        hud.Navigate(MenuInput.Left);
+        Assert.True(hud.ShowingScanCommandPage);
+
+        hud.SetNativeCommandButtons(0x2000);
+        hud.Navigate(MenuInput.Right);
+        Assert.False(hud.ShowingScanCommandPage);
+        hud.SetNativeCommandButtons(0x2000);
+        hud.Navigate(MenuInput.Right);
+        Assert.Equal(BattleAbility.Attack, hud.SelectedCommand);
+
+        hud.SetNativeCommandButtons(0);
+        hud.SetNativeCommandButtons(0x2000);
+        Assert.Equal(BattleAbility.LimitBreak, hud.SelectedCommand);
+    }
+
+    [Fact]
     public void Named_standalone_continues_command_selection_and_restores_without_an_extra_draw()
     {
         string? source = Environment.GetEnvironmentVariable("MEMORIA_FF8_LIMIT_SELECTION_SNAPSHOT");

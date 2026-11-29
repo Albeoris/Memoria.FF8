@@ -113,12 +113,12 @@ internal sealed partial class BattleHudElement
     private BattleTargetResistanceRow[] resistanceRows = [];
     private readonly List<UiRect> modelHintBounds = [];
 
-    private void DrawScanMarker(IUiCanvas canvas, BattleCombatant actor, UiRect bounds, float size)
+    private void DrawScanMarker(IUiCanvas canvas, BattleCombatant actor, UiRect bounds, float size, UiColor unknownColor)
     {
         if (!controller.Session.IsPartyScanKnown(actor))
         {
             float inset = Math.Max(0, (bounds.Height - size) / 2);
-            canvas.AlignedText("?", size, bounds with { Y = bounds.Y + inset, Height = bounds.Height - inset }, new UiColor(255, 200, 87), UiAlignment.Center);
+            canvas.AlignedText("?", size, bounds with { Y = bounds.Y + inset, Height = bounds.Height - inset }, unknownColor, UiAlignment.Center);
             return;
         }
 
