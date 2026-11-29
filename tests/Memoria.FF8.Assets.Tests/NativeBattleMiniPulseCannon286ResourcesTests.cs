@@ -15,6 +15,13 @@ public sealed class NativeBattleMiniPulseCannon286ResourcesTests
         var resources = game.ReadNativeMiniPulseCannon286Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeMiniPulseCannon286Resources());
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([286])[285];
+        Assert.Equal((Effect, Entry, Initializer), (binding.Effect, binding.Entry, binding.Initializer));
+        Assert.Same(resources, binding.MiniPulseCannon286Resources);
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(SpriteAddress, SpriteLength), resources.Sprite.Bytes.ToArray());
+        Assert.Equal(selected.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(SourcePointAddress, 8), resources.SourcePoint8.ToArray());
         Assert.Equal(0x641C5u, resources.Sound);
         Assert.Equal(new short[] { -1718, 0, -737, 2 }, Enumerable.Range(0, 4).Select(index => BinaryPrimitives.ReadInt16LittleEndian(resources.SourcePoint8.AsSpan().Slice(index * 2))).ToArray());
         int maximum = 0;
@@ -28,6 +35,7 @@ public sealed class NativeBattleMiniPulseCannon286ResourcesTests
             int[] workspaces = [ProgrammeAWorkspaceLength, ProgrammeBWorkspaceLength, ProgrammeCWorkspaceLength, ProgrammeDWorkspaceLength];
             int[] geometries = [5, 3, 7, 2];
             Assert.Equal(lengths[programme], source.Data.Length);
+            Assert.Equal(selected.Read(source.Address, source.Data.Length), source.Data.ToArray());
             int table = checked((int)Dword(source.Data, 4));
             Assert.Equal((uint)nodeCounts[programme], Dword(source.Data, table));
             Assert.Equal((uint)durations[programme], Dword(source.Data, table + 4));

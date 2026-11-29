@@ -10,7 +10,11 @@ public static class NativeBattleMiniPulseCannon286ResourcesReader
 {
     public static NativeBattleMiniPulseCannon286Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleMiniPulseCannon286Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag285.tim\0")
         {
             throw new InvalidDataException("Mini Pulse Cannon requires its original initializer texture identity.");
@@ -24,5 +28,5 @@ public static class NativeBattleMiniPulseCannon286ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMiniPulseCannon286Resources? nativeMiniPulseCannon286Resources;
-    public NativeBattleMiniPulseCannon286Resources ReadNativeMiniPulseCannon286Resources() => nativeMiniPulseCannon286Resources ??= NativeBattleMiniPulseCannon286ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMiniPulseCannon286Resources ReadNativeMiniPulseCannon286Resources() => nativeMiniPulseCannon286Resources ??= NativeBattleMiniPulseCannon286ResourcesReader.Read(ReadNativeMemory());
 }
