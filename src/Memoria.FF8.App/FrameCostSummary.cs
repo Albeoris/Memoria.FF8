@@ -17,6 +17,7 @@ internal sealed class FrameCostSummary(string path)
     private long slowFrames;
     private long untrackedSlowFrames;
     private long nextPublish;
+    private TimeSpan previousGcPause = GC.GetTotalPauseDuration();
     internal Task LastPublication { get; private set; } = Task.CompletedTask;
 
     internal static FrameCostSummary? FromEnvironment()
@@ -35,7 +36,7 @@ internal sealed class FrameCostSummary(string path)
             var graphics = battle?.Presentation?.Graphics;
             ushort? effect = graphics?.OriginalEffect?.RequestedEffect;
             var context = new Context(scene, field, battle?.EncounterId, effect);
-            AddContext(context, total);
+            AddContext(context, total, phases);
             bool rankUpdate = Qualifies(updates, phases.Update);
             bool rankDraw = Qualifies(draws, phases.Draw);
             if (rankUpdate || rankDraw)
@@ -55,6 +56,7 @@ internal sealed class FrameCostSummary(string path)
         if (presentEnd >= nextPublish && LastPublication.IsCompleted)
         {
             nextPublish = presentEnd + PublishInterval;
+            TimeSpan gcPause = GC.GetTotalPauseDuration();
             var report = new
             {
                 Version = 1,
@@ -63,6 +65,8 @@ internal sealed class FrameCostSummary(string path)
                 SlowFrames = slowFrames,
                 TrackedContexts = contexts.Count,
                 UntrackedSlowFrames = untrackedSlowFrames,
+                ProcessGcPauseSincePreviousSampleMilliseconds = (gcPause - previousGcPause).TotalMilliseconds,
+                ProcessGcPauseTotalMilliseconds = gcPause.TotalMilliseconds,
                 Updates = ReadRanking(updates),
                 Draws = ReadRanking(draws),
                 Contexts = contexts.OrderByDescending(pair => pair.Value.Total).Take(RankingCapacity).Select(pair => new
@@ -73,22 +77,40 @@ internal sealed class FrameCostSummary(string path)
                     RequestedNativeEffect = pair.Key.Effect,
                     SlowFrames = pair.Value.Frames,
                     SlowUpdateDrawTotalMilliseconds = Ms(pair.Value.Total),
-                    WorstUpdateDrawMilliseconds = Ms(pair.Value.Worst)
+                    WorstUpdateDrawMilliseconds = Ms(pair.Value.Worst),
+                    SlowUpdateMilliseconds = Ms(pair.Value.Phases.Update),
+                    SlowDrawMilliseconds = Ms(pair.Value.Phases.Draw),
+                    SlowSceneUpdateMilliseconds = Ms(pair.Value.Phases.SceneUpdate),
+                    SlowSceneRenderMilliseconds = Ms(pair.Value.Phases.SceneRender),
+                    SlowBattlePresentationUpdateMilliseconds = Ms(pair.Value.Phases.BattlePresentationUpdate),
+                    SlowBattleSceneRenderMilliseconds = Ms(pair.Value.Phases.BattleSceneRender),
+                    SlowNativeCallbacks = pair.Value.Phases.Native.Callbacks,
+                    SlowNativeCoveredMilliseconds = Ms(pair.Value.Phases.Native.Total),
+                    SlowNativeMilliseconds = ReadNative(pair.Value.Phases.Native)
                 }).ToArray()
             };
+            previousGcPause = gcPause;
             LastPublication = Task.Run(() => Publish(report));
         }
     }
 
-    private void AddContext(Context context, long total)
+    private void AddContext(Context context, long total, in DiagnosticHostFramePhases phases)
     {
         if (contexts.TryGetValue(context, out ContextCost previous))
         {
-            contexts[context] = new ContextCost(previous.Frames + 1, previous.Total + total, Math.Max(previous.Worst, total));
+            DiagnosticHostFramePhases sum = new(previous.Phases.Update + phases.Update,
+                previous.Phases.BattlePresentationUpdate + phases.BattlePresentationUpdate,
+                previous.Phases.Draw + phases.Draw, previous.Phases.BattleSceneRender + phases.BattleSceneRender, 0)
+            {
+                SceneUpdate = previous.Phases.SceneUpdate + phases.SceneUpdate,
+                SceneRender = previous.Phases.SceneRender + phases.SceneRender,
+                Native = previous.Phases.Native.Add(phases.Native)
+            };
+            contexts[context] = new ContextCost(previous.Frames + 1, Math.Max(previous.Worst, total), sum);
         }
         else if (contexts.Count < ContextCapacity)
         {
-            contexts.Add(context, new ContextCost(1, total, total));
+            contexts.Add(context, new ContextCost(1, total, phases with { NativeCpuCycles = null }));
         }
         else
         {
@@ -156,21 +178,26 @@ internal sealed class FrameCostSummary(string path)
                 BattlePresentationUpdateMilliseconds = Ms(phases.BattlePresentationUpdate),
                 BattleSceneRenderMilliseconds = Ms(phases.BattleSceneRender),
                 NativeCallbacks = native.Callbacks,
-                NativeMilliseconds = new
-                {
-                    Setup = Ms(native.Setup),
-                    RequestsAndEffects = Ms(native.RequestsAndEffects),
-                    PacketsContactsAndStatus = Ms(native.PacketsContactsAndStatus),
-                    Models = Ms(native.Models),
-                    StageAndProducerCommit = Ms(native.StageAndProducerCommit),
-                    CameraAndSound = Ms(native.CameraAndSound),
-                    OrderingExecution = Ms(native.OrderingExecution),
-                    RenderTail = Ms(native.RenderTail),
-                    SceneReplay = Ms(native.SceneReplay),
-                    Completion = Ms(native.Completion)
-                }
+                NativeMilliseconds = ReadNative(native)
             };
         }).ToArray();
+    }
+
+    private static object ReadNative(in DiagnosticNativeFramePhases native)
+    {
+        return new
+        {
+            Setup = Ms(native.Setup),
+            RequestsAndEffects = Ms(native.RequestsAndEffects),
+            PacketsContactsAndStatus = Ms(native.PacketsContactsAndStatus),
+            Models = Ms(native.Models),
+            StageAndProducerCommit = Ms(native.StageAndProducerCommit),
+            CameraAndSound = Ms(native.CameraAndSound),
+            OrderingExecution = Ms(native.OrderingExecution),
+            RenderTail = Ms(native.RenderTail),
+            SceneReplay = Ms(native.SceneReplay),
+            Completion = Ms(native.Completion)
+        };
     }
 
     private void Publish(object report)
@@ -190,6 +217,9 @@ internal sealed class FrameCostSummary(string path)
     private static double Ms(long ticks) => ticks * (1000d / Stopwatch.Frequency);
 
     private readonly record struct Context(SceneKind Scene, int? Field, int? Formation, ushort? Effect);
-    private readonly record struct ContextCost(long Frames, long Total, long Worst);
+    private readonly record struct ContextCost(long Frames, long Worst, DiagnosticHostFramePhases Phases)
+    {
+        internal long Total => Phases.Update + Phases.Draw;
+    }
     private readonly record struct FrameCost(long Frame, Context Context, long? BattleFrame, long? NativeCallback, int[] UnhiddenEnemyModels, DiagnosticHostFramePhases Phases);
 }

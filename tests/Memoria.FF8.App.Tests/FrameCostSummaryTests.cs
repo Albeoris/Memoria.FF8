@@ -26,10 +26,21 @@ public sealed class FrameCostSummaryTests
             {
                 SceneUpdate = second
             };
+            var baseline = new DiagnosticHostFramePhases(second, second / 2, second, second / 4, 0)
+            {
+                SceneUpdate = second / 2,
+                SceneRender = second / 4,
+                Native = new(3, second / 4, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+            };
+            updateHeavy = updateHeavy with
+            {
+                BattlePresentationUpdate = second / 2,
+                Native = new(2, 0, second / 4, 0, 0, 0, 0, 0, 0, 0, 0)
+            };
 
             for (int field = 0; field < FrameCostSummary.ContextCapacity; field++)
             {
-                summary.Presented(1, new DiagnosticHostFramePhases(second, 0, second, 0, 0), SceneKind.Field, field, null);
+                summary.Presented(1, baseline, SceneKind.Field, field, null);
             }
             summary.Presented(1, drawHeavy, SceneKind.Field, 500, null);
             summary.Presented(1, updateHeavy, SceneKind.Field, 0, null);
@@ -55,6 +66,17 @@ public sealed class FrameCostSummaryTests
             JsonElement busiestContext = report.GetProperty("Contexts")[0];
             Assert.Equal(2, busiestContext.GetProperty("SlowFrames").GetInt32());
             Assert.Equal(4000, busiestContext.GetProperty("SlowUpdateDrawTotalMilliseconds").GetDouble());
+            Assert.Equal(3000, busiestContext.GetProperty("SlowUpdateMilliseconds").GetDouble());
+            Assert.Equal(1000, busiestContext.GetProperty("SlowDrawMilliseconds").GetDouble());
+            Assert.Equal(1500, busiestContext.GetProperty("SlowSceneUpdateMilliseconds").GetDouble());
+            Assert.Equal(250, busiestContext.GetProperty("SlowSceneRenderMilliseconds").GetDouble());
+            Assert.Equal(1000, busiestContext.GetProperty("SlowBattlePresentationUpdateMilliseconds").GetDouble());
+            Assert.Equal(250, busiestContext.GetProperty("SlowBattleSceneRenderMilliseconds").GetDouble());
+            Assert.Equal(5, busiestContext.GetProperty("SlowNativeCallbacks").GetInt32());
+            Assert.Equal(500, busiestContext.GetProperty("SlowNativeCoveredMilliseconds").GetDouble());
+            Assert.Equal(250, busiestContext.GetProperty("SlowNativeMilliseconds").GetProperty("RequestsAndEffects").GetDouble());
+            double gcPause = report.GetProperty("ProcessGcPauseSincePreviousSampleMilliseconds").GetDouble();
+            Assert.InRange(gcPause, 0, report.GetProperty("ProcessGcPauseTotalMilliseconds").GetDouble());
         }
         finally
         {
