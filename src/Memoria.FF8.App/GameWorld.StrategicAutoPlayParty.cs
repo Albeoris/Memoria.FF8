@@ -22,6 +22,20 @@ internal sealed partial class GameWorld
             return false;
         }
         byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        const ushort petrify = 1 << (int)NativeStatusId.Petrify;
+        foreach (int row in party)
+        {
+            NativeCharacterVital target = vitals.Records[row];
+            if ((target.Status & petrify) == 0 || !target.HitPoints.IsPositive || target.HitPoints.Minimum != target.HitPoints.Maximum)
+            {
+                continue;
+            }
+            IEnumerable<int> casters = Enumerable.Range(0, vitals.Records.Length).OrderByDescending(caster => party.Contains((byte)caster));
+            if (TryApplyStrategicFieldPetrifyItem(row, petrify, vitals) || TryCastStrategicFieldRecovery(vitals, casters, row, petrify))
+            {
+                return true;
+            }
+        }
         foreach (int row in party)
         {
             NativeCharacterVital target = vitals.Records[row];
@@ -30,7 +44,7 @@ internal sealed partial class GameWorld
             {
                 continue;
             }
-            if (TryApplyStrategicFieldHealingItem(row, hp) || TryCastStrategicFieldHealing(vitals, party, row, hp))
+            if (TryApplyStrategicFieldHealingItem(row, hp) || TryCastStrategicFieldRecovery(vitals, party.Select(caster => (int)caster), row))
             {
                 return true;
             }
@@ -54,16 +68,40 @@ internal sealed partial class GameWorld
             session.State.CharacterVitals?.Records[row].HitPoints.Minimum > hp;
     }
 
-    private bool TryCastStrategicFieldHealing(NativeCharacterVitals vitals, byte[] party, int target, int hp)
+    private bool TryApplyStrategicFieldPetrifyItem(int row, ushort petrify, NativeCharacterVitals vitals)
+    {
+        if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) ||
+            !vitals.IsRosterMember(row) || session.State.Economy is not { } economy)
+        {
+            return false;
+        }
+        IEnumerable<int> items = economy.Items.Where(stock => stock.Count > 0)
+            .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
+            .Where(candidate => candidate.Item is { Type: 0 or 21, SupportsCharacterUse: true } item && (item.StatusMask & petrify) != 0)
+            .OrderBy(candidate => candidate.Item!.Power)
+            .Select(candidate => (int)candidate.ItemId);
+        foreach (int id in items)
+        {
+            if (Apply(new(PlayerActionKind.UseFieldItem, id, Quantity: row)).Accepted && FieldRecoveryApplied(row, vitals.Records[row], petrify))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool TryCastStrategicFieldRecovery(NativeCharacterVitals vitals, IEnumerable<int> casters, int target, ushort status = 0)
     {
         if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldMagic, session.InputConfiguration) ||
             !vitals.IsMenuCharacterAvailable(target, session.State.WorldControls))
         {
             return false;
         }
-        foreach (BattleNativeAction spell in BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, AttackType: 3, Power: > 0 }).OrderBy(action => action.Power))
+        IEnumerable<BattleNativeAction> recovery = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, AttackType: 3 } &&
+            (status == 0 ? action.Power > 0 : (action.Statuses0 & status) != 0)).OrderBy(action => action.Power);
+        foreach (BattleNativeAction spell in recovery)
         {
-            foreach (int selected in party)
+            foreach (int selected in casters)
             {
                 int? caster = vitals.ResolveFieldMagicCaster(selected, spell.ActionId, ReadRules, session.State.WorldControls);
                 if (caster is not { } source || vitals.Records[source] is not { HitPoints.IsPositive: true } actor ||
@@ -72,7 +110,7 @@ internal sealed partial class GameWorld
                     continue;
                 }
                 if (Apply(new(PlayerActionKind.UseFieldMagic, 1, Text: FormattableString.Invariant($"{source}:{spell.ActionId}:{target}"))).Accepted &&
-                    session.State.CharacterVitals?.Records[target].HitPoints.Minimum > hp)
+                    FieldRecoveryApplied(target, vitals.Records[target], status))
                 {
                     return true;
                 }
@@ -81,6 +119,12 @@ internal sealed partial class GameWorld
         return false;
 
         BattleNativePlayerStatRules ReadRules(int row) => BattleResources.ReadPlayerNativeStatRules(vitals, row, session.State.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
+    }
+
+    private bool FieldRecoveryApplied(int row, NativeCharacterVital previous, ushort status)
+    {
+        return session.State.CharacterVitals?.Records[row] is { } current &&
+            (status == 0 ? current.HitPoints.Minimum > previous.HitPoints.Minimum : (current.Status & status) == 0);
     }
 
     internal bool TryTransferStrategicRecoveryMagic()
