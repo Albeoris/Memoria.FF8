@@ -54,6 +54,8 @@ public sealed class AutoPlayEventCoverage<TDeferral> where TDeferral : class, IA
     public string? BlockedReason { get; set; }
     public AutoPlayBlockKind? BlockKind { get; set; }
     public int? WalkingSearchRevision { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WalkingBlockContext { get; set; }
     public AutoPlayConditionCoverage? Conditions { get; set; }
     public bool? ObservedStoryChanged { get; set; }
     public string? ObservedConditionSignature { get; set; }
@@ -225,6 +227,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
                         previous.BlockedReason = null;
                         previous.BlockKind = null;
                         previous.WalkingSearchRevision = null;
+                        previous.WalkingBlockContext = null;
                     }
                 }
             }
@@ -250,6 +253,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
         item.BlockedReason = null;
         item.BlockKind = null;
         item.WalkingSearchRevision = null;
+        item.WalkingBlockContext = null;
         item.Unavailable = false;
         string? completedAvailability = availabilityFingerprintAuthoritative ? entryAvailabilityFingerprint : item.AvailabilityFingerprint;
         if (completedAvailability is string availability)
@@ -280,11 +284,17 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
 
     public void Block(string visitKey, string eventId, string reason, AutoPlayBlockKind? kind, int walkingSearchRevision)
     {
+        Block(visitKey, eventId, reason, kind, walkingSearchRevision, null);
+    }
+
+    public void Block(string visitKey, string eventId, string reason, AutoPlayBlockKind? kind, int walkingSearchRevision, string? walkingBlockContext)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         AutoPlayEventCoverage<TDeferral> item = FindEvent(visitKey, eventId);
         item.BlockedReason = reason;
         item.BlockKind = kind;
         item.WalkingSearchRevision = kind == AutoPlayBlockKind.Walking ? walkingSearchRevision : null;
+        item.WalkingBlockContext = kind == AutoPlayBlockKind.Walking ? walkingBlockContext : null;
         ConsumeConditions(item, null);
     }
 

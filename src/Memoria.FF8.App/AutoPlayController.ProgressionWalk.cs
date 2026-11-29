@@ -1,0 +1,57 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Memoria.FF8;
+
+internal sealed partial class AutoPlayRunState
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string[]>? AuthoredWalkReinspections { get; set; }
+}
+
+internal sealed record AutoPlayAuthoredWalkRetry(string Context, AutoPlayTarget[] Approaches);
+
+internal sealed partial class AutoPlayController
+{
+    private const int MaximumAuthoredWalkReinspections = 256;
+
+    private static string WalkingBlockContext(string navigation, string eventId, string? condition, AutoPlayVisitGuard? guard)
+    {
+        byte[] identity = JsonSerializer.SerializeToUtf8Bytes(new { Navigation = navigation, Event = eventId, Condition = condition, Guard = guard }, BeforeSnapshotJsonOptions);
+        return Convert.ToHexString(SHA256.HashData(identity));
+    }
+
+    internal static AutoPlayAuthoredWalkRetry? ReadAuthoredWalkRetry(AutoPlayRunState state, string visit, string navigation, AutoPlayVisitGuard? guard, AutoPlayEventCoverage item, IReadOnlyList<AutoPlayTarget> targets, string? skippedVariant, Func<AutoPlayTarget, string?> readCondition)
+    {
+        if (guard is not { Version: AutoPlayVisitGuard.CurrentVersion } || !state.NavigationReceipts.TryGetValue(navigation, out AutoPlayNavigationReceipt? receipt) ||
+            receipt.Key(visit) != navigation || receipt.FieldId != guard.FieldId || receipt.ProgramHash != guard.ProgramHash ||
+            item is not { Available: true, WalkingBlockContext: null, Event.ConditionSignature: string condition } || !AutoPlayPlanner.IsSoftWalkingBlock(item) ||
+            state.AuthoredWalkReinspections?.Count >= MaximumAuthoredWalkReinspections)
+        {
+            return null;
+        }
+        string context = WalkingBlockContext(navigation, item.Event.Id, condition, guard);
+        if (state.AuthoredWalkReinspections?.ContainsKey(context) == true)
+        {
+            return null;
+        }
+        AutoPlayTarget[] approaches = targets.Where(target => target.Kind == AutoPlayTargetKind.Contact && target.CoverageId == item.Event.Id &&
+            item.Event.Variants?.Contains(target.Id) == true &&
+            target.Id != skippedVariant && !item.UnavailableVariants.Contains(target.Id) && !item.PolicyDeferredVariants.Contains(target.Id) &&
+            receipt.ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle) && readCondition(target) == condition).ToArray();
+        return approaches.Length == 0 ? null : new(context, approaches);
+    }
+
+    internal static void RememberAuthoredWalkRetry(AutoPlayRunState state, AutoPlayAuthoredWalkRetry retry)
+    {
+        (state.AuthoredWalkReinspections ??= new(StringComparer.Ordinal)).Add(retry.Context, retry.Approaches.Select(target => target.Id).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static bool IsRetriedWalkingFailure(AutoPlayRunState state, string navigation, AutoPlayEventCoverage item)
+    {
+        return item.WalkingBlockContext is string context && state.AuthoredWalkReinspections?.ContainsKey(context) == true &&
+            state.VisitGuards.TryGetValue(navigation, out AutoPlayVisitGuard? guard) &&
+            WalkingBlockContext(navigation, item.Event.Id, item.Event.ConditionSignature, guard) == context;
+    }
+}

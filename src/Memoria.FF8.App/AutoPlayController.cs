@@ -1053,7 +1053,8 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
-        if (world.CaptureAutoPlayVisitGuard(targets) is { } guard)
+        AutoPlayVisitGuard? currentVisitGuard = world.CaptureAutoPlayVisitGuard(targets);
+        if (currentVisitGuard is { } guard)
         {
             navigationGuardsChanged |= !run.VisitGuards.TryGetValue(navigation, out AutoPlayVisitGuard? previousGuard) || guard.Fingerprint != previousGuard.Fingerprint || !guard.Reads.SequenceEqual(previousGuard.Reads);
             run.VisitGuards[navigation] = guard;
@@ -1084,21 +1085,36 @@ internal sealed partial class AutoPlayController
         {
             return AvailableProgressionPassage(visit, eventId) is not null && targets.Any(target => target.CoverageId == eventId && run.NavigationReceipts[navigation].ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle));
         }
-        string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproach);
-        string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproach);
+        AutoPlayAuthoredWalkRetry? ReadAuthoredRetry(string eventId)
+        {
+            AutoPlayEventCoverage? item = run.Coverage.Visits.Single(coverage => coverage.Visit.Key == visit).Events.FirstOrDefault(item => item.Event.Id == eventId);
+            return item is null ? null : ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, target => world.ReadAutoPlayConditions(target.CoverageId, target.ObjectId).Fingerprint);
+        }
+        bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
+
+        string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproachAuthored);
+        string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproachAuthored);
         string? openingPassage = null;
         if (StrategicCombatEnabled)
         {
             bool quistisPresent = IsQuistisInOpeningParty();
-            openingPassage = AutoPlayTraversalPolicy.GardenOpeningPassage(visit, quistisPresent, CanApproach);
+            openingPassage = AutoPlayTraversalPolicy.GardenOpeningPassage(visit, quistisPresent, CanApproachAuthored);
             if (openingPassage is null && AutoPlayTraversalPolicy.WantsFireCavernEntrance(ReadStoryWord(session.State), quistisPresent))
             {
-                openingPassage = AutoPlayTraversalPolicy.FireCavernExamPassage(world.Events.FieldId, ReadStoryWord(session.State), world.Events.ExamTimer, targets, CanApproach);
+                openingPassage = AutoPlayTraversalPolicy.FireCavernExamPassage(world.Events.FieldId, ReadStoryWord(session.State), world.Events.ExamTimer, targets, CanApproachAuthored);
             }
         }
-        string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproach) : null;
+        string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproachAuthored) : null;
         string? departure = openingPassage ?? forwardPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
-        if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
+        AutoPlayPlanStep? progressionPassage = StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure);
+        AutoPlayAuthoredWalkRetry? authoredRetry = null;
+        if (progressionPassage is null && departure is not null && next?.Event.Id != departure && ReadAuthoredRetry(departure) is { } retry)
+        {
+            authoredRetry = retry;
+            AutoPlayEventCoverage item = run.Coverage.Visits.Single(coverage => coverage.Visit.Key == visit).Events.Single(item => item.Event.Id == departure);
+            progressionPassage = new(visit, item.Event, false);
+        }
+        if (progressionPassage is not null && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
             resumedWalk = null;
@@ -1128,7 +1144,14 @@ internal sealed partial class AutoPlayController
         }
         RecordRecentAction($"Plan {next.Event.Id}: destination={next.Route?.DestinationVisitKey}; refresh={next.RefreshVisitKey}");
         AutoPlayEventCoverage currentEvent = run.Coverage.Visits.Single(item => item.Visit.Key == visit).Events.Single(item => item.Event.Id == next.Event.Id);
-        AutoPlayTarget[] variants = OrderAutoPlayWalkingVariants(targets.Where(item => item.CoverageId == next.Event.Id && item.Id != skippedWalkVariant && !currentEvent.UnavailableVariants.Contains(item.Id) && !currentEvent.PolicyDeferredVariants.Contains(item.Id)), resumedWalk?.Source.Target.Id ?? next.Route?.TargetId);
+        IReadOnlyList<AutoPlayTarget> plannedTargets = targets;
+        if (authoredRetry is not null && ReferenceEquals(next, progressionPassage))
+        {
+            plannedTargets = authoredRetry.Approaches;
+            RememberAuthoredWalkRetry(run, authoredRetry);
+            RecordRecentAction($"Reinspect authored contact {next.Event.Id}");
+        }
+        AutoPlayTarget[] variants = OrderAutoPlayWalkingVariants(plannedTargets.Where(item => item.CoverageId == next.Event.Id && item.Id != skippedWalkVariant && !currentEvent.UnavailableVariants.Contains(item.Id) && !currentEvent.PolicyDeferredVariants.Contains(item.Id)), resumedWalk?.Source.Target.Id ?? next.Route?.TargetId);
         AutoPlayTarget target = variants.FirstOrDefault() ?? throw new InvalidDataException("Planned event is no longer available in the current field.");
         int variantAttempt = 0;
         string BeforeVariant()
@@ -1392,7 +1415,7 @@ internal sealed partial class AutoPlayController
             {
                 if (!skippedInterruptedVariant)
                 {
-                    planner.Block(visit, target.CoverageId, "No native walking approach activated the intended contact callback.", AutoPlayBlockKind.Walking, WalkingSearchRevision(target.CoverageId));
+                    planner.Block(visit, target.CoverageId, "No native walking approach activated the intended contact callback.", AutoPlayBlockKind.Walking, WalkingSearchRevision(target.CoverageId), WalkingBlockContext(navigation, target.CoverageId, currentEvent.Event.ConditionSignature, currentVisitGuard));
                 }
                 run.ActiveVisit = null;
                 run.ActiveNavigationKey = null;

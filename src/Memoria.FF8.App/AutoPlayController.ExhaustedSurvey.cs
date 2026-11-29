@@ -142,7 +142,8 @@ internal sealed partial class AutoPlayController
     {
         AutoPlayNavigationVisit? observed = state.Coverage.NavigationVisits.SingleOrDefault(visit => visit.Key == navigation);
         AutoPlayVisitCoverage? shared = observed is null ? null : state.Coverage.Visits.SingleOrDefault(visit => visit.Visit.Key == observed.VisitKey);
-        return shared is null ? [] : shared.Events.Where(item => AutoPlayPlanner.IsSoftWalkingBlock(item) && observed!.Events.Any(known => known.Id == item.Event.Id && known.ConditionSignature == item.Event.ConditionSignature)).OrderBy(item => item.Event.Id, StringComparer.Ordinal).ToArray();
+        return shared is null ? [] : shared.Events.Where(item => AutoPlayPlanner.IsSoftWalkingBlock(item) && !IsRetriedWalkingFailure(state, navigation, item) &&
+            observed!.Events.Any(known => known.Id == item.Event.Id && known.ConditionSignature == item.Event.ConditionSignature)).OrderBy(item => item.Event.Id, StringComparer.Ordinal).ToArray();
     }
 
     internal static void RefreshWalkingSearchRevision(AutoPlayRunState state, string navigation, int revision = AutoPlayPlanner.CurrentWalkingSearchRevision)
@@ -170,6 +171,7 @@ internal sealed partial class AutoPlayController
         item.BlockedReason = null;
         item.BlockKind = null;
         item.WalkingSearchRevision = null;
+        item.WalkingBlockContext = null;
     }
 
     private static string SoftWalkingSurveySignature(string navigation, AutoPlayVisitGuard guard, string fingerprint, IReadOnlyList<AutoPlayEventCoverage> blocks)

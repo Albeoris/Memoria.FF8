@@ -25,6 +25,7 @@ public static class AutoPlayPlannerStateClone
             BlockedReason = item.BlockedReason,
             BlockKind = item.BlockKind,
             WalkingSearchRevision = item.WalkingSearchRevision,
+            WalkingBlockContext = item.WalkingBlockContext,
             Conditions = item.Conditions is null ? null : new() { ConsumedEntries = new(item.Conditions.ConsumedEntries), ConsumedExits = new(item.Conditions.ConsumedExits), ActiveEntry = item.Conditions.ActiveEntry },
             ObservedStoryChanged = item.ObservedStoryChanged,
             ObservedConditionSignature = item.ObservedConditionSignature,
