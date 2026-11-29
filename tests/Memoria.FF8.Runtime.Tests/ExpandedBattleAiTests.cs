@@ -245,9 +245,8 @@ public sealed class ExpandedBattleAiTests
             Assert.Equal(self, pending.Source);
             Assert.Equal(new BattlePreviousTarget.Actor(self), pending.Target);
             BattleSession candidate = Assert.IsType<BattleSession>(DetachedExpandedAiFixture.InvokeBattle(owner, "CreatePreparedHostedActionCandidate", owner.Capture(), null, null));
-            object?[] queued = [null];
-            Assert.Equal(true, DetachedExpandedAiFixture.InvokeBattle(candidate, "TryTakeQueuedCommand", queued));
-            Assert.Equal(pending, Assert.IsType<BattleAttackCommand>(queued[0]).RosterOperation);
+            Queue<BattleAttackCommand> queue = Assert.IsType<Queue<BattleAttackCommand>>(typeof(BattleSession).GetField("actions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(candidate));
+            Assert.Equal(pending, queue.Dequeue().RosterOperation);
             BattleCombatant participant = Assert.Single(candidate.Combatants, actor => actor.Id == removed.Id);
             Assert.True(participant.IsActive);
             DetachedExpandedAiFixture.InvokeBattle(candidate, "StageRosterOperation", participant, pending);
@@ -259,6 +258,7 @@ public sealed class ExpandedBattleAiTests
             NativeBattleModelParticipantReleased receipt = new(control.Owner, participant.Id);
             DetachedExpandedAiFixture.InvokeBattle(candidate, "AcknowledgeExpandedModelRelease", roster, receipt);
             Assert.False(participant.IsActive);
+            Assert.Empty(candidate.QueuedActions);
             Assert.True(participant.Untargetable);
             Assert.Empty(candidate.EnemyDefeats);
             BattleSession after = DetachedExpandedAiFixture.Restore(candidate.Capture());
