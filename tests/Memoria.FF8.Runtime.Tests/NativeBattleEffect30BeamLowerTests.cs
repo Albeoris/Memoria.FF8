@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect30Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect30Profile;
 
@@ -134,11 +133,11 @@ public sealed class NativeBattleEffect30BeamLowerTests
     }
 
     [Fact]
-    public void Emit_uses_shared_factor_owner_four_random_draws_and_single_axis_jitter_after_JSON()
+    public void Emit_uses_shared_factor_owner_four_random_draws_and_single_axis_jitter_after_independent_restore()
     {
         Fixture fixture = new();
         NativeBattleEffect30Frame frame = Write(fixture.Frame, fixture.Beam, Read(fixture.Frame, fixture.Beam).WriteWord(0x24, 5));
-        frame = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleEffect30Frame>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(frame)))!);
+        frame = NativeBattleTestSnapshots.Independent(frame);
         uint cursor = TemporaryCursor(frame);
         NativeBattleEffect30Frame result = NativeBattleEffect30BeamLower.Emit(frame, fixture.Beam, fixture.Resources, fixture.Inputs);
         NativeBattleModulePoolTask child = Assert.Single(result.Effect.Pools[4].Slots.Where(slot => slot.Callback == ParticleCallback));

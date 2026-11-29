@@ -9,7 +9,11 @@ public static class NativeBattleEffect30ResourcesReader
 {
     public static NativeBattleEffect30Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect30Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x160DF70, 11)) != "mag029.tim\0")
         {
             throw new InvalidDataException("Effect30 requires its original initializer resource name.");
@@ -35,5 +39,5 @@ public static class NativeBattleEffect30ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEffect30Resources? nativeEffect30Resources;
-    public NativeBattleEffect30Resources ReadNativeEffect30Resources() => nativeEffect30Resources ??= NativeBattleEffect30ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEffect30Resources ReadNativeEffect30Resources() => nativeEffect30Resources ??= NativeBattleEffect30ResourcesReader.Read(ReadNativeMemory());
 }
