@@ -33,6 +33,53 @@ public sealed class AutoPlayCampaignStoreTests
     }
 
     [Fact]
+    public void StoresSharingAnOwnerCannotSpendItsBudgetConcurrently()
+    {
+        using CaptureFixture fixture = new();
+        string sibling = Path.Combine(fixture.Root, "sibling");
+        using (AutoPlayCampaignStore first = fixture.Open())
+        {
+            Assert.ThrowsAny<IOException>(() => fixture.Open(sibling));
+            Assert.False(Directory.Exists(sibling));
+        }
+        using AutoPlayCampaignStore next = fixture.Open(sibling);
+        Assert.True(Directory.Exists(sibling));
+    }
+
+    [Fact]
+    public void RestartAfterRemovingAnObsoleteAliasStillFindsTheNewerRecovery()
+    {
+        using CaptureFixture fixture = new();
+        string obsolete;
+        string oldAlias;
+        using (AutoPlayCampaignStore previous = fixture.Open())
+        {
+            obsolete = Publish(fixture, previous, "entry-0001");
+            oldAlias = previous.Alias;
+            File.Copy(Path.Combine(fixture.Store, obsolete), Path.Combine(fixture.Store, oldAlias));
+        }
+        string latest;
+        string currentAlias;
+        string obsoleteSnapshot = obsolete.Replace(".run.json", ".json", StringComparison.Ordinal);
+        using (AutoPlayCampaignStore current = fixture.Open())
+        {
+            latest = Publish(fixture, current, "entry-0002");
+            currentAlias = current.Alias;
+            File.Copy(Path.Combine(fixture.Store, latest), Path.Combine(fixture.Store, currentAlias));
+            string[] ordered = AutoPlayCampaignStore.OrderObsoleteNames([obsoleteSnapshot, obsolete, oldAlias]).ToArray();
+            Assert.Equal(new[] { oldAlias, obsolete, obsoleteSnapshot }, ordered);
+            // Simulate termination after the first unlink, with the new alias already published.
+            File.Delete(Path.Combine(fixture.Store, ordered[0]));
+        }
+        using AutoPlayCampaignStore reopened = fixture.Open();
+        reopened.Collect([], [], null, hasPublished: false);
+        Assert.True(File.Exists(Path.Combine(fixture.Store, currentAlias)));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, latest)));
+        Assert.False(File.Exists(Path.Combine(fixture.Store, obsolete)));
+        Assert.False(File.Exists(Path.Combine(fixture.Store, obsoleteSnapshot)));
+    }
+
+    [Fact]
     public void AStaleRollingAliasCannotSelectAChangedSourceUnderTheLease()
     {
         using CaptureFixture fixture = new();

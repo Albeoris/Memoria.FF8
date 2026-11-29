@@ -7,16 +7,19 @@ internal sealed class AutoPlayCampaignStore : IDisposable
 {
     private const string OwnerMarkerPrefix = ".autoplay-campaign-v1.";
     private const string WriterLock = ".autoplay-writer";
+    private const string OwnerWriterLock = ".autoplay-owner-writer";
     private static readonly Regex OwnedName = new(@"^s[0-9a-f]{32}-(?:latest\.run\.json|[0-9]{10}-[a-z0-9-]+\.(?:json|run\.json|txt))$", RegexOptions.CultureInvariant);
     private static readonly Regex StagingName = new(@"^\.(?:bundle|failure|checkpoint-write)-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
     private static readonly Regex BlockTemporary = new(@"^[0-9a-f]{64}\.br(?:\.import-[0-9a-f]{32})?\.tmp$", RegexOptions.CultureInvariant);
+    private readonly FileStream ownerWriter;
     private readonly FileStream writer;
     private readonly string session = "s" + Guid.NewGuid().ToString("N");
     private int sequence;
 
-    private AutoPlayCampaignStore(string directory, FileStream writer)
+    private AutoPlayCampaignStore(string directory, FileStream ownerWriter, FileStream writer)
     {
         Directory = directory;
+        this.ownerWriter = ownerWriter;
         this.writer = writer;
     }
 
@@ -28,6 +31,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     public void Dispose()
     {
         writer.Dispose();
+        ownerWriter.Dispose();
     }
 
     internal static AutoPlayCampaignStore Open(string path, string ownerRoot, string lineage)
@@ -51,28 +55,25 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             }
         }
 
-        bool create = !System.IO.Directory.Exists(directory);
-        string marker = Path.Combine(directory, OwnerMarkerPrefix + lineage);
-        if (create)
-        {
-            System.IO.Directory.CreateDirectory(directory);
-        }
-        else
-        {
-            CheckLocalFile(marker);
-            if (System.IO.Directory.EnumerateFiles(directory, OwnerMarkerPrefix + "*").Count() != 1)
-            {
-                throw new IOException("Campaign checkpoint ownership is ambiguous.");
-            }
-        }
-        string lockPath = Path.Combine(directory, WriterLock);
-        if (File.Exists(lockPath))
-        {
-            CheckLocalFile(lockPath);
-        }
-        FileStream writer = new(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        FileStream ownerWriter = AcquireWriter(Path.Combine(ownerRoot, OwnerWriterLock));
+        FileStream? writer = null;
         try
         {
+            bool create = !System.IO.Directory.Exists(directory);
+            string marker = Path.Combine(directory, OwnerMarkerPrefix + lineage);
+            if (create)
+            {
+                System.IO.Directory.CreateDirectory(directory);
+            }
+            else
+            {
+                CheckLocalFile(marker);
+                if (System.IO.Directory.EnumerateFiles(directory, OwnerMarkerPrefix + "*").Count() != 1)
+                {
+                    throw new IOException("Campaign checkpoint ownership is ambiguous.");
+                }
+            }
+            writer = AcquireWriter(Path.Combine(directory, WriterLock));
             if (create)
             {
                 if (System.IO.Directory.EnumerateFileSystemEntries(directory).Any(entry => Path.GetFileName(entry) != WriterLock))
@@ -82,13 +83,23 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 using FileStream markerFile = new(marker, FileMode.CreateNew, FileAccess.Write);
                 markerFile.Flush(true);
             }
-            return new(directory, writer);
+            return new(directory, ownerWriter, writer);
         }
         catch
         {
-            writer.Dispose();
+            writer?.Dispose();
+            ownerWriter.Dispose();
             throw;
         }
+    }
+
+    private static FileStream AcquireWriter(string path)
+    {
+        if (File.Exists(path))
+        {
+            CheckLocalFile(path);
+        }
+        return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
     }
 
     internal bool Contains(string file)
@@ -203,10 +214,10 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 AutoPlayCheckpointStore.VerifyCompactSnapshot(path);
             }
         }
-        // Unlink obsolete graph roots before their payloads so interruption leaves no dangling alias.
+        IEnumerable<string> obsolete = names.Where(name => OwnedName.IsMatch(name) && !retained.Contains(name) && !manifests.Contains(name));
         AutoPlayCheckpointStore.Collect(Directory, retained, () =>
         {
-            foreach (string name in names.Where(name => OwnedName.IsMatch(name) && !retained.Contains(name) && !manifests.Contains(name)).OrderBy(name => !name.EndsWith(".run.json", StringComparison.Ordinal)))
+            foreach (string name in OrderObsoleteNames(obsolete))
             {
                 string file = Path.Combine(Directory, name);
                 CheckLocalFile(file);
@@ -214,6 +225,13 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             }
             CutInterruptedStaging(names);
         });
+    }
+
+    // An interrupted collection must never leave an alias whose named manifest was already removed.
+    internal static IEnumerable<string> OrderObsoleteNames(IEnumerable<string> names)
+    {
+        return names.OrderBy(name => !name.EndsWith("-latest.run.json", StringComparison.Ordinal))
+            .ThenBy(name => !name.EndsWith(".run.json", StringComparison.Ordinal));
     }
 
     private void CutInterruptedStaging(string[] names)
