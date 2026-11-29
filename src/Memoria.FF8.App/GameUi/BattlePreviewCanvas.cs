@@ -19,6 +19,7 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
     private readonly UiTextOverflow textOverflow = new();
     private long artworkGeneration = -1;
     private readonly Dictionary<(int Icon, ControllerPresentation Presentation, int Size), SKBitmap> controllerButtons = [];
+    private bool HasOriginalArtworkSource => resources is not null || !string.IsNullOrWhiteSpace(gameDirectory);
 
     public void BeginFrame(TimeSpan time)
     {
@@ -36,7 +37,7 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
 
     public void MenuPointer(UiRect bounds)
     {
-        if (bounds.IsEmpty)
+        if (bounds.IsEmpty || !HasOriginalArtworkSource)
         {
             return;
         }
@@ -128,6 +129,10 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
 
     private void DrawImage(UiImageSource source, UiRect bounds, bool stretch, float opacity = 1)
     {
+        if (bounds.IsEmpty || !HasOriginalArtworkSource && MenuArtworkProvider.IsResourceImage(source))
+        {
+            return;
+        }
         opacity *= source.Opacity / 255f;
         bool flipHorizontal = source.FlipHorizontal;
         source = source with { Opacity = 255, FlipHorizontal = false };
@@ -139,10 +144,6 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
                 images.Remove(key);
             }
             artworkGeneration = artwork.Generation;
-        }
-        if (bounds.IsEmpty)
-        {
-            return;
         }
         if (!images.TryGetValue(source, out SKBitmap? bitmap))
         {

@@ -146,6 +146,11 @@ public sealed class MenuViewTests
             {
                 MagazineMenuFixture.AddOwnedPage(menus);
             }
+            UiImageSource itemImage = new(UiImageKind.ItemUseImage, 0);
+            if (screen == "item-image")
+            {
+                menus.Data.Items.Insert(0, new MenuItem { Id = "picture", Name = "Picture", Quantity = 1, UseImage = itemImage });
+            }
             foreach (var (width, height) in new[] { (640, 448), (1920, 1080) })
             {
                 UiView view = menus.BuildView();
@@ -153,7 +158,14 @@ public sealed class MenuViewTests
                 var canvas = new ValidationCanvas();
                 view.Draw(canvas, new UiTheme());
                 Assert.Equal(0, canvas.ClipDepth);
-                Assert.True(canvas.TextCount > 0, screen);
+                if (screen == "item-image")
+                {
+                    Assert.Equal(itemImage, Assert.Single(canvas.Images));
+                }
+                else
+                {
+                    Assert.True(canvas.TextCount > 0, screen);
+                }
             }
         }
     }
@@ -221,10 +233,11 @@ public sealed class MenuViewTests
             Assert.Equal(control, menus.BuildView().FocusedElement?.Id);
         }
         menus.Navigate(MenuInput.Alternate);
-        foreach (string action in new[] { "optimize", "clear-magic", "remove-junctions", "clear-party-magic" })
+        foreach (string action in new[] { "optimize", "clear-magic", "clear-party-magic" })
         {
-            Assert.Contains(menus.Entries, entry => entry.Id == action);
+            Assert.Contains(menus.Entries, entry => entry.Id == action && entry.Enabled);
         }
+        Assert.DoesNotContain(menus.Entries, entry => entry.Id == "remove-junctions");
     }
 
     [Theory]
@@ -357,7 +370,17 @@ public sealed class MenuViewTests
             ValidationCanvas canvas = new();
             view.Draw(canvas, new UiTheme());
             Assert.Equal(0, canvas.ClipDepth);
-            Assert.True(canvas.TextCount > 0, screen);
+            if (screen == "item-image")
+            {
+                UiImage image = Assert.Single(Descendants(view.Root).OfType<UiImage>(), image => image.Id == "item-image-content");
+                Assert.False(image.Bounds.IsEmpty);
+                Assert.Null(image.Source);
+                Assert.Empty(canvas.Images);
+            }
+            else
+            {
+                Assert.True(canvas.TextCount > 0, screen);
+            }
         }
     }
 

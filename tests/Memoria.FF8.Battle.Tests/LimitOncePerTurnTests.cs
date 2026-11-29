@@ -37,17 +37,14 @@ public sealed class LimitOncePerTurnTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Completed_attack_and_refilled_atb_allow_exactly_one_new_check(bool nativeGauge)
+    public void Completed_attack_and_refilled_atb_allow_exactly_one_new_check(bool fastClock)
     {
-        BattleSession battle = Create(100, nativeGauge: nativeGauge);
+        BattleSession battle = Create(100, hosted: true, fastClock: fastClock);
         battle.SelectPlayerCommandActor("party");
         battle.QueueAttack("party", "enemy");
         Assert.Null(battle.Capture().Combatants[0].LimitTurnCrisis);
-        battle = RoundTrip(battle);
-        for (int frame = 0; frame < 60; frame++)
-        {
-            battle.Tick();
-        }
+        battle = battle.ForkForContinuation();
+        CompleteAction(battle, "party");
         battle.AdvanceTurn();
         Assert.True(battle.CanChoosePlayerCommand("party"));
         AssertOneNewDraw(battle);
@@ -56,21 +53,15 @@ public sealed class LimitOncePerTurnTests
     [Fact]
     public void Death_and_revival_clear_failed_check_before_next_full_gauge()
     {
-        BattleSession battle = Create(100, enemyReady: true);
+        BattleSession battle = Create(100, hosted: true, enemyReady: true);
         battle.SelectPlayerCommandActor("party");
         battle.QueueAttack("enemy", "party");
-        for (int frame = 0; frame < 25; frame++)
-        {
-            battle.Tick();
-        }
+        CompleteAction(battle, "enemy");
         Assert.False(battle.Combatants[0].IsAlive);
         Assert.Null(battle.Capture().Combatants[0].LimitTurnCrisis);
-        battle = RoundTrip(battle);
+        battle = battle.ForkForContinuation();
         battle.QueueAction("ally", "party", BattleAbility.Magic, 24);
-        for (int frame = 0; frame < 25; frame++)
-        {
-            battle.Tick();
-        }
+        CompleteAction(battle, "ally");
         Assert.True(battle.Combatants[0].IsAlive, JsonSerializer.Serialize(battle.Events));
         battle.AdvanceTurn();
         Assert.True(battle.CanChoosePlayerCommand("party"));
@@ -91,12 +82,26 @@ public sealed class LimitOncePerTurnTests
         return BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
     }
 
-    private static BattleSession Create(int hp, bool enemyReady = false, bool nativeGauge = false)
+    private static void CompleteAction(BattleSession battle, string actorId)
+    {
+        for (int callback = 0; callback < 120 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0 || !battle.Events.Any(entry => entry.Kind == "ActionComplete" && entry.ActorId == actorId)); callback++)
+        {
+            battle.Tick();
+        }
+        Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == actorId);
+    }
+
+    private static BattleSession Create(int hp, bool hosted = false, bool enemyReady = false, bool fastClock = false)
     {
         BattleNativeLimitDefinition limit = new(3, 15, 0, 250, Enumerable.Repeat((byte)0, 32).ToImmutableArray());
-        return new(new BattleDefinition
+        BattleNativeAction attack = BattleTurnClockTestFixture.EnemyAttack with { Command = 1, ActionId = 0 };
+        BattleNativeAction life = attack with { Command = 2, ActionId = 24, KernelSection = 1, KernelIndex = 24, Name = "Life", AttackType = 5, Power = 0, TargetFlags = 0x11, AttackFlags = 2, RawRecord = [.. new byte[60]] };
+        BattleDefinition definition = new()
         {
-            NativeClockRules = nativeGauge ? new(10) : null,
+            NativeClockRules = hosted ? new(fastClock ? (byte)10 : (byte)5) : null,
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values.SetItem(1, 0).SetItem(2, 0),
+            NativeFieldBattleRules = 0,
+            NativeActions = [life],
             NativeBattleSpeed = 2,
             LimitOncePerTurn = true,
             NativeLimitsDisabled = false,
@@ -107,11 +112,12 @@ public sealed class LimitOncePerTurnTests
             }),
             Combatants =
             [
-                new() { Id = "party", Name = "Party", IsPlayer = true, MaximumHp = 100, CurrentHp = hp, InitialAtb = BattleSession.AtbMaximum, Speed = 255, NativeDeathCount = 0, NativeLimit = limit },
-                new() { Id = "ally", Name = "Ally", IsPlayer = true, MaximumHp = 100, CurrentHp = 100, InitialAtb = BattleSession.AtbMaximum, Speed = 1, Abilities = [BattleAbility.Magic], MagicStocks = [new(24, 1)] },
-                new() { Id = "enemy", Name = "Enemy", MaximumHp = 10000, CurrentHp = 10000, InitialAtb = enemyReady ? BattleSession.AtbMaximum : 0, Speed = 1, PhysicalPower = 255 }
+                new() { Id = "party", Name = "Party", IsPlayer = true, ModelId = 1, NativeAttack = attack, MaximumHp = 100, CurrentHp = hp, InitialAtb = BattleSession.AtbMaximum, Speed = 255, NativeDeathCount = 0, NativeLimit = limit },
+                new() { Id = "ally", Name = "Ally", IsPlayer = true, ModelId = 2, MaximumHp = 100, CurrentHp = 100, InitialAtb = BattleSession.AtbMaximum, Speed = 1, Abilities = [BattleAbility.Magic], MagicStocks = [new(24, 1)] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 1, NativeAttack = attack with { Power = 3 }, MaximumHp = 10000, CurrentHp = 10000, InitialAtb = enemyReady ? BattleSession.AtbMaximum : 0, Speed = 1, PhysicalPower = 255 }
             ],
-            ActionDefinitions = [new(BattleAbility.Magic, 24, "Life", BattleActionEffect.Revive, 0, true)]
-        }, BattleAtbMode.TurnBased);
+            ActionDefinitions = [new(BattleAbility.Magic, 24, "Life", BattleActionEffect.Native, 0, true) { NativeAction = life }]
+        };
+        return hosted ? BattleTurnClockTestFixture.Create(definition, BattleAtbMode.TurnBased) : new(definition, BattleAtbMode.TurnBased);
     }
 }

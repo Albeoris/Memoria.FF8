@@ -111,6 +111,9 @@ public sealed class MenuPresentationTests
             }
             MenuEntry[] entries = menu.Entries.ToArray();
             string navigation = JsonSerializer.Serialize(menu.CaptureNavigation());
+            bool junction = menu.ScreenId == "junction-dashboard";
+            bool modViewport = menu.ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
+            bool expanded = modViewport || menu.ScreenId is "item-image" or "gf-ability-editor";
             foreach (MenuPresentation presentation in new[] { MenuPresentation.Vector, MenuPresentation.Classic })
             {
                 menu.Presentation = presentation;
@@ -120,13 +123,13 @@ public sealed class MenuPresentationTests
                 // Font configuration is skin-specific; gameplay commands retain their complete contracts.
                 Assert.Equal(entries.Where(entry => entry.Id != "UI font"), menu.Entries.Where(entry => entry.Id != "UI font"));
                 Assert.Equal(navigation, JsonSerializer.Serialize(menu.CaptureNavigation()));
-                Assert.Equal(presentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit, view.ViewportMode);
+                Assert.Equal(expanded || presentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit, view.ViewportMode);
                 if (presentation == MenuPresentation.Vector)
                 {
-                    Assert.Equal(new UiThickness(menu.ScreenId == "junction-dashboard" ? 16 : screen == "magazine" ? 0 : 26), Assert.IsType<UiPanel>(view.Root).Padding);
+                    Assert.Equal(new UiThickness(junction ? 16 : menu.ScreenId is "magazine" or "item-image" ? 0 : 26), Assert.IsType<UiPanel>(view.Root).Padding);
                 }
-                Assert.Equal(menu.ScreenId == "junction-dashboard" ? 1280f : 960f, view.DesignWidth);
-                Assert.Equal(menu.ScreenId == "junction-dashboard" ? 720f : screen == "magazine" ? 720f : presentation == MenuPresentation.Vector && (screen == "main" || screen.StartsWith("junction", StringComparison.Ordinal) && screen is not ("junction-command" or "junction-ability" or "junction-command-choice" or "junction-ability-choice")) ? 540f : 672f, view.DesignHeight);
+                Assert.Equal(junction || modViewport ? 1280f : 960f, view.DesignWidth);
+                Assert.Equal(junction || modViewport || menu.ScreenId == "magazine" ? 720f : presentation == MenuPresentation.Vector && menu.ScreenId == "main" ? 540f : 672f, view.DesignHeight);
             }
         }
     }

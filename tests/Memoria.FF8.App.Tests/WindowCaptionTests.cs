@@ -9,27 +9,26 @@ public sealed class WindowCaptionTests
     [InlineData(640, 448, 24, 100)]
     [InlineData(960, 672, 24, 150)]
     [InlineData(1920, 1080, 48, 150)]
-    public void MenuWindowCaptionsMatchJunctionHelpAtEveryViewportAndTextScale(int width, int height, int fontSize, int textScale)
+    public void MenuWindowCaptionsUseTheStandardSizeAtEveryViewportAndTextScale(int width, int height, int fontSize, int textScale)
     {
         UiPreferences preferences = new() { UiFontSize = fontSize, TextScale = textScale };
-        float viewportScale = Math.Min(width / 960f, height / 672f);
-        float expected = 13 * viewportScale * fontSize / 24f * textScale / 100f;
         foreach (string screen in new MenuController().ScreenIds)
         {
             MenuController menus = new();
             menus.ConnectPreferences(() => preferences, _ => { });
-            menus.Open(screen, demo: true);
-            menus.Data.Settings["Text scale"] = textScale + "%";
+            menus.Open(screen);
             if (screen == "magazine")
             {
                 MagazineMenuFixture.AddOwnedPage(menus);
             }
             UiView view = menus.BuildView();
             view.Resize(width, height);
+            float viewportScale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+            float expected = 13 * viewportScale * fontSize / 24f * textScale / 100f;
             CaptionCanvas canvas = new();
             view.Draw(canvas, new UiTheme { FontSize = 48 });
             Assert.All(canvas.Captions, caption => Assert.True(Math.Abs(caption.Size - expected) < 0.001f, $"{screen}: {caption.Text} has caption size {caption.Size}, expected {expected}."));
-            if (screen == "junction")
+            if (screen == "name-input")
             {
                 Assert.Contains(canvas.Captions, caption => caption.Text == "HELP");
             }

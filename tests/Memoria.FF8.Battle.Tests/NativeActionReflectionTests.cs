@@ -8,7 +8,7 @@ public sealed class NativeActionReflectionTests
     public void GroupMagicReflectsOnceWithOriginalCasterAndDoesNotBounceAgain()
     {
         BattleNativeAction magic = Magic();
-        BattleSession battle = new(new BattleDefinition
+        BattleSession battle = BattleTurnClockTestFixture.Create(new BattleDefinition
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [magic, magic with { Command = 247 }],
@@ -21,10 +21,8 @@ public sealed class NativeActionReflectionTests
             ]
         }, BattleAtbMode.Normal);
         battle.QueueAction("player", "first", BattleAbility.Magic, 1);
-        for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
-        {
-            battle.Tick();
-        }
+        battle.Tick();
+        battle = NativeBattleLogicalTestFixture.PrepareAction(battle);
         Assert.Equal(2, battle.Events.Count(item => item.Kind == "Reflect"));
         BattleEvent damage = Assert.Single(battle.Events, item => item.Kind == "Damage");
         Assert.Equal("player", damage.ActorId);
@@ -42,25 +40,25 @@ public sealed class NativeActionReflectionTests
     [InlineData(true, "first")]
     public void DisabledAutomaticReplacementRetainsTheOriginalNativeMask(bool disabled, string expected)
     {
-        BattleNativeAction magic = Magic() with { TargetFlags = 0x10, AttackFlags = 1 };
+        BattleNativeAction magic = Magic() with { TargetFlags = 0x50, AttackFlags = 1 };
         BattleDefinition definition = new()
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [magic],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Native, 10, false) { NativeAction = magic }],
             Combatants =
             [
-                new() { Id = "player", Name = "Caster", ModelId = 1, IsPlayer = true, Magic = 30, InitialAtb = BattleSession.AtbMaximum, NativeCommands = [new(2, "Magic", 0x10, 1)], MagicStocks = [new(1, 2)] },
-                new() { Id = "first", Name = "Untargetable", MaximumHp = 1000, CurrentHp = 1000, InitialUntargetable = true },
+                new() { Id = "player", Name = "Caster", ModelId = 1, IsPlayer = true, Magic = 30, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], MagicStocks = [new(1, 2)] },
+                new() { Id = "first", Name = "Untargetable", MaximumHp = 1000, CurrentHp = 1000, InitialUntargetable = false },
                 new() { Id = "second", Name = "Replacement", MaximumHp = 1000, CurrentHp = 1000 }
             ]
         };
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
-        battle = BattleSession.Restore(battle.Capture() with { NativeScriptState = new() { DisableAutomaticTargetReplacement = disabled } });
-        battle.QueueNativePlayerCommand("player", "first", 2, 1);
-        for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
-        {
-            battle.Tick();
-        }
+        BattleSession battle = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.TurnBased);
+        battle = BattleTurnClockTestFixture.Restore(battle.CaptureForContinuation() with { NativeScriptState = new() { DisableAutomaticTargetReplacement = disabled } });
+        battle.QueueAction("player", "first", BattleAbility.Magic, 1);
+        battle.Combatants[1].Untargetable = true;
+        battle.Tick();
+        battle = NativeBattleLogicalTestFixture.PrepareAction(battle);
         Assert.Equal(expected, Assert.Single(battle.Events, item => item.Kind == "Damage").TargetId);
     }
 

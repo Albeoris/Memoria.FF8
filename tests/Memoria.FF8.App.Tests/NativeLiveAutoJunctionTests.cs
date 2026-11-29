@@ -113,7 +113,7 @@ public sealed class NativeLiveAutoJunctionTests
 
     [Theory]
     [InlineData(-1, "0", null)]
-    [InlineData(8, "0", null)]
+    [InlineData(NativeCharacterVitals.ExtendedRecordCount, "0", null)]
     [InlineData(0, "3", null)]
     [InlineData(0, "Attack", null)]
     [InlineData(0, "0", 1)]

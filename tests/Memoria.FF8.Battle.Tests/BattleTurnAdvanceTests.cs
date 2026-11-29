@@ -66,16 +66,23 @@ public sealed class BattleTurnAdvanceTests
     [Fact]
     public void RealEnemyAttackEndsThePassAndKeepsTheWaitingPlayerReady()
     {
-        BattleSession battle = Create(null);
+        BattleSession battle = BattleTurnClockTestFixture.Create([BattleTurnClockTestFixture.EnemyAttack],
+        [
+            Actor("player", true, 1) with { InitialAtb = BattleSession.AtbMaximum },
+            Actor("ally", true, 20) with { ModelId = 1 },
+            Actor("enemy", false, 170) with { NativeAi = BattleTurnClockTestFixture.EnemyAttackAi }
+        ]);
+        BattleTurnClockTestFixture.Step(battle);
+        int beforePass = battle.Events.Count;
         battle.AdvanceTurn();
-        battle.Tick();
+        BattleTurnClockTestFixture.DispatchTurnBasedFrameCore(battle);
 
-        Assert.Equal("enemy", battle.ActiveAction!.ActorId);
+        Assert.Equal("enemy", battle.ActiveAction?.ActorId);
         Assert.True(battle.Combatants[0].IsReady);
         Assert.False(battle.Combatants[1].IsReady);
         Assert.Null(battle.Capture().TurnAdvance);
         int allyAtb = battle.Combatants[1].Atb;
-        for (int frame = 0; frame < 1200 && !battle.Events.Any(item => item.Kind == "ActionComplete" && item.ActorId == "enemy"); frame++)
+        for (int frame = 0; frame < 120 && (battle.ActiveAction is not null || !battle.Events.Skip(beforePass).Any(item => item.Kind == "ActionComplete" && item.ActorId == "enemy")); frame++)
         {
             battle.Tick();
         }
@@ -84,7 +91,8 @@ public sealed class BattleTurnAdvanceTests
         Assert.Equal(allyAtb, battle.Combatants[1].Atb);
         Assert.False(battle.Combatants[1].IsReady);
         Assert.Null(battle.ActiveAction);
-        Assert.Single(battle.Events, item => item.Kind == "ActionComplete" && item.ActorId == "enemy");
+        Assert.Single(battle.Events.Skip(beforePass), item => item.Kind == "ActionComplete" && item.ActorId == "enemy");
+        Assert.Contains(battle.Events.Skip(beforePass), item => item.Kind == "EffectContact" && item.ActorId == "enemy" && item.TargetId == "ally");
     }
 
     [Theory]
@@ -258,7 +266,7 @@ public sealed class BattleTurnAdvanceTests
         };
         if (ai is null || enemyPoisoned)
         {
-            return new BattleSession(definition, BattleAtbMode.TurnBased);
+            return BattleTurnClockTestFixture.Create(definition, BattleAtbMode.TurnBased);
         }
 
         BattleSession battle = BattleTurnClockTestFixture.Create(definition.Combatants);

@@ -1,24 +1,36 @@
+using System.Text.Json;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class GuardianForceTransferMenuTests
 {
+    private const string Guardian = "gf-portrait-gf-2";
+
     [Fact]
     public void AssignedGuardiansShowTheirOwnerAndRemainSelectable()
     {
         MenuData data = Data();
         data.Characters[0].GuardianForceIds.Add("gf-0");
-        data.GuardianForces.Add(new MenuGuardianForce { Id = "gf-0", Name = "Quezacotl", NativeId = 0 });
+        data.GuardianForces.Add(new MenuGuardianForce { Id = "gf-0", Name = "Quezacotl", NativeId = 0, Owner = new("character-4", 4, "Quistis") });
         data.GuardianForces.Add(new MenuGuardianForce { Id = "gf-1", Name = "Shiva", NativeId = 1 });
         MenuController menus = new(() => data);
         menus.Open("junction-gf");
-        UiList list = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiList>(), list => list.Id == "commands");
-        Assert.All(menus.Entries, entry => Assert.True(entry.Enabled));
-        Assert.Empty(list.SecondaryItems);
-        Assert.Equal(new UiImageSource?[] { new(UiImageKind.CharacterPortrait, 0), new(UiImageKind.CharacterPortrait, 4), null }, list.TrailingImages);
-        Assert.DoesNotContain(menus.Entries, entry => entry.Label.StartsWith("J ", StringComparison.Ordinal));
+        foreach (MenuGuardianForce force in data.GuardianForces)
+        {
+            string id = "gf-portrait-" + force.Id;
+            menus.SelectEntry("junction-dashboard", id);
+            UiButton button = Assert.IsType<UiButton>(menus.BuildView().FocusedElement);
+            Assert.Equal(id, button.Id);
+            Assert.True(button.Enabled);
+            UiImage owner = Assert.Single(Descendants(button).OfType<UiImage>(), image => image.Id == "gf-owner-" + force.Id);
+            Assert.Equal(force.Owner is { NativeId: int ownerId } ? new UiImageSource(UiImageKind.CharacterPortrait, ownerId) : (UiImageSource?)null, owner.Source);
+            Assert.Equal(force.Owner is not null, owner.Visible);
+        }
     }
 
     [Theory]
@@ -26,52 +38,59 @@ public sealed class GuardianForceTransferMenuTests
     [InlineData(true)]
     public void TransferringRequiresExplicitYesAndRetainsBothIdentities(bool confirm)
     {
-        MenuData data = Data();
-        List<MenuAction> actions = [];
-        MenuController menus = new(() => data, actions.Add);
-        menus.Open("junction-gf");
+        using TransferFixture fixture = new(owner: 0);
+        MenuController menus = fixture.Menus;
         menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("junction-gf-confirm", menus.ScreenId);
-        Assert.Equal("no", menus.SelectedEntry?.Id);
-        Assert.Empty(actions);
-        Assert.Contains("Squall", menus.CurrentScreen.Help);
-        Assert.Contains("Quistis", menus.CurrentScreen.Help);
+        Assert.Equal("junction-dashboard", menus.ScreenId);
+        UiView view = menus.BuildView();
+        Assert.Equal("junction-transfer-no", view.FocusedElement?.Id);
+        Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 0), FindImage(view, "junction-transfer-donor").Source);
+        Assert.Equal(new UiImageSource(UiImageKind.CharacterPortrait, 4), FindImage(view, "junction-transfer-recipient").Source);
+        Assert.Equal(new UiImageSource(UiImageKind.GuardianForcePortrait, 2), FindImage(view, "junction-transfer-guardian").Source);
+        Assert.Empty(fixture.Actions);
         menus.Navigate(MenuInput.PageRight);
         Assert.Equal("character-4", menus.Character?.Id);
         if (confirm)
         {
-            menus.Navigate(MenuInput.Down);
+            menus.SelectEntry("junction-dashboard", "junction-transfer-yes");
         }
         menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("junction-gf", menus.ScreenId);
+        Assert.Equal(Guardian, menus.BuildView().FocusedElement?.Id);
         if (confirm)
         {
-            Assert.Equal(new MenuAction("junction-gf-reassign", "gf-2", "character-4", "character-0"), Assert.Single(actions));
+            MenuAction action = Assert.Single(fixture.Actions);
+            Assert.Equal("junction-edit", action.Kind);
+            NativeJunctionEditPlan plan = JsonSerializer.Deserialize<NativeJunctionEditPlan>(action.Value)!;
+            Assert.Equal(new[] { 0, 4 }, plan.Rows.Select(row => row.Record).Order());
+            Assert.DoesNotContain(2, fixture.Vitals.Records[0].Junction.GuardianForceAssignments);
+            Assert.Contains(2, fixture.Vitals.Records[4].Junction.GuardianForceAssignments);
         }
         else
         {
-            Assert.Empty(actions);
+            Assert.Empty(fixture.Actions);
+            Assert.Contains(2, fixture.Vitals.Records[0].Junction.GuardianForceAssignments);
+            Assert.DoesNotContain(2, fixture.Vitals.Records[4].Junction.GuardianForceAssignments);
         }
     }
 
     [Fact]
     public void CancelAndChangedOwnershipNeverDispatchTransfer()
     {
-        MenuData data = Data();
-        List<MenuAction> actions = [];
-        MenuController menus = new(() => data, actions.Add);
-        menus.Open("junction-gf");
+        using TransferFixture fixture = new(owner: 0);
+        MenuController menus = fixture.Menus;
         menus.Navigate(MenuInput.Confirm);
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal("junction-gf", menus.ScreenId);
-        Assert.Empty(actions);
+        Assert.Equal(Guardian, menus.BuildView().FocusedElement?.Id);
+        Assert.Empty(fixture.Actions);
         menus.Navigate(MenuInput.Confirm);
-        data.Characters[1].GuardianForceIds.Clear();
-        menus.Navigate(MenuInput.Down);
+        menus.SelectEntry("junction-dashboard", "junction-transfer-yes");
+        fixture.Vitals = fixture.Vitals.ToggleGuardianForceJunction(0, 2);
+        menus.InvalidateLiveData();
         menus.Navigate(MenuInput.Confirm);
-        Assert.Empty(actions);
-        Assert.Equal("junction-gf", menus.ScreenId);
-        Assert.Contains("ownership changed", menus.Message);
+        Assert.Empty(fixture.Actions);
+        Assert.Equal(Guardian, menus.BuildView().FocusedElement?.Id);
+        Assert.DoesNotContain(Descendants(menus.BuildView().Root), element => element.Id == "junction-transfer-modal");
+        Assert.Contains("source changed", menus.Message);
     }
 
     [Theory]
@@ -79,35 +98,27 @@ public sealed class GuardianForceTransferMenuTests
     [InlineData(true)]
     public void OwnAndFreeGuardiansKeepImmediateToggle(bool owned)
     {
-        MenuData data = Data();
-        data.Characters[1].GuardianForceIds.Clear();
-        if (owned)
-        {
-            data.Characters[0].GuardianForceIds.Add("gf-2");
-        }
-        List<MenuAction> actions = [];
-        MenuController menus = new(() => data, actions.Add);
-        menus.Open("junction-gf");
+        using TransferFixture fixture = new(owner: owned ? 4 : null);
+        MenuController menus = fixture.Menus;
         menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("junction-gf", menus.ScreenId);
-        Assert.Equal(new MenuAction("junction-gf", "gf-2", "character-4"), Assert.Single(actions));
+        Assert.Equal(Guardian, menus.BuildView().FocusedElement?.Id);
+        Assert.Equal("junction-edit", Assert.Single(fixture.Actions).Kind);
+        Assert.Equal(!owned, fixture.Vitals.Records[4].Junction.GuardianForceAssignments.Contains(2));
     }
 
     [Theory]
-    [InlineData("100%", 24)]
-    [InlineData("150%", 48)]
-    public void LearningHasItsOwnVisibleRowAtEveryScale(string scale, int fontSize)
+    [InlineData(100, 24)]
+    [InlineData(150, 48)]
+    public void LearningHasItsOwnVisibleRowAtEveryScale(int scale, int fontSize)
     {
         MenuData data = Data();
-        data.Settings["Text scale"] = scale;
         MenuController menus = new(() => data);
-        menus.ConnectPreferences(() => new UiPreferences { UiFontSize = fontSize }, _ => { });
-        menus.Open("junction-gf");
+        menus.ConnectPreferences(() => new UiPreferences { UiFontSize = fontSize, TextScale = scale }, _ => { });
+        menus.Open("gf-learn");
         UiElement[] elements = Descendants(menus.BuildView().Root).ToArray();
-        UiElement detail = Assert.Single(elements, element => element.Id == "junction-gf-details");
-        UiLabel learning = Assert.Single(elements.OfType<UiLabel>(), label => label.Id == "junction-gf-learning");
-        UiLabel caption = Assert.Single(Descendants(detail).OfType<UiLabel>(), label => label.Text == "Learning");
-        Assert.Equal("SumMag+10%", learning.Text);
+        UiLabel caption = Assert.Single(elements.OfType<UiLabel>(), label => label.Text == "Learning");
+        UiLabel learning = Assert.Single(elements.OfType<UiLabel>(), label => label.Text == "SumMag+10%");
+        UiElement detail = Assert.Single(elements, element => element.Children.Contains(learning));
         Assert.Equal(UiTextFlow.SingleLine, learning.TextFlow);
         Assert.True(learning.Bounds.Height > 0);
         Assert.True(learning.Bounds.Y >= caption.Bounds.Bottom);
@@ -121,10 +132,11 @@ public sealed class GuardianForceTransferMenuTests
         MenuCharacter owner = new() { Id = "character-0", NativeId = 0, Name = "Squall", InParty = true };
         owner.GuardianForceIds.Add("gf-2");
         data.Characters.Add(owner);
-        data.GuardianForces.Add(new MenuGuardianForce { Id = "gf-2", NativeId = 2, Name = "Ifrit", Learning = "SumMag+10%", Level = 1, CurrentHp = 305, MaximumHp = 305 });
-        data.SupportedActions.UnionWith(["junction-gf", "junction-gf-reassign"]);
+        data.GuardianForces.Add(new MenuGuardianForce { Id = "gf-2", NativeId = 2, Name = "Ifrit", Learning = "SumMag+10%", Level = 1, CurrentHp = 305, MaximumHp = 305, Owner = new(owner.Id, owner.NativeId, owner.Name) });
         return data;
     }
+
+    private static UiImage FindImage(UiView view, string id) => Assert.Single(Descendants(view.Root).OfType<UiImage>(), image => image.Id == id);
 
     private static IEnumerable<UiElement> Descendants(UiElement root)
     {
@@ -135,6 +147,40 @@ public sealed class GuardianForceTransferMenuTests
             {
                 yield return element;
             }
+        }
+    }
+
+    private sealed class TransferFixture : IDisposable
+    {
+        private readonly GameAssets assets;
+
+        public TransferFixture(int? owner)
+        {
+            assets = new GameAssets(TestResources.GameDirectory);
+            LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
+            Vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(2);
+            if (owner is int row)
+            {
+                Vitals = Vitals.ToggleGuardianForceJunction(row, 2);
+            }
+            HashSet<int> visibleRows = [0, 4];
+            Menus = new MenuController(() => LiveMenuData.Build(new GameState { Scene = SceneKind.Field, CharacterVitals = Vitals }, catalog: catalog, visibleCharacterRows: visibleRows), action =>
+            {
+                Vitals = NativeJunctionMenuInput.Apply(Vitals, NativeJunctionMenuProjection.PlayerAction(action));
+                Actions.Add(action);
+            });
+            Menus.Open("junction-gf");
+            Menus.Execute(new MenuAction("select-character", "character-4"));
+            Menus.SelectEntry("junction-dashboard", Guardian);
+        }
+
+        public MenuController Menus { get; }
+        public NativeCharacterVitals Vitals { get; set; }
+        public List<MenuAction> Actions { get; } = [];
+
+        public void Dispose()
+        {
+            assets.Dispose();
         }
     }
 }

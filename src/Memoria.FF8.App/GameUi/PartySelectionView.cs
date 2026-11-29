@@ -91,12 +91,15 @@ public static class PartySelectionView
                     helpHeight = Math.Max(helpHeight, 25 * textScale * 1.5f);
                 }
             }
-            float headerHeight = Math.Max(78, captionHeight + helpHeight + 16);
-            bodyTop = 18 + headerHeight + 12;
+            float borderCaptionHalfHeight = captionHeight == 0 ? captionSize * 0.75f : 0;
+            float headerTop = Math.Max(18, borderCaptionHalfHeight);
+            float helpTop = headerTop + Math.Max(16, Math.Max(captionHeight, borderCaptionHalfHeight + 2));
+            float headerBottom = Math.Max(18 + Math.Max(78, captionHeight + helpHeight + 16), helpTop + helpHeight + 6);
+            bodyTop = headerBottom + 12;
             bodyScale = Math.Max(0, 588 - bodyTop) / 480;
-            theme.Panel(canvas, new UiRect(18, 18, 924, headerHeight), SystemText("inspector.ui.partyselectionview.drawself.help", "HELP"), captionSize);
+            theme.Panel(canvas, new UiRect(18, headerTop, 924, headerBottom - headerTop), SystemText("inspector.ui.partyselectionview.drawself.help", "HELP"), captionSize);
             string help = menu.Phase != NativePartyMenuPhase.Active ? SystemText("inspector.ui.partyselectionview.drawself.returning.to.field", "Returning to field") : lockedSource ? SystemText("inspector.ui.partyselectionview.drawself.select.a.party.member.to.reorder", "Select a party member to reorder.") : pending ? SystemText("inspector.ui.partyselectionview.drawself.select.a.character.to.exchange", "Select a character to exchange.") : SystemText("inspector.ui.partyselectionview.drawself.select.a.party.member", "Select a party member.");
-            Text(canvas, help, 25, new UiRect(34, Math.Max(34, 18 + captionHeight), 890, helpHeight), theme.Foreground, UiAlignment.Center);
+            Text(canvas, help, 25, new UiRect(34, helpTop, 890, helpHeight), theme.Foreground, UiAlignment.Center);
 
             for (int slot = 0; slot < 3; slot++)
             {

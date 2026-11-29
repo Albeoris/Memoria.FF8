@@ -674,7 +674,7 @@ public sealed partial class MenuController
             Back();
             return true;
         }
-        if (junctionEditor == "gf" && BuildView().FocusedElement is UiList capability && input is MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown)
+        if (junctionEditor == "gf" && input is MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown && BuildView().FocusedElement is UiList capability)
         {
             capability.Key(input switch
             {
@@ -719,9 +719,14 @@ public sealed partial class MenuController
             }
             return true;
         }
+        bool wasTransferModal = junctionTransferModal;
         UiView view = BuildView();
         if (input == MenuInput.Confirm)
         {
+            if (wasTransferModal && !junctionTransferModal)
+            {
+                return true;
+            }
             if (junctionReview && !junctionTransferModal)
             {
                 if (view.FocusedElement?.Id == "junction-cancel")

@@ -24,11 +24,7 @@ public sealed partial class MenuController
         {
             return Data.GuardianForces.FirstOrDefault(force => "gf-portrait-" + force.Id == button.Id)?.Name ?? "";
         }
-        if (button.Id?.StartsWith("gf-capability-", StringComparison.Ordinal) == true || button.Id?.StartsWith("candidate-", StringComparison.Ordinal) == true)
-        {
-            return button.Children.OfType<UiLabel>().FirstOrDefault()?.Text ?? "";
-        }
-        return button.Text;
+        return button.Text.Length > 0 ? button.Text : button.Children.OfType<UiLabel>().FirstOrDefault()?.Text ?? "";
     }
 
     private sealed class JunctionGuardianPortraitRow : UiElement

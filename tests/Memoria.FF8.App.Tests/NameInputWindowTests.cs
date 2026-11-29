@@ -30,15 +30,18 @@ public sealed class NameInputWindowTests
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("item-name-confirm", menus.ScreenId);
         menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("item-target", menus.ScreenId);
         Assert.Empty(sent);
         menus.Navigate(MenuInput.Confirm);
         menus.Navigate(MenuInput.Down);
+        Assert.Equal("no", menus.SelectedEntry?.Id);
         menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("item-target", menus.ScreenId);
         Assert.Empty(sent);
         menus.Navigate(MenuInput.Confirm);
-        menus.Navigate(MenuInput.Up);
+        Assert.Equal("yes", menus.SelectedEntry?.Id);
         menus.Navigate(MenuInput.Confirm);
-        Assert.Equal("item-use", Assert.Single(sent).Kind);
+        Assert.Equal(new MenuAction("item-use", "item-107", "character-0"), Assert.Single(sent));
     }
 
     [Fact]
@@ -176,9 +179,8 @@ public sealed class NameInputWindowTests
         UiButton letter = buttons.Single(button => button.Id == "letter-0");
         string before = menus.NameDraft;
         float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
-        float offsetX = (width - view.DesignWidth * scale) / 2;
-        float offsetY = (height - view.DesignHeight * scale) / 2;
-        view.Pointer(offsetX + (letter.Bounds.X + letter.Bounds.Width / 2) * scale, offsetY + (letter.Bounds.Y + letter.Bounds.Height / 2) * scale, true);
+        var (originX, originY) = view.ToDesignPoint(0, 0);
+        view.Pointer((letter.Bounds.X + letter.Bounds.Width / 2 - originX) * scale, (letter.Bounds.Y + letter.Bounds.Height / 2 - originY) * scale, true);
         Assert.Equal(before + "A", menus.NameDraft);
     }
 

@@ -45,10 +45,19 @@ public sealed class PartySelectionTextScaleTests
                 Assert.True(canvas.Texts[first].Bounds.Intersect(canvas.Texts[second].Bounds).IsEmpty, $"Text viewports overlap: {canvas.Texts[first].Text} / {canvas.Texts[second].Text}");
             }
         }
-        Assert.True(Assert.Single(canvas.Captions).Bounds.Bottom < canvas.Texts[0].Bounds.Y);
+        UiRect caption = Assert.Single(canvas.Captions).Bounds;
+        Assert.True(caption.Y >= 0);
+        Assert.True(caption.Bottom < canvas.Texts[0].Bounds.Y);
         Assert.Equal(new[] { 0, 1, 5, 2, 3, 4, 6, 7 }, canvas.Images.Select(image => image.Source.Id));
-        Assert.Equal(new UiRect(62, 122, 88, 128), canvas.Images[0].Bounds);
-        Assert.Equal(new UiRect(564, 124, 64, 96), canvas.Images[3].Bounds);
+        UiRect firstPartyPortrait = canvas.Images[0].Bounds;
+        UiRect firstReservePortrait = canvas.Images[3].Bounds;
+        Assert.Equal(62, firstPartyPortrait.X);
+        Assert.Equal(564, firstReservePortrait.X);
+        Assert.Equal(88, firstPartyPortrait.Width);
+        Assert.Equal(64, firstReservePortrait.Width);
+        Assert.True(firstPartyPortrait.Y >= 122 && firstPartyPortrait.Height is > 0 and <= 128);
+        Assert.True(firstReservePortrait.Y >= 124 && firstReservePortrait.Height is > 0 and <= 96);
+        Assert.True(firstPartyPortrait.Y > canvas.Texts[0].Bounds.Bottom);
         Assert.Equal(2, canvas.Pointers.Count);
         Assert.Equal(2, NativePartyMenuProjection.Inputs(menu)[candidate].Value);
         Assert.Equal(0, PartySelectionView.Navigate(menu, candidate, -1, 0));

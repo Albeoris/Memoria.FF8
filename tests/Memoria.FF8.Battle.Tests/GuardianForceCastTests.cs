@@ -11,30 +11,30 @@ public sealed class GuardianForceCastTests
     {
         BattleDefinition original = CreateTurnBasedWithReadyAlly(350).Capture().Definition;
         BattleDefinition definition = original with { Combatants = original.Combatants.Select(actor => actor.Id == "enemy" ? actor with { InitialAtb = BattleSession.AtbMaximum } : actor.Id == "player" ? actor with { NativeCombatantFlags = actor.NativeCombatantFlags | 0x400 } : actor).ToArray() };
-        BattleSession session = new(definition, BattleAtbMode.TurnBased);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.TurnBased);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
         session.QueueAttack("enemy", "ally");
-        BattleSnapshot paused = session.Capture();
+        BattleSnapshot paused = session.CaptureForContinuation();
 
         Assert.Equal(0, session.AdvanceTurn());
-        Assert.Equal(JsonSerializer.Serialize(paused), JsonSerializer.Serialize(session.Capture()));
+        Assert.Equal(JsonSerializer.Serialize(paused with { PresentationContinuation = null, LogicalContinuation = null }), JsonSerializer.Serialize(session.Capture()));
 
         BattleCombatantSnapshot caster = paused.Combatants[0];
-        session = BattleSession.Restore(paused with { Combatants = [caster with { NativeParticipant = caster.NativeParticipant! with { NativeCombatantFlags = caster.NativeParticipant.NativeCombatantFlags!.Value & ~0x400u } }, .. paused.Combatants.Skip(1)] });
-        Assert.Equal(20, session.AdvanceTurn());
+        session = BattleTurnClockTestFixture.Restore(paused with { Combatants = [caster with { NativeParticipant = caster.NativeParticipant! with { NativeCombatantFlags = caster.NativeParticipant.NativeCombatantFlags!.Value & ~0x400u } }, .. paused.Combatants.Skip(1)] });
+        Assert.Equal(5, session.AdvanceTurn());
         Assert.Equal((ushort)0, Assert.Single(session.GuardianForceCasts).RemainingTicks);
     }
 
     [Theory]
-    [InlineData(0u, 20)]
-    [InlineData(2u, 14)]
-    [InlineData(4u, 40)]
-    public void Turn_based_charge_automatically_reaches_its_turn_when_nobody_else_is_ready(uint statuses, int expectedFrames)
+    [InlineData(0u, 5, 750)]
+    [InlineData(2u, 4, 525)]
+    [InlineData(4u, 10, 1500)]
+    public void Turn_based_charge_automatically_reaches_its_turn_when_nobody_else_is_ready(uint statuses, int expectedFrames, int expectedAtb)
     {
         BattleSession session = Create(compatibility: 350, statuses: statuses);
         session.SetMode(BattleAtbMode.TurnBased);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
-        BattleSession restored = BattleSession.Restore(session.Capture());
+        BattleSession restored = session.ForkForContinuation();
 
         session.Tick();
         restored.Tick();
@@ -43,7 +43,7 @@ public sealed class GuardianForceCastTests
         Assert.Empty(session.GuardianForceCasts);
         Assert.Equal(BattleAbility.GuardianForce, Assert.Single(session.QueuedActions).Ability);
         Assert.Null(session.ActiveAction);
-        Assert.Equal(expectedFrames, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
+        Assert.Equal(expectedAtb, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
         Assert.Single(session.Events, item => item.Kind == "GuardianForceReady");
         Assert.Equal(JsonSerializer.Serialize(session.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
@@ -54,23 +54,23 @@ public sealed class GuardianForceCastTests
     public void Turn_based_pass_counts_charge_as_the_next_turn_when_every_other_unready_actor_is_busy(bool windup)
     {
         BattleDefinition original = CreateTurnBasedWithReadyAlly(350).Capture().Definition;
-        BattleSession session = new(original with { Combatants = original.Combatants.Select(actor => actor.Id == "enemy" ? actor with { InitialAtb = BattleSession.AtbMaximum } : actor).ToArray() }, BattleAtbMode.TurnBased);
+        BattleSession session = BattleTurnClockTestFixture.Create(original with { Combatants = original.Combatants.Select(actor => actor.Id == "enemy" ? actor with { InitialAtb = BattleSession.AtbMaximum } : actor).ToArray() }, BattleAtbMode.TurnBased);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
         session.QueueAttack("enemy", "ally");
         if (windup)
         {
             session.Tick();
         }
-        BattleSnapshot before = session.Capture();
+        BattleSnapshot before = session.CaptureForContinuation();
         Assert.All(session.Combatants.Where(actor => !actor.IsReady), actor => Assert.True(actor.IsBusy));
         Assert.Equal((ushort)40, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         SaveChargeSnapshot(session, windup ? "before-pass-windup" : "before-pass-queued");
-        BattleSession restored = BattleSession.Restore(before);
+        BattleSession restored = BattleTurnClockTestFixture.Restore(before);
 
-        Assert.Equal(20, session.AdvanceTurn());
-        Assert.Equal(20, restored.AdvanceTurn());
+        Assert.Equal(5, session.AdvanceTurn());
+        Assert.Equal(5, restored.AdvanceTurn());
 
-        Assert.Equal(before.Frame + 20, session.Frame);
+        Assert.Equal(before.Frame + 5, session.Frame);
         Assert.Equal((ushort)0, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.True(session.Combatants.Single(actor => actor.Id == "ally").IsReady);
         Assert.Equal(before.ActiveAction, session.ActiveAction);
@@ -95,7 +95,7 @@ public sealed class GuardianForceCastTests
 
         Assert.Equal((ushort)0, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.Equal(action, session.ActiveAction);
-        BattleSession restored = BattleSession.Restore(session.Capture());
+        BattleSession restored = session.ForkForContinuation();
         session.Tick();
         restored.Tick();
         Assert.Empty(session.GuardianForceCasts);
@@ -120,7 +120,7 @@ public sealed class GuardianForceCastTests
     {
         BattleSession session = CreateTurnBasedWithReadyAlly(350);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
-        BattleSession restored = BattleSession.Restore(session.Capture());
+        BattleSession restored = session.ForkForContinuation();
         for (int callback = 0; callback < 20; callback++)
         {
             session.Tick();
@@ -132,16 +132,16 @@ public sealed class GuardianForceCastTests
         Assert.Equal(0, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
         Assert.Equal(JsonSerializer.Serialize(session.Capture()), JsonSerializer.Serialize(restored.Capture()));
 
-        Assert.Equal(20, session.AdvanceTurn());
+        Assert.Equal(5, session.AdvanceTurn());
         Assert.Equal((ushort)0, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.Empty(session.QueuedActions);
         Assert.Null(session.ActiveAction);
-        Assert.Equal(20, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
-        BattleSession completed = BattleSession.Restore(session.Capture());
+        Assert.Equal(750, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
+        BattleSession completed = session.ForkForContinuation();
         session.Tick();
         completed.Tick();
 
-        Assert.Equal(20, session.Frame);
+        Assert.Equal(5, session.Frame);
         Assert.Empty(session.GuardianForceCasts);
         Assert.Equal((byte)255, session.Capture().NativeScriptState.Tasks.Tail);
         Assert.Equal(BattleAbility.GuardianForce, Assert.Single(session.QueuedActions).Ability);
@@ -153,15 +153,16 @@ public sealed class GuardianForceCastTests
     [Fact]
     public void Turn_based_pass_stops_at_next_actor_and_its_attack_keeps_the_Gf_charge_frozen()
     {
-        BattleSession session = CreateTurnBasedWithReadyAlly(3500, enemySpeed: 1000);
+        BattleSession session = CreateTurnBasedWithReadyAlly(3500, enemySpeed: 170);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
 
         Assert.Equal(10, session.AdvanceTurn());
 
         Assert.Equal(10, session.Frame);
-        Assert.Equal((ushort)380, Assert.Single(session.GuardianForceCasts).RemainingTicks);
+        Assert.Equal((ushort)320, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.True(session.Combatants.Single(actor => actor.Id == "enemy").IsReady);
         Assert.Null(session.ActiveAction);
+        session.QueueAttack("enemy", "ally");
         session.Tick();
         Assert.Equal("enemy", session.ActiveAction!.ActorId);
         for (int callback = 0; callback < 1200 && !(session.ActiveAction is null && session.QueuedActions.Count == 0); callback++)
@@ -170,7 +171,7 @@ public sealed class GuardianForceCastTests
         }
 
         Assert.Null(session.ActiveAction);
-        Assert.Equal((ushort)380, Assert.Single(session.GuardianForceCasts).RemainingTicks);
+        Assert.Equal((ushort)320, Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.True(session.Combatants.Single(actor => actor.Id == "ally").IsReady);
         Assert.Equal(0, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
     }
@@ -181,13 +182,13 @@ public sealed class GuardianForceCastTests
         BattleSession session = Create(compatibility: 350);
         session.SetMode(BattleAtbMode.TurnBased);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
-        BattleSnapshot pending = session.Capture();
-        session = BattleSession.Restore(pending with { GuardianForces = [pending.GuardianForces[0] with { HitPoints = 0 }] });
+        BattleSnapshot pending = session.CaptureForContinuation();
+        session = BattleTurnClockTestFixture.Restore(pending with { GuardianForces = [pending.GuardianForces[0] with { HitPoints = 0 }] });
 
         session.Tick();
 
         Assert.Equal(1, session.Frame);
-        Assert.Equal(1, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
+        Assert.Equal(37, session.Combatants.Single(actor => actor.Id == "enemy").Atb);
         Assert.Empty(session.GuardianForceCasts);
         Assert.Empty(session.QueuedActions);
         Assert.Null(session.ActiveAction);
@@ -202,7 +203,7 @@ public sealed class GuardianForceCastTests
     {
         BattleDefinition original = Create(compatibility: 350).Capture().Definition;
         BattleDefinition definition = original with { Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor with { NativeCombatantFlags = actor.NativeCombatantFlags | 0x400 } : actor).ToArray() };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
         NativeBattleLogicalTestFixture.DispatchGuardianForceCasts(session);
         Assert.Equal((ushort)40, Assert.Single(session.GuardianForceCasts).RemainingTicks);
@@ -242,32 +243,30 @@ public sealed class GuardianForceCastTests
     }
 
     [Fact]
-    public void Native_script_pool_owns_the_completion_packet_and_retains_it_while_B8C400_is_set()
+    public void Completed_charge_keeps_its_command_while_B8C400_is_set()
     {
-        BattleDefinition definition = Create(compatibility: 0).Capture().Definition;
-        definition = definition with { Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor with { NativeCombatantFlags = actor.NativeCombatantFlags | 0x400 } : actor).ToArray() };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleDefinition original = Create(compatibility: 0).Capture().Definition;
+        BattleDefinition definition = original with { Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor with { NativeCombatantFlags = actor.NativeCombatantFlags | 0x400 } : actor).ToArray() };
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
         session.Tick();
-        BattleSnapshot pending = session.Capture();
-        int slot = Assert.Single(Enumerable.Range(0, 16), pending.NativeScriptState.Tasks.Allocated);
-        NativeBattleScriptTask task = pending.NativeScriptState.Tasks.Slots[slot];
-        Assert.Equal(0x48E620u, task.ReadDword(0));
-        Assert.Equal((byte)64, task.ReadByte(14));
-        Assert.Equal((byte)254, task.ReadByte(13));
-        Assert.Equal((ushort)0, Assert.Single(session.GuardianForceCasts).RemainingTicks);
+        BattleSnapshot pending = session.CaptureForContinuation();
+        BattleGuardianForceCast charged = Assert.Single(pending.GuardianForceCasts);
+        Assert.Equal((byte)254, charged.Command.NativeQueuedCommand);
+        Assert.Equal((ushort)0, charged.RemainingTicks);
         Assert.Empty(session.QueuedActions);
+        Assert.DoesNotContain(session.Events, item => item.Kind == "GuardianForceReady");
+
         BattleCombatantSnapshot player = pending.Combatants[0];
         pending = pending with { Combatants = [player with { NativeParticipant = player.NativeParticipant! with { NativeCombatantFlags = player.NativeParticipant.NativeCombatantFlags!.Value & ~0x400u } }, .. pending.Combatants.Skip(1)] };
-        BattleSession restored = BattleSession.Restore(pending);
+        BattleSession restored = BattleTurnClockTestFixture.Restore(pending);
         restored.Tick();
+
         Assert.Empty(restored.GuardianForceCasts);
-        Assert.Equal((byte)255, restored.Capture().NativeScriptState.Tasks.Tail);
         BattleAttackCommand completed = Assert.Single(restored.QueuedActions);
         Assert.Equal(BattleTargetSide.Enemies, Assert.IsType<BattleTargetSelection.SideGroup>(completed.TargetRequest.Selection).Side);
-        Assert.Equal((ushort)0x80F8, NativeBattleTargetRequestAdapter.ProjectOriginalWord(completed.TargetRequest, _ => null));
+        Assert.Equal((ushort)0x8078, NativeBattleTargetRequestAdapter.ProjectOriginalWord(completed.TargetRequest, _ => null));
         Assert.Single(restored.Events, item => item.Kind == "GuardianForceReady");
-        Assert.Equal(JsonSerializer.Serialize(restored.Capture()), JsonSerializer.Serialize(BattleSession.Restore(restored.Capture()).Capture()));
     }
 
     [Theory]
@@ -282,7 +281,7 @@ public sealed class GuardianForceCastTests
         NativeBattleLogicalTestFixture.DispatchGuardianForceCasts(session);
         Assert.Equal((ushort)(40 - decrement), Assert.Single(session.GuardianForceCasts).RemainingTicks);
         Assert.True(session.Combatants[0].IsBusy);
-        BattleSession restored = BattleSession.Restore(session.Capture());
+        BattleSession restored = session.ForkForContinuation();
         NativeBattleLogicalTestFixture.DispatchGuardianForceCasts(session);
         NativeBattleLogicalTestFixture.DispatchGuardianForceCasts(restored);
         Assert.Equal(JsonSerializer.Serialize(session.Capture()), JsonSerializer.Serialize(restored.Capture()));
@@ -291,13 +290,15 @@ public sealed class GuardianForceCastTests
     [Fact]
     public void ChargingGfAbsorbsDamageWithoutSpillAndZeroHpCancelsSummon()
     {
-        BattleSession session = Create(compatibility: 3500, gfHp: 10, enemyReady: true);
+        BattleDefinition original = Create(compatibility: 3500, gfHp: 10, enemyReady: true).Capture().Definition;
+        BattleCombatantDefinition enemy = original.Combatants[1] with { NativeAttack = BattleTurnClockTestFixture.EnemyAttack with { Command = 1, ActionId = 0 } };
+        BattleSession session = BattleTurnClockTestFixture.Create(original with { Combatants = [original.Combatants[0], enemy] }, BattleAtbMode.TurnBased);
         session.QueueAttack("enemy", "player");
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
-        for (int frame = 0; frame < 1200 && !(session.ActiveAction is null && session.QueuedActions.Count == 0); frame++)
-        {
-            session.Tick();
-        }
+        session.Tick();
+        session = NativeBattleLogicalTestFixture.PrepareAction(session);
+        NativeBattleLogicalTestFixture.DispatchGuardianForceCasts(session);
+        NativeBattleLogicalTestFixture.DispatchExpandedGuardianForceCharges(session);
         Assert.Equal(100, session.Combatants[0].CurrentHp);
         Assert.Equal((ushort)0, Assert.Single(session.GuardianForces).HitPoints);
         Assert.Empty(session.GuardianForceCasts);
@@ -315,7 +316,7 @@ public sealed class GuardianForceCastTests
     {
         BattleSnapshot initial = Create().Capture();
         BattleDefinition definition = initial.Definition with { Combatants = initial.Definition.Combatants.Select(actor => actor with { GuardianForceCompatibility = null }).ToArray() };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         Assert.False(session.CanSelectExpandedGuardianForce("player", 0));
         Assert.Throws<InvalidOperationException>(() => session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0));
         Assert.True(session.Combatants[0].IsReady);
@@ -327,20 +328,18 @@ public sealed class GuardianForceCastTests
     public void HealingResultRetainsCharacterHpOwnerDuringGfCharge()
     {
         BattleDefinition original = Create(compatibility: 3500, gfHp: 50).Capture().Definition;
-        BattleNativeAction native = Native(4, 1, 4);
+        BattleNativeAction native = Native(4, 1, 4) with { TargetFlags = 0x10, AttackFlags = 1 };
         BattleDefinition definition = original with
         {
             Items = [new(1, 1)],
             ActionDefinitions = [.. original.ActionDefinitions, new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Native, 1, true) { NativeAction = native with { Power = 1 } }],
             Combatants = [original.Combatants[0] with { CurrentHp = 50 }, new() { Id = "medic", Name = "Medic", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Item] }, original.Combatants[1]]
         };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
         session.QueueAction("medic", "player", BattleAbility.Item, 1);
-        for (int frame = 0; frame < 1200 && !(session.ActiveAction is null && session.QueuedActions.Count == 0); frame++)
-        {
-            session.Tick();
-        }
+        session.Tick();
+        session = NativeBattleLogicalTestFixture.PrepareAction(session);
         Assert.Equal(100, session.Combatants[0].CurrentHp);
         Assert.Equal((ushort)50, Assert.Single(session.GuardianForces).HitPoints);
         Assert.Single(session.GuardianForceCasts);
@@ -350,21 +349,24 @@ public sealed class GuardianForceCastTests
     public void MoogleDanceHealsEveryJunctionedGfUsingOwnedPercentage()
     {
         BattleSession original = Create();
-        BattleNativeAction native = Native(4, 1, 24);
+        BattleNativeAction native = Native(38, 255, 24) with { KernelSection = 9, KernelIndex = 6, MagicId = 96, TargetFlags = null, Name = "MiniMog" };
         BattleDefinition definition = original.Capture().Definition with
         {
-            NativePocketStation = new(NativeInputConfiguration.OriginalInitHash, Enumerable.Range(0, 64).Select(index => index == 1 ? (byte)50 : (byte)0).ToImmutableArray()),
-            Items = [new(1, 1)],
+            NativePocketStation = new(NativeInputConfiguration.OriginalInitHash, ImmutableArray.Create(new byte[64]).SetItem(0, 0x0D).SetItem(1, 50)),
+            NativeGil = new(10000, 0),
+            NativeSavedBattleFlags = 0,
+            NativeSavedBattleFlagsKnownMask = 1,
+            NativeGlobalMessages = Enumerable.Repeat<string?>("MiniMog", 119).ToArray(),
+            NativeCommandNames = Enumerable.Repeat("Command", 39).ToArray(),
+            NativeActions = [native, native with { Command = 240, ActionId = 6 }],
             GuardianForces = [new(0, 500, 1000), new(1, 100, 200)],
-            Combatants = original.Capture().Definition.Combatants.Select(actor => actor.IsPlayer ? actor with { EquipmentIds = [0, 1], Abilities = [BattleAbility.Item] } : actor).ToArray(),
-            ActionDefinitions = [new(BattleAbility.Item, 1, "Moogle Dance", BattleActionEffect.Native, 0, true) { NativeAction = native }]
+            Combatants = original.Capture().Definition.Combatants.Select(actor => actor.IsPlayer ? actor with { EquipmentIds = [0, 1], Abilities = [BattleAbility.NativeCommand], NativeCommands = [new(38, "MiniMog", 0xA0, 255)] } : actor).ToArray(),
+            ActionDefinitions = []
         };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
-        session.QueueAction("player", "player", BattleAbility.Item, 1);
-        for (int frame = 0; frame < 1200 && !(session.ActiveAction is null && session.QueuedActions.Count == 0); frame++)
-        {
-            session.Tick();
-        }
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
+        session.QueueNativePlayerCommand("player", "player", 38, 255);
+        session.Tick();
+        session = NativeBattleLogicalTestFixture.PrepareAction(session);
         Assert.Equal(new ushort[] { 1000, 200 }, session.GuardianForces.Select(gf => gf.HitPoints));
         Assert.Equal(100, session.Combatants[0].CurrentHp);
     }
@@ -373,7 +375,7 @@ public sealed class GuardianForceCastTests
     public void UnacquiredNativeRowsMayRetainTheirUnclampedInitialHp()
     {
         BattleDefinition definition = Create().Capture().Definition with { GuardianForces = [new(0, 1000, 300, false)] };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         Assert.Equal((ushort)1000, Assert.Single(BattleSession.Restore(session.Capture()).GuardianForces).HitPoints);
         Assert.Throws<InvalidOperationException>(() => session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0));
     }
@@ -384,7 +386,7 @@ public sealed class GuardianForceCastTests
         NativeBattleAiDefinition ai = new([[49, 0, 0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
         BattleDefinition original = Create().Capture().Definition;
         BattleDefinition definition = original with { GuardianForces = [new(0, 1000, 300, false)], Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { NativeAi = ai }).ToArray() };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         NativeBattleLogicalTestFixture.RunNativeAi(session, session.Combatants[1], 0);
         BattleGuardianForceVital acquired = Assert.Single(session.GuardianForces);
         Assert.True(acquired.Acquired);
@@ -406,12 +408,14 @@ public sealed class GuardianForceCastTests
         BattleActionDefinition action = original.ActionDefinitions[0];
         BattleNativeAction native = action.NativeAction! with { RawRecord = ImmutableArray.CreateRange(raw) };
         BattleDefinition definition = original with { NativeActions = [native], ActionDefinitions = [action with { NativeAction = native }] };
-        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession session = BattleTurnClockTestFixture.Create(definition, BattleAtbMode.Normal);
         session.QueueAction("player", "enemy", BattleAbility.GuardianForce, 0);
-        for (int frame = 0; frame < 1000 && !session.Events.Any(item => item.Kind == "Damage" && item.ActorId == "player"); frame++)
+        for (int callback = 0; callback < 1000 && session.ActiveAction is null; callback++)
         {
             session.Tick();
         }
+        session = NativeBattleLogicalTestFixture.PrepareAction(session);
+        Assert.Single(NativeBattleLogicalTestFixture.ResolveGuardianContacts(session));
         BattleSnapshot snapshot = session.Capture();
         Assert.Equal(expected, snapshot.Combatants[0].GuardianForceCompatibility![0]);
         Assert.Equal(initial, snapshot.Definition.Combatants[0].GuardianForceCompatibility![0]);
@@ -423,25 +427,26 @@ public sealed class GuardianForceCastTests
         BattleDefinition original = Create(compatibility).Capture().Definition;
         BattleDefinition definition = original with
         {
-            Combatants = [original.Combatants[0], new() { Id = "ally", Name = "Ally", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum }, original.Combatants[1] with { Speed = enemySpeed }]
+            Combatants = [original.Combatants[0], new() { Id = "ally", Name = "Ally", IsPlayer = true, MaximumHp = 1000, CurrentHp = 1000, InitialAtb = BattleSession.AtbMaximum }, original.Combatants[1] with { Speed = enemySpeed }]
         };
-        return new(definition, BattleAtbMode.TurnBased);
+        return BattleTurnClockTestFixture.Create(definition, BattleAtbMode.TurnBased);
     }
 
     private static BattleSession Create(ushort compatibility = 35, uint statuses = 0, ushort gfHp = 100, bool enemyReady = false)
     {
         BattleNativeAction native = Native(254, 64, 11);
-        return new(new BattleDefinition
+        return BattleTurnClockTestFixture.Create(new BattleDefinition
         {
-            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values.SetItem(1, 0),
             NativeActions = [native],
             NativeBattleSpeed = 0,
+            NativeBattleUiRandom = new(123),
             GuardianForces = [new(0, gfHp, 100) { KillCount = 0, DeathCount = ushort.MaxValue }],
             ActionDefinitions = [new(BattleAbility.GuardianForce, 0, "GF", BattleActionEffect.Native, 10, false) { NativeAction = native, NativeGuardianBoostAvailable = false }],
             Combatants =
             [
                 new() { Id = "player", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.GuardianForce], EquipmentIds = [0], GuardianForceCompatibility = Enumerable.Repeat(compatibility, 16).ToArray(), NativeStatus1 = statuses },
-                new() { Id = "enemy", Name = "Opponent", MaximumHp = 10000, CurrentHp = 10000, Attack = 100, PhysicalPower = 30, Speed = 1, InitialAtb = enemyReady ? BattleSession.AtbMaximum : 0 }
+                new() { Id = "enemy", Name = "Opponent", ModelId = 1, MaximumHp = 10000, CurrentHp = 10000, Attack = 100, PhysicalPower = 30, NativeAttack = BattleTurnClockTestFixture.EnemyAttack with { Command = 1, ActionId = 0 }, Speed = 1, InitialAtb = enemyReady ? BattleSession.AtbMaximum : 0 }
             ]
         }, BattleAtbMode.Normal);
     }

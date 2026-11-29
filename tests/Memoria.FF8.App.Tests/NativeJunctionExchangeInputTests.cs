@@ -29,8 +29,8 @@ public sealed class NativeJunctionExchangeInputTests
     [InlineData("3", "character-5")]
     [InlineData("character-3", "gf-5")]
     [InlineData("character--1", "character-5")]
-    [InlineData("character-8", "character-5")]
-    [InlineData("character-3", "character-8")]
+    [InlineData("character-11", "character-5")]
+    [InlineData("character-3", "character-11")]
     [InlineData("character-3", "character-3")]
     [InlineData("character- 3", "character-5")]
     [InlineData("character-3", "character-5 ")]
@@ -46,11 +46,11 @@ public sealed class NativeJunctionExchangeInputTests
         PlayerAction[] malformed =
         [
             action with { Value = -1 },
-            action with { Value = 8 },
+            action with { Value = NativeCharacterVitals.ExtendedRecordCount },
             action with { Text = null },
             action with { Text = "" },
             action with { Text = "-1" },
-            action with { Text = "8" },
+            action with { Text = NativeCharacterVitals.ExtendedRecordCount.ToString(System.Globalization.CultureInfo.InvariantCulture) },
             action with { Text = "3" },
             action with { Text = "character-5" },
             action with { Text = "+5" },
@@ -67,7 +67,9 @@ public sealed class NativeJunctionExchangeInputTests
         ];
         Assert.All(malformed, input => Assert.Throws<ArgumentException>(() => NativeJunctionMenuInput.Validate(input)));
         NativeJunctionMenuInput.Validate(new(PlayerActionKind.ExchangeJunctions, 0, "7"));
-        NativeJunctionMenuInput.Validate(new(PlayerActionKind.ExchangeJunctions, 7, "0"));
+        PlayerAction extended = NativeJunctionMenuProjection.PlayerAction(new("junction-exchange", "character-10", "character-8"));
+        Assert.Equal(new PlayerAction(PlayerActionKind.ExchangeJunctions, 10, "8"), extended);
+        NativeJunctionMenuInput.Validate(extended);
     }
 
     [Fact]

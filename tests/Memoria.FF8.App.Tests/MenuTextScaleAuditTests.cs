@@ -1,5 +1,5 @@
+using System.Globalization;
 using Bitmap = SkiaSharp.SKBitmap;
-using Color = SkiaSharp.SKColor;
 
 using Memoria.FF8.Runtime;
 using Memoria.FF8.GameUi;
@@ -43,13 +43,25 @@ public sealed class MenuTextScaleAuditTests
             {
                 MagazineMenuFixture.AddOwnedPage(controller);
             }
+            UiImageSource itemImage = new(UiImageKind.ItemUseImage, 0);
+            if (screen == "item-image")
+            {
+                controller.Data.Items.Insert(0, new MenuItem { Id = "picture", Name = "Picture", Quantity = 1, UseImage = itemImage });
+            }
             UiView view = controller.BuildView();
             AuditCanvas canvas = new();
             view.Draw(canvas, controller.CreateTheme());
             view.Resize(1280, 720);
             view.Draw(canvas, controller.CreateTheme());
             Assert.Equal(0, canvas.ClipDepth);
-            Assert.True(canvas.TextCount > 0, screen);
+            if (screen == "item-image")
+            {
+                Assert.Equal(new[] { itemImage, itemImage }, canvas.Images);
+            }
+            else
+            {
+                Assert.True(canvas.TextCount > 0, screen);
+            }
             Assert.All(Descendants(view.Root), element => Validate(element.Bounds));
         }
     }
@@ -127,7 +139,8 @@ public sealed class MenuTextScaleAuditTests
             if (screen == "config-keyboard")
             {
                 Assert.False(list.AutoSecondaryWidth);
-                Assert.Equal(0.7f, list.SecondaryWidth);
+                Assert.Equal(0.3f, list.SecondaryWidth);
+                Assert.Equal(UiAlignment.End, list.SecondaryAlignment);
             }
             else
             {
@@ -137,7 +150,7 @@ public sealed class MenuTextScaleAuditTests
     }
 
     [Theory]
-    [InlineData("config-gameplay")]
+    [InlineData("config-combat")]
     [InlineData("config-interface")]
     [InlineData("new-game-options")]
     public void LargeConfigTextHasSeparateColumnsAndFewerRows(string screen)
@@ -174,8 +187,11 @@ public sealed class MenuTextScaleAuditTests
         UiPreferences preferences = new() { UiFontSize = fontSize, TextScale = textScale };
         MenuController controller = new();
         controller.ConnectPreferences(() => preferences, _ => { });
+        controller.Open("config-text", demo: true);
+        controller.Execute(new MenuAction("config", "UI font size", Value: fontSize.ToString(CultureInfo.InvariantCulture)));
+        controller.Execute(new MenuAction("config", "Text scale", Value: textScale.ToString(CultureInfo.InvariantCulture) + "%"));
         controller.Open(screen, demo: true);
-        controller.Data.Settings["Text scale"] = textScale + "%";
+        Assert.Equal(fontSize / 24f * textScale / 100f, controller.TextScale, 5);
         return controller;
     }
 
@@ -201,6 +217,7 @@ public sealed class MenuTextScaleAuditTests
     {
         public int ClipDepth { get; private set; }
         public int TextCount { get; private set; }
+        public List<UiImageSource> Images { get; } = [];
 
         public UiSize MeasureText(string text, float fontSize, float maximumWidth)
         {
@@ -230,6 +247,7 @@ public sealed class MenuTextScaleAuditTests
         public void Image(UiImageSource source, UiRect bounds)
         {
             Validate(bounds);
+            Images.Add(source);
         }
 
         public void MenuPointer(UiRect bounds)

@@ -184,6 +184,11 @@ public sealed partial class MenuController
         {
             junctionPlan = null;
             junctionReview = false;
+            if (junctionTransferModal)
+            {
+                junctionTransferModal = false;
+                junctionFocus = junctionOrigin;
+            }
             Message = J("stale", "The source changed. Select the proposal again to review its current effects.");
         }
         bool accessible = JunctionAccessible;
@@ -537,7 +542,8 @@ public sealed partial class MenuController
         for (int index = 0; index < 3; index++)
         {
             int slot = index;
-            bool empty = Character?.CommandIds.ElementAtOrDefault(index) is null or "0";
+            string? id = Character?.CommandIds.ElementAtOrDefault(index);
+            bool empty = id is null or "0";
             string name = Character?.Commands.ElementAtOrDefault(index + 1) ?? "—";
             bool actionable = empty && Character is { } actor && actor.AvailableCommands.Any(choice => !actor.CommandIds.Contains(choice.Id));
             UiButton command = JunctionButton("command-" + index, actionable ? "" : $"{index + 1}  " + (empty ? "---" : name), () => OpenJunctionEditor("command", "command-" + slot));
@@ -549,6 +555,10 @@ public sealed partial class MenuController
                 attention.Margin = new UiThickness(10, 0, 0, 0);
                 command.Children.Add(attention);
             }
+            else if (!empty)
+            {
+                AddJunctionAssignmentIcon(command, Character?.AvailableCommands.FirstOrDefault(choice => choice.Id == id)?.Icon);
+            }
             Place(commands, command, index + 1);
         }
         Place(body, commands, 1);
@@ -558,7 +568,8 @@ public sealed partial class MenuController
         {
             int slot = index;
             bool locked = index >= (Character?.AbilitySlots ?? 0);
-            bool empty = Character?.AbilityIds.ElementAtOrDefault(index) is null or "0";
+            string? id = Character?.AbilityIds.ElementAtOrDefault(index);
+            bool empty = id is null or "0";
             bool actionable = !locked && empty && Character is { } actor && actor.AvailableAbilities.Any(choice => choice.Id != "0" && !actor.AbilityIds.Contains(choice.Id));
             string name = Character?.Abilities.ElementAtOrDefault(index) ?? "---";
             UiButton passive = JunctionButton("passive-" + index, locked ? "" : $"{index + 1}  " + (empty ? actionable ? "! " + J("empty", "Empty") : "---" : name), () => OpenJunctionEditor("passive", "passive-" + slot));
@@ -583,10 +594,25 @@ public sealed partial class MenuController
                 }
                 passive.Children.Add(attention);
             }
+            else if (!empty)
+            {
+                AddJunctionAssignmentIcon(passive, Character?.AvailableAbilities.FirstOrDefault(choice => choice.Id == id)?.Icon);
+            }
             Place(passives, passive, index);
         }
         Place(body, passives, 3);
         return JunctionPanel(body);
+    }
+
+    private void AddJunctionAssignmentIcon(UiButton button, UiImageSource? source)
+    {
+        if (source is not { } icon)
+        {
+            return;
+        }
+        float size = 16 * TextScale;
+        button.Children.Add(new UiImage { Source = icon, Width = size, Height = size, Margin = new UiThickness(button.TextInset, 0, 0, 0), HorizontalAlignment = UiAlignment.Start, VerticalAlignment = UiAlignment.Center });
+        button.TextInset += size + 4;
     }
 
     private sealed class JunctionSlotAvailabilityRow : UiElement
