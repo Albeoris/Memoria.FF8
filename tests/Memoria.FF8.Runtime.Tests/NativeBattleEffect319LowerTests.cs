@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect319Controller;
+using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -109,7 +110,7 @@ public sealed class NativeBattleEffect319LowerTests
             NativeBattleActionMatrix identity = NativeBattleCuragaMatrices.Identity8DD770();
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(identity, null) };
             memory = NativeBattleEffectTaskMemory.BindArenaBankOwnership(memory, [pool]);
-            NativeBattleEffect319State state = NativeBattleEffect319State.FromColdProcess().WriteDword(0x2505410, Arena).WriteDword(0x25053AC, 0x1D97494);
+            NativeBattleEffect319State state = NativeBattleEffect319State.FromColdProcess().WriteDword(0x2505410, Arena).WriteModelAddress(NativeBattleEffect319Profile.CasterGlobal, OriginalOwner(3), OriginalAliases);
             Frame = new(memory, new(319, 318, new(319, 0x65DB30, 0x65DB40), null, null) { Pools = [pool] }, new(42), state) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
             byte[] spriteData = new byte[38];
             BinaryPrimitives.WriteUInt16LittleEndian(spriteData.AsSpan(8), 10);

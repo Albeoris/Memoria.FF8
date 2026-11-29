@@ -171,7 +171,7 @@ public sealed class NativeBattleEffect167ControllerTests
         (child, _) = child.Append(callback);
         child = child.WriteSlot(0, child.Slots[0].WriteWord(12, unchecked((ushort)age)));
         NativeBattleOriginalEffectState effect = new(167, 166, new(167, Entry, Initializer), new(OriginalOwner(3), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(0), 0, 0), RootDescriptor) { Pools = [root, child] };
-        return new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(42), NativeBattleEffect167State.FromColdProcess().DetachBank(0).DetachBank(1).WriteDword(CasterGlobal, 3).WriteDword(ArenaGlobal, 0x20DFAB8));
+        return new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(42), NativeBattleEffect167State.FromColdProcess().DetachBank(0).DetachBank(1).WriteModelOperand(CasterGlobal, OriginalOwner(3), OriginalAliases).WriteDword(ArenaGlobal, 0x20DFAB8));
     }
 
     internal sealed class Harness

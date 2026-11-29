@@ -1,3 +1,4 @@
+using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
@@ -195,7 +196,7 @@ public sealed class NativeBattleEffect321LowerTests
     public void Actor_age0_capture_repeats_before_pause_and_preserves_saved_padding_masks()
     {
         Fixture fixture = new(0x5985C0) { Flags = 0x201 };
-        fixture.Task(task => task.WriteWord(14, 0).WriteWord(18, 200).WriteWord(20, 3000));
+        fixture.Task(task => task.WriteWord(18, 200).WriteWord(20, 3000));
         fixture.Model = PutWord(fixture.Model.MarkUnknown(18, 2).MarkUnknown(34, 2), 0, 0x2065);
         NativeBattleEffect321Step result = NativeBattleEffect321Lower.Advance(fixture.Frame, fixture.Address, null!, fixture.Inputs());
         Assert.Equal(0x20, Word(result.Frame.State.ReadView(0x221D420, 2), 0));
@@ -209,9 +210,11 @@ public sealed class NativeBattleEffect321LowerTests
     public void Actor_terminal_restores_current_saved_DWORDs_flags_then_contacts_once()
     {
         Fixture fixture = new(0x5985C0);
-        fixture.Task(task => task.WriteWord(12, 67).WriteWord(14, 0).WriteWord(26, 2));
+        fixture.Task(task => task.WriteWord(12, 67));
+        fixture.SetActorContact(2);
         NativeBattleEffectArena saved = PutWord(NativeBattleEffectArena.Clear(), 0, 0x20).Write(4, BitConverter.GetBytes(0x12345678u)).Write(8, BitConverter.GetBytes(0x1122u)).MarkUnknown(10, 2).Write(12, BitConverter.GetBytes(0xABCD0011u)).Write(16, BitConverter.GetBytes(0x22u)).MarkUnknown(18, 2);
-        fixture.Frame = fixture.Frame with { State = fixture.Frame.State.WriteView(0x221D420, saved, 2).WriteView(0x221D424, CopyBytes(saved, 4, NativeBattleEffectArena.Clear(), 0, 16), 16) };
+        NativeBattleEffect321State state = fixture.Frame.State;
+        fixture.Frame = fixture.Frame with { State = state with { SavedActors = state.SavedActors.Add(OriginalOwner(0), NativeBattleStorageSnapshots.Capture(saved)) } };
         fixture.Model = PutWord(fixture.Model, 0, 0x1445);
         NativeBattleEffect321Step result = NativeBattleEffect321Lower.Advance(fixture.Frame, fixture.Address, null!, fixture.Inputs());
         Assert.Equal(2, result.Result);
@@ -227,6 +230,7 @@ public sealed class NativeBattleEffect321LowerTests
     {
         public uint Address => 0x221C610;
         public NativeBattleEffect321Frame Frame;
+        private readonly NativeBattleActionPacketsState? actorPackets;
         public NativeBattleEffect321Resources Resources;
         public NativeBattleEffectArena Model = NativeBattleEffectArena.Clear();
         public uint Flags;
@@ -238,6 +242,15 @@ public sealed class NativeBattleEffect321LowerTests
             pool = pool.WriteSlot(slot, pool.Slots[slot].WriteBytes(12, new byte[24]));
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0() };
             Frame = new(memory, new(321, 320, new(321, 0x597A00, 0x5979E0), null, null) { Pools = [pool] }, new(42), NativeBattleEffect321State.FromColdProcess().DetachBank(1)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
+            if (callback == 0x5985C0)
+            {
+                (actorPackets, BattleActionHeaderReference header) = OriginalPartyEffectPackets(321);
+                BattleModelOwner model = OriginalOwner(0);
+                NativeBattleModulePoolTask task = Read(Frame, Address);
+                task.WriteExecutionReference(14, 2, new BattleExecutionReference.Model(model), OriginalAliases.EncodeOperand(model, 2));
+                SetActorContact(null);
+                Frame = Frame with { Effect = Frame.Effect with { Parameters = new(OriginalOwner(3), 0, BattleModelTargets.From([model]), header, 0, 0) } };
+            }
             byte[] mesh = new byte[40];
             BinaryPrimitives.WriteInt32LittleEndian(mesh, 8);
             byte[] sprite = new byte[48];
@@ -249,6 +262,12 @@ public sealed class NativeBattleEffect321LowerTests
             BinaryPrimitives.WriteUInt16LittleEndian(sprite.AsSpan(42), 0xFFFF);
             Resources = new(null!, null!, new uint[] { 0xCD153C, 0xCD1C24, 0xCD1D5C }.ToImmutableDictionary(address => address, address => new NativeBattleStaticMeshResource(0, address, mesh.ToImmutableArray())), ImmutableDictionary<uint, NativeBattleModuleResource>.Empty.Add(0xCD1390, new(5, 0xCD1390, 48, 0, sprite.ToImmutableArray())), null!, ImmutableDictionary<uint, ImmutableArray<byte>>.Empty);
         }
+        public void SetActorContact(int? index)
+        {
+            BattleExecutionReference.ContactOffset contact = new(index);
+            Read(Frame, Address).WriteExecutionReference(26, 2, contact, contact.EncodeOriginalWord());
+        }
+
         public void Task(Func<NativeBattleModulePoolTask, NativeBattleModulePoolTask> update) => Frame = Write(Frame, Address, update(Read(Frame, Address)));
         public void Fill(int count)
         {
@@ -257,7 +276,7 @@ public sealed class NativeBattleEffect321LowerTests
                 Frame = Frame with { State = Frame.State.WriteDword(NativeBattleEffect321Records.First + (uint)(index * 24), 1) };
             }
         }
-        public NativeBattleEffect321Inputs Inputs() => new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => Flags, null!, (_, _) => Model, _ => NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null), _ => new(null, 100, 160, 108), _ => 0, null!, null!, null!, (frame, operation) =>
+        public NativeBattleEffect321Inputs Inputs() => new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => Flags, _ => actorPackets!, (_, _) => Model, _ => NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null), _ => new(null, 100, 160, 108), _ => 0, null!, null!, null!, (frame, operation) =>
         {
             Operations.Add(operation);
             if (operation is NativeBattleEffect321WriteModelBytes write)

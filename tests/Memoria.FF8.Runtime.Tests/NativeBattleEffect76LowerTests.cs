@@ -120,7 +120,7 @@ public sealed class NativeBattleEffect76LowerTests
     {
         NativeBattleEffect76Frame frame = NativeBattleEffect76ParticleTests.Frame();
         frame = frame with { Effect = frame.Effect with { Pools = [NativeBattleEffectTaskPool.Initialize(0x24C5830, 0x1000, 36, 1)] } };
-        return WriteBytes(frame, 0x24C6658, Long(NativeBattleEffectArena.Clear(), 0, 5), 4);
+        return frame with { State = frame.State.WriteModelOperand(NativeBattleEffect76Profile.CasterGlobal, OriginalOwner(5), OriginalAliases) };
     }
 
     private static NativeBattleEffect76Inputs Inputs(Func<NativeBattleEffect76Frame, BattleModelOwner, byte, short, NativeBattleEffectArena, NativeBattleEffect76PointStep> point, Func<NativeBattleEffect76Frame, NativeBattleEffect76Operation, NativeBattleEffect76Frame> execute) => new(Colors: NativeBattleGteColorInterpolation.CodeConstants45F270, ReadFlags: null!, ReadStep508500: null!, ReadPackets: null!, ReadModel: null!, ReadPoseSource: null!, ReadView: null!, ReadProjection: null!, ReadWorld: null!, ReadPosition8: null!, Point502170: point, ReadCameraPose: null!, ReadEyePadding: null!, ReadTargetPadding: null!, ReadVibrationPlaying4A2900: null!, ReadColor: null!, Execute: execute);

@@ -49,6 +49,17 @@ internal static partial class NativeBattleTypedFixture
         return NativeBattleActionPacketsState.Create(OriginalRoster, NativeBattleRetainedActionPackets.Fresh(), OriginalAliases);
     }
 
+    internal static (NativeBattleActionPacketsState Packets, BattleActionHeaderReference Header) OriginalPartyEffectPackets(ushort effect)
+    {
+        (NativeBattleActionPacketsState packets, BattleActionHeaderReference header) = OriginalPackets().Prepare(new(OriginalOwner(3), 8, 14, -1, 310, effect, null));
+        for (int ordinal = 0; ordinal < 3; ordinal++)
+        {
+            (packets, _) = packets.AppendContact(new(new(OriginalOwner(0), 0, 0, 0, 0, 7, 0), null));
+        }
+        (packets, _) = packets.Publish(3);
+        return (packets, header);
+    }
+
     internal static NativeBattleEffectsState OriginalEffects()
     {
         return NativeBattleEffectsState.Clear(BattleContactTaskStorageContract.OriginalArena);
