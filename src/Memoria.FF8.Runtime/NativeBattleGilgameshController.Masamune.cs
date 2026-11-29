@@ -71,7 +71,7 @@ public static partial class NativeBattleGilgameshController
             }
             Frame = Frame with { Staging = temporary.Staging };
             NativeBattleCameraProjection drawProjection = Projection;
-            NativeBattleStaticMeshContext88Step result = NativeBattleStaticMeshContext88.Draw(Frame.Memory, resource, matrix, drawProjection, context, inputs.Colors, matrixPadding18, pilotIdentity: NativeBattleGilgameshVisuals.Resource(Frame.PresentationIdentity, resource, resource.Address));
+            NativeBattleStaticMeshContext88Step result = NativeBattleStaticMeshContext88.Draw(Frame.Memory, resource, matrix, drawProjection, context, inputs.Colors, matrixPadding18, pilotIdentity: NativeBattleGilgameshVisuals.Resource(WorldIdentity(drawProjection), resource, resource.Address));
             NativeBattleGfGeometryBatch captured = forcedFocal && drawProjection.FocalLength is ushort focal ? NativeBattleGilgameshVisuals.Focal(result.Batch, focal) : result.Batch;
             staging = NativeBattleTemporaryMemory.PublishView(MasamuneStaging, temporary.Address, result.Context, 88);
             Frame = Frame with { Memory = result.Memory, Staging = staging };
@@ -128,7 +128,8 @@ public static partial class NativeBattleGilgameshController
                 Frame = Frame with { Memory = head.Memory, Staging = staging };
                 ushort phase = unchecked((ushort)NativeBattleMasamuneParticles.Word(rows.Arena, record + 4));
                 short angle = ring ? (short)0 : NativeBattleMasamuneParticles.Word(rows.Arena, record + 0x1C);
-                NativeBattleMasamuneSpriteStep drawn = NativeBattleMasamuneSprites.DrawWithPresentation(Frame.Memory, MasamuneStaging, sprite.Address, resource, phase, angle, ring, size, Projection, inputs.ReadCameraPose().Roll, NativeBattleGilgameshVisuals.Row(Frame.PresentationIdentity, rows.Arena, rows.Address, index, resource, resource.Address));
+                NativeBattleCameraProjection spriteProjection = Projection;
+                NativeBattleMasamuneSpriteStep drawn = NativeBattleMasamuneSprites.DrawWithPresentation(Frame.Memory, MasamuneStaging, sprite.Address, resource, phase, angle, ring, size, spriteProjection, inputs.ReadCameraPose().Roll, NativeBattleGilgameshVisuals.Row(WorldIdentity(spriteProjection), rows.Arena, rows.Address, index, resource, resource.Address));
                 Frame = Frame with { Memory = drawn.Memory, Staging = drawn.Staging };
                 Emit(new NativeBattleGilgameshSprites(drawn.Batch));
                 if (!Paused)

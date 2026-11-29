@@ -20,12 +20,12 @@ public sealed class BattleRewardPreviewTests
         using GameAssets assets = new(TestResources.GameDirectory);
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(1).AcquireGuardianForce(2).ToggleGuardianForceJunction(0, 1).ToggleGuardianForceJunction(0, 2).RebuildParty().Rest();
         vitals.GuardianForces[1] = vitals.GuardianForces[1] with { HitPoints = checked((ushort)shivaHpBefore) };
-        GameSession session = new(new GameState { InputConfiguration = assets.ReadNewGameInputConfiguration(), NativeBattleMemory = assets.ReadColdProcessNativeBattleMemory(), Scene = SceneKind.Field, FieldId = 999, CharacterVitals = vitals, CharacterAppearance = assets.ReadNewGameCharacterAppearance(), Economy = assets.ReadNewGameEconomy(), BattleVariables = NativeBattleVariableState.CreateNewGame(), LimitProgress = assets.ReadNewGameLimitProgress(), SavedBattleFlags = assets.ReadNewGameSavedBattleFlags(), PocketStation = assets.ReadNewGamePocketStation(), ScannedModels = assets.ReadNewGameScannedModels(), ShotAvailability = assets.ReadNewGameShotAvailability(), GlobalRandom = assets.ReadNewGameGlobalRandom(), KnownMagic = assets.ReadNewGameKnownMagic() });
-        using GameWorld setup = new(session, assets.GameDirectory);
-        BattleDefinition original = setup.CreateEncounterBattle(512);
-        // Explicit component combat inputs shorten this test without fabricating any defeat/reward receipts.
-        BattleDefinition definition = original with { NativeClockRules = null, Combatants = original.Combatants.Select(actor => actor.IsPlayer ? actor with { Attack = 255, PhysicalPower = 255, Speed = 10_000, InitialAtb = 10_000 } : actor with { CurrentHp = 1, Speed = 1 }).ToArray() };
-        BattleSession active = GameWorld.CreateLiveBattleSession(definition, new GameplayPreferences { AtbMode = BattleAtbMode.Normal }, assets, setup.BattleResources);
+        GameSession session = GameWorld.CreateColdProcess(assets);
+        session.StartNewGame();
+        using GameWorld setup = new(session, assets.GameDirectory, sharedAssets: assets);
+        setup.EnsureField();
+        session.SetCharacterVitals(vitals);
+        BattleSession active = setup.PrepareBattleEntry(512, 0, 0, BattleAtbMode.Normal).Battle;
         string? evidence = Environment.GetEnvironmentVariable("MEMORIA_FF8_ENCOUNTER_FIX_EVIDENCE");
         if (evidence is not null)
         {
@@ -34,23 +34,31 @@ public sealed class BattleRewardPreviewTests
         }
         for (int frame = 0; frame < 1000 && active.Outcome == BattleOutcome.Active; frame++)
         {
-            BattleCombatant? player = active.Combatants.FirstOrDefault(actor => actor.IsPlayer && actor.IsReady);
-            BattleCombatant? enemy = active.Combatants.FirstOrDefault(actor => !actor.IsPlayer && actor.IsAlive);
+            BattleCombatant? player = active.ReadyPlayerCommandOrder.FirstOrDefault();
+            BattleCombatant? enemy = active.Combatants.FirstOrDefault(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable);
             if (player is not null && enemy is not null)
             {
+                // Shorten the combat while earning the defeat and reward through the normal attack.
+                enemy.CurrentHp = 1;
                 active.QueueAttack(player.Id, enemy.Id);
             }
             active.Tick();
         }
         Assert.Equal(BattleOutcome.Victory, active.Outcome);
         // Preserve the original HP owner while supplying the completed component's death/revival state.
-        BattleSnapshot completed = active.Capture();
+        BattleSnapshot completed = active.CaptureForContinuation();
         completed = completed with { GuardianForces = completed.GuardianForces.Select(gf => gf.Id == 1 ? gf with { HitPoints = checked((ushort)shivaHpAfter) } : gf).ToArray() };
-        active = BattleSession.Restore(completed);
-        BattleEncounterOccurrence occurrence = new("reward-preview-component", 512, setup.BattleResources.FormationSourceHash(512), SceneKind.Field, 999, 0, new string('A', 64), null);
+        BattleEncounterOccurrence occurrence = new("reward-preview-component", 512, setup.BattleResources.FormationSourceHash(512), SceneKind.Field, session.State.FieldId, 0, new string('A', 64), null);
         session.SetPendingBattleEncounter(occurrence);
-        session.SetBattle(active.Capture());
-        using GameWorld world = new(session, assets.GameDirectory);
+        session.SetLiveBattle(active);
+        GameState settlement = session.State with
+        {
+            Battle = completed,
+            NativeBattleMemory = active.CaptureRetainedBattleMemory(completed, assets.NativeExecutableHash)
+        };
+        session = new GameSession(settlement);
+        using GameWorld world = new(session, assets.GameDirectory, sharedAssets: assets);
+        active = Assert.IsType<BattleSession>(world.Battle);
         string before = JsonSerializer.Serialize(session.State);
         string preview = JsonSerializer.Serialize(world.PreviewBattleRewards());
         Assert.Equal(preview, JsonSerializer.Serialize(world.PreviewBattleRewards()));

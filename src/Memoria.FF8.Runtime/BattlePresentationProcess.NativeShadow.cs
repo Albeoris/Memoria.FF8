@@ -35,7 +35,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePrimitiveProcess packets = memory.PrimitiveProcess ?? throw new NotSupportedException("Native5088A0 requires its actual common packet cursor.");
         NativeBattlePrimitiveFrame frame = graphics.PrimitiveFrame ?? throw new NotSupportedException("Native5088A0 requires its initialized OT.");
         NativeBattleGfGeometryBatch batch = NativeBattleShadowPackets.EmitBatch5088A0(vertices, model.Color44 ?? throw new NotSupportedException("Native5088A0 requires modelDWORD44."), gouraud, tableBaseBucket, depthShift);
-        if ((callerPilotIdentity ?? NativePilotModelIdentity(0x5088A0, owner)) is { } identity)
+        if ((callerPilotIdentity ?? NativePilotModelIdentity(0x5088A0, owner)) is { } identity && (pilotScreenSpace || NativeBattlePilotVisualGeometry.CanCaptureWorld(projection)))
         {
             System.Numerics.Vector3 World(int corner) => pilotScreenSpace ? new(unchecked((short)vertices[corner].Screen), unchecked((short)(vertices[corner].Screen >> 16)), vertices[corner].Depth) : NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(shape.CameraMatrix, shape.Vertices[corner]), projection);
             int Depth(int corner) => 4 * (vertices[corner].Depth >> 2) - 300;

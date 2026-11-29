@@ -42,6 +42,32 @@ public static class NativeBattleGilgameshPointBurst
 
     public static NativeBattleGilgameshPointStep Step593E80WithPresentation(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshPointResources resources, uint graphicsFlags, Func<NativeBattleVector, NativeBattleModuleProjectedVertex> project45FAA0, NativeBattlePilotVisualIdentity? pilotIdentity = null, Func<NativeBattleVector, System.Numerics.Vector3>? captureWorld = null)
     {
+        return StepRows(task, arena, random, resources, graphicsFlags, project45FAA0, pilotIdentity, point => (captureWorld ?? throw new InvalidDataException("Gilgamesh point capture requires its actual source transform."))(point));
+    }
+
+    internal static NativeBattleGilgameshPointStep StepWithNativeProjection(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshPointResources resources, uint graphicsFlags, Func<NativeBattleActionMatrix> readView, Func<NativeBattleCameraProjection> readProjection, short dqa, int dqb, NativeBattlePilotVisualIdentity? pilotIdentity)
+    {
+        NativeBattleActionMatrix? projectedView = null;
+        NativeBattleCameraProjection? projectedCamera = null;
+        return StepRows(task, arena, random, resources, graphicsFlags, Project, pilotIdentity, CaptureWorld);
+
+        NativeBattleModuleProjectedVertex Project(NativeBattleVector point)
+        {
+            projectedView = readView();
+            projectedCamera = readProjection();
+            return NativeBattleModuleProjection.Project45FAA0(projectedView, point, projectedCamera, dqa, dqb);
+        }
+
+        System.Numerics.Vector3? CaptureWorld(NativeBattleVector point)
+        {
+            NativeBattleActionMatrix view = projectedView ?? throw new InvalidDataException("Gilgamesh point capture requires its already-used native transform.");
+            NativeBattleCameraProjection projection = projectedCamera ?? throw new InvalidDataException("Gilgamesh point capture requires its already-used native camera.");
+            return NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(view, point), projection) : null;
+        }
+    }
+
+    private static NativeBattleGilgameshPointStep StepRows(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshPointResources resources, uint graphicsFlags, Func<NativeBattleVector, NativeBattleModuleProjectedVertex> project45FAA0, NativeBattlePilotVisualIdentity? pilotIdentity, Func<NativeBattleVector, System.Numerics.Vector3?> captureWorld)
+    {
         if (task.Callback != 0x593E80 || task.PayloadLength != 24)
         {
             throw new InvalidDataException("Native593E80 requires its actual raw task.");
@@ -129,9 +155,8 @@ public static class NativeBattleGilgameshPointBurst
             {
                 BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(8), projected.Screen);
                 primitive = new(17 + (projected.Depth >> 4), [0x02000000, color, projected.Screen], [0, 0, 0, 0]) { PhysicalWriteMask = mask };
-                if (pilotIdentity is { } parent)
+                if (pilotIdentity is { } parent && captureWorld(point) is { } world)
                 {
-                    System.Numerics.Vector3 world = (captureWorld ?? throw new InvalidDataException("Gilgamesh point capture requires its actual source transform."))(point);
                     NativeBattlePilotVisualIdentity row = NativeBattleGilgameshVisuals.Row(parent, arena, NativeBattleEffectNodeMemory.ArenaAddress + 0x2F800, index, resources.Colors, 0xCD0428)!.Value;
                     primitive = primitive with { PilotGeometry = new(row, world, world, world, world, 4) { ScreenOffsets = [default, new(8, 0), new(0, 8), new(8, 8)], SourceDepths = System.Numerics.Vector4.Zero, UseSourceDepths = true } };
                 }

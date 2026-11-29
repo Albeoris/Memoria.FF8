@@ -35,7 +35,7 @@ public static class NativeBattleRawGeometryPackets
         NativeBattleProjectedVertex[]? projectionBuffer = null;
         NativeBattleProjectedVertex[]? scratchBuffer = null;
         BattleSceneScreenPoint[]? coordinateBuffer = null;
-        NativeBattlePilotModelPose? modelPose = pilotIdentity is { } modelIdentity && !pilotScreenSpace ? NativeBattlePilotModelPose.Capture(meshes, matrices, projection, modelIdentity, 257, true, pilotContinuous) : null;
+        NativeBattlePilotModelPose? modelPose = pilotIdentity is { } modelIdentity && !pilotScreenSpace && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? NativeBattlePilotModelPose.Capture(meshes, matrices, projection, modelIdentity, 257, true, pilotContinuous) : null;
         try
         {
             for (int index = 0; index < meshes.Length; index++)
@@ -79,15 +79,11 @@ public static class NativeBattleRawGeometryPackets
                     }
                 }
                 publishProjectedScratch?.Invoke((scratchBuffer ?? projectionBuffer).AsSpan(0, count));
-                IReadOnlyList<System.Numerics.Vector3>? world = null;
+                IReadOnlyList<System.Numerics.Vector3>? world = modelPose is null ? null : modelPose.Positions(index);
                 NativeBattlePilotVisualIdentity? meshIdentity = null;
-                if (pilotIdentity is { } identity)
+                if (pilotIdentity is { } identity && (pilotScreenSpace || modelPose is not null))
                 {
                     meshIdentity = identity with { ResourceGeneration = NativeBattlePilotVisualLifetimes.EpochFor(mesh), Primitive = unchecked(identity.Primitive * 257 + index) };
-                    if (!pilotScreenSpace)
-                    {
-                        world = modelPose!.Positions(index);
-                    }
                 }
                 // Packet and pilot builders copy their published values before the next mesh reuses this storage.
                 var projectedVertices = new ArraySegment<NativeBattleProjectedVertex>(projectionBuffer, 0, count);

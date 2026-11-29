@@ -27,11 +27,12 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePoseSource source = resource.PoseSource ?? throw new NotSupportedException("Zantetsuken body requires its actual current skeleton.");
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Zantetsuken body requires its retained camera.");
         NativeBattleCameraProjection projection = camera.Projection ?? throw new NotSupportedException("Zantetsuken body requires its current projection.");
+        NativeBattlePilotVisualIdentity? worldIdentity = NativeBattleGilgameshVisuals.WorldIdentity(frame.PresentationIdentity, projection);
         NativeBattlePackedMatrix32 packedView = camera.CapturePackedView1D97778();
         if ((actor.Flags0 & 0x20) == 0)
         {
             NativeBattleShadowSource shadowSource = this.resources.NativeGraphics?.Rules.ShadowSource ?? throw new NotSupportedException("Zantetsuken shadow requires its original template.");
-            NativeBattleShadowDrawStep shadow = NativeBattleShadowDrawing.Prepare5088A0(RequireNativeZantetsukenStaging(frame), new(frame.Memory.GeometryRegisters ?? throw new NotSupportedException("Zantetsuken shadow requires its current geometry registers."), frame.Memory.ScriptedColorRegisters ?? throw new NotSupportedException("Zantetsuken shadow requires its current arithmetic registers.")), actor, projection, frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken shadow requires its depth-cue controls."), shadowSource, this.resources.NativeGraphics?.PrimitiveCapabilities?.GouraudAlpha ?? throw new NotSupportedException("Zantetsuken shadow requires its current primitive capabilities."), 4121, 16, NativeBattleGilgameshVisuals.Resource(frame.PresentationIdentity is { } shadowIdentity ? shadowIdentity with { ModelOwner = index } : null, shadowSource, 0x5088A0));
+            NativeBattleShadowDrawStep shadow = NativeBattleShadowDrawing.Prepare5088A0(RequireNativeZantetsukenStaging(frame), new(frame.Memory.GeometryRegisters ?? throw new NotSupportedException("Zantetsuken shadow requires its current geometry registers."), frame.Memory.ScriptedColorRegisters ?? throw new NotSupportedException("Zantetsuken shadow requires its current arithmetic registers.")), actor, projection, frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Zantetsuken shadow requires its depth-cue controls."), shadowSource, this.resources.NativeGraphics?.PrimitiveCapabilities?.GouraudAlpha ?? throw new NotSupportedException("Zantetsuken shadow requires its current primitive capabilities."), 4121, 16, NativeBattleGilgameshVisuals.Resource(worldIdentity is { } shadowIdentity ? shadowIdentity with { ModelOwner = index } : null, shadowSource, 0x5088A0));
             frame = frame with { Staging = shadow.Staging, Memory = frame.Memory with { GeometryRegisters = shadow.Registers.Geometry, ScriptedColorRegisters = shadow.Registers.Colors } };
             frame = AppendNativeZantetsukenPackets(ref graphics, frame, shadow.Batch);
             frame = PublishNativeZantetsukenTemporary(frame, RequireNativeZantetsukenStaging(frame), shadow.TemporaryAddress, shadow.Temporary78, 0x78, true);
@@ -46,7 +47,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattleActionMatrix alternate = NativeBattleGfMatrices.Compose56C2F0(packedView.ReadMatrix(), NativeBattleGilgameshZantetsukenActors.ReadMatrix(row).ReadMatrix());
         ImmutableArray<NativeBattleActionMatrix> bones = NativeBattleBodyBoneMatrices.Require(actor, source);
         ImmutableArray<NativeBattleZantetsukenRenderObject> objects = NativeBattleActorMaterialGeometry.PrepareBody(resource, actor).Select(mesh => new NativeBattleZantetsukenRenderObject(mesh, null)).ToImmutableArray();
-        NativeBattlePilotVisualIdentity? actorIdentity = NativeBattleGilgameshVisuals.ActorResource(frame.PresentationIdentity, resource, index);
+        NativeBattlePilotVisualIdentity? actorIdentity = NativeBattleGilgameshVisuals.ActorResource(worldIdentity, resource, index);
         uint mask = (actor.SequenceState ?? throw new NotSupportedException("Zantetsuken body requires its actual object mask.")).MeshMask124;
         (uint scratchAddress, int scratchLength) = NativeZantetsukenScratch();
         RequireNativeZantetsukenVertexBounds(objects, mask, scratchLength);
@@ -77,6 +78,7 @@ public sealed partial class BattlePresentationProcess
         frame = PublishNativeZantetsukenTemporary(frame, allocation.Staging, allocation.Address, temporary, 472, false);
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Zantetsuken stage requires its current camera.");
         NativeBattleCameraProjection projection = camera.Projection ?? throw new NotSupportedException("Zantetsuken stage requires its published projection.");
+        NativeBattlePilotVisualIdentity? worldIdentity = NativeBattleGilgameshVisuals.WorldIdentity(frame.PresentationIdentity, projection);
         NativeBattlePackedMatrix32 main = camera.CapturePackedView1D97778();
         NativeBattleActionMatrix local = NativeBattleCuragaMatrices.Identity8DD770() with { Z = unchecked((short)task.ReadWord(0x20)) };
         NativeBattlePackedMatrix32 alternate = NativeBattlePackedMatrix32.FromMatrix(NativeBattleGfMatrices.Compose56C2F0(main.ReadMatrix(), local), null);
@@ -109,7 +111,7 @@ public sealed partial class BattlePresentationProcess
             temporary = NativeBattleTemporaryMemory.ReadView(staging, allocation.Address, 472);
             NativeBattleEffectArena scratch = NativeBattleTemporaryMemory.ReadView(staging, scratchAddress, scratchLength);
             NativeBattleZantetsukenStageOrdering ordering = resources.StageOrderPairs[groupIndex];
-            NativeBattleZantetsukenRenderInputs inputs = new(main, alternate, matrices, bone => NativeZantetsukenBonePadding(source, decoded, bone), projection, this.resources.NativeGraphics?.Rules.SummonColors ?? throw new NotSupportedException("Zantetsuken stage requires its original geometry constants."), allocation.Address, scratchAddress, null, null, checked((int)ordering.Bucket), checked((byte)ordering.Shift), resources.ClipIndices) { PilotIdentity = NativeBattleGilgameshVisuals.Resource(frame.PresentationIdentity, source, 0, groupIndex) };
+            NativeBattleZantetsukenRenderInputs inputs = new(main, alternate, matrices, bone => NativeZantetsukenBonePadding(source, decoded, bone), projection, this.resources.NativeGraphics?.Rules.SummonColors ?? throw new NotSupportedException("Zantetsuken stage requires its original geometry constants."), allocation.Address, scratchAddress, null, null, checked((int)ordering.Bucket), checked((byte)ordering.Shift), resources.ClipIndices) { PilotIdentity = NativeBattleGilgameshVisuals.Resource(worldIdentity, source, 0, groupIndex) };
             NativeBattleZantetsukenRenderStep drawn = NativeBattleZantetsukenRendering.DrawStage(frame.Memory, temporary, scratch, objects, inputs, group.ColorFlags, group.ColorDepth);
             frame = frame with { Memory = drawn.Memory, Staging = NativeBattleTemporaryMemory.PublishView(staging, scratchAddress, drawn.VertexScratch, scratchLength) };
             frame = PublishNativeZantetsukenTemporary(frame, RequireNativeZantetsukenStaging(frame), allocation.Address, drawn.Temporary1D8, 472, false);

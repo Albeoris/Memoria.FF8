@@ -136,7 +136,7 @@ public sealed class NativeBattleGilgameshOccurrenceTests
         }
         else
         {
-            var spawned = NativeBattleGilgameshParticles.StepRows(programs[0], frame.Memory.Arena!, frame.Random, NativeBattleGilgameshParticlesTests.Resources(), view, new(view, 288, 160, 108), 0, null, storage);
+            var spawned = NativeBattleGilgameshParticles.StepRows(programs[0], frame.Memory.Arena!, frame.Random, NativeBattleGilgameshParticlesTests.Resources(), view, new(view, 288, 160, 108), 0, pilotIdentity: null, worldIdentity: null, hosted: storage);
             frame = frame with { Random = spawned.Random };
             var high = children.Slots.Where(task => task.Callback == 0x591850).First();
             var highGroup = rows.ReadGroup(high)!;

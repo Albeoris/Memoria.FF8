@@ -18,7 +18,7 @@ public static class NativeBattleRawModelBodyDrawing
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
         int bytesWritten = 0;
-        NativeBattlePilotModelPose? modelPose = pilotIdentity is { } identity && !pilotScreenSpace ? NativeBattlePilotModelPose.Capture(meshes, bones, projection, identity, 397, false, pilotContinuous) : null;
+        NativeBattlePilotModelPose? modelPose = pilotIdentity is { } identity && !pilotScreenSpace && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? NativeBattlePilotModelPose.Capture(meshes, bones, projection, identity, 397, false, pilotContinuous) : null;
         for (int index = 0; index < meshes.Length; index++)
         {
             if ((objectMask & (1u << (index & 31))) == 0)
@@ -58,8 +58,12 @@ public static class NativeBattleRawModelBodyDrawing
                 BinaryPrimitives.WriteUInt32LittleEndian(scratch.AsSpan(index * 8), vertices[index].Screen);
                 BinaryPrimitives.WriteUInt32LittleEndian(scratch.AsSpan(index * 8 + 4), vertices[index].DepthAndClip);
             }
-            System.Numerics.Vector3[]? world = pilotIdentity is null || pilotScreenSpace ? null : mesh.Vertices.Select(vertex => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(bones[vertex.Bone], vertex.Position), projection)).ToArray();
-            modelPose ??= pilotIdentity is { } identity && !pilotScreenSpace ? NativeBattlePilotModelPose.Capture([mesh], bones, projection, identity, 1, false, pilotContinuous) : null;
+            System.Numerics.Vector3[]? world = null;
+            if (pilotIdentity is { } identity && !pilotScreenSpace && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection))
+            {
+                world = mesh.Vertices.Select(vertex => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(bones[vertex.Bone], vertex.Position), projection)).ToArray();
+                modelPose ??= NativeBattlePilotModelPose.Capture([mesh], bones, projection, identity, 1, false, pilotContinuous);
+            }
             body = NativeBattleRawGeometryPackets.EmitProjected5099D0(mesh.Polygons, vertices, color, tableBaseBucket, depthShift, depthCue, null, colors, pilotWorldVertices: world, pilotIdentity: pilotIdentity, pilotScreenSpace: pilotScreenSpace, pilotContinuous: pilotContinuous, modelPose: modelPose);
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();

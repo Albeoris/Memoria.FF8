@@ -13,6 +13,11 @@ public static partial class NativeBattleGilgameshCommonParticles
 
     public static NativeBattleGilgameshParticleStep StepWithPresentation(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshCommonParticleResources resources, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
+        return StepRows(task, arena, random, resources, worldView, projection, graphicsFlags, pilotIdentity, pilotIdentity);
+    }
+
+    internal static NativeBattleGilgameshParticleStep StepRows(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshCommonParticleResources resources, NativeBattleActionMatrix worldView, NativeBattleCameraProjection projection, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity, NativeBattlePilotVisualIdentity? worldIdentity)
+    {
         ValidateTask(task);
         if (task.Callback is not (0x593770 or 0x5939C0))
         {
@@ -65,8 +70,8 @@ public static partial class NativeBattleGilgameshCommonParticles
             NativeBattleModuleDraw draw = new(NativeBattleModuleDrawKind.Sprite, 0)
             {
                 Resource = resources.Sprite,
-                PilotProjection = pilotIdentity.HasValue ? projection : null,
-                PilotIdentity = NativeBattleGilgameshVisuals.Row(pilotIdentity, arena, checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)bank), index, resources.Sprite, resources.Sprite.Address),
+                PilotProjection = worldIdentity.HasValue ? projection : null,
+                PilotIdentity = NativeBattleGilgameshVisuals.Row(worldIdentity, arena, checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)bank), index, resources.Sprite, resources.Sprite.Address),
                 SpriteFrame = frame,
                 Phase = unchecked((ushort)phase),
                 Anchor = new(Word(arena, record + 8), Word(arena, record + 10), Word(arena, record + 12), 0),

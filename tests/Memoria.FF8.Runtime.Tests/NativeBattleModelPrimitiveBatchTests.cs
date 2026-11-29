@@ -25,6 +25,12 @@ public sealed class NativeBattleModelPrimitiveBatchTests
         NativeBattleModelPrimitiveBatch actual = EmitBatch(mesh);
         Assert.Equal(130, actual.Count);
         Assert.Equal(expected.Length, actual.Count);
+        NativeBattlePilotModelPose expectedPose = Assert.IsType<NativeBattlePilotModelPose>(expected[0].PilotGeometry?.ModelPose);
+        NativeBattlePilotModelPose actualPose = Assert.IsType<NativeBattlePilotModelPose>(actual.ReadPilot(0).ModelPose);
+        NativeBattlePilotVisualGeometry?[] expectedSurfaces = expectedPose.Geometry().Select(reference => reference.ToGeometry()).ToArray();
+        NativeBattlePilotVisualGeometry?[] actualSurfaces = actualPose.Geometry().Select(reference => reference.ToGeometry()).ToArray();
+        Assert.Equal(mesh.Polygons.Length, expectedSurfaces.Length);
+        Assert.Equal(expectedSurfaces, actualSurfaces);
         for (int index = 0; index < actual.Count; index++)
         {
             NativeBattleGeometryPrimitive primitive = expected[index];
@@ -34,7 +40,11 @@ public sealed class NativeBattleModelPrimitiveBatchTests
             Assert.True(primitive.VertexPayload4.AsSpan().SequenceEqual(value.VertexPayload4.AsSpan()));
             Assert.True(primitive.ProjectedCoordinates!.Value.AsSpan().SequenceEqual(value.ProjectedCoordinates!.Value.AsSpan()));
             Assert.Equal(primitive.PhysicalWriteMask, value.PhysicalWriteMask);
-            Assert.Equal(primitive.PilotGeometry, value.PilotGeometry);
+            NativeBattlePilotVisualGeometry expectedPilot = Assert.IsType<NativeBattlePilotVisualGeometry>(primitive.PilotGeometry);
+            NativeBattlePilotVisualGeometry actualPilot = Assert.IsType<NativeBattlePilotVisualGeometry>(value.PilotGeometry);
+            Assert.Same(expectedPose, expectedPilot.ModelPose);
+            Assert.Same(actualPose, actualPilot.ModelPose);
+            Assert.Equal(expectedPilot with { ModelPose = null }, actualPilot with { ModelPose = null });
             Assert.Same(primitive.ModelTextureOwner, value.ModelTextureOwner);
             Assert.Same(primitive.SceneCapture, value.SceneCapture);
             Assert.Equal(primitive.PresentationActorId, value.PresentationActorId);

@@ -179,6 +179,55 @@ public sealed class NativeBattleGilgameshPointBurstTests
         Assert.Equal(a.Corner(0), NativeBattlePilotVisualGeometry.SampleCorner(a, b, 0, 0.5f));
     }
 
+    [Fact]
+    public void Native_point_capture_preserves_admitted_packets_and_births_with_a_singular_view()
+    {
+        NativeBattleCameraPose pose = new(new(0, 0, 0), new(0, 0, 0), 200, 0);
+        NativeBattleActionMatrix view = NativeBattlePoseMatrices.CameraView(pose);
+        NativeBattleCameraProjection projection = new(view, 200, 160, 108);
+        NativeBattleActionMatrix worldView = view with { Z = 2000 };
+        NativeBattleGilgameshPointResources resources = Resources();
+        NativeBattlePilotVisualIdentity owner = new(327, 0x21FFD68, 3, 7, 0);
+        NativeBattleEffectArena arena = NativeBattleEffectArena.Clear();
+        for (int index = 0; index < 199; index++)
+        {
+            arena = WriteDword(arena, 0x2F800 + index * 32, 2);
+        }
+        uint bank = NativeBattleEffectNodeMemory.ArenaAddress + 0x2F800;
+        NativeBattlePilotVisualIdentity previous = NativeBattlePilotVisualLifetimes.Identity(owner.Effect, arena, bank, 199);
+        int viewReads = 0;
+        int projectionReads = 0;
+
+        NativeBattleGilgameshPointStep dormant = NativeBattleGilgameshPointBurst.StepWithNativeProjection(Task(41), arena, new(1), resources, 0x200, ReadView, ReadProjection, 0, 0, owner);
+        Assert.Empty(dormant.Packets.Attempts);
+        Assert.Equal(0, viewReads);
+        Assert.Equal(0, projectionReads);
+
+        NativeBattleGilgameshPointStep plain = NativeBattleGilgameshPointBurst.Step593E80(Task(0), NativeBattleTestSnapshots.Independent(arena), new(1), resources, 0, point => NativeBattleModuleProjection.Project45FAA0(worldView, point, projection, 0, 0));
+        NativeBattleGilgameshPointStep actual = NativeBattleGilgameshPointBurst.StepWithNativeProjection(Task(0), arena, new(1), resources, 0, ReadView, ReadProjection, 0, 0, owner);
+        Assert.Equal(1, viewReads);
+        Assert.Equal(1, projectionReads);
+        Assert.Equal(12, actual.Packets.AllocationBytes);
+        NativeBattleGeometryPrimitive primitive = Assert.IsType<NativeBattleGeometryPrimitive>(Assert.Single(actual.Packets.Attempts).Primitive);
+        Assert.Null(primitive.PilotGeometry);
+        Assert.Equal(NativeBattleTestSnapshots.Json(plain.Packets), NativeBattleTestSnapshots.Json(actual.Packets));
+        Assert.Equal(NativeBattleTestSnapshots.Json(plain.Arena), NativeBattleTestSnapshots.Json(actual.Arena));
+        Assert.Equal(plain.Random, actual.Random);
+        Assert.NotEqual(previous.Generation, NativeBattlePilotVisualLifetimes.Identity(owner.Effect, actual.Arena, bank, 199).Generation);
+
+        NativeBattleActionMatrix ReadView()
+        {
+            viewReads++;
+            return worldView;
+        }
+
+        NativeBattleCameraProjection ReadProjection()
+        {
+            projectionReads++;
+            return projection;
+        }
+    }
+
     private static NativeBattleGilgameshPointStep Step(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, uint flags, Func<NativeBattleVector, NativeBattleModuleProjectedVertex> project) => NativeBattleGilgameshPointBurst.Step593E80(task, arena, new(1), Resources(), flags, project);
     private static NativeBattleModulePoolTask Task(ushort counter) => new NativeBattleModulePoolTask(1, 0, null, 0x593E80, new byte[24].ToImmutableArray()).WriteWord(12, counter);
 

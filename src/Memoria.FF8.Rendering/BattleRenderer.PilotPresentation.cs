@@ -235,6 +235,12 @@ public sealed partial class BattleRenderer
             fallbackCount++;
             fallbackReason = "The completed interval contains a noninvertible native camera pose basis.";
         }
+        else if ((earlier.PilotProjection is { View: not null } earlierProjection && !NativeBattlePilotVisualGeometry.CanCaptureWorld(earlierProjection))
+            || (later.PilotProjection is { View: not null } laterProjection && !NativeBattlePilotVisualGeometry.CanCaptureWorld(laterProjection)))
+        {
+            fallbackCount++;
+            fallbackReason = "The completed interval contains a noninvertible native camera view.";
+        }
         return new(earlier, later, fallbackReason, fallbackCount);
 
         void Check(NativeBattlePreparedPrimitiveFrame frame)

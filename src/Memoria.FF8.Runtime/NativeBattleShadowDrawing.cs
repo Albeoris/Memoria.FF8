@@ -44,7 +44,8 @@ public static class NativeBattleShadowDrawing
             temporary = temporary.Write(0x70, DwordBytes(flags)).Write(0x74, DwordBytes(registers.Colors.Ir0!.Value));
             projected[vertex] = new(screen, unchecked((ushort)depth), flags);
         }
-        NativeBattleGfGeometryBatch batch = NativeBattleShadowPackets.EmitBatch5088A0(projected, color44, gouraud, tableBaseBucket, depthShift, pilotIdentity is null ? null : shape.Vertices.Select(vertex => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(shape.CameraMatrix, vertex), projection)).ToArray(), pilotIdentity);
+        System.Numerics.Vector3[]? pilotWorld = pilotIdentity.HasValue && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? shape.Vertices.Select(vertex => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(shape.CameraMatrix, vertex), projection)).ToArray() : null;
+        NativeBattleGfGeometryBatch batch = NativeBattleShadowPackets.EmitBatch5088A0(projected, color44, gouraud, tableBaseBucket, depthShift, pilotWorld, pilotIdentity);
         return new(staging, registers, temporary, allocation.Address, batch);
     }
 

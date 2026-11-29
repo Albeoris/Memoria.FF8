@@ -10,6 +10,11 @@ public sealed partial record NativeBattleGraphicsResource
 
 internal static class NativeBattleGilgameshVisuals
 {
+    internal static NativeBattlePilotVisualIdentity? WorldIdentity(NativeBattlePilotVisualIdentity? parent, NativeBattleCameraProjection projection)
+    {
+        return parent.HasValue && NativeBattlePilotVisualGeometry.CanCaptureWorld(projection) ? parent : null;
+    }
+
     internal static NativeBattlePilotVisualIdentity? Resource(NativeBattlePilotVisualIdentity? parent, object resource, long address, int role = 0)
     {
         return parent is { } identity ? identity with { ResourceGeneration = unchecked(((NativeBattlePilotVisualLifetimes.EpochFor(resource) * 397 ^ identity.ResourceGeneration) * 397 ^ address) * 397 ^ role), Primitive = unchecked(identity.Primitive * 397 + role) } : null;

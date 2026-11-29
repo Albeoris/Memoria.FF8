@@ -15,10 +15,10 @@ public static partial class NativeBattleGilgameshParticles
 
     public static NativeBattleGilgameshParticleStep StepWithPresentation(NativeBattleModulePoolTask task, NativeBattleEffectArena arena, NativeCrtRandomState random, NativeBattleGilgameshParticleResources resources, NativeBattleActionMatrix view, NativeBattleCameraProjection projection, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
-        return StepRows(task, arena, random, resources, view, projection, graphicsFlags, pilotIdentity, null);
+        return StepRows(task, arena, random, resources, view, projection, graphicsFlags, pilotIdentity, pilotIdentity, null);
     }
 
-    internal static NativeBattleGilgameshParticleStep StepRows(NativeBattleModulePoolTask task, NativeBattleEffectArena original, NativeCrtRandomState random, NativeBattleGilgameshParticleResources resources, NativeBattleActionMatrix view, NativeBattleCameraProjection projection, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity, NativeBattleGilgameshAttackStorage? hosted)
+    internal static NativeBattleGilgameshParticleStep StepRows(NativeBattleModulePoolTask task, NativeBattleEffectArena original, NativeCrtRandomState random, NativeBattleGilgameshParticleResources resources, NativeBattleActionMatrix view, NativeBattleCameraProjection projection, uint graphicsFlags, NativeBattlePilotVisualIdentity? pilotIdentity, NativeBattlePilotVisualIdentity? worldIdentity, NativeBattleGilgameshAttackStorage? hosted)
     {
         if (task.PayloadLength != 24 || task.Callback is not (0x5915C0 or 0x591850 or 0x591B80))
         {
@@ -84,8 +84,8 @@ public static partial class NativeBattleGilgameshParticles
             NativeBattleModuleDraw draw = new(NativeBattleModuleDrawKind.Sprite, 0)
             {
                 Resource = resource,
-                PilotProjection = pilotIdentity.HasValue ? projection : null,
-                PilotIdentity = NativeBattleGilgameshVisuals.Row(pilotIdentity, arena, rows.Address, index, resource, resource.Address),
+                PilotProjection = worldIdentity.HasValue ? projection : null,
+                PilotIdentity = NativeBattleGilgameshVisuals.Row(worldIdentity, arena, rows.Address, index, resource, resource.Address),
                 SpriteFrame = frame,
                 Phase = streaks ? (ushort)0 : unchecked((ushort)phase),
                 Anchor = new(Word(arena, record + 8), Word(arena, record + 10), Word(arena, record + 12), 0),

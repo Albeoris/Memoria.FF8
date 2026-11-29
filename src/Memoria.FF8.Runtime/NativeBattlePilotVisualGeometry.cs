@@ -146,29 +146,37 @@ public sealed record NativeBattlePilotVisualGeometry(NativeBattlePilotVisualIden
         return new(earlier, later, alpha, NativeBattlePilotCornerSampler.Selection.Interpolate);
     }
 
-    private sealed record InverseView(Matrix4x4 Matrix);
+    private sealed record InverseView(Matrix4x4? Matrix);
     private static readonly ConditionalWeakTable<NativeBattleCameraProjection, InverseView> inverseViews = new();
+
+    /// <summary>Whether the emitted view can recover world coordinates for optional presentation geometry.</summary>
+    public static bool CanCaptureWorld(NativeBattleCameraProjection projection)
+    {
+        return GetInverseView(projection).Matrix.HasValue;
+    }
 
     public static Vector3 CameraToWorld(Vector3 point, NativeBattleCameraProjection projection)
     {
-        return Vector3.Transform(point, InverseProjection(projection).Matrix);
+        return Vector3.Transform(point, InverseProjection(projection));
     }
 
     public static Vector3 CameraToWorldDirection(Vector3 direction, NativeBattleCameraProjection projection)
     {
-        return Vector3.TransformNormal(direction, InverseProjection(projection).Matrix);
+        return Vector3.TransformNormal(direction, InverseProjection(projection));
     }
 
-    private static InverseView InverseProjection(NativeBattleCameraProjection projection)
+    private static Matrix4x4 InverseProjection(NativeBattleCameraProjection projection)
     {
-        return inverseViews.GetValue(projection, value =>
+        return GetInverseView(projection).Matrix ?? throw new InvalidOperationException("Pilot geometry requires an invertible native view.");
+    }
+
+    private static InverseView GetInverseView(NativeBattleCameraProjection projection)
+    {
+        return inverseViews.GetValue(projection, static value =>
         {
             NativeBattleActionMatrix view = value.View ?? throw new InvalidOperationException("Pilot geometry requires the emitted native view.");
-            if (!Matrix4x4.Invert(ViewMatrix(view), out Matrix4x4 matrix))
-            {
-                throw new InvalidOperationException("Pilot geometry requires an invertible native view.");
-            }
-            return new(matrix);
+            view.Validate();
+            return new(HasFullRankRotation(view) && Matrix4x4.Invert(ViewMatrix(view), out Matrix4x4 matrix) ? matrix : null);
         });
     }
 
@@ -207,7 +215,13 @@ public sealed record NativeBattlePilotVisualGeometry(NativeBattlePilotVisualIden
 
     public static bool CanSampleProjection(NativeBattleCameraPose earlierPose, NativeBattleCameraPose laterPose)
     {
-        return Matrix4x4.Invert(ViewMatrix(NativeBattlePoseMatrices.CameraView(earlierPose)), out _) && Matrix4x4.Invert(ViewMatrix(NativeBattlePoseMatrices.CameraView(laterPose)), out _);
+        return CanInvertPose(earlierPose) && CanInvertPose(laterPose);
+
+        static bool CanInvertPose(NativeBattleCameraPose pose)
+        {
+            NativeBattleActionMatrix view = NativeBattlePoseMatrices.CameraView(pose);
+            return HasFullRankRotation(view) && Matrix4x4.Invert(ViewMatrix(view), out _);
+        }
     }
 
     public static NativeBattleCameraProjection SampleProjection(NativeBattleCameraProjection earlier, NativeBattleCameraProjection later, NativeBattleCameraPose earlierPose, NativeBattleCameraPose laterPose, float alpha)
@@ -242,12 +256,23 @@ public sealed record NativeBattlePilotVisualGeometry(NativeBattlePilotVisualIden
 
         static Matrix4x4 Residual(NativeBattleActionMatrix baseline, NativeBattleActionMatrix actual)
         {
-            if (!Matrix4x4.Invert(RotationOnly(baseline), out Matrix4x4 inverse))
+            if (!HasFullRankRotation(baseline) || !Matrix4x4.Invert(RotationOnly(baseline), out Matrix4x4 inverse))
             {
                 throw new InvalidOperationException("Compatible camera motion requires an invertible pose basis.");
             }
             return inverse * RotationOnly(actual);
         }
+    }
+
+    private static bool HasFullRankRotation(NativeBattleActionMatrix view)
+    {
+        // Floating-point cancellation can hide a linear dependence between the native Q12 rows.
+        // Widen before multiplying: even the sum of six signed WORD triple products fits in a long.
+        ImmutableArray<short> r = view.Rotation;
+        long minor0 = (long)r[4] * r[8] - (long)r[5] * r[7];
+        long minor1 = (long)r[3] * r[8] - (long)r[5] * r[6];
+        long minor2 = (long)r[3] * r[7] - (long)r[4] * r[6];
+        return r[0] * minor0 - r[1] * minor1 + r[2] * minor2 != 0;
     }
 
     private static Matrix4x4 ViewMatrix(NativeBattleActionMatrix matrix)

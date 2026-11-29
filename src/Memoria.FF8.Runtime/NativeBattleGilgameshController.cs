@@ -83,6 +83,7 @@ public static partial class NativeBattleGilgameshController
     {
         public NativeBattleGilgameshFrame Frame { get; set; } = frame;
         private NativeBattleCameraProjection Projection => inputs.ReadProjection?.Invoke() ?? inputs.Projection;
+        private NativeBattlePilotVisualIdentity? WorldIdentity(NativeBattleCameraProjection projection) => NativeBattleGilgameshVisuals.WorldIdentity(Frame.PresentationIdentity, projection);
         private NativeBattleGilgameshProcess Shared => Frame.Memory.Gilgamesh ?? throw new NotSupportedException("Native Gilgamesh requires its retained process.");
         private NativeBattleActionMatrix World => Shared.Entry?.World ?? throw new NotSupportedException("Native Gilgamesh requires its executed entry world matrix.");
         private NativeBattleActionMatrix WorldView => Shared.WorldView ?? throw new NotSupportedException("Native Gilgamesh requires its current published world-view matrix.");
@@ -159,17 +160,20 @@ public static partial class NativeBattleGilgameshController
                 case 0x592E90:
                 case 0x592F90:
                 case 0x5930C0:
-                    NativeBattleGilgameshOpeningStep opening = NativeBattleGilgameshOpening.StepWithPresentation(task, resources.Opening, WorldView, Projection, inputs.GraphicsFlags, inputs.Colors, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection openingProjection = Projection;
+                    NativeBattleGilgameshOpeningStep opening = NativeBattleGilgameshOpening.StepWithPresentation(task, resources.Opening, WorldView, openingProjection, inputs.GraphicsFlags, inputs.Colors, WorldIdentity(openingProjection));
                     Write(address, opening.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(opening.Batch));
                     return opening.Result;
                 case 0x591470:
-                    NativeBattleGilgameshFlareStep flare = NativeBattleGilgameshFlare.Step591470WithPresentation(task, resources.Flare, Projection, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection flareProjection = Projection;
+                    NativeBattleGilgameshFlareStep flare = NativeBattleGilgameshFlare.Step591470WithPresentation(task, resources.Flare, flareProjection, inputs.GraphicsFlags, WorldIdentity(flareProjection));
                     Write(address, flare.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(flare.Batch));
                     return flare.Result;
                 case 0x591F50:
-                    NativeBattleGilgameshFinalRingStep ring = NativeBattleGilgameshFinalRing.Step591F50WithPresentation(task, resources.FinalRing, Projection.View ?? throw new NotSupportedException("Native ring requires its current view."), Projection, inputs.GraphicsFlags, inputs.Colors, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection ringProjection = Projection;
+                    NativeBattleGilgameshFinalRingStep ring = NativeBattleGilgameshFinalRing.Step591F50WithPresentation(task, resources.FinalRing, ringProjection.View ?? throw new NotSupportedException("Native ring requires its current view."), ringProjection, inputs.GraphicsFlags, inputs.Colors, WorldIdentity(ringProjection));
                     Write(address, ring.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(ring.Batch));
                     return ring.Result;
@@ -243,11 +247,13 @@ public static partial class NativeBattleGilgameshController
                 case 0x5915C0:
                 case 0x591850:
                 case 0x591B80:
-                    NativeBattleGilgameshParticleStep particles = NativeBattleGilgameshParticles.StepRows(task, Arena, Frame.Random, resources.Particles, Projection.View ?? throw new NotSupportedException("Native Gilgamesh particles require the camera view."), Projection, inputs.GraphicsFlags, Frame.PresentationIdentity, Frame.Effect.GilgameshAttackStorage);
+                    NativeBattleCameraProjection particlesProjection = Projection;
+                    NativeBattleGilgameshParticleStep particles = NativeBattleGilgameshParticles.StepRows(task, Arena, Frame.Random, resources.Particles, particlesProjection.View ?? throw new NotSupportedException("Native Gilgamesh particles require the camera view."), particlesProjection, inputs.GraphicsFlags, Frame.PresentationIdentity, WorldIdentity(particlesProjection), Frame.Effect.GilgameshAttackStorage);
                     return PublishParticles(address, particles);
                 case 0x5948A0:
                 case 0x594CA0:
-                    NativeBattleGilgameshSwordParticleStep swordParticles = NativeBattleGilgameshSwordParticles.StepWithPresentation(task, Arena, Frame.Random, resources.SwordParticles, WorldView, Projection, inputs.GraphicsFlags, ReadSwordBone, inputs.Colors, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection swordParticlesProjection = Projection;
+                    NativeBattleGilgameshSwordParticleStep swordParticles = NativeBattleGilgameshSwordParticles.StepRows(task, Arena, Frame.Random, resources.SwordParticles, WorldView, swordParticlesProjection, inputs.GraphicsFlags, ReadSwordBone, inputs.Colors, Frame.PresentationIdentity, WorldIdentity(swordParticlesProjection));
                     Frame = Frame with { Memory = Frame.Memory with { Arena = swordParticles.Arena }, Random = swordParticles.Random };
                     Write(address, swordParticles.UpdatedTask);
                     foreach (NativeBattleGfGeometryBatch batch in swordParticles.MeshPackets)
@@ -261,26 +267,19 @@ public static partial class NativeBattleGilgameshController
                     return swordParticles.Result;
                 case 0x593770:
                 case 0x5939C0:
-                    NativeBattleGilgameshParticleStep common = NativeBattleGilgameshCommonParticles.StepWithPresentation(task, Arena, Frame.Random, resources.CommonParticles, WorldView, Projection, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection commonProjection = Projection;
+                    NativeBattleGilgameshParticleStep common = NativeBattleGilgameshCommonParticles.StepRows(task, Arena, Frame.Random, resources.CommonParticles, WorldView, commonProjection, inputs.GraphicsFlags, Frame.PresentationIdentity, WorldIdentity(commonProjection));
                     return PublishParticles(address, common);
                 case 0x593E80:
-                    NativeBattleActionMatrix? projectedPointView = null;
-                    NativeBattleCameraProjection? projectedPointCamera = null;
-                    NativeBattleGilgameshPointStep points = NativeBattleGilgameshPointBurst.Step593E80WithPresentation(task, Arena, Frame.Random, resources.Points, inputs.GraphicsFlags, point =>
-                    {
-                        NativeBattleActionMatrix view = WorldView;
-                        NativeBattleCameraProjection camera = Projection;
-                        projectedPointView = view;
-                        projectedPointCamera = camera;
-                        return NativeBattleModuleProjection.Project45FAA0(view, point, camera, inputs.Dqa, inputs.Dqb);
-                    }, Frame.PresentationIdentity, point => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(projectedPointView ?? throw new InvalidDataException("Gilgamesh point capture requires its already-used native transform."), point), projectedPointCamera ?? throw new InvalidDataException("Gilgamesh point capture requires its already-used native camera.")));
+                    NativeBattleGilgameshPointStep points = NativeBattleGilgameshPointBurst.StepWithNativeProjection(task, Arena, Frame.Random, resources.Points, inputs.GraphicsFlags, () => WorldView, () => Projection, inputs.Dqa, inputs.Dqb, Frame.PresentationIdentity);
                     Frame = Frame with { Memory = Frame.Memory with { Arena = points.Arena }, Random = points.Random };
                     Write(address, points.Task);
                     Emit(new NativeBattleGilgameshPackets(points.Packets));
                     return points.Result;
                 case 0x593600:
                 case 0x594210:
-                    NativeBattleGilgameshMeshAuxiliaryStep mesh = NativeBattleGilgameshMeshAuxiliaries.StepWithPresentation(task, resources.MeshAuxiliaries, WorldView, Projection, inputs.GraphicsFlags, inputs.Colors, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection meshProjection = Projection;
+                    NativeBattleGilgameshMeshAuxiliaryStep mesh = NativeBattleGilgameshMeshAuxiliaries.StepWithPresentation(task, resources.MeshAuxiliaries, WorldView, meshProjection, inputs.GraphicsFlags, inputs.Colors, WorldIdentity(meshProjection));
                     Write(address, mesh.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(mesh.Batch));
                     return mesh.Result;
@@ -291,12 +290,14 @@ public static partial class NativeBattleGilgameshController
                     Write(address, nested.UpdatedTask);
                     return nested.Result;
                 case 0x593D20:
-                    NativeBattleGilgameshMeshAuxiliaryStep nestedMesh = NativeBattleGilgameshCommonParticles.Step593D20WithPresentation(task, resources.CommonParticles, WorldView, Projection, inputs.GraphicsFlags, inputs.Colors, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection nestedMeshProjection = Projection;
+                    NativeBattleGilgameshMeshAuxiliaryStep nestedMesh = NativeBattleGilgameshCommonParticles.Step593D20WithPresentation(task, resources.CommonParticles, WorldView, nestedMeshProjection, inputs.GraphicsFlags, inputs.Colors, WorldIdentity(nestedMeshProjection));
                     Write(address, nestedMesh.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(nestedMesh.Batch));
                     return nestedMesh.Result;
                 case 0x5943D0:
-                    NativeBattleGilgameshSwordTrailStep trail = NativeBattleGilgameshSwordTrail.Step5943D0WithPresentation(Shared.SwordTrail, task, Shared.Variant ?? throw new NotSupportedException("Native5943D0 requires its initialized sword selector."), ReadSwordBone, WorldView, Projection, Frame.Memory.ScriptedGraphics, inputs.Colors, resources.SwordTrail, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection trailProjection = Projection;
+                    NativeBattleGilgameshSwordTrailStep trail = NativeBattleGilgameshSwordTrail.Step5943D0WithPresentation(Shared.SwordTrail, task, Shared.Variant ?? throw new NotSupportedException("Native5943D0 requires its initialized sword selector."), ReadSwordBone, WorldView, trailProjection, Frame.Memory.ScriptedGraphics, inputs.Colors, resources.SwordTrail, inputs.GraphicsFlags, WorldIdentity(trailProjection));
                     SetShared(Shared with { SwordTrail = trail.State });
                     Write(address, trail.UpdatedTask);
                     if (trail.PoolCursorAdvance is int advance)
@@ -306,7 +307,8 @@ public static partial class NativeBattleGilgameshController
                     }
                     return trail.Result;
                 case 0x594FD0:
-                    NativeBattleGilgameshSwordStep swords = NativeBattleGilgameshSwords.Step594FD0WithPresentation(Shared.Models, Arena, task, resources.Models.StaticModels, WorldView, Projection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection swordsProjection = Projection;
+                    NativeBattleGilgameshSwordStep swords = NativeBattleGilgameshSwords.Step594FD0WithPresentation(Shared.Models, Arena, task, resources.Models.StaticModels, WorldView, swordsProjection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, WorldIdentity(swordsProjection));
                     Frame = Frame with { Memory = Frame.Memory with { Arena = swords.Arena, Gilgamesh = Shared with { Models = swords.ModelMemory } } };
                     Write(address, swords.UpdatedTask);
                     foreach (NativeBattleGfGeometryBatch batch in swords.Packets)
@@ -315,14 +317,16 @@ public static partial class NativeBattleGilgameshController
                     }
                     return swords.Result;
                 case 0x595EE0:
-                    NativeBattleGilgameshModelAStep modelA = NativeBattleGilgameshModelA.Step595EE0WithPresentation(Shared.Models, Arena, task, resources.Models.StreamModel746, WorldView, Projection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection modelAProjection = Projection;
+                    NativeBattleGilgameshModelAStep modelA = NativeBattleGilgameshModelA.Step595EE0WithPresentation(Shared.Models, Arena, task, resources.Models.StreamModel746, WorldView, modelAProjection, Frame.Memory.ScriptedGraphics, inputs.GraphicsFlags, WorldIdentity(modelAProjection));
                     Frame = Frame with { Memory = Frame.Memory with { Arena = modelA.Arena, Gilgamesh = Shared with { Models = modelA.ModelMemory } } };
                     Write(address, modelA.UpdatedTask);
                     Emit(new NativeBattleGilgameshPackets(modelA.Packets));
                     return modelA.Result;
                 case 0x593250:
                     NativeBattleCameraPoint eye = inputs.ReadCameraPose().Eye;
-                    NativeBattleGilgameshOpeningFlareStep openingFlare = NativeBattleGilgameshOpeningFlare.Step593250WithPresentation(task, Shared.OpeningFlare, resources.OpeningFlare, new(unchecked((short)eye.X), unchecked((short)eye.Y), unchecked((short)eye.Z)), Projection.View ?? throw new NotSupportedException("Native opening flare requires its actual camera view."), Projection, inputs.Dqa, inputs.Dqb, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection openingFlareProjection = Projection;
+                    NativeBattleGilgameshOpeningFlareStep openingFlare = NativeBattleGilgameshOpeningFlare.Step593250WithPresentation(task, Shared.OpeningFlare, resources.OpeningFlare, new(unchecked((short)eye.X), unchecked((short)eye.Y), unchecked((short)eye.Z)), openingFlareProjection.View ?? throw new NotSupportedException("Native opening flare requires its actual camera view."), openingFlareProjection, inputs.Dqa, inputs.Dqb, inputs.GraphicsFlags, WorldIdentity(openingFlareProjection));
                     SetShared(Shared with { OpeningFlare = openingFlare.State });
                     Write(address, openingFlare.UpdatedTask);
                     foreach (NativeBattleModulePacketBatch batch in openingFlare.Packets)
@@ -336,7 +340,8 @@ public static partial class NativeBattleGilgameshController
                 case 0x596800:
                 case 0x596970:
                 case 0x596A60:
-                    NativeBattleGilgameshModelBankStep bank = NativeBattleGilgameshModelBanks.StepWithPresentation(Shared.Models, Arena, task, resources.Models, WorldView, Projection, inputs.Colors, inputs.GraphicsFlags, Frame.PresentationIdentity);
+                    NativeBattleCameraProjection bankProjection = Projection;
+                    NativeBattleGilgameshModelBankStep bank = NativeBattleGilgameshModelBanks.StepWithPresentation(Shared.Models, Arena, task, resources.Models, WorldView, bankProjection, inputs.Colors, inputs.GraphicsFlags, WorldIdentity(bankProjection));
                     Frame = Frame with { Memory = Frame.Memory with { Arena = bank.Arena, Gilgamesh = Shared with { Models = bank.ModelMemory } } };
                     Write(address, bank.UpdatedTask);
                     foreach (NativeBattleGfGeometryBatch batch in bank.Packets)

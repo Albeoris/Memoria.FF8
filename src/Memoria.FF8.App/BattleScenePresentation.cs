@@ -136,6 +136,10 @@ internal sealed partial class BattleScenePresentation
             }
             else if (!renderer.CanSampleNativePilotInterval(prepared, pilotNext))
             {
+                if (pilotAlpha == 1)
+                {
+                    prepared = pilotNext;
+                }
                 pilotNext = null;
             }
         }
@@ -191,7 +195,8 @@ internal sealed partial class BattleScenePresentation
             {
                 nativeCamera = NativeBattlePilotVisualGeometry.SampleCamera(nativeCamera, nextCamera, pilotAlpha);
             }
-            selectedCamera = ReadCamera(nativeCamera, process.Camera.Projection ?? throw new InvalidOperationException("Battle rendering requires its published camera projection."));
+            NativeBattleCameraProjection? projection = pilotInterval && pilotNext is null && prepared.PilotProjection is { FocalLength: not null, OffsetX: not null, OffsetY: not null } endpointProjection ? endpointProjection : process.Camera.Projection;
+            selectedCamera = ReadCamera(nativeCamera, projection ?? throw new InvalidOperationException("Battle rendering requires its published camera projection."));
         }
         NativeBattlePreparedPrimitiveFrame frame = prepared.Primitives;
         NativeBattlePrimitiveCapabilities? primitiveCapabilities = prepared.PrimitiveCapabilities;
