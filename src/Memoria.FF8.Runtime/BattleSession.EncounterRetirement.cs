@@ -97,6 +97,15 @@ public sealed partial class BattleSession
         }
         if (actor.Slot is not { Side: BattleSide.Enemies } slot)
         {
+            // Opcode 102 may have already replaced this inactive generation and released its model ownership.
+            BattleModelOwner owner = CreatePresentationModelOwner(actor);
+            if (allocation.Generation < nativeAllocations[^1].Generation && actor.Slot is null && actor.NativeActorIndex is null && actor.Untargetable &&
+                !actor.NativeAllocationPendingStatistics && (NativeSavedStatusBits(actor) & 1) != 0 &&
+                Presentation is { } presentation && !presentation.PlannedModelRoster.Contains(owner) &&
+                !presentation.Graphics.ActorModels.Contains(owner) && !presentation.ActionPackets.Roster.Contains(owner))
+            {
+                return;
+            }
             throw new InvalidDataException("Encounter retirement requires its reserved logical position.");
         }
         EncounterAllocationRetirement retirement = new(slot, actor.NativeActorIndex);

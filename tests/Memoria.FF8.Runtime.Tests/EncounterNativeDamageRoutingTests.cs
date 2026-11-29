@@ -317,18 +317,29 @@ public sealed class EncounterNativeDamageRoutingTests
             Combatants = snapshot.Combatants.Select(actor => WithGauge(actor, ready: false)).ToArray()
         };
         BattleSession battle = RestoreAllocationHost(snapshot);
+        BattlePresentationProcess process = battle.Presentation!;
+        BattleModelOwner originalOwner = new BattleEnemyActorModel(new("original"));
+        NativeBattleGraphicsState graphics = process.Graphics;
+        NativeBattleGraphicsModel originalModel = graphics.ActorModels.Get(originalOwner).WriteLinkedModel(null) with
+        {
+            ModelId4 = 104, Flags0 = 2, Flags2 = 0, Flags8 = 0, ResourceFlags44 = 0x40, Kind5 = 0, SequenceState = new()
+        };
+        SetNativeGraphics(process, graphics with { ActorModels = graphics.ActorModels.Set(originalOwner, originalModel) });
         QueueExpandedAiCallback(battle, battle.Combatants.Single(actor => actor.Id == "fourth"), 0, null);
         QueueExpandedAiCallback(battle, battle.Combatants.Single(actor => actor.Id == oldCopy), 1, null);
-        for (int frame = 0; frame < 12; frame++)
+        Assert.Contains(battle.QueuedActions, command => command.ExpandedAiCallback is { Stage: 1 } callback && callback.Actor.ActorId == oldCopy);
+        for (int frame = 0; frame < 40; frame++)
         {
-            StepEncounter(battle);
+            StepEncounter(battle, CompleteHistoricalReplacementLoad);
         }
         BattleSnapshot completed = battle.CaptureForContinuation();
         NativeBattleEnemyAllocation replacement = completed.NativeAllocations.Single(allocation => allocation.Generation == 3);
         Assert.Null(completed.Combatants.Single(actor => actor.Id == oldCopy).NativeParticipant!.OriginalSlot);
+        Assert.DoesNotContain(new BattleEnemyActorModel(new(oldCopy)), process.Graphics.ActorModels.Owners);
         Assert.Equal(0, completed.Combatants.Single(actor => actor.Id == replacement.Id).NativeParticipant!.TurnCount);
         Assert.True(battle.Combatants.Single(actor => actor.Id == replacement.Id).IsActive);
         Assert.True(battle.Combatants.Single(actor => actor.Id == "fourth").IsAlive);
+        Assert.False(battle.Combatants.Single(actor => actor.Id == "original").IsActive);
         Assert.True(battle.EncounterPolicies!.CleanedUp);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.DoesNotContain(battle.QueuedActions, command => command.ActorId == oldCopy);
@@ -345,7 +356,7 @@ public sealed class EncounterNativeDamageRoutingTests
         return battle.HasPendingEncounterRetirements || battle.EncounterAllocation!.ActorIds.Any(id => battle.Combatants.Single(actor => actor.Id == id).IsActive);
     }
 
-    private static void StepEncounter(BattleSession battle)
+    private static void StepEncounter(BattleSession battle, Action<BattleSession>? completeLoad = null)
     {
         BattlePresentationProcess process = battle.Presentation!;
         NativeBattleGraphicsState graphics = process.Graphics;
@@ -388,7 +399,14 @@ public sealed class EncounterNativeDamageRoutingTests
         }
         if (process.Graphics.Descriptors.Queue is [var first, ..] && process.Graphics.Descriptors.Packets[first].Command == 102)
         {
-            CompletePreparedModelLoad(battle);
+            if (completeLoad is null)
+            {
+                CompletePreparedModelLoad(battle);
+            }
+            else
+            {
+                completeLoad(battle);
+            }
             return;
         }
         services = CaptureAllocationFrame(battle);
@@ -413,6 +431,66 @@ public sealed class EncounterNativeDamageRoutingTests
         }
         ApplyExpandedHostedFrameReceipts(battle, services, null);
     }
+
+    private static void CompleteHistoricalReplacementLoad(BattleSession battle)
+    {
+        BattlePresentationProcess process = battle.Presentation!;
+        NativeBattleGraphicsState graphics = process.Graphics;
+        NativeBattleDescriptorState descriptors = graphics.Descriptors;
+        int loadSlot = descriptors.Queue[0];
+        NativeBattleDescriptorPacket load = descriptors.Packets[loadSlot];
+        var plan = Assert.IsType<NativeBattleDescriptorModelSubject.PlannedLoad>(load.ModelSubject);
+        Assert.True(TryRebindHostedAllocationModel(process, graphics, plan, loadSlot, out graphics));
+        ObserveHostedControlPacketRemoved(process, loadSlot, load);
+        descriptors = graphics.Descriptors.RemoveFirst();
+
+        int statisticsSlot = descriptors.Queue[0];
+        NativeBattleDescriptorPacket statistics = descriptors.Packets[statisticsSlot];
+        Assert.Equal((ushort)113, statistics.Command);
+        Assert.Equal(0x48AD10u, statistics.Argument);
+        NativeBattleModelLifecycleServices services = CaptureAllocationFrame(battle);
+        HostedFrameServices(process) = services;
+        try
+        {
+            graphics = ReachHostedNativeAllocationStatistics(process, graphics with { Descriptors = descriptors.RemoveFirst() });
+            ObserveHostedControlPacketRemoved(process, statisticsSlot, statistics);
+        }
+        finally
+        {
+            HostedFrameServices(process) = null;
+        }
+        SetNativeGraphics(process, graphics);
+        ApplyExpandedHostedFrameReceipts(battle, services, null);
+
+        // Supply only the completed file load. The native pump still owns activation, the allocation gate, and the callback.
+        graphics = process.Graphics;
+        descriptors = graphics.Descriptors;
+        int completionSlot = descriptors.Queue[^1];
+        NativeBattleDescriptorPacket completion = descriptors.Packets[completionSlot];
+        Assert.Equal((ushort)103, completion.Command);
+        Assert.Equal(plan.Owner, Assert.IsType<NativeBattleDescriptorModelSubject.PlannedLoad>(completion.ModelSubject).Owner);
+        NativeBattleGraphicsModel model = graphics.ActorModels.Get(plan.Owner) with
+        {
+            ModelId4 = plan.Binding.ModelId, Flags0 = 7, Flags2 = 0, Flags8 = 0, ResourceFlags44 = 0x40, Kind5 = 0, EffectCounter97 = 2,
+            Sequence = 1, SequenceState = new() { Default2 = 1 }
+        };
+        for (int index = 1; index < descriptors.Queue.Length; index++)
+        {
+            descriptors = descriptors.Rotate();
+        }
+        Assert.Equal(completionSlot, descriptors.Queue[0]);
+        ObserveHostedControlPacketRemoved(process, completionSlot, completion);
+        SetNativeGraphics(process, graphics with { ActorModels = graphics.ActorModels.Set(plan.Owner, model), Descriptors = descriptors.RemoveFirst() });
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern bool TryRebindHostedAllocationModel(BattlePresentationProcess process, NativeBattleGraphicsState graphics, NativeBattleDescriptorModelSubject.PlannedLoad plan, int descriptorSlot, out NativeBattleGraphicsState rebound);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern NativeBattleGraphicsState ReachHostedNativeAllocationStatistics(BattlePresentationProcess process, NativeBattleGraphicsState graphics);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void ObserveHostedControlPacketRemoved(BattlePresentationProcess process, int slot, NativeBattleDescriptorPacket packet);
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "encounterPolicies")]
     private static extern ref BattleEncounterPolicyState? EncounterPolicies(BattleSession battle);
