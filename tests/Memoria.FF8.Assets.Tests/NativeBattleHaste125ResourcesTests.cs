@@ -11,6 +11,12 @@ public sealed class NativeBattleHaste125ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleHaste125Resources resources = game.ReadNativeHaste125Resources();
+        Assert.Same(resources, game.ReadNativeHaste125Resources());
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(0x1248A0C, 0x338C), resources.Clock.Data.ToArray());
+        Assert.Equal(selected.Read(0x124BD98, 0x6050), resources.Lower.Data.ToArray());
+        Assert.Equal(selected.Read(0x1251DE8, 0xDEC), resources.Camera.Data.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(selected.Read(0x1252BD4, 4)), resources.Sound);
         Assert.Equal(0x338C, resources.Clock.Data.Length);
         Assert.Equal(0x6050, resources.Lower.Data.Length);
         foreach (var item in new[] { (resources.Clock, 0x254, 6), (resources.Lower, 0x558, 18) })
@@ -18,6 +24,7 @@ public sealed class NativeBattleHaste125ResourcesTests
             int table = BinaryPrimitives.ReadInt32LittleEndian(item.Item1.Data.AsSpan().Slice(4));
             int count = BinaryPrimitives.ReadInt32LittleEndian(item.Item1.Data.AsSpan().Slice(table));
             int frames = BinaryPrimitives.ReadInt32LittleEndian(item.Item1.Data.AsSpan().Slice(table + 4));
+            Assert.Equal(64, frames);
             Assert.Equal(item.Item3, count);
             NativeBattleGfAnimationWorkspace workspace = new(new byte[item.Item2].ToImmutableArray());
             workspace = workspace.Initialize7016B0(item.Item1, item.Item2);
