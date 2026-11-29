@@ -10,7 +10,11 @@ public static class NativeBattleEnemyMicroMissiles284ResourcesReader
 {
     public static NativeBattleEnemyMicroMissiles284Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEnemyMicroMissiles284Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 15)) != "mag283-298.tim\0")
         {
             throw new InvalidDataException("Enemy Micro Missiles requires its original shared initializer texture identity.");
@@ -24,5 +28,5 @@ public static class NativeBattleEnemyMicroMissiles284ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEnemyMicroMissiles284Resources? nativeEnemyMicroMissiles284Resources;
-    public NativeBattleEnemyMicroMissiles284Resources ReadNativeEnemyMicroMissiles284Resources() => nativeEnemyMicroMissiles284Resources ??= NativeBattleEnemyMicroMissiles284ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEnemyMicroMissiles284Resources ReadNativeEnemyMicroMissiles284Resources() => nativeEnemyMicroMissiles284Resources ??= NativeBattleEnemyMicroMissiles284ResourcesReader.Read(ReadNativeMemory());
 }

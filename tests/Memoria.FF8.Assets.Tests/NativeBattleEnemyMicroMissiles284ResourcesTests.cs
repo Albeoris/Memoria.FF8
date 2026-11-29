@@ -16,6 +16,11 @@ public sealed class NativeBattleEnemyMicroMissiles284ResourcesTests
         resources.Validate();
         Assert.Same(resources, game.ReadNativeEnemyMicroMissiles284Resources());
         Assert.Equal(0x641CBu, resources.Sound);
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(ParticleSpriteAddress, ParticleSpriteLength), resources.ParticleSprite.Bytes.ToArray());
+        Assert.Equal(selected.Read(TrailSpriteAddress, TrailSpriteLength), resources.TrailSprite.Bytes.ToArray());
+        Assert.Equal(selected.Read(ImpactSpriteAddress, ImpactSpriteLength), resources.ImpactSprite.Bytes.ToArray());
         int maximum = 0;
         var selectedGroups = new HashSet<int>();
         foreach (var source in new[] { resources.Missile, resources.Impact, resources.WideImpact })
@@ -27,6 +32,7 @@ public sealed class NativeBattleEnemyMicroMissiles284ResourcesTests
             int[] workspaces = [MissileWorkspaceLength, ImpactWorkspaceLength, WideImpactWorkspaceLength];
             int[] geometries = [3, 2, 3];
             Assert.Equal(lengths[programme], source.Data.Length);
+            Assert.Equal(selected.Read(source.Address, lengths[programme]), source.Data.ToArray());
             int table = checked((int)Dword(source.Data, 4));
             Assert.Equal((uint)nodeCounts[programme], Dword(source.Data, table));
             Assert.Equal((uint)durations[programme], Dword(source.Data, table + 4));
