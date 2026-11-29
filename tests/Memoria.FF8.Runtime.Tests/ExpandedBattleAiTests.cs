@@ -152,28 +152,69 @@ public sealed class ExpandedBattleAiTests
         string[] targets = selectsTargets ? battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => actor.Id).ToArray() : [];
         Assert.Equal(selectsTargets ? 11 : 0, targets.Length);
         BattleSnapshot saved = battle.Capture();
-        BattleSession restored = DetachedExpandedAiFixture.Restore(saved);
-        for (int tick = 0; tick < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); tick++)
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        BattleSession restored = DetachedExpandedAiFixture.PrepareActiveAction(DetachedExpandedAiFixture.Restore(saved));
+        CompleteGraphicsPacket(candidate);
+        CompleteGraphicsPacket(restored);
+        Assert.Equal(JsonSerializer.Serialize(candidate.Capture()), JsonSerializer.Serialize(restored.Capture()));
+
+        void CompleteGraphicsPacket(BattleSession owner)
         {
-            battle.Tick();
-            restored.Tick();
-        }
-        BattleEvent[] contacts = battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4").ToArray();
-        Assert.Equal(targets, contacts.Select(contact => contact.TargetId));
-        Assert.All(contacts, contact => Assert.Equal(0, contact.Amount));
-        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), ally =>
-        {
-            Assert.Equal(ally.MaximumHp, ally.CurrentHp);
-            if (selectsTargets)
+            const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+            const long token = 1;
+            BattleSession.ExpandedHostedInvocation invocation = DetachedExpandedAiFixture.ReadPreparedInvocation(owner);
+            Assert.Equal((byte)252, invocation.Header.Command);
+            Assert.Equal((ushort)1, invocation.Header.Action);
+            Assert.Equal((ushort)248, invocation.Header.Effect);
+            Assert.Equal((byte)17, invocation.Header.Sequence);
+            Assert.Equal(BattleSession.ExpandedHostedContactDisposition.ContextOnly, invocation.ContactDisposition);
+            Assert.Equal(targets, invocation.Contacts.Select(contact => contact.RecipientId));
+            Assert.All(invocation.Contacts, contact => Assert.Equal(0, contact.Packet.Primary.PresentedAmount));
+
+            var (roster, aliases) = owner.ReadBattlePresentationPacketBindings();
+            NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.Fresh(), aliases);
+            (packets, BattleActionHeaderReference reference) = packets.Prepare(invocation.Header);
+            packets = packets.AppendContacts(invocation.Contacts.Select(contact => contact.Packet));
+            (packets, _) = packets.Publish(invocation.Contacts.Length);
+            packets = packets.WritePlayerRepeatMode(reference, 1);
+            IReadOnlyList<NativeBattleContactPacket> reached = packets.ReadHeaderContacts(reference);
+            Assert.Equal(invocation.Contacts.Select(contact => contact.Packet), reached);
+
+            FieldInfo cursorField = typeof(BattleSession).GetField("expandedOperationCursor", fields)!;
+            BattleSession.ExpandedOperationCursor cursor = Assert.IsType<BattleSession.ExpandedOperationCursor>(cursorField.GetValue(owner));
+            cursorField.SetValue(owner, cursor with { Current = cursor.Operations.IndexOf(invocation) });
+            typeof(BattleSession).GetField("expandedHostedActionToken", fields)!.SetValue(owner, token);
+            object? bridge = DetachedExpandedAiFixture.InvokeBattle(owner, "PrepareExpandedHostedContactBridge", invocation, roster);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "BindExpandedHostedContactTracking", invocation, roster, bridge);
+            // Feed the published packet occurrences directly into the logical receipt owner.
+            NativeBattleModelLifecycleServices services = owner.CaptureModelLifecycleServices(roster);
+            foreach (NativeBattleContactPacket contact in reached)
             {
-                Assert.Equal("enemy-4", ally.LastAttackerId);
-                Assert.Equal((byte)252, ally.LastNativeAction!.Command);
-                Assert.Equal((byte)1, ally.LastNativeAction.ActionId);
-                Assert.Equal((byte)3, ally.LastNativeAction.AttackType);
+                services.EmitContact(contact);
             }
-        });
-        Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == "enemy-4");
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "ApplyExpandedHostedFrameReceipts", services, token);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "ValidateExpandedEffectContactCompletion");
+            DetachedExpandedAiFixture.InvokeBattle(owner, "FlushExpandedEnemyReactions");
+            Assert.DoesNotContain(owner.Events, entry => entry.Kind == "ActionComplete");
+            DetachedExpandedAiFixture.InvokeBattle(owner, "CompleteActionPresentation", owner.ActiveAction, "Expanded action completed.", true);
+
+            BattleEvent[] contacts = owner.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4").ToArray();
+            Assert.Equal(targets, contacts.Select(contact => contact.TargetId));
+            Assert.All(contacts, contact => Assert.Equal(0, contact.Amount));
+            Assert.All(owner.Combatants.Where(actor => actor.IsPlayer), ally =>
+            {
+                Assert.Equal(ally.MaximumHp, ally.CurrentHp);
+                if (selectsTargets)
+                {
+                    Assert.Equal("enemy-4", ally.LastAttackerId);
+                    Assert.Equal((byte)252, ally.LastNativeAction!.Command);
+                    Assert.Equal((byte)1, ally.LastNativeAction.ActionId);
+                    Assert.Equal((byte)3, ally.LastNativeAction.AttackType);
+                }
+            });
+            Assert.Single(owner.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == "enemy-4");
+            Assert.Null(owner.ActiveAction);
+        }
     }
 
     [Theory]
