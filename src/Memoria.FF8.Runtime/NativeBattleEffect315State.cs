@@ -31,14 +31,14 @@ public sealed record NativeBattleEffect315State([property: JsonRequired] NativeB
         {
             RequireGlobal(checked(BaseAddress + (uint)region.Offset), region.Length);
         }
-        ValidateBank(ParticleStorage, ParticleLength);
+        NativeBattleEffectStateOwnership.ValidateBank(ParticleStorage, ParticleLength);
         if (RootBankStorage is { } root)
         {
-            ValidateBank(root, RootBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(root, RootBankLength);
         }
         if (ChildBankStorage is { } children)
         {
-            ValidateBank(children, ChildBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(children, ChildBankLength);
         }
     }
 
@@ -113,11 +113,5 @@ public sealed record NativeBattleEffect315State([property: JsonRequired] NativeB
             throw new InvalidDataException("Effect315 scalar storage excludes descriptors, gaps and separately owned banks.");
         }
         return checked((int)(address - BaseAddress));
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }

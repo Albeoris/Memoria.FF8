@@ -124,7 +124,7 @@ public sealed record NativeBattleEffect140State([property: JsonRequired] NativeB
         {
             throw new InvalidDataException("Effect140 cannot duplicate its retained root bank.");
         }
-        ValidateBank(bank, RootBankLength);
+        NativeBattleEffectStateOwnership.ValidateBank(bank, RootBankLength);
         return this with { RootBankStorage = bank };
     }
 
@@ -141,40 +141,11 @@ public sealed record NativeBattleEffect140State([property: JsonRequired] NativeB
         }
         if (RootBankStorage is { } root)
         {
-            ValidateBank(root, RootBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(root, RootBankLength);
         }
     }
 
-    private static int Require(uint address, int length)
-    {
-        if (length >= 0)
-        {
-            ulong cursor = address;
-            ulong end = (ulong)address + (uint)length;
-            foreach ((uint start, int size) in OwnedRanges)
-            {
-                if (cursor < start)
-                {
-                    break;
-                }
-                if (cursor >= start && cursor <= (ulong)start + (uint)size)
-                {
-                    cursor = Math.Max(cursor, (ulong)start + (uint)size);
-                    if (cursor >= end)
-                    {
-                        return checked((int)(address - BaseAddress));
-                    }
-                }
-            }
-        }
-        throw new InvalidDataException("Effect140 storage excludes fixed pools, descriptors, shared matrices, COMMON and unobserved gaps.");
-    }
+    private static int Require(uint address, int length) => NativeBattleEffectStateOwnership.Require(address, length, BaseAddress, OwnedRanges, "Effect140");
 
     private static uint BankAddress(int index) => index == 0 ? RootBank : throw new InvalidDataException("Effect140 has only one fixed root bank.");
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
-    }
 }

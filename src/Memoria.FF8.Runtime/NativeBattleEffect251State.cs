@@ -145,7 +145,7 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
         {
             throw new InvalidDataException("Effect251 cannot duplicate its retained COMMON queue.");
         }
-        ValidateBank(queue, CommonQueueLength);
+        NativeBattleEffectStateOwnership.ValidateBank(queue, CommonQueueLength);
         return this with { CommonQueueStorage = CommonQueueStorage.SetItem(descriptor, queue) };
     }
 
@@ -176,27 +176,11 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
         return AttachBank(BankAddress(index), bank);
     }
 
-    public NativeBattleEffectArena ReadBank(uint address)
-    {
-        return FixedBanks.TryGetValue(address, out NativeBattleEffectArena? bank) && bank is not null ? bank : throw new InvalidDataException("Effect251 inactive bank is missing or owned exclusively by the hierarchy.");
-    }
+    public NativeBattleEffectArena ReadBank(uint address) => NativeBattleEffectStateOwnership.ReadBank(FixedBanks, address, "Effect251");
 
-    public NativeBattleEffect251State DetachBank(uint address)
-    {
-        _ = ReadBank(address);
-        return this with { FixedBanks = FixedBanks.SetItem(address, null) };
-    }
+    public NativeBattleEffect251State DetachBank(uint address) => this with { FixedBanks = NativeBattleEffectStateOwnership.DetachBank(FixedBanks, address, "Effect251") };
 
-    public NativeBattleEffect251State AttachBank(uint address, NativeBattleEffectArena bank)
-    {
-        NativeBattleCureFamilyPool shape = Pools.SingleOrDefault(pool => pool.Bank == address) ?? throw new InvalidDataException("Effect251 bank address leaves its original physical pools.");
-        if (!FixedBanks.TryGetValue(address, out NativeBattleEffectArena? current) || current is not null)
-        {
-            throw new InvalidDataException("Effect251 cannot duplicate an already retained physical bank.");
-        }
-        ValidateBank(bank, shape.Stride * shape.Capacity);
-        return this with { FixedBanks = FixedBanks.SetItem(address, bank) };
-    }
+    public NativeBattleEffect251State AttachBank(uint address, NativeBattleEffectArena bank) => this with { FixedBanks = NativeBattleEffectStateOwnership.AttachBank(FixedBanks, Pools, address, bank, "Effect251") };
 
     public NativeBattleEffect251State BindOriginalScriptSources(NativeBattleEffect251Resources resources)
     {
@@ -245,7 +229,7 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
         {
             foreach ((uint address, int length) in ScriptRanges)
             {
-                ValidateBank(ReadScript(address), length);
+                NativeBattleEffectStateOwnership.ValidateBank(ReadScript(address), length);
             }
         }
     }
@@ -266,7 +250,7 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
             }
             if (queue is not null)
             {
-                ValidateBank(queue, CommonQueueLength);
+                NativeBattleEffectStateOwnership.ValidateBank(queue, CommonQueueLength);
             }
         }
         foreach (NativeBattleEffectStorageRange region in Storage.EnumerateDataRanges())
@@ -289,7 +273,7 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
             }
             if (bank is not null)
             {
-                ValidateBank(bank, shape.Stride * shape.Capacity);
+                NativeBattleEffectStateOwnership.ValidateBank(bank, shape.Stride * shape.Capacity);
             }
         }
     }
@@ -323,11 +307,5 @@ public sealed record NativeBattleEffect251State([property: JsonRequired] NativeB
             throw new InvalidDataException("Effect251 pool index leaves its original fixed bank.");
         }
         return Pools[index].Bank;
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }

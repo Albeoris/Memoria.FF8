@@ -94,7 +94,7 @@ public sealed record NativeBattleEffect64State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect64 script address is unsupported.");
         }
-        ValidateBank(source, length);
+        NativeBattleEffectStateOwnership.ValidateBank(source, length);
         return this with { ScriptSources = ScriptSources.SetItem(address, source) };
     }
 
@@ -115,7 +115,7 @@ public sealed record NativeBattleEffect64State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect64 cannot duplicate its retained root bank.");
         }
-        ValidateBank(bank, RootBankLength);
+        NativeBattleEffectStateOwnership.ValidateBank(bank, RootBankLength);
         return this with { RootBankStorage = bank };
     }
 
@@ -132,7 +132,7 @@ public sealed record NativeBattleEffect64State([property: JsonRequired] NativeBa
         }
         if (RootBankStorage is { } root)
         {
-            ValidateBank(root, RootBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(root, RootBankLength);
         }
         if (ScriptSources is null)
         {
@@ -144,7 +144,7 @@ public sealed record NativeBattleEffect64State([property: JsonRequired] NativeBa
             {
                 throw new InvalidDataException("Effect64 current script has an unsupported address.");
             }
-            ValidateBank(source, length);
+            NativeBattleEffectStateOwnership.ValidateBank(source, length);
         }
     }
 
@@ -155,36 +155,7 @@ public sealed record NativeBattleEffect64State([property: JsonRequired] NativeBa
         return this with { Storage = storage };
     }
 
-    private static int Require(uint address, int length)
-    {
-        if (length >= 0)
-        {
-            ulong cursor = address;
-            ulong end = (ulong)address + (uint)length;
-            foreach ((uint start, int size) in OwnedRanges)
-            {
-                if (cursor < start)
-                {
-                    break;
-                }
-                if (cursor >= start && cursor <= (ulong)start + (uint)size)
-                {
-                    cursor = Math.Max(cursor, (ulong)start + (uint)size);
-                    if (cursor >= end)
-                    {
-                        return checked((int)(address - BaseAddress));
-                    }
-                }
-            }
-        }
-        throw new InvalidDataException("Effect64 storage excludes fixed pools, descriptors, shared matrices, COMMON and unobserved gaps.");
-    }
+    private static int Require(uint address, int length) => NativeBattleEffectStateOwnership.Require(address, length, BaseAddress, OwnedRanges, "Effect64");
 
     private static uint BankAddress(int index) => index == 0 ? RootBank : throw new InvalidDataException("Effect64 has only one fixed root bank.");
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
-    }
 }

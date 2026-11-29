@@ -85,7 +85,7 @@ public sealed record NativeBattleEffect70State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect70 cannot duplicate its retained physical root bank.");
         }
-        ValidateBank(bank, RootBankLength);
+        NativeBattleEffectStateOwnership.ValidateBank(bank, RootBankLength);
         return this with { RootBankStorage = bank };
     }
 
@@ -102,7 +102,7 @@ public sealed record NativeBattleEffect70State([property: JsonRequired] NativeBa
         }
         if (RootBankStorage is { } bank)
         {
-            ValidateBank(bank, RootBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(bank, RootBankLength);
         }
     }
 
@@ -129,12 +129,6 @@ public sealed record NativeBattleEffect70State([property: JsonRequired] NativeBa
             }
         }
         throw new InvalidDataException("Effect70 storage excludes fixed root bank, descriptors, shared matrices, COMMON and unobserved gaps.");
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }
 

@@ -125,7 +125,7 @@ public sealed record NativeBattleEffect345State([property: JsonRequired] NativeB
         {
             throw new InvalidDataException("Effect345 cannot duplicate an already retained physical bank.");
         }
-        ValidateBank(bank, checked(Pools[index].Stride * Pools[index].Capacity));
+        NativeBattleEffectStateOwnership.ValidateBank(bank, checked(Pools[index].Stride * Pools[index].Capacity));
         return this with { BankStorage = BankStorage.SetItem(index, bank) };
     }
 
@@ -162,7 +162,7 @@ public sealed record NativeBattleEffect345State([property: JsonRequired] NativeB
         {
             if (BankStorage[index] is { } bank)
             {
-                ValidateBank(bank, checked(Pools[index].Stride * Pools[index].Capacity));
+                NativeBattleEffectStateOwnership.ValidateBank(bank, checked(Pools[index].Stride * Pools[index].Capacity));
             }
         }
         foreach ((uint address, NativeBattleEffectOwnedModelState model) in OwnedModels)
@@ -221,11 +221,5 @@ public sealed record NativeBattleEffect345State([property: JsonRequired] NativeB
         {
             throw new InvalidDataException("Effect345 physical bank index leaves its eight original pools.");
         }
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }

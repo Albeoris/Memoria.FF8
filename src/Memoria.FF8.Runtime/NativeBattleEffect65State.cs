@@ -130,7 +130,7 @@ public sealed record NativeBattleEffect65State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect65 cannot duplicate its retained child queue.");
         }
-        ValidateBank(queue, ChildQueueLength);
+        NativeBattleEffectStateOwnership.ValidateBank(queue, ChildQueueLength);
         return this with { ChildQueueStorage = queue };
     }
 
@@ -151,7 +151,7 @@ public sealed record NativeBattleEffect65State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect65 cannot duplicate its retained root bank.");
         }
-        ValidateBank(bank, RootBankLength);
+        NativeBattleEffectStateOwnership.ValidateBank(bank, RootBankLength);
         return this with { RootBankStorage = bank };
     }
 
@@ -161,11 +161,11 @@ public sealed record NativeBattleEffect65State([property: JsonRequired] NativeBa
         ValidateStorage(LiteralStorage, LiteralBase, LiteralRanges);
         if (RootBankStorage is { } root)
         {
-            ValidateBank(root, RootBankLength);
+            NativeBattleEffectStateOwnership.ValidateBank(root, RootBankLength);
         }
         if (ChildQueueStorage is { } queue)
         {
-            ValidateBank(queue, ChildQueueLength);
+            NativeBattleEffectStateOwnership.ValidateBank(queue, ChildQueueLength);
         }
     }
 
@@ -209,11 +209,5 @@ public sealed record NativeBattleEffect65State([property: JsonRequired] NativeBa
         {
             _ = Require(checked(origin + (uint)region.Offset), region.Length, origin, ranges);
         }
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }

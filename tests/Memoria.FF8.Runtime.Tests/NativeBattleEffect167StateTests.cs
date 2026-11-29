@@ -58,6 +58,38 @@ public sealed class NativeBattleEffect167StateTests
     }
 
     [Fact]
+    public void Empty_access_may_end_at_an_owned_range_but_nonempty_access_stops_at_the_gap()
+    {
+        NativeBattleEffect167State state = NativeBattleEffect167State.FromColdProcess();
+        uint endOfTarget = TargetGlobal + 4;
+        Assert.Empty(state.ReadView(endOfTarget, 0).ReadSnapshot(0, 0).Data);
+        Assert.Throws<InvalidDataException>(() => state.ReadView(endOfTarget, 1));
+        Assert.Throws<InvalidDataException>(() => state.ReadView(endOfTarget + 1, 0));
+        Assert.Throws<InvalidDataException>(() => state.ReadView(TargetGlobal, -1));
+    }
+
+    [Fact]
+    public void Reattachment_rejects_invalid_owner_or_extent_and_admits_the_last_bank_byte()
+    {
+        NativeBattleCureFamilyPool shape = Pools[0];
+        int length = shape.Stride * shape.Capacity;
+        NativeBattleEffect167State state = NativeBattleEffect167State.FromColdProcess().DetachBank(shape.Bank);
+        NativeBattleEffectArena bank = NativeBattleEffectArena.Clear().Write(length - 1, [0xA5]);
+        NativeBattleEffectArena oversized = NativeBattleEffectArena.Clear().Write(length, [0xA5]);
+
+        Assert.Throws<InvalidDataException>(() => state.DetachBank(shape.Bank));
+        Assert.Throws<InvalidDataException>(() => state.AttachBank(shape.Descriptor, bank));
+        Assert.Throws<InvalidDataException>(() => state.AttachBank(shape.Bank, oversized));
+        Assert.Null(state.FixedBanks[shape.Bank]);
+
+        NativeBattleEffect167State reattached = state.AttachBank(shape.Bank, bank);
+        reattached.Validate();
+        Assert.Same(bank, reattached.ReadBank(shape.Bank));
+        Assert.Equal(0xA5, reattached.ReadBank(0).Read(length - 1, 1)[0]);
+        Assert.Throws<InvalidDataException>(() => reattached.AttachBank(shape.Bank, bank));
+    }
+
+    [Fact]
     public void Spline_arrays_share_their_actual_endpoints_without_claiming_descriptor_gaps()
     {
         NativeBattleEffect167State state = NativeBattleEffect167State.FromColdProcess().WriteDword(FirstSamplesAddress + 252, 0x12345678).WriteDword(SecondSamplesAddress, 0x87654321);

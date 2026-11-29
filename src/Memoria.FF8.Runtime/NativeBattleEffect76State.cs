@@ -68,24 +68,11 @@ public sealed record NativeBattleEffect76State([property: JsonRequired] NativeBa
     public NativeBattleEffect76State DetachBank(int index) => DetachBank(BankAddress(index));
     public NativeBattleEffect76State AttachBank(int index, NativeBattleEffectArena bank) => AttachBank(BankAddress(index), bank);
 
-    public NativeBattleEffectArena ReadBank(uint address) => FixedBanks.TryGetValue(address, out NativeBattleEffectArena? bank) && bank is not null ? bank : throw new InvalidDataException("Effect76 inactive bank is missing or owned exclusively by the hierarchy.");
+    public NativeBattleEffectArena ReadBank(uint address) => NativeBattleEffectStateOwnership.ReadBank(FixedBanks, address, "Effect76");
 
-    public NativeBattleEffect76State DetachBank(uint address)
-    {
-        _ = ReadBank(address);
-        return this with { FixedBanks = FixedBanks.SetItem(address, null) };
-    }
+    public NativeBattleEffect76State DetachBank(uint address) => this with { FixedBanks = NativeBattleEffectStateOwnership.DetachBank(FixedBanks, address, "Effect76") };
 
-    public NativeBattleEffect76State AttachBank(uint address, NativeBattleEffectArena bank)
-    {
-        NativeBattleCureFamilyPool shape = Pools.SingleOrDefault(pool => pool.Bank == address) ?? throw new InvalidDataException("Effect76 bank address leaves its original physical pools.");
-        if (!FixedBanks.TryGetValue(address, out NativeBattleEffectArena? current) || current is not null)
-        {
-            throw new InvalidDataException("Effect76 cannot duplicate an already retained physical bank.");
-        }
-        ValidateBank(bank, shape.Stride * shape.Capacity);
-        return this with { FixedBanks = FixedBanks.SetItem(address, bank) };
-    }
+    public NativeBattleEffect76State AttachBank(uint address, NativeBattleEffectArena bank) => this with { FixedBanks = NativeBattleEffectStateOwnership.AttachBank(FixedBanks, Pools, address, bank, "Effect76") };
 
     public void Validate()
     {
@@ -110,7 +97,7 @@ public sealed record NativeBattleEffect76State([property: JsonRequired] NativeBa
             }
             if (bank is not null)
             {
-                ValidateBank(bank, shape.Stride * shape.Capacity);
+                NativeBattleEffectStateOwnership.ValidateBank(bank, shape.Stride * shape.Capacity);
             }
         }
         foreach ((uint address, NativeBattleGuardianCameraTask camera) in CameraTasks)
@@ -122,30 +109,7 @@ public sealed record NativeBattleEffect76State([property: JsonRequired] NativeBa
         }
     }
 
-    private static int Require(uint address, int length)
-    {
-        if (length >= 0)
-        {
-            ulong cursor = address;
-            ulong end = (ulong)address + (uint)length;
-            foreach ((uint start, int size) in OwnedRanges)
-            {
-                if (cursor < start)
-                {
-                    break;
-                }
-                if (cursor >= start && cursor <= (ulong)start + (uint)size)
-                {
-                    cursor = Math.Max(cursor, (ulong)start + (uint)size);
-                    if (cursor >= end)
-                    {
-                        return checked((int)(address - BaseAddress));
-                    }
-                }
-            }
-        }
-        throw new InvalidDataException("Effect76 storage excludes fixed pools, descriptors, shared matrices, COMMON and unobserved gaps.");
-    }
+    private static int Require(uint address, int length) => NativeBattleEffectStateOwnership.Require(address, length, BaseAddress, OwnedRanges, "Effect76");
 
     private static uint BankAddress(int index)
     {
@@ -154,11 +118,5 @@ public sealed record NativeBattleEffect76State([property: JsonRequired] NativeBa
             throw new InvalidDataException("Effect76 pool index leaves its two original fixed banks.");
         }
         return Pools[index].Bank;
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }

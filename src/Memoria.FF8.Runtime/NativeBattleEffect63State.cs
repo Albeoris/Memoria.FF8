@@ -68,13 +68,9 @@ public sealed record NativeBattleEffect63State([property: JsonRequired] NativeBa
     public NativeBattleEffect63State DetachBank(int index) => DetachBank(BankAddress(index));
     public NativeBattleEffect63State AttachBank(int index, NativeBattleEffectArena bank) => AttachBank(BankAddress(index), bank);
 
-    public NativeBattleEffectArena ReadBank(uint address) => FixedBanks.TryGetValue(address, out NativeBattleEffectArena? bank) && bank is not null ? bank : throw new InvalidDataException("Effect63 inactive bank is missing or owned exclusively by the hierarchy.");
+    public NativeBattleEffectArena ReadBank(uint address) => NativeBattleEffectStateOwnership.ReadBank(FixedBanks, address, "Effect63");
 
-    public NativeBattleEffect63State DetachBank(uint address)
-    {
-        _ = ReadBank(address);
-        return this with { FixedBanks = FixedBanks.SetItem(address, null) };
-    }
+    public NativeBattleEffect63State DetachBank(uint address) => this with { FixedBanks = NativeBattleEffectStateOwnership.DetachBank(FixedBanks, address, "Effect63") };
 
     public NativeBattleEffect63State AttachBank(uint address, NativeBattleEffectArena bank)
     {
@@ -83,7 +79,7 @@ public sealed record NativeBattleEffect63State([property: JsonRequired] NativeBa
         {
             throw new InvalidDataException("Effect63 cannot duplicate an already retained physical bank.");
         }
-        ValidateBank(bank, shape.Stride * shape.Capacity);
+        NativeBattleEffectStateOwnership.ValidateBank(bank, shape.Stride * shape.Capacity);
         return this with { FixedBanks = FixedBanks.SetItem(address, bank) };
     }
 
@@ -110,35 +106,12 @@ public sealed record NativeBattleEffect63State([property: JsonRequired] NativeBa
             }
             if (bank is not null)
             {
-                ValidateBank(bank, shape.Stride * shape.Capacity);
+                NativeBattleEffectStateOwnership.ValidateBank(bank, shape.Stride * shape.Capacity);
             }
         }
     }
 
-    private static int Require(uint address, int length)
-    {
-        if (length >= 0)
-        {
-            ulong cursor = address;
-            ulong end = (ulong)address + (uint)length;
-            foreach ((uint start, int size) in OwnedRanges)
-            {
-                if (cursor < start)
-                {
-                    break;
-                }
-                if (cursor >= start && cursor <= (ulong)start + (uint)size)
-                {
-                    cursor = Math.Max(cursor, (ulong)start + (uint)size);
-                    if (cursor >= end)
-                    {
-                        return checked((int)(address - BaseAddress));
-                    }
-                }
-            }
-        }
-        throw new InvalidDataException("Effect63 storage excludes fixed pools, descriptors, shared matrices, COMMON and unobserved gaps.");
-    }
+    private static int Require(uint address, int length) => NativeBattleEffectStateOwnership.Require(address, length, BaseAddress, OwnedRanges, "Effect63");
 
     private static uint BankAddress(int index)
     {
@@ -147,11 +120,5 @@ public sealed record NativeBattleEffect63State([property: JsonRequired] NativeBa
             throw new InvalidDataException("Effect63 pool index leaves its original fixed bank.");
         }
         return FixedPools[index].Bank;
-    }
-
-    private static void ValidateBank(NativeBattleEffectArena bank, int length)
-    {
-        bank.Validate();
-        bank.ValidateExtent(length);
     }
 }
