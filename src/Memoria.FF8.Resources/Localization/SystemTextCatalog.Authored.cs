@@ -188,6 +188,7 @@ public static partial class SystemTextCatalog
         defaults["controls.action.Confirm"] = "Confirm / Talk";
         defaults["controls.action.DebugRoom"] = "Open Debug Room";
         defaults["controls.action.GuardianSwitchColumn"] = "GF editor: Switch column";
+        defaults["controls.action.HoldFieldButtons"] = "Hold field action buttons";
         defaults["controls.action.LoadMenu"] = "Load menu";
         defaults["controls.action.Menu"] = "Menu";
         defaults["controls.action.MoveDown"] = "Move Down";

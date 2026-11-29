@@ -166,7 +166,7 @@ public sealed class GuardianEditorKeyboardInputTests
             Assert.Equal(customChord.DisplayName, Assert.Single(loaded.GetBindings(ControlAction.QuickSave, ControlDevice.Keyboard)).DisplayName);
             Assert.Single(loaded.GetBindings(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard));
             loaded.Save(path);
-            Assert.Equal(2, JsonNode.Parse(File.ReadAllText(path))!["Version"]!.GetValue<int>());
+            Assert.Equal(3, JsonNode.Parse(File.ReadAllText(path))!["Version"]!.GetValue<int>());
         }
         finally
         {

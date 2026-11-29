@@ -36,8 +36,6 @@ internal sealed partial class RecreateGame
     private bool lightingNameInputActive;
     private string LightingWorkspacePath => Path.Combine(Path.GetDirectoryName(UiPreferencesPath)!, "lighting-authoring.json");
 
-    private bool LightingEditorAvailable => !InFf7 && SceneInspectorAvailable && !startup.Active && !updateSave.Paused && worldTransfer is null && crossoverSetup is null && battleEntryTransition is null && !saveMenu.IsOpen && modelBrowser is null && sceneInspector is null && !localizationWorkbench.CapturesSimulation && authoringCandidates is null && events?.PartyMenu is null && events?.Scene.NativeMenuTutorial is null && events?.Scene.NativeTutorial is null && events?.FieldId == session.State.FieldId && world?.HasPendingBattle != true;
-
     private void ConnectLightingAuthoring()
     {
         try
@@ -89,7 +87,7 @@ internal sealed partial class RecreateGame
             new("lighting-create", "Create lighting mod", "Create one empty writable package, select it and enable authoring.", Destination: "lighting-create"),
             new("lighting-toggle", "Lighting authoring mode: " + (lightingAuthoringEnabled ? "On" : "Off"), "Authoring preview uses only the selected package. Turning it off restores installed mod selection.", Action: new("lighting-authoring", "toggle"), Enabled: selected is not null || lightingRememberedPackage is not null),
             new("lighting-selected", selected is null ? "No lighting mod selected" : "Selected: " + selected.Name, selected is null ? "Choose an existing package below or create one." : "Installed activation: " + (installed?.RequestedEnabled == true ? "Enabled" : "Disabled") + ". Preview does not enable or reorder mods.", Enabled: false),
-            new("lighting-open", "Open current scene light editor (" + lightingShortcuts.Describe(LightingEditorCommand.OpenEditor) + ")", "Closing the editor resumes gameplay and leaves authoring enabled.", Action: new("lighting-authoring", "open"), Enabled: lightingAuthoringEnabled && LightingEditorAvailable),
+            new("lighting-open", "Open current scene light editor (" + lightingShortcuts.Describe(LightingEditorCommand.OpenEditor) + ")", "Closing the editor resumes gameplay and leaves authoring enabled.", Action: new("lighting-authoring", "open"), Enabled: lightingAuthoringEnabled && CanInteractWithCurrentField),
             new("lighting-activate", "Enable selected mod for normal play", "Enable the saved package through the installed mod configuration.", Action: new("lighting-authoring", "enable"), Enabled: selected is not null && installed?.RequestedEnabled != true),
             new("lighting-shortcuts", "Editor shortcuts", "Rebind all commands, including opening and hiding the editor.", Destination: "lighting-shortcuts")
         ];
@@ -313,7 +311,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        if (!LightingEditorAvailable)
+        if (!CanInteractWithCurrentField)
         {
             lightingNotice = "The light editor requires a stable FFVIII field, outside movies, transitions and battles.";
             return;

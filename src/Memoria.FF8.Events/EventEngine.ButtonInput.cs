@@ -6,7 +6,51 @@ namespace Memoria.FF8.Events;
 
 public sealed partial class EventEngine
 {
+    internal const ushort StartButton = 0x0800;
+    private ScriptedStartTap? pendingStartTap;
+
+    private sealed class ScriptedStartTap(Fiber owner)
+    {
+        public Fiber Owner { get; } = owner;
+        public HashSet<int> Queries { get; } = [];
+    }
+
     public NativeFieldButtonInput? ButtonInput => services.FieldButtonInput;
+
+    /// <summary>Holds a host Start tap until the active field script samples its dedicated Start control.</summary>
+    public bool TryPressScriptedStart()
+    {
+        if (program is null || IsUserControlEnabled || transitionRequested)
+        {
+            return false;
+        }
+        IEnumerable<Fiber> owners = inputPollingObserved ? inputPollingFibers.Keys : fibers;
+        if (owners.FirstOrDefault(CanPollStart) is not { } owner)
+        {
+            return false;
+        }
+        pendingStartTap = new ScriptedStartTap(owner);
+        return true;
+    }
+
+    private bool CanPollStart(Fiber fiber)
+    {
+        return !fiber.Complete && fiber.WaitReason != WaitReason.NativeHalt &&
+            (program!.CanReachStartQuery(fiber.Position) || fiber.NativeGlobalJumps.Any(frame => program.CanReachStartQuery(frame.ReturnOperation)));
+    }
+
+    private void ObserveScriptedStart(Fiber fiber, JsmOperation operation, ushort mask)
+    {
+        if (pendingStartTap is not { } tap || tap.Owner != fiber)
+        {
+            return;
+        }
+        // A repeated query without an intervening Start scan took another input branch.
+        if (mask == StartButton || !tap.Queries.Add(operation.Index))
+        {
+            pendingStartTap = null;
+        }
+    }
 
     private void QueueConfirmEdge()
     {
@@ -39,6 +83,18 @@ public sealed partial class EventEngine
             return;
         }
         ushort rawHeld = (ushort)(current.PhysicalHeld | current.PendingPulse);
+        if (pendingStartTap is { } tap)
+        {
+            if (!IsUserControlEnabled && !transitionRequested && inputPollingFibers.ContainsKey(tap.Owner) && CanPollStart(tap.Owner))
+            {
+                // A general scan can admit the branch one VM callback before its dedicated scan.
+                rawHeld |= StartButton;
+            }
+            else
+            {
+                pendingStartTap = null;
+            }
+        }
         ushort rawPressed = (ushort)(rawHeld & ~current.RawHeld);
         ushort? held = services.InputConfiguration?.Map(rawHeld);
         ushort? pressed = services.InputConfiguration?.Map(rawPressed);

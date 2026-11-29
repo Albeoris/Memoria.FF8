@@ -44,6 +44,14 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private GameWorld? world;
     private FieldAssets? field => world?.Field;
     private EventEngine? events => world?.Events;
+    private bool CanInteractWithCurrentField =>
+        !InFf7 && SceneInspectorAvailable && !startup.Active && !updateSave.Paused && worldTransfer is null && crossoverSetup is null && battleEntryTransition is null &&
+        !saveMenu.IsOpen && modelBrowser is null && sceneInspector is null && !localizationWorkbench.CapturesSimulation && authoringCandidates is null &&
+        events?.PartyMenu is null && events?.Scene.NativeMenuTutorial is null && events?.Scene.NativeTutorial is null && world?.HasPendingBattle != true;
+
+    private EventEngine? ScriptedFieldInputOwner =>
+        events is { IsScriptedInterface: true } engine && CanInteractWithCurrentField && !options.ControlStep && !userPaused && autoPlay?.Running != true &&
+        !ErrorReportOwnsInput && gameMenus?.IsOpen != true && textureBrowser is null && lightingEditor is null ? engine : null;
     private Texture2D fieldTexture = null!;
     private GpuTriangleRenderer? fieldGpu;
     private GpuTriangleRenderer? battleGpu;
@@ -368,7 +376,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
         keyboard.TextEntryEnabled = typingName;
         keyboard.NamingNavigationEnabled = namingNavigation;
         keyboard.NativeButtonsOwnInput = !ErrorReportOwnsInput && DuelOwnsInput;
-        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing);
+        EventEngine? scriptedField = ScriptedFieldInputOwner;
+        InputFrame input = keyboard.Read(keys, pad, acceptsInput && !capturing, scriptedField?.Scene);
         var currentMovieIdentity = (session.State.FieldId, session.State.MovieIndex, session.State.MovieSource);
         if (session.State.Scene != SceneKind.Movie || movieSkipIdentity != currentMovieIdentity || !acceptsInput)
         {
@@ -393,7 +402,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             metrics.Update(updateStarted);
             return;
         }
-        if (keyboard.PauseRequested && !saveMenu.IsOpen && gameMenus?.IsOpen != true && sceneInspector is null && modelBrowser is null && textureBrowser is null)
+        if (keyboard.PauseRequested && !saveMenu.IsOpen && gameMenus?.IsOpen != true && sceneInspector is null && modelBrowser is null && textureBrowser is null && scriptedField?.TryPressScriptedStart() != true)
         {
             if (autoPlay?.Running == true)
             {

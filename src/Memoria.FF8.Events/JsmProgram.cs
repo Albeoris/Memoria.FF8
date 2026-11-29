@@ -17,6 +17,7 @@ public sealed record EventObject(int Index, int Label, IReadOnlyList<EventScript
 public sealed class JsmProgram
 {
     private readonly Lazy<bool[]> inputQueryReachability;
+    private readonly Lazy<bool[]> startQueryReachability;
 
     private JsmProgram(IReadOnlyList<EventObject> objects, IReadOnlyList<JsmOperation> operations, IReadOnlyList<int> nativeObjects, int nativeActorCount, IReadOnlyList<NativeScriptPointer> nativeScriptPointers)
     {
@@ -25,7 +26,8 @@ public sealed class JsmProgram
         NativeObjects = nativeObjects;
         NativeActorCount = nativeActorCount;
         NativeScriptPointers = nativeScriptPointers;
-        inputQueryReachability = new(BuildInputQueryReachability);
+        inputQueryReachability = new(() => BuildInputQueryReachability(index => IsInputQuery(Operations[index].Opcode)));
+        startQueryReachability = new(() => BuildInputQueryReachability(index => index > 0 && IsInputQuery(Operations[index].Opcode) && Operations[index - 1] is { Opcode: Jsm.Opcode.PSHN_L, Parameter: EventEngine.StartButton }));
     }
 
     public IReadOnlyList<EventObject> Objects { get; }
@@ -38,7 +40,9 @@ public sealed class JsmProgram
 
     internal bool CanReachInputQuery(int position) => (uint)position < Operations.Count && inputQueryReachability.Value[position];
 
-    private bool[] BuildInputQueryReachability()
+    internal bool CanReachStartQuery(int position) => (uint)position < Operations.Count && startQueryReachability.Value[position];
+
+    private bool[] BuildInputQueryReachability(Func<int, bool> isQuery)
     {
         List<int>?[] predecessors = new List<int>?[Operations.Count];
         bool[] reachable = new bool[Operations.Count];
@@ -46,7 +50,7 @@ public sealed class JsmProgram
         for (int index = 0; index < Operations.Count; index++)
         {
             JsmOperation operation = Operations[index];
-            if (IsInputQuery(operation.Opcode))
+            if (isQuery(index))
             {
                 reachable[index] = true;
                 pending.Enqueue(index);

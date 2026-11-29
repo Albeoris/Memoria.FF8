@@ -23,10 +23,13 @@ On-screen hints follow the last device you use. A keyboard press shows keyboard 
 | Card / detail | S | West button (Xbox X / PlayStation Square) |
 | Select | J | Back / View / Share |
 | Pause | A | Start / Menu / Options |
+| Hold field action buttons | Right Ctrl | Unbound |
 | Escape battle (left) | D | Left trigger |
 | Camera mode / escape battle (right) | F | Right trigger |
 | Rotate left / previous character | H | Left shoulder |
 | Rotate right / next character | G | Right shoulder |
+
+At the castle organ, play the four note keys together. If your keyboard drops simultaneous keys, hold **Right Ctrl** and tap the four displayed notes one at a time. When you hear the chord, release **Right Ctrl** and press **Pause** to leave the organ. You can rebind **Hold field action buttons** under **Config → Controls → Interaction**.
 
 During the Lunatic Pandora attack on Esthar, press **Card / detail** (default **S**, Xbox **X** / PlayStation **Square**) to show or hide the contact-point picture and caption. The countdown and progress bar remain visible when the hint is hidden.
 

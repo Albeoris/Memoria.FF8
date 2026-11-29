@@ -1139,6 +1139,7 @@ public sealed partial class EventEngine
                 ushort buttonWord = opcode == Jsm.Opcode.KEYSCAN2 ? ButtonInput!.RawHeld : opcode == Jsm.Opcode.KEYON2 ? ButtonInput!.RawPressed : (opcode == Jsm.Opcode.KEYON ? ButtonInput!.Pressed : ButtonInput!.Held) ?? throw new NotSupportedException("Mapped input configuration is unknown.");
                 args = Pop(fiber, 1);
                 fiber.Results[0] = TryApplyAutoPlayTrainNavigation(fiber, opcode, args[0], out int automaticInput) ? automaticInput : (unchecked((uint)args[0]) & buttonWord) != 0 ? 1 : 0;
+                ObserveScriptedStart(fiber, operation, unchecked((ushort)args[0]));
                 break;
             case Jsm.Opcode.SETVIBRATE:
                 args = ExecuteVibrationRequest(fiber);

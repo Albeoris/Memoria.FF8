@@ -113,6 +113,99 @@ public sealed class ScriptedInputPacingTests
         }
     }
 
+    [Theory]
+    [InlineData(Jsm.Opcode.KEYSCAN)]
+    [InlineData(Jsm.Opcode.KEYSCAN2)]
+    public void ShortStartTapSurvivesAnyButtonGuardAndInstructionBudgetUntilDedicatedScan(Jsm.Opcode scan)
+    {
+        List<(Jsm.Opcode Opcode, int Parameter)> commands = [(Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, 65535), (scan, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.JPF, -3)];
+        commands.AddRange(Enumerable.Repeat((Jsm.Opcode.NOP, 0), 32));
+        commands.Add((Jsm.Opcode.PSHN_L, 2048));
+        commands.Add((scan, 0));
+        commands.Add((Jsm.Opcode.PSHI_L, 0));
+        commands.Add((Jsm.Opcode.JPF, 1 - commands.Count));
+        commands.Add((Jsm.Opcode.UCON, 0));
+        commands.Add((Jsm.Opcode.HALT, 0));
+        EventEngine engine = Create(commands.ToArray());
+
+        Assert.True(engine.TryPressScriptedStart());
+        Assert.True(engine.Apply(new PlayerAction(PlayerActionKind.FieldButtons, 0)).Accepted);
+        int callbacksWithStart = 0;
+        int sampledEdges = 0;
+        for (int callback = 0; callback < 10 && !engine.IsUserControlEnabled; callback++)
+        {
+            engine.Step();
+            Assert.Null(engine.LastFault);
+            if ((engine.ButtonInput!.RawHeld & 2048) != 0)
+            {
+                callbacksWithStart++;
+            }
+            if ((engine.ButtonInput.RawPressed & 2048) != 0)
+            {
+                sampledEdges++;
+            }
+        }
+
+        Assert.True(engine.IsUserControlEnabled);
+        Assert.True(callbacksWithStart > 1);
+        Assert.Equal(1, sampledEdges);
+        Assert.False(engine.TryPressScriptedStart());
+        engine.Step();
+        Assert.Equal(0, engine.ButtonInput!.RawHeld);
+    }
+
+    [Theory]
+    [InlineData(Jsm.Opcode.KEYON, 2048)]
+    [InlineData(Jsm.Opcode.KEYON2, 2048)]
+    [InlineData(Jsm.Opcode.KEYON, 65535)]
+    [InlineData(Jsm.Opcode.KEYON2, 65535)]
+    public void StartEdgeIsVisibleOnlyOnTheCallbackThatSamplesTheTap(Jsm.Opcode query, int firstMask)
+    {
+        List<(Jsm.Opcode Opcode, int Parameter)> commands = [(Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, firstMask), (query, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.JPF, -3)];
+        commands.AddRange(Enumerable.Repeat((Jsm.Opcode.NOP, 0), 32));
+        commands.AddRange([(Jsm.Opcode.PSHN_L, 2048), (query, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.JPF, 2), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.UCON, 0), (Jsm.Opcode.HALT, 0)]);
+        EventEngine engine = Create(commands.ToArray());
+
+        Assert.True(engine.TryPressScriptedStart());
+        engine.Step();
+        Assert.Equal(2048, engine.ButtonInput!.RawPressed);
+        for (int callback = 0; callback < 10 && !engine.IsUserControlEnabled; callback++)
+        {
+            engine.Step();
+            Assert.Equal(0, engine.ButtonInput.RawPressed);
+            Assert.Null(engine.LastFault);
+        }
+        Assert.True(engine.IsUserControlEnabled);
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65535)]
+    public void OtherScriptedControlsLeaveStartAvailableForHostPause(int button)
+    {
+        EventEngine engine = Create([(Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, button), (Jsm.Opcode.KEYSCAN, 0), (Jsm.Opcode.JMP, -2)]);
+
+        Assert.True(engine.IsScriptedInterface);
+        Assert.False(engine.TryPressScriptedStart());
+        engine.Step();
+        Assert.Equal(0, engine.ButtonInput!.RawHeld);
+    }
+
+    [Fact]
+    public void ReturningToAnAnyButtonGuardReleasesAnUnconsumedStartTap()
+    {
+        EventEngine engine = Create([(Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, 65535), (Jsm.Opcode.KEYSCAN, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.JPF, -3), (Jsm.Opcode.PSHN_L, 2048), (Jsm.Opcode.KEYSCAN, 0), (Jsm.Opcode.JMP, -6)]);
+        engine.Restore(engine.Capture());
+        Assert.True(engine.TryPressScriptedStart());
+
+        engine.Step();
+        Assert.Equal(2048, engine.ButtonInput!.RawHeld);
+        engine.Step();
+        Assert.Equal(0, engine.ButtonInput.RawHeld);
+        Assert.True(engine.IsScriptedInterface);
+        Assert.Null(engine.LastFault);
+    }
+
     private static int WaitCountdown(JsonElement snapshot)
     {
         JsonElement fiber = DefaultFiber(snapshot);

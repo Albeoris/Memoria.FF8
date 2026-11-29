@@ -1,3 +1,4 @@
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
@@ -28,6 +29,8 @@ internal sealed class KeyboardInput
     private ControlsProfile profile = ControlsProfile.CreateDefault();
     private bool profileChanged;
     private bool hasSampledInput;
+    private SceneEventState? sustainedField;
+    private ushort sustainedButtons;
 
     public ControlsProfile Profile
     {
@@ -150,10 +153,10 @@ internal sealed class KeyboardInput
 
     internal bool AllowsNameText(Keys key) => !disarmedKeys.Contains(key) && !IsArrowKey(key);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active)
-        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0));
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, SceneEventState? scriptedField = null)
+        => Read(current, pad, active, System.Diagnostics.Stopwatch.GetElapsedTime(0), scriptedField);
 
-    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime)
+    internal InputFrame Read(KeyboardState current, GamePadState pad, bool active, TimeSpan sampleTime, SceneEventState? scriptedField = null)
     {
         if (!pad.IsConnected)
         {
@@ -172,7 +175,7 @@ internal sealed class KeyboardInput
         {
             disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(pad.IsButtonDown));
         }
-        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled);
+        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null);
         if (TextEntryEnabled)
         {
             matches = matches.Where(match => match.Device == ControlDevice.Controller).ToArray();
@@ -293,6 +296,14 @@ internal sealed class KeyboardInput
             }
         }
         HeldControlButtons = HeldFieldButtons;
+        if (!ReferenceEquals(sustainedField, scriptedField) || deviceChanged || previousConnected != pad.IsConnected)
+        {
+            sustainedButtons = 0;
+        }
+        sustainedField = scriptedField;
+        // Sustain only the four native face buttons. Movement, Start and UI edges stay physical.
+        sustainedButtons = Down(ControlAction.HoldFieldButtons) ? (ushort)(sustainedButtons | (HeldControlButtons & 0xF0)) : (ushort)0;
+        HeldFieldButtons |= sustainedButtons;
         bool digitalMovement = Down(ControlAction.MoveUp) || Down(ControlAction.MoveDown) || Down(ControlAction.MoveLeft) || Down(ControlAction.MoveRight);
         if (active && !digitalMovement && movement.LengthSquared() > 0 && movement.Length() < Profile.WalkRunThreshold)
         {

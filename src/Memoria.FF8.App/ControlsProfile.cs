@@ -53,7 +53,8 @@ public enum ControlAction
     // Retained for reading older controls profiles; no longer a separate binding.
     GuardianFormSkip,
     GuardianSwitchColumn,
-    BattleInstantDefeat
+    BattleInstantDefeat,
+    HoldFieldButtons
 }
 
 public sealed record ControlActionDefinition(ControlAction Action, string Label, string Category);
@@ -259,6 +260,7 @@ public sealed class ControlsProfile
         Key(ControlAction.Card, Keys.S);
         Key(ControlAction.Select, Keys.J);
         Key(ControlAction.Pause, Keys.A);
+        Key(ControlAction.HoldFieldButtons, Keys.RightControl);
         Key(ControlAction.CameraLeft, Keys.D);
         Key(ControlAction.CameraRight, Keys.F);
         Key(ControlAction.RotateLeft, Keys.H);
@@ -294,9 +296,9 @@ public sealed class ControlsProfile
         return new ControlsProfile(result);
     }
 
-    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor = false)
+    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor = false, bool scriptedField = false)
     {
-        Binding[] held = bindings.Concat(PermanentBindings).Where(binding => (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && binding.Chord.Matches(keyboard, controller)).ToArray();
+        Binding[] held = bindings.Concat(PermanentBindings).Where(binding => (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && (scriptedField || binding.Action != ControlAction.HoldFieldButtons) && binding.Chord.Matches(keyboard, controller)).ToArray();
         return held.Where(binding => !held.Any(other => other.Device == binding.Device && other.Chord.Count > binding.Chord.Count && other.Chord.Contains(binding.Chord))).Select(binding => (binding.Action, binding.Device, binding.Chord)).ToArray();
     }
 
@@ -307,14 +309,15 @@ public sealed class ControlsProfile
             return CreateDefault();
         }
         Document document = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), JsonOptions) ?? throw new InvalidDataException("Empty controls profile.");
-        if (document.Version is not (1 or 2) || document.Bindings is null)
+        if (document.Version is < 1 or > 3 || document.Bindings is null)
         {
             throw new InvalidDataException("Unsupported controls profile.");
         }
         Binding[] loaded = document.Bindings.Where(binding => binding.Action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(binding => binding with { Chord = Normalize(binding.Chord, binding.Device) }).Where(binding => !UsesReservedKeyForAnotherAction(binding.Action, binding.Device, binding.Chord)).ToArray();
-        if (document.Version == 1 && !loaded.Any(binding => binding.Action == ControlAction.GuardianSwitchColumn))
+        if (document.Version < 3)
         {
-            loaded = loaded.Concat(CreateDefault().bindings.Where(binding => binding.Action == ControlAction.GuardianSwitchColumn && !loaded.Any(existing => existing.Device == binding.Device && existing.Chord.Same(binding.Chord)))).ToArray();
+            Binding[] additions = CreateDefault().bindings.Where(binding => binding.Action == ControlAction.HoldFieldButtons || document.Version == 1 && binding.Action == ControlAction.GuardianSwitchColumn).ToArray();
+            loaded = loaded.Concat(additions.Where(binding => !loaded.Any(existing => existing.Action == binding.Action || existing.Device == binding.Device && existing.Chord.Same(binding.Chord)))).ToArray();
         }
         return new ControlsProfile(loaded, document.Controller);
     }
@@ -324,7 +327,7 @@ public sealed class ControlsProfile
         Validate();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         string temporary = path + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(new Document(2, bindings, Controller), JsonOptions));
+        File.WriteAllText(temporary, JsonSerializer.Serialize(new Document(3, bindings, Controller), JsonOptions));
         File.Move(temporary, path, true);
     }
 
@@ -362,6 +365,7 @@ public sealed class ControlsProfile
     private static string Label(ControlAction action) => action switch
     {
         ControlAction.GuardianSwitchColumn => "GF editor: Switch column",
+        ControlAction.HoldFieldButtons => "Hold field action buttons",
         ControlAction.Confirm => "Confirm / Talk",
         ControlAction.Cancel => "Cancel / Walk",
         ControlAction.Card => "Card / Details",

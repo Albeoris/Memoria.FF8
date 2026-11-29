@@ -24,7 +24,7 @@ internal sealed partial class RecreateGame
     private TimeSpan scene3DFrozenTime;
     private float? scene3DPreviewSeconds;
     private string scene3DNotice = "";
-    private bool CanEditScene3D => LightingEditorAvailable && lightingEditor is null && fieldGpu is not null;
+    private bool CanEditScene3D => CanInteractWithCurrentField && lightingEditor is null && fieldGpu is not null;
     private bool Scene3DDirty => scene3DDraft is not null && !ReferenceEquals(scene3DDraft, scene3DSaved?.Prepared);
     private string Scene3DLightingSource => lightingAuthoringEnabled && lightingStore is not null
         ? lightingStore.Package.Name + " (authoring preview)"
