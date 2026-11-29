@@ -1,0 +1,204 @@
+using System.Collections.Immutable;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
+
+namespace Memoria.FF8.Runtime.Tests;
+
+public sealed class StrategicEmergencyCureTests
+{
+    [Theory]
+    [InlineData(4, 0u, BattleAbility.Magic, 27)]
+    [InlineData(0, 8u, BattleAbility.Magic, 27)]
+    [InlineData(0, 0x1000u, BattleAbility.Magic, 27)]
+    [InlineData(4, 0u, BattleAbility.Item, 17)]
+    [InlineData(0, 8u, BattleAbility.Item, 17)]
+    public void ASpentRemedyCanRemoveEachReappliedEmergencyUntilNativeStockRunsOut(ushort saved, uint transient, BattleAbility ability, int id)
+    {
+        BattleSession battle = Create(ability, count: 2, spent: true);
+        for (int remaining = 1; remaining >= 0; remaining--)
+        {
+            BattleCombatant caster = Actor(battle, "caster");
+            BattleCombatant target = Actor(battle, "target");
+            SetStatus(target, saved, transient);
+            caster.Atb = BattleSession.AtbMaximum;
+            target.CurrentHp = target.MaximumHp;
+            BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+            Assert.Equal(("caster", "target", ability, id), (input.ActorId, input.TargetId, input.Ability, input.ActionId));
+            Assert.True(input.StrategicEmergencyCure);
+            battle.QueueAction(input);
+            Assert.True(Assert.Single(battle.QueuedActions).StrategicEmergencyCure);
+            Complete(battle);
+            Assert.Equal(0, target.NativeStatus0 & saved);
+            Assert.Equal(0u, target.NativeStatus1 & transient);
+            int stock = ability == BattleAbility.Item ? battle.Items.SingleOrDefault(item => item.Id == id)?.Count ?? 0 : caster.MagicStocks.SingleOrDefault(spell => spell.Id == id)?.Count ?? 0;
+            Assert.Equal(remaining, stock);
+        }
+
+        SetStatus(Actor(battle, "target"), saved, transient);
+        Actor(battle, "caster").Atb = BattleSession.AtbMaximum;
+        Assert.False(battle.PlanStrategicAutoPlayInput(null).StrategicEmergencyCure);
+    }
+
+    [Fact]
+    public void QueuedCureSuppressesDuplicatesAndRefundsWhenTheStatusIsGoneBeforeUse()
+    {
+        BattleSession battle = Create(BattleAbility.Item, count: 2, otherItemUser: true);
+        BattleCombatant target = Actor(battle, "target");
+        SetStatus(target, 4, 0);
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+        Assert.True(input.StrategicEmergencyCure);
+        battle.QueueAction(input);
+        Assert.Equal(1, battle.Items.Single(item => item.Id == 17).Count);
+        Assert.False(battle.PlanStrategicAutoPlayInput(null).StrategicEmergencyCure);
+        target.NativeStatus0 = 0;
+        Complete(battle);
+        Assert.Equal(2, battle.Items.Single(item => item.Id == 17).Count);
+        Assert.True(battle.CanUseStrategicResource("caster", BattleAbility.Item, 17));
+    }
+
+    [Fact]
+    public void APartywideEmergencyCureOutranksHpRecoveryAndSurvivesAQueuedFork()
+    {
+        BattleSession battle = Create(BattleAbility.Item, count: 2, partywide: true);
+        SetStatus(Actor(battle, "target"), 4, 0);
+        SetStatus(Actor(battle, "other"), 0, 8);
+        Actor(battle, "other").CurrentHp = 1;
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Item, 17), (input.Ability, input.ActionId));
+        Assert.True(input.StrategicEmergencyCure);
+        battle.QueueAction(input);
+        battle = battle.ForkForContinuation();
+        Assert.True(Assert.Single(battle.QueuedActions).StrategicEmergencyCure);
+        Complete(battle);
+
+        Assert.Equal(0, Actor(battle, "target").NativeStatus0 & 4);
+        Assert.Equal(0u, Actor(battle, "other").NativeStatus1 & 8u);
+        Assert.Equal(1, battle.Items.Single(item => item.Id == 17).Count);
+        Assert.Equal(1, battle.Items.Single(item => item.Id == 1).Count);
+        Assert.True(battle.CanUseStrategicResource("caster", BattleAbility.Item, 17));
+    }
+
+    [Fact]
+    public void AnInactiveGradualCounterDoesNotCreateAnEmergency()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 1, spent: true);
+        Actor(battle, "target").NativeStatus1 = 0x1000;
+        Assert.False(battle.PlanStrategicAutoPlayInput(null).StrategicEmergencyCure);
+    }
+
+    [Fact]
+    public void DrawCastCuresWithoutChargingTheNormalSpellAllowance()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 0, draw: true);
+        BattleCombatant target = Actor(battle, "target");
+        SetStatus(target, 0, 0x1000);
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Draw, true, 27, "enemy", "target"), (input.Ability, input.DrawCast, input.ActionId, input.TargetId, input.DrawCastTargetId));
+        Assert.True(input.StrategicEmergencyCure);
+        battle.QueueAction(input);
+        Complete(battle, draw: true);
+        Assert.Equal(0u, target.NativeStatus1 & 0x1000);
+        Assert.DoesNotContain(Actor(battle, "caster").MagicStocks, spell => spell.Id == 27);
+        Assert.True(battle.CanUseStrategicResource("caster", BattleAbility.Magic, 27));
+    }
+
+    [Theory]
+    [InlineData(0, 0u, false)]
+    [InlineData(0, 0x400u, false)]
+    [InlineData(4, 0u, true)]
+    [InlineData(0, 8u, true)]
+    public void LowHpDoomOrAnIncapacitatedHealerNeverBypassesTheOrdinaryAllowance(ushort saved, uint transient, bool incapacitated)
+    {
+        BattleSession battle = Create(BattleAbility.Item, count: 2, spent: true);
+        BattleCombatant target = Actor(battle, "target");
+        target.CurrentHp = 1;
+        SetStatus(target, saved, transient);
+        if (incapacitated)
+        {
+            SetStatus(Actor(battle, "caster"), 0, 8);
+        }
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+        Assert.False(input.StrategicEmergencyCure);
+        Assert.False(input.Ability == BattleAbility.Item && input.ActionId == 17);
+    }
+
+    [Fact]
+    public void ARemedyThatDoesNotRemoveTheActualConditionCannotBypassTheCap()
+    {
+        BattleSession battle = Create(BattleAbility.Item, count: 2, spent: true, petrifyOnly: true);
+        SetStatus(Actor(battle, "target"), 0, 8);
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+        Assert.False(input.StrategicEmergencyCure);
+        Assert.False(input.Ability == BattleAbility.Item && input.ActionId == 17);
+    }
+
+    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false)
+    {
+        ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
+        byte command = ability == BattleAbility.Item ? (byte)4 : (byte)2;
+        int section = ability == BattleAbility.Item ? 7 : 1;
+        BattleNativeAction remedy = new(command, id, section, id)
+        {
+            Name = "Remedy", MagicId = 1, AttackType = ability == BattleAbility.Item ? (byte)4 : (byte)3, Power = 0, HitCount = 1, TargetFlags = partywide ? (byte)0 : (byte)0x10,
+            AttackFlags = 1, DamagePresentation = 0, Element = 0, Statuses0 = 4, Statuses1 = petrifyOnly ? 0u : ability == BattleAbility.Item ? 0x1408u : 0x100520Du,
+            StatusAttack = 255, Hit = 255, ElementPercent = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        BattleNativeAction scan = remedy with { Command = 2, ActionId = 50, KernelSection = 1, MagicId = 40, AttackType = 12, TargetFlags = 0x50, Statuses0 = 0, Statuses1 = 0, StatusAttack = 0 };
+        BattleNativeAction potion = remedy with { Command = 4, ActionId = 1, KernelSection = 7, MagicId = 1, AttackType = 4, Power = 40, TargetFlags = 0x10, Statuses0 = 0, Statuses1 = 0 };
+        BattleCombatantDefinition caster = new()
+        {
+            Id = "caster", Name = "Caster", ModelId = 0, IsPlayer = true, Level = 20, Magic = 50, MaximumHp = 100, InitialAtb = BattleSession.AtbMaximum,
+            Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Item, BattleAbility.Draw],
+            MagicStocks = ability == BattleAbility.Magic && count > 0 ? [new(50, 3), new(id, count)] : [new(50, 3)]
+        };
+        BattleDefinition definition = new()
+        {
+            EncounterId = 142,
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]),
+            NativeActions = [remedy, scan, potion],
+            Items = ability == BattleAbility.Item ? [new(id, count), new(1, 1)] : [new(1, 1)],
+            ActionDefinitions =
+            [
+                new(ability, id, remedy.Name!, BattleActionEffect.Native, 0, true, partywide, DrawResist: 0) { NativeAction = remedy },
+                new(BattleAbility.Magic, 50, "Scan", BattleActionEffect.Scan, 0, false) { NativeAction = scan },
+                new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Native, 40, true) { NativeAction = potion }
+            ],
+            Combatants =
+            [
+                caster,
+                new() { Id = "target", Name = "Target", ModelId = 2, IsPlayer = true, MaximumHp = 100, Abilities = [BattleAbility.Attack] },
+                new() { Id = "other", Name = "Other", ModelId = 3, IsPlayer = true, MaximumHp = 100, InitialAtb = otherItemUser ? BattleSession.AtbMaximum : 0,
+                    Abilities = otherItemUser ? [BattleAbility.Attack, BattleAbility.Item] : [BattleAbility.Attack] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
+            ]
+        };
+        BattleSession battle = CreateHosted(definition);
+        if (!spent)
+        {
+            return battle;
+        }
+        BattleSnapshot snapshot = battle.CaptureForContinuation() with { StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("caster", ability, id)) };
+        return RestoreHosted(snapshot);
+    }
+
+    private static BattleCombatant Actor(BattleSession battle, string id) => battle.Combatants.Single(actor => actor.Id == id);
+
+    private static void SetStatus(BattleCombatant target, ushort saved, uint transient)
+    {
+        target.NativeStatus0 = saved;
+        target.NativeStatus1 = transient;
+        foreach (int timer in new[] { 3, 10, 12 })
+        {
+            target.NativeStatusTimers[timer] = (transient & (1u << timer)) != 0 ? (short)300 : (short)-1111;
+        }
+    }
+
+    private static void Complete(BattleSession battle, bool draw = false)
+    {
+        for (int frame = 0; frame < 24 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); frame++)
+        {
+            StepHosted(battle, prepareDraw: draw);
+        }
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+    }
+}

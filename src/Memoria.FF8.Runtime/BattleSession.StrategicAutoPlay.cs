@@ -171,7 +171,7 @@ public sealed partial class BattleSession
 
     private void RecordStrategicActionUse(BattleActionPresentation action)
     {
-        if (action.NativeLimitCallback is null && GetActor(action.ActorId).IsPlayer &&
+        if (!action.StrategicEmergencyCure && action.NativeLimitCallback is null && GetActor(action.ActorId).IsPlayer &&
             action is not { Ability: BattleAbility.Draw, NativeDraw.Failed: true } &&
             StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.StrategicPhoenix, action.NativePlayerReaction) is { } use)
         {
@@ -265,6 +265,11 @@ public sealed partial class BattleSession
         if (followScriptedWithdrawal && TryFollowStrategicWithdrawal(waitingToScan || waitingToDraw))
         {
             return new(BattleInputKind.Tick);
+        }
+
+        if (PlanStrategicEmergencyCure(ready, targets) is { } emergency)
+        {
+            return emergency;
         }
 
         if (targets.Length == 0 || ready.Length == 0 || allies.Any(actor => actor.IsBusy))
@@ -677,7 +682,7 @@ public sealed partial class BattleSession
         }
         int missingHp = target.MaximumHp - target.CurrentHp;
         bool injured = target.CurrentHp * (urgentOnly ? 5L : 4L) <= target.MaximumHp * (urgentOnly ? 2L : 3L);
-        double score = (BitOperations.PopCount(removable.Saved) + BitOperations.PopCount(removable.Battle)) * target.MaximumHp * 0.2;
+        double score = (BitOperations.PopCount((uint)(removable.Saved & ~EmergencyPetrify)) + BitOperations.PopCount(removable.Battle & ~(EmergencyStop | GradualPetrify))) * target.MaximumHp * 0.2;
         if (injured && ForecastRecoveryMagic(actor, target, action) is { ExpectedDamage: > 0 } recovery)
         {
             score += Math.Min(missingHp, recovery.ExpectedDamage) * (urgentOnly ? 1.5 : 0.8);

@@ -270,6 +270,8 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
 {
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrategicEmergencyCure { get; init; }
     [JsonIgnore]
     internal BattleExpandedAiCallbackRequest? ExpandedAiCallback { get; init; }
     [JsonIgnore]
@@ -309,6 +311,8 @@ public sealed record BattleActionPresentation(string ActorId, string TargetId, B
 {
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StrategicEmergencyCure { get; init; }
     internal BattleDiagnosticPeriodicStatus? DiagnosticDoomExpiration { get; init; }
     [JsonIgnore]
     internal BattleExpandedAiCallbackRequest? ExpandedAiCallback { get; init; }

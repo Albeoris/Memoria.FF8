@@ -11,6 +11,21 @@ public sealed partial class BattleSession
 
     public void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast = false, IReadOnlyList<string>? magicTargets = null, string? drawCastTargetId = null)
     {
+        QueueAction(actorId, targetId, ability, actionId, drawCast, magicTargets, drawCastTargetId, strategicEmergencyCure: false);
+    }
+
+    public void QueueAction(BattleInput input)
+    {
+        input.Validate();
+        if (input.Kind != BattleInputKind.Action)
+        {
+            throw new InvalidOperationException("Only an action input can submit a battle command.");
+        }
+        QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId, input.StrategicEmergencyCure);
+    }
+
+    private void QueueAction(string actorId, string targetId, BattleAbility ability, int actionId, bool drawCast, IReadOnlyList<string>? magicTargets, string? drawCastTargetId, bool strategicEmergencyCure)
+    {
         if (ability is not (BattleAbility.Attack or BattleAbility.Magic or BattleAbility.Item or BattleAbility.Draw or BattleAbility.GuardianForce or BattleAbility.NativeCommand or BattleAbility.LimitBreak))
         {
             throw new NotSupportedException("This command requires a battle process outside the expanded host.");
@@ -36,12 +51,12 @@ public sealed partial class BattleSession
         }
         if (ability == BattleAbility.Draw)
         {
-            QueuePlayerDraw(actorId, targetId, actionId, drawCast, drawCastTargetId);
+            QueuePlayerDraw(actorId, targetId, actionId, drawCast, drawCastTargetId, strategicEmergencyCure);
             return;
         }
         if (ability is BattleAbility.NativeCommand or BattleAbility.LimitBreak)
         {
-            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId));
+            QueueNativePlayerCommand(actorId, targetId, checked((byte)(actionId >> 16)), unchecked((ushort)actionId), 0, null, strategicEmergencyCure);
             return;
         }
         if (ability == BattleAbility.Attack)
@@ -98,7 +113,7 @@ public sealed partial class BattleSession
                 throw new NotSupportedException($"Battle command {ability} is unsupported.");
         }
         int magicMode = actor.IsPlayer && casts.Length == 2 && (NativeBattleStatusBits(actor) & 0x60000) == 0x40000 ? 3 : 0;
-        BattleAttackCommand queued = new(actorId, targetId, request, ability, actionId, drawCast) { MagicCasts = casts, NativeMagicCastMode = magicMode, ReservedNativeItemSlot = reservedItemSlot, NativeQueuedCommand = ability == BattleAbility.GuardianForce ? (byte)254 : nativeMenuCommand };
+        BattleAttackCommand queued = new(actorId, targetId, request, ability, actionId, drawCast) { MagicCasts = casts, NativeMagicCastMode = magicMode, ReservedNativeItemSlot = reservedItemSlot, NativeQueuedCommand = ability == BattleAbility.GuardianForce ? (byte)254 : nativeMenuCommand, StrategicEmergencyCure = strategicEmergencyCure };
         queued = EnsureMagicReservation(actor, queued with { SmartAttack = pendingSmartAttack });
         OnNativePlayerCommandSubmitted(actor, nativeMenuCommand);
         if (ability == BattleAbility.GuardianForce)

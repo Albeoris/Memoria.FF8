@@ -51,7 +51,7 @@ public sealed partial class BattleSession
             (NativeBattleLimitLearningRules.SlotsMask(action) == 0 || definition.LimitProgress?.SpecialMagicFlags is not null);
     }
 
-    private void QueueSlots(BattleCombatant actor, BattleNativeAction action, byte sequence, BattleNativeSlotsRoll roll)
+    private void QueueSlots(BattleCombatant actor, BattleNativeAction action, byte sequence, BattleNativeSlotsRoll roll, bool strategicEmergencyCure = false)
     {
         if (!CanCastSlots(action, roll) || roll.PreflightSelection is not null)
         {
@@ -101,7 +101,8 @@ public sealed partial class BattleSession
             NativeAction = action,
             NativeSlots = roll with { PreflightSelection = single ? first.PreflightSelection : null },
             NativeSequence = nativeSequence,
-            MagicCasts = invocations
+            MagicCasts = invocations,
+            StrategicEmergencyCure = strategicEmergencyCure
         });
         actor.Atb = 0;
         actor.IsBusy = true;

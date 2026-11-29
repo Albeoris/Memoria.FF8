@@ -690,7 +690,7 @@ internal sealed partial class GameWorld
                 }
                 break;
             case BattleInputKind.Action:
-                active.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets, input.DrawCastTargetId);
+                active.QueueAction(input);
                 break;
             case BattleInputKind.AdvanceTurn:
                 active.AdvanceTurn();

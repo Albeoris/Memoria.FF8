@@ -235,6 +235,11 @@ public sealed partial class BattleSession
 
     public void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence = 0, byte? crisis = null)
     {
+        QueueNativePlayerCommand(actorId, targetId, command, actionId, sequence, crisis, strategicEmergencyCure: false);
+    }
+
+    private void QueueNativePlayerCommand(string actorId, string targetId, byte command, ushort actionId, byte sequence, byte? crisis, bool strategicEmergencyCure)
+    {
         RequireNoPendingSlotsDeal();
         RequireNativeEntryReady();
         RequireNormalGuardianFormCommands(actorId);
@@ -281,7 +286,7 @@ public sealed partial class BattleSession
             BattleNativeAction native = FindNativeCommandAction(actor, command, actionId, crisis);
             if (limit && command == 16)
             {
-                QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId]);
+                QueueSlots(actor, native, sequence, nativeSlotsRolls[actorId], strategicEmergencyCure);
                 return;
             }
             if (limit && command == 14 && IsExpandedShotAction(native))
@@ -299,7 +304,7 @@ public sealed partial class BattleSession
                 throw new NotSupportedException("The equipped command requires a battle process outside the expanded host.");
             }
             BattleActionDefinition expandedAction = limit ? ExpandedLimitDefinition(actor, native) : ExpandedOrdinaryCommandDefinition(actor, native);
-            QueueExpandedPlayerAction(actor, target, expandedAction, sequence);
+            QueueExpandedPlayerAction(actor, target, expandedAction, sequence, strategicEmergencyCure);
             return;
     }
 

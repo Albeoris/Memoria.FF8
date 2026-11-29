@@ -79,6 +79,12 @@ public sealed partial class BattleSession
             CompleteActionPresentation(command, "GF returned before the action was committed.");
             return;
         }
+        if (command.StrategicEmergencyCure && !HasEmergencyCureRecipient(command.Ability, command.ActionId, command.DrawCast, command.NativeAction, command.TargetRequest))
+        {
+            RefundCancelledNativeItem(command);
+            CompleteActionPresentation(command, "The emergency status is no longer curable.");
+            return;
+        }
         PrepareAndPublishExpandedAction(command);
     }
 
