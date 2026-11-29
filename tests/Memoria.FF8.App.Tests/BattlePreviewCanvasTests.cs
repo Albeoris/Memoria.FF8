@@ -1,7 +1,10 @@
 using Bitmap = SkiaSharp.SKBitmap;
 using Color = SkiaSharp.SKColor;
 
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -9,6 +12,73 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattlePreviewCanvasTests
 {
+    [Fact]
+    public void RepeatedCardFramesReuseSelectedArtworkAndRefreshOnPublication()
+    {
+        using IResourceSource source = GameDataSourceFactory.Open(TestResources.GameDirectory);
+        using var counted = new CountingArtworkSource(source);
+        ResourceService resources = new(counted);
+        MenuArtworkProvider artwork = new(string.Empty, resources);
+        byte[] first = Draw();
+        byte[] second = Draw();
+        Assert.Equal(first, second);
+        Assert.Equal(1, counted.AuthenticationReads);
+
+        resources.Prepare(new CardBackgroundReplacement()).Commit();
+        byte[] updated = Draw();
+        Assert.Equal(new byte[] { 23, 101, 201, 255 }, updated[..4]);
+        Assert.False(first.SequenceEqual(updated));
+        Assert.Equal(2, counted.AuthenticationReads);
+        Assert.Equal(updated, Draw());
+        Assert.Equal(2, counted.AuthenticationReads);
+
+        byte[] Draw()
+        {
+            using Bitmap bitmap = new(64, 64, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+            using (BattlePreviewCanvas canvas = new(bitmap, string.Empty, resources, artwork))
+            {
+                canvas.ImageStretched(new UiImageSource(UiImageKind.TripleTriadBackground, 0), new UiRect(0, 0, bitmap.Width, bitmap.Height));
+            }
+            return PortableRaster.Rgba(bitmap);
+        }
+    }
+
+    private sealed class CountingArtworkSource(IResourceSource source) : IResourceSource, IGameNativeMemorySource
+    {
+        private readonly IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(new ResourceService(source));
+        public int AuthenticationReads { get; private set; }
+        public ResourceSourceDescriptor Descriptor => source.Descriptor;
+        public string SourceHash
+        {
+            get
+            {
+                AuthenticationReads++;
+                return memory.SourceHash;
+            }
+        }
+
+        public ResourceContent? Find(ResourceKey key) => source.Find(key);
+        public byte[] Read(uint address, int count) => memory.Read(address, count);
+        public byte[] ReadLoader(uint address, int count) => memory.ReadLoader(address, count);
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class CardBackgroundReplacement : ITextureReplacementResolver
+    {
+        public TextureReplacement? Resolve(TextureBuildContext context)
+        {
+            if (context.Key.Subresource != "background")
+            {
+                return null;
+            }
+            var image = new PixelImage(context.LogicalWidth, context.LogicalHeight);
+            Array.Fill(image.Pixels, new Rgba32(23, 101, 201, 255));
+            return new TextureReplacement(image, "test:card-background", context.LogicalWidth, context.LogicalHeight);
+        }
+    }
+
     [Theory]
     [InlineData(UiImageKind.CharacterPortrait, 4)]
     [InlineData(UiImageKind.GuardianForcePortrait, 0)]

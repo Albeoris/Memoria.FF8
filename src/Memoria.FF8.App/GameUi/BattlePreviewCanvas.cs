@@ -26,11 +26,11 @@ internal sealed class BattlePreviewCanvas : IUiCanvas, IControllerButtonCanvas, 
         textOverflow.BeginFrame(time);
     }
 
-    public BattlePreviewCanvas(SKBitmap bitmap, string? gameDirectory = null, ResourceService? resources = null)
+    public BattlePreviewCanvas(SKBitmap bitmap, string? gameDirectory = null, ResourceService? resources = null, MenuArtworkProvider? artwork = null)
     {
         this.gameDirectory = gameDirectory ?? LaunchOptions.ConfiguredGameDirectory;
         this.resources = resources;
-        artwork = new MenuArtworkProvider(this.gameDirectory, resources);
+        this.artwork = artwork ?? new MenuArtworkProvider(this.gameDirectory, resources);
         graphics = new SKCanvas(bitmap);
         graphics.Clear(SKColors.Black);
     }

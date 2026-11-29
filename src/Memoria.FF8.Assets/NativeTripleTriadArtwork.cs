@@ -69,8 +69,10 @@ public sealed class NativeTripleTriadArtwork
 
     public static NativeTripleTriadArtwork Load(string gameDirectory, ResourceService? resources = null)
     {
-        using IResourceSource source = GameDataSourceFactory.Open(gameDirectory);
-        NativeTripleTriadArtwork original = Read(GameDataResources.ReadNativeMemory(new ResourceService(source)));
+        using IResourceSource? ownedSource = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
+        ResourceService active = resources ?? new ResourceService(ownedSource!);
+        IResourceSource source = ownedSource ?? active.GetSource<IResourceSource>() ?? throw new NotSupportedException("Card artwork requires its resource source.");
+        NativeTripleTriadArtwork original = Read(GameDataResources.ReadNativeMemory(active));
         PixelImage back = NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.Back, subresource: "back", resources: resources);
         PixelImage[] elements = Enumerable.Range(0, original.elements.Length).Select(id => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.elements[id], subresource: $"element/{id}", resources: resources)).ToArray();
         PixelImage[] outcomes = Enumerable.Range(0, original.outcomes.Length).Select(id => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.outcomes[id], subresource: $"outcome/{id}", resources: resources)).ToArray();

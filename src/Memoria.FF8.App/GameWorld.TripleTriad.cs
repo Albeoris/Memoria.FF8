@@ -13,6 +13,7 @@ internal sealed partial class GameWorld
 {
     private TripleTriadCatalog? tripleTriadCatalog;
     private TripleTriadController? tripleTriad;
+    private MenuArtworkProvider? tripleTriadArtwork;
     public TripleTriadController? ActiveTripleTriad => tripleTriad;
 
     private void ConfigureTripleTriadHost()
@@ -195,8 +196,9 @@ internal sealed partial class GameWorld
     private byte[] RenderTripleTriad()
     {
         UiView view = EnsureTripleTriad()!.BuildView();
+        tripleTriadArtwork ??= new MenuArtworkProvider(assets.GameDirectory, resources);
         using SKBitmap bitmap = new(renderWidth, renderHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        using (BattlePreviewCanvas canvas = new(bitmap, assets.GameDirectory, resources))
+        using (BattlePreviewCanvas canvas = new(bitmap, assets.GameDirectory, resources, tripleTriadArtwork))
         {
             view.Resize(renderWidth, renderHeight);
             view.Draw(canvas, new UiTheme());
