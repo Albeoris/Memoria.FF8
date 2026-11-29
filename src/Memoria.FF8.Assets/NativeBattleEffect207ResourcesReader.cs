@@ -11,7 +11,11 @@ public static class NativeBattleEffect207ResourcesReader
 {
     public static NativeBattleEffect207Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    public static NativeBattleEffect207Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag206.tim\0")
         {
             throw new InvalidDataException("Effect207 initializer texture name changed.");
@@ -39,7 +43,7 @@ public sealed partial class GameAssets
         if (nativeEffect207Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect207Resources = NativeBattleEffect207ResourcesReader.Read(ReadNativeExecutable(), new("mag206.tim", Read(magic, "mag206.tim").ToImmutableArray()));
+            nativeEffect207Resources = NativeBattleEffect207ResourcesReader.Read(ReadNativeMemory(), new("mag206.tim", Read(magic, "mag206.tim").ToImmutableArray()));
         }
         return nativeEffect207Resources;
     }
