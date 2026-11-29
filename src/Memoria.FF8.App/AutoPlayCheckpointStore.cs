@@ -392,6 +392,16 @@ internal static class AutoPlayCheckpointStore
         return new GZipStream(source, CompressionMode.Decompress, leaveOpen: true);
     }
 
+    internal static void VerifyCompactSnapshot(string path)
+    {
+        using FileStream source = File.OpenRead(path);
+        using Stream payload = OpenPayload(source);
+        if (ReferenceEquals(source, payload))
+        {
+            throw new InvalidDataException("A campaign manifest requires an authenticated compact standalone save.");
+        }
+    }
+
     public static GameState Load(string path) => ReadStream(path, GameSession.Load);
 
     public static T ReadProjection<T>(string path) where T : class => ReadStream(path, GameSession.ReadSnapshotProjection<T>);

@@ -229,16 +229,20 @@ public sealed class AutoPlayCheckpointStoreTests
         GameSession session = GameSession.CreateColdProcess();
         using MemoryStream baseline = new();
         session.SaveCompactSnapshot(baseline);
+        // Save timestamps can have different numbers of fractional-second digits.
+        const int timestampLengthRange = 8;
+        long rejectedLimit = baseline.Length - timestampLengthRange - 1;
         using MemoryStream rejected = new();
-        using Stream tooSmall = new CaptureWriteBudget(baseline.Length - 1).Limit(rejected);
+        using Stream tooSmall = new CaptureWriteBudget(rejectedLimit).Limit(rejected);
         Assert.Throws<IOException>(() => session.SaveCompactSnapshot(tooSmall));
-        Assert.InRange(rejected.Length, 0L, baseline.Length - 1);
+        Assert.InRange(rejected.Length, 0L, rejectedLimit);
         using MemoryStream accepted = new();
-        var exact = new CaptureWriteBudget(baseline.Length);
-        using Stream bounded = exact.Limit(accepted);
+        long acceptedLimit = baseline.Length + timestampLengthRange;
+        CaptureWriteBudget budget = new(acceptedLimit);
+        using Stream bounded = budget.Limit(accepted);
         session.SaveCompactSnapshot(bounded);
-        Assert.Equal(baseline.Length, accepted.Length);
-        Assert.Equal(0, exact.Remaining);
+        Assert.InRange(accepted.Length, baseline.Length - timestampLengthRange, acceptedLimit);
+        Assert.Equal(acceptedLimit - accepted.Length, budget.Remaining);
     }
 
     [Fact]

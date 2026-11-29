@@ -377,11 +377,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
         }
         string directory = Path.GetDirectoryName(manifest)!;
-        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest);
-        if (campaignSource is not null && File.ReadAllText(manifest) != json)
-        {
-            throw new IOException("The campaign source manifest changed before its writer lease was acquired.");
-        }
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json);
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();

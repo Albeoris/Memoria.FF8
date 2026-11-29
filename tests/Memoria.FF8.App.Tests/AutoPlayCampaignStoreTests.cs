@@ -16,19 +16,41 @@ public sealed class AutoPlayCampaignStoreTests
         Directory.CreateDirectory(fixture.Legacy);
         string original = Path.Combine(fixture.Legacy, "original.run.json");
         File.WriteAllText(original, "previous owner");
-        Assert.ThrowsAny<IOException>(() => AutoPlayCampaignStore.Open(fixture.Legacy, fixture.Root));
+        Assert.ThrowsAny<IOException>(() => fixture.Open(fixture.Legacy));
         Assert.Equal(new[] { original }, Directory.EnumerateFiles(fixture.Legacy));
-        Assert.ThrowsAny<IOException>(() => AutoPlayCampaignStore.Open(fixture.Root, fixture.Root));
+        Assert.ThrowsAny<IOException>(() => fixture.Open(fixture.Root));
 
         string initial;
-        using (AutoPlayCampaignStore first = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root))
+        using (AutoPlayCampaignStore first = fixture.Open())
         {
             initial = first.NextName("entry.json");
             Assert.NotEqual(initial, first.NextName("entry.json"));
-            Assert.ThrowsAny<IOException>(() => AutoPlayCampaignStore.Open(fixture.Store, fixture.Root));
+            Assert.ThrowsAny<IOException>(() => fixture.Open());
         }
-        using AutoPlayCampaignStore next = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root);
+        Assert.ThrowsAny<IOException>(() => AutoPlayCampaignStore.Open(fixture.Store, fixture.Root, "different-lineage"));
+        using AutoPlayCampaignStore next = fixture.Open();
         Assert.NotEqual(initial, next.NextName("entry.json"));
+    }
+
+    [Fact]
+    public void AStaleRollingAliasCannotSelectAChangedSourceUnderTheLease()
+    {
+        using CaptureFixture fixture = new();
+        string alias;
+        string first;
+        string second;
+        using (AutoPlayCampaignStore previous = fixture.Open())
+        {
+            first = Publish(fixture, previous, "first");
+            second = Publish(fixture, previous, "second");
+            alias = Path.Combine(fixture.Store, previous.Alias);
+            File.Copy(Path.Combine(fixture.Store, second), alias);
+        }
+        using AutoPlayCampaignStore current = fixture.Open();
+        Assert.Throws<IOException>(() => current.RequireSource(alias, File.ReadAllText(Path.Combine(fixture.Store, first))));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, first)));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, second)));
+        Assert.Equal(Path.GetFileName(alias), current.RequireSource(alias, File.ReadAllText(Path.Combine(fixture.Store, second))));
     }
 
     [Fact]
@@ -86,11 +108,20 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(fixture.Store), path => Path.GetFileName(path).Contains(".checkpoint-read-", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void AbortedStagingRemainsUntilTheProtectedClosureVerifiesThenGetsRetired()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AbortedStagingAndPriorRecoveryRemainUntilProtectedIntegrityVerifies(bool corruptStandalone)
     {
         using CaptureFixture fixture = new();
-        using AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root);
+        string fallbackAlias;
+        using (AutoPlayCampaignStore previous = fixture.Open())
+        {
+            string previousManifest = Publish(fixture, previous, "entry-0000");
+            fallbackAlias = Path.Combine(fixture.Store, previous.Alias);
+            File.Copy(Path.Combine(fixture.Store, previousManifest), fallbackAlias);
+        }
+        using AutoPlayCampaignStore store = fixture.Open();
         string stem = store.NextName("entry");
         string snapshot = stem + ".json";
         string manifest = stem + ".run.json";
@@ -106,14 +137,20 @@ public sealed class AutoPlayCampaignStoreTests
         string abandoned = Path.Combine(fixture.Store, store.NextName("abandoned.json"));
         File.WriteAllText(abandoned, "orphan");
         string block = Directory.GetFiles(fixture.Blocks, "*.br")[0];
-        byte[] bytes = File.ReadAllBytes(block);
-        File.WriteAllBytes(block, [0]);
-        Assert.ThrowsAny<IOException>(() => store.Collect([], [], null, hasPublished: false));
+        string damaged = corruptStandalone ? Path.Combine(fixture.Store, snapshot) : block;
+        byte[] bytes = File.ReadAllBytes(damaged);
+        byte[] edited = bytes.ToArray();
+        edited[^1] ^= 1;
+        File.WriteAllBytes(damaged, corruptStandalone ? edited : [0]);
+        Exception? error = Record.Exception(() => store.Collect([], [], null, hasPublished: true));
+        Assert.True(error is IOException or InvalidDataException, error?.ToString());
+        Assert.True(File.Exists(fallbackAlias));
         Assert.True(Directory.Exists(stage));
         Assert.True(File.Exists(abandoned));
 
-        File.WriteAllBytes(block, bytes);
-        store.Collect([], [], null, hasPublished: false);
+        File.WriteAllBytes(damaged, bytes);
+        store.Collect([], [], null, hasPublished: true);
+        Assert.False(File.Exists(fallbackAlias));
         Assert.False(Directory.Exists(stage));
         Assert.False(File.Exists(abandoned));
         Assert.True(File.Exists(Path.Combine(fixture.Store, manifest)));
@@ -126,15 +163,15 @@ public sealed class AutoPlayCampaignStoreTests
         using CaptureFixture fixture = new();
         string location;
         string oldAlias;
-        using (AutoPlayCampaignStore previous = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root))
+        using (AutoPlayCampaignStore previous = fixture.Open())
         {
-            location = Publish(previous, "entry-0001");
+            location = Publish(fixture, previous, "entry-0001");
             oldAlias = previous.Alias;
             File.Copy(Path.Combine(fixture.Store, location), Path.Combine(fixture.Store, oldAlias));
-            Publish(previous, "failure-0002", location);
+            Publish(fixture, previous, "failure-0002", location);
         }
-        using AutoPlayCampaignStore current = AutoPlayCampaignStore.Open(fixture.Store, fixture.Root);
-        string active = Publish(current, "resume-start");
+        using AutoPlayCampaignStore current = fixture.Open();
+        string active = Publish(fixture, current, "resume-start");
         File.Copy(Path.Combine(fixture.Store, active), Path.Combine(fixture.Store, current.Alias));
 
         current.Collect([], [active], null, hasPublished: true);
@@ -143,15 +180,16 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.False(File.Exists(Path.Combine(fixture.Store, oldAlias)));
         Assert.True(File.Exists(Path.Combine(fixture.Store, current.Alias)));
 
-        string Publish(AutoPlayCampaignStore store, string name, string? fallback = null)
-        {
-            string stem = store.NextName(name);
-            string snapshot = stem + ".json";
-            GameSession.CreateColdProcess().Save(Path.Combine(fixture.Store, snapshot), compact: true);
-            string manifest = stem + ".run.json";
-            WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, InterruptedFieldCallbackEntry = fallback });
-            return manifest;
-        }
+    }
+
+    private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null)
+    {
+        string stem = store.NextName(name);
+        string snapshot = stem + ".json";
+        GameSession.CreateColdProcess().Save(Path.Combine(fixture.Store, snapshot), compact: true);
+        string manifest = stem + ".run.json";
+        WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, InterruptedFieldCallbackEntry = fallback });
+        return manifest;
     }
 
     [Theory]
@@ -194,10 +232,12 @@ public sealed class AutoPlayCampaignStoreTests
         internal string Store => Path.Combine(Root, "store");
         internal string Legacy => Path.Combine(Root, "legacy");
         internal string Blocks => Path.Combine(Store, AutoPlayCheckpointStore.BlockDirectoryName);
+        internal AutoPlayCampaignStore Open(string? directory = null) => AutoPlayCampaignStore.Open(directory ?? Store, Root, "synthetic-campaign");
 
         internal void ConfigureOwner()
         {
             Set("CAMPAIGN_STORE", Store);
+            Set("CAMPAIGN_LINEAGE", "synthetic-campaign");
             Set("CAPTURE_OWNER_ROOT", Root);
             Set("CAPTURE_BUDGET_BYTES", "25000000");
             Set("FAILURE_CAPTURE_HEADROOM_BYTES", "40000000");

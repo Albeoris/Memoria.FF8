@@ -1,12 +1,11 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal sealed class AutoPlayCampaignStore : IDisposable
 {
-    private const string OwnerMarker = ".autoplay-campaign-v1";
+    private const string OwnerMarkerPrefix = ".autoplay-campaign-v1.";
     private const string WriterLock = ".autoplay-writer";
     private static readonly Regex OwnedName = new(@"^s[0-9a-f]{32}-(?:latest\.run\.json|[0-9]{10}-[a-z0-9-]+\.(?:json|run\.json|txt))$", RegexOptions.CultureInvariant);
     private static readonly Regex StagingName = new(@"^\.(?:bundle|failure|checkpoint-write)-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
@@ -31,11 +30,11 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         writer.Dispose();
     }
 
-    internal static AutoPlayCampaignStore Open(string path, string ownerRoot)
+    internal static AutoPlayCampaignStore Open(string path, string ownerRoot, string lineage)
     {
-        if (!Path.IsPathFullyQualified(path))
+        if (!Path.IsPathFullyQualified(path) || !Regex.IsMatch(lineage, "^[a-z0-9-]{1,96}$", RegexOptions.CultureInvariant))
         {
-            throw new IOException("The campaign checkpoint directory must be an absolute path.");
+            throw new IOException("Campaign checkpoint reuse requires an absolute directory and a valid owner lineage.");
         }
         string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         ownerRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownerRoot));
@@ -53,7 +52,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         }
 
         bool create = !System.IO.Directory.Exists(directory);
-        string marker = Path.Combine(directory, OwnerMarker);
+        string marker = Path.Combine(directory, OwnerMarkerPrefix + lineage);
         if (create)
         {
             System.IO.Directory.CreateDirectory(directory);
@@ -61,6 +60,10 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         else
         {
             CheckLocalFile(marker);
+            if (System.IO.Directory.EnumerateFiles(directory, OwnerMarkerPrefix + "*").Count() != 1)
+            {
+                throw new IOException("Campaign checkpoint ownership is ambiguous.");
+            }
         }
         string lockPath = Path.Combine(directory, WriterLock);
         if (File.Exists(lockPath))
@@ -91,6 +94,20 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     internal bool Contains(string file)
     {
         return string.Equals(Path.GetDirectoryName(Path.GetFullPath(file)), Directory, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal string RequireSource(string path, string expectedJson)
+    {
+        if (!Contains(path))
+        {
+            throw new IOException("A local campaign resume requires its exact checkpoint directory.");
+        }
+        string name = RequireLocalName(Path.GetFileName(path));
+        if (File.ReadAllText(Path.Combine(Directory, name)) != expectedJson)
+        {
+            throw new IOException("The campaign source manifest changed before its writer lease was acquired.");
+        }
+        return name;
     }
 
     internal string RequireLocalName(string name)
@@ -124,6 +141,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     {
         string[] names = System.IO.Directory.EnumerateFiles(Directory).Select(Path.GetFileName).OfType<string>().ToArray();
         HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> compactRoots = new(StringComparer.OrdinalIgnoreCase);
         void Keep(string manifest)
         {
             RequireLocalName(manifest);
@@ -140,7 +158,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 throw new InvalidDataException("Invalid campaign run manifest.");
             }
             manifests.Add(manifest);
-            CheckPayload(RequireLocalName(snapshot), standalone: true);
+            compactRoots.Add(RequireLocalName(snapshot));
             retained.UnionWith(AutoPlayController.CaptureDependencies(state).Select(RequireLocalName));
             if (state.InterruptedFieldCallbackEntry is { } fallback)
             {
@@ -179,7 +197,11 @@ internal sealed class AutoPlayCampaignStore : IDisposable
 
         foreach (string name in retained)
         {
-            CheckPayload(RequireLocalName(name), standalone: false);
+            string path = Path.Combine(Directory, RequireLocalName(name));
+            if (compactRoots.Contains(name) || !AutoPlayCheckpointStore.IsStored(path))
+            {
+                AutoPlayCheckpointStore.VerifyCompactSnapshot(path);
+            }
         }
         // Unlink obsolete graph roots before their payloads so interruption leaves no dangling alias.
         AutoPlayCheckpointStore.Collect(Directory, retained, () =>
@@ -192,19 +214,6 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             }
             CutInterruptedStaging(names);
         });
-    }
-
-    private void CheckPayload(string name, bool standalone)
-    {
-        string path = Path.Combine(Directory, name);
-        if (!standalone && AutoPlayCheckpointStore.IsStored(path))
-        {
-            return;
-        }
-        if (GameSession.ReadSummary(path) is null)
-        {
-            throw new InvalidDataException("A campaign dependency requires a verified local index or compact standalone save.");
-        }
     }
 
     private void CutInterruptedStaging(string[] names)

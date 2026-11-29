@@ -46,7 +46,7 @@ internal sealed partial class AutoPlayController
         campaignStore = null;
     }
 
-    private void BeginCaptureSession(string defaultName, string? source = null)
+    private void BeginCaptureSession(string defaultName, string? source = null, string? sourceJson = null)
     {
         Dispose();
         campaignSource = null;
@@ -58,12 +58,13 @@ internal sealed partial class AutoPlayController
             return;
         }
         OwnedCaptureConfiguration owned = ReadOwnedCaptureConfiguration() ?? throw new IOException("Campaign checkpoint reuse requires a bounded owner grant.");
-        AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(shared, owned.Root);
+        string lineage = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_LINEAGE") ?? throw new IOException("Campaign checkpoint reuse requires an owner lineage.");
+        AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(shared, owned.Root, lineage);
         try
         {
             if (source is not null && store.Contains(source))
             {
-                campaignSource = store.RequireLocalName(Path.GetFileName(source));
+                campaignSource = store.RequireSource(source, sourceJson ?? throw new InvalidDataException("The campaign source manifest is missing."));
             }
             else if (store.HasHistory)
             {
