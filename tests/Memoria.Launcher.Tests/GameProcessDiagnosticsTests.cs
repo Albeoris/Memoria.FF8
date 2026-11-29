@@ -88,8 +88,12 @@ public sealed class GameProcessDiagnosticsTests : IDisposable
             Assert.Equal(1, process.ExitCode);
             Assert.Contains("System.IO.DirectoryNotFoundException", message);
             Assert.Contains(missingGame, message);
-            Assert.Contains("Memoria.FF8.Program.Main", message);
-            Assert.Contains(missingGame, await File.ReadAllTextAsync(diagnostics.LogPath!, TestContext.Current.CancellationToken));
+            const string programFrame = @"\bat Memoria\.FF8\.Program\.\w+\(";
+            Assert.Matches(programFrame, message);
+
+            string saved = await File.ReadAllTextAsync(diagnostics.LogPath!, TestContext.Current.CancellationToken);
+            Assert.Contains(missingGame, saved);
+            Assert.Matches(programFrame, saved);
         }
         finally
         {

@@ -55,12 +55,14 @@ internal sealed record UpdateResume(string GameDirectory, string SavePath, bool 
 
 internal sealed class GameUpdateSession
 {
+    internal static string SaveRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Memoria.FF8", "auto-update");
+
     internal string Directory { get; }
     internal string SavePath { get; private set; }
 
     internal GameUpdateSession(string? directory = null)
     {
-        Directory = Path.GetFullPath(directory ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Memoria.FF8", "auto-update", Guid.NewGuid().ToString("N")));
+        Directory = Path.GetFullPath(directory ?? Path.Combine(SaveRoot, Guid.NewGuid().ToString("N")));
         SavePath = Path.Combine(Directory, "auto-update-" + Guid.NewGuid().ToString("N") + ".json");
         System.IO.Directory.CreateDirectory(Path.Combine(Directory, "control", "requests"));
         System.IO.Directory.CreateDirectory(Path.Combine(Directory, "control", "responses"));

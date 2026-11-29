@@ -41,6 +41,7 @@ internal sealed partial class LauncherWindow
                 return;
             }
             SetFf7GameDirectory((ff7Installations.SelectedItem as GameInstallation)?.Directory);
+            QueueMaintenanceRefresh();
             if (!busy)
             {
                 SaveFf7Selection();

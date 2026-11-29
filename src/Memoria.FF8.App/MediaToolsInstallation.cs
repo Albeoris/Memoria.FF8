@@ -98,6 +98,8 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
 
     public static string ResolveExecutable(string directory, string toolName) => Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(directory, toolName);
 
+    internal static string ManagedDirectory(ApplicationPaths paths) => Path.Combine(paths.LegacyState, "media-tools");
+
     public static string ResolveDirectory(string? directory = null)
     {
         string? configured = directory ?? Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
@@ -105,13 +107,13 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
         {
             return Path.GetFullPath(configured);
         }
-        return Path.Combine(Memoria.FF8.Platform.ApplicationPaths.Current.LegacyState, "media-tools");
+        return ManagedDirectory(ApplicationPaths.Current);
     }
 
     public static Task<string> ResolveDirectoryAsync(string? directory = null, Action<string>? report = null, CancellationToken cancellationToken = default)
     {
         string? configured = directory ?? Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
-        MediaToolsDiscoveryOptions sources = new(Path.Combine(ApplicationPaths.Current.LegacyState, "media-tools"), configured, Environment.GetEnvironmentVariable("PATH"));
+        MediaToolsDiscoveryOptions sources = new(ManagedDirectory(ApplicationPaths.Current), configured, Environment.GetEnvironmentVariable("PATH"));
         return ResolveDirectoryAsync(sources, candidate => ToolNames.All(tool => File.Exists(ResolveExecutable(candidate, tool))), (candidate, token) => ValidateAsync(candidate, report, token), cancellationToken);
     }
 
@@ -170,7 +172,7 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
 
     internal static bool IsUnmanagedPathDirectory(string directory)
     {
-        string managed = Path.GetFullPath(Path.Combine(ApplicationPaths.Current.LegacyState, "media-tools"));
+        string managed = Path.GetFullPath(ManagedDirectory(ApplicationPaths.Current));
         StringComparer comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         string selected = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         if (comparer.Equals(selected, Path.TrimEndingDirectorySeparator(managed)))

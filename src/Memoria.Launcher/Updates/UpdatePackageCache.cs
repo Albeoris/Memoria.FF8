@@ -8,6 +8,34 @@ internal static class UpdatePackageCache
 {
     internal const string CacheDirectory = ".memoria-download";
 
+    internal static string DirectoryFor(string root) => MacBundleUpdate.IsBundleRoot(root) ? MacBundleUpdate.WorkPath(root) + "-download" : Path.Combine(Path.GetFullPath(root), CacheDirectory);
+
+    internal static bool IsCompletedArchive(string filename, long bytes)
+    {
+        if (!filename.StartsWith("package-", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        int extensionLength = filename.EndsWith(".zip", StringComparison.Ordinal) ? 4 : filename.EndsWith(".tar.gz", StringComparison.Ordinal) ? 7 : 0;
+        if (extensionLength == 0 || filename.Length <= 8 + extensionLength)
+        {
+            return false;
+        }
+        string[] parts = filename[8..^extensionLength].Split('-');
+        return parts.Length == 3
+            && long.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out long assetId) && assetId >= 0
+            && long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out long length) && length == bytes && bytes > 0
+            && parts[2].Length == 64 && parts[2].All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+    }
+
+    internal static bool IsTemporaryDownload(string filename)
+    {
+        return filename.Length == 45 && filename.StartsWith("download-", StringComparison.Ordinal)
+            && filename.EndsWith(".tmp", StringComparison.Ordinal) && Guid.TryParseExact(filename.AsSpan(9, 32), "N", out _);
+    }
+
+
+
     internal static async Task<(UpdateRelease Release, string Archive)?> GetArchiveWithNightlyRefreshAsync(string root, ReleaseClient client, UpdateRelease release, Func<UpdateRelease, Task<bool>> confirmChangedBuild, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
     {
         try
@@ -45,7 +73,7 @@ internal static class UpdatePackageCache
             installed.ValidateTarget(release.RuntimeIdentifier);
         }
         cancellationToken.ThrowIfCancellationRequested();
-        string cache = MacBundleUpdate.IsBundleRoot(root) ? MacBundleUpdate.WorkPath(root) + "-download" : Path.Combine(Path.GetFullPath(root), CacheDirectory);
+        string cache = DirectoryFor(root);
         UpdateInstaller.RejectLinks(cache);
         Directory.CreateDirectory(cache);
         string extension = release.RuntimeIdentifier == "win-x64" ? ".zip" : ".tar.gz";

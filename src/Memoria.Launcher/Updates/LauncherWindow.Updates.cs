@@ -105,7 +105,7 @@ internal sealed partial class LauncherWindow
         bool chooseTag = selectOtherRelease.IsChecked == true;
         ReleaseCatalogEntry? selected = releaseChoices.SelectedItem as ReleaseCatalogEntry;
         releaseUpdate.Content = chooseTag && selected is not null ? $"Download {selected.Tag}" : "Latest release";
-        releaseUpdate.IsEnabled = (!busy || runningGame is not null) && !updating && !checkingUpdates && LauncherCapabilities.CanUpdate && (!chooseTag || selected is not null);
+        releaseUpdate.IsEnabled = (!busy || runningGame is not null) && !updating && !maintenanceCleaning && !checkingUpdates && LauncherCapabilities.CanUpdate && (!chooseTag || selected is not null);
     }
 
     private async Task LoadReleaseCatalogAsync()
@@ -149,7 +149,7 @@ internal sealed partial class LauncherWindow
         {
             return;
         }
-        if (updating || !LauncherCapabilities.CanUpdate)
+        if (updating || maintenanceCleaning || !LauncherCapabilities.CanUpdate)
         {
             return;
         }
@@ -291,7 +291,7 @@ internal sealed partial class LauncherWindow
             updateDownload = null;
             updating = false;
             SetBusy(false);
-            RefreshReleaseSelection();
+            QueueMaintenanceRefresh();
         }
     }
 }

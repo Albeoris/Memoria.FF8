@@ -138,6 +138,7 @@ internal sealed partial class LauncherWindow
 
         if (changed)
         {
+            QueueMaintenanceRefresh();
             Task recheck = CheckOfficialModsAsync();
             RenderLauncherMods();
             await recheck;

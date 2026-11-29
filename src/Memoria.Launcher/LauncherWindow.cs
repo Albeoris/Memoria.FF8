@@ -73,6 +73,7 @@ internal sealed partial class LauncherWindow : Window
             {
                 return;
             }
+            QueueMaintenanceRefresh();
             await RefreshResourceLanguagesAsync(updateLifetime.Token);
             await Task.WhenAll(ValidateSelectionAsync(), RecheckOfficialModSelectionAsync());
         };
@@ -148,6 +149,7 @@ internal sealed partial class LauncherWindow : Window
             List<string> ff7Warnings = [];
             IReadOnlyList<GameInstallation> ff7Found = await Task.Run(() => GameInstallationDiscovery.Find(ff7Warnings.Add, discoveryLifetime.Token, ff7: true), discoveryLifetime.Token);
             PopulateFf7Installations(settings.Ff7GameDirectory, ff7Found);
+            QueueMaintenanceRefresh();
             if (ff7Warnings.Count > 0)
             {
                 ff7Status.Text += Environment.NewLine + string.Join(Environment.NewLine, ff7Warnings);
@@ -820,6 +822,7 @@ internal sealed partial class LauncherWindow : Window
         selectOtherRelease.IsEnabled = !busy && !checkingUpdates && LauncherCapabilities.CanUpdate;
         releaseChoices.IsEnabled = !busy && !checkingUpdates && LauncherCapabilities.CanUpdate;
         RefreshReleaseSelection();
+        UpdateMaintenanceControls();
         RenderLauncherMods();
         manageOfficialMods.IsEnabled = LauncherCapabilities.CanLaunchGame && (runningGame is not null || !busy && installations.SelectedItem is GameInstallation);
         if (!busy && closeAfterMediaSetup)
@@ -842,7 +845,7 @@ internal sealed partial class LauncherWindow : Window
             mediaSetupLifetime.Cancel();
             status.Text = "Cancelling FFmpeg setup…";
         }
-        else if (busy && !closingForUpdate)
+        else if ((busy || maintenanceCleaning) && !closingForUpdate)
         {
             args.Cancel = true;
             status.Text = "Wait for the current operation to finish, or close the game before closing the launcher.";

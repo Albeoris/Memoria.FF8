@@ -54,7 +54,7 @@ public static class ErrorReport
 
     public static Task<PreparedErrorReport> PreparePerformanceAsync(string tracePath, string scene, string? reportsDirectory = null, string? context = null)
     {
-        string root = Path.GetFullPath(reportsDirectory ?? Path.Combine(ApplicationPaths.Current.LegacyState, "performance-reports"));
+        string root = Path.GetFullPath(reportsDirectory ?? ApplicationPaths.Current.PerformanceReports);
         return Task.Run(() => PreparePerformance(tracePath, scene, root, context));
     }
 

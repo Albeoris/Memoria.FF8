@@ -135,7 +135,8 @@ internal sealed partial class LauncherWindow
             CreateLauncherTab("Mods", CreateModsPage(), scroll: false),
             CreateLauncherTab("Settings", CreateSettingsPage()),
             CreateLauncherTab("Updates", CreateUpdatesPage()),
-            CreateLauncherTab("Tools", CreateToolsPage())
+            CreateLauncherTab("Tools", CreateToolsPage()),
+            CreateMaintenanceTab()
         };
         launcherPages.Margin = new Thickness(12, 8, 0, 0);
 
@@ -349,7 +350,8 @@ internal sealed partial class LauncherWindow
             // Keep navigation in one column even on a short working area.
             bool shortWindow = Bounds.Height > 0 && Bounds.Height < 500;
             tab.MinHeight = 0;
-            tab.Height = shortWindow ? 32 : double.NaN;
+            bool hasSecondaryLabel = ReferenceEquals(tab, maintenanceTab);
+            tab.Height = shortWindow ? (hasSecondaryLabel ? 40 : 32) : double.NaN;
             tab.Padding = shortWindow ? new Thickness(12, 6) : new Thickness(16, 15);
         }
         foreach (var hero in gameHeroes)
