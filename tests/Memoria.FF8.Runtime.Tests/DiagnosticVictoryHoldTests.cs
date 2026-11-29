@@ -12,15 +12,8 @@ public sealed class DiagnosticVictoryHoldTests
         BattleSession held = Create();
         BattleSession natural = BattleSession.Restore(held.Capture());
         held.ConfigureDiagnosticTerminalHold(Hold);
-        foreach (BattleSession battle in new[] { held, natural })
-        {
-            battle.QueueAction("party", "enemy", BattleAbility.Magic, 1);
-        }
-        for (int callback = 0; callback < 256 && natural.Outcome == BattleOutcome.Active; callback++)
-        {
-            NativeTick(held);
-            NativeTick(natural);
-        }
+        held = ResolveNativeKo(held);
+        natural = ResolveNativeKo(natural);
         Assert.Equal(BattleOutcome.Victory, natural.Outcome);
         Assert.Equal(BattleOutcome.Active, held.Outcome);
         Assert.Equal(BattleDiagnosticTerminalHoldPhase.Held, held.DiagnosticTerminalHold!.Phase);
@@ -53,12 +46,13 @@ public sealed class DiagnosticVictoryHoldTests
         BattleSession battle = Create();
         battle.ConfigureDiagnosticTerminalHold(Hold with { MaximumCallbacks = 1 });
         BattleCombatant enemy = battle.Combatants[1];
-        typeof(BattleCombatant).GetProperty(nameof(BattleCombatant.CurrentHp))!.SetValue(enemy, 0);
-        typeof(BattleCombatant).GetProperty("NativeStatus0", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(enemy, (ushort)1);
+        enemy.CurrentHp = 0;
+        enemy.NativeStatus0 = 1;
         Complete(battle);
-        NativeTick(battle);
+        AdvanceNativeCallback(battle);
         Complete(battle);
-        NativeTick(battle);
+        Assert.Equal(BattleDiagnosticTerminalHoldPhase.Held, battle.DiagnosticTerminalHold!.Phase);
+        AdvanceNativeCallback(battle);
         Complete(battle);
         Assert.Equal(BattleOutcome.Victory, battle.Outcome);
         Assert.Equal(BattleDiagnosticTerminalHoldPhase.Expired, battle.DiagnosticTerminalHold!.Phase);
@@ -96,7 +90,7 @@ public sealed class DiagnosticVictoryHoldTests
 
     private static BattleSession Create()
     {
-        BattleNativeAction ko = new(2, 1, 1, 1) { MagicId = 1, AttackType = 2, Power = 0, HitCount = 1, TargetFlags = 0x40, AttackFlags = 3, DamagePresentation = 0, Element = 0, StatusAttack = 255, Statuses0 = 1, Statuses1 = 0, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = [] };
+        BattleNativeAction ko = new(2, 1, 1, 1) { MagicId = 1, AttackType = 2, Power = 0, HitCount = 1, TargetFlags = 0x40, AttackFlags = 3, DamagePresentation = 0, Element = 0, StatusAttack = 255, Statuses0 = 1, Statuses1 = 0, ElementPercent = null, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[60]], SupplementalRecord = [] };
         return new(new BattleDefinition
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
@@ -110,10 +104,24 @@ public sealed class DiagnosticVictoryHoldTests
         typeof(BattleSession).GetMethod("CompleteBattleIfNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(battle, null);
     }
 
-    private static void NativeTick(BattleSession battle)
+    private static BattleSession ResolveNativeKo(BattleSession battle)
     {
-        // This nongraphical unit fixture has no47CF60 pump; use its actual host-clock producer before the ordinary tick.
-        typeof(BattleSession).GetMethod("AdvanceNativeHostTime", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(battle, null);
-        battle.Tick();
+        battle.QueueAction("party", "enemy", BattleAbility.Magic, 1);
+        AdvanceNativeCallback(battle);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        BattleSession.ExpandedHostedInvocation invocation = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate);
+        ExpandedBattleContact contact = Assert.Single(invocation.Contacts);
+        Assert.Equal("enemy", contact.RecipientId);
+        Assert.Equal(1, contact.Packet.Primary.SavedStatuses4 & 1);
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "FlushExpandedEnemyReactions");
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "CompleteActionPresentation", candidate.ActiveAction, "Expanded action completed.", true);
+        Complete(candidate);
+        return candidate;
+    }
+
+    private static void AdvanceNativeCallback(BattleSession battle)
+    {
+        DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime");
     }
 }

@@ -17,9 +17,13 @@ public sealed class DiagnosticEnemyAbilityTests
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, ModelId = 0 }, new() { Id = "enemy", Name = "Enemy", ModelId = 1, SceneSlot = 0, NativeCombatantFlags = 1, NativeAi = ai, InitialAtb = BattleSession.AtbMaximum }]
         }, BattleAtbMode.Normal);
         string before = JsonSerializer.Serialize(battle.Capture());
-        Assert.Contains(battle.Capture().QueuedActions, command => command.ExpandedAiCallback?.Stage == 0);
+        BattleExpandedAiCallbackRequest initializer = Assert.IsType<BattleExpandedAiCallbackRequest>(Assert.Single(battle.QueuedActions).ExpandedAiCallback);
+        Assert.Equal((byte)0, initializer.Stage);
         battle.ConfigureDiagnosticScheduling(hold);
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
+        BattleActionPresentation completion = Assert.IsType<BattleActionPresentation>(DetachedExpandedAiFixture.InvokeBattle(battle, "ExpandedAiCallbackPresentation", initializer));
+        DetachedExpandedAiFixture.InvokeBattle(battle, "CompleteActionPresentation", completion, "Expanded action completed.", true);
         return battle;
     }
 

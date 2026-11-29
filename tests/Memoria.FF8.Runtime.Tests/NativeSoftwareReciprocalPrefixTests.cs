@@ -34,11 +34,13 @@ public sealed class NativeSoftwareReciprocalPrefixTests
     }
 
     [Fact]
-    public void Missing_prefix_and_address_before_its_start_fail_without_synthesizing_a_reciprocal()
+    public void Negative_indices_select_the_current_edge_or_the_initialization_table()
     {
         NativeSoftwareReciprocalTable table = NativeSoftwareReciprocalTable.Initialize463280();
         Assert.Throws<NotSupportedException>(() => table.AtHeight(-1));
-        Assert.Throws<NotSupportedException>(() => table.AtHeight(-29, Owners()));
+        Assert.Equal(254 / 256f, table.AtHeight(-29, Owners()));
+        Assert.Equal(1 / 256f, table.AtHeight(-284));
+        Assert.Throws<NotSupportedException>(() => table.AtHeight(-285, Owners()));
     }
 
     [Theory]

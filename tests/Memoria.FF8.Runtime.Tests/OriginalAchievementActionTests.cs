@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Collections.Immutable;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
+using static Memoria.FF8.Runtime.Tests.NativePlayerDrawTests;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -13,16 +15,16 @@ public sealed class OriginalAchievementActionTests
         BattleSession battle = Create(initialStock);
         battle.QueueAction("party", "source", BattleAbility.Draw, 1);
         Assert.Empty(battle.Capture().OriginalStockDrawOperations!);
-        battle.Tick();
+        StepDraw(battle);
         BattleSnapshot prepared = battle.Capture();
         BattleOriginalStockDrawOperation receipt = Assert.Single(prepared.OriginalStockDrawOperations!);
         Assert.Equal(1, receipt.Ordinal);
         Assert.InRange(receipt.Result.Quantity, (byte)1, (byte)9);
         Assert.Equal(initialStock == 100 ? 0 : receipt.Result.Quantity, receipt.Result.Added);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(prepared))!);
+        BattleSession restored = battle.ForkForContinuation();
         for (int frame = 0; frame < 25; frame++)
         {
-            restored.Tick();
+            StepDraw(restored);
         }
         Assert.Equal(receipt, Assert.Single(restored.Capture().OriginalStockDrawOperations!));
     }
@@ -32,7 +34,7 @@ public sealed class OriginalAchievementActionTests
     {
         BattleSession battle = Create(0);
         battle.QueueAction("party", "source", BattleAbility.Draw, 1, true, drawCastTargetId: "source");
-        battle.Tick();
+        StepDraw(battle);
         Assert.Empty(battle.Capture().OriginalStockDrawOperations!);
     }
 
@@ -40,11 +42,11 @@ public sealed class OriginalAchievementActionTests
     public void MissingLegacyLedgerDoesNotReconstructInventoryHistory()
     {
         BattleSession battle = Create(100);
-        BattleSnapshot legacy = battle.Capture() with { OriginalStockDrawOperations = null };
-        BattleSession restored = BattleSession.Restore(legacy);
+        BattleSnapshot legacy = battle.CaptureForContinuation() with { OriginalStockDrawOperations = null };
+        BattleSession restored = RestoreHosted(legacy);
         Assert.Empty(restored.Capture().OriginalStockDrawOperations!);
         restored.QueueAction("party", "source", BattleAbility.Draw, 1);
-        restored.Tick();
+        StepDraw(restored);
         Assert.Equal(1, Assert.Single(restored.Capture().OriginalStockDrawOperations!).Ordinal);
     }
 
@@ -82,9 +84,9 @@ public sealed class OriginalAchievementActionTests
     public void LivePublicationStagesEachStockOperationOnceAndKeepsCursorAfterAcknowledgment()
     {
         BattleSession battle = Create(100);
-        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, PendingBattleEncounter = Encounter(), Battle = battle.Capture() });
+        GameSession session = CreateDrawGame(battle);
         battle.QueueAction("party", "source", BattleAbility.Draw, 1);
-        battle.Tick();
+        StepDraw(battle);
         session.SetLiveBattle(battle);
         OriginalAchievementActionEvent fact = Assert.Single(session.State.PendingOriginalAchievementActions);
         Assert.Equal(OriginalAchievementActionKind.StockDraw, fact.Kind);
@@ -93,7 +95,13 @@ public sealed class OriginalAchievementActionTests
         session.SetLiveBattle(battle);
         Assert.Single(session.State.PendingOriginalAchievementActions);
         session.AcknowledgeOriginalAchievementActions([fact]);
-        GameState checkpoint = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!;
+        for (int callback = 0; callback < 25 && battle.ActiveAction is not null; callback++)
+        {
+            StepDraw(battle);
+        }
+        Assert.Null(battle.ActiveAction);
+        session.SetLiveBattle(battle);
+        GameState checkpoint = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State with { Battle = battle.Capture() }))!;
         GameSession restored = new(checkpoint);
         restored.SetBattle(checkpoint.Battle);
         Assert.Empty(restored.State.PendingOriginalAchievementActions);
@@ -107,8 +115,8 @@ public sealed class OriginalAchievementActionTests
     {
         BattleSession battle = Create(0);
         battle.QueueAction("party", "source", BattleAbility.Draw, 1);
-        battle.Tick();
-        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, PendingBattleEncounter = Encounter(), Battle = battle.Capture() });
+        StepDraw(battle);
+        GameSession session = CreateDrawGame(battle);
         session.SetLiveBattle(battle);
         Assert.Empty(session.State.PendingOriginalAchievementActions);
         Assert.Equal(1, session.State.OriginalAchievementDrawCursor!.Operations);
@@ -118,20 +126,21 @@ public sealed class OriginalAchievementActionTests
     public void ReexecutedStockDrawUsesNewLiveBranchAfterReplacingPendingFacts()
     {
         BattleSession battle = Create(0);
-        GameSession session = new(new GameState { Scene = SceneKind.Field, FieldId = 74, PendingBattleEncounter = Encounter(), Battle = battle.Capture() });
+        GameSession session = CreateDrawGame(battle);
         session.SetLiveBattle(battle);
-        GameState beforeDraw = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.PrepareSnapshot()))!;
+        BattleSnapshot continuation = battle.CaptureForContinuation();
+        GameState beforeDraw = JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State with { Battle = battle.Capture() }))!;
 
         battle.QueueAction("party", "source", BattleAbility.Draw, 1);
-        battle.Tick();
+        StepDraw(battle);
         session.SetLiveBattle(battle);
         OriginalAchievementActionEvent first = Assert.Single(session.State.PendingOriginalAchievementActions);
 
         session.Restore(beforeDraw);
         Assert.Empty(session.State.PendingOriginalAchievementActions);
-        BattleSession rewound = BattleSession.Restore(beforeDraw.Battle!);
+        BattleSession rewound = RestoreHosted(continuation);
         rewound.QueueAction("party", "source", BattleAbility.Draw, 1);
-        rewound.Tick();
+        StepDraw(rewound);
         session.SetLiveBattle(rewound);
         OriginalAchievementActionEvent second = Assert.Single(session.State.PendingOriginalAchievementActions);
         Assert.Equal(first.EventId, second.EventId);
@@ -141,9 +150,9 @@ public sealed class OriginalAchievementActionTests
         Assert.Equal(second, Assert.Single(session.State.PendingOriginalAchievementActions));
 
         GameSession cold = new(beforeDraw);
-        BattleSession coldBattle = BattleSession.Restore(beforeDraw.Battle!);
+        BattleSession coldBattle = RestoreHosted(continuation);
         coldBattle.QueueAction("party", "source", BattleAbility.Draw, 1);
-        coldBattle.Tick();
+        StepDraw(coldBattle);
         cold.SetLiveBattle(coldBattle);
         OriginalAchievementActionEvent third = Assert.Single(cold.State.PendingOriginalAchievementActions);
         Assert.Equal(first.EventId, third.EventId);
@@ -153,6 +162,19 @@ public sealed class OriginalAchievementActionTests
     }
 
     private static BattleEncounterOccurrence Encounter() => new("stock-encounter", 1, new string('a', 64), SceneKind.Field, 74, 0, new string('b', 64), null);
+
+    private static GameSession CreateDrawGame(BattleSession battle)
+    {
+        return new(new GameState
+        {
+            Scene = SceneKind.Field,
+            FieldId = 74,
+            PendingBattleEncounter = Encounter(),
+            Battle = battle.Capture(),
+            GlobalSoundProcess = battle.NativeGlobalSoundProcess,
+            GameplayPreferences = new() { DrawOncePerSpell = true }
+        });
+    }
 
     [Theory]
     [InlineData(9999, true, true, true)]
@@ -209,20 +231,5 @@ public sealed class OriginalAchievementActionTests
         battle.Combatants[0].ReprojectNativePlayerStatistics();
         battle.Combatants[0].IsActive = active;
         return battle;
-    }
-
-    private static BattleSession Create(int initialStock)
-    {
-        NativeMagicStock[] stocks = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
-        stocks[7] = initialStock == 0 ? new(0, 0) : new(1, checked((byte)initialStock));
-        return new(new BattleDefinition
-        {
-            Combatants =
-            [
-                new() { Id = "party", Name = "Caster", IsPlayer = true, MaximumHp = 500, CurrentHp = 100, Magic = 100, Speed = 1, Level = 10, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Draw], NativeMagicInventory = stocks },
-                new() { Id = "source", Name = "Source", MaximumHp = 500, CurrentHp = 500, Level = 5, Speed = 1, NativeDrawSlots = [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] }
-            ],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 20, false)]
-        }, BattleAtbMode.TurnBased);
     }
 }

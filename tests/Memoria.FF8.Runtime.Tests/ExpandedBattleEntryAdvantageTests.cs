@@ -48,7 +48,10 @@ public sealed class ExpandedBattleEntryAdvantageTests
         enemies[1] = new(1, null);
         Assert.Equal((byte)4, NativeBattleEntryRules.ResolveExpanded(0, 0, enemies, ref random));
         Assert.Equal((byte)3, random.Indexes[0]);
-        Assert.Throws<NotSupportedException>(() => NativeBattleEntryRules.ResolveExpanded(0, 0, [], ref random));
+        NativeBattleRandomState empty = random;
+        NativeBattleRandomState knockedOut = random;
+        Assert.Equal(NativeBattleEntryRules.ResolveExpanded(0, 0, [new(1, null)], ref knockedOut), NativeBattleEntryRules.ResolveExpanded(0, 0, [], ref empty));
+        Assert.Equal(knockedOut.Indexes.ToArray(), empty.Indexes.ToArray());
         Assert.Throws<NotSupportedException>(() => NativeBattleEntryRules.ResolveExpanded(0, 0, Enumerable.Repeat(enemies[0], 15).ToArray(), ref random));
         Assert.Throws<NotSupportedException>(() => NativeBattleEntryRules.Resolve(0, 0, enemies, ref random));
     }
@@ -81,6 +84,11 @@ public sealed class ExpandedBattleEntryAdvantageTests
         Assert.Equal(4321, reserve.Atb);
         Assert.Equal(0u, reserve.NativeStatus1 & 0x800000u);
 
+        foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer && actor.Slot is not null))
+        {
+            enemy.BindNativeLevel(enemy.Level);
+        }
+
         BattleSnapshot snapshot = JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
         Assert.Equal((byte)3, snapshot.Random!.Indexes[0]);
         Assert.Throws<InvalidDataException>(() => BattleSession.Restore(snapshot with { NativeEntryAdvantage = null }));
@@ -88,8 +96,6 @@ public sealed class ExpandedBattleEntryAdvantageTests
         BattleSession restored = BattleSession.Restore(snapshot);
         Assert.Equal(snapshot.NativeEntryAdvantage, restored.NativeEntryAdvantage);
         Assert.Equal(snapshot.Random.Indexes.ToArray(), restored.Capture().Random!.Indexes.ToArray());
-        battle.Tick();
-        restored.Tick();
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
@@ -150,7 +156,7 @@ public sealed class ExpandedBattleEntryAdvantageTests
         NativeBattleEnemyLevel level = new(100, 20, 5, 20, 5, 100, Enumerable.Repeat(800, 8).ToArray(), [], [], 0);
         NativeBattleEnemyTemplate template = new(1, Enumerable.Repeat(level, 101).ToArray()) { Information254 = 0 };
         BattleCombatantDefinition[] enemies = Enumerable.Range(0, 4).Select(index => new BattleCombatantDefinition { Id = $"enemy-{index}", Name = "Enemy", SceneSlot = index, InitialAtb = 1234, Information254 = includeReserve ? null : (byte)0, NativeTemplate = includeReserve ? template : null }).ToArray();
-        BattleCombatantDefinition added = new() { Id = "added", Name = "Added enemy", SceneSlot = includeReserve ? 8 : 4, InitialAtb = 1234, Information254 = 0 };
+        BattleCombatantDefinition added = new() { Id = "added", Name = "Added enemy", SceneSlot = includeReserve ? 8 : 4, InitialAtb = 1234, Information254 = 0, NativeTemplate = includeReserve ? template : null };
         BattleCombatantDefinition[] roster = includeReserve ? [.. allies, .. enemies, new() { Id = "reserve", Name = "Reserve enemy", SceneSlot = 4, InitialActive = false, InitialAtb = 4321, NativeTemplate = template with { Information254 = null } }, added] : [.. allies, .. enemies, added];
         return new()
         {

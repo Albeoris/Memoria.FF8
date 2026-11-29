@@ -167,17 +167,18 @@ public sealed class SmartAttackTests
     [Fact]
     public void LastUseReservationSurvivesCheckpointAndDoesNotInvalidateItsOwnExecution()
     {
-        BattleSession battle = Create([Spell(1, 20)], [new(1, 100)], infinite: true);
+        BattleDefinition definition = Create([Spell(1, 20)], [new(1, 100)], infinite: true).ReadDefinition();
+        BattleSession battle = NativeBattleLogicalHostFixture.CreateHosted(definition);
         BattleSmartAttackPreview preview = battle.PreviewSmartAttack("party", "enemy");
         battle.QueueSmartAttack(preview);
         BattleSnapshot saved = battle.Capture();
         Assert.Single(saved.MagicVitals!.MagicSystem.Reservations);
         Assert.Equal(0, battle.GetAvailableMagicCasts("party", 1));
-        BattleSession restored = BattleSession.Restore(saved);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Single(restored.MagicVitals!.MagicSystem.Reservations);
         for (int frame = 0; frame < 1200 && !(restored.ActiveAction is null && restored.QueuedActions.Count == 0); frame++)
         {
-            restored.Tick();
+            NativeBattleLogicalHostFixture.StepHosted(restored);
         }
         Assert.Equal(100, restored.MagicVitals!.GetMagicCount(1, 1));
         Assert.Equal(1, restored.MagicVitals.MagicSystem.SharedBattleMasks[1]);

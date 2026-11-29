@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
-using System.Text.Json;
+using System.Runtime.CompilerServices;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -15,13 +16,14 @@ public sealed class ExpandedBattleActionCompletionTests
         string[] targets = ["enemy-10", "enemy-7", "enemy-10"];
         battle.QueueAction("caster", targets[0], BattleAbility.Magic, 1, magicTargets: targets[..casts]);
         Assert.Equal(targets[..casts], Assert.Single(battle.QueuedActions).MagicCasts.Select(cast => Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(cast.Targets.Selection).Actors).ActorId));
-        battle = RoundTrip(battle);
-        battle.Tick();
-        battle = RoundTrip(battle);
+        battle = battle.ForkForContinuation();
+        StepHosted(battle);
+        battle = battle.ForkForContinuation();
         Complete(battle);
 
-        Assert.Equal(targets[..casts], battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
+        Assert.Equal(targets[..casts], battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.TargetId != caster.Id).Select(entry => entry.TargetId));
+        Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.TargetId == caster.Id);
         Assert.Equal(stockAfter, caster.MagicStocks.Sum(entry => entry.Count));
         Assert.Equal((ushort)affinity, caster.GuardianForceCompatibility![0]);
         Assert.Single(battle.Events, entry => entry.Kind == "Damage" && entry.TargetId == caster.Id);
@@ -36,7 +38,7 @@ public sealed class ExpandedBattleActionCompletionTests
         BattleSession battle = CreateMulticast(0x40000, 4, useLedger: true);
         battle.QueueAction("caster", "enemy-10", BattleAbility.Magic, 1, magicTargets: ["enemy-10", "enemy-7", "target"]);
         Assert.Equal(3, Assert.Single(battle.MagicVitals!.MagicSystem.Reservations).Count);
-        battle.Tick();
+        StepHosted(battle);
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
         caster.NativeStatus1 = remainingStatus;
         if (silenced)
@@ -75,7 +77,7 @@ public sealed class ExpandedBattleActionCompletionTests
         BattleCombatant first = battle.Combatants.Single(actor => actor.Id == "enemy-10");
         BattleCombatant untargetable = battle.Combatants.Single(actor => actor.Id == "enemy-7");
         battle.QueueAction("caster", first.Id, BattleAbility.Magic, 1, magicTargets: [first.Id, untargetable.Id]);
-        battle.Tick();
+        StepHosted(battle);
         foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer && actor != first))
         {
             enemy.Untargetable = true;
@@ -96,7 +98,7 @@ public sealed class ExpandedBattleActionCompletionTests
     public void SuccessfulMagicAppliesCompatibilityUnlessItSpentTheLastStock(bool drawCast, int stock, int remaining, int compatibility)
     {
         BattleDefinition definition = CreateDefinition(stock);
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition);
         if (drawCast)
         {
             battle.QueueAction("caster", "source", BattleAbility.Draw, 1, drawCast: true, drawCastTargetId: "target");
@@ -106,7 +108,7 @@ public sealed class ExpandedBattleActionCompletionTests
             battle.QueueAction("caster", "target", BattleAbility.Magic, 1);
         }
 
-        battle = RoundTrip(battle);
+        battle = battle.ForkForContinuation();
         Complete(battle);
 
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
@@ -119,10 +121,10 @@ public sealed class ExpandedBattleActionCompletionTests
     public void DrawStockRecordsTheOriginalZeroContactAndRunsPostActionPoison()
     {
         BattleDefinition definition = CreateDefinition(0, poisoned: true);
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition);
         battle.QueueAction("caster", "source", BattleAbility.Draw, 1);
 
-        battle = RoundTrip(battle);
+        battle = battle.ForkForContinuation();
         Complete(battle);
 
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == "caster");
@@ -148,18 +150,36 @@ public sealed class ExpandedBattleActionCompletionTests
             ModelId = 0, WeaponId = 0, Attack = 20, NativeStatus0 = blind ? (ushort)8 : (ushort)0,
             NativeAttack = new(1, 0, -1, -1) { Name = "Attack", MagicId = 0, AttackType = 1, Power = 20, HitCount = 1, TargetFlags = 0x50, AttackFlags = 0, DamagePresentation = 4, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, PowerModifier = 0, LevelModifier = 0, RawRecord = [], SupplementalRecord = [] }
         };
-        BattleSession battle = new(definition with { Combatants = [caster, .. definition.Combatants.Skip(1)] }, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition with
+        {
+            Combatants = [caster, .. definition.Combatants.Skip(1)],
+            NativeBattleUiRandom = new(123),
+            LimitProgress = new(new string('0', 64), 0, 0, 0, 0, [.. new byte[8]]) { Options978 = 0 }
+        });
         battle.SetGunbladeMode(BattleGunbladeMode.Manual);
         battle.QueueAttack("caster", "target");
-        for (int frame = 0; frame < 20 && !battle.GunbladeTriggerWindowOpen; frame++)
+        StepHosted(battle);
+        StepHosted(battle);
+        BattlePresentationProcess process = battle.Presentation!;
+        var owner = new BattlePartyActorModel(new("caster"));
+        BattleNativeRenzokukenBlock block = NativeBattleRenzokukenRules.ReadBlock([0xAB, 0, 0, 0xA0, 0, 0xA1], 0, [12]);
+        SetNativeGraphics(process, PrepareNativeTriggerWidget(process, process.Graphics, owner, new(NativeBattleSequenceCueKind.TriggerWindow) { TriggerWindow = block }));
+        for (int poll = 0; poll < 80 && !battle.GunbladeTriggerWindowOpen; poll++)
         {
-            battle.Tick();
+            PollTrigger(process);
         }
         Assert.True(battle.TriggerGunblade());
-        short timing = battle.ActiveAction!.GunbladeTriggerTiming!.Value;
         _ = battle.Capture().Random!.Draw(out byte roll);
 
-        battle = RoundTrip(battle);
+        battle = battle.ForkForContinuation();
+        process = battle.Presentation!;
+        Assert.False(battle.TriggerGunblade());
+        for (int poll = 0; poll < 120 && process.PendingTrigger is null; poll++)
+        {
+            PollTrigger(process);
+        }
+        short timing = Assert.IsType<NativeBattleTriggerReceipt>(process.PendingTrigger).Timing;
+        DispatchExpandedTrigger(battle, process);
         Complete(battle);
 
         Assert.Equal(!blind, battle.Events.Any(entry => entry.Kind == "GunbladeTrigger" && entry.TargetId == "target"));
@@ -205,27 +225,48 @@ public sealed class ExpandedBattleActionCompletionTests
                     character[offset + 2] = 100;
                     character[offset + 3] = 1;
                 }
+                BattleNativeCharacterGrowth growth = new(0, new byte[6].ToImmutableArray());
+                BattleNativePlayerStatRules rules = new(1, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), new byte[20].ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = passive };
+                int maximumHp = rules.Project(vitals.GetMagicInventory(1), growth).MaximumHp;
                 caster = caster with
                 {
-                    NativeGrowth = new(0, new byte[6].ToImmutableArray()),
-                    NativePlayerStatRules = new(1, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), new byte[20].ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = passive }
+                    CurrentHp = maximumHp,
+                    MaximumHp = maximumHp,
+                    NativeGrowth = growth,
+                    NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray(),
+                    NativePlayerStatRules = rules
                 };
             }
         }
         BattleCombatantDefinition[] extended = Enumerable.Range(2, 9).Select(index => definition.Combatants[2] with { Id = $"enemy-{index}" }).ToArray();
-        return new(definition with { Combatants = [caster, .. definition.Combatants.Skip(1), .. extended] }, BattleAtbMode.TurnBased);
+        return CreateHosted(definition with { Combatants = [caster, .. definition.Combatants.Skip(1), .. extended] });
     }
 
-    private static BattleSession RoundTrip(BattleSession battle)
+    private static void PollTrigger(BattlePresentationProcess process)
     {
-        return BattleSession.Restore(battle.Capture());
+        NativeBattleGraphicsState graphics = process.Graphics;
+        BattleNativeRenzokukenInputState input = graphics.TriggerWidget!.Input;
+        SetNativeGraphics(process, graphics with { UiServices = graphics.UiServices! with { Frame33 = input.Phase == 1 || input.SubframeClock == 3 } });
+        AdvanceNativeTriggerWidget(process);
     }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern NativeBattleGraphicsState PrepareNativeTriggerWidget(BattlePresentationProcess process, NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleSequenceCue cue);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void AdvanceNativeTriggerWidget(BattlePresentationProcess process);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void DispatchExpandedTrigger(BattleSession session, BattlePresentationProcess process);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_NativeGraphics")]
+    private static extern void SetNativeGraphics(BattlePresentationProcess process, NativeBattleGraphicsState graphics);
 
     private static void Complete(BattleSession battle)
     {
         for (int frame = 0; frame < 120 && !battle.Events.Any(entry => entry.Kind == "ActionComplete"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete");
     }

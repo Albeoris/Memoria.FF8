@@ -158,7 +158,7 @@ public sealed class OriginalAchievementBattleStateTests
                 new() { Id = "enemy", Name = "Enemy", SceneSlot = 0, CurrentHp = debugVictory ? 0 : 100, NativeStatus0 = debugVictory ? (ushort)1 : (ushort)0, NativeTemplate = new(1, Enumerable.Repeat(level, 101).ToArray()) { Information254 = 0 } }
             ]
         }, BattleAtbMode.TurnBased);
-        return debugVictory ? BattleSession.Restore(battle.Capture() with { DebugOutcome = BattleOutcome.Victory }) : battle;
+        return debugVictory ? BattleSession.Restore(battle.Capture() with { Outcome = BattleOutcome.Victory, DebugOutcome = BattleOutcome.Victory }) : battle;
     }
 
     private sealed class MemoryRepository : IAchievementRepository

@@ -588,7 +588,7 @@ public sealed class NativePlayerDrawTests
         return CreateHosted(definition with { Combatants = actors });
     }
 
-    private static BattleSession Create(int initialStock = 2, bool localized = false)
+    internal static BattleSession Create(int initialStock = 2, bool localized = false)
     {
         NativeMagicStock[] stocks = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
         stocks[7] = initialStock == 0 ? new(0, 0) : new(1, checked((byte)initialStock));

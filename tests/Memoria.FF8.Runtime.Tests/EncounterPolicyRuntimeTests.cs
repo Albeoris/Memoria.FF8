@@ -147,14 +147,14 @@ public sealed class EncounterPolicyRuntimeTests
     }
 
     [Fact]
-    public void FifthActorIsRejectedBeforeAnyTemplateIsPublished()
+    public void ExceedingTheSelectedCapacityIsRejectedBeforeAnyTemplateIsPublished()
     {
-        InvalidDataException error = Assert.Throws<InvalidDataException>(() => SyntheticGraph(["original", "other-a", "other-b", "other-c"]));
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => SyntheticGraph(["original", "other-a", "other-b", "other-c"], 4));
         Assert.Contains("requires 5", error.Message);
         Assert.Contains("no actors were evicted", error.Message);
     }
 
-    private static EncounterPatchComposition SyntheticGraph(ImmutableArray<string> baselineActors = default)
+    private static EncounterPatchComposition SyntheticGraph(ImmutableArray<string> baselineActors = default, int capacity = ExpandedBattleFormation.MaximumEnemies)
     {
         const string json = """
             {
@@ -172,7 +172,7 @@ public sealed class EncounterPolicyRuntimeTests
               ]
             }
             """;
-        return EncounterPatchComposer.Compose(new("ff8.disc1.edea", "Classic", baselineActors.IsDefault ? ["original"] : baselineActors), [new("package", "gameplay/encounters/test.json", EncounterPatchDocument.Parse(json))]);
+        return EncounterPatchComposer.Compose(new("ff8.disc1.edea", "Classic", baselineActors.IsDefault ? ["original"] : baselineActors, capacity), [new("package", "gameplay/encounters/test.json", EncounterPatchDocument.Parse(json))]);
     }
     [Fact]
     public void AuthoredPoolWeightsCompileAndUseOneBoundedWeightedSpellDraw()

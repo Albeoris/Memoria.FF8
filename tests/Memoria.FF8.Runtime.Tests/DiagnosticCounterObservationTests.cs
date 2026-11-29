@@ -64,7 +64,7 @@ public sealed class DiagnosticCounterObservationTests
         Assert.Equal(preliminary ? (byte)1 : (byte)253, receipt.Primary.InternalCommand);
         Assert.Equal(preliminary ? (byte)3 : (byte)0, receipt.Primary.Recipient.LastAction!.AttackType);
         Assert.Equal("party", receipt.Primary.Recipient.LastAttackerId);
-        Assert.Null(receipt.Primary.Recipient.LastAction.AttackerIndex);
+        Assert.Equal((byte)0, receipt.Primary.Recipient.LastAction.AttackerIndex);
         Assert.Equal(receipt.Primary.BeforeHp, receipt.Primary.AfterHp);
         NativeBattleRetainedActionPackets retained = packets.ExportRetained();
         Assert.NotSame(retained.Headers[0], receipt.Packets.Headers[0]);
