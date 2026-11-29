@@ -81,6 +81,11 @@ public sealed partial class BattleSession
         {
             return allies.Where(HasAiRosterSlot).OrderBy(candidate => candidate.Slot!.Value.Position);
         }
+        if (model == byte.MaxValue)
+        {
+            // The native empty-model sentinel is read from the physical bank, including inactive party rows.
+            return combatants.Where(HasNativeRosterSlot).OrderBy(candidate => candidate.NativeActorIndex);
+        }
         return enemies.Where(HasAiRosterSlot).OrderBy(candidate => candidate.NativeActorIndex ?? int.MaxValue).ThenBy(candidate => candidate.Slot!.Value.Position);
     }
 

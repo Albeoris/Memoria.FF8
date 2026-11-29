@@ -15,15 +15,25 @@ public sealed class NativeCosineScrollRenderTests
     {
         byte[] identity = [3, 4, 5];
         FieldCamera camera = new(Vector3.UnitX, Vector3.UnitY, Vector3.UnitZ, Vector3.Zero, Vector2.Zero, 100);
-        FieldAssets field = new(600, "cosine", identity, [], [], camera, new FieldWalkmesh([]), []) { Information = new FieldInformation(0, 200, Enumerable.Repeat(new FieldBounds(-512, 512, 512, -512), 8).ToArray(), [new FieldBounds(0, 224, 320, 0)], [], []) };
+        FieldAssets field = new(600, "cosine", identity, [], [], camera, new FieldWalkmesh([]), [])
+        {
+            NativeExecutableHash = NativeFieldRuntimeProfile.FF8EnExecutableHash,
+            Information = new FieldInformation(0, 200, Enumerable.Repeat(new FieldBounds(-512, 512, 512, -512), 8).ToArray(), [new FieldBounds(0, 224, 320, 0)], [], [])
+        };
         NativeFieldInitializationProof proof = new(1, NativeFieldRuntimeProfile.FF8EnExecutableHash, field.Id, Convert.ToHexString(SHA256.HashData(identity)), 20, NativeFieldInitializationStage.Completed);
-        SceneEventState scene = JsonSerializer.Deserialize<SceneEventState>(JsonSerializer.Serialize(new { NativeFieldInitialization = proof, NativeFieldLoadVersion = 1, FieldCallbackClock = new NativeFieldCallbackClock(1, 5, 0, 0, 0), NormalBackgroundScrollCenter = new NativeNormalBackgroundScrollCenter(1, field.Id, 0, 5, 7, -28) }))!;
+        JsonObject checkpoint = JsonSerializer.SerializeToNode(new SceneEventState())!.AsObject();
+        checkpoint[nameof(SceneEventState.NativeFieldInitialization)] = JsonSerializer.SerializeToNode(proof);
+        checkpoint[nameof(SceneEventState.NativeFieldLoadVersion)] = 1;
+        checkpoint[nameof(SceneEventState.BackgroundScrollLayers)] = JsonSerializer.SerializeToNode(Enumerable.Range(0, 8).ToDictionary(layer => layer, _ => new BackgroundScrollSettings(0, 0, 256, 256)));
+        SceneEventState unknown = checkpoint.Deserialize<SceneEventState>()!;
+        checkpoint[nameof(SceneEventState.FieldCallbackClock)] = JsonSerializer.SerializeToNode(new NativeFieldCallbackClock(1, 5, 0, 0, 0));
+        checkpoint[nameof(SceneEventState.NormalBackgroundScrollCenter)] = JsonSerializer.SerializeToNode(new NativeNormalBackgroundScrollCenter(1, field.Id, 0, 5, 7, -28));
+        SceneEventState scene = checkpoint.Deserialize<SceneEventState>()!;
         Assert.True(BackgroundScrollCertificate.CanSetCosinePosition(field, scene, 0, -50, 120, 30));
         Assert.False(BackgroundScrollCertificate.CanSetCosinePosition(field, scene, 1, -50, 120, 30));
         Assert.False(BackgroundScrollCertificate.CanSetCosinePosition(field, scene, 0, -50, 120, -1));
         Assert.False(BackgroundScrollCertificate.CanSetCosinePosition(field with { Id = 601 }, scene, 0, -50, 120, 30));
         Assert.False(BackgroundScrollCertificate.CanSetCosinePosition(field with { Information = field.Information with { BackgroundWrapMask = 1 } }, scene, 0, -50, 120, 30));
-        SceneEventState unknown = JsonSerializer.Deserialize<SceneEventState>(JsonSerializer.Serialize(new { NativeFieldInitialization = proof, NativeFieldLoadVersion = 1 }))!;
         Assert.False(BackgroundScrollCertificate.CanSetCosinePosition(field, unknown, 0, -50, 120, 30));
         for (short elapsed = 0; elapsed <= 30; elapsed++)
         {

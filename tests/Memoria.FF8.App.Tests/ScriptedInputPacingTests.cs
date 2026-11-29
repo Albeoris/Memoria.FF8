@@ -53,10 +53,8 @@ public sealed class ScriptedInputPacingTests
         EventEngine original = Create(commands);
         original.Step();
         JsonElement snapshot = original.Capture();
-        JsonElement waiting = DefaultFiber(snapshot);
-        Assert.Equal("Frames", waiting.GetProperty("WaitReason").GetString());
-        long waitUntil = waiting.GetProperty("WaitUntil").GetInt64();
-        Assert.True(waitUntil > original.Frame + 1);
+        int remaining = WaitCountdown(snapshot);
+        Assert.True(remaining > 1);
         Assert.True(original.IsScriptedInterface);
 
         EventEngine restored = Create(commands);
@@ -64,7 +62,7 @@ public sealed class ScriptedInputPacingTests
         Assert.True(restored.IsScriptedInterface);
         bool polledAgain = false;
         restored.CommandExecuted += command => polledAgain |= command.Name == "KEYSCAN2";
-        while (restored.Frame <= waitUntil)
+        for (int callback = 0; callback <= remaining; callback++)
         {
             original.Step();
             restored.Step();
@@ -82,7 +80,7 @@ public sealed class ScriptedInputPacingTests
         (Jsm.Opcode Opcode, int Parameter)[] commands = [(Jsm.Opcode.PSHN_L, 64), (Jsm.Opcode.KEYSCAN2, 0), (Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, 30), (Jsm.Opcode.WAIT, 0)];
         EventEngine live = Create(commands);
         Assert.False(live.IsUserControlEnabled);
-        Assert.Equal("Frames", DefaultFiber(live.Capture()).GetProperty("WaitReason").GetString());
+        Assert.True(WaitCountdown(live.Capture()) > 0);
         Assert.False(live.IsScriptedInterface);
 
         EventEngine restored = Create(commands);
@@ -113,6 +111,13 @@ public sealed class ScriptedInputPacingTests
             Assert.False(engine.IsScriptedInterface);
             Assert.Null(engine.LastFault);
         }
+    }
+
+    private static int WaitCountdown(JsonElement snapshot)
+    {
+        JsonElement fiber = DefaultFiber(snapshot);
+        Assert.Equal("WAIT countdown", fiber.GetProperty("StackExpressions")[0].GetString());
+        return fiber.GetProperty("Stack")[0].GetInt32();
     }
 
     private static JsonElement DefaultFiber(JsonElement snapshot)

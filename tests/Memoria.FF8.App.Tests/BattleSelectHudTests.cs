@@ -7,10 +7,11 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BattleSelectHudTests
 {
     [Fact]
-    public void Select_hides_the_command_panel_and_party_vitals_and_release_restores_them()
+    public void Hidden_presentation_suppresses_command_panel_and_vitals_until_visibility_returns()
     {
         BattleSession battle = CreateBattle();
-        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        bool commandMenuHidden = false;
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: () => Presentation(commandMenuHidden));
         RecordingCanvas visible = Draw(hud);
         Assert.Contains("COMMAND", visible.Texts);
         Assert.Contains("Attack", visible.Texts);
@@ -20,14 +21,14 @@ public sealed class BattleSelectHudTests
         Assert.True(visible.Fills > 0);
         Assert.True(visible.Pointers > 0);
 
-        hud.SetNativeCommandButtons(0x100);
+        commandMenuHidden = true;
         RecordingCanvas hidden = Draw(hud);
 
         Assert.True(hud.CommandMenuHidden);
         Assert.Empty(hidden.Texts);
         Assert.Equal(0, hidden.Fills);
         Assert.Equal(0, hidden.Pointers);
-        hud.SetNativeCommandButtons(0);
+        commandMenuHidden = false;
         RecordingCanvas released = Draw(hud);
         Assert.False(hud.CommandMenuHidden);
         Assert.Equal(visible.Texts, released.Texts);
@@ -40,11 +41,12 @@ public sealed class BattleSelectHudTests
     {
         BattleSession battle = CreateBattle();
         List<(string Actor, string Target)> commands = [];
-        BattleHudController hud = new(battle, (actor, target) => commands.Add((actor, target)), () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        bool commandMenuHidden = false;
+        BattleHudController hud = new(battle, (actor, target) => commands.Add((actor, target)), () => { }, () => { }, readPresentationUi: () => Presentation(commandMenuHidden));
         hud.SelectParty("party-1");
         int choice = hud.ChoiceIndex;
         UiView view = hud.BuildView();
-        hud.SetNativeCommandButtons(0x100);
+        commandMenuHidden = true;
 
         view.Key(UiKey.Down);
         view.Key(UiKey.Confirm);
@@ -58,7 +60,7 @@ public sealed class BattleSelectHudTests
         Assert.Equal(choice, hud.ChoiceIndex);
         Assert.Equal("party-1", hud.SelectedActor!.Id);
         Assert.Empty(commands);
-        hud.SetNativeCommandButtons(0);
+        commandMenuHidden = false;
         view.Key(UiKey.Confirm);
         Assert.True(hud.SelectingTarget);
         view.Key(UiKey.Confirm);
@@ -70,12 +72,13 @@ public sealed class BattleSelectHudTests
     {
         BattleSession battle = CreateBattle();
         List<(string Actor, string Target)> commands = [];
-        BattleHudController hud = new(battle, (actor, target) => commands.Add((actor, target)), () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        bool commandMenuHidden = false;
+        BattleHudController hud = new(battle, (actor, target) => commands.Add((actor, target)), () => { }, () => { }, readPresentationUi: () => Presentation(commandMenuHidden));
         hud.Navigate(MenuInput.Confirm);
         hud.Navigate(MenuInput.Down);
         Assert.Equal("enemy-1", hud.SelectedTarget!.Id);
         UiView view = hud.BuildView();
-        hud.SetNativeCommandButtons(0x100);
+        commandMenuHidden = true;
 
         view.Key(UiKey.Up);
         view.Key(UiKey.Confirm);
@@ -91,7 +94,7 @@ public sealed class BattleSelectHudTests
         Assert.Equal("enemy-1", hud.SelectedTarget!.Id);
         Assert.Empty(commands);
         Assert.Empty(Draw(hud).Texts);
-        hud.SetNativeCommandButtons(0);
+        commandMenuHidden = false;
         RecordingCanvas released = Draw(hud);
         Assert.Contains("TARGET  < ENEMIES >", released.Texts);
         Assert.Contains("Bite Bug B", released.Texts);
@@ -100,13 +103,14 @@ public sealed class BattleSelectHudTests
     }
 
     [Fact]
-    public void Select_preserves_the_open_magic_submenu_and_selected_command_on_release()
+    public void Hidden_presentation_preserves_the_open_magic_submenu_and_selected_command()
     {
         BattleDefinition definition = CreateBattle().Capture().Definition;
         definition.Combatants[0] = definition.Combatants[0] with { Abilities = [BattleAbility.Attack, BattleAbility.Magic], MagicStocks = [new(1, 5)] };
-        definition = definition with { ActionDefinitions = [new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 10, false)] };
+        definition = definition with { ActionDefinitions = [BattleHudTestPresentation.Magic(1, "Fire") with { Effect = BattleActionEffect.Damage }] };
         BattleSession battle = new(definition, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        bool commandMenuHidden = false;
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: () => Presentation(commandMenuHidden));
         hud.Navigate(MenuInput.Down);
         hud.Navigate(MenuInput.Confirm);
         Assert.True(hud.SelectingAction);
@@ -115,19 +119,24 @@ public sealed class BattleSelectHudTests
         RecordingCanvas visible = Draw(hud);
         Assert.Contains("Single-target attack", visible.Texts);
 
-        hud.SetNativeCommandButtons(0x100);
+        commandMenuHidden = true;
         Assert.Empty(Draw(hud).Texts);
         Assert.True(hud.CommandMenuHidden);
         Assert.True(hud.SelectingAction);
         Assert.Equal(BattleAbility.Magic, hud.SelectedCommand);
         Assert.Equal(1, hud.SelectedAction!.Id);
 
-        hud.SetNativeCommandButtons(0);
+        commandMenuHidden = false;
         Assert.Equal(visible.Texts, Draw(hud).Texts);
         Assert.False(hud.CommandMenuHidden);
         Assert.True(hud.SelectingAction);
         Assert.Equal(BattleAbility.Magic, hud.SelectedCommand);
         Assert.Equal(1, hud.SelectedAction!.Id);
+    }
+
+    private static BattlePresentationUiState Presentation(bool commandMenuHidden)
+    {
+        return new(commandMenuHidden, vitalsVisible: !commandMenuHidden, guardianBoostOwnsInput: false, paused: false);
     }
 
     private static BattleSession CreateBattle()

@@ -98,18 +98,18 @@ public sealed class HardcoreSettingsTests
         List<MenuAction> applied = [];
         MenuController menus = new(() => data, applied.Add);
         menus.Open("config-combat");
-        foreach (string id in new[] { "Difficulty", "Battle ATB mode", "Limit once per turn", "Selphie card Slots", "Gunblade trigger" })
+        foreach (string id in new[] { "Difficulty", "Battle ATB mode", "Battle roster size", "Additional enemies", "Limit once per turn", "Selphie card Slots", "Gunblade trigger", "Invincibility once per battle" })
         {
             Assert.Equal(id, menus.SelectedEntry!.Id);
             UiView view = menus.BuildView();
-            UiChoiceRow row = Descendants(view.Root).OfType<UiChoiceRow>().Single(row => row.Id == id);
+            UiSettingRow row = Assert.Single(Descendants(view.Root).OfType<UiSettingRow>(), row => row.Id == id);
             Assert.Same(row, view.FocusedElement);
-            if (row.ReadOnly)
+            if (row is UiChoiceRow { ReadOnly: true } choice)
             {
                 menus.Navigate(MenuInput.Left);
                 menus.Navigate(MenuInput.Right);
                 menus.Navigate(MenuInput.Confirm);
-                row.Pointer(row.ValueBounds.Right - 1, row.Bounds.Y + 1);
+                choice.Pointer(choice.ValueBounds.Right - 1, choice.Bounds.Y + 1);
             }
             menus.Navigate(MenuInput.Down);
         }

@@ -5,6 +5,7 @@ namespace Memoria.FF8.Runtime.Tests;
 
 internal static class DetachedExpandedAiFixture
 {
+    private const BindingFlags PrivateMethods = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
     private static readonly MethodInfo DispatchAction = typeof(BattleSession).GetMethod("DispatchAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
 
     internal static void InterpretScalarCallback(BattleSession battle, string actorId, int stage)
@@ -44,6 +45,42 @@ internal static class DetachedExpandedAiFixture
         for (int index = 0; index < queued && battle.QueuedActions.FirstOrDefault()?.ExpandedAiCallback is { Stage: 0 } request; index++)
         {
             DispatchCallback(battle, request.Actor.ActorId, 0);
+        }
+    }
+
+    // Selector fixtures own the logical callback boundary without an installed descriptor process.
+    internal static void InterpretLeadingInitializers(BattleSession battle)
+    {
+        int queued = battle.QueuedActions.Count;
+        for (int index = 0; index < queued && battle.QueuedActions.FirstOrDefault() is { ExpandedAiCallback: { Stage: 0 } callback } packet; index++)
+        {
+            BattleCombatant actor = Assert.Single(battle.Combatants, actor => actor.Id == callback.Actor.ActorId);
+            InvokeBattle(battle, "InterpretExpandedAiCallback", packet, callback, actor);
+        }
+    }
+
+    internal static (BattleSession Candidate, BattleSession.ExpandedHostedInvocation Invocation) PrepareQueuedInvocation(BattleSession battle)
+    {
+        BattleSession candidate = Assert.IsType<BattleSession>(InvokeBattle(battle, "CreatePreparedHostedActionCandidate", battle.Capture(), null, null));
+        object?[] arguments = [null];
+        Assert.True(Assert.IsType<bool>(InvokeBattle(candidate, "TryTakeQueuedCommand", arguments)));
+        BattleAttackCommand command = Assert.IsType<BattleAttackCommand>(arguments[0]);
+        BattleActionPresentation action = Assert.IsType<BattleActionPresentation>(InvokeBattle(candidate, "NativeCommandPresentation", command));
+        InvokeBattle(candidate, "CommitExpandedAction", action with { Phase = BattleActionPhase.Recovery });
+        BattleSession.ExpandedOperationCursor cursor = Assert.IsType<BattleSession.ExpandedOperationCursor>(typeof(BattleSession).GetField("expandedOperationCursor", PrivateMethods)!.GetValue(candidate));
+        return (candidate, Assert.Single(cursor.Operations.OfType<BattleSession.ExpandedHostedInvocation>()));
+    }
+
+    internal static object? InvokeBattle(BattleSession battle, string method, params object?[] arguments)
+    {
+        try
+        {
+            return typeof(BattleSession).GetMethod(method, PrivateMethods)!.Invoke(battle, arguments);
+        }
+        catch (TargetInvocationException error) when (error.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Throw(error.InnerException);
+            throw;
         }
     }
 

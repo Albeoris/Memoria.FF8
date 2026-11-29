@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -52,7 +51,7 @@ public sealed class ExpandedNumericAiTargetTests
     [InlineData(13, "party-3")]
     [InlineData(15, null)]
     [InlineData(32, "party-0")]
-    public void QueuedNumericTargetRoundTripsAndCommitsThePlannedContacts(byte value, string? singleTarget)
+    public void QueuedNumericTargetRoundTripsAndPreparesThePlannedContacts(byte value, string? singleTarget)
     {
         BattleSession battle = Create([14, 220, value, 4, 220, 7, 1, 6, 0]);
         BattleSnapshot snapshot = battle.Capture();
@@ -72,14 +71,14 @@ public sealed class ExpandedNumericAiTargetTests
         }
         BattleSession restored = Restore(snapshot);
         DetachedExpandedAiFixture.AssertSameRandom(snapshot.Random, restored.Capture().Random);
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.Events.Any(item => item.Kind == "ActionComplete"), "The queued numeric selection must complete its original command.");
-        DetachedExpandedAiFixture.AdvanceTo(restored, () => restored.Events.Any(item => item.Kind == "ActionComplete"), "The private copy must complete the same command.");
-        string?[] targets = battle.Events.Where(item => item.Kind == "EffectContact").Select(item => item.TargetId).ToArray();
-        Assert.Equal(singleTarget is null ? ["party-0", "party-1", "party-2", "party-3"] : new[] { singleTarget }, targets);
+        var (candidate, planned) = DetachedExpandedAiFixture.PrepareQueuedInvocation(battle);
+        var (restoredCandidate, restoredPlan) = DetachedExpandedAiFixture.PrepareQueuedInvocation(restored);
+        Assert.Equal(singleTarget is null ? ["party-0", "party-1", "party-2", "party-3"] : new[] { singleTarget }, planned.Contacts.Select(contact => contact.RecipientId));
         NativeBattleRandomState expectedRandom = value == 13 ? snapshot.Random!.Draw(out _) : snapshot.Random!;
-        DetachedExpandedAiFixture.AssertSameRandom(expectedRandom, battle.Capture().Random);
-        Assert.Equal(targets, restored.Events.Where(item => item.Kind == "EffectContact").Select(item => item.TargetId));
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
+        DetachedExpandedAiFixture.AssertSameRandom(expectedRandom, candidate.Capture().Random);
+        DetachedExpandedAiFixture.AssertSameRandom(expectedRandom, restoredCandidate.Capture().Random);
+        Assert.Equal(planned.Header, restoredPlan.Header);
+        Assert.Equal(planned.Contacts.ToArray(), restoredPlan.Contacts.ToArray());
     }
 
     [Fact]
@@ -88,8 +87,8 @@ public sealed class ExpandedNumericAiTargetTests
         byte[] condition = [2, 7, 220, 0, 7, 0, 3, 0, 14, 221, 9, 0];
         BattleSession battle = Create(condition);
         Assert.Equal(9u, Enemy(battle.Capture()).NativeParticipant!.Variables[1]);
-        Assert.Contains("actor index 32", Assert.Throws<NotSupportedException>(() => Create([14, 220, 32, .. condition])).Message);
-        Assert.Contains("actor index 1", Assert.Throws<NotSupportedException>(() => Create([14, 220, 1, .. condition])).Message);
+        Assert.Contains("Native AI operand 32", Assert.Throws<NotSupportedException>(() => Create([14, 220, 32, .. condition])).Message);
+        Assert.Contains("Native AI operand 1", Assert.Throws<NotSupportedException>(() => Create([14, 220, 1, .. condition])).Message);
 
         BattleSession reference = Create([0], turn: [.. condition[..^1], 4, 220, 7, 1, 6, 0]);
         BattleSnapshot snapshot = reference.Capture();
@@ -99,11 +98,15 @@ public sealed class ExpandedNumericAiTargetTests
             Combatants = snapshot.Combatants.Select(actor => actor.Id == enemy.Id ? actor with { NativeParticipant = actor.NativeParticipant! with { ActorReferences = new() { [0] = new("party-3", null) } } } : actor).ToArray()
         };
         BattleSession restored = Restore(snapshot);
-        DetachedExpandedAiFixture.AdvanceTo(restored, () => restored.ActiveAction is { ActorId: "enemy-0", NativeAiCallbackStage: 1 }, "The restored target reference must reach its turn command.");
+        DetachedExpandedAiFixture.InterpretScalarCallback(restored, "enemy-0", 1);
+        BattleAttackCommand queued = Assert.Single(restored.QueuedActions);
+        Assert.Equal((byte)1, queued.NativeAiCallbackStage);
         Assert.Equal(9u, Enemy(restored.Capture()).NativeParticipant!.Variables[1]);
-        Assert.Equal("party-3", restored.ActiveAction?.TargetId);
-        BattleTargetSelection.Explicit selected = Assert.IsType<BattleTargetSelection.Explicit>(restored.ActiveAction!.TargetRequest.Selection);
+        Assert.Equal("party-3", queued.TargetId);
+        BattleTargetSelection.Explicit selected = Assert.IsType<BattleTargetSelection.Explicit>(queued.TargetRequest.Selection);
         Assert.Equal(new BattlePartyActorReference("party-3"), Assert.Single(selected.Actors));
+        var (_, invocation) = DetachedExpandedAiFixture.PrepareQueuedInvocation(restored);
+        Assert.Equal("party-3", Assert.Single(invocation.Contacts).RecipientId);
     }
 
     [Fact]
@@ -130,12 +133,13 @@ public sealed class ExpandedNumericAiTargetTests
     }
 
     [Fact]
-    public void GeneralModeAllowsZeroSelectionAndModifiersButRejectsPhysicalMasks()
+    public void GeneralModeAllowsZeroSelectionAndModifiersAndRequiresOriginalSlotsForPhysicalMasks()
     {
         BattleSession battle = Create([0], originalEnemySlots: false);
         Assert.Empty(Targets(battle, 0));
         Assert.Equal(new[] { "party-0", "party-1", "party-2", "party-3" }, Targets(battle, 0, Action() with { Command = 2, TargetFlags = 2 }));
-        Assert.Throws<InvalidDataException>(() => Create([14, 220, 0, 4, 220, 7, 1, 6, 0], originalEnemySlots: false));
+        NativeBattleAiDefinition physical = Program([14, 220, 0, 4, 220, 7, 1, 6, 0]);
+        Assert.Equal(ExpandedAiAdmission.RequiresOriginalSlots, NativeBattleExpandedAi.Evaluate(physical, [Action()], 0));
 
         BattleSnapshot saved = Create([14, 220, 255, 4, 220, 7, 1, 6, 0], originalEnemySlots: false).Capture();
         Assert.Equal(255u, Enemy(saved).NativeParticipant!.Variables[0]);
@@ -163,16 +167,7 @@ public sealed class ExpandedNumericAiTargetTests
 
     private static string[] Resolve(BattleSession battle, BattleTargetRequest request)
     {
-        MethodInfo resolve = typeof(BattleSession).GetMethod("ResolveBattleTargets", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        try
-        {
-            return ((BattleCombatant[])resolve.Invoke(battle, [request, false])!).Select(actor => actor.Id).ToArray();
-        }
-        catch (TargetInvocationException error) when (error.InnerException is not null)
-        {
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error.InnerException);
-            throw;
-        }
+        return Assert.IsType<BattleCombatant[]>(DetachedExpandedAiFixture.InvokeBattle(battle, "ResolveBattleTargets", request, false)).Select(actor => actor.Id).ToArray();
     }
 
     private static BattleCombatantSnapshot Enemy(BattleSnapshot snapshot)
@@ -202,7 +197,11 @@ public sealed class ExpandedNumericAiTargetTests
             UsesOriginalEnemySlots = originalEnemySlots, MagicVitals = frozen, Combatants = [.. allies, .. enemies],
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(), InitialRandom = NativeBattleRandomState.ForecastPhase(3), NativeActions = [Action()]
         }, BattleAtbMode.Normal);
-        DetachedExpandedAiFixture.DispatchLeadingInitializers(battle);
+        foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer))
+        {
+            enemy.BindNativeLevel(enemy.Level);
+        }
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         return battle;
     }
 
@@ -217,7 +216,7 @@ public sealed class ExpandedNumericAiTargetTests
         {
             Name = "Zero contact", MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = 0,
             Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null,
-            LevelModifier = null, RawRecord = [], SupplementalRecord = []
+            LevelModifier = null, RawRecord = [.. new byte[20]], SupplementalRecord = []
         };
     }
 

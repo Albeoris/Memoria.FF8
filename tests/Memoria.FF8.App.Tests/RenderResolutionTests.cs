@@ -9,9 +9,10 @@ public sealed class RenderResolutionTests
     [Fact]
     public void Native_viewport_raster_preserves_projection_and_does_not_use_SETGETA_as_elevation()
     {
-        Assert.Equal(new PixelBounds(0, 0, 960, 720), ViewportLayout.WorldRenderTarget(1280, 720));
-        Assert.Equal(new PixelBounds(0, 0, 2048, 1536), ViewportLayout.WorldRenderTarget(3840, 2160));
-        Assert.Equal(new PixelBounds(0, 0, 2880, 2160), ViewportLayout.WorldRenderTarget(3840, 2160, 4096));
+        Assert.Equal(new PixelBounds(0, 0, 1280, 720), ViewportLayout.WorldRenderTarget(1280, 720));
+        Assert.Equal(new PixelBounds(0, 0, 2048, 1152), ViewportLayout.WorldRenderTarget(3840, 2160));
+        Assert.Equal(new PixelBounds(0, 0, 3840, 2160), ViewportLayout.WorldRenderTarget(3840, 2160, 4096));
+        Assert.Equal(new PixelBounds(0, 0, 720, 504), ViewportLayout.WorldRenderTarget(720, 1280, worldMap: true));
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(directory), "Installed field corpus is required.");
         var session = new GameSession(GameSession.Load(TestResources.FixturePath("App.Tests.RenderResolutionTests.1")));

@@ -21,7 +21,7 @@ public sealed class NativeBattleVramFillPresentationTests
         byte[] expected = new BattleRenderer(320, 216).RenderNativePrimitiveFrame(baseline, null).ToArray();
         Assert.Equal(new byte[] { 255, 0, 0, 255 }, expected.AsSpan(4 * (20 * 320 + 20), 4).ToArray());
         Assert.Equal(expected, new BattleRenderer(320, 216).RenderNativePrimitiveFrame(frame, null));
-        NativeBattlePrimitiveFrame restored = JsonSerializer.Deserialize<NativeBattlePrimitiveFrame>(JsonSerializer.Serialize(frame))!;
+        NativeBattlePrimitiveFrame restored = JsonSerializer.Deserialize<NativeBattlePrimitiveFrame>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(frame)))!;
         Assert.Equal(expected, new BattleRenderer(320, 216).RenderNativePrimitiveFrame(restored, null));
     }
 

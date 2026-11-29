@@ -115,7 +115,7 @@ public sealed class NativeBattleGeometryPacketTests
         Assert.Throws<NotSupportedException>(() => linked.ReadCommonPacket(0, 3));
         Assert.Throws<NotSupportedException>(() => linked.ReadCommonPacket(30, 2));
         Assert.Equal(primitive.Words[1], BinaryPrimitives.ReadUInt32LittleEndian(linked.ReadCommonPacket(4, 4)));
-        NativeBattlePrimitiveProcess clone = JsonSerializer.Deserialize<NativeBattlePrimitiveProcess>(JsonSerializer.Serialize(written))!;
+        NativeBattlePrimitiveProcess clone = JsonSerializer.Deserialize<NativeBattlePrimitiveProcess>(JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(written)))!;
         Assert.Equal(written.ReadCommonPacket(0, length), clone.ReadCommonPacket(0, length));
     }
 

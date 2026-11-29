@@ -18,7 +18,7 @@ public sealed class NewGameMusicOwnersTests
         Assert.Equal(NativeFieldRuntimeProfile.FF8EnExecutableHash, music.Bootstrap!.ExecutableHash);
         Assert.Null(music.Buffer0);
         Assert.Null(music.Buffer1);
-        Assert.Null(music.Pending);
+        Assert.False(music.Pending);
         Assert.NotNull(engine.Scene.MusicChannel108);
         Assert.NotNull(engine.Scene.MusicChannel112);
         Assert.NotNull(engine.Scene.NativeBattleMusic203);
@@ -37,7 +37,7 @@ public sealed class NewGameMusicOwnersTests
         NativeMusicChannelState primary = engine.Scene.MusicChannel108!;
         NativeMusicChannelState secondary = engine.Scene.MusicChannel112!;
 
-        Assert.Throws<InvalidOperationException>(() => engine.InitializeNewGameMusicOwners(NativeFieldRuntimeProfile.FF8En));
+        Assert.Same(music, engine.InitializeNewGameMusicOwners(NativeFieldRuntimeProfile.FF8En));
 
         Assert.Same(music, engine.Scene.MusicProcess);
         Assert.Same(primary, engine.Scene.MusicChannel108);

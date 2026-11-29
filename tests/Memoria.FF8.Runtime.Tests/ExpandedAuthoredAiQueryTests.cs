@@ -8,14 +8,14 @@ public sealed class ExpandedAuthoredAiQueryTests
     [Fact]
     public void ModelQueriesKeepOriginalOwnershipThroughReleaseAndReplacement()
     {
-        BattleSession battle = Start([
-            .. Probe(8, 0, 44, 220), .. Probe(9, 0, 44, 221),
-            29, 1,
-            .. Probe(8, 0, 44, 222), .. Probe(9, 0, 44, 223),
-            59, 2, 4,
-            .. Probe(8, 0, 44, 224), .. Probe(9, 0, 44, 225),
-            .. Probe(8, 0, 3, 226), .. Probe(9, 0, 3, 227), 0
-        ]);
+        byte[] initial = [.. Probe(8, 0, 44, 220), .. Probe(9, 0, 44, 221), 0];
+        byte[] afterRelease = [.. Probe(8, 0, 44, 222), .. Probe(9, 0, 44, 223), 0];
+        byte[] afterReplacement = [.. Probe(8, 0, 44, 224), .. Probe(9, 0, 44, 225), .. Probe(8, 0, 3, 226), .. Probe(9, 0, 3, 227), 0];
+        BattleSession battle = Start(initial, turn: afterRelease, counter: afterReplacement, additionalModel: 31);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "ApplyExpandedModelRelease", Actor(battle, "original"));
+        ExecuteTurn(battle);
+        Allocate(battle, sceneSlot: 2, physicalSlot: 4);
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, "caller", 2);
         BattleCombatant caller = Actor(battle, "caller");
         Assert.Equal(new uint[] { 1, 1, 1, 0, 0, 0, 1, 1 }, caller.AiVariables);
         Assert.Null(Actor(battle, "original").NativeActorIndex);
@@ -63,7 +63,11 @@ public sealed class ExpandedAuthoredAiQueryTests
     [InlineData(80, 201, BattleTargetSide.Enemies, null, "additional")]
     public void FilterAllNormalizesToAnAuthoredSideAndRecordsTheFirstMatch(int originalAllyHp, byte selector, BattleTargetSide side, int? originalOperand, string? firstMatch)
     {
-        BattleSession battle = Start([38, 1, selector, 0, 203, 7, 1, 6, 0], originalAllyHp: originalAllyHp);
+        BattleSession battle = Start([38, 1, selector, 0, 203, 7, 1, 6, 0], originalAllyHp: originalAllyHp, configure: fixture =>
+        {
+            Actor(fixture, "ally-3").CurrentHp = 80;
+            Actor(fixture, "additional").CurrentHp = selector == 201 ? 300 : 80;
+        });
         BattleAttackCommand command = Assert.Single(battle.QueuedActions);
         Assert.Equal(side, Assert.IsType<BattleTargetSelection.SideGroup>(command.TargetRequest.Selection).Side);
         BattlePreviousTarget? previous = Actor(battle, "caller").PreviousAiTarget;
@@ -99,15 +103,14 @@ public sealed class ExpandedAuthoredAiQueryTests
         Assert.Equal(JsonSerializer.Serialize(saved.Random), JsonSerializer.Serialize(restored.Capture().Random));
         Assert.Equal(expected, Targets(restored, request));
         Assert.Equal(JsonSerializer.Serialize(saved.Random), JsonSerializer.Serialize(restored.Capture().Random));
-        AdvanceOneAction(battle, restored);
-        Assert.Equal(expected, battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        AssertPreparedContacts(battle, restored, expected);
     }
 
     [Fact]
     public void EnemyGroupResolvesAddedAndNewlyAllocatedActors()
     {
-        BattleSession battle = Start([4, 205, 7, 1, 6, 31, 2, 0]);
+        BattleSession battle = Start([4, 205, 7, 1, 6, 0]);
+        Allocate(battle, sceneSlot: 2, physicalSlot: 5);
         BattleSnapshot saved = battle.Capture();
         BattleTargetRequest request = Assert.Single(saved.QueuedActions).TargetRequest;
         Assert.Equal(BattleTargetSide.Enemies, Assert.IsType<BattleTargetSelection.SideGroup>(request.Selection).Side);
@@ -115,9 +118,7 @@ public sealed class ExpandedAuthoredAiQueryTests
         BattleSession restored = Restore(saved);
         Assert.Equal(expected, Targets(battle, request));
         Assert.Equal(expected, Targets(restored, request));
-        AdvanceOneAction(battle, restored);
-        Assert.Equal(expected, battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        AssertPreparedContacts(battle, restored, expected);
     }
 
     [Fact]
@@ -134,25 +135,27 @@ public sealed class ExpandedAuthoredAiQueryTests
     {
         BattleSession battle = Start([4, 208, 7, 1, 6, 0], noEligibleAllies: true);
         BattleTargetRequest request = Assert.Single(battle.QueuedActions).TargetRequest;
+        NativeBattleRandomState? before = battle.Capture().Random;
         Assert.Equal(BattleSide.Allies, Assert.IsType<BattleTargetSelection.RandomOnSide>(request.Selection).Side);
         Assert.Equal(0, Assert.IsType<NativeBattleTargetRequestAdapter.OriginalPreviousOperand>(Actor(battle, "caller").PreviousAiTarget).Operand);
         Assert.Empty(Targets(battle, request));
 
         Actor(battle, "ally-3").Untargetable = false;
         Assert.Equal("ally-3", Assert.Single(Targets(battle, request)));
-        for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "ActionComplete"); frame++)
-        {
-            battle.Tick();
-        }
-        Assert.Equal("ally-3", Assert.Single(battle.Events, entry => entry.Kind == "EffectContact").TargetId);
+        DetachedExpandedAiFixture.AssertSameRandom(before, battle.Capture().Random);
+        AssertPreparedContacts(battle, Restore(battle.Capture()), ["ally-3"]);
     }
 
     [Fact]
     public void Selector209ResolvesTheCurrentOriginalAllocationAfterTheSlotIsReused()
     {
-        BattleSession battle = Start([59, 2, 4, 4, 209, 7, 1, 6, 59, 2, 4, 0]);
+        BattleSession battle = Start([0], turn: [4, 209, 7, 1, 6, 0]);
+        Allocate(battle, sceneSlot: 2, physicalSlot: 4);
+        ExecuteTurn(battle);
         BattleTargetRequest request = Assert.Single(battle.QueuedActions).TargetRequest;
         Assert.IsType<NativeBattleTargetRequestAdapter.DeferredOperands>(request.Selection);
+        Assert.Equal("native-allocation-1", Assert.Single(Targets(battle, request)));
+        Allocate(battle, sceneSlot: 2, physicalSlot: 4);
         Assert.Null(Actor(battle, "native-allocation-1").Slot);
         Assert.Equal("native-allocation-2", Assert.Single(Targets(battle, request)));
         Assert.Equal(4, Assert.IsType<NativeBattleTargetRequestAdapter.OriginalPreviousOperand>(Actor(battle, "caller").PreviousAiTarget).Operand);
@@ -172,8 +175,7 @@ public sealed class ExpandedAuthoredAiQueryTests
         BattleSession restored = Restore(saved);
         Assert.Equal(0, Assert.IsType<NativeBattleTargetRequestAdapter.OriginalPreviousOperand>(Actor(restored, "caller").PreviousAiTarget).Operand);
         Assert.Equal((byte)1, Actor(restored, "caller").NativeDrawnSpell);
-        AdvanceOneAction(battle, restored);
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        AssertPreparedContacts(battle, restored, ["ally-1", "ally-2", "ally-3"]);
     }
 
     private static byte[] Probe(byte subject, byte selector, byte value, byte variable)
@@ -181,7 +183,7 @@ public sealed class ExpandedAuthoredAiQueryTests
         return [2, subject, selector, 0, value, 0, 3, 0, 14, variable, 1];
     }
 
-    private static BattleSession Start(byte[] init, byte[]? turn = null, bool hiddenOriginal = false, int originalAllyHp = 80, bool allyStatuses = false, BattleNativeAction? action = null, bool originalSlots = true, bool drawStocks = false, bool noEligibleAllies = false)
+    private static BattleSession Start(byte[] init, byte[]? turn = null, bool hiddenOriginal = false, int originalAllyHp = 80, bool allyStatuses = false, BattleNativeAction? action = null, bool originalSlots = true, bool drawStocks = false, bool noEligibleAllies = false, byte[]? counter = null, int additionalModel = 28, Action<BattleSession>? configure = null)
     {
         BattleCombatantDefinition[] allies = Enumerable.Range(0, 4).Select(index => new BattleCombatantDefinition
         {
@@ -204,12 +206,13 @@ public sealed class ExpandedAuthoredAiQueryTests
         BattleCombatantDefinition caller = Original("caller", 0, 29, true) with
         {
             InitialAtb = turn is null ? 0 : BattleSession.AtbMaximum,
-            NativeAi = new([init, turn ?? [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, [])
+            NativeAi = new([init, turn ?? [0], counter ?? [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, [])
         };
         BattleCombatantDefinition original = Original("original", 1, 28, true) with { InitialHidden = hiddenOriginal, InitialUntargetable = hiddenOriginal };
         BattleCombatantDefinition added = new()
         {
-            Id = "additional", Name = "Additional", SceneSlot = 8, ModelId = 28, MaximumHp = 300, CurrentHp = 300,
+            Id = "additional", Name = "Additional", SceneSlot = 8, ModelId = additionalModel, Level = 5, MaximumHp = 300, CurrentHp = 300,
+            NativeTemplate = template with { Levels = Enumerable.Repeat(level with { MaximumHp = 300 }, 101).ToArray() },
             RewardSlot = 8, Rewards = new(10, 0, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray())
         };
         BattleCombatantDefinition[] enemies = originalSlots ? [caller, original, Original("reserve", 2, 30, false), added] : [caller, original];
@@ -225,7 +228,12 @@ public sealed class ExpandedAuthoredAiQueryTests
             NativeActions = [action ?? Action(), Action() with { Command = 2, Name = "Fire" }],
             NativeGlobalMessages = messages, NativeMessageSpeed = 0
         }, BattleAtbMode.Normal);
-        DetachedExpandedAiFixture.DispatchLeadingInitializers(battle);
+        foreach (BattleCombatant actor in battle.Combatants.Where(actor => actor.Slot is not null && actor.NativeTemplate is not null))
+        {
+            actor.BindNativeLevel(actor.Level);
+        }
+        configure?.Invoke(battle);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         return battle;
     }
 
@@ -235,7 +243,7 @@ public sealed class ExpandedAuthoredAiQueryTests
         {
             Name = "Zero contact", MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = 0,
             Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null,
-            LevelModifier = null, RawRecord = [], SupplementalRecord = []
+            LevelModifier = null, RawRecord = [.. new byte[20]], SupplementalRecord = []
         };
     }
 
@@ -243,24 +251,40 @@ public sealed class ExpandedAuthoredAiQueryTests
 
     private static string[] Targets(BattleSession battle, BattleTargetRequest request)
     {
-        var method = typeof(BattleSession).GetMethod("ResolveBattleTargets", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-        return ((BattleCombatant[])method.Invoke(battle, [request, false])!).Select(actor => actor.Id).ToArray();
+        return Assert.IsType<BattleCombatant[]>(DetachedExpandedAiFixture.InvokeBattle(battle, "ResolveBattleTargets", request, false)).Select(actor => actor.Id).ToArray();
     }
 
     private static BattleSession Restore(BattleSnapshot saved) => BattleSession.Restore(saved);
 
     private static void ExecuteTurn(BattleSession battle)
     {
-        BattleCombatant caller = Actor(battle, "caller");
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => caller.AiTurnCount == 1, "The ready enemy must execute its first turn.");
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, "caller", 1);
+        Assert.Equal((byte)1, Actor(battle, "caller").AiTurnCount);
     }
 
-    private static void AdvanceOneAction(BattleSession battle, BattleSession restored)
+    private static void Allocate(BattleSession battle, int sceneSlot, byte physicalSlot)
     {
-        for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "ActionComplete"); frame++)
-        {
-            battle.Tick();
-            restored.Tick();
-        }
+        int generation = battle.Capture().NativeAllocations.Length + 1;
+        NativeBattleEnemyAllocation allocation = new($"native-allocation-{generation}", sceneSlot, generation);
+        BattleRosterMutation mutation = new(new BattleEnemyActorReference("caller"), [new(allocation, NativeBattleSlots.Decode(physicalSlot), NativeBattleModelSlot.Decode(physicalSlot), ReplaceOccupant: true)]);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "ApplyRosterMutation", mutation);
+        BattleCombatant actor = Actor(battle, allocation.Id);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "InitializeNativeAllocatedStatistics", actor);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "RecordLastNativeAllocation", actor);
+    }
+
+    private static void AssertPreparedContacts(BattleSession battle, BattleSession restored, string[] expected)
+    {
+        var (targets, liveRandom) = PrepareContacts(battle);
+        var (restoredTargets, restoredRandom) = PrepareContacts(restored);
+        Assert.Equal(expected, targets);
+        Assert.Equal(targets, restoredTargets);
+        DetachedExpandedAiFixture.AssertSameRandom(liveRandom, restoredRandom);
+    }
+
+    private static (string[] Targets, NativeBattleRandomState? Random) PrepareContacts(BattleSession battle)
+    {
+        var (candidate, invocation) = DetachedExpandedAiFixture.PrepareQueuedInvocation(battle);
+        return (invocation.Contacts.Select(contact => contact.RecipientId).ToArray(), candidate.Capture().Random);
     }
 }

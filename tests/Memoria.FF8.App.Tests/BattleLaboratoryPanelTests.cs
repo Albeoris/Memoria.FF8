@@ -34,11 +34,11 @@ public sealed class BattleLaboratoryPanelTests
         Adjust(editor, "Actor details");
         Assert.Contains(editor.Rows, row => row.Label == "Party 1 · Weapon");
         Adjust(editor, "Actor details");
-        Assert.Contains(editor.Rows, row => row.Label == "Party 1 · Poison");
-        Assert.DoesNotContain(editor.Rows, row => row.Label == "Party 1 · Poison duration");
+        Assert.Equal("Off", Assert.Single(editor.Rows, row => row.Label == "Party 1 · Poison").Value);
         Adjust(editor, "Party 1 · Poison");
-        Assert.Contains(editor.Rows, row => row.Label == "Party 1 · Poison duration");
-        Assert.Contains(editor.Rows, row => row.Label == "Party 1 · Poison interval");
+        Assert.Equal("On", Assert.Single(editor.Rows, row => row.Label == "Party 1 · Poison").Value);
+        Assert.Equal((ushort)2, editor.Definition.Combatants[0].NativeStatus0);
+        Assert.DoesNotContain(editor.Rows, row => row.Label is "Party 1 · Poison duration" or "Party 1 · Poison interval");
         editor.Navigate(MenuInput.Cancel);
         Assert.Equal("Party 1", editor.Rows[editor.SelectedIndex].Label);
         Assert.Contains(editor.Rows, row => row.Label == "Start scenario");
