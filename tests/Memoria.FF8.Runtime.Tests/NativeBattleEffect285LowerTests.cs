@@ -43,11 +43,21 @@ public sealed class NativeBattleEffect285LowerTests
     public void Visibility_preserves_stage_argument_bit_and_descending_model_partial_widths(int argument, byte stageOr, int width)
     {
         Fixture fixture = new();
+        NativeBattleActionPacketsState packets = OriginalPackets();
+        Dictionary<BattleModelOwner, NativeBattleEffectArena> flags = [];
         for (int actor = 0; actor < 7; actor++)
         {
-            fixture.Frame = fixture.Frame with { State = fixture.Frame.State.WriteView(0x2507D90 + (uint)(actor * 4), NativeBattleEffectArena.Clear().Write(0, [(byte)((actor & 1) * 4)]).MarkUnknown(1, 3), 4) };
+            flags.Add(OriginalOwner(actor), PutWord285(NativeBattleEffectArena.Clear(), 0, (actor & 1) * 4));
         }
-        Visibility67B6C0(fixture.Frame, argument, fixture.Inputs());
+        NativeBattleEffect285Inputs inputs = fixture.Inputs() with { ReadPackets = _ => packets, ReadModelArena9C = (_, owner) => flags[owner] };
+        fixture.Frame = CaptureModelFlags67ABD0(fixture.Frame, inputs);
+        for (int actor = 0; actor < 7; actor++)
+        {
+            uint address = NativeBattleEffect285Profile.SavedFlagsAddress + (uint)(actor * 4);
+            NativeBattleEffectArena bytes = fixture.Frame.State.ReadView(address, 4).MarkUnknown(1, 3);
+            fixture.Frame = fixture.Frame with { State = fixture.Frame.State.WriteView(address, bytes, 4) };
+        }
+        Visibility67B6C0(fixture.Frame, argument, inputs);
         Assert.Equal(new NativeBattleEffect285StageFlags(0xFD, stageOr), fixture.Operations[0]);
         Assert.Equal(8, fixture.Operations.Count);
         for (int index = 0; index < 7; index++)
@@ -162,7 +172,7 @@ public sealed class NativeBattleEffect285LowerTests
             pool = pool.WriteSlot(slot, pool.Slots[slot].WriteBytes(12, new byte[8]));
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null) };
             memory = NativeBattleEffectTaskMemory.BindArenaBankOwnership(memory, [pool]);
-            Frame = new(memory, new(285, 284, new(285, 0x67A870, 0x67A860), null, null) { Pools = [pool] }, new(42), NativeBattleEffect285State.FromColdProcess().WriteDword(0x2507D68, Arena).WriteDword(0x2507D10, 0x1D97494)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
+            Frame = new(memory, new(285, 284, new(285, 0x67A870, 0x67A860), null, null) { Pools = [pool] }, new(42), NativeBattleEffect285State.FromColdProcess().WriteDword(0x2507D68, Arena).WriteModelAddress(NativeBattleEffect285Profile.CasterGlobal, OriginalOwner(3), OriginalAliases)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
             byte[] sprite = new byte[30];
             BinaryPrimitives.WriteUInt16LittleEndian(sprite.AsSpan(8), 7);
             for (int index = 0; index < 7; index++)

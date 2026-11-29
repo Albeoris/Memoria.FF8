@@ -171,7 +171,11 @@ public sealed class NativeBattleEffect324LowerTests
     public void Paused_palette_still_writes_current_color_and_flag_without_increment()
     {
         Fixture fixture = new(0x597410) { Flags = 0x201 };
-        fixture.Task(task => task.WriteWord(12, 4).WriteWord(14, 3));
+        fixture.Task(task =>
+        {
+            task.WriteExecutionReference(14, 2, new BattleExecutionReference.Model(OriginalOwner(3)), OriginalAliases.EncodeOperand(OriginalOwner(3), 2));
+            return task.WriteWord(12, 4);
+        });
         NativeBattleEffect324Step result = NativeBattleEffect324Lower.Advance(fixture.Frame, fixture.Address, fixture.Resources, fixture.Inputs());
         Assert.Equal(4, Read(result.Frame, fixture.Address).ReadWord(12));
         Assert.Equal(fixture.Resources.MaterialColors24[0], Dword324(fixture.ModelBytes, 40));
@@ -182,7 +186,11 @@ public sealed class NativeBattleEffect324LowerTests
     public void Terminal_palette_clears_only_0800_after_current_DPCS_write()
     {
         Fixture fixture = new(0x597410);
-        fixture.Task(task => task.WriteWord(12, 49).WriteWord(14, 3).WriteWord(28, 13));
+        fixture.Task(task =>
+        {
+            task.WriteExecutionReference(14, 2, new BattleExecutionReference.Model(OriginalOwner(3)), OriginalAliases.EncodeOperand(OriginalOwner(3), 2));
+            return task.WriteWord(12, 49).WriteWord(28, 13);
+        });
         fixture.ModelBytes = PutWord324(fixture.ModelBytes, 0, 0x1845);
         NativeBattleEffect324Step result = NativeBattleEffect324Lower.Advance(fixture.Frame, fixture.Address, fixture.Resources, fixture.Inputs());
         Assert.Equal(2, result.Result);
@@ -265,7 +273,7 @@ public sealed class NativeBattleEffect324LowerTests
             pool = pool.WriteSlot(slot, pool.Slots[slot].WriteBytes(12, new byte[24]));
             NativeBattleActionMatrix identity = NativeBattleCuragaMatrices.Identity8DD770();
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(identity, null) };
-            Frame = new(memory, new(324, 323, new(324, 0x596BC0, 0x596BA0), null, null) { Pools = [pool] }, new(42), NativeBattleEffect324State.FromColdProcess().DetachBank(1).WriteDword(0x2203C4C, 3)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
+            Frame = new(memory, new(324, 323, new(324, 0x596BC0, 0x596BA0), null, null) { Pools = [pool] }, new(42), NativeBattleEffect324State.FromColdProcess().DetachBank(1).WriteModelOperand(NativeBattleEffect324Profile.CasterGlobal, OriginalOwner(3), OriginalAliases)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()).Write(NativeBattleTemporaryMemory.Address, new byte[532]) };
             ModelBytes = NativeBattleEffectNodeContextMemory.Copy(PackedArena(NativeBattlePackedMatrix32.FromMatrix(identity with { X = 77 }, null)), 0, NativeBattleEffectArena.Clear().Write(7, [99]), 64, 32).Write(40, BitConverter.GetBytes(0x04030201u)).Write(124, BitConverter.GetBytes(uint.MaxValue));
             Bones = Enumerable.Range(0, 28).Select(index => NativeBattlePackedMatrix32.FromMatrix(identity with { X = index }, null)).ToImmutableArray();
             byte[] sprite = new byte[22];

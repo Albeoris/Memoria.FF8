@@ -130,11 +130,9 @@ public sealed class NativeBattleEffect324ControllerTests
     public void Contact_uses_the_current_absolute_header_index_at_old_age130()
     {
         Harness harness = new();
-        NativeBattleActionPacketsState original = harness.Packets;
-        NativeBattleActionHeaderSlot header = original.ReadHeader(new BattleActionHeaderReference(0));
-        NativeBattleContactPacket contact = original.ReadContact(header.FirstContact);
-        NativeBattleActionPacketsState packets = original.ResetCounts().AppendContacts(Enumerable.Repeat(contact, 7));
-        (packets, _) = packets.Prepare(new(header.Source, header.Command, header.Sequence, header.CameraChoice, header.Action, header.Effect, header.Data));
+        NativeBattleContactPacket contact = new(new(OriginalOwner(0), 0, 0, 0, 0, 7, 0), null);
+        NativeBattleActionPacketsState packets = OriginalPackets().AppendContacts(Enumerable.Repeat(contact, 7));
+        (packets, _) = packets.Prepare(new(OriginalOwner(3), 8, 13, -1, 72, 324, null));
         (packets, _) = packets.AppendContact(contact);
         (packets, _) = packets.Publish(1);
         harness.Packets = packets;
@@ -234,7 +232,7 @@ public sealed class NativeBattleEffect324ControllerTests
             pool = pool.WriteSlot(0, pool.Slots[0].WriteWord(12, unchecked((ushort)(shape.Descriptor == RootDescriptor ? 0 : age))));
             pools = pools.Add(pool);
         }
-        NativeBattleEffect324State state = NativeBattleEffect324State.FromColdProcess().DetachBank(0).DetachBank(1).WriteDword(CasterGlobal, 3).WriteWord(PointAddress + 6, 0xCAFE);
+        NativeBattleEffect324State state = NativeBattleEffect324State.FromColdProcess().DetachBank(0).DetachBank(1).WriteModelOperand(CasterGlobal, OriginalOwner(3), OriginalAliases).WriteWord(PointAddress + 6, 0xCAFE);
         NativeBattleOriginalEffectState effect = new(324, 323, new(324, Entry, Initializer), new(OriginalOwner(3), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(0), 0, 0), RootDescriptor) { Pools = pools };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess();
         return new(memory, effect, new(42), state) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };

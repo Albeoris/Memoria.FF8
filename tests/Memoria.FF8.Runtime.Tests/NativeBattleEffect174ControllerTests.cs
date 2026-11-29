@@ -177,7 +177,7 @@ public sealed class NativeBattleEffect174ControllerTests
     {
         Harness harness = new() { Flags = 0x201 };
         NativeBattleEffect174Frame frame = Frame(age, callback);
-        frame = Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(14, 1).WriteWord(24, duration).WriteWord(26, 0x800));
+        frame = Write(frame, ChildBank, BindModel(frame, OriginalOwner(1)).WriteWord(24, duration).WriteWord(26, 0x800));
         NativeBattleEffect174Step step = NativeBattleEffect174Lower.AdvanceActorServices(frame, ChildBank, null!, harness.Inputs());
         Assert.Equal(0x32604020u, Dword(harness.Models[1], 44));
         Assert.Equal(0x02302010u, Dword(harness.Models[1], 40));
@@ -197,7 +197,7 @@ public sealed class NativeBattleEffect174ControllerTests
     {
         Harness harness = new();
         NativeBattleEffect174Frame frame = Frame(age, callback);
-        frame = Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(14, 1).WriteWord(24, duration).WriteWord(26, 0x800));
+        frame = Write(frame, ChildBank, BindModel(frame, OriginalOwner(1)).WriteWord(24, duration).WriteWord(26, 0x800));
         NativeBattleEffect174Step step = NativeBattleEffect174Lower.AdvanceActorServices(frame, ChildBank, null!, harness.Inputs());
         Assert.Equal(2, step.Result);
         Assert.Equal(hide ? (ushort)0x804 : (ushort)0x800, Word(harness.Models[1], 0));
@@ -218,7 +218,7 @@ public sealed class NativeBattleEffect174ControllerTests
         Harness harness = new() { Flags = 1 };
         harness.Models[0] = harness.Models[0].Write(12, BitConverter.GetBytes((short)123)).Write(14, BitConverter.GetBytes((short)-456)).Write(16, BitConverter.GetBytes((short)0)).MarkUnknown(18, 2).Write(34, BitConverter.GetBytes((ushort)0xBEEF));
         NativeBattleEffect174Frame frame = Frame(0, 0x5D7220);
-        frame = Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(14, 0).WriteWord(24, 4096).WriteBytes(16, Point(100, 200, 300, 0).Read(0, 8)));
+        frame = Write(frame, ChildBank, BindModel(frame, OriginalOwner(0)).WriteWord(24, 4096).WriteBytes(16, Point(100, 200, 300, 0).Read(0, 8)));
         NativeBattleEffect174Step first = NativeBattleEffect174Lower.AdvanceActorMotion7220(frame, ChildBank, harness.Inputs());
         Assert.Equal(123, first.Frame.State.ReadWord(SavedActorsAddress + 4));
         Assert.False(ReadBytes(first.Frame, SavedActorsAddress + 10, 2).ReadSnapshot(0, 2).Known[0]);
@@ -238,18 +238,26 @@ public sealed class NativeBattleEffect174ControllerTests
         Harness harness = new();
         harness.Models[0] = harness.Models[0].Write(0, BitConverter.GetBytes((ushort)0x4822));
         NativeBattleEffect174Frame frame = Frame(29, 0x5D7220);
-        frame = Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(14, 0).WriteWord(24, 4096).WriteBytes(16, Point(100, 200, 300, 0).Read(0, 8)));
+        frame = Write(frame, ChildBank, BindModel(frame, OriginalOwner(0)).WriteWord(24, 4096).WriteBytes(16, Point(100, 200, 300, 0).Read(0, 8)));
         NativeBattleEffectArena angles = NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes((short)100)).Write(2, BitConverter.GetBytes((short)-200)).Write(4, BitConverter.GetBytes((short)300)).MarkUnknown(6, 2);
         NativeBattleEffectArena savedPoint = Point(11, 22, 33, 0xBEEF);
-        frame = WriteBytes(frame, SavedActorsAddress, NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes((ushort)0x20)), 2);
-        frame = WriteBytes(frame, SavedActorsAddress + 4, angles, 8);
-        frame = WriteBytes(frame, SavedActorsAddress + 12, savedPoint, 8);
+        NativeBattleEffectArena savedActor = NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes((ushort)0x20));
+        savedActor = CopyBytes(angles, 0, savedActor, 4, 8);
+        savedActor = CopyBytes(savedPoint, 0, savedActor, 12, 8);
+        frame = frame with { State = frame.State with { SavedActors = frame.State.SavedActors.Add(OriginalOwner(0), savedActor) } };
         NativeBattleEffect174Step step = NativeBattleEffect174Lower.AdvanceActorMotion7220(frame, ChildBank, harness.Inputs());
         Assert.Equal(2, step.Result);
         Assert.Equal(savedPoint.Read(0, 8), harness.Models[0].Read(28, 8));
         Assert.Equal(angles.Read(0, 6), harness.Models[0].Read(12, 6));
         Assert.False(harness.Models[0].ReadSnapshot(18, 2).Known[0]);
         Assert.Equal((ushort)0x4822, Word(harness.Models[0], 0));
+    }
+
+    private static NativeBattleModulePoolTask BindModel(NativeBattleEffect174Frame frame, BattleModelOwner owner)
+    {
+        NativeBattleModulePoolTask task = Read(frame, ChildBank);
+        task.WriteExecutionReference(14, 2, new BattleExecutionReference.Model(owner), OriginalAliases.EncodeOperand(owner, 2));
+        return task;
     }
 
     private static NativeBattleEffect174Frame Frame(short age, uint callback = MainCallback)
@@ -262,7 +270,7 @@ public sealed class NativeBattleEffect174ControllerTests
         child = child.WriteSlot(0, child.Slots[0].WriteWord(12, unchecked((ushort)age)).WriteBytes(16, new byte[8]));
         NativeBattleOriginalEffectState effect = new(174, 173, new(174, Entry, Initializer), new(OriginalOwner(3), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(0), 0, 0), RootDescriptor) { Pools = [root, child] };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0() };
-        return new(memory, effect, new(42), NativeBattleEffect174State.FromColdProcess().DetachBank(0).DetachBank(1).WriteDword(CasterGlobal, 3).WriteDword(TargetGlobal, 0).WriteDword(ArenaGlobal, 0x20DFAB8)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
+        return new(memory, effect, new(42), NativeBattleEffect174State.FromColdProcess().DetachBank(0).DetachBank(1).WriteModelOperand(CasterGlobal, OriginalOwner(3), OriginalAliases).WriteModelOperand(TargetGlobal, OriginalOwner(0), OriginalAliases).WriteDword(ArenaGlobal, 0x20DFAB8)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
     }
 
     private static NativeBattleEffectArena Point(short x, short y, short z, ushort w) => NativeBattleEffectArena.Clear().Write(0, BitConverter.GetBytes(x)).Write(2, BitConverter.GetBytes(y)).Write(4, BitConverter.GetBytes(z)).Write(6, BitConverter.GetBytes(w));

@@ -172,7 +172,7 @@ public sealed class NativeBattleEffect319BoneResourceTests
 
         internal NativeBattleResourcePointer Resolve(int bone)
         {
-            return (NativeBattleResourcePointer)typeof(BattleSession).GetMethod($"ResolveNativeEffect{family}BoneRecord", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [Graphics, frame, Party, bone])!;
+            return (NativeBattleResourcePointer)typeof(BattlePresentationProcess).GetMethod($"ResolveNativeEffect{family}BoneRecord", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session.Presentation, [Graphics, frame, Party, bone])!;
         }
 
         internal void Birth()
@@ -216,7 +216,7 @@ public sealed class NativeBattleEffect319BoneResourceTests
         private object ExecuteOperation(object current, object operation)
         {
             object?[] arguments = [Graphics, current, operation, null];
-            object result = typeof(BattleSession).GetMethod($"ExecuteNativeEffect{family}Operation", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, arguments)!;
+            object result = typeof(BattlePresentationProcess).GetMethod($"ExecuteNativeEffect{family}Operation", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session.Presentation, arguments)!;
             Graphics = (NativeBattleGraphicsState)arguments[0]!;
             return result;
         }
