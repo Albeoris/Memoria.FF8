@@ -60,9 +60,7 @@ public sealed class DolletEncounterAiTests
         Assert.Equal(new NativeBattleAiAbility(4, 11, 20), program.Abilities[7]);
         Assert.Equal(new byte[] { 2, 9, 200, 3, 17, 0, 46, 0 }, program.Scripts[1][810..818]);
         Assert.Equal(new byte[] { 38, 0, 17, 3, 24, 12, 7 }, program.Scripts[1][943..950]);
-        List<string> withoutRoster = [];
-        Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(program, battleAssets.NativeActions, formation, withoutRoster, originalEnemySlots: true));
-        Assert.Contains("command:4/20", withoutRoster);
+        Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(program, battleAssets.NativeActions, formation, originalEnemySlots: true));
 
         GameSession initial = host.CreateColdSession();
         initial.StartNewGame();

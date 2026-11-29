@@ -301,10 +301,12 @@ public static class NativeBattleExpandedAi
 
     internal static bool SupportsAction(BattleNativeAction action)
     {
-        if (action is { Command: 4, KernelSection: 7, AttackType: 4, TargetFlags: byte flags })
+        if (action is { Command: 4, KernelSection: 7, TargetFlags: byte flags })
         {
-            // Enemy AI provides the target and dispatches the Item record without a party inventory reservation.
-            return (flags & 3) == 0 && ExpandedBattleActionRules.SupportsContacts(action);
+            // Enemy AI owns the target. The type-2 Aura item uses the normal zero-damage magic contact.
+            return (flags & 3) == 0 &&
+                action is { AttackType: 4 } or { AttackType: 2, Power: 0, Element: 0, HitCount: 1, Statuses0: 0, Statuses1: 1u << ((int)NativeStatusId.Aura - 16) } &&
+                ExpandedBattleActionRules.SupportsContacts(action);
         }
         if (action.Command == 236)
         {
