@@ -10,7 +10,15 @@ public sealed class NativeBattleSlow123ResourcesTests
     public void Original_clock_and_lower_programs_keep_all_nodes_and_complete_their_actual_workspaces()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleSlow123Resources resources = game.ReadNativeSlow123Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([123])[122];
+        NativeBattleSlow123Resources resources = Assert.IsType<NativeBattleSlow123Resources>(binding.Slow123Resources);
+        Assert.Same(resources, game.ReadNativeSlow123Resources());
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag122.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x126D730, 0xD80), resources.Camera.Data.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x126E4B0, 4)), resources.Sound);
         Assert.Equal(0x3A8C, resources.Clock.Data.Length);
         Assert.Equal(0x49F4, resources.Lower.Data.Length);
         foreach (var item in new[] { (resources.Clock, 0x1D8, 5), (resources.Lower, 0x568, 18) })
