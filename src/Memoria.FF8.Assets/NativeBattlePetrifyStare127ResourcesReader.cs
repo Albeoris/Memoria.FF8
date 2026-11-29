@@ -9,7 +9,11 @@ public static class NativeBattlePetrifyStare127ResourcesReader
 {
     public static NativeBattlePetrifyStare127Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattlePetrifyStare127Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x124159C, 11)) != "mag126.tim\0")
         {
             throw new InvalidDataException("Petrify Stare requires its original initializer texture name.");
@@ -23,5 +27,5 @@ public static class NativeBattlePetrifyStare127ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattlePetrifyStare127Resources? nativePetrifyStare127Resources;
-    public NativeBattlePetrifyStare127Resources ReadNativePetrifyStare127Resources() => nativePetrifyStare127Resources ??= NativeBattlePetrifyStare127ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattlePetrifyStare127Resources ReadNativePetrifyStare127Resources() => nativePetrifyStare127Resources ??= NativeBattlePetrifyStare127ResourcesReader.Read(ReadNativeMemory());
 }
