@@ -13,7 +13,16 @@ public sealed class AudioDecodeProcessTests
         using var fixture = new DecoderFixture();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         Task<byte[]> running = AudioDecodeProcess.RunAsync(fixture.Start(), null, cancellation.Token, TimeSpan.FromSeconds(cancel ? 30 : 5));
-        await WaitUntil(() => fixture.ParentId is not null && fixture.ChildId is not null, "decoder and child PID readiness");
+        try
+        {
+            await WaitUntil(() => fixture.ParentId is not null && fixture.ChildId is not null, "decoder and child PID readiness", running);
+        }
+        catch
+        {
+            await cancellation.CancelAsync();
+            await Record.ExceptionAsync(() => running);
+            throw;
+        }
         int parent = fixture.ParentId!.Value;
         int child = fixture.ChildId!.Value;
         if (cancel)
@@ -28,7 +37,7 @@ public sealed class AudioDecodeProcessTests
         await WaitUntil(() => !IsRunning(parent) && !IsRunning(child), $"decoder and child termination (parent {parent}, child {child})");
     }
 
-    private static async Task WaitUntil(Func<bool> condition, string description)
+    private static async Task WaitUntil(Func<bool> condition, string description, Task? decoder = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -36,10 +45,15 @@ public sealed class AudioDecodeProcessTests
         {
             while (!condition())
             {
+                if (decoder?.IsCompleted == true)
+                {
+                    await decoder;
+                    Assert.Fail($"Decoder exited before {description}.");
+                }
                 await Task.Delay(10, deadline.Token);
             }
         }
-        catch (OperationCanceledException) when (!TestContext.Current.CancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !TestContext.Current.CancellationToken.IsCancellationRequested)
         {
             Assert.Fail($"Timed out waiting for {description}.");
         }
@@ -75,14 +89,15 @@ public sealed class AudioDecodeProcessTests
                 start = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe"));
                 foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-Command", """
                     $childStart = New-Object System.Diagnostics.ProcessStartInfo
-                    $childStart.FileName = $env:WINDIR + '\System32\ping.exe'
-                    $childStart.Arguments = '-t 127.0.0.1'
+                    $childStart.FileName = [IO.Path]::Combine([Environment]::SystemDirectory, 'cmd.exe')
+                    $childStart.Arguments = '/d /a /q /k echo ready'
+                    $childStart.RedirectStandardInput = $true
                     $childStart.UseShellExecute = $false
                     $childStart.CreateNoWindow = $true
                     $childStart.RedirectStandardOutput = $true
                     $child = [Diagnostics.Process]::Start($childStart)
-                    # A child PID alone does not establish that its executable has started.
-                    if ($child.StandardOutput.BaseStream.ReadByte() -eq -1)
+                    # cmd writes its own readiness line and stays alive on its open input pipe.
+                    if ($child.StandardOutput.ReadLine() -ne 'ready')
                     {
                         throw 'The decoder child exited before signaling readiness.'
                     }

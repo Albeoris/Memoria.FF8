@@ -449,7 +449,9 @@ internal sealed partial class MaintenanceStorage
                         {
                             throw new IOException("The download is no longer eligible.");
                         }
-                        using FileStream handle = file.Open(FileMode.Open, FileAccess.Read, FileShare.Delete);
+                        // Windows requires delete sharing to remove the open file. Unix permits unlink under an exclusive lock.
+                        FileShare share = OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None;
+                        using FileStream handle = file.Open(FileMode.Open, FileAccess.Read, share);
                         file.Refresh();
                         if (handle.Length != selected.Bytes || file.LastWriteTimeUtc != selected.LastWriteTimeUtc || file.CreationTimeUtc != selected.CreationTimeUtc)
                         {
