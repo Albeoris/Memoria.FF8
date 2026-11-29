@@ -12,7 +12,10 @@ public sealed class NativeBattleDisolvingAcid132ResourcesTests
     public void Original_ACTs_keep_all_three_typed_fronts_and_workspaces()
     {
         using GameAssets game = Open();
-        NativeBattleDisolvingAcid132Resources resources = game.ReadNativeDisolvingAcid132Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([132])[131];
+        Assert.Equal("mag131.tim", binding.InitializerResource?.Name);
+        Assert.NotEmpty(Assert.Single(NativeBattleEffectInitializerPolicy.Assets(binding)).Data);
+        NativeBattleDisolvingAcid132Resources resources = Assert.IsType<NativeBattleDisolvingAcid132Resources>(binding.DisolvingAcid132Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativeDisolvingAcid132Resources());
         AssertShapes(resources.PrimaryAct, [68], [2]);

@@ -10,7 +10,11 @@ public static class NativeBattlePoisonGas171ResourcesReader
 {
     public static NativeBattlePoisonGas171Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattlePoisonGas171Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag170.tim\0")
         {
             throw new InvalidDataException("PoisonGas171 requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattlePoisonGas171ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattlePoisonGas171Resources? nativePoisonGas171Resources;
-    public NativeBattlePoisonGas171Resources ReadNativePoisonGas171Resources() => nativePoisonGas171Resources ??= NativeBattlePoisonGas171ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattlePoisonGas171Resources ReadNativePoisonGas171Resources() => nativePoisonGas171Resources ??= NativeBattlePoisonGas171ResourcesReader.Read(ReadNativeMemory());
 }

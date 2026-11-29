@@ -12,7 +12,7 @@ public sealed class NativeBattleRaldo19ResourcesTests
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipUnless(directory is not null, "Select installed original resources to check the Raldo module.");
         using GameAssets game = new(directory!);
-        NativeBattleRaldo19Resources resources = game.ReadNativeRaldo19Resources();
+        NativeBattleRaldo19Resources resources = Assert.IsType<NativeBattleRaldo19Resources>(game.ReadNativeEffectCatalogForEffects([19])[18].Raldo19Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativeRaldo19Resources());
         Assert.Equal(0x26C, resources.Animation.Data.Length);

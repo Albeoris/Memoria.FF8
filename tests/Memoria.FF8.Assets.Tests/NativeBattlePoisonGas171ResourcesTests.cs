@@ -12,7 +12,10 @@ public sealed class NativeBattlePoisonGas171ResourcesTests
     public void Original_mesh_two_sprites_emitters_camera_and_sound_are_complete_and_cached()
     {
         using GameAssets game = Open();
-        NativeBattlePoisonGas171Resources resources = game.ReadNativePoisonGas171Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([171])[170];
+        Assert.Equal("mag170.tim", binding.InitializerResource?.Name);
+        Assert.NotEmpty(Assert.Single(NativeBattleEffectInitializerPolicy.Assets(binding)).Data);
+        NativeBattlePoisonGas171Resources resources = Assert.IsType<NativeBattlePoisonGas171Resources>(binding.PoisonGas171Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativePoisonGas171Resources());
         Assert.Equal(0x3268, resources.MeshA.Bytes.Length);

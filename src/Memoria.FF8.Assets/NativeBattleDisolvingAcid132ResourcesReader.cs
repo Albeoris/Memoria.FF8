@@ -10,7 +10,11 @@ public static class NativeBattleDisolvingAcid132ResourcesReader
 {
     public static NativeBattleDisolvingAcid132Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleDisolvingAcid132Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag131.tim\0")
         {
             throw new InvalidDataException("Disolving Acid requires its original initializer texture name.");
@@ -60,5 +64,5 @@ public static class NativeBattleDisolvingAcid132ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleDisolvingAcid132Resources? nativeDisolvingAcid132Resources;
-    public NativeBattleDisolvingAcid132Resources ReadNativeDisolvingAcid132Resources() => nativeDisolvingAcid132Resources ??= NativeBattleDisolvingAcid132ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleDisolvingAcid132Resources ReadNativeDisolvingAcid132Resources() => nativeDisolvingAcid132Resources ??= NativeBattleDisolvingAcid132ResourcesReader.Read(ReadNativeMemory());
 }

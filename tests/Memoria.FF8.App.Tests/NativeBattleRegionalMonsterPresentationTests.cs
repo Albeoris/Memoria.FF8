@@ -9,6 +9,46 @@ namespace Memoria.FF8.App.Tests;
 public sealed class NativeBattleRegionalMonsterPresentationTests
 {
     [Fact]
+    public void OriginalFormation62RaldoBadBreathResolvesItsSelectedResources()
+    {
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-raldo-breath-");
+        try
+        {
+            string isolated = temporary.FullName;
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameAssets game = new(directory, resources: host.Resources, modelOverrides: host);
+            using BattleAssets assets = new(directory, game.Resources);
+            BattleEncounter original = assets.LoadEncounter(62);
+            Assert.Equal(new[] { 95, 96, 96, 96 }, original.Enemies.Select(enemy => (int)enemy.ModelId));
+            if (Directory.Exists(Path.Combine(directory, "DEMASTER_EXP")))
+            {
+                Assert.All(original.Enemies.Where(enemy => enemy.ModelId == 96), enemy => Assert.Equal(14, enemy.Level));
+                NativeBattleAiDefinition raldo = assets.ReadEnemyAi(96, 14);
+                Assert.True(raldo.Abilities[16 * raldo.LevelBand + 1] is { Command: 8, Sequence: 11, Id: 17 });
+                HashSet<ushort> reachedEffects = [];
+                Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(raldo, assets.NativeActions, 62, originalEnemySlots: true, rosterModel: 96, requireValidInstalledSource: true, reachedEffects: reachedEffects));
+                Assert.Contains((ushort)113, reachedEffects);
+            }
+            BattleNativeAction action = Assert.Single(assets.NativeActions, action => action.Command == 8 && action.ActionId == 17);
+            Assert.Equal(113, action.MagicId);
+
+            NativeBattleBadBreath113Resources resources = Assert.IsType<NativeBattleBadBreath113Resources>(game.ReadNativeEffectCatalogForEffects([113])[112].BadBreath113Resources);
+            Assert.Same(resources, game.ReadNativeBadBreath113Resources());
+            IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+            Assert.Equal(memory.Read(0x12C0244, 0xDD0), resources.Cloud.Data.ToArray());
+            Assert.Equal(memory.Read(0x12C1590, 0x70), resources.Camera.Data.ToArray());
+            Assert.Equal(new uint[] { 0x12C118C, 0x12C1418, 0x12C1014 }, resources.Sprites.Select(sprite => sprite.Address));
+            Assert.All(resources.Sprites, sprite => Assert.NotEmpty(sprite.Bytes));
+            Assert.Equal(4096, resources.Wave.Length);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Execute_the_selected_original_monster_bank_action_and_fork_its_current_boundaries()
     {
         string? selection = Environment.GetEnvironmentVariable("MEMORIA_FF8_MONSTER_ACTION");
