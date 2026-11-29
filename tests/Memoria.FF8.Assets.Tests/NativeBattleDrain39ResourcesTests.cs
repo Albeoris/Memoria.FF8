@@ -9,8 +9,10 @@ public sealed class NativeBattleDrain39ResourcesTests
     public void Original_Drain_keeps_its_backward_absolute_directory_camera_sound_and_both_flash_programs()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleDrain39Resources resources = game.ReadNativeDrain39Resources();
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([39])[38];
+        NativeBattleDrain39Resources resources = Assert.IsType<NativeBattleDrain39Resources>(binding.Drain39Resources);
+        Assert.Same(resources, game.ReadNativeDrain39Resources());
+        IGameNativeMemorySource image = GameDataResources.ReadNativeMemory(game.Resources);
         Assert.Equal(image.Read(NativeBattleDrain39Nodes.BankAddress, NativeBattleDrain39Nodes.BankLength), resources.NodeBank.ToArray());
         Assert.Equal(image.ReadLoader(NativeBattleDrain39Resources.ChannelsAddress, NativeBattleDrain39Resources.ChannelsLength), resources.Channels!.Value.ToArray());
         Assert.All(resources.Channels.Value, value => Assert.Equal((byte)0, value));

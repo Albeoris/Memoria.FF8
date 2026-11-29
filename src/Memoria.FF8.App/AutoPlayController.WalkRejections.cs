@@ -13,7 +13,7 @@ internal sealed record AutoPlayWalkAttempt(AutoPlayContactSource Source, FieldFi
 
 internal sealed partial class AutoPlayController
 {
-    private sealed record InterruptedWalk(AutoPlayPlanStep Plan, AutoPlayContactSource Source, FieldFixedPosition Position, int Resumes);
+    private sealed record InterruptedWalk(AutoPlayPlanStep Plan, AutoPlayContactSource Source, FieldFixedPosition Position, int Resumes, bool ResumeWithoutMovement = false);
     private InterruptedWalk? interruptedWalk;
     private sealed record WalkApproach(string Navigation, AutoPlayTarget Target, string Conditions, FieldTeleportPosition? Position);
     private readonly HashSet<(WalkApproach Approach, FieldFixedPosition InterruptedAt, int? Owner)> interruptedWalkAttempts = [];
@@ -82,7 +82,7 @@ internal sealed partial class AutoPlayController
         {
             return (null, null);
         }
-        bool advances = !WalkReturnedWithoutAdvance(walk.Source.Target, walk.Position, position);
+        bool advances = walk.ResumeWithoutMovement || !WalkReturnedWithoutAdvance(walk.Source.Target, walk.Position, position);
         if (!advances && walk.Source.Target.Kind != AutoPlayTargetKind.Gateway)
         {
             return (null, null);

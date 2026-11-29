@@ -1145,6 +1145,11 @@ internal sealed partial class AutoPlayController
             bool skippedInterruptedVariant = false;
             void PauseTalkWalk(AutoPlayWalkAttempt attempt, AutoPlayWalkResult walk)
             {
+                if (world.NextTrigger.Kind == PlayerTriggerKind.Battle)
+                {
+                    interruptedWalk = new(next, attempt.Source, attempt.Position, 0, ResumeWithoutMovement: true);
+                    return;
+                }
                 BeginWalkInterruption(attempt, walk);
                 RecordWalkApproachInterruption(world, attempt.Source, walk);
                 if (walk.GatewayIndex is int gateway)

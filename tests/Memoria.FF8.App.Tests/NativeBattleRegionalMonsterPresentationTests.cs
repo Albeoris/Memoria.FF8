@@ -19,11 +19,14 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         Assert.Equal(3, values.Length);
         Assert.False(Directory.Exists(output));
         Directory.CreateDirectory(output!);
-        using GameAssets game = new(directory!);
-        using BattleAssets assets = new(directory!);
         int model = values[0];
         int level = values[1];
         int slot = values[2];
+        bool expandedDarkMist = (model, level, slot) == (14, 10, 1) && Directory.Exists(Path.Combine(directory!, "DEMASTER_EXP"));
+        string settings = Path.Combine(output!, "settings");
+        using GameResourceHost? host = expandedDarkMist ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings), connectEncounterMods: true) : null;
+        using GameAssets game = new(directory!, resources: host?.Resources, modelOverrides: host);
+        using BattleAssets assets = new(directory!, game.Resources);
         Assert.InRange(level, 1, 100);
         Assert.InRange(slot, 0, 15);
         NativeBattleAiDefinition installedAi = assets.ReadEnemyAi(model, level);
@@ -38,19 +41,26 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             native = native with { Command = 252, ActionId = 1, MagicId = effect, AttackType = 0 };
             ability = new(252, 1, 0);
         }
-        BattleDefinition definition = CreateDefinition(game, assets, model, level, slot, installedAi, native, out NativeBattleGraphicsDefinition graphicsResources);
+        BattleDefinition definition = CreateDefinition(game, assets, model, level, slot, installedAi, native, out NativeBattleGraphicsDefinition graphicsResources, expandedDarkMist);
+        if (expandedDarkMist)
+        {
+            Assert.Equal(20, definition.EncounterId);
+            Assert.Equal((ushort)13, native.MagicId);
+            Assert.Equal(NativeFieldRuntimeProfile.RemasteredEnImageHash, graphicsResources.Rules.ExecutableSha256);
+        }
         Assert.Equal(model, definition.Combatants.Single(actor => actor.Id == "monster").ModelId);
         BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.Normal, graphicsResources);
         battle.AttachNativeEffectResourceResolver(effect => game.ReadNativeEffectCatalogForEffects([effect])[effect - 1]);
         BattleScenePresentation scene = new(assets, definition);
         BattleSnapshot prior = battle.CaptureForContinuation();
         Publish("before-entry", prior);
-        string startEvent = control is not null && native.MagicId == 18 ? "EffectContact" : "Windup";
+        string startEvent = expandedDarkMist ? "Damage" : control is not null && native.MagicId == 18 ? "EffectContact" : "Windup";
         bool selected = false;
         bool produced = false;
         bool visible = false;
         bool completed = false;
         bool restoredLive = false;
+        bool usedExpandedOverlay = false;
         int callbacks = 0;
         int peakChangedRgb = 0;
         int capturedControlFrames = 0;
@@ -65,6 +75,11 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                 BattleSnapshot current = battle.CaptureForContinuation();
                 NativeBattleCloudBombPresentationOwnership.AssertFrame(current, native.MagicId);
                 NativeBattleGraphicsState graphics = current.ReadFixturePresentation().NativeGraphics!;
+                if (expandedDarkMist && !usedExpandedOverlay && graphics.OriginalEffect is { Binding.Effect: 13, ReturnedDescriptor: > 0 })
+                {
+                    NativeBattleEffectArena work = current.ReadFixturePresentation().NativeEffectMemory!.DarkMist13!.ActorWork;
+                    usedExpandedOverlay = work.Read(0x2580 + 4, 6).Any(value => value != 0);
+                }
                 if (control is not null && native.MagicId == 248)
                 {
                     if (NativeBattleCinematicCaptureAssertions.AssertFrame(current, 248) > 0)
@@ -177,6 +192,10 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             Assert.True(native.MagicId == 0 || selected, "The ordinary command never selected its original effect module.");
             Assert.True(visible, "The selected action submitted no visible packet contribution.");
             Assert.True(completed, "The selected ordinary monster action did not release its command and effect task.");
+            if (expandedDarkMist)
+            {
+                Assert.True(usedExpandedOverlay, "The reached actor deformation must write outside the Classic vertex workspace.");
+            }
             if (native.MagicId is 168 or 179 or 180)
             {
                 Assert.True(capturedControlFrames > 1, "The component must capture its actual moving producers across multiple callbacks.");
@@ -192,7 +211,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             }
             Assert.Single(battle.Events, IsSelectedStart);
             Assert.Single(battle.Events, item => item.Kind == "ActionComplete" && item.ActorId == "monster");
-            File.WriteAllText(Path.Combine(output!, "result.json"), JsonSerializer.Serialize(new { Status = "completed", model, level, slot, Driver = control is null ? "bank" : "opcode30-control", ability.Command, ability.Id, ability.Sequence, native.MagicId, callbacks, peakChangedRgb, restoredLive, battle.Frame, NativeCallback = battle.Presentation!.Graphics.Callback }));
+            File.WriteAllText(Path.Combine(output!, "result.json"), JsonSerializer.Serialize(new { Status = "completed", model, level, slot, Driver = control is null ? "bank" : "opcode30-control", ability.Command, ability.Id, ability.Sequence, native.MagicId, callbacks, peakChangedRgb, restoredLive, usedExpandedOverlay, battle.Frame, NativeCallback = battle.Presentation!.Graphics.Callback }));
         }
         catch (Exception error)
         {
@@ -214,7 +233,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
 
         bool IsSelectedStart(BattleEvent item)
         {
-            return item.Kind == startEvent && item.ActorId == "monster" && (startEvent == "Windup" || item.NativeGraphicMagicId == native.MagicId);
+            return item.Kind == startEvent && item.ActorId == "monster" && (startEvent != "EffectContact" || item.NativeGraphicMagicId == native.MagicId);
         }
 
         void Publish(string name, BattleSnapshot snapshot)
@@ -244,9 +263,13 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         }
     }
 
-    internal static BattleDefinition CreateDefinition(GameAssets game, BattleAssets assets, int model, int level, int slot, NativeBattleAiDefinition installedAi, BattleNativeAction action, out NativeBattleGraphicsDefinition graphicsResources)
+    internal static BattleDefinition CreateDefinition(GameAssets game, BattleAssets assets, int model, int level, int slot, NativeBattleAiDefinition installedAi, BattleNativeAction action, out NativeBattleGraphicsDefinition graphicsResources, bool expandedDarkMist = false)
     {
         BattleEncounter formation = Enumerable.Range(0, 1024).Select(assets.LoadEncounter).First(item => item.Slots.Any(enemy => enemy.ModelId == model));
+        if (expandedDarkMist)
+        {
+            formation = assets.LoadEncounter(20);
+        }
         if (action.Command == 252 && action.MagicId is 17 or 18)
         {
             formation = Enumerable.Range(0, 1024).Select(assets.LoadEncounter).First(item => item.Slots.Any(enemy => enemy.ModelId == 91 && enemy.Slot == 2) && item.Slots.Any(enemy => enemy.ModelId == 74) && item.Slots.Any(enemy => enemy.ModelId == 73));
@@ -273,6 +296,13 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             new() { Id = "party", Name = "Squall", IsPlayer = true, ModelId = 0, WeaponId = 0, MaximumHp = 30000, CurrentHp = 30000, NativeStatusResistances = assets.ReadPlayerNativeStatusData(game.ReadNewGameCharacterVitals(), 0).Resistances.ToArray(), NativeDeathCount = 0 },
             new() { Id = "monster", Name = assets.ReadEnemyName(model), ModelId = model, SceneSlot = placement.Slot, Level = level, MaximumHp = stats.MaximumHp, CurrentHp = Math.Max(1, stats.MaximumHp / 2), Attack = stats.Strength, Defense = stats.Vitality, Magic = stats.Magic, Spirit = stats.Spirit, Speed = 1, ElementDefenses = stats.ElementDefenses.Select(value => (int)value).ToArray(), NativeStatusResistances = assets.ReadEnemyNativeStatusData(model).Resistances.ToArray(), Information246 = assets.ReadEnemyNativeInformation246(model), NativeCombatantFlags = assets.ReadEnemyNativeCombatantFlags(model), NativeAi = driver }
         ];
+        if (expandedDarkMist)
+        {
+            NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
+            BattleCombatantDefinition zell = actors[0] with { Id = "party-1", Name = "Zell", ModelId = 1, WeaponId = 7, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, 1).Resistances.ToArray() };
+            BattleCombatantDefinition seifer = actors[0] with { Id = "party-2", Name = "Seifer", ModelId = 6, WeaponId = 28, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, 6).Resistances.ToArray() };
+            actors = [zell, actors[0], seifer, actors[1]];
+        }
         if (action.Command == 252 && action.MagicId == 110)
         {
             BattleEnemyPlacement wedge = formation.Slots.Single(enemy => enemy.ModelId == 73);

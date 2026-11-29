@@ -8,7 +8,11 @@ public static class NativeBattleDarkMist13ResourcesReader
 {
     public static NativeBattleDarkMist13Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleDarkMist13Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> Read(uint address, int length) => NativeBattleEffectStaticResourcesReader.Read(memory, address, length);
         ImmutableArray<NativeBattleVector> vectors = Enumerable.Range(0, 10).Select(index =>
         {
@@ -22,5 +26,5 @@ public static class NativeBattleDarkMist13ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleDarkMist13Resources? nativeDarkMist13Resources;
-    public NativeBattleDarkMist13Resources ReadNativeDarkMist13Resources() => nativeDarkMist13Resources ??= NativeBattleDarkMist13ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleDarkMist13Resources ReadNativeDarkMist13Resources() => nativeDarkMist13Resources ??= NativeBattleDarkMist13ResourcesReader.Read(ReadNativeMemory());
 }

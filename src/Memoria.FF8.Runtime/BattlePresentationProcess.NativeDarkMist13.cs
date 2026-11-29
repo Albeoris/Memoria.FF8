@@ -44,7 +44,11 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleCameraProjection projection = NativeCamera!.Projection!;
         NativeBattleActionMatrix view = projection.View!;
-        NativeBattleSummonColors colors = this.resources.NativeGraphics!.Rules.SummonColors!;
+        NativeBattleGraphicsRules rules = this.resources.NativeGraphics!.Rules;
+        NativeBattleSummonColors colors = rules.SummonColors!;
+        // 8C0080 supplies the Classic 274C3E0 vertex work up to the next task descriptor at 274E960.
+        // The translated initializer moves it to A620000 in the expanded 20000-byte work banks.
+        int overlayVertexWorkLength = rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash ? 0x20000 : 0x2580;
         effect = effect with { DrawArenaOffset = (Word(root, 0x5C) & 1) != 0 ? 0 : 0x4000 };
         root = NativeBattleEffectModelHelpers.UpdateCaster8DC740(root, effect.Parameters!, graphics.ActorModels.Get, ReadSource);
         hierarchy = hierarchy.Write(rootAddress, root);
@@ -403,7 +407,7 @@ public sealed partial class BattlePresentationProcess
             NativeBattleModelTextureOwner? material = PrepareNativeActorMaterials(graphics, owner, resource);
             foreach (NativeBattleCureActorGeometry geometry in NativeBattleCureActorAssembly.SelectGeometry8D7110(actor, resource, actor.SequenceState!.MeshMask124, material))
             {
-                if (geometry.Mesh.Vertices.Length * 16 > 0x2580)
+                if (geometry.Mesh.Vertices.Length > overlayVertexWorkLength / 16)
                 {
                     throw new InvalidDataException("Native Dark Mist exceeds its original overlay vertex work.");
                 }

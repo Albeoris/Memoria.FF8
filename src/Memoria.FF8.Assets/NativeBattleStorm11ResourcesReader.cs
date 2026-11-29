@@ -8,7 +8,11 @@ public static class NativeBattleStorm11ResourcesReader
 {
     public static NativeBattleStorm11Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleStorm11Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> stream = Read(0x1365720, 0x2588);
         if (BinaryPrimitives.ReadUInt32LittleEndian(stream.AsSpan()) != 0x9A8 || BinaryPrimitives.ReadUInt32LittleEndian(stream.AsSpan().Slice(4)) != 308 || BinaryPrimitives.ReadUInt32LittleEndian(stream.AsSpan().Slice(0x9B4)) != 128 || BinaryPrimitives.ReadUInt32LittleEndian(stream.AsSpan().Slice(0x15C4)) != 112)
         {
@@ -35,6 +39,6 @@ public sealed partial class GameAssets
 
     public NativeBattleStorm11Resources ReadNativeStorm11Resources()
     {
-        return nativeStorm11Resources ??= NativeBattleStorm11ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeStorm11Resources ??= NativeBattleStorm11ResourcesReader.Read(ReadNativeMemory());
     }
 }

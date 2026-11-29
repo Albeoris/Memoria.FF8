@@ -8,7 +8,11 @@ public static class NativeBattleDrain39ResourcesReader
 {
     public static NativeBattleDrain39Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleDrain39Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> bank = memory.Read(NativeBattleDrain39Nodes.BankAddress, NativeBattleDrain39Nodes.BankLength).ToImmutableArray();
         int directory = checked((int)(NativeBattleDrain39Nodes.DirectoryAddress - NativeBattleDrain39Nodes.BankAddress));
         if (BinaryPrimitives.ReadUInt32LittleEndian(bank.AsSpan().Slice(directory)) != 1)
@@ -23,5 +27,5 @@ public static class NativeBattleDrain39ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleDrain39Resources? nativeDrain39Resources;
-    public NativeBattleDrain39Resources ReadNativeDrain39Resources() => nativeDrain39Resources ??= NativeBattleDrain39ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleDrain39Resources ReadNativeDrain39Resources() => nativeDrain39Resources ??= NativeBattleDrain39ResourcesReader.Read(ReadNativeMemory());
 }
