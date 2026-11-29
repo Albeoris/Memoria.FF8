@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Text.Json;
+using static Memoria.FF8.Runtime.BattlePresentationProcess;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -20,7 +22,7 @@ public sealed class MixedBattleRosterTests
         }).ToArray();
         BattleSession battle = Start(definition with { Combatants = combatants });
         Assert.Equal(new BattleExpandedAiCallbackRequest(new BattleEnemyActorReference("original-0"), 0), Assert.Single(battle.QueuedActions).ExpandedAiCallback);
-        battle.Tick();
+        ResolveQueuedAllocations(battle);
         Assert.Equal(3, Participant(battle, "original-0").OriginalSlot!.Value.Offset);
         Assert.Null(Participant(battle, "ally-3").OriginalSlot);
         Assert.Null(battle.Combatants.Single(actor => actor.Id == "ally-3").NativeActorIndex);
@@ -57,7 +59,7 @@ public sealed class MixedBattleRosterTests
             ? actor with { NativeAi = Program([2, 15, 0, 0, 4, 0, 3, 0, 14, 220, 1, 0]) }
             : actor).ToArray();
         BattleSession battle = Start(definition with { Combatants = combatants });
-        DetachedExpandedAiFixture.DispatchCallback(battle, "original-0", 0);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         Assert.Equal(0u, Participant(battle, "original-0").Variables[0]);
         Assert.Null(battle.Combatants.Single(actor => actor.Id == "additional-0").NativeActorIndex);
     }
@@ -70,8 +72,8 @@ public sealed class MixedBattleRosterTests
             ? actor with { NativeAi = Program([14, 96, 1, 0]) }
             : actor).ToArray();
         BattleSession battle = Start(definition with { Combatants = combatants });
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => DetachedExpandedAiFixture.DispatchCallback(battle, "additional-0", 0));
-        Assert.Contains("physical actor-bank alias", exception.Message);
+        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => DetachedExpandedAiFixture.InterpretLeadingInitializers(battle));
+        Assert.Contains("requires an actor-bank alias in its source group", exception.Message);
     }
 
     [Fact]
@@ -102,7 +104,7 @@ public sealed class MixedBattleRosterTests
         Assert.Throws<InvalidDataException>(() => Start(definition with { AddedEnemySources = sources.SetItem(9, sources[9] with { SceneSlot = 8 }) }));
         Assert.Throws<InvalidDataException>(() => Start(definition with { Combatants = [.. actors[..^1], added with { SceneSlot = 8 }] }));
         Assert.Throws<InvalidDataException>(() => Start(definition with { Combatants = [.. actors[..^1], added with { InitialActive = false }] }));
-        Assert.Throws<InvalidDataException>(() => Start(definition with { Combatants = [.. actors[..^1], added with { NativeTemplate = actors[4].NativeTemplate }] }));
+        Assert.Throws<InvalidDataException>(() => Start(definition with { Combatants = [.. actors[..^1], added with { RewardSlot = null, SceneSlot = 7 }] }));
         Assert.Throws<InvalidDataException>(() => Start(definition with { Combatants = [.. actors[..^1], added with { RewardSlot = 8 }] }));
         Assert.Throws<InvalidDataException>(() => Start(MixedDefinition(4, 5, 5, 1)));
         Assert.Throws<InvalidDataException>(() => Start(MixedDefinition(4, 1, 1, 11)));
@@ -131,7 +133,7 @@ public sealed class MixedBattleRosterTests
             ? actor with { SceneSlot = actor.SceneSlot - 7, RewardSlot = actor.RewardSlot - 7 }
             : actor).ToArray();
         BattleSession general = Start(legacy with { UsesOriginalEnemySlots = false, Combatants = roster, AddedEnemySources = Sources(1, 2) });
-        Assert.Equal(BattleRosterSlot.Enemy(1), general.Combatants.Single(actor => actor.Id == "additional-0").Slot);
+        Assert.Equal(BattleRosterSlot.Enemy(4), general.Combatants.Single(actor => actor.Id == "additional-0").Slot);
         Assert.Null(general.Combatants.Single(actor => actor.Id == "additional-0").NativeActorIndex);
         AssertNextCallbackAfterRestore(general);
     }
@@ -178,7 +180,7 @@ public sealed class MixedBattleRosterTests
         return new()
         {
             UsesOriginalEnemySlots = true, AddedEnemySources = Sources(8, addedCount),
-            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(), NativeClockRules = new(5), NativeBattleSpeed = 0,
             Combatants =
             [
                 .. Enumerable.Range(0, allyCount).Select(index => new BattleCombatantDefinition { Id = $"ally-{index}", Name = $"Ally {index}", IsPlayer = true, ModelId = index }),
@@ -191,7 +193,7 @@ public sealed class MixedBattleRosterTests
                 .. Enumerable.Range(0, addedCount).Select(index => new BattleCombatantDefinition
                 {
                     Id = $"additional-{index}", Name = $"Additional {index}", SceneSlot = 8 + index, ModelId = 40 + index,
-                    MaximumHp = 100, CurrentHp = 80 + index, Level = 5, RewardSlot = 8 + index, Rewards = Rewards
+                    MaximumHp = 100, CurrentHp = 80 + index, Level = 5, NativeTemplate = template, RewardSlot = 8 + index, Rewards = Rewards
                 })
             ]
         };
@@ -214,9 +216,57 @@ public sealed class MixedBattleRosterTests
     private static void AssertNextCallbackAfterRestore(BattleSession battle)
     {
         BattleSession restored = DetachedExpandedAiFixture.Restore(battle.Capture());
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
-        battle.Tick();
-        restored.Tick();
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        foreach (BattleSession owner in new[] { battle, restored })
+        {
+            DetachedExpandedAiFixture.InterpretLeadingInitializers(owner);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "AdvanceNativeHostTime");
+        }
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        Assert.Equal(battle.ReadBattlePresentationRoster().Owners, restored.ReadBattlePresentationRoster().Owners);
+    }
+
+    internal static void ResolveQueuedAllocations(BattleSession battle)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
+        typeof(BattleSession).GetField("preparingExpandedHostedAction", fields)!.SetValue(battle, true);
+        FieldInfo producing = typeof(BattleSession).GetField("producingExpandedAiCallback", fields)!;
+        Queue<BattleAttackCommand> actions = Assert.IsType<Queue<BattleAttackCommand>>(typeof(BattleSession).GetField("actions", fields)!.GetValue(battle));
+        while (battle.QueuedActions.FirstOrDefault() is { RosterOperation: BattleRosterMutation.Operation.Allocate allocation } command)
+        {
+            BattleCombatant caller = Assert.IsType<BattleCombatant>(DetachedExpandedAiFixture.InvokeBattle(battle, "ValidateQueuedRosterOperation", command, allocation));
+            Assert.Same(command, actions.Dequeue());
+            int firstOperation = DetachedExpandedAiFixture.ReadPreparedOperations(battle).Length;
+            producing.SetValue(battle, true);
+            try
+            {
+                DetachedExpandedAiFixture.InvokeBattle(battle, "StageRosterOperation", caller, allocation);
+            }
+            finally
+            {
+                producing.SetValue(battle, false);
+            }
+            HostedDispatchControl[] controls = DetachedExpandedAiFixture.ReadPreparedOperations(battle).Skip(firstOperation)
+                .Select(operation => Assert.IsAssignableFrom<HostedDispatchControl>(operation.GetType().GetProperty("Control")!.GetValue(operation))).ToArray();
+            HostedDispatchControl.LoadEnemy load = Assert.IsType<HostedDispatchControl.LoadEnemy>(controls[0]);
+            Assert.IsType<HostedDispatchControl.AllocationStatistics>(controls[1]);
+            BattleCombatant spawned = Assert.Single(battle.Combatants, actor => actor.Id == load.Owner.Actor.ActorId);
+            NativeBattleModelLifecycleServices services = new(battle.CaptureModelLifecycleServices(battle.ReadBattlePresentationRoster()).Facts)
+            {
+                Allocation = new(load.Owner, allocation.SceneSlot, spawned.Hidden)
+            };
+            services.Emit(new NativeBattleAllocationStatisticsRequested(load.Owner, allocation.SceneSlot));
+            if (allocation.ActivateAfterLoading)
+            {
+                HostedDispatchControl.ActivateOriginal activation = Assert.IsType<HostedDispatchControl.ActivateOriginal>(controls[2]);
+                Assert.Equal(load.OriginalSlot, activation.Slot);
+                services.Emit(new NativeBattleModelParticipantActivated(load.Owner, spawned.Id) { OriginalSlot = activation.Slot });
+            }
+            Assert.IsType<HostedDispatchControl.AllocationGate>(controls[^1]);
+            services.EmitAllocationGate();
+            DetachedExpandedAiFixture.InvokeBattle(battle, "ApplyExpandedHostedFrameReceipts", services, null);
+        }
+        typeof(BattleSession).GetField("preparingExpandedHostedAction", fields)!.SetValue(battle, false);
     }
 }

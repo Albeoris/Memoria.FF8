@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -20,17 +21,21 @@ public sealed class MixedBattleEscapeRewardsTests
             UsesOriginalEnemySlots = true,
             AddedEnemySources = Added,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeClockRules = new(5),
+            NativeBattleSpeed = 0,
             InitialRandom = NativeBattleRandomState.ForecastPhase(1),
+            NativeGlobalMessages = [null, "Escaped"],
+            NativeMessageSpeed = 1,
             Combatants =
             [
                 .. Allies(4),
                 original with { NativeAi = ai },
-                Enemy(1, initialActive: false),
-                Enemy(8, initialActive: true) with { NativeTemplate = null, Information254 = 8, CurrentHp = 90 }
+                Enemy(1, initialActive: false) with { NativeAi = ai with { Scripts = [[0], [0], [0], [0], [0]] } },
+                Enemy(8, initialActive: true) with { CurrentHp = 90 }
             ]
         }, BattleAtbMode.TurnBased);
 
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.Combatants.Count(actor => actor.Id.StartsWith("native-allocation-", StringComparison.Ordinal)) == 2, "Stage-zero AI should allocate both reserve enemies.");
+        MixedBattleRosterTests.ResolveQueuedAllocations(battle);
         BattleCombatant first = battle.Combatants.Single(actor => actor.Id == "native-allocation-1");
         BattleCombatant second = battle.Combatants.Single(actor => actor.Id == "native-allocation-2");
         first.CurrentHp = 75;
@@ -96,6 +101,8 @@ public sealed class MixedBattleEscapeRewardsTests
         {
             EncounterId = 1,
             InitialRandom = NativeBattleRandomState.ForecastPhase(1),
+            NativeGlobalMessages = [null, "Escaped"],
+            NativeMessageSpeed = 1,
             Combatants = [.. Allies(3), .. Enumerable.Range(0, 4).Reverse().Select(slot => Enemy(slot, initialActive: true))]
         }, BattleAtbMode.TurnBased);
         Escape(native);
@@ -103,29 +110,43 @@ public sealed class MixedBattleEscapeRewardsTests
         Assert.Equal(Enumerable.Range(3, 4).Select(index => (int?)index), nativeReceipts.Select(receipt => receipt.NativeIndex));
         Assert.Equal(new[] { 3, 2, 1, 0 }, nativeReceipts.Select(receipt => receipt.Slot));
         NativeCharacterVitals vitals = MagicSystemFixture.Create();
-        BattleResult nativeResult = EscapedResult(vitals, nativeReceipts, expanded: false, originalSlots: false);
+        BattleResult nativeResult = EscapedResult(vitals, nativeReceipts, expanded: false, originalSlots: false, enemySlotCount: 4);
         nativeResult.Validate();
-        Assert.Throws<InvalidDataException>(() => (nativeResult with { RemainingEnemyExperience = [nativeReceipts[0] with { NativeIndex = null }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (nativeResult with { RemainingEnemyExperience = [nativeReceipts[0] with { NativeIndex = 2 }] }).Validate());
 
         BattleEnemyRemainingExperience[] legacyReceipts = [new(0, 5, 100, 70, null), new(1, 5, 100, 85, null)];
         BattleResult legacyOriginal = EscapedResult(vitals, legacyReceipts, expanded: true, originalSlots: true);
         BattleResult legacyGeneral = EscapedResult(vitals, legacyReceipts, expanded: true, originalSlots: false);
         JsonSerializer.Deserialize<BattleResult>(JsonSerializer.Serialize(legacyOriginal))!.Validate();
         JsonSerializer.Deserialize<BattleResult>(JsonSerializer.Serialize(legacyGeneral))!.Validate();
-        Assert.Throws<InvalidDataException>(() => (legacyGeneral with { RemainingEnemyExperience = [legacyReceipts[0] with { NativeIndex = 3 }] }).Validate());
+        Assert.Throws<InvalidDataException>(() => (legacyGeneral with { RemainingEnemyExperience = [legacyReceipts[0], legacyReceipts[0] with { NativeIndex = 3 }] }).Validate());
     }
 
     private static void Escape(BattleSession battle)
     {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        var (roster, aliases) = battle.ReadBattlePresentationPacketBindings();
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, _ => new(0)) with { EntryReady = true, UiServices = NativeBattleUiServices.Initialize() };
+        NativeBattleHostedTestFixture.BindProcess(battle, graphics);
         battle.PublishNativeEscapeButtons(3);
-        for (int frame = 0; frame < 600 && battle.Outcome == BattleOutcome.Active; frame++)
+        FieldInfo owner = typeof(BattleSession).GetField("expandedHostedTerminal", fields)!;
+        for (int frame = 0; frame < 600 && owner.GetValue(battle) is null; frame++)
         {
-            battle.Tick();
+            DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeHostTime");
+            DetachedExpandedAiFixture.InvokeBattle(battle, "AdvanceNativeEscapeFrame");
         }
+        HostedBattleTerminal terminal = Assert.IsType<HostedBattleTerminal>(owner.GetValue(battle));
+        Assert.Equal(BattleOutcome.Escaped, terminal.Outcome);
+        Assert.Equal((byte)2, battle.Presentation!.Graphics.NativeOutcome!.ResultByte6E7);
+        NativeBattleModelLifecycleServices services = battle.CaptureModelLifecycleServices(roster);
+        services.EmitTerminal(new NativeBattleTerminalEntered(terminal));
+        services.EmitTerminal(new NativeBattleTerminalFinished(terminal));
+        DetachedExpandedAiFixture.InvokeBattle(battle, "ApplyExpandedHostedFrameReceipts", services, null);
+        typeof(BattleSession).GetField("expandedPresentationProcess", fields)!.SetValue(battle, null);
         Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
     }
 
-    private static BattleResult EscapedResult(NativeCharacterVitals vitals, BattleEnemyRemainingExperience[] receipts, bool expanded, bool originalSlots, ImmutableSortedDictionary<int, BattleEnemyRosterSource>? added = null)
+    private static BattleResult EscapedResult(NativeCharacterVitals vitals, BattleEnemyRemainingExperience[] receipts, bool expanded, bool originalSlots, ImmutableSortedDictionary<int, BattleEnemyRosterSource>? added = null, int? enemySlotCount = null)
     {
         BattleEncounterOccurrence encounter = new("escape", 1, SourceHash, SceneKind.Field, 74, 0, SourceHash, null);
         BattlePartyResult[] party = vitals.GetBattlePartyRows(expanded ? 11 : 3).Select(row =>
@@ -136,7 +157,7 @@ public sealed class MixedBattleEscapeRewardsTests
         int[] eligibleGuardianForces = BattleResultProjection.EligibleGuardianForces(vitals, party.Select(member => member.Row).ToArray());
         return new(encounter, BattleOutcome.Escaped, party, [], [], eligibleGuardianForces, false, BattleRewardPolicy.NativeCombat, [])
         {
-            UsesOriginalEnemySlots = originalSlots, EnemySlotCount = (originalSlots ? NativeBattleSlots.FormationSlotCount : 2) + (added?.Count ?? 0),
+            UsesOriginalEnemySlots = originalSlots, EnemySlotCount = enemySlotCount ?? (originalSlots ? NativeBattleSlots.FormationSlotCount : 2) + (added?.Count ?? 0),
             AddedEnemySources = added, RemainingEnemyExperience = receipts, NativeResult = 2
         };
     }

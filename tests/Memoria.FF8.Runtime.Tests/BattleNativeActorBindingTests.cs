@@ -25,17 +25,17 @@ public sealed class BattleNativeActorBindingTests
         NativeCharacterVitals frozen = MagicSystemFixture.Create() with { CombatParty = native };
         // The old snapshot has no optional extra selection metadata.
         BattleSession battle = CreateExpanded(frozen, [14, 96, 1, 0], [43, (byte)(nativeCount - 1), 7, 1, 6, 0]);
-        battle.Tick();
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         Assert.Equal(new byte[] { 1, 0, 0, 0 }, battle.Capture().Combatants[0].NativeStatus!.Resistances![20..24]);
-        Assert.Contains("unowned actor memory", Assert.Throws<NotSupportedException>(() => CreateExpanded(frozen, [14, unownedVariable, 1, 0]).Tick()).Message);
+        Assert.Contains("unowned actor memory", Assert.Throws<NotSupportedException>(() => DetachedExpandedAiFixture.InterpretLeadingInitializers(CreateExpanded(frozen, [14, unownedVariable, 1, 0]))).Message);
         AssertBindings(battle, nativeCount);
         BattleSession restored = Restore(battle.Capture());
         AssertBindings(restored, nativeCount);
 
-        for (int frame = 0; frame < 32 && battle.ActiveAction is not { ExpandedAiCallback: null }; frame++)
+        foreach (BattleSession owner in new[] { battle, restored })
         {
-            battle.Tick();
-            restored.Tick();
+            DetachedExpandedAiFixture.InterpretScalarCallback(owner, "enemy", 1);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "DispatchAction");
         }
         NativeBattleTargetRequestAdapter.DeferredOperands selection = Assert.IsType<NativeBattleTargetRequestAdapter.DeferredOperands>(battle.ActiveAction?.TargetRequest.Selection);
         Assert.Equal(BattleRosterSlot.Ally(nativeCount - 1), Assert.Single(selection.Slots));
@@ -43,14 +43,14 @@ public sealed class BattleNativeActorBindingTests
         Assert.Equal(JsonSerializer.Serialize(battle.ActiveAction), JsonSerializer.Serialize(restored.ActiveAction));
 
         BattleSession absent = CreateExpanded(frozen, [0], [43, (byte)nativeCount, 7, 1, 6, 0]);
-        for (int frame = 0; frame < 32; frame++)
-        {
-            absent.Tick();
-            Assert.DoesNotContain(absent.QueuedActions, command => command.TargetId == $"party-{nativeCount}");
-        }
-        Assert.True(absent.Combatants.Single(actor => actor.Id == "enemy").AiTurnCount > 0);
-        Assert.Contains(absent.Events, item => item.ActorId == "enemy" && item.TargetId == $"party-{nativeCount - 1}");
-        Assert.DoesNotContain(absent.Events, item => item.ActorId == "enemy" && item.TargetId == $"party-{nativeCount}");
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(absent);
+        DetachedExpandedAiFixture.InterpretScalarCallback(absent, "enemy", 1);
+        Assert.DoesNotContain(absent.QueuedActions, command => command.TargetId == $"party-{nativeCount}");
+        Assert.Equal(1, absent.Combatants.Single(actor => actor.Id == "enemy").AiTurnCount);
+        DetachedExpandedAiFixture.InvokeBattle(absent, "DispatchAction");
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(absent);
+        ExpandedBattleContact contact = Assert.Single(DetachedExpandedAiFixture.ReadPreparedInvocation(candidate).Contacts);
+        Assert.Equal($"party-{nativeCount - 1}", contact.RecipientId);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class BattleNativeActorBindingTests
     {
         NativeCharacterVitals frozen = MagicSystemFixture.Create() with { CombatParty = [0, 255, 255] };
         BattleSession battle = CreateExpanded(frozen, [52, 6, 59, 6, 4, 52, 6, 0]);
-        battle.Tick();
+        MixedBattleRosterTests.ResolveQueuedAllocations(battle);
         Verify(battle);
         Verify(Restore(battle.Capture()));
 
@@ -141,7 +141,9 @@ public sealed class BattleNativeActorBindingTests
             }
         }
         Assert.Equal(3, Assert.Single(battle.Combatants, actor => actor.Id == "enemy").RequireNativeActorIndex());
-        Assert.All(battle.Capture().Combatants.Take(allies.Length), actor => Assert.Null(actor.NativeParticipant!.OriginalSlot));
+        NativeBattleModelSlot?[] originalSlots = battle.Capture().Combatants.Take(allies.Length).Select(actor => actor.NativeParticipant!.OriginalSlot).ToArray();
+        Assert.Equal(Enumerable.Range(0, nativeCount).Select(index => (NativeBattleModelSlot?)NativeBattleModelSlot.Decode((byte)index)), originalSlots.Take(nativeCount));
+        Assert.All(originalSlots.Skip(nativeCount), slot => Assert.Null(slot));
     }
 
     private static BattleCombatantDefinition[] Party(int count)
@@ -164,12 +166,12 @@ public sealed class BattleNativeActorBindingTests
         {
             Name = "Test attack", MagicId = 0, AttackType = 1, Power = 10, HitCount = 1, TargetFlags = null, AttackFlags = 0, DamagePresentation = 4,
             Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, PowerModifier = null,
-            LevelModifier = null, RawRecord = [], SupplementalRecord = []
+            LevelModifier = null, RawRecord = [.. new byte[20]], SupplementalRecord = []
         };
         BattleCombatantDefinition[] party = Party(4).Select((actor, row) => actor with { MagicRecordId = row }).ToArray();
         return new(new BattleDefinition
         {
-            UsesOriginalEnemySlots = true, MagicVitals = frozen,
+            UsesOriginalEnemySlots = true, MagicVitals = frozen, NativeClockRules = new(5), NativeBattleSpeed = 0,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(), Combatants = [.. party, enemy, reserve], NativeActions = [action]
         }, BattleAtbMode.Normal);
     }
