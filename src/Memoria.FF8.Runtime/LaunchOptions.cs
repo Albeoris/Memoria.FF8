@@ -59,6 +59,7 @@ public sealed record LaunchOptions
     public string? UpdateControlDirectory { get; init; }
     public bool ControlStep { get; init; }
     public bool StrategicCombat { get; init; }
+    public string? AutoPlayGoalHintsPath { get; init; }
     public BattleAtbMode? StrategicBattleAtbMode { get; init; }
     public int? StrategicBattleSpeedMultiplier { get; init; }
     public bool MuteAudio { get; init; }
@@ -124,6 +125,7 @@ public sealed record LaunchOptions
                 "--update-control-dir" => options with { UpdateControlDirectory = Path.GetFullPath(Value()) },
                 "--control-step" => options with { ControlStep = true },
                 "--strategic-combat" => options with { StrategicCombat = true },
+                "--autoplay-goal-hints" => options with { AutoPlayGoalHintsPath = Path.GetFullPath(Value()) },
                 "--strategic-battle-mode" => options with { StrategicBattleAtbMode = ParseStrategicBattleMode(Value()) },
                 "--strategic-battle-speed" => options with { StrategicBattleSpeedMultiplier = ParseStrategicBattleSpeed(Value()) },
                 "--mute-audio" => options with { MuteAudio = true },

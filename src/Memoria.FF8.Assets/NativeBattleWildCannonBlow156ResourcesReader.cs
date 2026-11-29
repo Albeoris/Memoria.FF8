@@ -10,7 +10,11 @@ public static class NativeBattleWildCannonBlow156ResourcesReader
 {
     public static NativeBattleWildCannonBlow156Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleWildCannonBlow156Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag150.tim\0")
         {
             throw new InvalidDataException("Wild Cannon Blow requires its original initializer texture name.");
@@ -25,5 +29,5 @@ public static class NativeBattleWildCannonBlow156ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleWildCannonBlow156Resources? nativeWildCannonBlow156Resources;
-    public NativeBattleWildCannonBlow156Resources ReadNativeWildCannonBlow156Resources() => nativeWildCannonBlow156Resources ??= NativeBattleWildCannonBlow156ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleWildCannonBlow156Resources ReadNativeWildCannonBlow156Resources() => nativeWildCannonBlow156Resources ??= NativeBattleWildCannonBlow156ResourcesReader.Read(ReadNativeMemory());
 }

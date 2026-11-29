@@ -1076,7 +1076,12 @@ internal sealed partial class AutoPlayController
             next = progressionPassage;
             resumedWalk = null;
         }
-        next ??= PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), guard => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null, canTravel, preferredGoal);
+        if (next is null)
+        {
+            string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null;
+            var storyGoalPreference = CreateStoryGoalPreference(world, visit, navigation, targets, skippedWalkVariant, ReadVisitFingerprint);
+            next = PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference);
+        }
         if (resumedWalk is null && session.State.WorldEntryMemory?.StoryWord == 894)
         {
             int keys = session.State.EventMemory.Read(343, 1).RequireExact() & 0x70;

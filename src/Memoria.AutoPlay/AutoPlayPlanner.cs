@@ -397,7 +397,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
     }
 
     /// <summary>Uses recorded routes for frontiers and optional remote refreshes; returns null when neither is reachable.</summary>
-    public AutoPlayPlanStep? Plan(string currentVisitKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshVisitKey = null, Func<AutoPlayVisit, AutoPlayEvent, int>? frontierPriority = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, bool strongPreferredGoal = false)
+    public AutoPlayPlanStep? Plan(string currentVisitKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshVisitKey = null, Func<AutoPlayVisit, AutoPlayEvent, int>? frontierPriority = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, bool strongPreferredGoal = false, Func<AutoPlayVisit, AutoPlayEvent, bool>? preferFrontier = null)
     {
         Dictionary<string, AutoPlayVisitCoverage<TDeferral>> visits = IndexVisits(State.Visits, item => item.Visit.Key);
         if (!visits.TryGetValue(currentVisitKey, out AutoPlayVisitCoverage<TDeferral>? current))
@@ -435,7 +435,15 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
         AutoPlayPlanStep RefreshPlan(string key) => routes[key]! with { RefreshVisitKey = key, Goal = new(key) };
         bool CanReach(PlanCandidate candidate) => canTravel is null || TravelToEvent(candidate) is not { } first || canTravel(first);
         bool CanRefresh(string key) => key != currentVisitKey && routes.ContainsKey(key) && (canTravel is null || canTravel(RefreshPlan(key)));
-        bool HasHigherPriorityProgression(int priority) => candidates.Any(item => ProgressionOrder(item.Visit.Visit, item.Coverage) < priority && CanReach(item));
+        bool PreferredFrontier(PlanCandidate candidate) => preferFrontier is not null && ProgressionOrder(candidate.Visit.Visit, candidate.Coverage) <= 0 && preferFrontier(candidate.Visit.Visit, candidate.Coverage.Event);
+        bool HasHigherPriorityProgression(int priority)
+        {
+            return candidates.Any(item =>
+            {
+                int order = ProgressionOrder(item.Visit.Visit, item.Coverage);
+                return (order < priority || order == priority && PreferredFrontier(item)) && CanReach(item);
+            });
+        }
         bool HasHigherPriorityContinuation(PlanCandidate continuation)
         {
             var priority = (ProgressionOrder(continuation.Visit.Visit, continuation.Coverage), ExplorationOrder(continuation.Visit.Visit, continuation.Coverage));
@@ -456,6 +464,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
         var ordered = candidates.Where(CanReach).OrderBy(item => ProgressionOrder(item.Visit.Visit, item.Coverage))
             .ThenBy(item => ExplorationOrder(item.Visit.Visit, item.Coverage))
             .ThenBy(item => frontierPriority?.Invoke(item.Visit.Visit, item.Coverage.Event) ?? 0)
+            .ThenByDescending(PreferredFrontier)
             .ThenBy(item => item.Coverage.Event.ChangesStory)
             .ThenBy(item => phaseOrder(item.Visit.Visit, item.Coverage.Event))
             .ThenBy(item => item.Visit.Visit.Region != current.Visit.Region)
@@ -465,7 +474,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
             .ThenBy(item => item.Visit.Visit.Key, StringComparer.Ordinal)
             .ThenBy(item => item.Coverage.Event.Id, StringComparer.Ordinal);
         var selected = ordered.FirstOrDefault();
-        if (needsRefresh is not null && (selected is null || ProgressionOrder(selected.Visit.Visit, selected.Coverage) >= 0))
+        if (needsRefresh is not null && (selected is null || ProgressionOrder(selected.Visit.Visit, selected.Coverage) >= 0 && !PreferredFrontier(selected)))
         {
             int selectedPriority = selected is null ? int.MaxValue : frontierPriority?.Invoke(selected.Visit.Visit, selected.Coverage.Event) ?? 0;
             var ordinary = ordered.FirstOrDefault(item => !item.Coverage.Event.ChangesStory && ProgressionOrder(item.Visit.Visit, item.Coverage) <= 0 && (frontierPriority?.Invoke(item.Visit.Visit, item.Coverage.Event) ?? 0) <= selectedPriority);

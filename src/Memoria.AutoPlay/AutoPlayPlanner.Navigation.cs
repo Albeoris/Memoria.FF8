@@ -94,7 +94,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
         item.Routes.Remove(recorded);
     }
 
-    public AutoPlayPlanStep? PlanNavigation(string currentNavigationKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshNavigationKey = null, Func<AutoPlayNavigationVisit, bool>? isCurrent = null, bool allowRemoteConditionRoutes = false, IReadOnlySet<string>? avoidFirstEvents = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, Func<AutoPlayNavigationVisit, AutoPlayEvent, AutoPlayEventAvailability?>? readAvailability = null, bool strongPreferredGoal = false)
+    public AutoPlayPlanStep? PlanNavigation(string currentNavigationKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshNavigationKey = null, Func<AutoPlayNavigationVisit, bool>? isCurrent = null, bool allowRemoteConditionRoutes = false, IReadOnlySet<string>? avoidFirstEvents = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, Func<AutoPlayNavigationVisit, AutoPlayEvent, AutoPlayEventAvailability?>? readAvailability = null, bool strongPreferredGoal = false, Func<AutoPlayNavigationVisit, AutoPlayEvent, bool>? preferFrontier = null)
     {
         FindNavigationVisit(currentNavigationKey);
         AutoPlayPlanner<TDeferral> shadow = CreateNavigationView(isCurrent, allowRemoteConditionRoutes ? currentNavigationKey : null, readAvailability);
@@ -120,11 +120,16 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
             return false;
         }
         // Genuine unconsumed events precede reobserving the topology of already completed travel.
+        bool PreferNavigationFrontier(AutoPlayVisit visit, AutoPlayEvent item)
+        {
+            AutoPlayNavigationVisit observation = FindNavigationVisit(visit.Key);
+            return NeedsNavigationExecution(observation, shadow.FindEvent(visit.Key, item.Id), readAvailability) && preferFrontier!(observation, item);
+        }
         AutoPlayPlanStep? planned;
         do
         {
             rejectedFirstEvents.Clear();
-            planned = shadow.Plan(currentNavigationKey, needsRefresh, refreshNavigationKey, (visit, item) => NeedsNavigationExecution(FindNavigationVisit(visit.Key), shadow.FindEvent(visit.Key, item.Id), readAvailability) ? 0 : 1, canTravel is null ? null : CheckTravel, preferredGoal, strongPreferredGoal);
+            planned = shadow.Plan(currentNavigationKey, needsRefresh, refreshNavigationKey, (visit, item) => NeedsNavigationExecution(FindNavigationVisit(visit.Key), shadow.FindEvent(visit.Key, item.Id), readAvailability) ? 0 : 1, canTravel is null ? null : CheckTravel, preferredGoal, strongPreferredGoal, preferFrontier is null ? null : PreferNavigationFrontier);
             if (planned is { Route: null })
             {
                 AutoPlayNavigationVisit localSource = FindNavigationVisit(planned.VisitKey);

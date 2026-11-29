@@ -15,6 +15,7 @@ public sealed class NativeBattleWildCannonBlow156ResourcesTests
         NativeBattleWildCannonBlow156Resources resources = game.ReadNativeWildCannonBlow156Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeWildCannonBlow156Resources());
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([156])[155].WildCannonBlow156Resources);
         Assert.Equal(0x688, resources.MeshA.Bytes.Length);
         Assert.Equal(0x510, resources.MeshB.Bytes.Length);
         Assert.Equal(0xC30, resources.MeshC.Bytes.Length);

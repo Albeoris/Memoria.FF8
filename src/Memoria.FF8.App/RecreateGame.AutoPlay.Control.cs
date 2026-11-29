@@ -103,6 +103,7 @@ internal sealed partial class RecreateGame
         {
             PlayMovies = true,
             StrategicCombat = options.StrategicCombat,
+            StoryGoalHints = options.StrategicCombat ? AutoPlayGoalHints.Load(options.AutoPlayGoalHintsPath) : null,
             RequestedStrategicBattleAtbMode = options.StrategicBattleAtbMode,
             RequestedStrategicBattleSpeedMultiplier = options.StrategicBattleSpeedMultiplier,
             RetainPreparationCheckpoints = options.StrategicCombat,
