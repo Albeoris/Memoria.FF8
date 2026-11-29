@@ -45,6 +45,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         BattleScenePresentation scene = new(assets, definition);
         BattleSnapshot prior = battle.CaptureForContinuation();
         Publish("before-entry", prior);
+        string startEvent = control is not null && native.MagicId == 18 ? "EffectContact" : "Windup";
         bool selected = false;
         bool produced = false;
         bool visible = false;
@@ -85,7 +86,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                         Assert.Equal((byte)3, ReadOriginalModelOperand(current.ReadFixturePresentation().NativeActionPackets!.ModelAliases, contact.Primary.Recipient));
                     }
                 }
-                produced |= current.Events.Any(item => item.Kind == "Windup" && item.ActorId == "monster");
+                produced |= current.Events.Any(IsSelectedStart);
                 if (control is not null && native.MagicId == 110 && graphics.OriginalEffect is { Binding.Effect: 110 } streamEffect && (streamEffect.ReturnedDescriptor is > 0 || prior.ReadFixturePresentation().NativeGraphics?.OriginalEffect?.ReturnedDescriptor is > 0))
                 {
                     if (NativeBattleExplicitComponentCapture.AssertFrame(current, 110) > 0)
@@ -189,7 +190,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                     Assert.Contains(0x2556FD8u, capturedControlBanks);
                 }
             }
-            Assert.Single(battle.Events, item => item.Kind == "Windup" && item.ActorId == "monster");
+            Assert.Single(battle.Events, IsSelectedStart);
             Assert.Single(battle.Events, item => item.Kind == "ActionComplete" && item.ActorId == "monster");
             File.WriteAllText(Path.Combine(output!, "result.json"), JsonSerializer.Serialize(new { Status = "completed", model, level, slot, Driver = control is null ? "bank" : "opcode30-control", ability.Command, ability.Id, ability.Sequence, native.MagicId, callbacks, peakChangedRgb, restoredLive, battle.Frame, NativeCallback = battle.Presentation!.Graphics.Callback }));
         }
@@ -209,6 +210,11 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                 File.WriteAllText(Path.Combine(output!, "presentation-error.txt"), presentationError.ToString());
             }
             throw;
+        }
+
+        bool IsSelectedStart(BattleEvent item)
+        {
+            return item.Kind == startEvent && item.ActorId == "monster" && (startEvent == "Windup" || item.NativeGraphicMagicId == native.MagicId);
         }
 
         void Publish(string name, BattleSnapshot snapshot)

@@ -41,9 +41,9 @@ public sealed partial class GameAssets
 
     private IGameNativeImageSource ReadNativeCinematicImage(int effect)
     {
-        if (effect == 201)
+        if (effect is 18 or 201)
         {
-            return ReadNativeMemory() as IGameNativeImageSource ?? throw new NotSupportedException("Native Ifrit initialization requires authenticated guest image section permissions.");
+            return ReadNativeMemory() as IGameNativeImageSource ?? throw new NotSupportedException("Native cinematic initialization requires authenticated guest image section permissions.");
         }
         return NativeCinematicImage;
     }

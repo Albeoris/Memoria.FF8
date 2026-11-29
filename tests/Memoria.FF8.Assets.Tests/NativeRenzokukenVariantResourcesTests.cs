@@ -4,6 +4,24 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeRenzokukenVariantResourcesTests
 {
+    [Fact]
+    public void OriginalSpecial161UsesItsSelectedPairedActorAndTargetResources()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([161])[160];
+        NativeBattleRenzokuken160Resources resources = Assert.IsType<NativeBattleRenzokuken160Resources>(binding.RenzokukenSpecialResources);
+        Assert.Equal(161, resources.ActorResource.MagicId);
+        Assert.Same(game.ReadNativeRenzokukenResources().Single(resource => resource.MagicId == 161), resources.ActorResource);
+        Assert.Single(resources.ActorResource.TargetResources);
+        Assert.Equal(6, resources.ContactLeadFrames.Length);
+        Assert.Equal(4, resources.Meshes.Length);
+        var sprites = binding.RenzokukenSpecialExtraSprites ?? throw new InvalidDataException("Special Renzokuken requires its original extra sprites.");
+        Assert.Equal(2, sprites.Length);
+        Assert.Equal(0xDA8D28u, sprites[0].Address);
+        Assert.All(sprites, sprite => Assert.NotEmpty(sprite.Bytes));
+        Assert.Equal(GameDataResources.ReadNativeMemory(game.Resources).Read(0xE9AEC0, 0x454), resources.Animation.Data.ToArray());
+    }
+
     [Theory]
     [InlineData(141, 5, 4)]
     [InlineData(160, 4, 4)]

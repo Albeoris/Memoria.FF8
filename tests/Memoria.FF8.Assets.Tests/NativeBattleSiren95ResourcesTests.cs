@@ -21,6 +21,9 @@ public sealed class NativeBattleSiren95ResourcesTests
         Assert.Equal(0x180, resources.IoScript.Length);
         Assert.Equal(Enumerable.Range(418, 20).Select(value => (short)value), resources.Files.Select(file => file.FileId));
         Assert.All(resources.Files, file => Assert.NotEmpty(file.Data));
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x1533850, 0x180), resources.IoScript.ToArray());
+        Assert.Equal(memory.SourceHash, resources.Vibration!.Bank.SourceHash);
         Assert.Equal(0x13A, resources.Vibration!.Bank.Bytes.Length);
         Assert.Equal((ushort)50, resources.Vibration.Bank.ReadWord(0x100));
         Assert.Equal((ushort)4, resources.Vibration.Bank.ReadWord(0x102));

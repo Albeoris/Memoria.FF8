@@ -125,7 +125,12 @@ public sealed class NativeBattleControl110ResourcesTests
         {
             Assert.True(hosted);
             Assert.True(copied);
-            Assert.All(births.Skip(1), item => Assert.Equal(14 + (54 * item.Key + count - 1) / count, item.Value.Frame));
+            int increment = (count << 12) / 60;
+            Assert.All(births.Skip(1), item =>
+            {
+                int expected = count < 4 ? (4096 * item.Key + increment - 1) / increment : (54 * item.Key + count - 1) / count;
+                Assert.Equal(14 + expected, item.Value.Frame);
+            });
         }
         Assert.Equal(0u, graphics.OriginalEffect!.ReturnedDescriptor);
         Assert.All(graphics.OriginalEffect.Pools, pool => Assert.Null(pool.Head));

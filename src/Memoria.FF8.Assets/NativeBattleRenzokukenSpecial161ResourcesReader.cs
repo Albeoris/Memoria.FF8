@@ -8,14 +8,22 @@ public static class NativeBattleRenzokukenSpecial161ResourcesReader
 {
     public static NativeBattleSearchSpriteResource ReadTargetSprite(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadTargetSprite(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleSearchSpriteResource ReadTargetSprite(IGameNativeMemorySource memory)
+    {
         return new(0xDA8D28, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, 0xDA8D28));
     }
 
     public static NativeBattleRenzokuken160Resources Read(byte[] executable)
     {
         NativeExecutableMemory memory = new(executable);
-        BattleNativeRenzokukenResource actor = NativeBattleRenzokukenResourceReader.Read(executable).Single(resource => resource.MagicId == 161);
+        return Read(memory, NativeBattleRenzokukenResourceReader.Read(memory).Single(resource => resource.MagicId == 161));
+    }
+
+    internal static NativeBattleRenzokuken160Resources Read(IGameNativeMemorySource memory, BattleNativeRenzokukenResource actor)
+    {
         ImmutableArray<NativeBattleSearchSpriteResource> sprites = new uint[] { 0xDA8ED4, 0xDA91A4, 0xDA9080 }.Select(address => new NativeBattleSearchSpriteResource(address, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, address))).ToImmutableArray();
         ImmutableArray<NativeBattleStaticMeshResource> meshes = new uint[] { 0xDA9474, 0xDA9E5C, 0xDAA12C, 0xE9AD28 }.Select(address => NativeBattleEffectStaticResourcesReader.ReadMesh(memory, address)).ToImmutableArray();
         ImmutableArray<uint> colors = Enumerable.Range(0, 24).Select(index => U32(0xDAA668u + 4u * (uint)index)).ToImmutableArray();
@@ -30,6 +38,6 @@ public static class NativeBattleRenzokukenSpecial161ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleRenzokuken160Resources? nativeRenzokukenSpecial161Resources;
-    public NativeBattleSearchSpriteResource ReadNativeRenzokukenSpecial161TargetSprite() => NativeBattleRenzokukenSpecial161ResourcesReader.ReadTargetSprite(GameDataResources.ReadNativeExecutable(this.resources));
-    public NativeBattleRenzokuken160Resources ReadNativeRenzokukenSpecial161Resources() => nativeRenzokukenSpecial161Resources ??= NativeBattleRenzokukenSpecial161ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleSearchSpriteResource ReadNativeRenzokukenSpecial161TargetSprite() => NativeBattleRenzokukenSpecial161ResourcesReader.ReadTargetSprite(ReadNativeMemory());
+    public NativeBattleRenzokuken160Resources ReadNativeRenzokukenSpecial161Resources() => nativeRenzokukenSpecial161Resources ??= NativeBattleRenzokukenSpecial161ResourcesReader.Read(ReadNativeMemory(), ReadNativeRenzokukenResources().Single(resource => resource.MagicId == 161));
 }

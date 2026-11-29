@@ -8,7 +8,11 @@ public static class NativeBattleLanding17ResourcesReader
 {
     public static NativeBattleLanding17Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleLanding17Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> Read(uint address, int count) => NativeBattleEffectStaticResourcesReader.Read(memory, address, count);
         uint UInt(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
         NativeBattleGfAnimationSource animation = new(0x14D734C, Read(0x14D734C, 0x14D8BAC - 0x14D734C));
@@ -42,5 +46,5 @@ public static class NativeBattleLanding17ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleLanding17Resources? nativeLanding17Resources;
-    public NativeBattleLanding17Resources ReadNativeLanding17Resources() => nativeLanding17Resources ??= NativeBattleLanding17ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleLanding17Resources ReadNativeLanding17Resources() => nativeLanding17Resources ??= NativeBattleLanding17ResourcesReader.Read(ReadNativeMemory());
 }

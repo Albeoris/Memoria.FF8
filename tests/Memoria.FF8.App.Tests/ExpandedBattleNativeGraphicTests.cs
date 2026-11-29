@@ -1,4 +1,5 @@
 using System.Reflection;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -16,7 +17,8 @@ public sealed class ExpandedBattleNativeGraphicTests
 
     internal static void RunInstalledAiGraphic(string directory, ushort formation, ushort effectId)
     {
-        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory));
+        using GameAssets game = new(directory);
+        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, game.ReadColdProcessNativeBattleMemory()));
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
         using GameWorld world = new(session, directory);
         world.EnsureField();
