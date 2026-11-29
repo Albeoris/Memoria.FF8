@@ -118,6 +118,41 @@ public sealed class AutoPlayGatewayReconciliationTests
         Assert.Equal(expected, AutoPlayController.HasNativeStoryArrivalContext(state, actual));
     }
 
+    [Theory]
+    [InlineData(5, 6, 20, NativeFieldLoadOrigin.FieldRequest, true)]
+    [InlineData(6, 5, 20, NativeFieldLoadOrigin.FieldRequest, false)]
+    [InlineData(5, 6, 21, NativeFieldLoadOrigin.FieldRequest, false)]
+    [InlineData(5, 6, 20, NativeFieldLoadOrigin.WorldReturn, false)]
+    public void ForwardedTravelUsesTheIntermediateArrivalStoryAndNativeDeparture(int entryStory, int exitStory, int previousField, NativeFieldLoadOrigin origin, bool forwarded)
+    {
+        AutoPlayRunState state = CreateContext();
+        state.ActiveTravelRoute = state.ActiveTravelRoute! with { DestinationVisitKey = "20:5" };
+        GameState arrival = new()
+        {
+            Scene = SceneKind.Field,
+            FieldId = 20,
+            PreviousFieldId = 10,
+            FieldLoadContext = NativeFieldLoadContext.FromFieldRequest(20),
+            FieldArrival = new(20, 0, 0, 0, 0),
+            WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, entryStory)
+        };
+        AutoPlayController.ObserveNativeTravelFieldTransition(state, arrival, 10, 5);
+        Assert.Equal($"20:{entryStory}", state.ActiveTravelArrivalVisit);
+        Assert.False(state.ActiveTravelForwarded);
+
+        state = JsonSerializer.Deserialize<AutoPlayRunState>(JsonSerializer.Serialize(state, AutoPlayController.JsonOptions), AutoPlayController.JsonOptions)!;
+        GameState next = arrival with
+        {
+            FieldId = 30,
+            PreviousFieldId = previousField,
+            FieldLoadContext = new(1, 30, origin),
+            FieldArrival = new(30, 0, 0, 0, 0),
+            WorldEntryMemory = arrival.WorldEntryMemory!.WriteBytes(256, 2, exitStory)
+        };
+        AutoPlayController.ObserveNativeTravelFieldTransition(state, next, 20, exitStory);
+        Assert.Equal(forwarded, state.ActiveTravelForwarded);
+    }
+
     private static AutoPlayRunState CreateContext()
     {
         AutoPlayNavigationReceipt receipt = new(1, 10, "program", "mesh", [], [1]);

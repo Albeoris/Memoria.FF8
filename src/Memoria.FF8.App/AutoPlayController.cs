@@ -41,6 +41,8 @@ internal sealed partial class AutoPlayRunState
     public string? ActiveConditionSignature { get; set; }
     public List<AutoPlayChoiceSelection>? ActiveSelections { get; set; } = [];
     public AutoPlayEventRoute? ActiveTravelRoute { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActiveTravelArrivalVisit { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ActiveTravelForwarded { get; set; }
     public AutoPlayTravelGoal? ActiveTravelGoal { get; set; }
@@ -446,6 +448,7 @@ internal sealed partial class AutoPlayController
         run = saved;
         restoredState = RecoverAdvancedContinuation(restoredState);
         RequireDurableAutoPlayState(restoredState, checkCurrentBattle: false);
+        RecoverNativeTravelArrival(run, restoredState);
         restore(restoredState);
         stopAfterCurrentBattle = false;
         if (!document.RootElement.TryGetProperty(nameof(AutoPlayRunState.SurveyBaseline), out _) && run.ActiveEvent is not null)
@@ -1138,6 +1141,7 @@ internal sealed partial class AutoPlayController
             run.ActiveConditionSignature = source.ConditionSignature;
             run.ActiveSelections = [];
             run.ActiveTravelRoute = TravelRouteForTarget(next.Route, selected.Id);
+            run.ActiveTravelArrivalVisit = null;
             run.ActiveTravelForwarded = false;
             run.ActiveTravelGoal = next.Goal;
             run.ActiveBeforeCheckpoint = checkpoint;
@@ -1941,6 +1945,7 @@ internal sealed partial class AutoPlayController
         run.ActiveConditionSignature = signature;
         run.ActiveSelections = [];
         run.ActiveTravelRoute = TravelRouteForTarget(next.Route, target.Id);
+        run.ActiveTravelArrivalVisit = null;
         run.ActiveTravelForwarded = false;
         run.ActiveTravelGoal = next.Goal;
         run.ActiveBeforeCheckpoint = beforeCheckpoint;

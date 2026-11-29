@@ -8,15 +8,49 @@ internal sealed partial class AutoPlayController
     private void ObserveTravelForwarding(GameWorld world)
     {
         GameState actual = session.State;
-        if (run.ActiveTravelRoute is not { } route || actual.Scene != SceneKind.Field)
+        if (run.ActiveTravelRoute is null || actual.Scene != SceneKind.Field)
         {
             return;
         }
-        bool forwardedField = run.ActiveField != world.Events.FieldId && world.Field?.Id == world.Events.FieldId && actual.FieldId != world.Events.FieldId && route.DestinationVisitKey == $"{world.Events.FieldId}:{world.Events.Variables.GetValueOrDefault(256)}";
-        if (forwardedField || ForwardedWorldGateway(run, actual))
+        if (world.Field?.Id == world.Events.FieldId)
+        {
+            ObserveNativeTravelFieldTransition(run, actual, world.Events.FieldId, world.Events.Variables.GetValueOrDefault(256));
+        }
+        if (ForwardedWorldGateway(run, actual))
         {
             run.ActiveTravelForwarded = true;
         }
+    }
+
+    internal static void ObserveNativeTravelFieldTransition(AutoPlayRunState state, GameState arrival, int previousField, int previousStory)
+    {
+        if (state.ActiveTravelRoute is not { } route || !IsNativeFieldTravelArrival(arrival, previousField))
+        {
+            return;
+        }
+        // The destination's initialization script can change the story before it issues another field request.
+        string intermediateVisit = state.ActiveTravelArrivalVisit ?? $"{previousField}:{previousStory}";
+        if (previousField != state.ActiveField && intermediateVisit.StartsWith($"{previousField}:", StringComparison.Ordinal) && route.DestinationVisitKey == intermediateVisit)
+        {
+            state.ActiveTravelForwarded = true;
+        }
+        state.ActiveTravelArrivalVisit = $"{arrival.FieldId}:{ReadStoryWord(arrival)}";
+    }
+
+    internal static void RecoverNativeTravelArrival(AutoPlayRunState state, GameState arrival)
+    {
+        if (state.ActiveTravelArrivalVisit is null && state.ActiveTravelRoute is { TargetId: not null } route && state.ActiveVisit is not null && state.ActiveEvent is not null &&
+            route.TargetId == state.ActiveTargetId && route.ConditionSignature == state.ActiveConditionSignature && IsNativeFieldTravelArrival(arrival, state.ActiveField) &&
+            route.DestinationVisitKey == $"{arrival.FieldId}:{ReadStoryWord(arrival)}")
+        {
+            state.ActiveTravelArrivalVisit = route.DestinationVisitKey;
+        }
+    }
+
+    private static bool IsNativeFieldTravelArrival(GameState arrival, int previousField)
+    {
+        return arrival.Scene == SceneKind.Field && arrival.FieldId != previousField && arrival.PreviousFieldId == previousField &&
+            arrival.FieldLoadContext is { Origin: NativeFieldLoadOrigin.FieldRequest } load && load.FieldId == arrival.FieldId && arrival.FieldArrival?.FieldId == arrival.FieldId;
     }
 
     private static bool ForwardedWorldGateway(AutoPlayRunState state, GameState actual)
