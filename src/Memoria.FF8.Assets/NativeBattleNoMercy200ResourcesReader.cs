@@ -10,7 +10,11 @@ public static class NativeBattleNoMercy200ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadTextureNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadTextureNames(new NativeExecutableMemory(executable));
+    }
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadTextureNames(IGameNativeMemorySource memory)
+    {
         return new short[] { 562, 563, 564 }.Select(id =>
         {
             uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCCu + (uint)id * 4, 4));
@@ -26,7 +30,11 @@ public static class NativeBattleNoMercy200ResourcesReader
 
     public static NativeBattleNoMercy200Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    public static NativeBattleNoMercy200Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         ImmutableArray<NativeBattleNoMercy200ColdRegion> cold = new (uint Address, int Length)[] { (0x24F7A68, 0x12F8), (0x24F8D90, 0xC00), (0x24FBCC8, 0xA0), (0xE33D70, 28) }.Select(range => new NativeBattleNoMercy200ColdRegion(range.Address, memory.ReadLoader(range.Address, range.Length).ToImmutableArray())).ToImmutableArray();
         ImmutableArray<NativeBattleStaticMeshResource> meshes = new uint[] { 0xE2E15C, 0xE2F8DC, 0xE2FFB4, 0xE3102C, 0xE316B4, 0xE3239C, 0xE3260C, 0xE328BC, 0xE33074 }.Select(address => NativeBattleEffectStaticResourcesReader.ReadMesh(memory, address)).ToImmutableArray();
         ImmutableArray<NativeBattleSearchSpriteResource> sprites = new uint[] { 0xE3382C, 0xE339D8, 0xE33B84, 0xE2DB40, 0xE2DC84, 0xE2DFE4 }.Select(address => new NativeBattleSearchSpriteResource(address, NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, address))).ToImmutableArray();
@@ -54,10 +62,10 @@ public sealed partial class GameAssets
     {
         if (nativeNoMercy200Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
-            ImmutableArray<NativeBattleEffectFileAsset> names = NativeBattleNoMercy200ResourcesReader.ReadTextureNames(executable);
+            IGameNativeMemorySource memory = ReadNativeMemory();
+            ImmutableArray<NativeBattleEffectFileAsset> names = NativeBattleNoMercy200ResourcesReader.ReadTextureNames(memory);
             using IFlArchive battle = OpenArchive("battle");
-            nativeNoMercy200Resources = NativeBattleNoMercy200ResourcesReader.Read(executable, names.Select(name => name with { Data = Read(battle, name.Name).ToImmutableArray() }).ToImmutableArray());
+            nativeNoMercy200Resources = NativeBattleNoMercy200ResourcesReader.Read(memory, names.Select(name => name with { Data = Read(battle, name.Name).ToImmutableArray() }).ToImmutableArray());
         }
         return nativeNoMercy200Resources;
     }

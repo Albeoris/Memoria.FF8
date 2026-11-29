@@ -17,14 +17,13 @@ public sealed class NativeBattleStatusCureItemResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleStatusCureItemProfile profile = NativeBattleStatusCureItemProfile.ForEffect(effect);
-        NativeBattleStatusCureItemResources resources = game.ReadNativeStatusCureItemResources(effect);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+        NativeBattleStatusCureItemResources resources = Assert.IsType<NativeBattleStatusCureItemResources>(binding.StatusCureItemResources);
         Assert.Same(resources, game.ReadNativeStatusCureItemResources(effect));
         Assert.Equal(profile.SourceAddress, resources.Layout.Address);
         Assert.Equal(length, resources.Layout.Data.Length);
         Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(resources.Layout.Data.AsSpan())));
         Assert.Equal(sound, resources.Sound);
-        byte[] executable = File.ReadAllBytes(Path.Combine(game.GameDirectory, "FF8_EN.exe"));
-        NativeBattleEffectBinding binding = NativeBattleEffectCatalogReader.Read(executable)[effect - 1];
         Assert.Equal(profile.Entry, binding.Entry);
         Assert.Equal(profile.Initializer, binding.Initializer);
         Assert.Equal(new NativeBattleEffectInitializerResource(profile.TextureName, profile.TextureGlobal), binding.InitializerResource);

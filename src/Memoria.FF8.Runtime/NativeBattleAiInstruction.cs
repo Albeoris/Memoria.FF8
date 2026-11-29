@@ -54,10 +54,11 @@ internal readonly record struct NativeBattleAiCondition(byte Subject, byte Selec
 {
     public bool UsesActorSelector => Subject is 0 or 4 or 7 or >= 220 and <= 227;
 
-    public bool? EvaluateKnownSubject(int formation, int levelBand) => Subject switch
+    public bool? EvaluateKnownSubject(int formation, int levelBand, IReadOnlySet<int>? possibleNativeModels = null) => Subject switch
     {
         3 => CompareNumbers(formation, Comparison, Value),
         14 => CompareNumbers(levelBand, Comparison, Value),
+        8 or 9 when Value < 200 && possibleNativeModels is not null && !possibleNativeModels.Contains(Value) => Comparison == 3,
         _ => null
     };
 

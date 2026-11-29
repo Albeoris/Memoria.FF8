@@ -1,6 +1,5 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Collections.Immutable;
-using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -15,6 +14,7 @@ public sealed class NativeBattleAuraResourcesTests
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleAuraResources resources = game.ReadNativeAuraResources();
         Assert.Same(resources, game.ReadNativeAuraResources());
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([111])[110].AuraResources);
         NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(OriginalRoster, NativeBattleRetainedMemory.FromColdProcess().ActionPackets, OriginalAliases);
         (packets, _) = packets.Prepare(new(packets.ModelAliases.DecodeLiteral(0), 2, 4, 0, 8, 111, null));
         (packets, _) = packets.AppendContact(new(new(packets.ModelAliases.DecodeLiteral(3), 0, 0, 0, 0, 0, 0), null));
@@ -91,9 +91,10 @@ public sealed class NativeBattleAuraResourcesTests
             if (now == 20)
             {
                 Assert.Equal(16, frame.Effect.Pools[2].Slots.Count(task => (task.Flags & 1) != 0));
-                string json = NativeBattleSnapshotJson.Serialize(frame);
-                frame = NativeBattleSnapshotJson.Deserialize<NativeBattleAuraFrame>(json)!;
-                Assert.Equal(json, NativeBattleSnapshotJson.Serialize(frame));
+                NativeBattleAuraFrame original = frame;
+                frame = NativeBattleStorageSnapshots.Fork(original);
+                Assert.NotSame(original.Memory, frame.Memory);
+                Assert.Equal(original.Effect.Parameters, frame.Effect.Parameters);
             }
         }
         Assert.Equal(41, now);

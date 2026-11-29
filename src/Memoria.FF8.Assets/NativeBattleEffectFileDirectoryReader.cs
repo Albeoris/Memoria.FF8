@@ -9,7 +9,11 @@ public static class NativeBattleEffectFileDirectoryReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> Read(byte[] executable, IEnumerable<short> identifiers)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), identifiers);
+    }
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> Read(IGameNativeMemorySource memory, IEnumerable<short> identifiers)
+    {
         return identifiers.Select(id =>
         {
             if (id < 0)

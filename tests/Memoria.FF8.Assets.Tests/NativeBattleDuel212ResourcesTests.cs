@@ -9,7 +9,9 @@ public sealed class NativeBattleDuel212ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleDuel212Resources resources = game.ReadNativeDuel212Resources();
+        IGameNativeMemorySource original = GameDataResources.ReadNativeMemory(game.Resources);
         resources.Validate();
+        Assert.Equal(original.Read(NativeBattleDuel212Resources.Address, checked((int)(NativeBattleDuel212Resources.EndAddress - NativeBattleDuel212Resources.Address))), resources.StaticData.ToArray());
         Assert.Equal(0x1350, resources.ReadActorDat().Length);
         Assert.Equal(2u, resources.Dword(0x1181078));
         Assert.Equal(new short[] { 360, 361 }, resources.Files.Select(file => file.FileId));

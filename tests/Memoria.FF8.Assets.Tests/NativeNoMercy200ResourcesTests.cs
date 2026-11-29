@@ -8,7 +8,9 @@ public sealed class NativeNoMercy200ResourcesTests
     public void OriginalNoMercyRetainsItsActualDataAndTextureSources()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleNoMercy200Resources resources = game.ReadNativeNoMercy200Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([200])[199];
+        NativeBattleNoMercy200Resources resources = Assert.IsType<NativeBattleNoMercy200Resources>(binding.NoMercy200Resources);
+        Assert.Same(resources, game.ReadNativeNoMercy200Resources());
         resources.Validate();
         Assert.Equal(3u, resources.Dword(0xE2B518));
         Assert.Equal(new short[] { 562, 563, 564 }, resources.Files.Select(file => file.FileId));

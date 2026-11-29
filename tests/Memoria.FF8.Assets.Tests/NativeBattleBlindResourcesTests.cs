@@ -11,7 +11,9 @@ public sealed class NativeBattleBlindResourcesTests
     public void Original_Blind_layout_retains_all_twenty_nine_records_and_its_midpoint_continuation()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleBlindResources resources = game.ReadNativeBlindResources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([121])[120];
+        NativeBattleBlindResources resources = Assert.IsType<NativeBattleBlindResources>(binding.BlindResources);
+        Assert.Same(resources, game.ReadNativeBlindResources());
         Assert.Equal(0x12726A0u, resources.Layout.Address);
         Assert.Equal(0x4940Cu, resources.Sound);
         int table = BinaryPrimitives.ReadInt32LittleEndian(resources.Layout.Data.AsSpan().Slice(4));

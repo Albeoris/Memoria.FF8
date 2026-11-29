@@ -8,7 +8,11 @@ public static class NativeBattleShellResourcesReader
 {
     public static NativeBattleShellResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleShellResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource shield = new(0x15EC42C, NativeBattleEffectStaticResourcesReader.Read(memory, 0x15EC42C, 0x64E4));
         _ = new NativeBattleGfAnimationWorkspace(new byte[0x258].ToImmutableArray()).Initialize7016B0(shield, 0x258);
         ImmutableArray<byte> bank = NativeBattleEffectStaticResourcesReader.Read(memory, NativeBattleShellResources.ActorBankAddress, NativeBattleShellResources.ActorBankLength);
@@ -40,6 +44,6 @@ public sealed partial class GameAssets
 
     public NativeBattleShellResources ReadNativeShellResources()
     {
-        return nativeShellResources ??= NativeBattleShellResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeShellResources ??= NativeBattleShellResourcesReader.Read(ReadNativeMemory());
     }
 }

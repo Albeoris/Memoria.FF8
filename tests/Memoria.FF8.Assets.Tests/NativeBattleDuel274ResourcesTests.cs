@@ -10,7 +10,7 @@ public sealed class NativeBattleDuel274ResourcesTests
     {
         using GameAssets assets = new(TestResources.GameDirectory);
         NativeBattleDuel274Resources resources = assets.ReadNativeDuel274Resources();
-        NativeExecutableMemory original = new(File.ReadAllBytes(Path.Combine(TestResources.GameDirectory, "FF8_EN.exe")));
+        IGameNativeMemorySource original = GameDataResources.ReadNativeMemory(assets.Resources);
         resources.Validate();
 
         Assert.Equal(original.Read(NativeBattleDuel274Resources.Address, checked((int)(NativeBattleDuel274Resources.EndAddress - NativeBattleDuel274Resources.Address))), resources.StaticData.ToArray());

@@ -81,7 +81,7 @@ public sealed partial class GameAssets
     {
         if (!nativeStatusCureItemResources.TryGetValue(effect, out NativeBattleStatusCureItemResources? resources))
         {
-            resources = NativeBattleStatusCureItemResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            resources = NativeBattleStatusCureItemResourcesReader.Read(ReadNativeMemory(), effect);
             nativeStatusCureItemResources.Add(effect, resources);
         }
         return resources;

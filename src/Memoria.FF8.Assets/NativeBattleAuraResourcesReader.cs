@@ -8,7 +8,11 @@ public static class NativeBattleAuraResourcesReader
 {
     public static NativeBattleAuraResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleAuraResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource layout = new(0x12DB9E0, NativeBattleEffectStaticResourcesReader.Read(memory, 0x12DB9E0, 0x43BC));
         _ = new NativeBattleGfAnimationWorkspace(new byte[0x34C].ToImmutableArray()).Initialize7016B0(layout, 0x34C);
         ImmutableArray<byte> flags = NativeBattleEffectStaticResourcesReader.Read(memory, 0x12E061C, 40);
@@ -22,6 +26,6 @@ public sealed partial class GameAssets
 
     public NativeBattleAuraResources ReadNativeAuraResources()
     {
-        return nativeAuraResources ??= NativeBattleAuraResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeAuraResources ??= NativeBattleAuraResourcesReader.Read(ReadNativeMemory());
     }
 }

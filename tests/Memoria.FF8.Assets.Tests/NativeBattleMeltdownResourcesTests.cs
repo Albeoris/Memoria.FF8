@@ -1,6 +1,5 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Collections.Immutable;
-using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -15,6 +14,7 @@ public sealed class NativeBattleMeltdownResourcesTests
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleMeltdownResources resources = game.ReadNativeMeltdownResources();
         Assert.Same(resources, game.ReadNativeMeltdownResources());
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([148])[147].MeltdownResources);
         NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(OriginalRoster, NativeBattleRetainedMemory.FromColdProcess().ActionPackets, OriginalAliases);
         (packets, _) = packets.Prepare(new(packets.ModelAliases.DecodeLiteral(0), 2, 4, 0, 8, 148, null));
         (packets, _) = packets.AppendContact(new(new(packets.ModelAliases.DecodeLiteral(3), 0, 0, 0, 0, 0, 0), null));
@@ -80,9 +80,10 @@ public sealed class NativeBattleMeltdownResourcesTests
             if (now == 56)
             {
                 Assert.Equal((ushort)12, flags);
-                string json = NativeBattleSnapshotJson.Serialize(frame);
-                frame = NativeBattleSnapshotJson.Deserialize<NativeBattleMeltdownFrame>(json)!;
-                Assert.Equal(json, NativeBattleSnapshotJson.Serialize(frame));
+                NativeBattleMeltdownFrame original = frame;
+                frame = NativeBattleStorageSnapshots.Fork(original);
+                Assert.NotSame(original.Memory, frame.Memory);
+                Assert.Equal(original.Effect.Parameters, frame.Effect.Parameters);
             }
         }
         Assert.Equal(92, now);

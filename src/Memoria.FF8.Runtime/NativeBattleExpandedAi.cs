@@ -16,15 +16,21 @@ public static class NativeBattleExpandedAi
 {
     public static ExpandedAiAdmission Evaluate(NativeBattleAiDefinition program, IReadOnlyList<BattleNativeAction> actions, int formation, ICollection<string>? blockers = null, bool originalEnemySlots = false, ICollection<string>? explicitModelReferences = null, ISet<int>? reserveSceneSlots = null, ISet<int>? explicitEnemyModelReferences = null, int? rosterModel = null, bool requireValidInstalledSource = false, ISet<ushort>? reachedEffects = null, ISet<byte>? originalModelOperands = null, ISet<NativeBattleAiAllocationSource>? allocationSources = null)
     {
-        return Evaluate(program, actions, formation, blockers, originalEnemySlots, explicitModelReferences, reserveSceneSlots, explicitEnemyModelReferences, rosterModel, requireValidInstalledSource, reachedEffects, originalModelOperands, allocationSources, default);
+        return Evaluate(program, actions, formation, blockers, originalEnemySlots, explicitModelReferences, reserveSceneSlots, explicitEnemyModelReferences, rosterModel, requireValidInstalledSource, reachedEffects, originalModelOperands, allocationSources, default, null);
+    }
+
+    /// <summary>Allows an admission check to eliminate queries for models outside the complete set of possible native model numbers.</summary>
+    public static ExpandedAiAdmission EvaluateForRoster(NativeBattleAiDefinition program, IReadOnlyList<BattleNativeAction> actions, int formation, IReadOnlySet<int>? possibleNativeModels, ICollection<string>? blockers = null, bool originalEnemySlots = false)
+    {
+        return Evaluate(program, actions, formation, blockers, originalEnemySlots, null, null, null, null, false, null, null, null, default, possibleNativeModels);
     }
 
     internal static ExpandedAiAdmission EvaluateRebound(NativeBattleAiDefinition program, IReadOnlyList<BattleNativeAction> actions, int formation, IReadOnlyList<uint> numbers, IReadOnlyDictionary<int, NativeBattleAiActorValue> references)
     {
-        return Evaluate(program, actions, formation, null, false, null, null, null, null, false, null, null, null, NativeBattleAiLocalFlow.RetainedLocals(numbers, references));
+        return Evaluate(program, actions, formation, null, false, null, null, null, null, false, null, null, null, NativeBattleAiLocalFlow.RetainedLocals(numbers, references), null);
     }
 
-    private static ExpandedAiAdmission Evaluate(NativeBattleAiDefinition program, IReadOnlyList<BattleNativeAction> actions, int formation, ICollection<string>? blockers, bool originalEnemySlots, ICollection<string>? explicitModelReferences, ISet<int>? reserveSceneSlots, ISet<int>? explicitEnemyModelReferences, int? rosterModel, bool requireValidInstalledSource, ISet<ushort>? reachedEffects, ISet<byte>? originalModelOperands, ISet<NativeBattleAiAllocationSource>? allocationSources, ImmutableArray<NativeBattleAiLocalFlow.Value> retainedLocals)
+    private static ExpandedAiAdmission Evaluate(NativeBattleAiDefinition program, IReadOnlyList<BattleNativeAction> actions, int formation, ICollection<string>? blockers, bool originalEnemySlots, ICollection<string>? explicitModelReferences, ISet<int>? reserveSceneSlots, ISet<int>? explicitEnemyModelReferences, int? rosterModel, bool requireValidInstalledSource, ISet<ushort>? reachedEffects, ISet<byte>? originalModelOperands, ISet<NativeBattleAiAllocationSource>? allocationSources, ImmutableArray<NativeBattleAiLocalFlow.Value> retainedLocals, IReadOnlySet<int>? possibleNativeModels)
     {
         if (program.Scripts is not { Length: 5 } || program.Scripts.Any(script => script is null) ||
             program.LevelBand is < 0 or > 2 || program.Abilities is not { Length: 48 } || program.Abilities.Any(ability => ability is null) || program.Texts is null)
@@ -133,7 +139,7 @@ public static class NativeBattleExpandedAi
                             RequireOriginalSlots($"physical-condition:{subject}/{selector}/{comparison}");
                         }
                         checksLocalValues |= subject is >= 220 and <= 227 || condition.UsesActorSelector && selector is >= 220 and <= 227;
-                        bool? known = condition.EvaluateKnownSubject(formation, program.LevelBand);
+                        bool? known = condition.EvaluateKnownSubject(formation, program.LevelBand, possibleNativeModels);
                         if (known == false)
                         {
                             next = instruction.BranchOffset;

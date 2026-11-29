@@ -9,7 +9,9 @@ public sealed class NativeBattleBerserk108ResourcesTests
     public void Original_burst_keeps_seven_nodes_and_all36_frames_with_three_sprite_flipbooks()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleBerserk108Resources resources = game.ReadNativeBerserk108Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([108])[107];
+        NativeBattleBerserk108Resources resources = Assert.IsType<NativeBattleBerserk108Resources>(binding.Berserk108Resources);
+        Assert.Same(resources, game.ReadNativeBerserk108Resources());
         Assert.Equal(0x3E14, resources.Burst.Data.Length);
         Assert.Equal(7, resources.PartFlags.Length);
         Assert.Equal(4, resources.RayColors.Length);

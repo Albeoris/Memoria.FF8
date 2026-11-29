@@ -239,6 +239,10 @@ internal sealed partial class GameWorld
         InitializeNativePartyEntryGauges(combatants, ref random);
         GameplayLevelRules levelRules = restoredDefinition?.LevelRules ?? session.State.LevelRules;
         int[] partyLevels = combatants.Select(actor => actor.Level).ToArray();
+        // Native allocation can load a dormant scene slot or copy an existing actor. Retain all authored, donor and saved party model numbers as possibilities.
+        IReadOnlySet<int>? possibleNativeModels = effectPreviewRequest is null && diagnosticRoster is null && useOriginalEnemySlots
+            ? encounter.Slots.Concat(entryPlacements).Select(enemy => enemy.NativeModelId).Concat(entryVitals.Records.Select(character => (int)character.CharacterId)).ToHashSet()
+            : null;
         foreach (BattleEnemyPlacement enemy in entryPlacements)
         {
             bool addedEnemy = addedEnemySources?.ContainsKey(enemy.Slot) == true;
@@ -269,7 +273,7 @@ internal sealed partial class GameWorld
             NativeBattleAiDefinition enemyAi = BattleResources.ReadEnemyAi(enemy.ModelId, level, includeDeathLifecycle: originalEnemy || addedEnemySources?.ContainsKey(enemy.Slot) == true);
             bool hasSourceBindings = originalEnemy || addedEnemySources?.ContainsKey(enemy.Slot) == true;
             HashSet<string> blockers = new(StringComparer.Ordinal);
-            ExpandedAiAdmission admission = NativeBattleExpandedAi.Evaluate(enemyAi, BattleResources.NativeActions, encounterId, blockers, originalEnemySlots: hasSourceBindings);
+            ExpandedAiAdmission admission = NativeBattleExpandedAi.EvaluateForRoster(enemyAi, BattleResources.NativeActions, encounterId, possibleNativeModels, blockers, originalEnemySlots: hasSourceBindings);
             if (admission != ExpandedAiAdmission.Supported)
             {
                 string detail = string.Join(", ", blockers.Order(StringComparer.Ordinal));
