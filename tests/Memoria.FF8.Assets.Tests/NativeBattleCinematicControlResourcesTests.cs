@@ -5,6 +5,24 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleCinematicControlResourcesTests
 {
     [Fact]
+    public void OchuDanceKeepsTheSelectedInitializerAndActorProgram()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(239);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([239])[238];
+        Assert.Equal(0xA15A30u, binding.Entry);
+        Assert.Equal(0xA15A00u, binding.Initializer);
+        Assert.Equal(new[] { "mag238_b.00", "mag238_b.01" }, NativeBattleEffectInitializerPolicy.Assets(binding).Select(asset => asset.Name));
+        Assert.Same(game.ReadNativeCinematicInitializationDirectories(239), binding.ScriptedInitializationDirectories);
+        NativeBattleCinematicResources resources = Assert.IsType<NativeBattleCinematicResources>(binding.CinematicResources);
+        resources.Validate();
+        Assert.Equal(profile.InitializationAddress, resources.StaticAddress);
+        Assert.Equal(profile.OwnerDirectoryAddress, resources.TextureProfile.OwnerDirectoryAddress);
+        Assert.Equal(6, resources.TextureProfile.Count);
+        _ = game.ReadNativeCinematicModelOperands(binding);
+    }
+
+    [Fact]
     public void ThunderStormKeepsTheSelectedInitializerAndStreamingOwners()
     {
         using GameAssets game = new(TestResources.GameDirectory);

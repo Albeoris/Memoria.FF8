@@ -9,7 +9,11 @@ public sealed class NativeBattleFunguarLaser277ResourcesTests
     public void Original_resources_preserve_kind_seven_glow_and_all_sixteen_projected_frames()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleFunguarLaser277Resources resources = game.ReadNativeFunguarLaser277Resources();
+        NativeBattleFunguarLaser277Resources resources = Assert.IsType<NativeBattleFunguarLaser277Resources>(game.ReadNativeEffectCatalogForEffects([277])[276].FunguarLaser277Resources);
+        Assert.Same(resources, game.ReadNativeFunguarLaser277Resources());
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x10CE318, 0x2BBC), resources.Muzzle.Data.ToArray());
+        Assert.Equal(memory.Read(0x10D2CCC, 0x1D0), resources.Camera.Data.ToArray());
         Assert.Equal(0, resources.Spark.Kind);
         Assert.Equal(7, resources.Glow.Kind);
         Assert.Equal(0x1AC, resources.Spark.Bytes.Length);

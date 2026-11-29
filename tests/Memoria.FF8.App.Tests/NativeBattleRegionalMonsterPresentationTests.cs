@@ -65,7 +65,8 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         bool demaster = Directory.Exists(Path.Combine(directory!, "DEMASTER_EXP"));
         bool expandedDarkMist = demaster && (model, level, slot) == (14, 10, 1);
         bool bridgeXatm = model == 92 && level == 10 && (slot == 1 || demaster && slot == 4);
-        ushort? selectedFormation = expandedDarkMist ? (ushort)20 : bridgeXatm ? (ushort)26 : null;
+        bool ochuDance = demaster && (model, level, slot) == (45, 10, 1);
+        ushort? selectedFormation = expandedDarkMist ? (ushort)20 : bridgeXatm ? (ushort)26 : ochuDance ? (ushort)180 : null;
         string settings = Path.Combine(output!, "settings");
         using GameResourceHost? host = demaster && selectedFormation.HasValue ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings), connectEncounterMods: true) : null;
         using GameAssets game = new(directory!, resources: host?.Resources, modelOverrides: host);
@@ -88,7 +89,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         if (selectedFormation is ushort checkedFormation)
         {
             Assert.Equal((int)checkedFormation, definition.EncounterId);
-            ushort expectedEffect = expandedDarkMist ? (ushort)13 : slot == 1 ? (ushort)26 : (ushort)10;
+            ushort expectedEffect = checkedFormation switch { 20 => 13, 26 => slot == 1 ? (ushort)26 : (ushort)10, 180 => 239, _ => throw new InvalidOperationException() };
             Assert.Equal(expectedEffect, native.MagicId);
             Assert.Equal(demaster ? NativeFieldRuntimeProfile.RemasteredEnImageHash : NativeFieldRuntimeProfile.FF8EnExecutableHash, graphicsResources.Rules.ExecutableSha256);
         }
@@ -198,6 +199,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                 if (graphics.OriginalEffect is { } effect && effect.RequestedEffect == native.MagicId)
                 {
                     selected = true;
+                    produced |= ochuDance && effect.ReturnedDescriptor is > 0;
                     if (!restoredLive && effect.ReturnedDescriptor is > 0 && graphics.PrimitiveFrame is { LastCommands.IsEmpty: false })
                     {
                         VerifyContinuation("live", current);
@@ -253,7 +255,10 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
                     Assert.Contains(0x2556FD8u, capturedControlBanks);
                 }
             }
-            Assert.Single(battle.Events, IsSelectedStart);
+            if (!ochuDance)
+            {
+                Assert.Single(battle.Events, IsSelectedStart);
+            }
             Assert.Single(battle.Events, item => item.Kind == "ActionComplete" && item.ActorId == "monster");
             File.WriteAllText(Path.Combine(output!, "result.json"), JsonSerializer.Serialize(new { Status = "completed", model, level, slot, Driver = control is null ? "bank" : "opcode30-control", ability.Command, ability.Id, ability.Sequence, native.MagicId, callbacks, peakChangedRgb, restoredLive, usedExpandedOverlay, battle.Frame, NativeCallback = battle.Presentation!.Graphics.Callback }));
         }
@@ -347,6 +352,13 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             int guest = selectedFormation == 20 ? 6 : 5;
             BattleCombatantDefinition third = actors[0] with { Id = "party-2", Name = guest == 6 ? "Seifer" : "Selphie", ModelId = guest, WeaponId = guest == 6 ? 28 : vitals.Records[guest].Weapon, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, guest).Resistances.ToArray() };
             actors = [zell, actors[0], third, actors[1]];
+        }
+        if (selectedFormation == 180)
+        {
+            BattleCombatantDefinition ward = actors[0] with { Id = "party-1", Name = "Ward", ModelId = 10, WeaponId = 24 };
+            BattleCombatantDefinition laguna = actors[0] with { Name = "Laguna", ModelId = 8 };
+            BattleCombatantDefinition kiros = actors[0] with { Id = "party-2", Name = "Kiros", ModelId = 9, WeaponId = 7 };
+            actors = [ward, laguna, kiros, actors[1]];
         }
         if (action.Command == 252 && action.MagicId == 110)
         {

@@ -9,7 +9,9 @@ public sealed class NativeBattleConfuse36ResourcesTests
     public void OriginalActorDirectoryIsAlreadyRelocatedAndRetainsBackwardResourcePointers()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleConfuse36Resources resources = game.ReadNativeConfuse36Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([36])[35];
+        Assert.NotEmpty(Assert.Single(NativeBattleEffectInitializerPolicy.Assets(binding)).Data);
+        NativeBattleConfuse36Resources resources = Assert.IsType<NativeBattleConfuse36Resources>(binding.Confuse36Resources);
         Assert.Same(resources, game.ReadNativeConfuse36Resources());
         Assert.Equal(0xBE78, resources.Executable.Length);
         Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(resources.Executable.AsSpan().Slice(0xBD74)));

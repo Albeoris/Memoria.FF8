@@ -8,7 +8,11 @@ public static class NativeBattleFunguarLaser277ResourcesReader
 {
     public static NativeBattleFunguarLaser277Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleFunguarLaser277Resources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource Source(uint address, int length) => new(address, NativeBattleEffectStaticResourcesReader.Read(memory, address, length));
         NativeBattleModuleResource Sprite(uint address)
         {
@@ -30,5 +34,5 @@ public static class NativeBattleFunguarLaser277ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleFunguarLaser277Resources? nativeFunguarLaser277Resources;
-    public NativeBattleFunguarLaser277Resources ReadNativeFunguarLaser277Resources() => nativeFunguarLaser277Resources ??= NativeBattleFunguarLaser277ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleFunguarLaser277Resources ReadNativeFunguarLaser277Resources() => nativeFunguarLaser277Resources ??= NativeBattleFunguarLaser277ResourcesReader.Read(ReadNativeMemory());
 }

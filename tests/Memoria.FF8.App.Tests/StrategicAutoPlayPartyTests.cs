@@ -1,11 +1,62 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Tests;
 
 public sealed class StrategicAutoPlayPartyTests
 {
+    [Fact]
+    public void InstalledDreamPartyStartsAvailableStrengthJunctionLearningAndUsesTheResult()
+    {
+        string directory = TestResources.GameDirectory;
+        GameState saved = GameSession.Load(TestResources.FixturePath("App.Tests.StrategicStrength.1"));
+        NativeCharacterVitals source = Assert.IsType<NativeCharacterVitals>(saved.CharacterVitals);
+        Assert.True(source.DreamEnabled);
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-strategic-strength-");
+        try
+        {
+            string isolated = temporary.FullName;
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameAssets game = new(directory, resources: host.Resources, modelOverrides: host);
+            byte[] kernel = game.ReadResource(new ResourceKey("main/kernel.bin"));
+            LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(game);
+            Assert.DoesNotContain(saved.Economy!.Items, stock => stock.Count > 0 && catalog.ItemDefinition(stock.ItemId)?.NativeUse is { Type: 17, Power: 2 });
+            NativeGuardianForceAbility shivaStrength = Assert.Single(source.GuardianForceAbilities(1), ability => ability.Ability == 2);
+            Assert.False(shivaStrength.Learned);
+            Assert.NotEqual((byte)2, source.GuardianForces[1].Learning);
+            Assert.DoesNotContain(source.GuardianForceAbilities(0), ability => ability.Ability == 2);
+            Assert.DoesNotContain(source.GuardianForceAbilities(3), ability => ability.Ability == 2);
+
+            NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(source, 3, kernel, seedScan: false);
+            Assert.Equal((byte)2, prepared.GuardianForces[1].Learning);
+            Assert.Equal(source.GuardianForces[1].AbilityProgress, prepared.GuardianForces[1].AbilityProgress);
+            Assert.False(prepared.GuardianForces[1].HasLearnedAbility(2));
+            Assert.Equal(source.GuardianForces.Select((guardian, id) => id == 1 ? (byte)2 : guardian.Learning), prepared.GuardianForces.Select(guardian => guardian.Learning));
+            int laguna = Array.FindIndex(prepared.Records, record => record.CharacterId == 8);
+            Assert.Equal((byte)1, prepared.Records[laguna].Junction.MagicJunctions[1]);
+
+            NativeCharacterVitals awarded = prepared.AwardGuardianForceAbilityPoints(1, checked((ushort)(shivaStrength.RequiredPoints - shivaStrength.Progress)));
+            NativeCharacterVitals next = StrategicAutoPlayParty.Prepare(awarded, 3, kernel, seedScan: false);
+            Assert.True(next.GuardianForces[1].HasLearnedAbility(2));
+            Assert.Equal(new[] { 0, 1, 2, 3 }, next.Records.SelectMany(row => row.Junction.GuardianForceAssignments).Order());
+            foreach (byte row in next.GetBattlePartyRows(3))
+            {
+                byte[] junctions = next.Records[row].Junction.MagicJunctions;
+                Assert.Equal(next.JunctionMagicSlotAvailable(row, 1), junctions[1] != 0);
+                Assert.Equal((byte)0, junctions[9]);
+                Assert.All(junctions[11..15], spell => Assert.Equal((byte)0, spell));
+            }
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void SeedsPersonalStockOnceAndBalancesAcquiredGuardiansAcrossAvailableRecords()
     {

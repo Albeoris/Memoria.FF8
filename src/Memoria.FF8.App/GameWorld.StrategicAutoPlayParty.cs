@@ -66,6 +66,7 @@ internal static class StrategicAutoPlayParty
         }
 
         party = DisableEncNone(party);
+        party = SelectStrengthJunctionLearning(party);
         byte[] activeRows = party.GetBattlePartyRows(partyCapacity);
         if (activeRows.Length == 0)
         {
@@ -109,6 +110,20 @@ internal static class StrategicAutoPlayParty
             if (party.GuardianForces[gf] is { EncNoneDisabled: false } guardian && (guardian.Flags & 1) != 0 && guardian.HasLearnedAbility(EncNone))
             {
                 party = party.SetGuardianForcePassiveAbilityEnabled(gf, EncNone, enabled: false);
+            }
+        }
+        return party;
+    }
+
+    private static NativeCharacterVitals SelectStrengthJunctionLearning(NativeCharacterVitals party)
+    {
+        for (int id = 0; id < party.GuardianForces.Length; id++)
+        {
+            NativeGuardianForceVital guardian = party.GuardianForces[id];
+            if ((guardian.Flags & 1) != 0 && guardian.Learning != StrengthJunction && !guardian.HasLearnedAbility(StrengthJunction) &&
+                party.GuardianForceAbilities(id).Any(ability => ability.Ability == StrengthJunction && !ability.Learned))
+            {
+                party = party.SelectGuardianForceLearning(id, StrengthJunction);
             }
         }
         return party;
