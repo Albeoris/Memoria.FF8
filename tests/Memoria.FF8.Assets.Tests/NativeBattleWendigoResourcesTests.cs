@@ -8,6 +8,23 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleWendigoResourcesTests
 {
+    [Fact]
+    public void DribbleUsesTheSelectedMappedActorAndRetainedChannelSources()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleWendigoResources resources = game.ReadNativeDribble41Resources();
+        Assert.Same(resources, game.ReadNativeDribble41Resources());
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal((ushort)41, resources.Effect);
+        Assert.Equal(selected.Read(0x15CA5A8, 0x340C), resources.ActorBank.ToArray());
+        Assert.Equal(selected.Read(0x15CD9B4, 0x2CC), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(0x15CA5B0, resources.Dust.Bytes.Length), resources.Dust.Bytes.ToArray());
+        Assert.Equal(selected.Read(0x15CDC80, 57 * 6), resources.Radii.ToArray());
+        Assert.Equal(selected.ReadLoader(0x2698AB8, 0x16A8), resources.ConstantChannels.ToArray());
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(resources.ActorBank.AsSpan().Slice(checked((int)(resources.ActorDirectory - resources.ActorBankAddress)))));
+        resources.Dust.Validate();
+    }
+
     [Theory]
     [InlineData(41)]
     [InlineData(42)]

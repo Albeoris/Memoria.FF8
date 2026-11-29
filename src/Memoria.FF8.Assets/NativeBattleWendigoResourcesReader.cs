@@ -8,7 +8,11 @@ public static class NativeBattleWendigoResourcesReader
 {
     public static NativeBattleWendigoResources Read(byte[] executable, ushort effect)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    public static NativeBattleWendigoResources Read(IGameNativeMemorySource memory, ushort effect)
+    {
         if (effect == 41)
         {
             return new(41, 0x15CA5A8, 0x15CD8B0, NativeBattleEffectStaticResourcesReader.Read(memory, 0x15CA5A8, 0x340C), new("FF8_EN:15CD9B4", NativeBattleEffectStaticResourcesReader.Read(memory, 0x15CD9B4, 0x2CC)), NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0x15CA5B0), Sound(0x15CA5A8), Sound(0x15CA5AC)) { Radii = NativeBattleEffectStaticResourcesReader.Read(memory, 0x15CDC80, 57 * 6), ConstantChannels = memory.ReadLoader(0x2698AB8, 0x16A8).ToImmutableArray() };
@@ -35,6 +39,6 @@ public sealed partial class GameAssets
 {
     private NativeBattleWendigoResources? nativeDribble41Resources;
     private NativeBattleWendigoResources? nativeShoot42Resources;
-    public NativeBattleWendigoResources ReadNativeDribble41Resources() => nativeDribble41Resources ??= NativeBattleWendigoResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), 41);
+    public NativeBattleWendigoResources ReadNativeDribble41Resources() => nativeDribble41Resources ??= NativeBattleWendigoResourcesReader.Read(ReadNativeMemory(), 41);
     public NativeBattleWendigoResources ReadNativeShoot42Resources() => nativeShoot42Resources ??= NativeBattleWendigoResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), 42);
 }
