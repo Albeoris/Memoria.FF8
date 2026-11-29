@@ -1084,7 +1084,8 @@ internal sealed partial class AutoPlayController
                 openingPassage = AutoPlayTraversalPolicy.FireCavernExamPassage(world.Events.FieldId, ReadStoryWord(session.State), world.Events.ExamTimer, targets, CanApproach);
             }
         }
-        string? departure = openingPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
+        string? juliaPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" ? AutoPlayTraversalPolicy.JuliaInvitationPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), CanApproach) : null;
+        string? departure = openingPassage ?? juliaPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
@@ -2152,6 +2153,10 @@ internal sealed partial class AutoPlayController
             return;
         }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);
+        if (run.ForwardOnlyDialogue && session.State.FieldId == 717)
+        {
+            authoredSelection ??= AutoPlayTraversalPolicy.JuliaInvitationChoice(VisitKey(), getWorld().ReadAutoPlayFieldProgramHash(717), dialogue);
+        }
         if (key == "555:1740:0:4:104:3:1:4")
         {
             // NG-066: Read the actual tests already completed by the console.

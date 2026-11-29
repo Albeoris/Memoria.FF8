@@ -609,6 +609,30 @@ internal static class AutoPlayTraversalPolicy
         };
     }
 
+    private const string JuliaBarProgram = "02B74594BBABE623DE35BFC9EC6002CA19FFA17F2B25E9941B1AD60DEE804F1E";
+
+    internal static string? JuliaInvitationPassage(string visitKey, string programHash, Func<string, bool> canApproach)
+    {
+        // NG-139: Follow the original bar passage and Julia's invitation.
+        string? target = (visitKey, programHash) switch
+        {
+            ("736:223", "E6B04BF7FD333E068647215BB558B5B256EA86EF440425C842D297878B4D53B0") => "736:gateway:1",
+            ("717:223", JuliaBarProgram) => "717:talk:10",
+            _ => null
+        };
+        return target is not null && canApproach(target) ? target : null;
+    }
+
+    internal static int? JuliaInvitationChoice(string visitKey, string programHash, DialogueState dialogue)
+    {
+        if (visitKey != "717:223" || programHash != JuliaBarProgram ||
+            dialogue is not { Channel: 1, ObjectId: 6, FirstChoice: 0, LastChoice: 2, CanConfirm: true })
+        {
+            return null;
+        }
+        return (dialogue.ScriptId, dialogue.Operation, dialogue.MessageId) is (30, 130, 2) or (31, 216, 4) ? 1 : null;
+    }
+
     internal static string? CarawayTourPassage(string visitKey)
     {
         // NG-131: Finish Caraway's demonstration, then return to the mansion.
