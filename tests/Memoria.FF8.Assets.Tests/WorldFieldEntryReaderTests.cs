@@ -54,10 +54,11 @@ public sealed class WorldFieldEntryReaderTests
     }
 
     [Theory]
-    [InlineData(0UL, false)]
-    [InlineData(0x3C00UL, true)]
-    [InlineData(0x4000UL, false)]
-    public void Installed_Ufo_callback_respects_sighting_and_completion_flags(ulong flags, bool startsBattle)
+    [InlineData(0UL, false, false)]
+    [InlineData(0x3C00UL, false, true)]
+    [InlineData(0x3C00UL, true, false)]
+    [InlineData(0x7C00UL, true, false)]
+    public void Installed_Ufo_callback_selects_battle_or_commits_its_completion(ulong flags, bool battleCompleted, bool startsBattle)
     {
         using WorldAssets assets = new(GameDirectory());
         WorldFieldSelectionInput input = new(94208, -53248, 3500, 0);
@@ -67,28 +68,21 @@ public sealed class WorldFieldEntryReaderTests
             0xFF33 => operand == 14,
             0xFF38 => operand == 1,
             0xFF2F => operand == 2800,
-            0xFF39 => throw new InvalidOperationException("The native process value belongs to the predicate interpreter."),
+            0xFF39 => operand == 1 && battleCompleted,
             _ => false
         }, (opcode, operand) => commands.Add((opcode, operand))));
         if (startsBattle)
         {
             Assert.Equal(((ushort)0xFF2B, (ushort)749), Assert.Single(commands));
         }
+        else if (battleCompleted && (flags & 0x4000) == 0)
+        {
+            Assert.Equal(((ushort)0xFF28, (ushort)270), Assert.Single(commands));
+        }
         else
         {
             Assert.Empty(commands);
         }
-    }
-
-    [Theory]
-    [InlineData(0, true)]
-    [InlineData(1, false)]
-    [InlineData(256, false)]
-    public void Process_predicate_compares_the_unsigned_operand_word(ushort operand, bool passed)
-    {
-        byte[] program = Program([(0xFF01, 0), (0xFF39, operand), (0xFF04, 0), (0xFF08, 0), (0xFF05, 0)]);
-        WorldFieldEntryReader events = WorldFieldEntryReader.Read(program, Packet()).ReadWorldEvents(program);
-        Assert.Equal(passed, events.SelectWorldEvent(new(0, 0, 3500, 0), _ => false, NativeWorldEventFlags.CreateNewGame()) is not null);
     }
 
     [Fact]

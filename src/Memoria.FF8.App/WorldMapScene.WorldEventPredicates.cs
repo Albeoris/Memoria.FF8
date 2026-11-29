@@ -200,6 +200,9 @@ internal sealed partial class WorldMapScene
                     _ => WorldEventGardenObjects(state)?.MovementMagnitude20409F4
                 };
                 return acceptedMagnitude is int magnitude ? operand == (magnitude != 0 ? 1 : 0) : null;
+            case 0xFF39:
+                // Native 546100 compares the operand WORD with saved battle AI variable 83 (DWORD 1CFE948).
+                return session.State.BattleVariables is { } battleVariables ? operand == battleVariables.Values[3] : null;
             case 0xFF22:
             case 0xFF32:
             case 0xFF33:

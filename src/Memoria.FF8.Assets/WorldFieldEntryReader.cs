@@ -361,7 +361,7 @@ public sealed partial class WorldFieldEntryReader
 
     private static bool IsPureSelectionOperation(ushort opcode)
     {
-        return opcode is 0xFF02 or 0xFF03 or 0xFF06 or 0xFF07 or 0xFF09 or 0xFF0E or 0xFF0F or 0xFF10 or 0xFF11 or 0xFF12 or 0xFF17 or 0xFF1B or 0xFF20 or 0xFF21 or 0xFF22 or 0xFF25 or 0xFF27 or 0xFF2A or 0xFF2C or 0xFF2D or 0xFF30 or 0xFF31 or 0xFF32;
+        return opcode is 0xFF02 or 0xFF03 or 0xFF06 or 0xFF07 or 0xFF09 or 0xFF0E or 0xFF0F or 0xFF10 or 0xFF11 or 0xFF12 or 0xFF17 or 0xFF1B or 0xFF20 or 0xFF21 or 0xFF22 or 0xFF25 or 0xFF27 or 0xFF2A or 0xFF2C or 0xFF2D or 0xFF30 or 0xFF31 or 0xFF32 or 0xFF39;
     }
 
     private WorldFieldEntry? ReadSelectedPacket(int position, Action<ushort, ushort>? executeRuntimeCommand)
@@ -442,8 +442,6 @@ public sealed partial class WorldFieldEntryReader
             0xFF17 when nearAllocatedShape is not null => nearAllocatedShape(operand),
             0xFF27 when savedWorldFlags116 is not null => savedWorldFlags116.IsKnown(operand) ? savedWorldFlags116.Matches(operand) : null,
             0xFF2D or 0xFF30 or 0xFF31 when sectionIndex == 36 => evaluateRuntimePredicate?.Invoke(opcode, operand),
-            // Native 546100 compares the full WORD with the zero-initialized, unwritten process DWORD 1CFE948.
-            0xFF39 => operand == 0,
             _ when evaluateRuntimePredicate is not null => evaluateRuntimePredicate(opcode, operand),
             _ => throw new NotSupportedException($"Reached unsupported world field predicate 0x{opcode:X4}/{operand} at section {sectionIndex} offset {position}.")
         };
