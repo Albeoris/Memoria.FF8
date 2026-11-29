@@ -160,11 +160,11 @@ public sealed class MenuColumnTests
             ],
             ActionDefinitions =
             [
-                new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 10, false),
-                new(BattleAbility.Magic, 2, "Very long spell name", BattleActionEffect.Damage, 10, false)
+                BattleHudTestPresentation.Magic(1, "Fire"),
+                BattleHudTestPresentation.Magic(2, "Very long spell name")
             ]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }) { TextScale = scale };
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible) { TextScale = scale };
         hud.Navigate(MenuInput.Confirm);
         Assert.True(hud.SelectingAction);
         Assert.Equal(new[] { "Fire", "Very long spell name" }, hud.ChoiceLabels);
@@ -204,8 +204,8 @@ public sealed class MenuColumnTests
             ],
             ActionDefinitions =
             [
-                new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 10, false),
-                new(BattleAbility.Magic, 2, "Very long spell name", BattleActionEffect.Damage, 10, false)
+                BattleHudTestPresentation.Magic(1, "Fire"),
+                BattleHudTestPresentation.Magic(2, "Very long spell name")
             ]
         }, BattleAtbMode.TurnBased);
         if (exhausted)
@@ -216,7 +216,7 @@ public sealed class MenuColumnTests
             spent.MagicSystem.PersonalBattleMasks[3][1] = 15;
             battle = BattleSession.Restore(snapshot with { MagicVitals = spent });
         }
-        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { });
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         Assert.True(hud.SelectingAction);
         Assert.Equal(new[] { "Fire", "Very long spell name" }, hud.ChoiceLabels);
@@ -228,7 +228,9 @@ public sealed class MenuColumnTests
         TextDraw value = Assert.Single(canvas.Texts, draw => draw.Text == ratio && draw.Bounds.Y == name.Bounds.Y);
         Assert.Equal(exhausted ? theme.Muted : theme.Foreground, name.Color);
         Assert.Equal(exhausted ? theme.Muted : theme.Foreground, value.Color);
-        Assert.DoesNotContain(canvas.Texts, draw => draw.Text is "100" or "6" || draw.Text.Contains("Battle ", StringComparison.Ordinal));
+        float otherSpellRow = Assert.Single(canvas.Texts, draw => draw.Text == "Very long spell name").Bounds.Y;
+        Assert.DoesNotContain(canvas.Texts, draw => (draw.Bounds.Y == name.Bounds.Y || draw.Bounds.Y == otherSpellRow) && draw.Text is "100" or "6");
+        Assert.DoesNotContain(canvas.Texts, draw => draw.Text.Contains("Battle ", StringComparison.Ordinal));
         Assert.Equal(shared && bound ? 1 : 0, canvas.Images.Count(image => image.Kind == UiImageKind.CharacterPortrait && image.Id == 3));
         if (Environment.GetEnvironmentVariable("MEMORIA_FF8_MENU_COLUMN_OUTPUT") is { Length: > 0 } output)
         {
@@ -267,12 +269,12 @@ public sealed class MenuColumnTests
             ],
             ActionDefinitions =
             [
-                new(BattleAbility.Magic, 1, "Own magic", BattleActionEffect.Damage, 10, false),
-                new(BattleAbility.Magic, 2, "Squall magic", BattleActionEffect.Damage, 10, false),
-                new(BattleAbility.Magic, 3, "Unbound magic", BattleActionEffect.Damage, 10, false)
+                BattleHudTestPresentation.Magic(1, "Own magic"),
+                BattleHudTestPresentation.Magic(2, "Squall magic"),
+                BattleHudTestPresentation.Magic(3, "Unbound magic")
             ]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { });
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
 
         Assert.True(hud.SelectingAction);
@@ -322,8 +324,8 @@ public sealed class MenuColumnTests
     {
         TextDraw first = Assert.Single(canvas.Texts, draw => draw.Text == firstName);
         TextDraw second = Assert.Single(canvas.Texts, draw => draw.Text == secondName);
-        TextDraw firstValue = Assert.Single(canvas.Texts, draw => draw.Text == firstCount);
-        TextDraw secondValue = Assert.Single(canvas.Texts, draw => draw.Text == secondCount);
+        TextDraw firstValue = Assert.Single(canvas.Texts, draw => draw.Text == firstCount && draw.Bounds.Y == first.Bounds.Y);
+        TextDraw secondValue = Assert.Single(canvas.Texts, draw => draw.Text == secondCount && draw.Bounds.Y == second.Bounds.Y);
         Assert.Equal(first.Bounds.X, second.Bounds.X, 3);
         Assert.Equal(firstValue.GlyphRight, secondValue.GlyphRight, 3);
         Assert.True(first.Bounds.Right <= firstValue.Bounds.X);

@@ -18,7 +18,7 @@ public sealed class BattleTargetPointerSideTests
             ]
         }, BattleAtbMode.TurnBased);
         int attacks = 0;
-        BattleHudController hud = new(battle, (_, _) => attacks++, () => { }, () => { });
+        BattleHudController hud = new(battle, (_, _) => attacks++, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(0);
         UiView view = hud.BuildView();
         view.Resize(960, 672);

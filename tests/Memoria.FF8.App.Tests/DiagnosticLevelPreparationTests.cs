@@ -8,7 +8,7 @@ public sealed class DiagnosticLevelPreparationTests
 {
     [Theory]
     [InlineData(0)]
-    [InlineData(101)]
+    [InlineData(GameplayLevelRules.HighestLevel + 1)]
     public void Initial_level_requires_a_native_level_identity(int level)
     {
         DiagnosticBattlePreparation fixture = new([], [new(0, 0, [], []) { Level = level }], false);

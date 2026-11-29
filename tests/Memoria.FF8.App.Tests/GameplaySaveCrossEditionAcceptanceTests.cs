@@ -263,7 +263,7 @@ public sealed class GameplaySaveCrossEditionAcceptanceTests
             return TestResources.GameDirectory;
         }
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
-        Assert.False(string.IsNullOrWhiteSpace(directory), "Set MEMORIA_FF8_REMASTERED_DIR to the installed Remastered resources for cross-edition acceptance.");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Set MEMORIA_FF8_REMASTERED_DIR to the installed Remastered resources for cross-edition acceptance.");
         Assert.True(Directory.Exists(directory), "The selected Remastered resource directory is unavailable.");
         return Path.GetFullPath(directory!);
     }

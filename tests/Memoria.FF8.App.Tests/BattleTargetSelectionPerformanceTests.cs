@@ -18,9 +18,9 @@ public sealed class BattleTargetSelectionPerformanceTests
                 new() { Id = "party", Name = "Party", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], MagicStocks = [new(1, 1), new(2, 20)] },
                 new() { Id = "enemy", Name = "Enemy" }
             ],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 1, false), new(BattleAbility.Magic, 2, "Blizzard", BattleActionEffect.Damage, 1, false)]
+            ActionDefinitions = [BattleHudTestPresentation.Magic(1, "Fire"), BattleHudTestPresentation.Magic(2, "Blizzard")]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(battle, (_, _) => Assert.Fail("Drawing must not submit an action."), () => { }, () => { })
+        BattleHudController hud = new(battle, (_, _) => Assert.Fail("Drawing must not submit an action."), () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible)
         {
             TargetModelBounds = _ => new UiRect(400, 100, 100, 100)
         };

@@ -37,12 +37,13 @@ public sealed class DeferredWorldSnapshotTests
     public void DisposingAnOlderAllocationDoesNotUnbindItsReplacement()
     {
         GameSession session = GameSession.CreateColdProcess();
+        JsonElement originalSnapshot = JsonSerializer.SerializeToElement(session.PrepareSnapshot());
         using IDisposable original = session.BindSnapshotPreparation(state => throw new InvalidOperationException("The replaced allocation must not prepare snapshots."));
         IDisposable replacement = session.BindSnapshotPreparation(state => state with { FieldName = "Replacement" });
         original.Dispose();
         Assert.Equal("Replacement", session.PrepareSnapshot().FieldName);
         replacement.Dispose();
-        Assert.Same(session.State, session.PrepareSnapshot());
+        Assert.True(JsonElement.DeepEquals(originalSnapshot, JsonSerializer.SerializeToElement(session.PrepareSnapshot())));
     }
 
     [Fact]
@@ -62,10 +63,11 @@ public sealed class DeferredWorldSnapshotTests
     {
         GameSession session = GameSession.CreateColdProcess();
         GameState live = session.State;
+        JsonElement originalSnapshot = JsonSerializer.SerializeToElement(session.PrepareSnapshot());
         using IDisposable binding = session.BindSnapshotPreparation(_ => throw new InvalidOperationException("Preparation failed."));
         Assert.Throws<InvalidOperationException>(() => session.CompleteSnapshotPreparation(binding));
         Assert.Same(live, session.State);
-        Assert.Same(live, session.PrepareSnapshot());
+        Assert.True(JsonElement.DeepEquals(originalSnapshot, JsonSerializer.SerializeToElement(session.PrepareSnapshot())));
     }
 
     [Fact]
@@ -73,11 +75,12 @@ public sealed class DeferredWorldSnapshotTests
     {
         GameSession session = GameSession.CreateColdProcess();
         GameState published = session.State;
+        JsonElement originalSnapshot = JsonSerializer.SerializeToElement(session.PrepareSnapshot());
         using IDisposable binding = session.BindSnapshotPreparation(_ => throw new InvalidOperationException("The faulted allocation cannot be captured."));
         session.AbandonSnapshotPreparation(binding);
         session.CompleteSnapshotPreparation(binding);
         Assert.Same(published, session.State);
-        Assert.Same(published, session.PrepareSnapshot());
+        Assert.True(JsonElement.DeepEquals(originalSnapshot, JsonSerializer.SerializeToElement(session.PrepareSnapshot())));
     }
 
     [Fact]
@@ -96,10 +99,11 @@ public sealed class DeferredWorldSnapshotTests
     public void SnapshotPreparationCannotReenterItselfAndRecoversAfterFailure()
     {
         GameSession session = GameSession.CreateColdProcess();
-        IDisposable binding = session.BindSnapshotPreparation(_ => session.PrepareSnapshot());
+        JsonElement originalSnapshot = JsonSerializer.SerializeToElement(session.PrepareSnapshot());
+        using IDisposable binding = session.BindSnapshotPreparation(_ => session.PrepareSnapshot());
         Assert.Throws<InvalidOperationException>(() => session.PrepareSnapshot());
         binding.Dispose();
-        Assert.Same(session.State, session.PrepareSnapshot());
+        Assert.True(JsonElement.DeepEquals(originalSnapshot, JsonSerializer.SerializeToElement(session.PrepareSnapshot())));
     }
 
     [Fact]

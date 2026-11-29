@@ -62,7 +62,7 @@ public sealed class WorldRoadUvScaleTests
         Invoke(renderer, "DrawTerrain", Triangle(flags), Vector3.Zero, false);
         IEnumerable queued = (IEnumerable)Field(renderer, "rasterTriangles");
         object triangle = Assert.Single(queued.Cast<object>());
-        Invoke(renderer, "Raster", Property(triangle, "A"), Property(triangle, "B"), Property(triangle, "C"), Property(triangle, "Texture"), false, 0, Size - 1, null, null);
+        Invoke(renderer, "Raster", triangle, 0, Size - 1);
         byte[] pixels = (byte[])Field(renderer, "pixels");
         int covered = 0;
         for (int index = 0; index < pixels.Length; index += 4)
@@ -110,7 +110,6 @@ public sealed class WorldRoadUvScaleTests
 
     private static void Set(object target, string name, object value) => target.GetType().GetField(name, PrivateInstance)!.SetValue(target, value);
     private static object Field(object target, string name) => target.GetType().GetField(name, PrivateInstance)!.GetValue(target)!;
-    private static object? Property(object target, string name) => target.GetType().GetProperty(name)!.GetValue(target);
     private static void Invoke(object target, string method, params object?[] arguments) => target.GetType().GetMethod(method, PrivateInstance)!.Invoke(target, arguments);
 
     private sealed class RecordingRenderer : ITriangleRenderer, IWorldTerrainRenderer

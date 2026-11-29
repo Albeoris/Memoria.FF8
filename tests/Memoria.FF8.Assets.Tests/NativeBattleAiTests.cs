@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
@@ -5,6 +7,7 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleAiTests
 {
+    private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
     private static string GameDirectory => TestResources.GameDirectory;
 
     [Fact]
@@ -100,23 +103,46 @@ public sealed class NativeBattleAiTests
     [Fact]
     public void SharedActivationProgramUsesPhysicalSlotRatherThanScenePrototypeOrEncounterNumber()
     {
-        NativeBattleAiDefinition program = new([[27, 1, 0, 0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
+        NativeBattleAiDefinition program = new([[27, 1, 3, 0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
+        NativeBattleAiDefinition reserveProgram = program with { Scripts = [[0], [0], [0], [0], [0]] };
+        NativeBattleEnemyLevel level = new(100, 10, 10, 10, 10, 10, new int[8], [], [], 0);
+        NativeBattleEnemyTemplate template = new(5, Enumerable.Repeat(level, 101).ToArray());
         BattleDefinition definition = new()
         {
             Name = "Different native formation topology",
             EncounterId = 876,
+            UsesOriginalEnemySlots = true,
             Combatants =
             [
                 new() { Id = "party-0", Name = "Party", IsPlayer = true },
-                new() { Id = "other", Name = "Other monster", SceneSlot = 2, ModelId = 32, NativeAi = program },
-                new() { Id = "reserve", Name = "Suspended monster", SceneSlot = 6, ModelId = 5, InitialHidden = true, InitialSuspended = true, InitialUntargetable = true }
+                new() { Id = "other", Name = "Other monster", SceneSlot = 2, ModelId = 32, NativeAi = program, NativeTemplate = template },
+                new() { Id = "reserve", Name = "Suspended monster", SceneSlot = 6, ModelId = 5, NativeAi = reserveProgram, NativeTemplate = template, InitialHidden = true, InitialSuspended = true, InitialUntargetable = true }
             ]
         };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
-        battle.Tick();
-        BattleCombatant activated = battle.Combatants.Single(actor => actor.SceneSlot == 6);
+        BattleSession candidate = PrepareInitialCallback(battle);
+        BattleSession.ExpandedOperationCursor cursor = ReadStagedOperations(candidate);
+        BattleSession.ExpandedHostedInvocation invocation = Assert.Single(cursor.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
+        Assert.Equal("other", invocation.Command.ActorId);
+        Assert.Equal("reserve", invocation.Command.TargetId);
+        BattlePresentationProcess.HostedDispatchControl.Model activation = Assert.IsType<BattlePresentationProcess.HostedDispatchControl.Model>(ReadControl(cursor.Operations[2]));
+        Assert.Equal((ushort)113, activation.Command);
+        NativeBattleContactHalf contact = Assert.Single(invocation.Contacts).Packet.Primary;
+        Assert.Equal((byte)3, contact.Sequence);
+        Assert.Equal(activation.Owner, contact.Recipient);
+
+        BattleCombatant activated = Assert.Single(candidate.Combatants, actor => actor.SceneSlot == 6);
+        Assert.True(activated.Hidden && activated.Suspended && activated.Untargetable);
+        var (roster, aliases) = candidate.ReadBattlePresentationPacketBindings();
+        Assert.True(aliases.TryEncodeExact(activation.Owner, out byte index));
+        Assert.Equal((byte)4, index);
+        NativeBattleModelParticipantActivated receipt = new(activation.Owner, activated.Id) { OriginalSlot = NativeBattleModelSlot.Decode(index) };
+        InvokeBattle(candidate, "AcknowledgeHostedNativeActivation", candidate.CaptureModelLifecycleServices(roster), receipt);
         Assert.True(activated.IsAlive && !activated.Hidden && !activated.Suspended && !activated.Untargetable);
-        Assert.Contains(battle.Events, item => item.Kind == "Activated" && item.ActorId == "reserve");
+        Assert.Equal("reserve", Assert.Single(candidate.Events, item => item.Kind == "Activated").ActorId);
+        BattleExpandedAiCallbackRequest initializer = Assert.IsType<BattleExpandedAiCallbackRequest>(Assert.Single(candidate.QueuedActions).ExpandedAiCallback);
+        Assert.Equal(new BattleEnemyActorReference("reserve"), initializer.Actor);
+        Assert.Equal((byte)0, initializer.Stage);
     }
 
     [Fact]
@@ -124,7 +150,57 @@ public sealed class NativeBattleAiTests
     {
         NativeBattleAiDefinition program = new([[51, 0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
         BattleDefinition definition = new() { Combatants = [new() { Id = "party-0", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy", NativeAi = program }] };
-        Assert.Contains("Native graphical descriptors require", Assert.Throws<NotSupportedException>(() => new BattleSession(definition, BattleAtbMode.Normal).Tick()).Message);
+        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        BattleAttackCommand pending = Assert.Single(battle.QueuedActions);
+        BattleSession candidate = PrepareInitialCallback(battle);
+        Assert.IsType<BattlePresentationProcess.HostedDispatchControl.Barrier>(ReadControl(Assert.Single(ReadStagedOperations(candidate).Operations)));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => InvokeBattle(battle, "DispatchAction"));
+        Assert.Equal("AI callback requires its presentation process.", error.Message);
+        Assert.Same(pending, Assert.Single(battle.QueuedActions));
+        Assert.Null(battle.ActiveAction);
+    }
+
+    private static BattleSession PrepareInitialCallback(BattleSession battle)
+    {
+        BattleAttackCommand packet = Assert.Single(battle.QueuedActions);
+        BattleExpandedAiCallbackRequest callback = Assert.IsType<BattleExpandedAiCallbackRequest>(packet.ExpandedAiCallback);
+        Assert.Equal((byte)0, callback.Stage);
+        BattleSession candidate = Assert.IsType<BattleSession>(InvokeBattle(battle, "CreatePreparedHostedActionCandidate", battle.Capture(), null, null));
+        BattleCombatant caller = Assert.Single(candidate.Combatants, actor => actor.Id == callback.Actor.ActorId);
+        FieldInfo producing = typeof(BattleSession).GetField("producingExpandedAiCallback", PrivateInstance)!;
+        producing.SetValue(candidate, true);
+        try
+        {
+            InvokeBattle(candidate, "InterpretExpandedAiCallback", Assert.Single(candidate.QueuedActions), callback, caller);
+        }
+        finally
+        {
+            producing.SetValue(candidate, false);
+        }
+        return candidate;
+    }
+
+    private static BattleSession.ExpandedOperationCursor ReadStagedOperations(BattleSession battle)
+    {
+        return Assert.IsType<BattleSession.ExpandedOperationCursor>(typeof(BattleSession).GetField("expandedOperationCursor", PrivateInstance)!.GetValue(battle));
+    }
+
+    private static object? ReadControl(BattleSession.ExpandedHostedOperation operation)
+    {
+        return operation.GetType().GetProperty("Control")?.GetValue(operation);
+    }
+
+    private static object? InvokeBattle(BattleSession battle, string method, params object?[] args)
+    {
+        try
+        {
+            return typeof(BattleSession).GetMethod(method, PrivateInstance)!.Invoke(battle, args);
+        }
+        catch (TargetInvocationException error) when (error.InnerException is not null)
+        {
+            ExceptionDispatchInfo.Throw(error.InnerException);
+            throw;
+        }
     }
 
     private static BattleDefinition CreateTower(BattleAssets assets)

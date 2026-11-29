@@ -176,6 +176,23 @@ public sealed partial class OriginalSaveBankTests : IDisposable
     }
 
     [Fact]
+    public void ChocoboRewardHistoryRequiresMemoriaFormatEvenWithoutAProviderChoice()
+    {
+        GameState state = Defaults() with { ChocoboRewards = new() { AcquiredUniqueRewardIds = ["ribbon"] } };
+        Assert.True(PlayerSaveStore.RequiresMemoriaFormat(state));
+    }
+
+    [Theory]
+    [InlineData(ChocoboWorldMode.NativeImport)]
+    [InlineData(ChocoboWorldMode.AngeloSearch)]
+    [InlineData(ChocoboWorldMode.Memoria)]
+    public void ChocoboProviderChoiceRequiresMemoriaFormat(ChocoboWorldMode mode)
+    {
+        GameState state = Defaults() with { GameplayPreferences = new() { ChocoboWorldMode = mode } };
+        Assert.True(PlayerSaveStore.RequiresMemoriaFormat(state));
+    }
+
+    [Fact]
     public void ReviewedGuardianForceExportPreservesActiveStateAndDiscardsGameplayRules()
     {
         PlayerSaveStore store = CreateStore();

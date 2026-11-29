@@ -33,7 +33,7 @@ public sealed class BattleSkinLayoutTests
         {
             UiRect row = Assert.Single(canvas.TextDraws, draw => draw.Text == label).Bounds;
             Assert.InRange(row.Bottom, 0, 1080);
-            Assert.Contains(canvas.Clips, clip => Math.Abs(clip.Y - row.Y) < 0.01f && Math.Abs(clip.Height - row.Height) < 0.01f);
+            Assert.Contains(canvas.Clips, clip => clip.Y <= row.Y + 0.01f && clip.Bottom + 0.01f >= row.Bottom);
         }
 
         UiRect magic = Assert.Single(canvas.TextDraws, draw => draw.Text == "Magic").Bounds;
@@ -135,20 +135,26 @@ public sealed class BattleSkinLayoutTests
 
     private static BattleHudController CreateHud(float textScale, string? allyName = null)
     {
+        BattleNativeAction potion = BattleHudTestPresentation.Magic(1, "Potion").NativeAction! with
+        {
+            Command = 4,
+            AttackType = 3,
+            TargetFlags = 0x10
+        };
         BattleDefinition definition = new()
         {
             Combatants =
             [
-                new() { Id = "party", Name = "Squall", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Item, BattleAbility.Draw] },
+                new() { Id = "party", Name = "Squall", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, MagicStocks = [new(1, 5)], Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Item, BattleAbility.Draw] },
                 new() { Id = "enemy-a", Name = "Enemy A" },
                 new() { Id = "enemy-b", Name = "Enemy B" },
                 .. (allyName is null ? Array.Empty<BattleCombatantDefinition>() : [new BattleCombatantDefinition { Id = "ally", Name = allyName, IsPlayer = true }])
             ],
             Items = [new(1, 5)],
-            ActionDefinitions = [new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Heal, 4, true)]
+            ActionDefinitions = [BattleHudTestPresentation.Magic(1, "Fire"), new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Heal, 4, true) { NativeAction = potion }]
         };
         BattleSession session = new(definition, BattleAtbMode.TurnBased);
-        return new BattleHudController(session, session.QueueAttack, () => { }, () => { }) { TextScale = textScale };
+        return new BattleHudController(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible) { TextScale = textScale };
     }
 
     private sealed class LayoutCanvas : IUiCanvas

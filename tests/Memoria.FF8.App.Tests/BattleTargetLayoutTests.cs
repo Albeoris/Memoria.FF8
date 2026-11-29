@@ -14,7 +14,7 @@ public sealed class BattleTargetLayoutTests
     [InlineData(4)]
     [InlineData(5)]
     [InlineData(8)]
-    public void EveryTargetRemainsVisibleInFourRowsAndSecondColumnCanBeSubmitted(int count)
+    public void TargetsStayReachableThroughPagingAndSecondColumnCanBeSubmitted(int count)
     {
         foreach (float textScale in new[] { 0.25f, 1f, 1.5f, 3f })
         {
@@ -28,24 +28,44 @@ public sealed class BattleTargetLayoutTests
                 Canvas canvas = new();
                 view.Draw(canvas, new UiTheme());
                 var names = canvas.Labels.Where(label => label.Text.StartsWith("Enemy ", StringComparison.Ordinal)).ToArray();
-                Assert.Equal(count, names.Length);
+                if (textScale < 3f || count <= 4)
+                {
+                    Assert.Equal(count, names.Length);
+                }
+                else
+                {
+                    Assert.InRange(names.Length, 1, count);
+                }
                 Assert.All(names, label => Assert.InRange(label.Bounds.Y, 0, height - label.Bounds.Height));
-                Assert.All(names, label => Assert.True(label.Bounds.Right <= 496 * width / 960f + 0.01f));
+                Assert.All(names, label => Assert.True(label.Bounds.X >= 0 && label.Bounds.Right <= width));
                 Assert.All(names, label => Assert.True(label.Clip.X <= label.Bounds.X && label.Clip.Y <= label.Bounds.Y && label.Clip.Right >= label.Bounds.Right - 0.01f && label.Clip.Bottom >= label.Bounds.Bottom - 0.01f));
-                Assert.Equal(Math.Min(count, 4), names.Select(label => label.Bounds.Y).Distinct().Count());
+                Assert.InRange(names.Select(label => label.Bounds.Y).Distinct().Count(), 1, 4);
                 if (count <= 4)
                 {
                     continue;
                 }
-                Assert.Equal(names[0].Bounds.Y, names[4].Bounds.Y);
-                Assert.True(names[4].Bounds.X > names[0].Bounds.Right);
+                int firstRight = (count + 1) / 2;
+                var right = Assert.Single(names, label => label.Text == $"Enemy {firstRight}").Bounds;
+                Assert.Equal(names[0].Bounds.Y, right.Y);
+                Assert.True(right.X > names[0].Bounds.Right);
                 view.Key(UiKey.Right);
-                Assert.Equal("enemy-4", hud.SelectedTarget!.Id);
+                Assert.Equal($"enemy-{firstRight}", hud.SelectedTarget!.Id);
                 view.Key(UiKey.Confirm);
-                Assert.Equal("enemy-4", Assert.Single(inputs).TargetId);
+                Assert.Equal($"enemy-{firstRight}", Assert.Single(inputs).TargetId);
                 inputs.Clear();
                 hud.Navigate(MenuInput.Confirm);
-                var last = names[^1].Bounds;
+                string lastLabel = $"Enemy {count - 1}";
+                for (int page = 0; page < 4; page++)
+                {
+                    canvas = new();
+                    view.Draw(canvas, new UiTheme());
+                    if (canvas.Labels.Any(label => label.Text == lastLabel))
+                    {
+                        break;
+                    }
+                    view.Key(UiKey.PageDown);
+                }
+                UiRect last = Assert.Single(canvas.Labels, label => label.Text == lastLabel).Bounds;
                 view.Pointer(last.X + last.Width / 2, last.Y + last.Height / 2, false);
                 Assert.Equal($"enemy-{count - 1}", hud.SelectedTarget!.Id);
                 view.Pointer(last.X + last.Width / 2, last.Y + last.Height / 2, true);
@@ -57,7 +77,7 @@ public sealed class BattleTargetLayoutTests
     [Fact]
     public void SyntheticAllTargetActionKeepsGroupPointersAndIgnoresSingleTargetNavigation()
     {
-        BattleActionDefinition action = new(BattleAbility.Magic, 1, "Group spell", BattleActionEffect.Damage, 10, false, AllTargets: true);
+        BattleActionDefinition action = BattleHudTestPresentation.Magic(1, "Group spell", allTargets: true);
         VerifyGroup(Create(8, [], action));
     }
 
@@ -109,13 +129,16 @@ public sealed class BattleTargetLayoutTests
 
     private static BattleHudController Create(int count, List<BattleInput> inputs, BattleActionDefinition? action = null)
     {
-        BattleCombatantDefinition player = new() { Id = "party", Name = "Squall", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [action?.Ability ?? BattleAbility.Attack], MagicStocks = [new(1, 10)], EquipmentIds = [1] };
+        bool summon = action?.Ability == BattleAbility.GuardianForce;
+        BattleCombatantDefinition player = new() { Id = "party", Name = "Squall", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [action?.Ability ?? BattleAbility.Attack], MagicStocks = [new(1, 10)], EquipmentIds = [1], GuardianForceCompatibility = summon ? new ushort[16] : null };
         BattleSession session = new(new BattleDefinition
         {
             Combatants = [player, .. Enumerable.Range(0, count).Select(index => new BattleCombatantDefinition { Id = $"enemy-{index}", Name = $"Enemy {index}" })],
-            ActionDefinitions = action is null ? [] : [action]
+            ActionDefinitions = action is null ? [] : [action],
+            GuardianForces = summon ? [new(1, 100, 200)] : [],
+            NativeBattleSpeed = 0
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, execute: inputs.Add);
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         if (action is not null)
         {

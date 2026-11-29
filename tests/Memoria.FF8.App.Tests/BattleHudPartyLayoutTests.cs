@@ -162,18 +162,19 @@ public sealed class BattleHudPartyLayoutTests
     [Fact]
     public void HiddenPartyIgnoresClicksAtItsLastDrawnRow()
     {
-        BattleHudController hud = Create(5);
+        bool vitalsVisible = true;
+        BattleHudController hud = Create(5, readPresentationUi: () => new(commandMenuHidden: false, vitalsVisible: vitalsVisible, guardianBoostOwnsInput: false, paused: false));
         UiView view = hud.BuildView();
         view.Resize(960, 672);
         BattleUiTests.TestCanvas canvas = new();
         view.Draw(canvas, new UiTheme());
         UiRect row = Assert.Single(canvas.TextDraws, draw => draw.Text == "Ally 5").Bounds;
 
-        hud.SetNativeCommandButtons(0x100);
+        vitalsVisible = false;
         Click(view, row.X + 2, row.Y + 2);
         Assert.Equal(hud.Party[0].Id, hud.SelectedActor?.Id);
 
-        hud.SetNativeCommandButtons(0);
+        vitalsVisible = true;
         Click(view, row.X + 2, row.Y + 2);
         Assert.Equal(hud.Party[^1].Id, hud.SelectedActor?.Id);
     }
@@ -233,7 +234,7 @@ public sealed class BattleHudPartyLayoutTests
         Assert.Equal(spell.Text, hud.SelectedAction?.Name);
     }
 
-    private static BattleHudController Create(int count, bool magic = false)
+    private static BattleHudController Create(int count, bool magic = false, Func<BattlePresentationUiState>? readPresentationUi = null)
     {
         BattleActionDefinition[] spells = magic ? Enumerable.Range(1, 8).Select(Spell).ToArray() : [];
         BattleSession session = new(new BattleDefinition
@@ -255,7 +256,7 @@ public sealed class BattleHudPartyLayoutTests
             ],
             ActionDefinitions = spells
         }, BattleAtbMode.TurnBased);
-        return new(session, (_, _) => { }, () => { }, () => { });
+        return new(session, (_, _) => { }, () => { }, () => { }, readPresentationUi: readPresentationUi ?? BattleHudTestPresentation.Visible);
     }
 
     private static BattleActionDefinition Spell(int id)

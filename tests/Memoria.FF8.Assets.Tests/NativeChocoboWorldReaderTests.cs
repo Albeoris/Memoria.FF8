@@ -7,23 +7,6 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeChocoboWorldReaderTests
 {
-    [Theory]
-    [InlineData(ChocoboWorldMode.NativeImport)]
-    [InlineData(ChocoboWorldMode.AngeloSearch)]
-    [InlineData(ChocoboWorldMode.Memoria)]
-    public void Native_export_refuses_a_saved_provider_choice(ChocoboWorldMode mode)
-    {
-        GameState state = new() { GameplayPreferences = new() { ChocoboWorldMode = mode } };
-        Assert.Contains("Chocobo World", Assert.Throws<NotSupportedException>(() => NativePcSaveConverter.Export(state)).Message);
-    }
-
-    [Fact]
-    public void Native_export_refuses_history_even_without_a_provider_choice()
-    {
-        GameState state = new() { ChocoboRewards = new() { AcquiredUniqueRewardIds = ImmutableHashSet.Create("ribbon") } };
-        Assert.Contains("Chocobo World", Assert.Throws<NotSupportedException>(() => NativePcSaveConverter.Export(state)).Message);
-    }
-
     [Fact]
     public void Configured_native_save_is_decoded_without_filename_assumptions()
     {

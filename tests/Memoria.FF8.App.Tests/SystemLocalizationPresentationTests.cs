@@ -246,7 +246,7 @@ public sealed class SystemLocalizationPresentationTests
         using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
         ResourceService resources = new(source);
         BattleSession battle = new(new BattleDefinition { Combatants = [new() { Id = "party", Name = "Chosen name", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }] }, BattleAtbMode.Normal);
-        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { });
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.ConfigureLocalization(new(resources));
         hud.Attack();
         string state = JsonSerializer.Serialize(battle.Capture());

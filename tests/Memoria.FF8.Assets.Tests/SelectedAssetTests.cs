@@ -442,6 +442,18 @@ public sealed class SelectedAssetTests
                     {
                         continue;
                     }
+                    if (tile.Blend && tile.BlendMode == MapBlendMode.Subtract)
+                    {
+                        // The PC subtractive pass draws black with alpha from the native five-bit palette.
+                        int sum = (source.R * 31 + 127) / 255 + (source.G * 31 + 127) / 255 + (source.B * 31 + 127) / 255;
+                        int retained = 255 - 17 * (sum / 8);
+                        for (int channel = 0; channel < 3; channel++)
+                        {
+                            int index = (y * width + x) * 4 + channel;
+                            pixels[index] = (byte)((pixels[index] * retained + 127) / 255);
+                        }
+                        continue;
+                    }
                     byte[] color = [(byte)Math.Clamp(source.R * shade.X / 128, 0, 255), (byte)Math.Clamp(source.G * shade.Y / 128, 0, 255), (byte)Math.Clamp(source.B * shade.Z / 128, 0, 255)];
                     for (int channel = 0; channel < 3; channel++)
                     {
@@ -450,7 +462,6 @@ public sealed class SelectedAssetTests
                         {
                             MapBlendMode.Average => (pixels[index] + color[channel]) / 2,
                             MapBlendMode.Add => pixels[index] + color[channel],
-                            MapBlendMode.Subtract => pixels[index] - color[channel],
                             MapBlendMode.QuarterAdd => pixels[index] + color[channel] / 4,
                             _ => color[channel]
                         };

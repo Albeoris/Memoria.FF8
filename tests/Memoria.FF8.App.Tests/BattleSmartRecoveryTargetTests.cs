@@ -56,12 +56,8 @@ public sealed class BattleSmartRecoveryTargetTests
     public void RecoveryQueryReadsNativeSlowStatus()
     {
         BattleActionDefinition action = Action(battle: 4);
-        BattleSession original = Create(action, 0);
-        BattleDefinition definition = original.Capture().Definition;
-        BattleSession session = new(definition with
-        {
-            Combatants = [definition.Combatants[0], definition.Combatants[1] with { NativeStatus1 = 4 }, definition.Combatants[2]]
-        }, BattleAtbMode.TurnBased);
+        BattleSession session = Create(action, 0, battleStatus: 4);
+        session.Combatants.Single(actor => actor.Id == "patient").NativeStatusTimers[2] = 100;
         Assert.Equal(new BattleStatusPresentation(0, 4), session.ReadRemovableRecoveryStatuses("patient", action));
         Assert.Equal("patient", Open(session, BattleAbility.Magic).SelectedTarget!.Id);
     }
@@ -71,7 +67,7 @@ public sealed class BattleSmartRecoveryTargetTests
     [InlineData(false, true)]
     public void GroupOrOffensiveActionKeepsOriginalDefault(bool group, bool offensive)
     {
-        BattleActionDefinition action = Action(saved: 2) with { AllTargets = group, NativeAction = Native(offensive ? (byte)2 : (byte)3, 2, 0) with { TargetFlags = group ? (byte)0x34 : (byte)0x14 } };
+        BattleActionDefinition action = Action(saved: 2) with { AllTargets = group, NativeAction = Native(offensive ? (byte)2 : (byte)3, 2, 0) with { TargetFlags = group ? (byte)0x0C : (byte)0x14 } };
         Assert.Equal("caster", Open(Create(action, 2), BattleAbility.Magic).SelectedTarget!.Id);
     }
 
@@ -88,7 +84,7 @@ public sealed class BattleSmartRecoveryTargetTests
     public void SmartRecoveryOverridesMemoryOnlyWhenThereIsARemovableStatus(ushort status, string expected)
     {
         BattleSession session = Create(Action(saved: 2), status);
-        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { }, execute: _ => { }) { CursorMemory = true };
+        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { }, execute: _ => { }, readPresentationUi: BattleHudTestPresentation.Visible) { CursorMemory = true };
         hud.Choose(hud.Commands.ToList().IndexOf(BattleAbility.Magic));
         hud.Choose(0);
         hud.SelectTarget("caster", true);
@@ -131,7 +127,7 @@ public sealed class BattleSmartRecoveryTargetTests
     [InlineData(32, 255, 1)]
     public void GuaranteedFailureOrZeroStatusChanceDoesNotPreferAnItemTarget(byte type, byte hit, byte statusChance)
     {
-        BattleActionDefinition action = Action(BattleAbility.Item, type, 2) with { NativeAction = Native(type, 2, 0) with { Hit = hit, StatusAttack = statusChance } };
+        BattleActionDefinition action = Action(BattleAbility.Item, type, 2) with { NativeAction = Native(type, 2, 0, BattleAbility.Item) with { Hit = hit, StatusAttack = statusChance } };
         BattleSession session = Create(action, 2);
         Assert.Equal(default, session.ReadRemovableRecoveryStatuses("patient", action));
         Assert.Equal("caster", Open(session, BattleAbility.Item).SelectedTarget!.Id);
@@ -140,7 +136,7 @@ public sealed class BattleSmartRecoveryTargetTests
     [Fact]
     public void ItemWithPositiveStatusChanceSelectsAllyWithRemovableCondition()
     {
-        BattleActionDefinition action = Action(BattleAbility.Item, 4, 2) with { NativeAction = Native(4, 2, 0) with { Hit = 255, StatusAttack = 255 } };
+        BattleActionDefinition action = Action(BattleAbility.Item, 4, 2) with { NativeAction = Native(4, 2, 0, BattleAbility.Item) with { Hit = 255, StatusAttack = 255 } };
         BattleSession session = Create(action, 2);
         Assert.Equal(new BattleStatusPresentation(2, 0), session.ReadRemovableRecoveryStatuses("patient", action));
         Assert.Equal("patient", Open(session, BattleAbility.Item).SelectedTarget!.Id);
@@ -148,7 +144,7 @@ public sealed class BattleSmartRecoveryTargetTests
 
     private static BattleHudController Open(BattleSession session, BattleAbility ability)
     {
-        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { });
+        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(hud.Commands.ToList().IndexOf(ability));
         hud.Choose(0);
         Assert.True(hud.SelectingTarget);
@@ -174,12 +170,12 @@ public sealed class BattleSmartRecoveryTargetTests
 
     private static BattleActionDefinition Action(BattleAbility ability = BattleAbility.Magic, byte type = 3, ushort saved = 0, uint battle = 0)
     {
-        return new(ability, 1, "Recovery", BattleActionEffect.Native, 0, true) { NativeAction = Native(type, saved, battle) };
+        return new(ability, 1, "Recovery", BattleActionEffect.Native, 0, true) { NativeAction = Native(type, saved, battle, ability) };
     }
 
-    private static BattleNativeAction Native(byte type, ushort saved, uint battle)
+    private static BattleNativeAction Native(byte type, ushort saved, uint battle, BattleAbility ability = BattleAbility.Magic)
     {
-        return new(2, 1, 1, 1)
+        return new(ability == BattleAbility.Item ? (byte)4 : (byte)2, 1, ability == BattleAbility.Item ? 7 : 1, 1)
         {
             MagicId = 1, AttackType = type, Power = 0, HitCount = 1, TargetFlags = 0x14, AttackFlags = 0, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = saved, Statuses1 = battle, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = ImmutableArray<byte>.Empty, SupplementalRecord = ImmutableArray<byte>.Empty
         };

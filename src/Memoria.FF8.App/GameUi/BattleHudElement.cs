@@ -842,6 +842,11 @@ internal sealed partial class BattleHudElement : UiElement
         {
             return;
         }
+        BattlePresentationUiState presentation = controller.PresentationUi;
+        if (!presentation.VitalsVisible)
+        {
+            return;
+        }
         if (partyList.Scrolls)
         {
             if (ScaleRect(partyList.PreviousPage).Contains(x, y))
@@ -859,7 +864,11 @@ internal sealed partial class BattleHudElement : UiElement
         {
             if (ScaleRect(partyList.Row(index)).Contains(x, y))
             {
-                controller.SelectParty(drawnPartyIds[index]);
+                string actorId = drawnPartyIds[index];
+                if (presentation.AllowsVitalsRow(actorId))
+                {
+                    controller.SelectParty(actorId);
+                }
                 return;
             }
         }

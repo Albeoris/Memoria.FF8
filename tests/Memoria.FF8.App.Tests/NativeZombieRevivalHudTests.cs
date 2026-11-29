@@ -29,7 +29,7 @@ public sealed class NativeZombieRevivalHudTests
             ]
         }, BattleAtbMode.TurnBased);
         List<BattleInput> inputs = [];
-        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, execute: inputs.Add);
+        BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(0);
         if (draw)
         {

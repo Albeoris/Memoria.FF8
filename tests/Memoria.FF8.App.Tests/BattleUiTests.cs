@@ -14,7 +14,7 @@ public sealed class BattleUiTests
     [InlineData(BattleAbility.Draw, false, false)]
     [InlineData(BattleAbility.Draw, true, false)]
     [InlineData(BattleAbility.Draw, false, true)]
-    public void Magic_and_draw_commands_are_unavailable_under_silence(BattleAbility ability, bool nativeSilence, bool effectSilence)
+    public void Magic_and_draw_commands_are_unavailable_under_silence(BattleAbility ability, bool nativeSilence, bool silencedAfterCreation)
     {
         BattleDefinition definition = Definition();
         definition.Combatants[0] = definition.Combatants[0] with
@@ -27,12 +27,16 @@ public sealed class BattleUiTests
         definition = definition with { ActionDefinitions = [new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Damage, 10, false)] };
         BattleSession session = new(definition, BattleAtbMode.TurnBased);
         BattleHudController hud = new(session, session.QueueAttack, () => { }, () => session.AdvanceTurn(), readPresentationUi: BattleHudTestPresentation.Visible);
+        if (silencedAfterCreation)
+        {
+            session.Combatants[0].NativeStatus0 |= 0x10;
+        }
         UiView view = hud.BuildView();
         view.Resize(960, 672);
         UiTheme theme = new();
         TestCanvas canvas = new();
         view.Draw(canvas, theme);
-        bool silenced = nativeSilence || effectSilence;
+        bool silenced = nativeSilence || silencedAfterCreation;
         Assert.Equal(!silenced, hud.MagicAvailable);
         Assert.Equal(!silenced, hud.DrawAvailable);
         Assert.Equal(silenced ? theme.Muted : theme.Foreground, Assert.Single(canvas.TextDraws, draw => draw.Text == ability.ToString()).Color);
@@ -48,16 +52,18 @@ public sealed class BattleUiTests
     [InlineData(true)]
     public void GuardianListExtendsNamePanelWithRightAlignedCurrentHp(bool guardianFormsEnabled)
     {
-        BattleSession battle = new(new BattleDefinition
+        BattleDefinition definition = BattleHudGuardianFormTests.Create(guardianFormsEnabled).ReadDefinition();
+        BattleActionDefinition quezacotl = definition.ActionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == 0);
+        BattleActionDefinition ifrit = definition.ActionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == 2);
+        BattleSession battle = new(definition with
         {
-            GuardianFormsEnabled = guardianFormsEnabled,
-            GuardianForces = [new(1, 7, 9999), new(2, 1234, 9999)],
+            GuardianForces = [new(0, 7, 9999), new(2, 1234, 9999)],
             Combatants =
             [
-                new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.GuardianForce], EquipmentIds = [1, 2] },
+                new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.GuardianForce], EquipmentIds = [0, 2], GuardianForceCompatibility = new ushort[16] },
                 new() { Id = "enemy", Name = "Enemy" }
             ],
-            ActionDefinitions = [new(BattleAbility.GuardianForce, 1, "Shiva", BattleActionEffect.Damage, 10, false), new(BattleAbility.GuardianForce, 2, "Ifrit", BattleActionEffect.Damage, 10, false)]
+            ActionDefinitions = [quezacotl, ifrit with { Name = "Ifrit" }]
         }, BattleAtbMode.TurnBased);
         BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(0);
@@ -66,7 +72,7 @@ public sealed class BattleUiTests
         view.Resize(960, 672);
         view.Draw(canvas, new UiTheme());
 
-        var name = Assert.Single(canvas.TextDraws, draw => draw.Text == "Shiva");
+        var name = Assert.Single(canvas.TextDraws, draw => draw.Text == "Quezacotl");
         UiRect firstHp = Assert.Single(canvas.TextDraws, draw => draw.Text == "7" && draw.Bounds.Y == name.Bounds.Y && draw.Bounds.X > 216).Bounds;
         UiRect secondHp = Assert.Single(canvas.TextDraws, draw => draw.Text == "1234" && draw.Bounds.Y == name.Bounds.Y + 28 && draw.Bounds.X > 216).Bounds;
         Assert.Equal(firstHp.Right, secondHp.Right);
@@ -95,7 +101,8 @@ public sealed class BattleUiTests
                 new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Draw], MagicStocks = count == 0 ? [] : count == 100 ? [new(2, 100), new(3, 100)] : [new(2, count)] },
                 new() { Id = "source", Name = "Source", NativeDrawSlots = [new(2, 0), new(3, 0), new(0, 0), new(0, 0)] }
             ],
-            ActionDefinitions = [new(BattleAbility.Magic, 2, "Blizzard", BattleActionEffect.Damage, 10, false), new(BattleAbility.Magic, 3, "Sleep", BattleActionEffect.Damage, 10, false)]
+            ActionDefinitions = [BattleHudTestPresentation.Magic(2, "Blizzard"), BattleHudTestPresentation.Magic(3, "Sleep")],
+            NativeKnownMagic = new NativeKnownMagic(NativeInputConfiguration.OriginalInitHash, [0, 0]).Add(2).Add(3)
         }, BattleAtbMode.TurnBased);
         BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(0);
@@ -264,18 +271,21 @@ public sealed class BattleUiTests
     [InlineData(BattleAbility.Magic, true)]
     public void Target_menu_excludes_reserved_and_untargetable_actors(BattleAbility ability, bool restore)
     {
+        NativeBattleEnemyLevel level = new(100, 10, 10, 10, 10, 10, new int[8], [], [], 0);
+        NativeBattleEnemyTemplate template = new(5, Enumerable.Repeat(level, 101).ToArray());
         BattleDefinition definition = new()
         {
+            UsesOriginalEnemySlots = true,
             Combatants =
             [
                 new() { Id = "party", Name = "Party", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [ability], MagicStocks = [new(1, 10)] },
-                new() { Id = "present", Name = "Present" },
-                new() { Id = "reserve", Name = "Reserve", InitialHidden = true, InitialUntargetable = true },
-                new() { Id = "untargetable", Name = "Untargetable", InitialUntargetable = true },
-                new() { Id = "unallocated", Name = "Unallocated", InitialActive = false, SceneSlot = 3 },
-                new() { Id = "hidden", Name = "Hidden", InitialHidden = true }
+                new() { Id = "present", Name = "Present", SceneSlot = 0, NativeTemplate = template },
+                new() { Id = "reserve", Name = "Reserve", SceneSlot = 1, NativeTemplate = template, InitialHidden = true, InitialUntargetable = true },
+                new() { Id = "untargetable", Name = "Untargetable", SceneSlot = 2, NativeTemplate = template, InitialUntargetable = true },
+                new() { Id = "unallocated", Name = "Unallocated", SceneSlot = 3, NativeTemplate = template, InitialActive = false },
+                new() { Id = "hidden", Name = "Hidden", SceneSlot = 4, NativeTemplate = template, InitialHidden = true }
             ],
-            ActionDefinitions = [new(ability, 1, "Action", BattleActionEffect.Damage, 10, false)]
+            ActionDefinitions = ability == BattleAbility.Magic ? [BattleHudTestPresentation.Magic(1, "Action")] : []
         };
         BattleSession session = new(definition, BattleAtbMode.TurnBased);
         if (restore)
@@ -317,7 +327,7 @@ public sealed class BattleUiTests
         {
             submitted = input;
             battle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, magicTargets: input.MagicTargets);
-        });
+        }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Choose(hud.Commands.ToList().IndexOf(BattleAbility.Magic));
         hud.Navigate(MenuInput.Confirm);
         Assert.Equal(3, hud.MagicCastCount);

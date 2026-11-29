@@ -16,8 +16,9 @@ public sealed class BattlePreviewCanvasTests
     [InlineData(UiImageKind.Icon, 192)]
     public void Original_foreground_artwork_is_visible_and_respects_nested_clipping(UiImageKind kind, int id)
     {
+        string gameDirectory = TestResources.GameDirectory;
         using Bitmap bitmap = new(180, 160, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
-        using (BattlePreviewCanvas canvas = new(bitmap))
+        using (BattlePreviewCanvas canvas = new(bitmap, gameDirectory))
         {
             canvas.PushClip(new UiRect(30, 20, 80, 100));
             canvas.Image(new UiImageSource(kind, id), new UiRect(10, 10, 120, 120));
@@ -43,8 +44,9 @@ public sealed class BattlePreviewCanvasTests
     [Fact]
     public void Stretched_card_animation_preserves_height_and_nested_clipping_when_squeezed()
     {
+        string gameDirectory = TestResources.GameDirectory;
         using Bitmap bitmap = new(80, 160, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
-        using (BattlePreviewCanvas canvas = new(bitmap))
+        using (BattlePreviewCanvas canvas = new(bitmap, gameDirectory))
         {
             canvas.PushClip(new UiRect(14, 20, 8, 100));
             canvas.ImageStretched(new UiImageSource(UiImageKind.CardBack, 0), new UiRect(10, 10, 16, 128));
@@ -81,28 +83,36 @@ public sealed class BattlePreviewCanvasTests
     [InlineData(14, 240)]
     [InlineData(24, 240)]
     [InlineData(18, 90)]
-    public void Centered_text_keeps_actual_glyphs_in_the_middle_of_the_row(float size, int width)
+    public void Centered_text_moves_the_typographic_block_to_the_middle_of_the_row(float size, int width)
     {
-        using Bitmap bitmap = new(300, 120, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
-        using (BattlePreviewCanvas canvas = new(bitmap))
+        const string text = "Refresh packages";
+        UiRect row = new(10, 10, width, 100);
+        var start = Rasterize(UiAlignment.Start);
+        var centered = Rasterize(UiAlignment.Center);
+        float offset = (row.Height - start.LineHeight) / 2;
+        Assert.InRange(centered.Center - start.Center, offset - 1, offset + 1);
+
+        (float Center, float LineHeight) Rasterize(UiAlignment alignment)
         {
-            canvas.Text("Refresh packages", size, new UiRect(10, 10, width, 100), new UiColor(255, 255, 255), UiAlignment.Center);
-        }
-        int top = bitmap.Height;
-        int bottom = -1;
-        for (int y = 0; y < bitmap.Height; y++)
-        {
-            for (int x = 0; x < bitmap.Width; x++)
+            using Bitmap bitmap = new(300, 120, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+            using BattlePreviewCanvas canvas = new(bitmap);
+            canvas.Text(text, size, row, new UiColor(255, 255, 255), alignment);
+            int top = bitmap.Height;
+            int bottom = -1;
+            for (int y = 0; y < bitmap.Height; y++)
             {
-                if (bitmap.GetPixel(x, y).R > 200)
+                for (int x = 0; x < bitmap.Width; x++)
                 {
-                    top = Math.Min(top, y);
-                    bottom = Math.Max(bottom, y);
+                    if (bitmap.GetPixel(x, y).R > 200)
+                    {
+                        top = Math.Min(top, y);
+                        bottom = Math.Max(bottom, y);
+                    }
                 }
             }
+            Assert.True(bottom >= top);
+            return ((top + bottom + 1) / 2f, canvas.MeasureText(text, size, row.Width).Height);
         }
-        Assert.True(bottom >= top);
-        Assert.InRange((top + bottom + 1) / 2f, 59, 61);
     }
 
     [Fact]
@@ -217,7 +227,7 @@ public sealed class BattlePreviewCanvasTests
         {
             Combatants = [new() { Id = "party", Name = "Squall", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Bite Bug" }]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => session.AdvanceTurn());
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => session.AdvanceTurn(), readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         using Bitmap bitmap = new(960, 672, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
         using (BattlePreviewCanvas canvas = new(bitmap))

@@ -128,7 +128,7 @@ public sealed class MagicSystemInterfaceTests
         {
             Combatants = [new() { Id = "player", Name = "Player", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum }, new() { Id = "first", Name = "First" }, new() { Id = "second", Name = "Second" }]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { });
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Attack();
         Assert.True(hud.SelectingTarget);
         UiView view = hud.BuildView();
@@ -197,7 +197,7 @@ public sealed class MagicSystemInterfaceTests
         }, BattleAtbMode.TurnBased);
         Assert.False(battle.HasNativeLimitSelection("quistis"));
         List<BattleInput> inputs = [];
-        BattleHudController hud = new(battle, (_, _) => Assert.Fail("Expected the battle input dispatcher."), () => { }, () => { }, execute: inputs.Add);
+        BattleHudController hud = new(battle, (_, _) => Assert.Fail("Expected the battle input dispatcher."), () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);
         Assert.True(battle.HasNativeLimitSelection("quistis"));
         Assert.Equal((byte)0, battle.GetNativeLimitLevel("quistis"));
         Assert.Equal(1, battle.GetAvailableMagicCasts("quistis", 4));

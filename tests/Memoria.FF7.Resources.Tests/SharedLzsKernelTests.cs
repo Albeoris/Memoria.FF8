@@ -67,11 +67,11 @@ public sealed class SharedLzsKernelTests
         {
             using MemoryStream input = new(source);
             using LZSDecompressionStream stream = new(input, source.Length, 1, true);
-            Exception sync = Assert.Throws<Exception>(() => stream.Read(new byte[1], 0, 1));
-            Assert.Equal("Unexpected end of stream.", sync.Message);
+            InvalidDataException sync = Assert.Throws<InvalidDataException>(() => stream.Read(new byte[1], 0, 1));
+            Assert.Equal("Unexpected end of LZS input.", sync.Message);
             using MemoryStream asyncInput = new(source);
             using LZSDecompressionStream asyncStream = new(asyncInput, source.Length, 1, true);
-            Exception asynchronous = await Assert.ThrowsAsync<Exception>(() => asyncStream.ReadAsync(new byte[1], 0, 1, CancellationToken.None));
+            InvalidDataException asynchronous = await Assert.ThrowsAsync<InvalidDataException>(() => asyncStream.ReadAsync(new byte[1], 0, 1, CancellationToken.None));
             Assert.Equal(sync.Message, asynchronous.Message);
         }
         using MemoryStream cancelInput = new([1, 65, 0xEE, 0xF2]);

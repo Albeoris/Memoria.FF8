@@ -124,7 +124,7 @@ public sealed class AutoPlayNativeWaitTests
         commands.Add((Jsm.Opcode.HALT, 0));
         EventEngine engine = Create(commands.ToArray());
         long frame = engine.Frame;
-        long boundary = DefaultWaitUntil(engine);
+        long boundary = DefaultWaitBoundary(engine);
 
         PlayerActionResult result = engine.Apply(new(PlayerActionKind.Wait, Frames: 30, WaitWhilePlayable: true));
 
@@ -140,7 +140,7 @@ public sealed class AutoPlayNativeWaitTests
         EventEngine engine = Create([(Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, 3), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.UCON, 0), (Jsm.Opcode.HALT, 0)], requirePlayable: false);
         Assert.Equal(PlayerTriggerKind.Waiting, engine.NextTrigger.Kind);
         long frame = engine.Frame;
-        long boundary = DefaultWaitUntil(engine);
+        long boundary = DefaultWaitBoundary(engine);
 
         PlayerActionResult result = engine.Apply(new(PlayerActionKind.Wait, Frames: 30, WaitWhilePlayable: true));
 
@@ -157,7 +157,7 @@ public sealed class AutoPlayNativeWaitTests
     {
         EventEngine engine = Create([(Jsm.Opcode.PSHN_L, 3), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.PSHN_L, 64), (query, 0), (Jsm.Opcode.PSHN_L, 30), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.HALT, 0)]);
         long frame = engine.Frame;
-        long boundary = DefaultWaitUntil(engine);
+        long boundary = DefaultWaitBoundary(engine);
         List<ScriptCommand> observed = [];
         engine.CommandExecuted += observed.Add;
 
@@ -194,9 +194,12 @@ public sealed class AutoPlayNativeWaitTests
         Assert.Null(world.Events.LastFault);
     }
 
-    private static long DefaultWaitUntil(EventEngine engine)
+    private static long DefaultWaitBoundary(EventEngine engine)
     {
-        return engine.Capture().GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ScriptId").GetInt32() == 1).GetProperty("WaitUntil").GetInt64();
+        JsonElement fiber = engine.Capture().GetProperty("Fibers").EnumerateArray().Single(fiber => fiber.GetProperty("ScriptId").GetInt32() == 1);
+        Assert.Equal("WAIT countdown", fiber.GetProperty("StackExpressions")[0].GetString());
+        int remaining = fiber.GetProperty("Stack")[0].GetInt32();
+        return engine.Frame + remaining + 1;
     }
 
     private static EventEngine Create((Jsm.Opcode Opcode, int Parameter)[] commands, bool requirePlayable = true)

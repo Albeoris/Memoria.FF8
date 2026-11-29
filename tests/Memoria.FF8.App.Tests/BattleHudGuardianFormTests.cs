@@ -215,7 +215,7 @@ public sealed class BattleHudGuardianFormTests
         return new(battle, (_, _) => { }, () => { }, () => { }, execute: inputs.Add, readPresentationUi: BattleHudTestPresentation.Visible);
     }
 
-    private static BattleSession Create(bool enabled = true, int level = 1)
+    internal static BattleSession Create(bool enabled = true, int level = 1)
     {
         BattleNativeAction physical = new(8, 79, 3, 79)
         {

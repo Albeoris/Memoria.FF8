@@ -13,7 +13,7 @@ public sealed class BattleTargetSideSelectionTests
     {
         BattleSession session = Create();
         List<(string Actor, string Target)> attacks = [];
-        BattleHudController hud = new(session, (actor, target) => attacks.Add((actor, target)), () => { }, () => { });
+        BattleHudController hud = new(session, (actor, target) => attacks.Add((actor, target)), () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         Assert.Equal("enemy", hud.SelectedTarget!.Id);
         hud.Navigate(MenuInput.Left);
@@ -36,7 +36,7 @@ public sealed class BattleTargetSideSelectionTests
         {
             Combatants = [.. definition.Combatants, .. Enumerable.Range(1, 7).Select(index => new BattleCombatantDefinition { Id = $"extra-{index}", Name = $"Enemy {index}" })]
         }, BattleAtbMode.TurnBased);
-        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { });
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         Assert.False(hud.CanChangeTargetSide);
         hud.Navigate(MenuInput.Confirm);
         Assert.Equal(8, hud.Targets.Count);
@@ -52,9 +52,19 @@ public sealed class BattleTargetSideSelectionTests
     }
 
     [Fact]
-    public void AllyAttackSurvivesJsonRestoreAndContinues()
+    public void AllyAttackSurvivesPrivateRestoreAndContinues()
     {
-        BattleSession session = Create();
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        using BattleAssets assets = new(directory);
+        BattleDefinition definition = Create().ReadDefinition() with { StageId = assets.LoadEncounter(438).StageId };
+        BattleSession session = InstalledBattlePractice.Create(definition, BattleAtbMode.TurnBased, game, assets);
+        session.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        for (int callback = 0; callback < 1200 && !session.NativeEntryReady; callback++)
+        {
+            session.Tick();
+        }
+        Assert.True(session.NativeEntryReady);
         session.QueueAttack("caster", "ally");
         BattleSession restored = Restore(session);
         session.Tick();
@@ -67,9 +77,9 @@ public sealed class BattleTargetSideSelectionTests
     [InlineData(true)]
     public void MagicDefaultSideIsAPreferenceAndOppositeSideSubmissionRestores(bool healing)
     {
-        BattleActionDefinition action = new(BattleAbility.Magic, 1, "Spell", healing ? BattleActionEffect.Heal : BattleActionEffect.Damage, 10, healing);
+        BattleActionDefinition action = SelectableSpell("Spell", healing);
         BattleSession session = Create(action);
-        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, execute: input => session.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId));
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, execute: input => session.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId), readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         hud.Navigate(MenuInput.Confirm);
         Assert.Equal(healing ? "caster" : "enemy", hud.SelectedTarget!.Id);
@@ -83,7 +93,8 @@ public sealed class BattleTargetSideSelectionTests
     [Fact]
     public void HealingItemCanBeQueuedAgainstAnEnemyAndRestored()
     {
-        BattleActionDefinition action = new(BattleAbility.Item, 1, "Potion", BattleActionEffect.Heal, 10, true);
+        BattleActionDefinition action = SelectableSpell("Potion", true);
+        action = action with { Ability = BattleAbility.Item, NativeAction = action.NativeAction! with { Command = 4, KernelSection = 7, MagicId = 0 } };
         BattleSession session = Create(action);
         session.QueueAction("caster", "enemy", BattleAbility.Item, action.Id);
         Restore(session);
@@ -92,6 +103,7 @@ public sealed class BattleTargetSideSelectionTests
     [Fact]
     public void DrawCastKeepsItsEnemySourceAndAllowsHealingAnEnemyRecipient()
     {
+        BattleActionDefinition cure = SelectableSpell("Cure", true);
         BattleSession session = new(new BattleDefinition
         {
             Combatants =
@@ -99,14 +111,17 @@ public sealed class BattleTargetSideSelectionTests
                 new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Draw] },
                 new() { Id = "source", Name = "Source", NativeDrawSlots = [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Cure", BattleActionEffect.Heal, 10, true)]
+            ActionDefinitions = [cure],
+            NativeActions = [cure.NativeAction!],
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0])
         }, BattleAtbMode.TurnBased);
         BattleInput? submitted = null;
         BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, execute: input =>
         {
             session.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, drawCastTargetId: input.DrawCastTargetId);
             submitted = input;
-        });
+        }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         Assert.True(hud.SelectingAction);
         Assert.False(hud.SelectingTarget);
@@ -142,7 +157,7 @@ public sealed class BattleTargetSideSelectionTests
         using BattleAssets assets = new(TestResources.GameDirectory);
         BattleActionDefinition life = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.NativeAction?.AttackType == 5);
         BattleSession session = Create(life, zombie: true);
-        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { });
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
         hud.Navigate(MenuInput.Confirm);
         hud.Navigate(MenuInput.Confirm);
         Assert.Equal("enemy", Assert.Single(hud.SelectableTargets).Id);
@@ -170,7 +185,7 @@ public sealed class BattleTargetSideSelectionTests
         {
             BattleActionDefinition action = source with { Allies = flags == 0x18, NativeAction = source.NativeAction! with { TargetFlags = flags } };
             BattleSession session = Create(action);
-            BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { });
+            BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
             hud.Navigate(MenuInput.Confirm);
             hud.Navigate(MenuInput.Confirm);
             string selected = hud.SelectedTarget!.Id;
@@ -178,6 +193,12 @@ public sealed class BattleTargetSideSelectionTests
             Assert.Equal(selected, hud.SelectedTarget!.Id);
             Assert.All(hud.SelectableTargets, target => Assert.Equal(flags == 0x18 ? "caster" : "enemy", target.Id));
         }
+    }
+
+    private static BattleActionDefinition SelectableSpell(string name, bool healing)
+    {
+        BattleActionDefinition spell = BattleHudTestPresentation.Magic(1, name);
+        return spell with { Allies = healing, NativeAction = spell.NativeAction! with { AttackType = healing ? (byte)3 : (byte)2, TargetFlags = healing ? (byte)0x14 : (byte)0x54 } };
     }
 
     private static BattleSession Create(BattleActionDefinition? action = null, bool zombie = false)
@@ -198,7 +219,8 @@ public sealed class BattleTargetSideSelectionTests
 
     private static BattleSession Restore(BattleSession session)
     {
-        string json = JsonSerializer.Serialize(session.Capture());
-        return BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(json)!);
+        BattleSession copy = session.ForkForContinuation();
+        Assert.Equal(session.QueuedActions, copy.QueuedActions);
+        return copy;
     }
 }
