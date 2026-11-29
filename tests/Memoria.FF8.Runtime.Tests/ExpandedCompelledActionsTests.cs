@@ -55,6 +55,138 @@ public sealed class ExpandedCompelledActionsTests
         Assert.Equal(JsonSerializer.Serialize(candidate.Capture()), JsonSerializer.Serialize(restoredCandidate.Capture()));
     }
 
+    [Theory]
+    [InlineData(0x44, 8, "enemy-0", false, "enemy-0", "enemy-1")]
+    [InlineData(0x44, 8, "enemy-0", true, "enemy-1")]
+    [InlineData(0x44, 2, "caster", false, "caster", "ally")]
+    [InlineData(0x60, 8, "caster", false, "caster", "ally", "enemy-0", "enemy-1")]
+    [InlineData(0x42, 8, "enemy-0", false)]
+    [InlineData(0x52, 8, "enemy-0", false)]
+    [InlineData(0x62, 2, "enemy-0", false)]
+    [InlineData(0x50, 8, "enemy-0", false, "enemy-0")]
+    public void CompelledMagicForksAtQueueAndWindupAndCompletesItsHostedCallback(byte flags, byte phase, string anchor, bool losesAnchor, params string[] contacts)
+    {
+        BattleSession battle = CreateHostedCompelledMagic(flags, phase);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+        BattleAttackCommand command = Assert.Single(battle.QueuedActions);
+        Assert.Equal(BattleTargetEligibility.CompelledAction, command.TargetRequest.Eligibility);
+        Assert.Equal(anchor, command.TargetId);
+
+        NativeBattleRandomState queuedRandom = battle.Capture().Random!;
+        Assert.Equal(phase + ((flags & 0x30) == 0x10 ? 4 : 3), queuedRandom.Indexes[queuedRandom.Lane]);
+        BattleSession copy = battle.ForkForContinuation();
+        DetachedExpandedAiFixture.AssertSameRandom(queuedRandom, copy.Capture().Random);
+        Assert.Equal(2, Assert.Single(copy.Combatants[0].MagicStocks).Count);
+        NativeBattleLogicalHostFixture.StepHosted(battle);
+        NativeBattleLogicalHostFixture.StepHosted(copy);
+        Assert.Equal(command.TargetId, battle.ActiveAction!.TargetId);
+        Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction.Phase);
+        DetachedExpandedAiFixture.AssertSameRandom(queuedRandom, battle.Capture().Random);
+        DetachedExpandedAiFixture.AssertSameRandom(queuedRandom, copy.Capture().Random);
+        if (losesAnchor)
+        {
+            // The queue anchor can become unavailable while the side still has a recipient.
+            battle.Combatants[2].Untargetable = true;
+            copy.Combatants[2].Untargetable = true;
+        }
+
+        copy = copy.ForkForContinuation();
+        DetachedExpandedAiFixture.AssertSameRandom(battle.Capture().Random, copy.Capture().Random);
+        if (command.TargetRequest.Selection is BattleTargetSelection.RandomOnSide)
+        {
+            battle.Capture().Random!.Draw(out byte roll);
+            contacts = [$"enemy-{roll % 2}"];
+        }
+        NativeBattleLogicalHostFixture.StepHosted(battle);
+        NativeBattleLogicalHostFixture.StepHosted(copy);
+        Assert.Equal(BattleActionPhase.Recovery, copy.ActiveAction!.Phase);
+        copy = copy.ForkForContinuation();
+        CompleteHostedCompelledMagic(battle);
+        CompleteHostedCompelledMagic(copy);
+        DetachedExpandedAiFixture.AssertSameContinuation(battle, copy);
+        Assert.Equal(contacts, copy.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
+        Assert.Equal(1, Assert.Single(copy.Combatants[0].MagicStocks).Count);
+    }
+
+    [Fact]
+    public void CompelledGroupRejectsCorruptAnchorsSelectionsAndCommandsOnRestore()
+    {
+        BattleSession battle = CreateHostedCompelledMagic(0x44, 8);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        BattleAttackCommand command = Assert.Single(snapshot.QueuedActions);
+        BattleAttackCommand[] corrupt =
+        [
+            command with { ActorId = "enemy-0" },
+            command with { TargetId = "ally" },
+            command with { NativeQueuedCommand = 4 },
+            command with { ActionId = 2 },
+            command with { TargetRequest = Targets(new BattleTargetSelection.None()) },
+            command with { TargetRequest = Targets(new BattleTargetSelection.Explicit([new BattleEnemyActorReference("enemy-0")])) },
+            command with { TargetRequest = Targets(new BattleTargetSelection.RandomOnSide(BattleSide.Enemies)) },
+            command with { TargetRequest = Targets(new BattleTargetSelection.SideGroup(BattleTargetSide.Both)) },
+            command with { TargetRequest = Targets(command.TargetRequest.Selection, allowKo: true) },
+            command with { TargetRequest = Targets(command.TargetRequest.Selection, replacement: BattleTargetReplacement.UseCurrentBattlePolicy) },
+            command with { TargetRequest = command.TargetRequest with { OriginalProjection = NativeBattleTargetRequestAdapter.Decode(1, BattleTargetEligibility.SavedStatus, BattleTargetReplacement.None, samplesOriginalSlots: false).OriginalProjection } }
+        ];
+
+        foreach (BattleAttackCommand invalid in corrupt)
+        {
+            Assert.Throws<InvalidDataException>(() => BattleSession.Restore(snapshot with { QueuedActions = [invalid] }));
+        }
+
+        static BattleTargetRequest Targets(BattleTargetSelection selection, bool allowKo = false, BattleTargetReplacement replacement = BattleTargetReplacement.None)
+        {
+            return new(selection, BattleTargetEligibility.CompelledAction, allowKo, replacement);
+        }
+    }
+
+    [Fact]
+    public void CompelledGroupRejectsAnInstalledRecordWithReservedTargetFlags()
+    {
+        BattleSession battle = CreateHostedCompelledMagic(0x44, 8);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        BattleAttackCommand command = Assert.Single(snapshot.QueuedActions);
+        BattleNativeAction unsupported = command.NativeAction! with { TargetFlags = 0x74 };
+        BattleActionDefinition action = Assert.Single(snapshot.Definition.ActionDefinitions) with { NativeAction = unsupported };
+        snapshot = snapshot with
+        {
+            Definition = snapshot.Definition with { NativeActions = [unsupported], ActionDefinitions = [action] },
+            QueuedActions = [command with { NativeAction = unsupported }]
+        };
+
+        InvalidDataException error = Assert.Throws<InvalidDataException>(() => BattleSession.Restore(snapshot));
+        Assert.Equal("Saved compelled command lacks its player action and target selection.", error.Message);
+    }
+
+    private static void CompleteHostedCompelledMagic(BattleSession battle)
+    {
+        for (int frame = 0; frame < 64 && !battle.Events.Any(entry => entry.Kind == "ActionComplete"); frame++)
+        {
+            NativeBattleLogicalHostFixture.StepHosted(battle);
+        }
+        Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete");
+    }
+
+    private static BattleSession CreateHostedCompelledMagic(byte flags, byte phase)
+    {
+        BattleNativeAction spell = new(2, 1, 1, 1) { Name = "Magic", MagicId = 2, AttackType = 2, Power = 22, HitCount = 1, TargetFlags = flags, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[60]], SupplementalRecord = [] };
+        BattleCombatantDefinition caster = Combatant("caster") with
+        {
+            IsPlayer = true, ModelId = 1, Magic = 20, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Attack, BattleAbility.Magic],
+            NativeStatus1 = 0x4000, NativeCommandSlots = [2, 2, 2, 2], NativeMagicInventory = BattleCombatant.ExpandMagicStocks([new BattleStock(1, 2)])
+        };
+        BattleDefinition definition = new()
+        {
+            Combatants = [caster, Combatant("ally") with { IsPlayer = true, ModelId = 2 }, Combatant("enemy-0") with { ModelId = 3 }, Combatant("enemy-1") with { ModelId = 4 }],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Magic", BattleActionEffect.Native, 22, false) { NativeAction = spell }],
+            NativeActions = [spell],
+            InitialRandom = NativeBattleRandomState.ForecastPhase(phase)
+        };
+        return NativeBattleLogicalHostFixture.CreateHosted(definition);
+    }
+
     [Fact]
     public void BerserkReplacesAQueuedItemAndRefundsItsReservation()
     {

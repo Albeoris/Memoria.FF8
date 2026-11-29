@@ -1495,9 +1495,11 @@ public sealed partial class BattleSession
         BattleCombatant target = GetActor(targetId);
         ArgumentNullException.ThrowIfNull(targetRequest);
         bool compelled = targetRequest.Eligibility == BattleTargetEligibility.CompelledAction;
-        if (compelled && (!actor.IsPlayer || aiCallbackStage is not null || reaction is not null || targetRequest.Selection is not BattleTargetSelection.Explicit ||
+        if (compelled && (!actor.IsPlayer || aiCallbackStage is not null || reaction is not null ||
             (ability, nativeQueuedCommand) is not ((BattleAbility.Attack, 1 or 12) or (BattleAbility.Magic, 2) or (BattleAbility.Item, 4)) ||
-            nativeAction is not null && nativeAction.Command != nativeQueuedCommand || ability != BattleAbility.Attack && nativeAction is null))
+            (nativeAction is null ? nativeQueuedCommand != 1 : nativeAction.Command != nativeQueuedCommand || nativeAction.ActionId != actionId) ||
+            (ability == BattleAbility.Attack ? actionId != 0 : nativeAction is null || !ExpandedBattleActionRules.SupportsCompelledAction(ability, nativeAction)) ||
+            !MatchesExpandedCompelledTargets(targetRequest, target, ability == BattleAbility.Attack ? null : nativeAction?.TargetFlags)))
         {
             throw new InvalidDataException("Saved compelled command lacks its player action and target selection.");
         }

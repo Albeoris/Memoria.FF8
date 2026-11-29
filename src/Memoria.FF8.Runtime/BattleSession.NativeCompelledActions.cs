@@ -252,10 +252,8 @@ public sealed partial class BattleSession
 
     private (BattleTargetRequest Request, BattleCombatant? First) SelectExpandedCompelledTargets(byte? targetFlags, bool oppositeSide)
     {
-        byte flags = targetFlags.GetValueOrDefault();
-        bool selectsBothSides = (flags & 0x30) == 0x20;
-        bool randomizes = (flags & 2) != 0;
-        bool targetsAllies = targetFlags is null ? !oppositeSide : ((flags & 0x40) != 0) != oppositeSide;
+        (bool selectsSingle, bool selectsBothSides, bool randomizes, bool allowsKnockedOutAllies) = ReadExpandedCompelledTargetFlags(targetFlags);
+        bool targetsAllies = targetFlags is byte flags ? ((flags & 0x40) != 0) != oppositeSide : !oppositeSide;
         BattleSide side = targetsAllies ? BattleSide.Allies : BattleSide.Enemies;
         if (selectsBothSides && randomizes)
         {
@@ -264,7 +262,7 @@ public sealed partial class BattleSession
         IEnumerable<BattleCombatant> roster = selectsBothSides && !randomizes ? combatants : Roster(side);
         BattleCombatant? first;
         BattleTargetSelection selection;
-        if (targetFlags is null || (flags & 0x30) == 0x10)
+        if (selectsSingle)
         {
             BattleCombatant[] available = roster.Where(IsExpandedAiTarget).ToArray();
             first = available.Length == 0 ? null : available[NextRandomByte() % available.Length];
@@ -272,7 +270,7 @@ public sealed partial class BattleSession
         }
         else
         {
-            first = roster.FirstOrDefault(candidate => IsExpandedCompelledTarget(candidate, flags));
+            first = roster.FirstOrDefault(candidate => IsExpandedCompelledTarget(candidate, allowsKnockedOutAllies));
             BattleTargetSide selectedSide = selectsBothSides && !randomizes ? BattleTargetSide.Both : side == BattleSide.Allies ? BattleTargetSide.Allies : BattleTargetSide.Enemies;
             selection = new BattleTargetSelection.SideGroup(selectedSide);
         }
@@ -280,12 +278,37 @@ public sealed partial class BattleSession
         {
             selection = new BattleTargetSelection.RandomOnSide(side);
         }
-        return (new(selection, BattleTargetEligibility.CompelledAction, (flags & 1) != 0, BattleTargetReplacement.None), first);
+        return (new(selection, BattleTargetEligibility.CompelledAction, allowsKnockedOutAllies, BattleTargetReplacement.None), first);
     }
 
-    private static bool IsExpandedCompelledTarget(BattleCombatant actor, byte flags)
+    private static (bool Single, bool Both, bool Random, bool AllowsKnockedOutAllies) ReadExpandedCompelledTargetFlags(byte? targetFlags)
     {
-        return actor.IsActive && !actor.Untargetable && !actor.IsEjected && (actor.IsAlive || (flags & 1) != 0 && actor.IsPlayer);
+        byte flags = targetFlags.GetValueOrDefault();
+        return (targetFlags is null || (flags & 0x30) == 0x10, (flags & 0x30) == 0x20, (flags & 2) != 0, (flags & 1) != 0);
+    }
+
+    private static bool MatchesExpandedCompelledTargets(BattleTargetRequest request, BattleCombatant anchor, byte? targetFlags)
+    {
+        (bool selectsSingle, bool selectsBothSides, bool randomizes, bool allowsKnockedOutAllies) = ReadExpandedCompelledTargetFlags(targetFlags);
+        if (request.AllowsKnockedOutAllies != allowsKnockedOutAllies || request.Replacement != BattleTargetReplacement.None || request.OriginalProjection is not null)
+        {
+            return false;
+        }
+
+        // The anchor is retained from admission. Resolve current recipients only when executing the command.
+        BattleTargetSide anchorSide = anchor.Side == BattleSide.Allies ? BattleTargetSide.Allies : BattleTargetSide.Enemies;
+        return request.Selection switch
+        {
+            BattleTargetSelection.RandomOnSide { SamplesOriginalSlots: false } selection => randomizes && selection.Side == anchor.Side && (!selectsBothSides || selection.Side == BattleSide.Enemies),
+            BattleTargetSelection.Explicit selection => !randomizes && selectsSingle && selection.Actors.Length == 1 && selection.Actors[0] == TargetActorReference(anchor),
+            BattleTargetSelection.SideGroup selection => !randomizes && !selectsSingle && selection.Side == (selectsBothSides ? BattleTargetSide.Both : anchorSide),
+            _ => false
+        };
+    }
+
+    private static bool IsExpandedCompelledTarget(BattleCombatant actor, bool allowsKnockedOutAllies)
+    {
+        return actor.IsActive && !actor.Untargetable && !actor.IsEjected && (actor.IsAlive || allowsKnockedOutAllies && actor.IsPlayer);
     }
 
     private byte? SelectNativeAngelWingSpell(BattleCombatant actor)
