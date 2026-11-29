@@ -7,7 +7,7 @@ namespace Memoria.FF8.Runtime;
 public static partial class NativeBattleEffect209Controller
 {
     private const uint CommonAddress = 0x20DFAB8;
-    private const uint GuardianAddress = 0x209FAB8;
+    internal const uint GuardianAddress = 0x209FAB8;
 
     public static NativeBattleModulePoolTask Read(NativeBattleEffect209Frame frame, uint address)
     {

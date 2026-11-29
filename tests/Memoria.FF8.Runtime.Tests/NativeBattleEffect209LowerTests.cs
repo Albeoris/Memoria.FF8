@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect209Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect209Profile;
+using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -31,10 +32,24 @@ public sealed class NativeBattleEffect209LowerTests
     {
         Fixture fixture = new();
         fixture.Frame = NativeBattleEffect209Lower.InitializeGrid7F40(fixture.Frame);
+        fixture.Frame.Memory.GuardianWorkBuffer!.Write(70, [0xCD, 0xAB]).Write(86, [0xEF, 0xBE]);
         NativeBattleEffect209Frame result = NativeBattleEffect209Lower.DrawGrid8250(fixture.Frame, 1, 0x123456, fixture.Inputs());
-        Assert.Equal(1080, fixture.Addressed.Count);
-        Assert.Equal(0x209FAB8u + 56, fixture.Addressed[0].Address);
-        Assert.All(fixture.Addressed, draw => Assert.Equal(0x101A, draw.Bucket));
+        NativeBattleEffect209DrawGrid draw = Assert.Single(fixture.Addressed);
+        Assert.Equal(0x209FAB8u + 56, draw.Address);
+        Assert.Equal(1080, draw.Batch.Attempts.Length);
+        for (int index = 0; index < draw.Batch.Attempts.Length; index++)
+        {
+            NativeBattleGfGeometryAttempt attempt = draw.Batch.Attempts[index];
+            Assert.Equal(index * 96, attempt.ByteOffsetRelative);
+            Assert.Equal(0x101A, attempt.Primitive!.Bucket);
+            Assert.Equal(NativeBattleGfPacketByteState.Untouched, attempt.WriteMask[12]);
+        }
+        NativeBattleGfGeometryAttempt first = draw.Batch.Attempts[0];
+        NativeBattleGfGeometryBatch scalar = NativeBattlePacketBatchWords.ResolveWithKnownness(new([first], first.PacketLength), 0, first.PacketLength, offset => (first.Data[offset], true));
+        Assert.Equal(scalar.Attempts[0].Primitive!.Words, first.Primitive!.Words);
+        Assert.Equal(0xABCDu, first.Primitive.Words[3] >> 16);
+        Assert.Equal(0xBEEFu, U(result.Memory.GuardianWorkBuffer!.Read(84, 4)) >> 16);
+        Assert.Equal(0u, first.Primitive.Words[7] >> 16);
         Assert.Equal(new ushort[] { 2048, 777 }, fixture.ProjectionWrites);
         Assert.Equal(0, result.Memory.PrimitiveProcess!.ByteCursor);
         Assert.Equal(0x2C123456u, U(result.Memory.GuardianWorkBuffer!.Read(60, 4)));
@@ -256,7 +271,7 @@ public sealed class NativeBattleEffect209LowerTests
         public int PointQueries;
         public List<NativeBattleEffect209Operation> Operations = [];
         public List<NativeBattleEffect209DrawBatch> Batches = [];
-        public List<NativeBattleEffect209DrawAddressedTemplate> Addressed = [];
+        public List<NativeBattleEffect209DrawGrid> Addressed = [];
         public List<ushort> ProjectionWrites = [];
         public Fixture(uint callback = 0)
         {
@@ -267,7 +282,7 @@ public sealed class NativeBattleEffect209LowerTests
                 (pool, _) = pool.Append(callback);
                 pool = pool.WriteSlot(0, pool.Slots[0].WriteWord(0x1C, 4096).WriteWord(0x20, 4096));
             }
-            Frame = new(memory, new(209, 208, new(209, Entry, Initializer), null, null) { Pools = [pool] }, new(123), NativeBattleEffect209State.FromColdProcess().WriteDword(GuardianGlobal, 0x209FAB8)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
+            Frame = new(memory, new(209, 208, new(209, Entry, Initializer), null, null) { Pools = [pool] }, new(123), NativeBattleEffect209State.FromColdProcess().WriteDword(GuardianGlobal, 0x209FAB8).WriteModel(CasterGlobal, OriginalOwner(3), OriginalAliases)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
             ImmutableDictionary<uint, NativeBattleStaticMeshResource> meshes = new uint[] { 0xE277B8, 0xE290E0, 0xE29588 }.ToImmutableDictionary(value => value, value => Mesh(value, 4, 3));
             Resources = new(new("fixture", []), new("fixture", []), new("fixture", []), meshes, Enumerable.Repeat(0x404040u, 8).ToImmutableArray(), Enumerable.Repeat(0x404040u, 24).ToImmutableArray(), Enumerable.Repeat(0x404040u, 18).ToImmutableArray(), [], [], [], ImmutableDictionary<int, NativeBattleEffectFileAsset>.Empty, ImmutableDictionary<uint, ImmutableArray<byte>>.Empty.Add(MeshDirectoryAddress, BitConverter.GetBytes(0xE29588u).ToImmutableArray()));
         }
@@ -289,10 +304,11 @@ public sealed class NativeBattleEffect209LowerTests
                 Batches.Add(batch);
                 frame = frame with { Memory = frame.Memory with { PrimitiveProcess = frame.Memory.PrimitiveProcess! with { ByteCursor = frame.Memory.PrimitiveProcess.ByteCursor + batch.Batch.AllocationBytes } } };
             }
-            if (operation is NativeBattleEffect209DrawAddressedTemplate draw)
+            if (operation is NativeBattleEffect209DrawGrid draw)
             {
                 Addressed.Add(draw);
-                frame = frame with { Memory = frame.Memory with { GuardianWorkBuffer = frame.Memory.GuardianWorkBuffer!.Write(checked((int)(draw.Address - 0x209FAB8)), draw.Data40.Read(0, 40)) } };
+                NativeBattleEffectPacketWrite written = NativeBattleGuardianWorkPacketArena.Append(frame.Memory, checked((int)(draw.Address - 0x209FAB8)), NativeBattleLogicalOrdering.Clear(), draw.Batch, flags20: 1);
+                frame = frame with { Memory = written.Memory };
             }
             return frame;
         });

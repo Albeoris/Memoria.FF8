@@ -29,7 +29,7 @@ public sealed record NativeBattleEffect209SetViewTranslationY(short Value) : Nat
 public sealed record NativeBattleEffect209CommonTextureLoad508630(uint SourceAddress, uint CompletionAddress) : NativeBattleEffect209Operation;
 public sealed record NativeBattleEffect209DrawBatch(NativeBattleGfGeometryBatch Batch, uint CursorGlobal, ushort Flags = 0) : NativeBattleEffect209Operation;
 public sealed record NativeBattleEffect209SetProjectionH(ushort Value) : NativeBattleEffect209Operation;
-public sealed record NativeBattleEffect209DrawAddressedTemplate(uint Address, NativeBattleEffectArena Data40, int Bucket, ushort Flags = 1) : NativeBattleEffect209Operation;
+public sealed record NativeBattleEffect209DrawGrid(uint Address, NativeBattleGfGeometryBatch Batch) : NativeBattleEffect209Operation;
 public sealed record NativeBattleEffect209CaptureStage7D30 : NativeBattleEffect209Operation;
 public sealed record NativeBattleEffect209SetStageFlags2(bool Enabled) : NativeBattleEffect209Operation;
 public sealed record NativeBattleEffect209PublishColor(uint Address, uint Color) : NativeBattleEffect209Operation;

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using static Memoria.FF8.Runtime.NativeBattleEffect209Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect209Profile;
 
@@ -6,6 +7,10 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleEffect209Lower
 {
+    private const int GridTemplateLength = 40;
+    private const int GridRecordLength = 96;
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> GridTemplateWriteMask = CreateGridTemplateWriteMask();
+
     public static NativeBattleEffect209Frame InitializeGrid7F40(NativeBattleEffect209Frame frame)
     {
         for (int row = 0; row < GridRows; row++)
@@ -14,32 +19,49 @@ public static partial class NativeBattleEffect209Lower
             {
                 uint address = GridAddress + (uint)((row * GridColumns + column) * 12);
                 ushort edge = (ushort)((row is 0 or 27 ? 1 : 0) | (column is 0 or 40 ? 2 : 0));
-                frame = frame with { State = frame.State.WriteWord(address + 4, unchecked((ushort)(-164 + column * 8))).WriteWord(address + 6, unchecked((ushort)(-112 + row * 8))).WriteWord(address + 8, 0).WriteWord(address + 10, edge) };
+                frame.State.WriteWord(address + 4, unchecked((ushort)(-164 + column * 8)));
+                frame.State.WriteWord(address + 6, unchecked((ushort)(-112 + row * 8)));
+                frame.State.WriteWord(address + 8, 0);
+                frame.State.WriteWord(address + 10, edge);
             }
         }
-        uint cursor = frame.State.ReadDword(GuardianGlobal);
+        NativeBattleGuardianWorkBuffer work = frame.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect209 requires its current screen template bank.");
+        work.Validate();
+        int cursor = checked((int)(frame.State.ReadDword(GuardianGlobal) - GuardianAddress));
+        Span<byte> record = stackalloc byte[GridRecordLength];
         for (int row = 0; row < 27; row++)
         {
             for (int column = 0; column < 40; column++)
             {
                 uint grid = GridAddress + (uint)((row * 41 + column) * 12);
-                NativeBattleEffectArena record = ReadBytes(frame, cursor, 96);
-                record = Put(Put(Put(Put(record, 0, grid), 4, grid + 12), 8, grid + 492), 12, grid + 504);
+                work.Arena.ReadInto(cursor, record);
+                BinaryPrimitives.WriteUInt32LittleEndian(record, grid);
+                BinaryPrimitives.WriteUInt32LittleEndian(record[4..], grid + GridStride);
+                BinaryPrimitives.WriteUInt32LittleEndian(record[8..], grid + GridColumns * GridStride);
+                BinaryPrimitives.WriteUInt32LittleEndian(record[12..], grid + (GridColumns + 1) * GridStride);
                 for (int side = 0; side < 2; side++)
                 {
-                    int offset = 16 + side * 40;
+                    int offset = 16 + side * GridTemplateLength;
                     int x = column * 8;
                     int y = row * 8;
                     byte left = unchecked((byte)(x & 63));
                     byte right = unchecked((byte)((x & 63) + (column == 39 ? 7 : 8)));
                     byte top = (byte)y;
                     byte bottom = (byte)(row == 26 ? 215 : y + 8);
-                    record = Put(Put(record, offset, 0x09000000), offset + 4, 0x2C808080);
-                    record = record.Write(offset + 12, [left, top]).Write(offset + 20, [right, top]).Write(offset + 28, [left, bottom]).Write(offset + 36, [right, bottom]);
-                    record = Word(record, offset + 22, unchecked((ushort)(((x >> 6) + 25) | 0x120)));
+                    BinaryPrimitives.WriteUInt32LittleEndian(record[offset..], 0x09000000);
+                    BinaryPrimitives.WriteUInt32LittleEndian(record[(offset + 4)..], 0x2C808080);
+                    record[offset + 12] = left;
+                    record[offset + 13] = top;
+                    record[offset + 20] = right;
+                    record[offset + 21] = top;
+                    record[offset + 28] = left;
+                    record[offset + 29] = bottom;
+                    record[offset + 36] = right;
+                    record[offset + 37] = bottom;
+                    BinaryPrimitives.WriteUInt16LittleEndian(record[(offset + 22)..], unchecked((ushort)(((x >> 6) + 25) | 0x120)));
                 }
-                frame = WriteBytes(frame, cursor, record, 96);
-                cursor += 96;
+                work.Write(cursor, record);
+                cursor += GridRecordLength;
             }
         }
         return frame;
@@ -72,7 +94,7 @@ public static partial class NativeBattleEffect209Lower
             int distance = NativeBattleRayBomb10Geometry.Sqrt56BEC0(unchecked(dx * dx + dy * dy));
             int cosine = NativeBattleCameraMath.Cosine(unchecked(distance * 96 - phase)) - 4096;
             int scale = unchecked((radius - distance) * amplitude) / radius;
-            frame = frame with { State = frame.State.WriteWord(address + 8, unchecked((ushort)(unchecked(cosine * scale) >> 13))) };
+            frame.State.WriteWord(address + 8, unchecked((ushort)(unchecked(cosine * scale) >> 13)));
         }
         return Release(frame, 12);
     }
@@ -87,33 +109,74 @@ public static partial class NativeBattleEffect209Lower
         frame = LoadMatrix(frame, NativeBattlePackedMatrix32.FromMatrix(matrix, null));
         frame = inputs.Execute(frame, new NativeBattleEffect209SetProjectionH(2048));
         NativeBattleCameraProjection projection = inputs.ReadProjection(frame) with { FocalLength = 2048 };
+        NativeBattleGeometry.LoadedVector0ProjectionAccumulator registers = new(Registers(frame), matrix);
+        short dqa = frame.Memory.ScriptedGraphics!.Dqa;
+        int dqb = frame.Memory.ScriptedGraphics.Dqb;
         for (int index = 0; index < GridRows * GridColumns; index++)
         {
-            uint address = GridAddress + (uint)(index * 12);
-            NativeBattleEffectArena point = frame.State.ReadView(address + 4, 8);
-            NativeBattleGeometryRegisterStep registers = NativeBattleGeometry.ProjectSingle(NativeBattleGeometry.LoadVector(Registers(frame), 0, Vector(point), unchecked((short)frame.State.ReadWord(address + 10))), projection, frame.Memory.ScriptedGraphics!.Dqa, frame.Memory.ScriptedGraphics.Dqb);
-            frame = Publish(frame, registers);
-            uint screen = registers.Geometry.Sxy[2]!.Value;
+            uint address = GridAddress + (uint)(index * GridStride);
+            NativeBattleVector point = new(unchecked((short)frame.State.ReadWord(address + 4)), unchecked((short)frame.State.ReadWord(address + 6)), unchecked((short)frame.State.ReadWord(address + 8)));
+            uint screen = registers.Project(point, projection, dqa, dqb, unchecked((short)frame.State.ReadWord(address + 10))).Projected.Screen;
             ushort x = unchecked((ushort)(unchecked((short)screen) >> 3));
             ushort y = unchecked((ushort)(unchecked((short)(screen >> 16)) >> 3));
-            frame = frame with { State = frame.State.WriteDword(address, (uint)x | (uint)y << 16) };
+            frame.State.WriteDword(address, (uint)x | (uint)y << 16);
         }
+        frame = Publish(frame, registers.Publish());
         frame = inputs.Execute(frame, new NativeBattleEffect209SetProjectionH(unchecked((ushort)inputs.ReadScalarFocal(frame))));
+
+        NativeBattleGuardianWorkBuffer work = frame.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect209 requires its current screen template bank.");
+        work.Validate();
         uint recordAddress = frame.State.ReadDword(GuardianGlobal);
-        for (int index = 0; index < 27 * 40; index++)
+        uint firstPacketAddress = checked(recordAddress + (uint)(16 + side * GridTemplateLength));
+        int packetOffset = checked((int)(firstPacketAddress - GuardianAddress));
+        const int count = (GridRows - 1) * (GridColumns - 1);
+        ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>(count);
+        Span<byte> packet = stackalloc byte[GridTemplateLength];
+        Span<bool> known = stackalloc bool[GridTemplateLength];
+        using IDisposable sceneCapture = NativeBattleSceneCapture.Begin(NativeBattleSceneCaptureKind.Image, 576, 256);
+        for (int index = 0; index < count; index++)
         {
-            NativeBattleEffectArena record = ReadBytes(frame, recordAddress, 96);
-            uint packetAddress = recordAddress + 16 + (uint)(side * 40);
-            NativeBattleEffectArena packet = ReadBytes(frame, packetAddress, 40);
-            packet = Put(packet, 4, color | 0x2C000000);
+            int recordOffset = checked((int)(recordAddress - GuardianAddress));
+            work.Arena.ReadWithKnownness(packetOffset, packet, known);
+            BinaryPrimitives.WriteUInt32LittleEndian(packet[4..], color | 0x2C000000);
             for (int corner = 0; corner < 4; corner++)
             {
-                uint pointer = U(record, corner * 4);
-                packet = Put(packet, 8 + corner * 8, frame.State.ReadDword(pointer));
+                uint pointer = work.Arena.ReadUInt32(recordOffset + corner * 4);
+                BinaryPrimitives.WriteUInt32LittleEndian(packet[(8 + corner * 8)..], frame.State.ReadDword(pointer));
             }
-            frame = inputs.Execute(frame, new NativeBattleEffect209DrawAddressedTemplate(packetAddress, packet, 0x101A));
-            recordAddress += 96;
+            if (known.Slice(12, 4).Contains(false) || known.Slice(20, 4).Contains(false) || known.Slice(28, 2).Contains(false) || known.Slice(36, 2).Contains(false))
+            {
+                throw new NotSupportedException("Native command consumes an unobserved packet byte.");
+            }
+            ImmutableArray<uint>.Builder words = ImmutableArray.CreateBuilder<uint>(GridTemplateLength / 4);
+            for (int offset = 0; offset < GridTemplateLength; offset += 4)
+            {
+                words.Add(BinaryPrimitives.ReadUInt32LittleEndian(packet[offset..]));
+            }
+            // FT4 consumes the CLUT and texture page in the first two UV words.
+            words[7] &= ushort.MaxValue;
+            words[9] &= ushort.MaxValue;
+            NativeBattleGeometryPrimitive primitive = new(0x101A, words.MoveToImmutable(), []);
+            int relative = index * GridRecordLength;
+            if (frame.PresentationIdentity is { } identity)
+            {
+                primitive = NativeBattleCinematicCapturePresentation.Discrete(primitive, identity with { ResourceGeneration = checked(firstPacketAddress + (uint)relative), Primitive = 0 });
+            }
+            attempts.Add(new(relative, ImmutableArray.Create<byte>(packet), GridTemplateWriteMask, primitive));
+            packetOffset += GridRecordLength;
+            recordAddress += GridRecordLength;
         }
-        return frame;
+        return inputs.Execute(frame, new NativeBattleEffect209DrawGrid(firstPacketAddress, new(attempts.MoveToImmutable(), (count - 1) * GridRecordLength + GridTemplateLength)));
+    }
+
+    private static ImmutableArray<NativeBattleGfPacketByteState> CreateGridTemplateWriteMask()
+    {
+        NativeBattleGfPacketByteState[] mask = new NativeBattleGfPacketByteState[GridTemplateLength];
+        mask.AsSpan(4, 4).Fill(NativeBattleGfPacketByteState.Known);
+        for (int corner = 0; corner < 4; corner++)
+        {
+            mask.AsSpan(8 + corner * 8, 4).Fill(NativeBattleGfPacketByteState.Known);
+        }
+        return ImmutableArray.CreateRange(mask);
     }
 }

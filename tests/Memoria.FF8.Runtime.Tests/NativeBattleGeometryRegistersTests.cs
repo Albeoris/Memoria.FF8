@@ -274,8 +274,9 @@ public sealed class NativeBattleGeometryRegistersTests
                 NativeBattleVector point = points[index % points.Length];
                 NativeBattleVector sequentialPoint = scaled ? Scale(point, sequentialScaleX) : point;
                 NativeBattleVector accumulatedPoint = scaled ? Scale(point, accumulatedScaleX) : point;
-                sequential = NativeBattleGeometry.ProjectSingle(NativeBattleGeometry.LoadVector(sequential, 0, sequentialPoint, 0), Projection(511), dqa, dqb);
-                NativeBattleModuleDepthCueVertex projected = accumulator.Project(accumulatedPoint, Projection(511), dqa, dqb);
+                short w = scaled ? (short)index : (short)0;
+                sequential = NativeBattleGeometry.ProjectSingle(NativeBattleGeometry.LoadVector(sequential, 0, sequentialPoint, w), Projection(511), dqa, dqb);
+                NativeBattleModuleDepthCueVertex projected = accumulator.Project(accumulatedPoint, Projection(511), dqa, dqb, w);
                 Assert.Equal(sequential.Geometry.Sxy[2], projected.Projected.Screen);
                 Assert.Equal(sequential.Geometry.Sz[3], projected.Projected.Depth);
                 Assert.Equal(sequential.Colors.Flags, projected.Projected.Flags);

@@ -7,7 +7,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleEffect209Frame ExecuteNativeEffect209Operation(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame current, NativeBattleEffect209Operation operation, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs)
+    private NativeBattleEffect209Frame ExecuteNativeEffect209Operation(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame current, NativeBattleEffect209Operation operation, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs, NativeBattleEffectPresentationPackets.Collector packets)
     {
         switch (operation)
         {
@@ -95,11 +95,11 @@ public sealed partial class BattlePresentationProcess
                 graphics = graphics with { Auxiliary = auxiliary };
                 return current;
             case NativeBattleEffect209DrawBatch draw:
-                return DeliverNativeEffect209Batch(ref graphics, current, draw);
-            case NativeBattleEffect209DrawAddressedTemplate draw:
-                return DeliverNativeEffect209Template(ref graphics, current, draw);
+                return DeliverNativeEffect209Batch(ref graphics, current, draw, packets);
+            case NativeBattleEffect209DrawGrid draw:
+                return DeliverNativeEffect209Grid(ref graphics, current, draw, packets);
             case NativeBattleEffect209CaptureStage7D30:
-                return CaptureNativeEffect209Stage(ref graphics, current, resources, inputs);
+                return CaptureNativeEffect209Stage(ref graphics, current, resources, inputs, packets);
             default:
                 throw new NotSupportedException($"Effect209 emitted unsupported service {operation.GetType().Name}.");
         }

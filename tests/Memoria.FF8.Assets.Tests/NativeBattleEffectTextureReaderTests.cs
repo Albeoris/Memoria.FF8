@@ -130,6 +130,25 @@ public sealed class NativeBattleEffectTextureReaderTests
         Assert.Equal(new Rgba32(0, 255, 0, 255), current[0, 0]);
     }
 
+    [Theory]
+    [InlineData(NativeBattlePcDirectTextureFormat.Rgb555)]
+    [InlineData(NativeBattlePcDirectTextureFormat.Rgb565)]
+    public void Retained_direct16_subregion_decodes_the_same_device_colors_as_VRAM(NativeBattlePcDirectTextureFormat format)
+    {
+        const int startX = 64;
+        const int startY = 256;
+        NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess() with
+        {
+            VramRegions = [new(2 * (startY * 1024 + startX), [0, 0, 0x1F, 0, 0, 0xFC, 0xFF, 0xFF]), new(2 * ((startY + 1) * 1024 + startX), [0, 0, 0xE0, 3, 0x20, 0, 1, 0x80])]
+        };
+        NativeBattlePcTextureWindowPixels words = NativeBattlePcTextureWindowPixels.Capture(81, new(0, 0, 8, 8), state);
+        const ushort page = 0x111;
+        PixelImage expected = NativeBattleEffectTextureReader.DecodePcRegion(state, page, 0, 1, 0, 3, 2, directTextureFormat: format);
+        PixelImage retained = NativeBattleEffectTextureReader.DecodePcRegion(state, page, 0, 1, 0, 3, 2, out NativeBattlePcPaletteReceipt? palette, directTextureFormat: format, pixelWords: words);
+        Assert.Equal(expected.Pixels, retained.Pixels);
+        Assert.Null(palette);
+    }
+
     [Fact]
     public void OriginalFireSpriteResourcesUseTheirOwnDynamicFrameDirectories()
     {

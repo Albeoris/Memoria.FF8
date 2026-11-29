@@ -21,8 +21,8 @@ public sealed record NativeBattleEffect209State([property: JsonRequired] NativeB
 
     public byte[] Read(uint address, int length) => ReadView(address, length).Read(0, length);
     public byte[] ReadBytes(uint address, int length) => Read(address, length);
-    public ushort ReadWord(uint address) => BinaryPrimitives.ReadUInt16LittleEndian(Read(address, 2));
-    public uint ReadDword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(Read(address, 4));
+    public ushort ReadWord(uint address) => Storage.ReadUInt16(Require(address, 2));
+    public uint ReadDword(uint address) => Storage.ReadUInt32(Require(address, 4));
     public NativeBattleEffect209State Write(uint address, ReadOnlySpan<byte> bytes)
     {
         int offset = Require(address, bytes.Length);

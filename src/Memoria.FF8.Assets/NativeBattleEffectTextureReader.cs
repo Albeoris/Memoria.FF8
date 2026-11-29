@@ -115,6 +115,43 @@ public static partial class NativeBattleEffectTextureReader
         return DecodeRegionCore(state, texturePage, clut, u, v, width, height, true, alternatePaletteShift, directTextureFormat, pixelWords, true, out paletteReceipt);
     }
 
+    private static PixelImage DecodeRetainedPcDirectRegion(NativeBattlePcTextureWindowPixels words, int x, int y, int width, int height, NativeBattlePcDirectTextureFormat format)
+    {
+        Rgba32[] colors = format switch
+        {
+            NativeBattlePcDirectTextureFormat.Rgb555 => DirectColors555.Value,
+            NativeBattlePcDirectTextureFormat.Rgb565 => DirectColors565.Value,
+            _ => throw new NotSupportedException("Native4675C0 requires an explicit observed RGB555 or RGB565 device-format selection.")
+        };
+        PixelImage image = new(width, height);
+        int start = ((y - words.Y) * words.Width + x - words.X) * 2;
+        for (int row = 0; row < height; row++)
+        {
+            ReadOnlySpan<byte> source = words.Data.AsSpan(start + row * words.Width * 2, width * 2);
+            Span<Rgba32> destination = image.Pixels.AsSpan(row * width, width);
+            for (int column = 0; column < destination.Length; column++)
+            {
+                int color = BinaryPrimitives.ReadUInt16LittleEndian(source[(column * 2)..]) & 0x7FFF;
+                destination[column] = colors[color];
+            }
+        }
+        return image;
+    }
+
+    private static readonly Lazy<Rgba32[]> DirectColors555 = new(() => BuildDirectColors(NativeBattlePcDirectTextureFormat.Rgb555));
+    private static readonly Lazy<Rgba32[]> DirectColors565 = new(() => BuildDirectColors(NativeBattlePcDirectTextureFormat.Rgb565));
+
+    private static Rgba32[] BuildDirectColors(NativeBattlePcDirectTextureFormat format)
+    {
+        Rgba32[] colors = new Rgba32[1 << 15];
+        for (int color = 0; color < colors.Length; color++)
+        {
+            uint packed = NativeBattlePcDirectTexture.DecodeArgb((ushort)color, format);
+            colors[color] = new((byte)(packed >> 16), (byte)(packed >> 8), (byte)packed, (byte)(packed >> 24));
+        }
+        return colors;
+    }
+
     private static PixelImage DecodeRegionCore(NativeBattleEffectTextureState state, ushort texturePage, ushort clut, int u, int v, int width, int height, bool pcPalette, byte? alternatePaletteShift, NativeBattlePcDirectTextureFormat? directTextureFormat, NativeBattlePcTextureWindowPixels? pixelWords, bool capturePalette, out NativeBattlePcPaletteReceipt? paletteReceipt)
     {
         paletteReceipt = null;
@@ -130,6 +167,12 @@ public static partial class NativeBattleEffectTextureReader
         state.Validate();
         int pageX = (texturePage & 15) * 64;
         int pageY = (texturePage & 16) * 16;
+        if (depth == 2 && pcPalette && pixelWords is not null && u + width <= 256 && v + height <= 256 &&
+            pageX + u >= pixelWords.X && pageX + u + width <= pixelWords.X + pixelWords.Width &&
+            pageY + v >= pixelWords.Y && pageY + v + height <= pixelWords.Y + pixelWords.Height)
+        {
+            return DecodeRetainedPcDirectRegion(pixelWords, pageX + u, pageY + v, width, height, directTextureFormat!.Value);
+        }
         int paletteX = (clut & 63) * 16;
         int paletteY = (pcPalette ? clut & 0x7FFF : clut) >> 6;
         PixelImage image = new(width, height);

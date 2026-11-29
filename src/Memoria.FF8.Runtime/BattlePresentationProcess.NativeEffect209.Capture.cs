@@ -4,7 +4,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleEffect209Frame CaptureNativeEffect209Stage(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame frame, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs)
+    private NativeBattleEffect209Frame CaptureNativeEffect209Stage(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame frame, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs, NativeBattleEffectPresentationPackets.Collector packets)
     {
         using IDisposable sceneCapture = NativeBattleSceneCapture.Begin(NativeBattleSceneCaptureKind.Source, 576, 256);
         frame = frame with { Memory = NativeBattleGravija214Environment.Clear45BEE0(frame.Memory, new(576, 256, 320, 216), 0, 0, 0) };
@@ -27,7 +27,7 @@ public sealed partial class BattlePresentationProcess
                 minimum = Math.Min(minimum, resources.StageDepthRows[index].TableBaseBucket);
             }
         }
-        frame = EmitEnvironment(ref graphics, frame, 0, 0, minimum);
+        frame = EmitEnvironment(ref graphics, frame, 0, 0, minimum, packets);
         for (int index = 0; index < 4; index++)
         {
             stage = NativeStage ?? throw new InvalidDataException("Effect209 capture lost its current stage rows.");
@@ -80,11 +80,11 @@ public sealed partial class BattlePresentationProcess
                 frame = frame with { Memory = frame.Memory with { PrimitiveProcess = process } };
             }
         }
-        frame = EmitEnvironment(ref graphics, frame, 576, 256, 0x1121);
+        frame = EmitEnvironment(ref graphics, frame, 576, 256, 0x1121, packets);
         return frame with { Staging = NativeBattleTemporaryMemory.Release5082D0(frame.Staging!, 44) };
     }
 
-    private static NativeBattleEffect209Frame EmitEnvironment(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame frame, short x, short y, int bucket)
+    private static NativeBattleEffect209Frame EmitEnvironment(ref NativeBattleGraphicsState graphics, NativeBattleEffect209Frame frame, short x, short y, int bucket, NativeBattleEffectPresentationPackets.Collector packets)
     {
         NativeBattlePrimitiveProcess process = frame.Memory.PrimitiveProcess ?? throw new NotSupportedException("Effect209 capture requires its ordinary packet process.");
         int cursor = process.ByteCursor ?? throw new NotSupportedException("Effect209 capture requires its actual ordinary cursor.");
@@ -99,6 +99,6 @@ public sealed partial class BattlePresentationProcess
         }
         ImmutableArray<byte> environment = process.Software?.EnvironmentBuffers?.CurrentGlobal ?? throw new NotSupportedException("Effect209 capture requires its actual current DRAWENV.");
         NativeBattleGfGeometryBatch batch = NativeBattleEffect209CapturePackets.Environment7E90(retained, environment, x, y, bucket);
-        return DeliverNativeEffect209Batch(ref graphics, frame, new(batch, 0x1D8E054));
+        return DeliverNativeEffect209Batch(ref graphics, frame, new(batch, 0x1D8E054), packets);
     }
 }

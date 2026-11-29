@@ -22,6 +22,7 @@ public static class NativeBattleGeometry
         private uint? sz2;
         private uint? sz3;
         private NativeBattleVector lastVector;
+        private short lastW;
         private NativeBattleModuleProjectionObservation lastObservation;
         private ProjectionControls lastControls;
 
@@ -32,7 +33,7 @@ public static class NativeBattleGeometry
             this.matrix = matrix;
         }
 
-        internal NativeBattleModuleDepthCueVertex Project(NativeBattleVector vector, NativeBattleCameraProjection projection, short dqa, int dqb)
+        internal NativeBattleModuleDepthCueVertex Project(NativeBattleVector vector, NativeBattleCameraProjection projection, short dqa, int dqb, short w = 0)
         {
             if (!projected)
             {
@@ -55,6 +56,7 @@ public static class NativeBattleGeometry
             sz2 = sz3;
             sz3 = observed.Projected.Depth;
             lastVector = vector;
+            lastW = w;
             lastObservation = observed;
             lastControls = controls;
             projected = true;
@@ -68,7 +70,7 @@ public static class NativeBattleGeometry
                 return initial;
             }
             Span<byte?> bytes = stackalloc byte?[8];
-            PackVector(bytes, lastVector, 0);
+            PackVector(bytes, lastVector, lastW);
             return PublishProjectionState(initial, lastObservation, lastControls, [sxy0, sxy1, sxy2], [sz0, sz1, sz2, sz3], CaptureVector0(bytes));
         }
     }
