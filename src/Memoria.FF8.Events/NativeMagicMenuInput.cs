@@ -17,9 +17,13 @@ public static class NativeMagicMenuInput
         return (source, spell, target);
     }
 
-    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null)
+    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null, NativeInputConfiguration? input = null)
     {
         var selection = Validate(action);
+        if (action.Kind == PlayerActionKind.UseFieldMagic && NativeFieldMenuSeals.Blocks(action.Kind, input))
+        {
+            return vitals;
+        }
         int source = selection.Source;
         if (action.Kind == PlayerActionKind.UseFieldMagic && vitals.MagicSystem.SharedMagicStock)
         {
@@ -33,7 +37,16 @@ public static class NativeMagicMenuInput
         {
             throw new InvalidOperationException("Magic input selected a character outside the current native menu roster.");
         }
-        return action.Kind == PlayerActionKind.UseFieldMagic ? vitals.CastFieldMagic(source, selection.Spell, selection.Target, sourceRules ?? throw new NotSupportedException("Field magic requires the caster's authenticated kernel statistic inputs."), out _) : vitals.TransferMagic(selection.Source, selection.Spell, selection.Target, action.Value, out _);
+        if (action.Kind == PlayerActionKind.TransferMagic)
+        {
+            return vitals.TransferMagic(selection.Source, selection.Spell, selection.Target, action.Value, out _);
+        }
+        BattleNativePlayerStatRules rules = sourceRules ?? throw new NotSupportedException("Field magic requires the caster's authenticated kernel statistic inputs.");
+        if (input?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true && NativeCharacterVitals.IsFieldResurrectionMagic(rules.MagicRecords[selection.Spell][7]))
+        {
+            return vitals;
+        }
+        return vitals.CastFieldMagic(source, selection.Spell, selection.Target, rules, out _);
     }
 }
 
@@ -51,7 +64,7 @@ public sealed partial class EventEngine
         }
         NativeCharacterVitals source = services.CharacterVitals ?? throw new NotSupportedException("Magic input requires authentic saved characters.");
         BattleNativePlayerStatRules? rules = action.Kind == PlayerActionKind.UseFieldMagic ? ReadFieldMagicStatRules?.Invoke(source, NativeMagicMenuInput.Validate(action).Source) : null;
-        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row));
+        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row), services.InputConfiguration);
         if (activeMenu)
         {
             PublishPartyMenuCallback(next, services.Economy!, services.ShotAvailability!, services.SalaryPresentation!.Advance(1), advanceVibration: true);

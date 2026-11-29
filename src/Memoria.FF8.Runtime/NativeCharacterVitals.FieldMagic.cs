@@ -4,6 +4,8 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeCharacterVitals
 {
+    public static bool IsFieldResurrectionMagic(int attackType) => attackType is 5 or 6;
+
     /// <summary>Native4F02F0 case22 and4F66B0/4F6770: successful field effects consume one saved stock, without battle RNG.</summary>
     public NativeCharacterVitals CastFieldMagic(int sourceRow, int magicId, int targetRow, BattleNativePlayerStatRules sourceRules, out bool used)
     {

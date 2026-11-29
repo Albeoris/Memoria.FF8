@@ -47,6 +47,10 @@ public sealed partial class EventEngine
     public PlayerActionResult Apply(PlayerAction action)
     {
         ArgumentNullException.ThrowIfNull(action);
+        if (NativeFieldMenuSeals.Blocks(action.Kind, services.InputConfiguration))
+        {
+            return new PlayerActionResult(false, NextTrigger, 0, NativeFieldMenuSeals.BlockedMessage);
+        }
         if (HasAbilityShop || action.Kind is PlayerActionKind.OpenCallShop or PlayerActionKind.OpenJunkShop or PlayerActionKind.CloseAbilityShop)
         {
             bool accepted = ApplyAbilityShop(action, worldMenuAvailable: false);

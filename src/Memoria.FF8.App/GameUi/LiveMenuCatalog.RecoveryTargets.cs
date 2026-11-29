@@ -11,7 +11,7 @@ public sealed partial class LiveMenuCatalog
         {
             return result;
         }
-        if (item.Type is 1 or 2 or 4 or 5 && ((state.InputConfiguration?.CommandRestrictions ?? 0) & 0x40) != 0)
+        if (item.IsResurrectionItem && state.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true)
         {
             return result;
         }
@@ -56,7 +56,7 @@ public sealed partial class LiveMenuCatalog
     public Dictionary<string, int> MagicRecoveryTargetScores(GameState state, int magicId)
     {
         Dictionary<string, int> result = new(StringComparer.Ordinal);
-        if (state.Scene is not (SceneKind.Field or SceneKind.WorldMap) || state.CharacterVitals is not { } vitals || !IsFieldMagic(magicId))
+        if (state.Scene is not (SceneKind.Field or SceneKind.WorldMap) || state.CharacterVitals is not { } vitals || !IsFieldMagic(magicId, state.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None))
         {
             return result;
         }

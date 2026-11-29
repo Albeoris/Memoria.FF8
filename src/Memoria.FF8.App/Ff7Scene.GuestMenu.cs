@@ -60,7 +60,7 @@ internal sealed partial class Ff7Scene
     {
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(envelope);
         GameState state = ReadGuestMenuState(document);
-        MenuData data = LiveMenuData.Build(state, document.Progression!.SceneFacts?.Names, guestMenuCatalog, placeId: document.Progression.SceneFacts?.PlaceId);
+        MenuData data = LiveMenuData.Build(state with { InputConfiguration = null }, document.Progression!.SceneFacts?.Names, guestMenuCatalog, placeId: document.Progression.SceneFacts?.PlaceId);
         NativeRefinementMenuProjection.Augment(data, state, guestMenuAssets!.ReadNativeRefinementDefinitions(), guestMenuCatalog!);
         data.SeeDRank = document.Progression.Clocks.SeeD is { SalaryUiEnabled: true } seed ? seed.RankPoints / 100 : null;
         data.ShowSeeDRank = data.SeeDRank.HasValue;

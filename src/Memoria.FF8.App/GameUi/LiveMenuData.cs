@@ -37,6 +37,7 @@ public static class LiveMenuData
         {
             PartyCapacity = BattlePartySelectionPolicy.ResolveCapacity(state, Math.Max(3, state.GameplayPreferences.BattleAllyCount)),
             PartyRestriction = state.GameplayPreferences.BattleAllyCount > 3 ? BattlePartySelectionPolicy.GetRestriction(state) : BattlePartySelectionRestriction.None,
+            CommandSeals = state.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None,
             SharedMagicStock = state.CharacterVitals?.MagicSystem.SharedMagicStock == true,
             PlayTime = state.Playtime is { } playtime ? TimeSpan.FromSeconds(playtime.Seconds) : null,
             Location = catalog?.LocationName(state, placeId) ?? Text("common.unavailable", "Unavailable"),
@@ -47,21 +48,24 @@ public static class LiveMenuData
         {
             result.SupportedActions.Add("angelo-learn");
         }
+        bool itemSealed = result.CommandSeals.HasFlag(NativeCommandSeal.Item);
+        bool resurrectionSealed = result.CommandSeals.HasFlag(NativeCommandSeal.Resurrection);
         if (junction is null && state.Economy is { } economy)
         {
             economy.Validate();
             result.Currency = checked((int)economy.Gil);
-            if (state.Scene is SceneKind.Field or SceneKind.WorldMap)
+            if (!itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap)
             {
                 result.SupportedActions.Add("item-sort");
             }
             bool restAllowed = NativeFieldItemContext.AllowsRest(state.Scene, state.WorldControls?.Menu209);
             foreach (NativeItemStock item in economy.Items.Where(item => item.ItemId != 0 && item.Count != 0))
             {
-                bool canUseInMenu = state.Scene is SceneKind.Field or SceneKind.WorldMap;
+                bool canUseInMenu = !itemSealed && state.Scene is SceneKind.Field or SceneKind.WorldMap;
                 MenuItemDefinition? effective = catalog?.ItemDefinition(item.ItemId);
                 UiImageSource? useImage = canUseInMenu && effective?.Use is not null ? new UiImageSource(UiImageKind.ItemUseImage, item.ItemId) : null;
                 NativeFieldItem? definition = useImage.HasValue ? null : effective?.NativeUse;
+                bool revivalBlocked = resurrectionSealed && definition?.IsResurrectionItem == true;
                 result.Items.Add(new MenuItem
                 {
                     Id = $"item-{item.ItemId}",
@@ -72,7 +76,7 @@ public static class LiveMenuData
                     NativeMagazinePages = canUseInMenu && !useImage.HasValue ? catalog?.MagazinePages(item.ItemId) ?? [] : [],
                     NativeMagazinePageUnavailableReasons = useImage.HasValue ? [] : catalog?.MagazineUnavailableReasons(item.ItemId, state) ?? [],
                     Description = catalog?.ItemDescription(item.ItemId) ?? Text("projection.item.effect-unavailable", "Item effect unavailable; using, discarding and refining are unsupported."),
-                    NativeFieldUseSupported = canUseInMenu && definition is not null && (definition.SupportsNameUse && (definition.Type != 13 || state.PocketStation?.ChocoboName is not null || names?.ContainsKey(GameNames.BokoSubject) == true || SavedName(state, GameNames.BokoSubject) is not null) || definition.SupportsBattleUse && state.CharacterVitals?.DreamEnabled == false && !MenuBattleTimerBlocked(state) || definition.SupportsCharacterUse || definition.SupportsGuardianForceUse || definition.SupportsInventoryUse || definition.SupportsRestUse && restAllowed || definition.CanLearnBlueMagic(state.LimitProgress) && state.CharacterVitals?.DreamEnabled == false),
+                    NativeFieldUseSupported = canUseInMenu && !revivalBlocked && definition is not null && (definition.SupportsNameUse && (definition.Type != 13 || state.PocketStation?.ChocoboName is not null || names?.ContainsKey(GameNames.BokoSubject) == true || SavedName(state, GameNames.BokoSubject) is not null) || definition.SupportsBattleUse && state.CharacterVitals?.DreamEnabled == false && !MenuBattleTimerBlocked(state) || definition.SupportsCharacterUse || definition.SupportsGuardianForceUse || definition.SupportsInventoryUse || definition.SupportsRestUse && restAllowed || definition.CanLearnBlueMagic(state.LimitProgress) && state.CharacterVitals?.DreamEnabled == false),
                     NativeFieldBattleUse = definition?.SupportsBattleUse == true,
                     NativeFieldNameConfirmation = definition?.Type is 12 or 13,
                     NativeFieldNameSubject = definition?.Type switch { 12 => 2, 13 => GameNames.BokoSubject, _ => null },
@@ -336,7 +340,7 @@ public static class LiveMenuData
                     magic.JunctionAvailable = owner is null || owner == row;
                     magic.Description = string.Join(" · ", new[] { magic.JunctionBaseDescription, magic.AccessPresentation }.Where(value => value.Length > 0));
                     result.Magic.Add(magic);
-                    if (state.Scene is SceneKind.Field or SceneKind.WorldMap && character.CurrentHp is not null && catalog?.IsFieldMagic(stock.SpellId) == true && caster is not null && quote.Allowed)
+                    if (state.Scene is SceneKind.Field or SceneKind.WorldMap && character.CurrentHp is not null && catalog?.IsFieldMagic(stock.SpellId, result.CommandSeals) == true && caster is not null && quote.Allowed)
                     {
                         result.SupportedActions.Add($"magic-use:{magicId}");
                     }
@@ -399,7 +403,7 @@ public static class LiveMenuData
         {
             cards.Validate();
             result.CardCollectionComplete = cards.CollectionFlags is byte collectionFlags ? (collectionFlags & 1) != 0 : null;
-            if (catalog is not null && state.Economy is not null && state.TripleTriadPlay is null && GameSession.CanUseCardMod(state.CharacterVitals))
+            if (!result.CommandSeals.HasFlag(NativeCommandSeal.GuardianForce) && catalog is not null && state.Economy is not null && state.TripleTriadPlay is null && GameSession.CanUseCardMod(state.CharacterVitals))
             {
                 result.SupportedActions.Add("card-mod");
             }
@@ -728,7 +732,15 @@ public sealed partial class LiveMenuCatalog
     public TripleTriadCard? CardDefinition(int id) => (uint)id < tripleTriad.Cards.Length ? tripleTriad.Cards[id] : null;
     public TripleTriadRefinement? CardRefinement(int id) => tripleTriad.Refinements.FirstOrDefault(recipe => recipe.CardId == id);
     public string? MagicName(int id) => FormatDescription((uint)id < kernel.MagicSpells.Count ? LocalizedKernel(nameof(kernel.MagicSpells), "Name", id, kernel.MagicSpells[id].Name) : null);
-    public bool IsFieldMagic(int id) => (uint)id < kernel.MagicSpells.Count && kernel.MagicSpells[id].AttackType is 3 or 5 or 6;
+    public bool IsFieldMagic(int id, NativeCommandSeal seals = NativeCommandSeal.None)
+    {
+        if ((uint)id >= kernel.MagicSpells.Count || seals.HasFlag(NativeCommandSeal.Magic))
+        {
+            return false;
+        }
+        int attackType = kernel.MagicSpells[id].AttackType;
+        return attackType == 3 || NativeCharacterVitals.IsFieldResurrectionMagic(attackType) && !seals.HasFlag(NativeCommandSeal.Resurrection);
+    }
     public string? MagicDescription(int id) => (uint)id < kernel.MagicSpells.Count ? FormatDescription(LocalizedKernel(nameof(kernel.MagicSpells), "Description", id, kernel.MagicSpells[id].Description)) : null;
     public string? WeaponName(int id) => FormatDescription((uint)id < kernel.Weapons.Count ? LocalizedKernel(nameof(kernel.Weapons), "Name", id, kernel.Weapons[id].Name) : null);
     public string? CommandName(int id) => FormatDescription((uint)id < kernel.BattleCommands.Count ? LocalizedKernel(nameof(kernel.BattleCommands), "Name", id, kernel.BattleCommands[id].Name) : null);

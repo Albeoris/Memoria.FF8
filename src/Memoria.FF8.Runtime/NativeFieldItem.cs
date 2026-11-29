@@ -19,6 +19,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
     public bool SupportsRestUse => Type == 6 && (TargetFlags & 1) != 0;
     public bool SupportsCharacterUse => Type is 0 or 1 or 2 or 16 or 20 or 21 && (TargetFlags & 3) == 3 && (TargetFlags & 4) == 0;
     public bool SupportsGuardianForceUse => Type is 3 or 4 or 5 or 17 or 18 && (TargetFlags & 5) == 5 && (TargetFlags & 2) == 0;
+    public bool IsResurrectionItem => Type is 1 or 2 or 4 or 5;
     public bool SupportsBlueMagicUse => Type == 19 && (TargetFlags & 0x43) == 0x43 && Power < 16;
 
     public bool CanLearnBlueMagic(NativeLimitProgress? progress)
@@ -120,7 +121,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         {
             return UseRest(vitals, economy, itemId, context ?? throw new NotSupportedException("Rest items require the original menu's save-context operand."));
         }
-        if (Type is 1 or 2 or 4 or 5 && ((context?.MenuFlags ?? 0) & 0x40) != 0)
+        if (IsResurrectionItem && ((NativeCommandSeal)(context?.MenuFlags ?? 0)).HasFlag(NativeCommandSeal.Resurrection))
         {
             throw new InvalidOperationException("The current native menu context forbids revival items.");
         }

@@ -21,10 +21,10 @@ public sealed class NativeMagicMenuProjectionTests
     }
 
     [Theory]
-    [InlineData("magic-8-21", "character-2", "1")]
+    [InlineData("magic-11-21", "character-2", "1")]
     [InlineData("magic-0-0", "character-2", "1")]
     [InlineData("magic-0-57", "character-2", "1")]
-    [InlineData("magic-0-21", "character-8", "1")]
+    [InlineData("magic-0-21", "character-11", "1")]
     [InlineData("magic-0-21", "character-2", "0")]
     [InlineData("magic-0-21", "character-2", "101")]
     public void ProjectionRejectsInvalidIdentitiesAndQuantities(string stock, string target, string quantity)
@@ -78,11 +78,13 @@ public sealed class NativeMagicMenuProjectionTests
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
         int cure = Enumerable.Range(1, 56).Single(id => catalog.MagicName(id) == "Cure");
         int fire = Enumerable.Range(1, 56).Single(id => catalog.MagicName(id) == "Fire");
+        int life = Enumerable.Range(1, 56).Single(id => catalog.MagicName(id) == "Life");
         NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().WithMemberFlags(1, true);
         NativeCharacterVital[] records = vitals.Records.ToArray();
         NativeMagicStock[] stocks = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
         stocks[0] = new((byte)fire, 2);
         stocks[1] = new((byte)cure, 2);
+        stocks[2] = new((byte)life, 2);
         records[0] = records[0] with { MagicInventory = stocks };
         records[1] = records[1] with { HitPoints = new(1, 1), Status = 0, MagicInventory = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray() };
         vitals = vitals with { Records = records };
@@ -104,6 +106,17 @@ public sealed class NativeMagicMenuProjectionTests
         Assert.Equal(new NativeMagicStock(0, 0), vitals.Records[0].MagicInventory[1]);
         Assert.Equal(new NativeMagicStock((byte)cure, 1), vitals.Records[1].MagicInventory[0]);
         Assert.Null(controller.Magic);
+
+        records = vitals.Records.ToArray();
+        records[1] = records[1] with { HitPoints = new(0, 0), Status = 1 };
+        vitals = vitals with { Records = records };
+        PlayerAction revive = new(PlayerActionKind.UseFieldMagic, 1, $"0:{life}:1");
+        NativeInputConfiguration input = new(NativeInputConfiguration.OriginalInitHash, 0x40020001, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        var rules = battle.ReadPlayerNativeStatRules(vitals, 0);
+        Assert.Same(vitals, NativeMagicMenuInput.Apply(vitals, revive, rules, input: input));
+        NativeCharacterVitals revived = NativeMagicMenuInput.Apply(vitals, revive, rules, input: input with { Options = 0x00020001 });
+        Assert.True(revived.Records[1].HitPoints.Minimum > 0);
+        Assert.Equal(1, revived.Records[0].MagicInventory.Single(stock => stock.SpellId == life).Count);
     }
 
     private static MenuData Data()

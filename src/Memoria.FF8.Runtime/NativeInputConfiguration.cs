@@ -3,6 +3,20 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
+[Flags]
+public enum NativeCommandSeal : byte
+{
+    None = 0,
+    Item = 0x01,
+    Magic = 0x02,
+    GuardianForce = 0x04,
+    Draw = 0x08,
+    CommandAbility = 0x10,
+    LimitBreak = 0x20,
+    Resurrection = 0x40,
+    Save = 0x80
+}
+
 /// <summary>Saved options DWORD1CFE73C and the twelve physical mapping bytes1CFE740.</summary>
 public sealed record NativeInputConfiguration([property: JsonRequired] string InitOutSha256, [property: JsonRequired] uint Options, [property: JsonRequired] ImmutableArray<byte> ButtonMap)
 {
@@ -10,6 +24,9 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
     /// <summary>Native1CFF6E8 is published with this high BYTE by52CA90/51E910/51E990/51E9C0.</summary>
     [JsonIgnore]
     public byte CommandRestrictions => unchecked((byte)(Options >> 24));
+
+    [JsonIgnore]
+    public NativeCommandSeal CommandSeals => (NativeCommandSeal)CommandRestrictions;
 
     public byte? BattleMessageSpeed { get; init; }
     public byte? NativeBattleSpeedByte { get; init; }

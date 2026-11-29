@@ -1074,6 +1074,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (input.LoadMenu || input.SaveMenu)
         {
+            if (!input.LoadMenu && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Save) == true)
+            {
+                ShowSaveNotice(NativeFieldMenuSeals.BlockedMessage);
+                return true;
+            }
             OpenPlayerSaveMenu(input.LoadMenu ? PlayerSaveMenuMode.Load : PlayerSaveMenuMode.Save);
             return true;
         }

@@ -306,7 +306,7 @@ internal sealed partial class RecreateGame
         {
             data.SupportedActions.Add("new-game-start");
         }
-        data.SaveAvailable = session.State.Scene != SceneKind.Title && !fieldFaulted;
+        data.SaveAvailable = session.State.Scene != SceneKind.Title && !fieldFaulted && !data.CommandSeals.HasFlag(NativeCommandSeal.Save);
         if (data.SaveAvailable)
         {
             data.SupportedActions.Add("save");
@@ -442,6 +442,10 @@ internal sealed partial class RecreateGame
         }
         if (action.Kind == "card-mod" && liveMenuCatalog is not null)
         {
+            if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.GuardianForce) == true)
+            {
+                throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
+            }
             if (!action.SubjectId.StartsWith("card-", StringComparison.Ordinal) || !int.TryParse(action.SubjectId.AsSpan(5), out int cardId) || liveMenuCatalog.CardRefinement(cardId) is not { } recipe || !session.RefineCard(recipe))
             {
                 ShowSaveNotice("Card Mod requires its learned GF ability, enough cards and room for the complete item result. With Card Mod once enabled, this card must not have been refined in this game.");
@@ -508,6 +512,10 @@ internal sealed partial class RecreateGame
         }
         if (action.Kind == "item-sort" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
+            if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Item) == true)
+            {
+                throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
+            }
             NativeEconomy economy = session.State.Economy ?? throw new NotSupportedException("Item sorting requires the saved inventory.");
             session.SetEconomy(economy.SortItems());
             if (session.State.Scene == SceneKind.Field)
@@ -552,6 +560,10 @@ internal sealed partial class RecreateGame
         }
         if (action.Kind == "save")
         {
+            if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Save) == true)
+            {
+                throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
+            }
             gameMenus!.Close();
             OpenPlayerSaveMenu(PlayerSaveMenuMode.Save);
             return;

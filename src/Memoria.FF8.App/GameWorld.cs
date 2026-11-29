@@ -601,6 +601,10 @@ internal sealed partial class GameWorld : IDisposable
         {
             return ApplyNativeTutorial(action);
         }
+        if (NativeFieldMenuSeals.Blocks(action.Kind, session.InputConfiguration))
+        {
+            return new PlayerActionResult(false, NextTrigger, 0, NativeFieldMenuSeals.BlockedMessage);
+        }
         if (action.Kind is PlayerActionKind.OpenCallShop or PlayerActionKind.OpenJunkShop or PlayerActionKind.CloseAbilityShop || Events.HasAbilityShop)
         {
             bool worldMap = session.State.Scene == SceneKind.WorldMap;

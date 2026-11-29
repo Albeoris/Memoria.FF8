@@ -49,6 +49,7 @@ public sealed class MenuData
     public bool ShowSeeDRank { get; set; } = true;
     public string SourceDescription { get; set; } = "No live menu provider";
     public string UnavailableReason { get; set; } = "";
+    public NativeCommandSeal CommandSeals { get; set; }
     public bool SaveAvailable { get; set; }
 }
 
