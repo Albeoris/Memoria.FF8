@@ -46,7 +46,7 @@ public sealed partial class BattleSession
 
     private static bool IsExpandedDuelMove(BattleNativeAction? action)
     {
-        return action is { KernelSection: 22, HitCount: 1, AttackType: 1 or 7, TargetFlags: 0x40 or 0x50 or 0x58 } &&
+        return action is { KernelSection: 22, HitCount: 1, AttackType: 1 or 7 or 36, TargetFlags: 0x40 or 0x50 or 0x58 } &&
             (action is { Command: 241, ActionId: < 6 } || action is { Command: 239, ActionId: >= 6 and <= 9 });
     }
 

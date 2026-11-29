@@ -1,6 +1,7 @@
 using System.Reflection;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -22,6 +23,42 @@ public sealed class ExpandedHostedDuelTests
     public void Initial_Duel_resource_preflight_failure_preserves_the_fifo_and_live_battle()
     {
         RunInstalledScenario(VerifyRejectedOpening);
+    }
+
+    [Fact]
+    public void Installed_Duel_queues_with_a_vitality_ignoring_finisher()
+    {
+        string directory = TestResources.GameDirectory;
+        GameState state = GameSession.Load(TestResources.FixturePath("App.Tests.ExpandedHostedDuelTests.1"));
+        string output = TestResources.ArtifactFile("duel-admission");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        GameSession session = new(state);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, applyEncounterMods: resources.ApplyEncounterMods);
+        BattleNativeAction finisher = Assert.Single(world.BattleResources.NativeActions, action => action is { Command: 239, ActionId: 8 });
+        Assert.True(finisher.UsesPhysicalDamageFormula);
+        Assert.Equal((byte)36, finisher.AttackType);
+        Assert.Equal((byte)0x50, finisher.TargetFlags);
+
+        world.EnsureField();
+        string program = world.Events.Capture().GetProperty("ProgramHash").GetString()!;
+        RandomEncounterSessionState encounters = state.RandomEncounters!;
+        session.SetRandomEncounters(encounters with { Pending = new(SceneKind.Field, state.FieldId, world.Events.Frame, 140, program) });
+        BattleSession battle = ExpandedBattleInstalledEntry.Start(world);
+        BattleCombatant zell = Assert.Single(battle.Combatants, actor => actor.Id == ZellId);
+        BattleCombatant target = Assert.Single(battle.Combatants, IsAvailableEnemy);
+        Assert.Equal(23, target.ModelId);
+        zell.Atb = BattleSession.AtbMaximum;
+        zell.CurrentHp = 1;
+        zell.NativeStatus1 |= 1u << ((int)NativeStatusId.Aura - 16);
+        Assert.NotEqual((byte)0, battle.RefreshNativeLimit(ZellId));
+
+        world.ApplyBattleInput(new(BattleInputKind.Action, ActorId: ZellId, TargetId: target.Id, Ability: BattleAbility.LimitBreak, ActionId: 11 << 16));
+
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions, command => command.ActorId == ZellId);
+        Assert.NotNull(queued.NativeDuel);
+        Assert.Equal(target.Id, queued.TargetId);
     }
 
     private static void RunInstalledScenario(Action<GameWorld> run)
