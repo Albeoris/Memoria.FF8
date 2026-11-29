@@ -269,6 +269,8 @@ internal sealed record BattleExpandedAiCallbackRequest(BattleActorReference Acto
 public sealed record BattleAttackCommand(string ActorId, string TargetId, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
     [JsonIgnore]
+    internal bool StrategicPhoenix { get; init; }
+    [JsonIgnore]
     internal BattleExpandedAiCallbackRequest? ExpandedAiCallback { get; init; }
     [JsonIgnore]
     internal ImmutableArray<NativeMagicReflectionCast> SecondaryReflectionCasts { get; init; } = [];
@@ -305,6 +307,8 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
 }
 public sealed record BattleActionPresentation(string ActorId, string TargetId, BattleActionPhase Phase, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
+    [JsonIgnore]
+    internal bool StrategicPhoenix { get; init; }
     internal BattleDiagnosticPeriodicStatus? DiagnosticDoomExpiration { get; init; }
     [JsonIgnore]
     internal BattleExpandedAiCallbackRequest? ExpandedAiCallback { get; init; }
@@ -397,6 +401,8 @@ public sealed record BattleSnapshot
     internal BattlePresentationSnapshot? PresentationContinuation { get; init; }
     [JsonIgnore]
     internal BattleSession.BattleLogicalContinuation? LogicalContinuation { get; init; }
+    [JsonIgnore]
+    internal ImmutableHashSet<BattleStrategicActionUse>? StrategicActionUses { get; init; }
     [JsonIgnore]
     internal ImmutableArray<BattlePartyOccupancyChange> PartyOccupancyChanges { get; init; } = [];
     [JsonIgnore]

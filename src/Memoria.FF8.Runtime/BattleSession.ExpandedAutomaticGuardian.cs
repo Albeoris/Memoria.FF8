@@ -43,9 +43,15 @@ public sealed partial class BattleSession
         {
             return false;
         }
+        strategicActionUses ??= [];
+        BattleCombatant actor = NativeSupportActor();
+        if (!CanUseStrategicResource(actor.Id, BattleAbility.GuardianForce, StrategicPhoenixGuardian))
+        {
+            return IsGuardianSummonOccupied;
+        }
         if (!IsGuardianSummonOccupied)
         {
-            QueueExpandedAutomaticGuardian(1);
+            QueueExpandedAutomaticGuardian(1, strategicPhoenix: true);
         }
         return true;
     }
@@ -74,7 +80,7 @@ public sealed partial class BattleSession
         return enemies.Where(actor => actor.IsActive && actor.IsAlive && !actor.Untargetable).ToArray();
     }
 
-    private void QueueExpandedAutomaticGuardian(byte id)
+    private void QueueExpandedAutomaticGuardian(byte id, bool strategicPhoenix = false)
     {
         BattleNativeAction action = FindInstalledNativeAction(245, id);
         if (!IsExpandedAutomaticGuardianAction(action))
@@ -90,6 +96,7 @@ public sealed partial class BattleSession
         BattleTargetRequest request = new(new BattleTargetSelection.SideGroup(BattleTargetSide.Enemies), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
         actions.Enqueue(new(actor.Id, targets[0].Id, request, BattleAbility.EnemyAbility, id)
         {
+            StrategicPhoenix = strategicPhoenix,
             NativePlayerReaction = BattleNativePlayerReaction.AutomaticGuardian,
             NativeQueuedCommand = 245,
             NativeAction = action,

@@ -440,6 +440,7 @@ public sealed partial class BattleSession
             NativeItemInventory = nativeItems.ToArray(),
             NativeGil = nativeGil,
             NativeScannedModels = nativeScannedModels,
+            StrategicActionUses = strategicActionUses,
             ScanKnowledge = scanKnowledge,
             NativeKnownMagic = nativeKnownMagic,
             NativeSupport = nativeSupport,
@@ -1478,6 +1479,7 @@ public sealed partial class BattleSession
         ValidateGuardianFormOwners();
         ValidateGuardianSummonOwner();
         RestoreNativeScannedModels(snapshot.NativeScannedModels);
+        strategicActionUses = snapshot.StrategicActionUses;
         RestoreScanKnowledge(snapshot.ScanKnowledge);
         RestoreEncounterAllocation(snapshot.EncounterAllocation, snapshot.LogicalContinuation, snapshot.PresentationContinuation);
         RestoreEncounterNativeEvents(snapshot.EncounterNativeEvents);
@@ -1730,6 +1732,7 @@ public sealed partial class BattleSession
         nativeGil = candidate.nativeGil;
         chocoboRewards = candidate.chocoboRewards;
         nativeScannedModels = candidate.nativeScannedModels;
+        strategicActionUses = candidate.strategicActionUses;
         scanKnowledge = candidate.scanKnowledge;
         nativeKnownMagic = candidate.nativeKnownMagic;
         random = candidate.random;

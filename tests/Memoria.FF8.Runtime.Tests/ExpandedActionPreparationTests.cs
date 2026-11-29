@@ -161,8 +161,10 @@ public sealed class ExpandedActionPreparationTests
     public void A_missing_reservation_still_cancels_silenced_magic_before_hosted_admission()
     {
         BattleSession candidate = Create();
+        _ = candidate.PlanStrategicAutoPlayInput(null);
         candidate.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
         ReachCommit(candidate);
+        Assert.False(candidate.CanUseStrategicResource("caster", BattleAbility.Magic, 1));
         candidate.Combatants[0].NativeStatus0 |= 0x10;
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         string reservation = Assert.IsType<string>(candidate.ActiveAction!.MagicReservationId);
@@ -172,6 +174,7 @@ public sealed class ExpandedActionPreparationTests
         Assert.Null(candidate.ActiveAction);
         Assert.Empty(((System.Collections.IEnumerable)ReadHostedOperations(candidate, privateInstance)).Cast<object>());
         Assert.Equal(3, candidate.GetAvailableMagicCasts("caster", 1));
+        Assert.True(candidate.CanUseStrategicResource("caster", BattleAbility.Magic, 1));
     }
 
     [Theory]

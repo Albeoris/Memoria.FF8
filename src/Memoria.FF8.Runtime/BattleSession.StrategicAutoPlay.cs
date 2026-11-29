@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 
 namespace Memoria.FF8.Runtime;
@@ -14,8 +15,11 @@ public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies
 public readonly record struct BattleStrategicScanProgress(byte? PrimaryPhase, ushort? PrimaryRemaining, byte? ViewerPhase, ushort? ViewerRemaining, ushort? KnownTargetPage, ushort? KnownTargetRemaining);
 public readonly record struct BattleStrategicHostedProgress(int? AiStage, uint Handler, int NextOperation, int? CurrentOperation, bool LogicallyComplete, long? CompletionToken, int ContactOccurrences, int RoutedContacts, ushort? SelectedAction, ushort? SelectedEffect);
 
+internal readonly record struct BattleStrategicActionUse(string ActorId, BattleAbility Ability, int ActionId);
+
 public sealed partial class BattleSession
 {
+    private const int StrategicPhoenixGuardian = 16;
     private readonly HashSet<string> strategicAutoPlayEnemies = new(StringComparer.Ordinal);
     private readonly HashSet<int> strategicAutoPlayEnemyTypes = [];
     private readonly HashSet<int> strategicAutoPlayScannable = [];
@@ -28,7 +32,7 @@ public sealed partial class BattleSession
     private readonly HashSet<int> strategicAutoPlayCompletedUses = [];
     private readonly HashSet<string> strategicAutoPlayMagicOwners = new(StringComparer.Ordinal);
     private readonly HashSet<string> strategicAutoPlayDrawOwners = new(StringComparer.Ordinal);
-    private bool strategicAutoPlayObserving;
+    private ImmutableHashSet<BattleStrategicActionUse>? strategicActionUses;
     private bool strategicAutoPlayPrioritizeSurvival;
 
     public static int StrategicAutoPlayActionKey(BattleAbility ability, int action) => ((int)ability << 24) | action;
@@ -121,7 +125,7 @@ public sealed partial class BattleSession
 
     private void ObserveStrategicAutoPlayCompletion(BattleActionPresentation action)
     {
-        if (!strategicAutoPlayObserving || action.NativePlayerReaction is not null || !GetActor(action.ActorId).IsPlayer)
+        if (strategicActionUses is null || action.NativePlayerReaction is not null || !GetActor(action.ActorId).IsPlayer)
         {
             return;
         }
@@ -145,9 +149,56 @@ public sealed partial class BattleSession
         }
     }
 
+    private static BattleStrategicActionUse? StrategicUse(string actorId, BattleAbility ability, int actionId, bool drawCast, bool strategicPhoenix, BattleNativePlayerReaction? reaction = null)
+    {
+        if (strategicPhoenix)
+        {
+            return new(actorId, BattleAbility.GuardianForce, StrategicPhoenixGuardian);
+        }
+        if (reaction is not null)
+        {
+            return null;
+        }
+        return ability switch
+        {
+            BattleAbility.Magic or BattleAbility.Item or BattleAbility.GuardianForce => new(actorId, ability, actionId),
+            BattleAbility.Draw when drawCast => new(actorId, BattleAbility.Magic, actionId),
+            BattleAbility.LimitBreak when actionId >> 16 == 16 => new(actorId, BattleAbility.Magic, (ushort)actionId),
+            BattleAbility.LimitBreak when actionId >> 16 == 14 => new(actorId, BattleAbility.Item, (ushort)actionId + 101),
+            _ => null
+        };
+    }
+
+    private void RecordStrategicActionUse(BattleActionPresentation action)
+    {
+        if (action.NativeLimitCallback is null && GetActor(action.ActorId).IsPlayer &&
+            action is not { Ability: BattleAbility.Draw, NativeDraw.Failed: true } &&
+            StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.StrategicPhoenix, action.NativePlayerReaction) is { } use)
+        {
+            RecordStrategicActionUse(use);
+        }
+    }
+
+    private void RecordStrategicActionUse(BattleStrategicActionUse use)
+    {
+        strategicActionUses = strategicActionUses?.Add(use);
+    }
+
+    internal bool CanUseStrategicResource(string actorId, BattleAbility ability, int actionId)
+    {
+        if (StrategicUse(actorId, ability, actionId, drawCast: false, strategicPhoenix: false) is not { } use)
+        {
+            return true;
+        }
+        return strategicActionUses?.Contains(use) != true &&
+            (ActiveAction is not { } active || StrategicUse(active.ActorId, active.Ability, active.ActionId, active.DrawCast, active.StrategicPhoenix, active.NativePlayerReaction) != use) &&
+            !actions.Any(action => StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.StrategicPhoenix, action.NativePlayerReaction) == use) &&
+            (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.StrategicPhoenix) != use);
+    }
+
     public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false)
     {
-        strategicAutoPlayObserving = true;
+        strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
         {
             return new(BattleInputKind.Return);
@@ -202,6 +253,11 @@ public sealed partial class BattleSession
         {
             if (shot is { Phase: BattleNativeShotPhase.Ready, RemainingTimer: > 0, RemainingAmmo: > 0, FireRequested: false })
             {
+                if (strategicActionUses.Contains(new(actorId, BattleAbility.Item, shot.ActionId + 101)))
+                {
+                    EndNativeShot(actorId);
+                    return new(BattleInputKind.Tick);
+                }
                 return new(BattleInputKind.ShotTrigger, ActorId: actorId);
             }
         }
@@ -280,7 +336,7 @@ public sealed partial class BattleSession
             return null;
         }
         BattleInput? next = null;
-        BattleCombatant[] casters = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && GetAvailableMagicCasts(actor.Id, scan.Id) > 0).ToArray();
+        BattleCombatant[] casters = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && CanUseStrategicResource(actor.Id, BattleAbility.Magic, scan.Id) && GetAvailableMagicCasts(actor.Id, scan.Id) > 0).ToArray();
         foreach (BattleCombatant target in targets)
         {
             int model = target.ModelId;
@@ -419,6 +475,10 @@ public sealed partial class BattleSession
         }
         foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action.Effect != BattleActionEffect.Scan && IsSmartSpell(action) && SupportsExpandedAction(action)))
         {
+            if (!CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id))
+            {
+                continue;
+            }
             foreach (BattleCombatant source in enemies.Where(enemy => enemy.NativeDrawSlots.Any(slot => slot.Id == spell.Id)))
             {
                 if (PreviewDrawQuantity(actor, source, spell.Id, 31) == 0)
@@ -454,8 +514,16 @@ public sealed partial class BattleSession
         {
             RollNativeSlots(actor.Id);
         }
+        if (limit.Command == 16 && GetNativeSlotsRoll(actor.Id) is { Repetitions: > 1 })
+        {
+            return;
+        }
         foreach (BattleActionDefinition choice in GetNativePlayerActionChoices(actor.Id, limits: true).Where(choice => choice.Available))
         {
+            if (!CanUseStrategicResource(actor.Id, choice.Ability, choice.Id) || choice.NativeAction is { } native && IsExpandedAngelWingLimit(native))
+            {
+                continue;
+            }
             if (limit.Command is 5 or 11)
             {
                 foreach (BattleCombatant target in targets.Where(target => limit.Command == 11 || target.NativeRenzokukenMagicIds.Length == 7))
@@ -527,7 +595,7 @@ public sealed partial class BattleSession
 
     private void AddStrategicActionOptions(BattleCombatant actor, BattleActionDefinition action, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly)
     {
-        if (action.NativeAction is not { } native)
+        if (action.NativeAction is not { } native || !CanUseStrategicResource(actor.Id, action.Ability, action.Id))
         {
             return;
         }

@@ -8,6 +8,56 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StrategicAutoPlayBattleTests
 {
     [Fact]
+    public void EachCharacterCanUseTheSameHealingItemOnce()
+    {
+        const int potion = 1;
+        string directory = TestResources.GameDirectory;
+        GameSession session = GameWorld.CreateColdProcess(directory);
+        session.StartNewGame();
+        using GameWorld world = new(session, directory);
+        DiagnosticCharacterPreparation first = new(0, 0, [], [0]) { HitPoints = 50, Commands = [new(0, 23)] };
+        DiagnosticCharacterPreparation second = new(1, 1, [], [1]) { HitPoints = 50, Commands = [new(0, 23)] };
+        BattleSession battle = world.StartDiagnosticBattle(new(89, 0, 128, 0, 0)
+        {
+            BattleMusic = 5,
+            PrimaryMusicChannel = -1,
+            AtbMode = BattleAtbMode.Normal,
+            Fixture = new([new(0, true), new(1, true)], [first, second], true) { CombatParty = [0, 1, 255], Items = [new(potion, 3)] }
+        });
+        string firstCaster = UsePotion();
+        Assert.Equal(firstCaster == "party-0" ? "party-1" : "party-0", UsePotion());
+        BattleSession restored = battle.ForkForContinuation();
+
+        Assert.False(restored.CanUseStrategicResource("party-0", BattleAbility.Item, potion));
+        Assert.False(restored.CanUseStrategicResource("party-1", BattleAbility.Item, potion));
+        Assert.Contains(new BattleStock(potion, 1), restored.Items);
+
+        string UsePotion()
+        {
+            for (int tick = 0; tick < 900; tick++)
+            {
+                BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+                if (input is { Kind: BattleInputKind.Action, Ability: BattleAbility.Item, ActionId: potion, ActorId: { } caster })
+                {
+                    world.ApplyBattleInput(input);
+                    Assert.False(battle.CanUseStrategicResource(caster, BattleAbility.Item, potion));
+                    for (int drain = 0; drain < 900 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0 || battle.ObserveDiagnosticDrainBlockers().Count != 0); drain++)
+                    {
+                        battle.Tick();
+                    }
+                    Assert.Empty(battle.ObserveDiagnosticDrainBlockers());
+                    Assert.Contains(new BattleStrategicActionUse(caster, BattleAbility.Item, potion), battle.Capture().StrategicActionUses!);
+                    return caster;
+                }
+                Assert.True(input.Kind is BattleInputKind.Tick or BattleInputKind.AdvanceTurn, $"Expected an available heal, got {input}.");
+                world.ApplyBattleInput(input);
+            }
+            string actors = string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp}, ATB {actor.Atb}, busy {actor.IsBusy}, ready {actor.IsReady}"));
+            throw new InvalidOperationException($"No strategic healing command became ready at frame {battle.Frame}, entry {battle.NativeEntryReady}, paused {battle.Presentation?.UiState.Paused}. {actors}");
+        }
+    }
+
+    [Fact]
     public void DisablingStatusDoesNotLetOptionalStockOutlastTheParty()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.1");

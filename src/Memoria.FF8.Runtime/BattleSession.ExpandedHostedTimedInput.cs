@@ -97,6 +97,7 @@ public sealed partial class BattleSession
             if (step.Fired)
             {
                 _ = ConsumeNativeItem(live.ActionId + 101);
+                RecordStrategicActionUse(new BattleStrategicActionUse(actor.Id, BattleAbility.Item, live.ActionId + 101));
                 ammunition = checked((byte)(ammunition - 1));
             }
         }
