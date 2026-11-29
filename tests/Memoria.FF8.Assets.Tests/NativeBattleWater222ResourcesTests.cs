@@ -13,6 +13,13 @@ public sealed class NativeBattleWater222ResourcesTests
         using GameAssets game = Installed();
         NativeBattleWater222Resources resources = game.ReadNativeWater222Resources();
         resources.Validate();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([222])[221];
+        Assert.Equal(0xA9B200u, binding.Entry);
+        Assert.Equal(0xA9B1D0u, binding.Initializer);
+        Assert.Same(resources, binding.Water222Resources);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x186C86C, 0x70), resources.Profile.Tables.Data.ToArray());
+        Assert.Same(game.ReadNativeWaterIoResources(), resources.Io);
         Assert.Equal(new[] { "mag221_b.00", "mag221_b.01" }, resources.Files.Select(file => file.Identity.ToLowerInvariant()));
         Assert.Equal(new[] { 0x1799C, 0x26258 }, resources.Files.Select(file => file.Data.Length));
         Assert.Equal(new byte[] { 0x80, 0x81, 0x81, 0x81, 0x81, 0xFF, 0xFF, 0xFF }, resources.Profile.Tables.Data.Skip(80).Take(8));

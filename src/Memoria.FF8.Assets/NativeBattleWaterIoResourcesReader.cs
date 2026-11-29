@@ -10,12 +10,17 @@ public static class NativeBattleWaterIoResourcesReader
 {
     public static ImmutableArray<NativeBattleArchiveFile> ReadFileNames(byte[] executable)
     {
-        NativeBattleWater222ResourcesReader.Binding(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleArchiveFile> ReadFileNames(IGameNativeImageSource memory)
+    {
+        NativeBattleWater222ResourcesReader.Binding(memory);
         ImmutableArray<NativeBattleArchiveFile>.Builder files = ImmutableArray.CreateBuilder<NativeBattleArchiveFile>(3);
         for (ushort id = 363; id <= 365; id++)
         {
-            uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(NativeBattleEffectStaticResourcesReader.Read(executable, checked(0xB84CCCu + id * 4u), 4).AsSpan());
-            byte[] bytes = NativeBattleEffectStaticResourcesReader.Read(executable, pointer, 128).ToArray();
+            uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + id * 4u), 4));
+            byte[] bytes = memory.Read(pointer, 128);
             int length = Array.IndexOf(bytes, (byte)0);
             if (length < 1)
             {
@@ -33,7 +38,12 @@ public static class NativeBattleWaterIoResourcesReader
 
     public static NativeBattleWaterIoResources Read(byte[] executable, ImmutableArray<NativeBattleArchiveFile> files)
     {
-        ImmutableArray<NativeBattleArchiveFile> names = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleWaterIoResources Read(IGameNativeImageSource memory, ImmutableArray<NativeBattleArchiveFile> files)
+    {
+        ImmutableArray<NativeBattleArchiveFile> names = ReadFileNames(memory);
         NativeBattleWaterIoResources result = new(files);
         result.Validate();
         for (int index = 0; index < names.Length; index++)
@@ -55,10 +65,10 @@ public sealed partial class GameAssets
     {
         if (nativeWaterIoResources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(this.resources);
+            IGameNativeImageSource memory = ReadNativeWaterImage();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleArchiveFile> files = NativeBattleWaterIoResourcesReader.ReadFileNames(executable).Select(file => file with { Bytes = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeWaterIoResources = NativeBattleWaterIoResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleArchiveFile> files = NativeBattleWaterIoResourcesReader.ReadFileNames(memory).Select(file => file with { Bytes = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeWaterIoResources = NativeBattleWaterIoResourcesReader.Read(memory, files);
         }
         return nativeWaterIoResources;
     }

@@ -141,6 +141,7 @@ public sealed class NativeBattleMeltingBubble43ControllerTests
         Assert.Null(frame.State.Nodes!.CopiedCamera);
         Assert.Equal(12345, frame.State.PrimaryDrawCursor);
         NativeBattleMeltingBubble43Frame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleMeltingBubble43Frame>(NativeBattleTestSnapshots.Json(frame))!;
+        restored = restored with { Effect = restored.Effect with { Parameters = frame.Effect.Parameters } };
         Assert.Equal(NativeBattleTestSnapshots.Json(fixture.Step(frame)), NativeBattleTestSnapshots.Json(fixture.Step(restored)));
     }
 

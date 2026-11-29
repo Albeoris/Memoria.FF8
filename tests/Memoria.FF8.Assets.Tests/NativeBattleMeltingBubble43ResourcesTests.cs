@@ -13,7 +13,11 @@ public sealed class NativeBattleMeltingBubble43ResourcesTests
         Assert.SkipUnless(directory is not null, "Select installed original resources to check Melting Bubble.");
         using GameAssets game = new(directory!);
         NativeBattleMeltingBubble43Resources resources = game.ReadNativeMeltingBubble43Resources();
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
         resources.Validate();
+        Assert.Equal(memory.Read(0x15C6184, 296), resources.Animation.Data.ToArray());
+        Assert.Equal(memory.Read(0x15C6080, 260), resources.Executable.Data.ToArray());
+        Assert.Equal(memory.Read(0x15C3684, 10748), resources.StaticData.Bytes.ToArray());
         Assert.Same(resources, game.ReadNativeMeltingBubble43Resources());
         Assert.Equal(296, resources.Animation.Data.Length);
         Assert.Equal(0u, resources.Sound);
@@ -52,6 +56,6 @@ public sealed class NativeBattleMeltingBubble43ResourcesTests
         Assert.Equal(0x839940u, binding.Entry);
         Assert.Equal("mag042.tim", binding.InitializerAsset!.Name);
         Assert.Equal(167968, binding.InitializerAsset.Data.Length);
-        Assert.NotNull(binding.MeltingBubble43Resources);
+        Assert.Same(resources, binding.MeltingBubble43Resources);
     }
 }

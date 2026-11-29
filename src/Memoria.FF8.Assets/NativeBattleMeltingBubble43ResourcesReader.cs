@@ -9,7 +9,11 @@ public static class NativeBattleMeltingBubble43ResourcesReader
 {
     public static NativeBattleMeltingBubble43Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleMeltingBubble43Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x15C62AC, 11)) != "mag042.tim\0")
         {
             throw new InvalidDataException("Melting Bubble requires its original initializer texture name.");
@@ -104,6 +108,6 @@ public sealed partial class GameAssets
 
     public NativeBattleMeltingBubble43Resources ReadNativeMeltingBubble43Resources()
     {
-        return nativeMeltingBubble43Resources ??= NativeBattleMeltingBubble43ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeMeltingBubble43Resources ??= NativeBattleMeltingBubble43ResourcesReader.Read(ReadNativeMemory());
     }
 }
