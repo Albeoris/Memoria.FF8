@@ -1,5 +1,5 @@
 using System.Security.Cryptography;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
 
@@ -12,12 +12,7 @@ public sealed partial class GameAssets
     public byte[] ReadFieldProgram(int fieldId)
     {
         string name = RequireFieldResourceName(fieldId);
-        if (overrides is null)
-        {
-            return ReadResource(new Memoria.FF8.Resources.ResourceKey($"field/{name}/{name}.jsm"));
-        }
-        using IFlArchive nested = OpenNested(name);
-        return Read(nested, name + ".jsm");
+        return Read($"field/{name}", name + ".jsm");
     }
 
     public string ReadFieldProgramHash(int fieldId)
@@ -47,13 +42,12 @@ public sealed partial class GameAssets
         string hash;
         if (overrides is null)
         {
-            using Stream stream = resources.Get(new Memoria.FF8.Resources.ResourceKey("field/" + name + "/" + name + extension)).OpenRead();
+            using Stream stream = resources.Get(new ResourceKey("field/" + name + "/" + name + extension)).OpenRead();
             hash = Convert.ToHexString(SHA256.HashData(stream));
         }
         else
         {
-            using IFlArchive nested = OpenNested(name);
-            hash = Convert.ToHexString(SHA256.HashData(Read(nested, name + extension)));
+            hash = Convert.ToHexString(SHA256.HashData(Read($"field/{name}", name + extension)));
         }
         if (overrides is null)
         {

@@ -129,7 +129,7 @@ public sealed partial class GameAssets
     public FieldModel LoadFieldModelSource(ModelCatalogEntry entry)
     {
         FieldModel model = ReadFieldModelCatalogSource(entry);
-        return RegisterFieldModelTextures(fieldNames[entry.FieldId!.Value], entry.ModelIndex, model);
+        return RegisterFieldModelTextures(textureScope, fieldNames[entry.FieldId!.Value], entry.ModelIndex, model);
     }
 
     private FieldModel ReadFieldModelCatalogSource(ModelCatalogEntry entry)

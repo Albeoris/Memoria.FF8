@@ -106,6 +106,9 @@ public sealed partial class GameAssets
             return new TexturePageMember(model.MainCharacterTextures ? "main" : "second", model.TextureResourceName ?? throw new NotSupportedException("Native field pages require their original source model names."), ordinal, texture.X, texture.Y, texture.WidthWords, texture.Height, 4 << texture.Mode, frame);
         })).DistinctBy(member => (member.X, member.Y)).OrderBy(member => member.X + member.Y * 1024).ToArray();
         long revision = -checked(++nativeRegisteredTextureRevision);
+        AssetTextureScope? fieldTextures = GetFieldTextureScope(field);
+        using AssetTextureScope? detachedTextures = fieldTextures is null ? new(resources) : null;
+        AssetTextureScope textureOwner = fieldTextures ?? detachedTextures!;
         FieldModel[] models = field.Models.ToArray();
         foreach (NativeFieldRegisteredResource resource in registration.Resources)
         {
@@ -146,10 +149,14 @@ public sealed partial class GameAssets
                 bool installedPlane = resources.GetSource<ITextureVariantSource>()?.DescribeTextureVariants(probe).HasInstalledImage == true;
                 variants[0] = ReadClassicFieldModelVariant(model, resource, textures, distinguishOpen: !installedPlane);
             }
-            FieldModel bound = RegisterFieldModelTextures(field.Name, resource.ModelId, model, revision, pages, variants);
+            FieldModel bound = RegisterFieldModelTextures(textureOwner, field.Name, resource.ModelId, model, revision, pages, variants);
             models[resource.ModelId] = owner.NativeTextureSource is null ? bound : owner with { NativeTextureSource = bound };
         }
         NativeFieldTextureAnimations? updated = planes is null || ReferenceEquals(planes, animations!.Planes) ? animations : animations with { Planes = planes };
+        if (fieldTextures is not null && fields[field.Id].Value.Pins == 0)
+        {
+            TrimFieldCache();
+        }
         return new(field with { Models = models }, updated);
 
         PixelImage Decode(NativeFieldRegisteredTexture texture)
@@ -270,7 +277,7 @@ public sealed partial class GameAssets
         return matchesClosed ? "eyes-closed" : distinguishOpen ? "eyes-open" : null;
     }
 
-    private FieldModel RegisterFieldModelTextures(string fieldName, int index, FieldModel model, long? revision = null, IReadOnlyList<TextureSourcePageAddress>? pages = null, IReadOnlyList<string?>? requestedVariants = null)
+    private FieldModel RegisterFieldModelTextures(AssetTextureScope scope, string fieldName, int index, FieldModel model, long? revision = null, IReadOnlyList<TextureSourcePageAddress>? pages = null, IReadOnlyList<string?>? requestedVariants = null)
     {
         model = model with { TextureSourceVariant = NativeFieldModelTextureSheets.Variant(model.TextureResourceName, Array.IndexOf(fieldNames, fieldName)) };
         string registration = revision.HasValue ? "/registered" : "";
@@ -280,7 +287,7 @@ public sealed partial class GameAssets
         bool nativeVariants = FieldEyeMaterial.HasNativeVariants(model);
         Func<IReadOnlyDictionary<string, PixelImage>>? variantFactory = nativeVariants ? FieldEyeMaterial.VariantFactory(model.NativeEyes!, model.Textures[0], requestedVariants?[0]) : null;
         Func<PixelImage, string, PixelImage>? projector = nativeVariants ? FieldEyeMaterial.VariantProjector(model.NativeEyes!) : null;
-        AssetHandle<TextureValue>[] handles = model.Textures.Select((image, ordinal) => textureScope.Register(new TextureKey(owner, $"{prefix}/{ordinal}"), image, layout, revision: revision, nativeAlias: revision.HasValue ? new(owner, $"{prefix.Replace("/registered", "", StringComparison.Ordinal)}/{ordinal}", 0, 0, 0, image.Width, image.Height, image.Width, image.Height) : null, nativePage: pages?[ordinal], nativeSheet: NativeFieldModelTextureSheets.Address(model, ordinal), requestedVariant: requestedVariants?[ordinal], sourceDescriptor: model.TextureSourceDescriptor, nativeVariants: ordinal == 0 ? variantFactory : null, projectNativeVariant: ordinal == 0 ? projector : null, originalForAuthoring: revision.HasValue ? RegisteredOriginalFactory(resources, new(owner, $"{prefix.Replace("/registered", "", StringComparison.Ordinal)}/{ordinal}")) : null)!).ToArray();
+        AssetHandle<TextureValue>[] handles = model.Textures.Select((image, ordinal) => scope.Register(new TextureKey(owner, $"{prefix}/{ordinal}"), image, layout, revision: revision, nativeAlias: revision.HasValue ? new(owner, $"{prefix.Replace("/registered", "", StringComparison.Ordinal)}/{ordinal}", 0, 0, 0, image.Width, image.Height, image.Width, image.Height) : null, nativePage: pages?[ordinal], nativeSheet: NativeFieldModelTextureSheets.Address(model, ordinal), requestedVariant: requestedVariants?[ordinal], sourceDescriptor: model.TextureSourceDescriptor, nativeVariants: ordinal == 0 ? variantFactory : null, projectNativeVariant: ordinal == 0 ? projector : null, originalForAuthoring: revision.HasValue ? RegisteredOriginalFactory(resources, new(owner, $"{prefix.Replace("/registered", "", StringComparison.Ordinal)}/{ordinal}")) : null)!).ToArray();
         return model with { Textures = new ResourceTextureList(handles) };
     }
 

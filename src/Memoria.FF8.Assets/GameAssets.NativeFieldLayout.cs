@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 
 namespace Memoria.FF8.Assets;
 
@@ -24,10 +23,11 @@ public sealed partial class GameAssets
         {
             return cached;
         }
-        int cursor = ReadNativeFieldAllocationPrefix(fieldId);
-        using IFlArchive archive = OpenNested(fieldNames[fieldId]);
-        cursor = ReadNativeProgramAllocationEnd(Read(archive, fieldNames[fieldId] + ".jsm"), cursor);
-        byte[]? colors = ReadOptionalFieldColors(() => Read(archive, fieldNames[fieldId] + ".pcb"));
+        string name = RequireFieldResourceName(fieldId);
+        string archivePath = $"field/{name}";
+        int cursor = ReadNativeFieldAllocationPrefix(name, member => Read(archivePath, member));
+        cursor = ReadNativeProgramAllocationEnd(Read(archivePath, name + ".jsm"), cursor);
+        byte[]? colors = ReadOptionalFieldColors(() => Read(archivePath, name + ".pcb"));
         cursor = checked(cursor + (colors?.Length ?? 0));
         nativePreModelCursors[fieldId] = cursor;
         return cursor;
@@ -35,13 +35,9 @@ public sealed partial class GameAssets
 
     private int ReadNativeFieldAllocationPrefix(int fieldId)
     {
-        if ((uint)fieldId >= fieldNames.Length || string.IsNullOrWhiteSpace(fieldNames[fieldId]))
-        {
-            throw new ArgumentOutOfRangeException(nameof(fieldId));
-        }
-        string name = fieldNames[fieldId];
-        using IFlArchive archive = OpenNested(name);
-        return ReadNativeFieldAllocationPrefix(name, member => Read(archive, member));
+        string name = RequireFieldResourceName(fieldId);
+        string archivePath = $"field/{name}";
+        return ReadNativeFieldAllocationPrefix(name, member => Read(archivePath, member));
     }
 
     private int ReadNativeFieldAllocationPrefix(string name, Func<string, byte[]> readMember)

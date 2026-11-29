@@ -13,19 +13,15 @@ namespace Memoria.FF8.Assets;
 /// <summary>Reads selected original assets without modifying or extracting the installed game.</summary>
 public sealed partial class GameAssets : IDisposable
 {
-    private readonly IFlArchive outer;
     private readonly IGameArchiveSource archiveSource;
     private readonly IResourceSource? ownedSource;
     private readonly string[] fieldNames;
-    private readonly Dictionary<int, FieldAssets> fields = [];
     private readonly Dictionary<int, FieldSoundEffectTable> fieldSoundEffects = [];
     private readonly IAssetOverrideSource? overrides;
     private readonly IModelOverrideSource? modelOverrides;
     private readonly ResourceService resources;
     private readonly IMusicCueResolver musicCueResolver;
     private readonly AssetTextureScope textureScope;
-    private readonly Dictionary<IFlArchive, string> archiveIdentities = [];
-    private IFlArchive? mainCharacters;
     private NativeVibrationBank? nativeVibrationBank;
     private NativeShopDefinitions? nativeShopDefinitions;
     private NativeWeaponShopDefinitions? nativeWeaponShopDefinitions;
@@ -47,25 +43,13 @@ public sealed partial class GameAssets : IDisposable
         this.resources = resources;
         textureScope = new AssetTextureScope(resources);
         archiveSource = resources.GetSource<IGameArchiveSource>() ?? throw new NotSupportedException("The game resource source does not support archive enumeration.");
-        IFlArchive? openedArchive = null;
         try
         {
-            openedArchive = OpenArchive("field");
-            outer = openedArchive;
-            archiveIdentities[outer] = "field";
-            using IFlArchive mapData = OpenNested("mapdata");
-            fieldNames = System.Text.Encoding.ASCII.GetString(Read(mapData, "maplist")).Replace("\r", "").Split('\n');
+            fieldNames = System.Text.Encoding.ASCII.GetString(Read("field/mapdata", "maplist")).Replace("\r", "").Split('\n');
         }
         catch
         {
-            try
-            {
-                openedArchive?.Dispose();
-            }
-            finally
-            {
-                ownedSource?.Dispose();
-            }
+            ownedSource?.Dispose();
             throw;
         }
     }
@@ -91,8 +75,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeDrawPointCatalog;
         }
-        using IFlArchive main = OpenArchive("main");
-        NativeDrawPointCatalog selected = NativeDrawPointCatalogReader.Read(ReadNativeMemory(), Read(main, "kernel.bin"), ReadResource(new ResourceKey("text/draw-points")), resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.DrawPoints ?? default);
+        NativeDrawPointCatalog selected = NativeDrawPointCatalogReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), ReadResource(new ResourceKey("text/draw-points")), resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.DrawPoints ?? default);
         nativeDrawPointCatalog = selected;
         nativeDrawPointGeneration = generation;
         return selected;
@@ -108,8 +91,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native character initialization requires the proved installed executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeCharacterInitialization.Read(Read(main, "init.out"), Read(main, "kernel.bin"));
+        return NativeCharacterInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"));
     }
 
     public NativeBattleExperienceDefinition ReadNativeBattleExperienceDefinition()
@@ -118,8 +100,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Battle experience requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeBattleExperienceDefinitionReader.Read(Read(main, "kernel.bin"));
+        return NativeBattleExperienceDefinitionReader.Read(Read("main", "kernel.bin"));
     }
     public NativeEconomy ReadNewGameEconomy()
     {
@@ -127,8 +108,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native economy initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeEconomyInitialization.Read(Read(main, "init.out"));
+        return NativeEconomyInitialization.Read(Read("main", "init.out"));
     }
 
     public NativeShopHistory ReadNewGameShopHistory()
@@ -137,8 +117,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native shop initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeShopDefinitionReader.ReadNewGameHistory(Read(main, "init.out"));
+        return NativeShopDefinitionReader.ReadNewGameHistory(Read("main", "init.out"));
     }
 
     public NativeShopDefinitions ReadNativeShopDefinitions()
@@ -147,9 +126,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeShopDefinitions;
         }
-        using IFlArchive main = OpenArchive("main");
-        using IFlArchive menu = OpenArchive("menu");
-        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read(menu, "shop.bin"), Read(menu, "price.bin"), Read(main, "kernel.bin"), resources.Source.Language);
+        return nativeShopDefinitions = NativeShopDefinitionReader.Read(ReadNativeMemory(), Read("menu", "shop.bin"), Read("menu", "price.bin"), Read("main", "kernel.bin"), resources.Source.Language);
     }
 
     public NativeWeaponRecipes ReadNewGameWeaponRecipes()
@@ -158,8 +135,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native known-weapon initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeWeaponShopDefinitionReader.ReadNewGameRecipes(Read(main, "init.out"));
+        return NativeWeaponShopDefinitionReader.ReadNewGameRecipes(Read("main", "init.out"));
     }
 
     public NativeWeaponShopDefinitions ReadNativeWeaponShopDefinitions()
@@ -168,9 +144,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeWeaponShopDefinitions;
         }
-        using IFlArchive main = OpenArchive("main");
-        using IFlArchive menu = OpenArchive("menu");
-        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read(main, "kernel.bin"), Read(menu, "mwepon.bin"), Read(menu, "mwepon.msg"), resources.Source.Language);
+        return nativeWeaponShopDefinitions = NativeWeaponShopDefinitionReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), Read("menu", "mwepon.bin"), Read("menu", "mwepon.msg"), resources.Source.Language);
     }
 
     public NativeShotAvailabilityState ReadNewGameShotAvailability()
@@ -179,8 +153,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native shot availability initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeShotAvailabilityInitialization.Read(Read(main, "init.out"), Read(main, "kernel.bin"));
+        return NativeShotAvailabilityInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"));
     }
 
     public NativeLimitProgress ReadNewGameLimitProgress()
@@ -189,8 +162,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native Limit initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeLimitProgressInitialization.Read(Read(main, "init.out"));
+        return NativeLimitProgressInitialization.Read(Read("main", "init.out"));
     }
 
     public NativePocketStationState ReadNewGamePocketStation()
@@ -199,8 +171,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("PocketStation initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativePocketStationInitialization.Read(Read(main, "init.out"));
+        return NativePocketStationInitialization.Read(Read("main", "init.out"));
     }
 
     public NativeSavedBattleFlags ReadNewGameSavedBattleFlags()
@@ -218,8 +189,7 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native input initialization requires the authenticated original executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeInputInitialization.Read(Read(main, "init.out"));
+        return NativeInputInitialization.Read(Read("main", "init.out"));
     }
     public NativeSalaryTable ReadNativeSalaryTable()
     {
@@ -249,24 +219,15 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Native appearance initialization requires the proved installed executable.");
         }
-        using IFlArchive main = OpenArchive("main");
-        return NativeAppearanceInitialization.Read(Read(main, "init.out"));
+        return NativeAppearanceInitialization.Read(Read("main", "init.out"));
     }
 
-    public FieldAssets LoadField(int fieldId)
+    private FieldAssets DecodeField(int fieldId, AssetTextureScope textures)
     {
-        if (fields.TryGetValue(fieldId, out FieldAssets? cached))
-        {
-            return ApplyModelOverrides(cached);
-        }
-        if ((uint)fieldId >= fieldNames.Length || string.IsNullOrWhiteSpace(fieldNames[fieldId]))
-        {
-            throw new ArgumentOutOfRangeException(nameof(fieldId));
-        }
-        string name = fieldNames[fieldId];
-        using IFlArchive nested = OpenNested(name);
-        byte[] mapBytes = Read(nested, name + ".map");
-        byte[] mimBytes = Read(nested, name + ".mim");
+        string name = RequireFieldResourceName(fieldId);
+        string archivePath = $"field/{name}";
+        byte[] mapBytes = Read(archivePath, name + ".map");
+        byte[] mimBytes = Read(archivePath, name + ".mim");
         MapFile map = MapFile.Read(mapBytes);
         MimFile mim = MimFile.Read(mimBytes);
         IReadOnlyList<TextureSourceAddress> backgroundAtlas = FieldBackgroundTileDecoder.AtlasAddresses(new ResourceKey($"field/{name}/{name}.mim"), map.Tiles);
@@ -277,9 +238,9 @@ public sealed partial class GameAssets : IDisposable
             ResourceKey owner = new($"field/{name}/{name}.mim");
             MapTile original = map.Tiles[index];
             TextureSourceRegion region = new(original.TextureId * 64, 256, original.Uses8BitIndices ? 8 : 4, 256, 256);
-            tiles[index] = tile with { IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, original), Texture = textureScope.Register(new TextureKey(owner, $"tile/{index}", original.PaletteId), tile.Image, "classic-field-tile", region, nativeAlias: FieldBackgroundTileDecoder.Address(owner, original, mim), nativeSheet: backgroundAtlas[index]) };
+            tiles[index] = tile with { IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, original), Texture = textures.Register(new TextureKey(owner, $"tile/{index}", original.PaletteId), tile.Image, "classic-field-tile", region, nativeAlias: FieldBackgroundTileDecoder.Address(owner, original, mim), nativeSheet: backgroundAtlas[index]) };
         }
-        byte[] one = Read(nested, "chara.one");
+        byte[] one = Read(archivePath, "chara.one");
         List<NativeFieldOneModelEntry> nativeDirectory = [];
         Dictionary<string, NativeFieldModelSource> nativeMain = [];
         byte[] ReadRegistrationMain(string model)
@@ -288,23 +249,22 @@ public sealed partial class GameAssets : IDisposable
             nativeMain.TryAdd(model, new($"field/main_chr/{model}.mch", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), bytes.ToImmutableArray()));
             return bytes;
         }
-        IReadOnlyList<FieldModel> models = (resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add)).Select((model, index) => RegisterFieldModelTextures(name, index, model)).ToArray();
-        IReadOnlyList<FieldCamera> cameras = FieldCamera.ReadAll(Read(nested, name + ".ca"));
-        byte[] information = Read(nested, name + ".inf");
-        byte[] walkmesh = Read(nested, name + ".id");
-        FieldAssets result = new(fieldId, name, Read(nested, name + ".jsm"), MsdFile.Read(Read(nested, name + ".msd"), NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray(), tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash };
+        IReadOnlyList<FieldModel> models = (resources.GetSource<IFieldModelSource>()?.ReadModels(new ResourceKey($"field/{name}/chara.one"), one, ReadRegistrationMain, nativeDirectory.Add) ?? FieldModelReader.Read(one, ReadRegistrationMain, nativeDirectory.Add)).Select((model, index) => RegisterFieldModelTextures(textures, name, index, model)).ToArray();
+        IReadOnlyList<FieldCamera> cameras = FieldCamera.ReadAll(Read(archivePath, name + ".ca"));
+        byte[] information = Read(archivePath, name + ".inf");
+        byte[] walkmesh = Read(archivePath, name + ".id");
+        FieldAssets result = new(fieldId, name, Read(archivePath, name + ".jsm"), MsdFile.Read(Read(archivePath, name + ".msd"), NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray(), tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash };
         if (NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
         {
-            result = result with { NativeRegistration = new(fieldId, name, registrationProfile.ExecutableHash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(result.Jsm)), new($"field/{name}/chara.one", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(one)), one.ToImmutableArray()), nativeDirectory.ToImmutableArray(), nativeMain.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToImmutableArray()) { Loader = ReadNativeFieldRegistrationInputs(fieldId, information, result.Jsm, ReadOptionalFieldColors(() => Read(nested, name + ".pcb"))) } };
+            result = result with { NativeRegistration = new(fieldId, name, registrationProfile.ExecutableHash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(result.Jsm)), new($"field/{name}/chara.one", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(one)), one.ToImmutableArray()), nativeDirectory.ToImmutableArray(), nativeMain.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToImmutableArray()) { Loader = ReadNativeFieldRegistrationInputs(fieldId, information, result.Jsm, ReadOptionalFieldColors(() => Read(archivePath, name + ".pcb"))) } };
         }
-        result = result with { RandomEncounters = NativeEncounterTables.ReadField(Read(nested, name + ".rat"), Read(nested, name + ".mrt")) };
+        result = result with { RandomEncounters = NativeEncounterTables.ReadField(Read(archivePath, name + ".rat"), Read(archivePath, name + ".mrt")) };
         if (result.Information?.NativeMovieMaskFlag14 == 1)
         {
             //471010 admits MSK only through the original INF byte14, independently of the selected CA camera.
-            result = result with { MovieMask = FieldMovieMask.Read(Read(nested, name + ".msk")) };
+            result = result with { MovieMask = FieldMovieMask.Read(Read(archivePath, name + ".msk")) };
         }
-        fields.Add(fieldId, result);
-        return ApplyModelOverrides(result);
+        return result;
     }
 
     private FieldAssets ApplyModelOverrides(FieldAssets original)
@@ -351,23 +311,22 @@ public sealed partial class GameAssets : IDisposable
             throw new ArgumentOutOfRangeException(nameof(fieldId));
         }
         string name = fieldNames[fieldId];
-        using IFlArchive nested = OpenNested(name);
-        FieldSoundEffectTable table = FieldSoundEffectTable.Read(name + ".sfx", Read(nested, name + ".sfx"));
+        string archivePath = $"field/{name}";
+        FieldSoundEffectTable table = FieldSoundEffectTable.Read(name + ".sfx", Read(archivePath, name + ".sfx"));
         fieldSoundEffects.Add(fieldId, table);
         return table;
     }
 
     private byte[] ReadMainCharacter(string name)
     {
-        mainCharacters ??= OpenNested("main_chr");
-        return Read(mainCharacters, name + ".mch");
+        return Read("field/main_chr", name + ".mch");
     }
 
     public byte[] ReadResource(ResourceKey key) => resources.Read(key);
 
     public byte[] ReadNativeExecutable() => GameDataResources.ReadNativeExecutable(resources);
 
-    public IFlArchive OpenResourceArchive(string family) => OpenArchive(family);
+    public IFlArchive OpenResourceArchive(string family) => archiveSource.OpenArchive(family);
 
     private Exception UnsupportedRuntime(string message)
     {
@@ -375,50 +334,72 @@ public sealed partial class GameAssets : IDisposable
         return new NotSupportedException(message);
     }
 
-    private IFlArchive OpenArchive(string family)
-    {
-        IFlArchive archive = archiveSource.OpenArchive(family);
-        archiveIdentities[archive] = family;
-        return archive;
-    }
-
-    private IFlArchive OpenNested(string name)
-    {
-        IFlArchive result = FlArchive.Open(new MemoryStream(Read(outer, name + ".fl"), false), new MemoryStream(Read(outer, name + ".fi"), false), new MemoryStream(Read(outer, name + ".fs"), false), false, FlArchiveRepresentation.Files);
-        archiveIdentities[result] = "field/" + name;
-        return result;
-    }
+    private IFlArchive OpenArchive(string family) => new NamedArchive(family, archiveSource.OpenArchive(family));
 
     private byte[] Read(IFlArchive archive, string basename) => Read(archive, basename, out _);
 
     private byte[] Read(IFlArchive archive, string basename, out string? provenance)
     {
-        provenance = null;
-        IFlArchiveEntry? entry = archive.Entries.SingleOrDefault(entry => entry.RelativePath.Replace('\\', '/').Split('/')[^1].Equals(basename, StringComparison.OrdinalIgnoreCase));
-        if (entry is not null && overrides?.TryRead(entry.RelativePath.Replace('\\', '/').TrimStart('/'), out byte[]? content) == true)
+        NamedArchive named = (NamedArchive)archive;
+        IFlArchiveEntry? entry = overrides is null ? null : GameArchiveCache.FindEntry(named, basename);
+        return ReadMember(named.Path, basename, entry?.RelativePath, out provenance);
+    }
+
+    private sealed class NamedArchive(string path, IFlArchive archive) : IFlArchive
+    {
+        public string Path { get; } = path;
+        public IReadOnlyList<IFlArchiveEntry> Entries => archive.Entries;
+        public IFlArchiveEntry AddEntry(string relativePath) => archive.AddEntry(relativePath);
+        public void RemoveEntry(string relativePath) => archive.RemoveEntry(relativePath);
+        public void Flush() => archive.Flush();
+        public void Dispose() => archive.Dispose();
+        public ValueTask DisposeAsync() => archive.DisposeAsync();
+    }
+
+
+    private byte[] Read(string archivePath, string basename) => Read(archivePath, basename, out _);
+
+    private byte[] Read(string archivePath, string basename, out string? provenance)
+    {
+        string? path = overrides is null ? null : FindOriginalMemberPath(archivePath, basename);
+        return ReadMember(archivePath, basename, path, out provenance);
+    }
+
+    private byte[] ReadMember(string archivePath, string basename, string? originalPath, out string? provenance)
+    {
+        if (originalPath is not null && overrides?.TryRead(originalPath.Replace('\\', '/').TrimStart('/'), out byte[]? content) == true)
         {
             provenance = "explicit asset override";
             return content;
         }
-        if (archiveIdentities.TryGetValue(archive, out string? identity))
+        return resources.Read(new ResourceKey(archivePath + "/" + basename), out provenance);
+    }
+
+    private string? FindOriginalMemberPath(string archivePath, string basename)
+    {
+        if (archiveSource is IGameArchiveMetadata metadata)
         {
-            return resources.Read(new ResourceKey(identity + "/" + basename), out provenance);
+            return metadata.FindMemberPath(archivePath, basename);
         }
-        if (entry is null)
+        if (!archivePath.Contains('/'))
         {
-            throw new FileNotFoundException($"Resource '{basename}' is unavailable from its archive.");
+            using IFlArchive archive = OpenArchive(archivePath);
+            return GameArchiveCache.FindEntry(archive, basename)?.RelativePath;
         }
-        using Stream source = entry.OpenForRead();
-        using MemoryStream result = ResourceTrafficTelemetry.CreateStagingStream(checked((int)entry.Size));
-        source.CopyTo(result);
-        return result.ToArray();
+        string listing = FlArchive.PathEncoding.GetString(Read(archivePath[..archivePath.LastIndexOf('/')], archivePath[(archivePath.LastIndexOf('/') + 1)..] + ".fl"));
+        string? path = listing.Replace("\r", string.Empty).Split('\n').SingleOrDefault(path => ActorInfoBasename(path).Equals(basename, StringComparison.OrdinalIgnoreCase));
+        return path is not null && path.StartsWith(FlArchive.InternalPathPrefix, StringComparison.OrdinalIgnoreCase) ? path[FlArchive.InternalPathPrefix.Length..] : path;
     }
 
     public void Dispose()
     {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
+        ClearFieldCache();
         textureScope.Dispose();
-        mainCharacters?.Dispose();
-        outer.Dispose();
         ownedSource?.Dispose();
     }
 }

@@ -15,12 +15,14 @@ internal sealed partial class GameWorld
     private bool hasPreparedLayers;
     private bool preparedLayerCatalogHasEntries;
     private FieldAssets? presentationField;
+    private FieldSceneImports? sceneImports;
     private readonly Dictionary<BackgroundTile, (bool Visible, string Package)> modBackgrounds = [];
     private readonly Dictionary<BackgroundTile, bool> modBackgroundVisibility = [];
     private readonly Dictionary<int, (FieldActorPatch Patch, int ModelId, string Package)> modActors = [];
 
     private void RefreshSceneMods()
     {
+        assets.TrimFieldCacheAfterCatalogChange();
         FieldSceneMods current = readSceneMods?.Invoke() ?? FieldSceneMods.Empty;
         if (Field is null)
         {
@@ -44,25 +46,42 @@ internal sealed partial class GameWorld
             RevalidateDebugAnimations();
             return;
         }
+        FieldSceneImports imports = new(assets);
+        try
+        {
+            ApplySceneMods(current, layerCatalog, host, imports);
+        }
+        finally
+        {
+            if (!ReferenceEquals(sceneImports, imports))
+            {
+                imports.Dispose();
+            }
+        }
+    }
+
+    private void ApplySceneMods(FieldSceneMods current, ModCatalogSnapshot? layerCatalog, GameResourceHost? host, FieldSceneImports imports)
+    {
+        FieldAssets field = Field!;
         ResetFieldPresentation();
         Dictionary<BackgroundTile, (bool Visible, string Package)> backgrounds = [];
         Dictionary<int, (FieldActorPatch Patch, int ModelId, string Package)> actors = [];
-        List<FieldModel> models = Field.Models.ToList();
+        List<FieldModel> models = field.Models.ToList();
         Dictionary<(int Field, int Model), int> importedModels = [];
-        foreach (OwnedFieldScenePatch owned in current.Patches.Where(item => item.Patch.FieldId == Field.Id || item.Patch.FieldName.Equals(Field.Name, StringComparison.OrdinalIgnoreCase)))
+        foreach (OwnedFieldScenePatch owned in current.Patches.Where(item => item.Patch.FieldId == field.Id || item.Patch.FieldName.Equals(field.Name, StringComparison.OrdinalIgnoreCase)))
         {
             FieldScenePatch patch = owned.Patch;
-            if (patch.FieldId != Field.Id || !patch.FieldName.Equals(Field.Name, StringComparison.OrdinalIgnoreCase))
+            if (patch.FieldId != field.Id || !patch.FieldName.Equals(field.Name, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException($"{owned.PackageId}: fieldId and fieldName must identify the same installed field.");
             }
             foreach (FieldBackgroundPatch background in patch.Backgrounds)
             {
                 FieldBackgroundKey key = new(background.Layer, background.ModuleId, background.State);
-                BackgroundTile[] selected = Field.Background.Where(background.Matches).ToArray();
+                BackgroundTile[] selected = field.Background.Where(background.Matches).ToArray();
                 if (selected.Length == 0)
                 {
-                    throw new InvalidDataException($"{owned.PackageId}: {Field.Name} has no background {key}.");
+                    throw new InvalidDataException($"{owned.PackageId}: {field.Name} has no background {key}.");
                 }
                 foreach (BackgroundTile tile in selected)
                 {
@@ -73,32 +92,42 @@ internal sealed partial class GameWorld
             {
                 if (!Events.Actors.Any(item => item.ObjectId == actor.ObjectId))
                 {
-                    throw new InvalidDataException($"{owned.PackageId}: {Field.Name} has no object {actor.ObjectId}.");
+                    throw new InvalidDataException($"{owned.PackageId}: {field.Name} has no object {actor.ObjectId}.");
                 }
-                if (actor.When is { } condition && !Field.Background.Any(tile => tile.AnimationId == condition.ModuleId && tile.AnimationState == condition.State))
+                if (actor.When is { } condition && !field.Background.Any(tile => tile.AnimationId == condition.ModuleId && tile.AnimationState == condition.State))
                 {
-                    throw new InvalidDataException($"{owned.PackageId}: {Field.Name} has no background state {condition.ModuleId}:{condition.State}.");
+                    throw new InvalidDataException($"{owned.PackageId}: {field.Name} has no background state {condition.ModuleId}:{condition.State}.");
                 }
-                FieldAssets source = actor.Model.FieldId == Field.Id ? Field : assets.LoadField(actor.Model.FieldId);
-                source.GetAnimationFrameCount(actor.Model.ModelId, actor.AnimationId);
                 int modelId = actor.Model.ModelId;
-                if (source.Id != Field.Id && !importedModels.TryGetValue((source.Id, modelId), out modelId))
+                if (actor.Model.FieldId == field.Id)
                 {
-                    modelId = models.Count;
-                    models.Add(source.Models[actor.Model.ModelId]);
-                    importedModels.Add((source.Id, actor.Model.ModelId), modelId);
+                    field.GetAnimationFrameCount(modelId, actor.AnimationId);
+                }
+                else
+                {
+                    var source = (actor.Model.FieldId, actor.Model.ModelId);
+                    if (!importedModels.TryGetValue(source, out modelId))
+                    {
+                        modelId = models.Count;
+                        models.Add(imports.Load(source.FieldId, source.ModelId));
+                        importedModels.Add(source, modelId);
+                    }
+                    if ((uint)actor.AnimationId >= models[modelId].Animations.Count)
+                    {
+                        throw new InvalidDataException($"Field {source.FieldId}: missing model {source.ModelId}, animation {actor.AnimationId}.");
+                    }
                 }
                 actors.TryAdd(actor.ObjectId, (actor, modelId, owned.PackageId));
             }
         }
-        IReadOnlyList<BackgroundTile> presentationTiles = Field.Background;
+        IReadOnlyList<BackgroundTile> presentationTiles = field.Background;
         var renderedVisibility = new Dictionary<BackgroundTile, bool>();
         if (preparedLayerCatalogHasEntries)
         {
-            var layers = DemasterFieldLayers.Resolve(layerCatalog!, Field, assets.Resources.Source.Language, host!.Mods.ReportResourceRejection);
+            var layers = DemasterFieldLayers.Resolve(layerCatalog!, field, assets.Resources.Source.Language, host!.Mods.ReportResourceRejection);
             if (layers.Count != 0)
             {
-                BackgroundTile[] tiles = Field.Background.ToArray();
+                BackgroundTile[] tiles = field.Background.ToArray();
                 foreach ((int index, var replacement) in layers)
                 {
                     BackgroundTile original = tiles[index];
@@ -112,7 +141,7 @@ internal sealed partial class GameWorld
                 presentationTiles = Array.AsReadOnly(tiles);
             }
         }
-        FieldAssets next = Field with { Models = Array.AsReadOnly(models.ToArray()), Background = presentationTiles };
+        FieldAssets next = field with { Models = Array.AsReadOnly(models.ToArray()), Background = presentationTiles };
         FieldRenderer nextRenderer = new(next, renderWidth, renderHeight);
         modBackgrounds.Clear();
         modBackgroundVisibility.Clear();
@@ -133,9 +162,32 @@ internal sealed partial class GameWorld
         presentationField = next;
         renderer = nextRenderer;
         appliedSceneMods = current;
-        appliedSceneField = Field;
-        hasPreparedLayers = !ReferenceEquals(presentationTiles, Field.Background);
+        appliedSceneField = field;
+        hasPreparedLayers = !ReferenceEquals(presentationTiles, field.Background);
+        FieldSceneImports? previousImports = sceneImports;
+        sceneImports = imports;
+        previousImports?.Dispose();
         RevalidateDebugAnimations();
+    }
+
+    private sealed class FieldSceneImports(GameAssets assets) : IDisposable
+    {
+        private readonly List<IDisposable> leases = [];
+
+        public FieldModel Load(int fieldId, int modelId)
+        {
+            leases.Add(assets.PinFieldModel(fieldId, modelId, out FieldModel model));
+            return model;
+        }
+
+        public void Dispose()
+        {
+            foreach (IDisposable lease in leases)
+            {
+                lease.Dispose();
+            }
+            leases.Clear();
+        }
     }
 
     private void RefreshMovementMod(FieldSceneMods mods)

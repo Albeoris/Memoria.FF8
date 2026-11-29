@@ -83,6 +83,76 @@ public sealed class ClassicGameDataSourceConcurrencyTests
         await Task.WhenAll(readers);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NestedContentReopensAfterPressureWhileExistingSnapshotStaysIndependent(bool remastered)
+    {
+        using Corpus corpus = new();
+        List<(string, byte[])> members = [];
+        for (int room = 0; room < 8; room++)
+        {
+            byte[] program = [(byte)room, 41, 61];
+            ArchiveData nested = remastered ? Archive(($"room{room}_fr.jsm", program), ($"room{room}.jsm", [255])) : Archive(($"room{room}.jsm", program));
+            members.Add(($"room{room}.fl", nested.Fl));
+            members.Add(($"room{room}.fi", nested.Fi));
+            members.Add(($"room{room}.fs", nested.Fs));
+        }
+        corpus.Write("field", members.ToArray());
+        using IResourceSource source = corpus.Open(remastered, "fr");
+        var authoring = (ITextureAuthoringResourceSource)source;
+        if (source is ClassicGameDataSource classic)
+        {
+            classic.ConfigureTextureAuthoringCache();
+        }
+        else
+        {
+            ((RemasteredGameDataSource)source).ConfigureTextureAuthoringCache();
+        }
+        ResourceContent original = Assert.IsType<ResourceContent>(source.Find(new("field/room0/room0.jsm")));
+        using Stream first = original.OpenRead();
+        Assert.Equal(0, first.ReadByte());
+        ResourceContent[] others = Enumerable.Range(1, 7).Select(room => Assert.IsType<ResourceContent>(source.Find(new($"field/room{room}/room{room}.jsm")))).ToArray();
+        Assert.Equal(4, authoring.RetainedTextureAuthoringArchiveCount);
+        authoring.ReleaseTextureAuthoringArchives();
+        Assert.Equal(0, authoring.RetainedTextureAuthoringArchiveCount);
+        Task[] readers = others.Select((content, index) => Task.Run(() =>
+        {
+            using Stream stream = content.OpenRead();
+            Assert.Equal(new byte[] { (byte)(index + 1), 41, 61 }, ReadRemaining(stream));
+        })).ToArray();
+        await Task.WhenAll(readers);
+        using Stream reopened = original.OpenRead();
+        Assert.Equal(new byte[] { 0, 41, 61 }, ReadRemaining(reopened));
+        Assert.Equal(new byte[] { 41, 61 }, ReadRemaining(first));
+        Assert.Equal(4, authoring.RetainedTextureAuthoringArchiveCount);
+    }
+
+    [Fact]
+    public void NestedByteBudgetEvictsBeforeTheArchiveCountLimit()
+    {
+        using Corpus corpus = new();
+        byte[] padding = new byte[33 * 1024 * 1024];
+        ArchiveData first = Archive(("first.bin", [11]), ("padding", padding));
+        ArchiveData second = Archive(("second.bin", [22]), ("padding", padding));
+        corpus.Write("field", ("first.fl", first.Fl), ("first.fi", first.Fi), ("first.fs", first.Fs), ("second.fl", second.Fl), ("second.fi", second.Fi), ("second.fs", second.Fs));
+        using ClassicGameDataSource source = new(corpus.Root);
+        ResourceContent initial = Assert.IsType<ResourceContent>(source.Find(new("field/first/first.bin")));
+        using Stream held = initial.OpenRead();
+        ResourceContent next = Assert.IsType<ResourceContent>(source.Find(new("field/second/second.bin")));
+        using Stream current = next.OpenRead();
+
+        var pressure = source.ArchiveCacheUsage;
+        Assert.Equal(1, pressure.Count);
+        Assert.Equal(second.Fl.LongLength + second.Fi.LongLength + second.Fs.LongLength, pressure.Bytes);
+        Assert.Equal(2, pressure.Opens);
+        Assert.Equal(22, current.ReadByte());
+        Assert.Equal(11, held.ReadByte());
+        using Stream reopened = initial.OpenRead();
+        Assert.Equal(11, reopened.ReadByte());
+        Assert.Equal(3, source.ArchiveCacheUsage.Opens);
+    }
+
     private static byte[] ReadRemaining(Stream stream)
     {
         using MemoryStream bytes = new();
@@ -131,15 +201,15 @@ public sealed class ClassicGameDataSourceConcurrencyTests
             mounted.Add(($"data/lang-en/{family}.fs", archive.Fs));
         }
 
-        public IResourceSource Open(bool remastered)
+        public IResourceSource Open(bool remastered, string language = "en")
         {
             if (!remastered)
             {
                 return new ClassicGameDataSource(Root);
             }
-            WriteMounted("main.zzz", mounted);
+            WriteMounted("main.zzz", mounted.Select(entry => (entry.Name.Replace("lang-en", $"lang-{language}"), entry.Bytes)).ToArray());
             WriteMounted("other.zzz", []);
-            return new RemasteredGameDataSource(Root);
+            return new RemasteredGameDataSource(Root, language);
         }
 
         private void WriteMounted(string name, IReadOnlyList<(string Name, byte[] Bytes)> entries)

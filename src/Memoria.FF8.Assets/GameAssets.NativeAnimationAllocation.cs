@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -25,8 +24,7 @@ public sealed partial class GameAssets
         {
             throw new InvalidDataException("Native animation allocation requires an actual field archive.");
         }
-        using IFlArchive field = OpenNested(fieldNames[fieldId]);
-        byte[] one = Read(field, "chara.one");
+        byte[] one = Read($"field/{fieldNames[fieldId]}", "chara.one");
         int[] unique = boundModelIds.Where(model => model >= 0).Distinct().ToArray();
         Dictionary<int, NativeAnimationModelLayout> models = ReadNativeAnimationModelLayouts(one, unique);
         if (boundModelIds.Any(model => model < -1 || model >= 0 && !models.ContainsKey(model)))

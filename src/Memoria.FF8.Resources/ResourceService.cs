@@ -699,6 +699,25 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         return transform.Build(transform.Dependencies.Select(dependency => next.TryGetValue(dependency, out TextureValue? value) ? value : throw new InvalidOperationException($"Missing texture preparation dependency {dependency}.")).ToArray());
     }
 
+    /// <summary>Retains an existing texture binding for an independent consumer on the resource owner thread.</summary>
+    public IDisposable RetainTextures(IEnumerable<TextureKey> keys)
+    {
+        if (notifying)
+        {
+            throw new InvalidOperationException("Resource mutations must be queued until after change notification.");
+        }
+        TextureKey[] retained = keys.Distinct().ToArray();
+        if (retained.Any(key => !owners.ContainsKey(key)))
+        {
+            throw new InvalidOperationException("A texture binding must be resident before it can be retained.");
+        }
+        foreach (TextureKey key in retained)
+        {
+            owners[key]++;
+        }
+        return new Subscription(() => Release(retained));
+    }
+
     public void Release(IEnumerable<TextureKey> keys)
     {
         if (notifying)

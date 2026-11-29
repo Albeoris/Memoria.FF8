@@ -5,18 +5,19 @@ using Memoria.FF8.Resources;
 namespace Memoria.FF8.Assets.Remastered;
 
 /// <summary>Owns release-specific storage, localization and replacement selection.</summary>
-public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArchiveSource, IGameFileSource, IFieldModelSource, IBattleModelSource, ITextureReplacementResolver, INativeWorldStaticTextureSource
+public sealed partial class RemasteredGameDataSource : IResourceSource, IResourcePrefixSource, IGameArchiveSource, IGameFileSource, IGameArchiveMetadata, IFieldModelSource, IBattleModelSource, ITextureReplacementResolver, INativeWorldStaticTextureSource
 {
     private readonly string gameDirectory;
     private readonly string language;
     private readonly object archiveGate = new();
     private readonly ZzzArchive main;
     private readonly ZzzArchive other;
-    private readonly Dictionary<string, IFlArchive> archives = new(StringComparer.OrdinalIgnoreCase);
+    private readonly GameArchiveCache archives = new();
     private readonly Dictionary<ResourceKey, ResourceContent?> catalog = [];
     private readonly Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly string cacheDirectory = Path.Combine(Path.GetTempPath(), "Memoria.FF8.Resources", Guid.NewGuid().ToString("N"));
     private bool disposed;
+    private long mountVersion;
 
     private readonly bool requireLocalizedArchives;
 
@@ -112,7 +113,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
         return result;
     }
 
-    private ResourceContent? FindCore(ResourceKey key, bool authoringSnapshot = false)
+    private ResourceContent? FindCore(ResourceKey key)
     {
         if (FindNamedTable(key) is { } table)
         {
@@ -132,57 +133,93 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
             string file = "data/" + string.Join('/', parts.Skip(1));
             return Contains(file) ? Content(key, file) : null;
         }
-        string family = parts[0];
-        if (!archives.TryGetValue(family, out IFlArchive? archive))
-        {
-            if (!Contains($"data/lang-{language}/{family}.fl") && !Contains($"data/{family}.fl"))
-            {
-                return null;
-            }
-            archive = OpenArchive(family);
-            archives.Add(family, archive);
-        }
-        for (int level = 1; level < parts.Length - 1; level++)
-        {
-            string nestedKey = string.Join('/', parts.Take(level + 1));
-            if (!archives.TryGetValue(nestedKey, out IFlArchive? nested))
-            {
-                IFlArchiveEntry? fl = Entry(archive, parts[level] + ".fl");
-                IFlArchiveEntry? fi = Entry(archive, parts[level] + ".fi");
-                IFlArchiveEntry? fs = Entry(archive, parts[level] + ".fs");
-                if (fl is null || fi is null || fs is null)
-                {
-                    return null;
-                }
-                if (IsTextureAuthoringSource && fs.Size > 256L * 1024 * 1024)
-                {
-                    throw new InvalidDataException("The nested authoring archive exceeds the 256 MiB source-unit limit.");
-                }
-                byte[] nestedListing = Read(fl);
-                byte[] nestedMetrics = Read(fi);
-                byte[] nestedContent = Read(fs);
-                nested = FlArchive.Open(new MemoryStream(nestedListing, false), new MemoryStream(nestedMetrics, false), new MemoryStream(nestedContent, false), false, FlArchiveRepresentation.Files);
-                archives.Add(nestedKey, nested);
-                RememberTextureAuthoringArchive(nestedKey, nestedListing.LongLength + nestedMetrics.LongLength + nestedContent.LongLength);
-            }
-            archive = nested;
-        }
+        string archivePath = key.Path[..key.Path.LastIndexOf('/')];
         string basename = parts[^1];
         string extension = Path.GetExtension(basename);
-        if (family == "field" && (extension is ".jsm" or ".msd" or ".map" or ".mim" || language == "jp" && extension == ".inf"))
+        IFlArchiveEntry? entry = FindArchiveEntry(archivePath, basename, localize: true);
+        if (entry is null)
+        {
+            return null;
+        }
+        string origin = IsTextureAuthoringSource ? $"{Descriptor.Id}:{key}" : ArchiveOrigin(parts[0], key);
+        long version = mountVersion;
+        return new ResourceContent(key, extension.TrimStart('.'), 1, origin, () => OpenEntrySnapshot(archivePath, basename, version));
+    }
+
+    private IFlArchive? OpenMountedArchive(string family)
+    {
+        return Contains($"data/lang-{language}/{family}.fl") || Contains($"data/{family}.fl") ? OpenArchiveCore(family) : null;
+    }
+
+    private IFlArchiveEntry? FindArchiveEntry(string archivePath, string basename, bool localize)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (archives.Get(archivePath, OpenMountedArchive, IsTextureAuthoringSource) is not { } archive)
+        {
+            return null;
+        }
+        bool field = archivePath == "field" || archivePath.StartsWith("field/", StringComparison.Ordinal);
+        return localize && field ? FindLocalizedFieldEntry(archive, basename) : GameArchiveCache.FindEntry(archive, basename);
+    }
+
+    public ResourcePrefix? ReadPrefix(ResourceKey key, int maximumBytes)
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            ArgumentOutOfRangeException.ThrowIfNegative(maximumBytes);
+            return archives.ReadFieldPrefix(key.Path.Split('/'), maximumBytes, OpenMountedArchive, FindLocalizedFieldEntry);
+        }
+    }
+
+    private IFlArchiveEntry? FindLocalizedFieldEntry(IFlArchive archive, string basename)
+    {
+        string extension = Path.GetExtension(basename);
+        if (extension is ".jsm" or ".msd" or ".map" or ".mim" || language == "jp" && extension == ".inf")
         {
             string localized = Path.GetFileNameWithoutExtension(basename) + "_" + language + extension;
-            if (Entry(archive, localized) is { } translated)
+            if (GameArchiveCache.FindEntry(archive, localized) is { } translated)
             {
-                return IsTextureAuthoringSource && !authoringSnapshot ? TextureAuthoringContent(key, extension.TrimStart('.')) : new ResourceContent(key, extension.TrimStart('.'), 1, ArchiveOrigin(family, key), () => OpenEntrySnapshot(translated));
+                return translated;
             }
             if (extension is ".jsm" or ".msd")
             {
                 return null;
             }
         }
-        IFlArchiveEntry? entry = Entry(archive, basename);
-        return entry is null ? null : IsTextureAuthoringSource && !authoringSnapshot ? TextureAuthoringContent(key, Path.GetExtension(parts[^1]).TrimStart('.')) : new ResourceContent(key, Path.GetExtension(parts[^1]).TrimStart('.'), 1, ArchiveOrigin(family, key), () => OpenEntrySnapshot(entry));
+        return GameArchiveCache.FindEntry(archive, basename);
+    }
+
+    string? IGameArchiveMetadata.FindMemberPath(string archivePath, string basename)
+    {
+        lock (archiveGate)
+        {
+            return FindArchiveEntry(archivePath, basename, localize: false)?.RelativePath;
+        }
+    }
+
+    IReadOnlyList<string> IGameArchiveMetadata.ListMemberPaths(string archivePath)
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            IFlArchive archive = archives.Get(archivePath, OpenMountedArchive, IsTextureAuthoringSource) ?? throw new FileNotFoundException($"Archive '{archivePath}' is unavailable.");
+            return archive.Entries.Select(entry => entry.RelativePath).ToArray();
+        }
+    }
+
+    private Stream OpenEntrySnapshot(string archivePath, string basename, long version)
+    {
+        lock (archiveGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (version != mountVersion)
+            {
+                throw new IOException($"The mounted source for '{archivePath}/{basename}' changed. Resolve the resource again.");
+            }
+            IFlArchiveEntry entry = FindArchiveEntry(archivePath, basename, localize: true) ?? throw new FileNotFoundException($"Archive resource '{archivePath}/{basename}' is unavailable.");
+            return GameArchiveCache.OpenSnapshot(entry, IsTextureAuthoringSource);
+        }
     }
 
     private ResourceContent Content(ResourceKey key, string path)
@@ -212,35 +249,6 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
             return new(first.Length, 1, $"main.zzz:{path}", () => main.Open(first));
         }
         return second is null ? null : new(second.Length, 1, $"other.zzz:{path}", () => other.Open(second));
-    }
-
-    private static IFlArchiveEntry? Entry(IFlArchive archive, string basename)
-    {
-        IFlArchiveEntry[] matches = archive.Entries.Where(entry => entry.RelativePath.Replace('\\', '/').Split('/')[^1].Equals(basename, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (matches.Length > 1)
-        {
-            throw new InvalidDataException($"Ambiguous archive resource '{basename}'.");
-        }
-        return matches.SingleOrDefault();
-    }
-
-    private static byte[] Read(IFlArchiveEntry entry)
-    {
-        using Stream stream = entry.OpenForRead();
-        return Read(stream);
-    }
-
-    private Stream OpenEntrySnapshot(IFlArchiveEntry entry)
-    {
-        lock (archiveGate)
-        {
-            if (IsTextureAuthoringSource)
-            {
-                return TextureAuthoringSnapshots.Read(entry);
-            }
-            ObjectDisposedException.ThrowIf(disposed, this);
-            return new MemoryStream(Read(entry), false);
-        }
     }
 
     private static byte[] Read(Stream stream)
@@ -317,10 +325,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
 
     private void ClearMountedCaches()
     {
-        foreach (IFlArchive archive in archives.Values.Reverse())
-        {
-            archive.Dispose();
-        }
+        mountVersion++;
         archives.Clear();
         catalog.Clear();
         artworkImages.Clear();

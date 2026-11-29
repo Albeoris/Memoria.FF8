@@ -59,10 +59,15 @@ public sealed class RemasteredFieldRegistrationTests
             Assert.Equal(field.Models[resource.ModelId].NativeParts!.SourceOffset, resource.SourceOffset);
         }
         FieldAssets projected = game.BindNativeRegisteredTextures(field, registered.State, registered.Memory.EffectMemory!.Textures!, registered.Memory.FieldTextureAnimations);
+        var textureContexts = game.Resources.CaptureTextureContextsForPreparation().ToDictionary(context => context.Key);
         foreach ((int _, int model) in bindings)
         {
             Assert.Equal(field.Models[model].Textures.Count, projected.Models[model].Textures.Count);
-            Assert.NotSame(field.Models[model].Textures[0], projected.Models[model].Textures[0]);
+            ResourceTextureList original = Assert.IsType<ResourceTextureList>(field.Models[model].Textures);
+            ResourceTextureList rebound = Assert.IsType<ResourceTextureList>(projected.Models[model].Textures);
+            Assert.NotEqual(original.TextureKeys[0], rebound.TextureKeys[0]);
+            Assert.NotNull(textureContexts[rebound.TextureKeys[0]].NativePage);
+            Assert.NotSame(textureContexts[original.TextureKeys[0]].Original, textureContexts[rebound.TextureKeys[0]].Original);
         }
         NativeFieldRetainedPresentation[] presentation = bindings.Select(binding => new NativeFieldRetainedPresentation(binding.Object, 0, 0, false, 0, true, 17, 0, 128, 128, 128, false, false, binding.Object == 1 ? 0x80000u : 0u) { EyeBlinkParameter611 = 128 }).ToArray();
         NativeBattleFieldResourceReloadResult presented = NativeFieldRegistrationMachine.RestoreRetainedPresentation(registered.State, registered.Memory, presentation, new NativeCrtRandomState(12345));

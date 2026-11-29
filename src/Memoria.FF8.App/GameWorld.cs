@@ -303,6 +303,7 @@ internal sealed partial class GameWorld : IDisposable
         return session.IsMoviePlaying && session.State.MovieIndex == movie && session.State.FieldId == field && session.State.MovieSource == source;
     }
     public FieldAssets? Field { get; private set; }
+    private IDisposable? activeFieldLease;
     private WorldMapLocations? worldLocations;
 
     internal static bool HasWorldPlaceArrival(SceneEventState departingScene, GameState state) => departingScene.WorldTransitionRequest is not null && state.DepartingWorldState is not null;
@@ -395,7 +396,22 @@ internal sealed partial class GameWorld : IDisposable
         {
             throw new NotSupportedException("Restoring a dormant field cannot supply the unknown current world event/menu random, vibration, fade or shop owners from its earlier snapshot.");
         }
-        FieldAssets next = assets.LoadField(fieldId);
+        IDisposable lease = assets.PinField(fieldId, out FieldAssets next);
+        try
+        {
+            LoadPinnedField(next, lease, arrival, snapshot, restoreDeparting);
+        }
+        finally
+        {
+            if (!ReferenceEquals(activeFieldLease, lease))
+            {
+                lease.Dispose();
+            }
+        }
+    }
+
+    private void LoadPinnedField(FieldAssets next, IDisposable lease, FieldTransition? arrival, System.Text.Json.JsonElement? snapshot, bool restoreDeparting)
+    {
         Events.ReadNativeFieldRegistrationResources = () => next.NativeRegistration;
         Events.ResolveFieldSoundEffectTable = () =>
         {
@@ -510,6 +526,13 @@ internal sealed partial class GameWorld : IDisposable
             Events.ValidateNativeBattleFieldRegistrationMemory(memory);
         }
         Field = next;
+        IDisposable? previousLease = activeFieldLease;
+        activeFieldLease = lease;
+        previousLease?.Dispose();
+        registeredTextureSource = null;
+        registeredTextureModels = null;
+        registeredTextureState = null;
+        registeredTextureAnimations = null;
         if (snapshot is not null && !restoreDeparting)
         {
             SynchronizeExtendedRoster(GameplayPolicy);
@@ -696,6 +719,8 @@ internal sealed partial class GameWorld : IDisposable
             {
                 movieClock.Dispose();
             }
+            sceneImports?.Dispose();
+            activeFieldLease?.Dispose();
             if (ownsAssets)
             {
                 assets.Dispose();

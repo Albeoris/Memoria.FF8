@@ -59,10 +59,10 @@ public sealed class FieldResourceHashTests
         Assert.Equal(2, replacement.AppliedPaths.Count);
         Assert.All(replacement.AppliedPaths, path => Assert.EndsWith(original.Name + ".jsm", path, StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain($"field/{original.Name}/{original.Name}.jsm", source.OpenedKeys);
-        Assert.Equal(2, source.OpenedKeys.Count(key => key == $"field/{original.Name}.fs"));
+        Assert.DoesNotContain($"field/{original.Name}.fs", source.OpenedKeys);
     }
 
-    private sealed class CountingSource(string directory) : IResourceSource, IGameArchiveSource
+    private sealed class CountingSource(string directory) : IResourceSource, IGameArchiveSource, IGameArchiveMetadata
     {
         private readonly ClassicGameDataSource original = new(directory);
 
@@ -84,6 +84,16 @@ public sealed class FieldResourceHashTests
                     return content.OpenRead();
                 }
             };
+        }
+
+        public string? FindMemberPath(string archivePath, string basename)
+        {
+            return ((IGameArchiveMetadata)original).FindMemberPath(archivePath, basename);
+        }
+
+        public IReadOnlyList<string> ListMemberPaths(string archivePath)
+        {
+            return ((IGameArchiveMetadata)original).ListMemberPaths(archivePath);
         }
 
         public IFlArchive OpenArchive(string family)

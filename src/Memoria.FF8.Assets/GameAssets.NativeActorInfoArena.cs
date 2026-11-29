@@ -34,7 +34,7 @@ public sealed partial class GameAssets
             }
         }
         HashSet<string> mapped = fieldNames.Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        string[] candidates = mapped.Concat(outer.Entries.Select(entry => ActorInfoBasename(entry.RelativePath)).Where(name => name.EndsWith(".fl", StringComparison.OrdinalIgnoreCase)).Select(name => name[..^3])).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        string[] candidates = mapped.Concat(ListArchiveMemberPaths("field").Select(ActorInfoBasename).Where(name => name.EndsWith(".fl", StringComparison.OrdinalIgnoreCase)).Select(name => name[..^3])).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         int maximum = 0;
         foreach (string name in candidates)
         {
@@ -58,18 +58,8 @@ public sealed partial class GameAssets
             }
             maximum = Math.Max(maximum, count);
         }
-        using IFlArchive main = archiveSource.OpenArchive("main");
-        archiveIdentities[main] = "main";
-        NativeActorInfoArenaDefinition result;
-        try
-        {
-            result = new NativeActorInfoArenaDefinition(1, profile.ExecutableHash, maximum, Read(main, "kernel.bin").Length, Read(main, "wm2field.tbl").Length);
-            result.Validate();
-        }
-        finally
-        {
-            archiveIdentities.Remove(main);
-        }
+        NativeActorInfoArenaDefinition result = new(1, profile.ExecutableHash, maximum, Read("main", "kernel.bin").Length, Read("main", "wm2field.tbl").Length);
+        result.Validate();
         if (overrides is null)
         {
             nativeActorInfoArena = result;
@@ -84,6 +74,16 @@ public sealed partial class GameAssets
         return result;
     }
 
+    private IReadOnlyList<string> ListArchiveMemberPaths(string path)
+    {
+        if (archiveSource is IGameArchiveMetadata metadata)
+        {
+            return metadata.ListMemberPaths(path);
+        }
+        using IFlArchive archive = OpenArchive(path);
+        return archive.Entries.Select(entry => entry.RelativePath).ToArray();
+    }
+
     private ResourcePrefix? ReadActorInfoHeader(string name)
     {
         if (overrides is not null)
@@ -91,7 +91,7 @@ public sealed partial class GameAssets
             byte[] listing;
             try
             {
-                listing = Read(outer, name + ".fl");
+                listing = Read("field", name + ".fl");
             }
             catch (FileNotFoundException)
             {

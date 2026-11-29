@@ -6,9 +6,44 @@ using System.Numerics;
 namespace Memoria.FF8.Assets;
 
 /// <summary>Connects decoded source assets to the common texture lifecycle, before native packing.</summary>
-internal sealed class AssetTextureScope(ResourceService? resources) : IDisposable
+internal sealed class AssetTextureScope(ResourceService? resources, bool measure = false) : IDisposable
 {
     private readonly HashSet<TextureKey> keys = [];
+    private readonly Dictionary<TextureKey, (PixelImage Original, AssetHandle<TextureValue> Handle)>? measured = measure ? [] : null;
+    private long measuredGeneration = -1;
+    private long measuredBytes;
+
+    public int KeyCount => keys.Count;
+
+    public long EstimateBytes()
+    {
+        if (measured is null || resources is null || measuredGeneration == resources.CatalogGeneration)
+        {
+            return measuredBytes;
+        }
+        HashSet<PixelImage> images = new(ReferenceEqualityComparer.Instance);
+        foreach ((PixelImage original, AssetHandle<TextureValue> handle) in measured.Values)
+        {
+            images.Add(original);
+            TextureValue value = handle.Value;
+            images.Add(value.Image);
+            if (value.MipLevels is { } mips)
+            {
+                images.UnionWith(mips);
+            }
+            if (value.Variants is { } variants)
+            {
+                images.UnionWith(variants.Values);
+            }
+            if (value.Animation is { } animation)
+            {
+                images.UnionWith(animation.Frames);
+            }
+        }
+        measuredBytes = measured.Count * 512L + images.Sum(image => 48L + 4L * image.Width * image.Height);
+        measuredGeneration = resources.CatalogGeneration;
+        return measuredBytes;
+    }
 
     public AssetHandle<TextureValue>? Register(TextureKey key, PixelImage image, string layout, TextureSourceRegion? region = null, Func<int, PixelImage>? palettes = null, int paletteCount = 1, long? revision = null, TextureSourceAddress? nativeAlias = null, TextureSourcePageAddress? nativePage = null, TextureSourceAddress? nativeSheet = null, string? requestedVariant = null, ResourceSourceDescriptor? sourceDescriptor = null, int? logicalWidth = null, int? logicalHeight = null, Func<IReadOnlyDictionary<string, PixelImage>>? nativeVariants = null, Func<PixelImage, string, PixelImage>? projectNativeVariant = null, Func<TextureValue>? originalForAuthoring = null)
     {
@@ -20,6 +55,11 @@ internal sealed class AssetTextureScope(ResourceService? resources) : IDisposabl
         ResourceContent encoded = resources.Get(key.Owner);
         AssetHandle<TextureValue> handle = resources.GetTexture(new TextureBuildContext(key, sourceDescriptor ?? resources.Source, revision ?? encoded.Revision, layout, logicalWidth ?? image.Width, logicalHeight ?? image.Height, () => image, region, palettes, paletteCount, encoded) { NativeAlias = nativeAlias, NativePage = nativePage, NativeSheet = nativeSheet, RequestedVariant = requestedVariant, NativeVariants = nativeVariants, ProjectNativeVariant = projectNativeVariant, OriginalForAuthoring = originalForAuthoring }, retain);
         keys.Add(key);
+        if (measured is not null)
+        {
+            measured[key] = (image, handle);
+            measuredGeneration = -1;
+        }
         return handle;
     }
 
@@ -49,6 +89,9 @@ internal sealed class AssetTextureScope(ResourceService? resources) : IDisposabl
     {
         resources?.Release(keys);
         keys.Clear();
+        measured?.Clear();
+        measuredBytes = 0;
+        measuredGeneration = -1;
     }
 }
 
@@ -64,6 +107,7 @@ public sealed class ResourceTextureList(AssetHandle<TextureValue>[] textures) : 
     }
 
     public int Count => snapshot?.Length ?? textures.Length;
+    internal IReadOnlyList<TextureKey> LiveTextureKeys => snapshot is null ? TextureKeys : [];
     public IReadOnlyList<TextureKey> TextureKeys => snapshotKeys ?? textures.Select(texture => texture.TextureKey).OfType<TextureKey>().ToArray();
     public PixelImage this[int index] => GetTexture(index).Image;
     public TextureValue GetTexture(int index) => snapshot?[index] ?? textures[index].Value;

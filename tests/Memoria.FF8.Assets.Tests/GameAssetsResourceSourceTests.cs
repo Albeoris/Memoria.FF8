@@ -13,16 +13,16 @@ public sealed class GameAssetsResourceSourceTests
         ResourceService resources = new(source);
         using (GameAssets assets = new(Path.Combine(Path.GetTempPath(), "ff8-memory-source-" + Guid.NewGuid().ToString("N")), resources: resources))
         {
-            Assert.Equal(new[] { "field" }, source.OpenedFamilies);
-            Assert.Equal(new[] { "field/mapdata.fl", "field/mapdata.fi", "field/mapdata.fs", "field/mapdata/maplist" }, source.ReadKeys);
+            Assert.Empty(source.OpenedFamilies);
+            Assert.Equal(new[] { "field/mapdata/maplist" }, source.ReadKeys);
             Assert.Null(assets.NativeRuntimeProfile);
             Assert.Throws<NotSupportedException>(() => assets.ReadNativeEncounterTables());
-            Assert.Equal(new[] { "field/mapdata.fl", "field/mapdata.fi", "field/mapdata.fs", "field/mapdata/maplist" }, source.ReadKeys);
+            Assert.Equal(new[] { "field/mapdata/maplist" }, source.ReadKeys);
             Assert.Throws<FileNotFoundException>(() => assets.ReadNativeVibrationBank());
-            Assert.Equal(new[] { "field/mapdata.fl", "field/mapdata.fi", "field/mapdata.fs", "field/mapdata/maplist", "tables/vibration" }, source.ReadKeys);
+            Assert.Equal(new[] { "field/mapdata/maplist", "tables/vibration" }, source.ReadKeys);
             Assert.Empty(source.ResolvedFiles);
         }
-        Assert.True(source.RootDisposed);
+        Assert.False(source.RootDisposed);
         Assert.False(source.Disposed);
     }
 
@@ -132,20 +132,20 @@ public sealed class GameAssetsResourceSourceTests
         Assert.Throws<FileNotFoundException>(() => new WorldAssets(Path.GetTempPath(), resources: new ResourceService(source)));
     }
 
-    [Theory]
-    [InlineData("field")]
-    [InlineData("battle")]
-    public void FailedConstructorDisposesOpenedArchiveWithoutDisposingSuppliedSource(string family)
+    [Fact]
+    public void NamedFieldCatalogDoesNotEnumerateStorage()
     {
-        using CatalogSource source = new() { ArchiveFamily = family, FailEntryEnumeration = true };
-        ResourceService resources = new(source);
-        Action construct = family switch
-        {
-            "field" => () => new GameAssets(Path.GetTempPath(), resources: resources),
-            "battle" => () => new BattleAssets(Path.GetTempPath(), resources: resources),
-            _ => throw new ArgumentOutOfRangeException(nameof(family))
-        };
-        Assert.Throws<InvalidDataException>(construct);
+        using CatalogSource source = new() { FailEntryEnumeration = true };
+        using GameAssets assets = new(Path.GetTempPath(), resources: new ResourceService(source));
+        Assert.Empty(source.OpenedFamilies);
+        Assert.Equal(new[] { "field/mapdata/maplist" }, source.ReadKeys);
+    }
+
+    [Fact]
+    public void FailedBattleConstructorDisposesOpenedArchiveWithoutDisposingSuppliedSource()
+    {
+        using CatalogSource source = new() { ArchiveFamily = "battle", FailEntryEnumeration = true };
+        Assert.Throws<InvalidDataException>(() => new BattleAssets(Path.GetTempPath(), resources: new ResourceService(source)));
         Assert.True(source.RootDisposed);
         Assert.False(source.Disposed);
     }
@@ -193,12 +193,12 @@ public sealed class GameAssetsResourceSourceTests
     }
 
     [Fact]
-    public void FailedFieldCatalogReadDisposesOpenedArchiveWithoutDisposingSuppliedSource()
+    public void FailedFieldCatalogReadDoesNotOpenAnArchiveOrDisposeSuppliedSource()
     {
         using CatalogSource source = new() { FailMaplist = true };
         Assert.Throws<InvalidDataException>(() => new GameAssets(Path.GetTempPath(), resources: new ResourceService(source)));
         Assert.Contains("field/mapdata/maplist", source.ReadKeys);
-        Assert.True(source.RootDisposed);
+        Assert.Empty(source.OpenedFamilies);
         Assert.False(source.Disposed);
     }
 
