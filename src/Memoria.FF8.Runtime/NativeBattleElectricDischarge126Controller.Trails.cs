@@ -34,7 +34,7 @@ public static partial class NativeBattleElectricDischarge126Controller
             current = WithCpuFrame(current, owners);
             current = inputs.Execute(current, new NativeBattleElectricDischarge126DrawBoneTrail(binding, head, count) { PilotIdentity = NativeBattlePilotVisualLifetimes.Identity(126, Read(current, address)) });
             return CpuFrame(current);
-        });
+        }, frame.BoneDirectionWord);
         return (WithCpuFrame(current, result.Frame), result.Result);
     }
 

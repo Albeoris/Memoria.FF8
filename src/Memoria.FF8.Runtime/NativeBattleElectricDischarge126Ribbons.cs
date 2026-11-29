@@ -22,7 +22,7 @@ public static class NativeBattleElectricDischarge126Ribbons
         uint working = frame.State.ReadDword(WorkingGlobal);
         int arenaOffset = checked((int)(working - ArenaAddress) + pointsOffset);
         NativeBattleRibbonBank bank = new(checked(working + (uint)pointsOffset), arenaOffset, PointCount);
-        var result = NativeBattleRibbonPackets.Draw(frame.Memory.Arena ?? throw new NotSupportedException("Electric Discharge ribbons require their physical point arena."), headAddress, count, bank, resources.DistanceTable, policy, incomingDirectionWord, pilotIdentity, pilotWorld is null ? null : address => pilotWorld[address], pilotIdentity.HasValue ? Identify : null);
+        NativeBattleRibbonPacketStep result = NativeBattleRibbonPackets.DrawWithDirection(frame.Memory.Arena ?? throw new NotSupportedException("Electric Discharge ribbons require their physical point arena."), headAddress, count, bank, resources.DistanceTable, policy, incomingDirectionWord, pilotIdentity, pilotWorld is null ? null : address => pilotWorld[address], pilotIdentity.HasValue ? Identify : null);
         NativeBattlePilotVisualIdentity Identify(uint first, uint second)
         {
             NativeBattleEffectArena arena = frame.Memory.Arena!;
@@ -31,6 +31,11 @@ public static class NativeBattleElectricDischarge126Ribbons
             NativeBattlePilotVisualIdentity identity = NativeBattlePilotVisualLifetimes.Identity(126, arena, bank.Address, a, b);
             return identity with { ResourceGeneration = NativeBattlePilotVisualLifetimes.Identity(126, arena, bank.Address, b).Generation };
         }
-        return (frame with { Memory = frame.Memory with { Arena = result.Arena } }, result.Batch);
+        NativeBattleElectricDischarge126Frame updated = frame with { Memory = frame.Memory with { Arena = result.Arena } };
+        if (policy.Width == NativeBattleRibbonWidthPolicy.Anchored)
+        {
+            updated = updated with { BoneDirectionWord = result.DirectionWord };
+        }
+        return (updated, result.Batch);
     }
 }

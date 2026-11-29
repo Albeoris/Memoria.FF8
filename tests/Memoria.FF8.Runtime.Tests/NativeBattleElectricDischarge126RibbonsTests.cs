@@ -36,6 +36,28 @@ public sealed class NativeBattleElectricDischarge126RibbonsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void First_clipped_or_coincident_bone_edge_uses_the_composition_direction(bool clipped)
+    {
+        NativeBattleElectricDischarge126Frame frame = Frame();
+        frame = Point(frame, BonePointsOffset, 0, 100, 200, clipped ? (short)-1 : (short)512, 96, true, 2048, Address(frame, BonePointsOffset, 1));
+        frame = Point(frame, BonePointsOffset, 1, 100, 200, 512, 96, true, 2048, Address(frame, BonePointsOffset, 2));
+        frame = Point(frame, BonePointsOffset, 2, 116, 200, 512, 96, true, 2048, 0);
+        NativeBattleElectricDischarge126Resources resources = Resources();
+        resources = resources with { DistanceTable = resources.DistanceTable.SetItem(0, 0) };
+        uint head = Address(frame, BonePointsOffset, 0);
+        Assert.Throws<NotSupportedException>(() => NativeBattleElectricDischarge126Ribbons.DrawBoneProjected(frame, head, 3, resources));
+
+        // A completed 28-bone composition leaves saved EDI = 27 before either rejected edge.
+        var actual = NativeBattleElectricDischarge126Ribbons.DrawBoneProjected(frame with { BoneDirectionWord = 27 }, head, 3, resources);
+        NativeBattleGfGeometryAttempt packet = Assert.Single(actual.Batch.Attempts);
+        Assert.Equal((short)100, BinaryPrimitives.ReadInt16LittleEndian(packet.Data.AsSpan().Slice(8)));
+        Assert.Equal((short)197, BinaryPrimitives.ReadInt16LittleEndian(packet.Data.AsSpan().Slice(10)));
+        Assert.Equal(0x10000000u, actual.Frame.BoneDirectionWord);
+    }
+
+    [Theory]
     [InlineData(false, 49, 199, 201)]
     [InlineData(true, 49, 198, 202)]
     public void Native_policy_uses_only_its_selected_width_field_divisor_and_depth_shift(bool anchored, int bucket, short leftY, short rightY)

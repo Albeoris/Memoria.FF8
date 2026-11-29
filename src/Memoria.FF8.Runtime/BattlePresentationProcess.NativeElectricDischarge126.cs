@@ -150,11 +150,13 @@ public sealed partial class BattlePresentationProcess
                 case NativeBattleElectricDischarge126ComposeCaster compose:
                     (NativeBattleFileStaging composedStaging, NativeBattleGraphicsState composedGraphics) = PrepareNativeLightningBones(current.Staging!, graphics, compose.Actor, true);
                     graphics = composedGraphics;
-                    return current with { Staging = composedStaging };
+                    int composedBoneCount = graphics.ActorModels.Get(compose.Actor).CurrentBodyBoneMatrices!.Matrices.Length;
+                    // The last 56C2F0 saved EDI occupies the first 6BB320 direction cell.
+                    return current with { Staging = composedStaging, BoneDirectionWord = checked((uint)(composedBoneCount - 1)) };
                 case NativeBattleElectricDischarge126RestoreCaster restore:
                     (NativeBattleFileStaging restoredStaging, NativeBattleGraphicsState restoredGraphics) = PrepareNativeLightningBones(current.Staging!, graphics, restore.Actor, false);
                     graphics = restoredGraphics;
-                    return current with { Staging = restoredStaging };
+                    return current with { Staging = restoredStaging, BoneDirectionWord = null };
                 case NativeBattleElectricDischarge126ActorFlags flags:
                     NativeBattleGraphicsModel flagged = graphics.ActorModels.Get(flags.Actor);
                     graphics = graphics with { ActorModels = graphics.ActorModels.Set(flags.Actor, flagged with { Flags0 = unchecked((ushort)((flagged.Flags0 & ~flags.ClearMask) | flags.SetMask)) }) };

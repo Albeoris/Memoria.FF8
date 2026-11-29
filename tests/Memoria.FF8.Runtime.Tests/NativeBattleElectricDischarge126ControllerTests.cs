@@ -25,15 +25,14 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
     [Theory]
     [InlineData(0u, SecondPacketOffset)]
     [InlineData(1u, FirstPacketOffset)]
-    public void Root_clears_all_three_party_800_bits_and_publishes_stage_even_before_initialization(uint toggle, int offset)
+    public void Root_requests_party_flash_clear_and_publishes_stage_even_before_initialization(uint toggle, int offset)
     {
         Fixture f = new();
         NativeBattleElectricDischarge126Frame frame = f.Root(f.Frame, 0, false, toggle);
         (frame, int result) = NativeBattleElectricDischarge126Controller.AdvanceRoot(frame, RootBank, f.Resources, f.Inputs);
         Assert.Equal(0, result);
         Assert.Equal(ArenaAddress + (uint)offset, frame.State.ReadDword(CursorGlobal));
-        Assert.Equal(new[] { OriginalOwner(0), OriginalOwner(1), OriginalOwner(2) }, f.Operations.OfType<NativeBattleElectricDischarge126ActorFlags>().Select(value => value.Actor).ToArray());
-        Assert.All(f.Operations.OfType<NativeBattleElectricDischarge126ActorFlags>(), value => Assert.Equal((ushort)0x800, value.ClearMask));
+        Assert.Equal(1, f.PartyFlashClears);
         Assert.Equal(new NativeBattleElectricDischarge126Stage(0, 0), Assert.Single(f.Operations.OfType<NativeBattleElectricDischarge126Stage>()));
         Assert.Equal((ushort)1, NativeBattleElectricDischarge126Controller.Read(frame, RootBank).ReadWord(12));
     }
@@ -47,7 +46,7 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
         (frame, int result) = NativeBattleElectricDischarge126Controller.AdvanceRoot(frame, RootBank, f.Resources, f.Inputs);
         Assert.Equal(2, result);
         Assert.Equal((ushort)90, NativeBattleElectricDischarge126Controller.Read(frame, RootBank).ReadWord(12));
-        Assert.Equal(new[] { nameof(NativeBattleElectricDischarge126LoadView), nameof(NativeBattleElectricDischarge126ComposeCaster), nameof(NativeBattleElectricDischarge126RestoreCaster), nameof(NativeBattleElectricDischarge126Stage) }, f.Operations.Skip(3).Select(value => value.GetType().Name).ToArray());
+        Assert.Equal(new[] { nameof(NativeBattleElectricDischarge126LoadView), nameof(NativeBattleElectricDischarge126ComposeCaster), nameof(NativeBattleElectricDischarge126RestoreCaster), nameof(NativeBattleElectricDischarge126Stage) }, f.Operations.Select(value => value.GetType().Name).ToArray());
     }
 
     [Theory]
@@ -139,7 +138,9 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
     {
         Fixture f = new();
         (NativeBattleElectricDischarge126Frame frame, uint address) = NativeBattleElectricDischarge126Controller.Append(f.Frame, 4, SpriteCallback);
-        NativeBattleModulePoolTask task = NativeBattleElectricDischarge126Controller.Read(frame, address).WriteWord(12, 7).WriteByte(14, 1).WriteByte(15, 255).WriteWord(0x16, 1234);
+        NativeBattleModulePoolTask task = NativeBattleElectricDischarge126Controller.Read(frame, address).WriteWord(12, 7).WriteByte(14, 1).WriteWord(0x16, 1234);
+        BattleExecutionReference.TrailTarget target = new(null);
+        task.WriteExecutionReference(15, 1, target, target.EncodeOriginal(OriginalAliases, 1));
         frame = NativeBattleElectricDischarge126Controller.Write(frame, address, task);
         (frame, int result) = NativeBattleElectricDischarge126Controller.AdvanceSprite(frame, address, f.Resources, f.Inputs);
         Assert.Equal(2, result);
@@ -166,6 +167,56 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
         Assert.All(branches, task => Assert.InRange(unchecked((short)task.ReadWord(0x24)) - unchecked((short)task.ReadWord(0x1C)), 1024, 2047));
         Assert.Equal(456u, frame.State.ReadDword(FadeGlobal));
         Assert.Equal(f.Frame.Random, frame.Random);
+    }
+
+    [Fact]
+    public void Fade_only_bone_tasks_share_the_direction_updated_by_the_preceding_task()
+    {
+        Fixture f = new();
+        (NativeBattleElectricDischarge126Frame frame, uint first) = NativeBattleElectricDischarge126Controller.Append(f.Frame, 3, BoneTrailCallback);
+        (frame, uint second) = NativeBattleElectricDischarge126Controller.Append(frame, 3, BoneTrailCallback);
+        frame = PutFadeChain(frame, first, 0, [100, 116, 132]);
+        frame = PutFadeChain(frame, second, 3, [160, 160, 176]) with { BoneDirectionWord = 27 };
+        byte[] distance = new byte[128 * 128];
+        distance[16] = 16;
+        NativeBattleElectricDischarge126Resources resources = f.Resources with { DistanceTable = distance.ToImmutableArray() };
+        List<uint?> received = [];
+        List<int> emitted = [];
+        NativeBattleElectricDischarge126Inputs inputs = f.Inputs with { Execute = (current, operation) =>
+        {
+            var draw = Assert.IsType<NativeBattleElectricDischarge126DrawBoneTrail>(operation);
+            received.Add(current.BoneDirectionWord);
+            var result = NativeBattleElectricDischarge126Ribbons.DrawBoneProjected(current, draw.HeadAddress, draw.Count, resources);
+            emitted.Add(result.Batch.Attempts.Length);
+            return result.Frame;
+        } };
+
+        (frame, _) = NativeBattleElectricDischarge126Controller.AdvanceBoneTrail(frame, first, resources, inputs);
+        (frame, _) = NativeBattleElectricDischarge126Controller.AdvanceBoneTrail(frame, second, resources, inputs);
+
+        Assert.Equal(new uint?[] { 27, 0x10000000 }, received);
+        Assert.Equal(new[] { 2, 1 }, emitted);
+        Assert.Equal(0x10000000u, frame.BoneDirectionWord);
+        Assert.Equal(f.Frame.Memory.SharedEffectRandom, frame.Memory.SharedEffectRandom);
+
+        static NativeBattleElectricDischarge126Frame PutFadeChain(NativeBattleElectricDischarge126Frame current, uint taskAddress, int start, short[] xs)
+        {
+            NativeBattleModulePoolTask task = NativeBattleElectricDischarge126Controller.Read(current, taskAddress)
+                .WriteWord(12, 1).WriteWord(14, 3).WriteDword(24, 0).WriteDword(28, PointAddress(start)).WriteDword(32, PointAddress(start + 2))
+                .WriteResourceRowReference(36, new(8, null));
+            current = NativeBattleElectricDischarge126Controller.Write(current, taskAddress, task);
+            NativeBattleEffectArena arena = current.Memory.Arena!;
+            for (int i = 0; i < xs.Length; i++)
+            {
+                int offset = BonePointsOffset + (start + i) * PointStride;
+                arena = arena.Write(offset + 2, BitConverter.GetBytes((short)96)).Write(offset + 0x10, BitConverter.GetBytes(xs[i]))
+                    .Write(offset + 0x12, BitConverter.GetBytes((short)200)).Write(offset + 0x14, BitConverter.GetBytes((short)512))
+                    .Write(offset + 0x20, BitConverter.GetBytes((short)2048)).Write(offset + 0x24, BitConverter.GetBytes(i < xs.Length - 1 ? PointAddress(start + i + 1) : 0));
+            }
+            return current with { Memory = current.Memory with { Arena = arena } };
+        }
+
+        static uint PointAddress(int index) => ArenaAddress + (uint)(BonePointsOffset + index * PointStride);
     }
 
     [Theory]
@@ -216,6 +267,7 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
         public List<NativeBattleElectricDischarge126Operation> Operations { get; } = [];
         public List<(int Actor, short Selector)> Bones { get; } = [];
         public List<NativeBattleEffectArena> Contexts { get; } = [];
+        public int PartyFlashClears { get; private set; }
 
         public Fixture()
         {
@@ -248,7 +300,10 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
                 NativeBattleEffectTaskPool.Initialize(ActDescriptor, ArenaAddress, ActStride, ActCount)
             ];
             (pools[0], _) = pools[0].Append(RootCallback);
-            (pools[1], _) = pools[1].Append(MainCallback);
+            (pools[1], int mainSlot) = pools[1].Append(MainCallback);
+            NativeBattleModulePoolTask main = pools[1].Slots[mainSlot];
+            main.WriteExecutionReference(16, 2, new BattleExecutionReference.TraversalPosition(0), [0, 0]);
+            pools[1] = pools[1].WriteSlot(mainSlot, main);
             NativeBattleEffectArena arena = NativeBattleEffectArena.Clear();
             for (int index = 0; index < PointCount; index++)
             {
@@ -267,7 +322,7 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
             NativeBattleActionMatrix identity = NativeBattleCuragaMatrices.Identity8DD770();
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess().SeedSharedEffectRandom7059D0(0) with { Arena = arena, ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(identity, null) };
             NativeBattleOriginalEffectState effect = new(126, 125, new(126, Entry, Initializer), new(OriginalOwner(3), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(0), 0, 0), null) { Pools = pools.ToImmutableArray(), ReturnedDescriptor = RootDescriptor, ResourcePointers = [new(InitializerGlobal, 0x30000)] };
-            NativeBattleElectricDischarge126State state = NativeBattleElectricDischarge126State.FromColdProcess().WriteDword(CasterGlobal, CasterPointer).WriteDword(WorkingGlobal, ArenaAddress);
+            NativeBattleElectricDischarge126State state = NativeBattleElectricDischarge126State.FromColdProcess().BindCaster(CasterGlobal, OriginalOwner(Caster), OriginalAliases).WriteDword(WorkingGlobal, ArenaAddress);
             Frame = new(NativeBattleEffectTaskMemory.BindArenaBankOwnership(memory, effect.Pools), effect, new(543), state) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
             NativeBattleActionPacketsState packets = OriginalPackets();
             (packets, _) = packets.Prepare(new(OriginalOwner(3), 8, 15, 0, 28, 126, null));
@@ -276,7 +331,7 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
                 (packets, _) = packets.AppendContact(new(new(OriginalOwner(index + 3), 1, 0, 0, 0, 7, 0), null));
             }
             (packets, _) = packets.Publish(2);
-            Inputs = new(packets, NativeBattleGteColorInterpolation.CodeConstants45F270, state => state, () => { }, () => OriginalRoster.Owners.OfType<BattlePartyModelOwner>(), actor => new((ushort)(actor == OriginalOwner(1) || actor == OriginalOwner(Caster) ? 2 : 0)) { Color40 = (uint)(0x102030 + OriginalSlot(actor) * 0x101010) }, _ => 30, _ => new(8, null), _ => NativeBattlePackedMatrix32.FromMatrix(identity with { Z = 2000 }, null), (frame, _) => new(frame, new(100, 200, 300, 444)), (frame, actor, selector, _) =>
+            Inputs = new(packets, NativeBattleGteColorInterpolation.CodeConstants45F270, CapturePartyColors, () => PartyFlashClears++, () => OriginalRoster.Owners.OfType<BattlePartyModelOwner>(), actor => new((ushort)(actor == OriginalOwner(1) || actor == OriginalOwner(Caster) ? 2 : 0)) { Color40 = (uint)(0x102030 + OriginalSlot(actor) * 0x101010) }, _ => 30, _ => new(8, null), _ => NativeBattlePackedMatrix32.FromMatrix(identity with { Z = 2000 }, null), (frame, _) => new(frame, new(100, 200, 300, 444)), (frame, actor, selector, _) =>
             {
                 Bones.Add((OriginalSlot(actor), selector));
                 return new(frame, new(100, 200, 300));
@@ -289,6 +344,15 @@ public sealed class NativeBattleElectricDischarge126ControllerTests
                 Operations.Add(operation);
                 return operation is NativeBattleElectricDischarge126ProjectWorld or NativeBattleElectricDischarge126DrawWorld ? frame with { State = frame.State.WriteDword(FadeGlobal, 456) } : frame;
             });
+        }
+
+        private static NativeBattleElectricDischarge126State CapturePartyColors(NativeBattleElectricDischarge126State state)
+        {
+            foreach (BattlePartyModelOwner actor in OriginalRoster.Owners.OfType<BattlePartyModelOwner>())
+            {
+                state = state.WriteSavedColor(actor, (uint)(0x102030 + OriginalSlot(actor) * 0x101010), OriginalAliases);
+            }
+            return state;
         }
 
         public NativeBattleModulePoolTask Main(NativeBattleElectricDischarge126Frame frame) => NativeBattleElectricDischarge126Controller.Read(frame, MainAddress);
