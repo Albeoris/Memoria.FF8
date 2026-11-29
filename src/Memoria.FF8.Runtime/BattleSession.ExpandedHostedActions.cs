@@ -227,6 +227,18 @@ public sealed partial class BattleSession
             }
             return true;
         }
+        if (header is { Effect: NativeBattleEffect301Profile.Effect, Command: 8, Action: 265 })
+        {
+            // The final Sorceress uses her self packet for setup. Sequence 16 returns to standing without applying it.
+            if (header is not { Sequence: 16, Source: BattleEnemyActorModel source } || definition.EncounterId != 436 ||
+                command is not { Ability: BattleAbility.EnemyAbility, NativeAiCallbackStage: 0, NativeAction: { KernelSection: 3, KernelIndex: 265 } } ||
+                command.ActorId != command.TargetId || source.Actor.ActorId != command.ActorId || GetActor(command.ActorId) is not { ModelId: 94, SceneSlot: 3 } ||
+                command.TargetRequest.Selection is not BattleTargetSelection.Explicit { Actors: [BattleEnemyActorReference target] } || target != source.Actor)
+            {
+                throw new InvalidDataException("Effect 301 requires the final Sorceress's original self-targeted initialization.");
+            }
+            return true;
+        }
         if (header.Effect == NativeBattleEffect303Profile.Effect)
         {
             // The transformation uses the first physical packet to pose and activate its dormant model.

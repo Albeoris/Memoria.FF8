@@ -197,6 +197,14 @@ public sealed class NativeBattleEffect301ControllerTests
                 ushort current = Flags[actor];
                 Flags[actor] = flags.Width == 1 ? (ushort)((current & 0xFF00) | (((current & flags.AndMask) | flags.OrMask) & 255)) : (ushort)((current & flags.AndMask) | flags.OrMask);
             }
+            if (operation is NativeBattleEffect301PartyVisibility { Restore: true })
+            {
+                for (int actor = 0; actor < 3; actor++)
+                {
+                    uint saved = frame.State.ReadDword(SavedPartyFlagsAddress + (uint)actor * 4);
+                    Flags[actor] = (ushort)(((uint)Flags[actor] & ~4u) | (saved & 4));
+                }
+            }
             if (operation is NativeBattleEffect301WriteModelBytes write)
             {
                 int actor = OriginalSlot(write.Model);
