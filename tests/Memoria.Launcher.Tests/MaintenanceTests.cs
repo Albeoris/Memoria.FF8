@@ -261,6 +261,11 @@ public sealed class MaintenanceStorageTests : IDisposable
         Assert.Equal(0, changed.Removed);
         Assert.Single(changed.Failures);
         Assert.True(File.Exists(completed));
+        File.WriteAllText(jobPath, JsonSerializer.Serialize(job));
+        MaintenanceDeletion cleanup = MaintenanceStorage.DeleteFiles(report, [selected], () => { }, null, TestContext.Current.CancellationToken);
+        Assert.Empty(cleanup.Failures);
+        Assert.Equal(1, cleanup.Removed);
+        Assert.False(File.Exists(completed));
         Assert.True(File.Exists(pending));
         Assert.True(File.Exists(unfinished));
 

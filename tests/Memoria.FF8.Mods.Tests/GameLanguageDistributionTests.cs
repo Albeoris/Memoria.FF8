@@ -308,6 +308,7 @@ public sealed class GameLanguageDistributionTests : IDisposable
         using CancellationTokenSource cancellation = CancellationTokenSource.CreateLinkedTokenSource(Token);
         Task<string?> attempt = library.AcquireLanguageAsync(offer, installer, cancellation.Token);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Token);
+        Assert.True(library.HasActiveWork);
         await cancellation.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => attempt);
         using CancellationTokenSource retryTimeout = CancellationTokenSource.CreateLinkedTokenSource(Token);
@@ -460,6 +461,14 @@ public sealed class GameLanguageDistributionTests : IDisposable
         Assert.Equal(new(LanguageAcquisitionPhase.Installing, update.Name, update.Latest.Artifact.Size, update.Latest.Artifact.Size) { OfficialMemberId = update.Id }, updateProgress[^1]);
         Assert.Equal(1, requests[media.Latest.Artifact.Url]);
         Assert.Equal(1, requests[update.Latest.Artifact.Url]);
+
+        await library.StopAsync();
+        await using ModLibraryService reopened = new(Path.Combine(root, "library"), installer, installedRuntime, "Remastered/en/fixture", false, client, officialCacheDirectory: cache, officialSupported: true);
+        await WaitForOffer(reopened, update.Latest.Version);
+        Assert.Equal(2, reopened.View.LanguageJobs.Count);
+        Assert.False(reopened.HasActiveWork);
+        Assert.Equal("Downloaded", reopened.View.LanguageJobs.Single(job => job.Entry.Version == translation.Latest.Version).Phase);
+        Assert.Equal("Installed", reopened.View.LanguageJobs.Single(job => job.Entry.Version == update.Latest.Version).Phase);
     }
 
     private static GameLanguageInventory Inventory(ModLibraryService library, ModRuntime runtime)

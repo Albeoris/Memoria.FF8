@@ -58,4 +58,5 @@ public sealed record ModLibraryJob(Guid Id, RemoteModEntry Entry, string Phase, 
     public bool CanDeleteDownload { get; init; }
     public bool CanPreview => PreviewPlan is not null;
     internal ModPackageInstallPlan? PreviewPlan { get; init; }
+    internal bool HasActivePackageWork { get; init; }
 }

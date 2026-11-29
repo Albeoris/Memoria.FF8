@@ -84,7 +84,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
     /// <summary>Pending commands and active downloads, checks or installs must finish before storage maintenance.</summary>
     public bool HasActiveWork => !commands.IsEmpty || languageAcquisition.CurrentCount == 0 ||
         Jobs.Any(job => job.Phase is ModDownloadPhase.Queued or ModDownloadPhase.Resolving or ModDownloadPhase.Downloading or ModDownloadPhase.Verifying or ModDownloadPhase.WaitingToRetry) ||
-        View.Jobs.Concat(View.LanguageJobs).Any(job => job.Phase is "Inspecting package" or "Preparing installation");
+        View.Jobs.Concat(View.LanguageJobs).Any(job => job.HasActivePackageWork);
 
     public Task<ModPreviewDocument> OpenPreviewAsync(RemoteModEntry? entry, ModPackage? installed, CancellationToken cancellationToken = default)
     {
@@ -780,7 +780,16 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         string? inspectionProblem = state?.Error;
         string phase = job.Phase switch
         {
-            ModDownloadPhase.ReadyToInstall => inspectionProblem is not null ? "Needs attention" : state?.Result?.Installed == true ? "Installed" : state?.Result?.RestartRequired == true ? "Waiting to apply" : state?.Installation is not null ? "Preparing installation" : state?.Plan is not null ? "Ready to install" : "Inspecting package",
+            ModDownloadPhase.ReadyToInstall => state switch
+            {
+                { Error: not null } => "Needs attention",
+                { Result.Installed: true } => "Installed",
+                { Result.RestartRequired: true } => "Waiting to apply",
+                { Installation: not null } => "Preparing installation",
+                { Plan: not null } => "Ready to install",
+                { Preparation: not null } => "Inspecting package",
+                _ => "Downloaded"
+            },
             ModDownloadPhase.Verifying => "Checking download",
             ModDownloadPhase.WaitingToRetry => "Waiting to retry",
             ModDownloadPhase.NeedsUserAction => "Provider action required",
@@ -829,6 +838,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         {
             VersionWarning = pendingInstall || installedCache || state?.Result is not null ? null : versionWarning,
             PreviewPlan = state is { Error: null, Installation: null, Result: null } ? state.Plan : null,
+            HasActivePackageWork = state is { Preparation: not null } or { Installation: not null },
             CanDeleteDownload = !pendingInstall && state?.Installation is null && (job.Phase is ModDownloadPhase.ReadyToInstall or ModDownloadPhase.Paused) && job.ArchivePath is not null,
             CanOpenDownloadPage = job.Phase == ModDownloadPhase.NeedsUserAction && openDownloadPage is not null
         };
