@@ -44,6 +44,8 @@ Keep the complete current run directory, including its `.checkpoint-blocks` subd
 
 In an explicitly owned shared campaign directory, new named snapshots can also use the verified block index. Their manifest records the index checksum, and the directory remains self-contained with its blocks. Use the manifest to resume with coverage or open its indexed snapshot with `--state`. To export an independent, lossless JSON snapshot, run `Memoria.FF8.exe --export-autoplay-snapshot <manifest> <new-output-path> <max-bytes>` and choose a destination outside the checkpoint directory. The export validates the source and fits within the byte limit before it publishes the output. Existing compact checkpoints keep their normal standalone format.
 
+New rolling aliases in an owned shared directory refer to their immutable named run manifest and verify its checksum. Pass the alias directly to `--resume` or the export command. Keep the owned directory, including the named manifest and all of its dependencies. If an alias is damaged, resume a previously verified named manifest into an independent output directory. Existing full rolling manifests remain readable.
+
 Shared checkpoint blocks have a 64 MiB budget, and the complete retained run has a 128 MiB budget. Reaching a budget stops exploration with a recoverable checkpoint instead of silently growing the archive or discarding required alternatives. Temporary serialization and restore files are removed after use. To resume:
 
 

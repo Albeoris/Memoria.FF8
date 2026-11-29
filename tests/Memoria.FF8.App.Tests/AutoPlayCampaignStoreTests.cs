@@ -65,7 +65,7 @@ public sealed class AutoPlayCampaignStoreTests
         {
             latest = Publish(fixture, current, "entry-0002");
             currentAlias = current.Alias;
-            File.Copy(Path.Combine(fixture.Store, latest), Path.Combine(fixture.Store, currentAlias));
+            WriteAlias(current, latest);
             string[] ordered = AutoPlayCampaignStore.OrderObsoleteNames([obsoleteSnapshot, obsolete, oldAlias]).ToArray();
             Assert.Equal(new[] { oldAlias, obsolete, obsoleteSnapshot }, ordered);
             // Simulate termination after the first unlink, with the new alias already published.
@@ -77,6 +77,74 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.True(File.Exists(Path.Combine(fixture.Store, latest)));
         Assert.False(File.Exists(Path.Combine(fixture.Store, obsolete)));
         Assert.False(File.Exists(Path.Combine(fixture.Store, obsoleteSnapshot)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RestartKeepsTheGenerationNamedByTheLastAtomicAlias(bool replaced)
+    {
+        using CaptureFixture fixture = new();
+        string first;
+        string second;
+        string alias;
+        using (AutoPlayCampaignStore writer = fixture.Open())
+        {
+            first = Publish(fixture, writer, "entry-0001", indexed: true);
+            WriteAlias(writer, first);
+            second = Publish(fixture, writer, "entry-0002", indexed: true);
+            alias = Path.Combine(fixture.Store, writer.Alias);
+            if (replaced)
+            {
+                WriteAlias(writer, second);
+            }
+        }
+        using AutoPlayCampaignStore reopened = fixture.Open();
+        reopened.Collect([], [], null, hasPublished: false);
+        Assert.Equal(Path.Combine(fixture.Store, replaced ? second : first), AutoPlayCampaignStore.ReadManifest(alias).Path);
+        Assert.False(File.Exists(Path.Combine(fixture.Store, replaced ? first : second)));
+    }
+
+    [Theory]
+    [InlineData("checksum")]
+    [InlineData("cross-session")]
+    [InlineData("chain")]
+    [InlineData("nonlocal")]
+    [InlineData("missing")]
+    public void ACorruptAliasCannotCollectItsPreviouslyUsableFallback(string corruption)
+    {
+        using CaptureFixture fixture = new();
+        string fallback;
+        string previousAlias;
+        using (AutoPlayCampaignStore previous = fixture.Open())
+        {
+            fallback = Publish(fixture, previous, "entry-0001", indexed: true);
+            WriteAlias(previous, fallback);
+            previousAlias = Path.Combine(fixture.Store, previous.Alias);
+        }
+        using AutoPlayCampaignStore current = fixture.Open();
+        string active = Publish(fixture, current, "entry-0002", indexed: true);
+        string alias = Path.Combine(fixture.Store, current.Alias);
+        WriteAlias(current, active);
+        string original = File.ReadAllText(alias);
+        string modified = corruption switch
+        {
+            "cross-session" => original.Replace(active, fallback, StringComparison.Ordinal),
+            "chain" => original.Replace(active, current.Alias, StringComparison.Ordinal),
+            "nonlocal" => original.Replace(active, "../" + active, StringComparison.Ordinal),
+            "missing" => original.Replace(active, active.Replace("entry-0002", "entry-0003", StringComparison.Ordinal), StringComparison.Ordinal),
+            _ => original.Replace("\"ManifestSha256\":\"", "\"ManifestSha256\":\"0", StringComparison.Ordinal)
+        };
+        File.WriteAllText(alias, modified);
+
+        Assert.Throws<InvalidDataException>(() => AutoPlayCampaignStore.ReadManifest(alias));
+        Assert.Throws<InvalidDataException>(() => current.Collect([], [], null, hasPublished: true));
+        Assert.Equal(Path.Combine(fixture.Store, fallback), AutoPlayCampaignStore.ReadManifest(previousAlias).Path);
+        Assert.True(File.Exists(Path.Combine(fixture.Store, fallback.Replace(".run.json", ".json", StringComparison.Ordinal))));
+        Assert.True(File.Exists(Path.Combine(fixture.Store, active)));
+        using AutoPlayController independent = fixture.Controller();
+        independent.ResumeFrom(Path.Combine(fixture.Store, fallback));
+        Assert.StartsWith(fixture.Root + Path.DirectorySeparatorChar + "unused", independent.LatestCheckpoint);
     }
 
     [Fact]
@@ -131,9 +199,10 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.NotEmpty(originalBlocks);
         string secondManifest;
         fixture.Pin(Path.GetFileName(firstManifest));
+        string firstAlias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
         using (AutoPlayController second = fixture.Controller())
         {
-            second.ResumeFrom(firstManifest);
+            second.ResumeFrom(firstAlias);
             secondManifest = second.LatestCheckpoint!;
             Assert.Equal(7, second.State.Steps);
             Assert.Equal(rollbackName, second.State.PrimaryContinuation);
@@ -206,7 +275,8 @@ public sealed class AutoPlayCampaignStoreTests
         string exported = Path.Combine(fixture.Root, "exported.json");
         Assert.Throws<IOException>(() => AutoPlayCheckpointStore.ExportIndexedSnapshot(next, exported, decodedBytes - 1));
         Assert.False(File.Exists(exported));
-        AutoPlayCheckpointStore.ExportIndexedSnapshot(next, exported, decodedBytes);
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        AutoPlayCheckpointStore.ExportIndexedSnapshot(alias, exported, decodedBytes);
         Assert.False(AutoPlayCheckpointStore.IsStored(exported));
         Assert.Equal(decodedBytes, new FileInfo(exported).Length);
         GameState portable = GameSession.Load(exported);
@@ -326,7 +396,7 @@ public sealed class AutoPlayCampaignStoreTests
         }
         using AutoPlayCampaignStore current = fixture.Open();
         string active = Publish(fixture, current, "resume-start", indexed: indexed);
-        File.Copy(Path.Combine(fixture.Store, active), Path.Combine(fixture.Store, current.Alias));
+        WriteAlias(current, active);
 
         current.Collect([], [active], null, hasPublished: true);
 
@@ -334,6 +404,12 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.False(File.Exists(Path.Combine(fixture.Store, oldAlias)));
         Assert.True(File.Exists(Path.Combine(fixture.Store, current.Alias)));
 
+    }
+
+    private static void WriteAlias(AutoPlayCampaignStore store, string manifest)
+    {
+        byte[] content = File.ReadAllBytes(Path.Combine(store.Directory, manifest));
+        File.WriteAllBytes(Path.Combine(store.Directory, store.Alias), store.CreateAliasReference(manifest, content));
     }
 
     private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null, string? battleRecovery = null, bool indexed = false)
@@ -375,6 +451,7 @@ public sealed class AutoPlayCampaignStoreTests
         }
         byte[] preserved = File.ReadAllBytes(firstManifest);
         string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] preservedAlias = File.ReadAllBytes(alias);
         long bytes = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
         const int observerBytes = 4096;
         File.WriteAllBytes(Path.Combine(fixture.Root, "observer.bin"), new byte[observerBytes]);
@@ -382,7 +459,65 @@ public sealed class AutoPlayCampaignStoreTests
         using AutoPlayController next = fixture.Controller();
         Assert.ThrowsAny<IOException>(() => next.ResumeFrom(firstManifest));
         Assert.Equal(preserved, File.ReadAllBytes(firstManifest));
+        Assert.Equal(preservedAlias, File.ReadAllBytes(alias));
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
+    }
+
+    [Fact]
+    public void OwnedRollingPublicationChargesTheNamedManifestAndExactAliasLength()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.StartFromCurrentState();
+        controller.State.ObservedMessages.UnionWith(Enumerable.Range(0, 160).Select(n => $"{n:D3}-{new string('a', 128)}"));
+        string first = controller.SaveBundle("entry-0001", state);
+        controller.MaintainCapture();
+        string index = first.Replace(".run.json", ".json", StringComparison.Ordinal);
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] preserved = File.ReadAllBytes(alias);
+        long existing = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        long namedBytes = new FileInfo(first).Length;
+        long required = namedBytes + preserved.Length + new FileInfo(index).Length;
+        Assert.InRange(preserved.Length, 128, 256);
+        Assert.True(required < 2 * namedBytes);
+
+        fixture.Grant(existing + required - 1, existing + required + 1000);
+        Assert.Throws<IOException>(() => controller.SaveBundle("entry-0002", state));
         Assert.Equal(preserved, File.ReadAllBytes(alias));
+        Assert.Equal(first, AutoPlayCampaignStore.ReadManifest(alias).Path);
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
+
+        fixture.Grant(existing + required, existing + required + 1000);
+        string second = controller.SaveBundle("entry-0002", state);
+        Assert.Equal(second, AutoPlayCampaignStore.ReadManifest(alias).Path);
+        Assert.Equal(namedBytes, new FileInfo(second).Length);
+        Assert.Equal(preserved.Length, new FileInfo(alias).Length);
+    }
+
+    [Fact]
+    public void LatePublicationCollisionLeavesTheCommittedAliasAndBlocksIntact()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.StartFromCurrentState();
+        string named = Assert.IsType<string>(controller.LatestCheckpoint);
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] committedAlias = File.ReadAllBytes(alias);
+        byte[] committedManifest = File.ReadAllBytes(named);
+        string[] blocks = Directory.GetFiles(fixture.Blocks).Order().ToArray();
+        string candidate = Path.GetFileName(named)[..^".run.json".Length] + "-candidate.json";
+
+        Assert.ThrowsAny<IOException>(() => controller.SaveOwnedBundle(fixture.Store, candidate, named, state with { X = 17 }, new CaptureWriteBudget(25_000_000)));
+
+        Assert.Equal(committedAlias, File.ReadAllBytes(alias));
+        Assert.Equal(committedManifest, File.ReadAllBytes(named));
+        Assert.Equal(named, AutoPlayCampaignStore.ReadManifest(alias).Path);
+        Assert.Equal(blocks, Directory.GetFiles(fixture.Blocks).Order());
+        Assert.False(File.Exists(Path.Combine(fixture.Store, candidate)));
         Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
     }
 

@@ -491,8 +491,8 @@ internal static class AutoPlayCheckpointStore
             throw new IOException("Portable export requires a new destination file.");
         }
         CheckManagedPath(manifest);
-        using FileStream manifestStream = File.OpenRead(manifest);
-        AutoPlayRunState run = JsonSerializer.Deserialize<AutoPlayRunState>(manifestStream, AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty checkpoint manifest.");
+        string json = AutoPlayCampaignStore.ReadManifest(manifest).Json;
+        AutoPlayRunState run = JsonSerializer.Deserialize<AutoPlayRunState>(json, AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty checkpoint manifest.");
         if (run is not { Version: 1, Seed: 1, Snapshot: { } snapshot, SnapshotIndexSha256: not null } || snapshot != Path.GetFileName(snapshot))
         {
             throw new InvalidDataException("Portable export expects a manifest with a local indexed snapshot.");

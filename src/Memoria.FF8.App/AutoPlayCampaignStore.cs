@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -8,7 +10,9 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     private const string OwnerMarkerPrefix = ".autoplay-campaign-v1.";
     private const string WriterLock = ".autoplay-writer";
     private const string OwnerWriterLock = ".autoplay-owner-writer";
+    private const string AliasSuffix = "-latest.run.json";
     private static readonly Regex OwnedName = new(@"^s[0-9a-f]{32}-(?:latest\.run\.json|[0-9]{10}-[a-z0-9-]+\.(?:json|run\.json|txt))$", RegexOptions.CultureInvariant);
+    private static readonly Regex Lineage = new("^[a-z0-9-]{1,96}$", RegexOptions.CultureInvariant);
     private static readonly Regex StagingName = new(@"^\.(?:bundle|failure|checkpoint-write)-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
     private static readonly Regex BlockTemporary = new(@"^[0-9a-f]{64}\.br(?:\.import-[0-9a-f]{32})?\.tmp$", RegexOptions.CultureInvariant);
     private readonly FileStream ownerWriter;
@@ -24,7 +28,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     }
 
     internal string Directory { get; }
-    internal string Alias => session + "-latest.run.json";
+    internal string Alias => session + AliasSuffix;
     internal bool HasHistory => System.IO.Directory.EnumerateFiles(Directory, "*-latest.run.json").Any(path => OwnedName.IsMatch(Path.GetFileName(path)));
     internal string NextName(string name) => $"{session}-{checked(++sequence):D10}-{name}";
 
@@ -36,7 +40,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
 
     internal static AutoPlayCampaignStore Open(string path, string ownerRoot, string lineage)
     {
-        if (!Path.IsPathFullyQualified(path) || !Regex.IsMatch(lineage, "^[a-z0-9-]{1,96}$", RegexOptions.CultureInvariant))
+        if (!Path.IsPathFullyQualified(path) || !Lineage.IsMatch(lineage))
         {
             throw new IOException("Campaign checkpoint reuse requires an absolute directory and a valid owner lineage.");
         }
@@ -114,11 +118,87 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             throw new IOException("A local campaign resume requires its exact checkpoint directory.");
         }
         string name = RequireLocalName(Path.GetFileName(path));
-        if (File.ReadAllText(Path.Combine(Directory, name)) != expectedJson)
+        if (ReadManifest(Path.Combine(Directory, name)).Json != expectedJson)
         {
             throw new IOException("The campaign source manifest changed before its writer lease was acquired.");
         }
         return name;
+    }
+
+    internal byte[] CreateAliasReference(string manifest, ReadOnlySpan<byte> content)
+    {
+        RequireAliasTarget(Alias, manifest);
+        return JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            AutoPlayCampaignAlias = 1,
+            Manifest = manifest,
+            ManifestSha256 = Convert.ToHexStringLower(SHA256.HashData(content))
+        });
+    }
+
+    internal static (string Path, string Json) ReadManifest(string path)
+    {
+        string alias = Path.GetFileName(path);
+        if (!IsOwnedAlias(alias))
+        {
+            return (path, File.ReadAllText(path));
+        }
+
+        CheckLocalFile(path);
+        string json = File.ReadAllText(path);
+        using JsonDocument document = JsonDocument.Parse(json);
+        if (!document.RootElement.TryGetProperty("AutoPlayCampaignAlias", out JsonElement version))
+        {
+            return (path, json);
+        }
+        if (document.RootElement.EnumerateObject().Count() != 3 || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out int number) || number != 1 ||
+            !document.RootElement.TryGetProperty("Manifest", out JsonElement manifest) || manifest.ValueKind != JsonValueKind.String ||
+            !document.RootElement.TryGetProperty("ManifestSha256", out JsonElement checksum) || checksum.ValueKind != JsonValueKind.String)
+        {
+            throw new InvalidDataException("Invalid campaign checkpoint alias. Select a verified named checkpoint to recover.");
+        }
+
+        string directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        string name = manifest.GetString()!;
+        RequireAliasTarget(alias, name);
+        for (DirectoryInfo? ancestor = new(directory); ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if ((ancestor.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("Campaign checkpoint aliases cannot use a redirected directory.");
+            }
+        }
+        string[] markers = System.IO.Directory.GetFiles(directory, OwnerMarkerPrefix + "*");
+        if (markers.Length != 1 || !Lineage.IsMatch(Path.GetFileName(markers[0])[OwnerMarkerPrefix.Length..]))
+        {
+            throw new InvalidDataException("A campaign checkpoint alias requires its original owned directory.");
+        }
+        CheckLocalFile(markers[0]);
+
+        string named = Path.Combine(directory, name);
+        if (!File.Exists(named))
+        {
+            throw new InvalidDataException("The campaign checkpoint alias is missing its named checkpoint. Select a verified named checkpoint to recover.");
+        }
+        CheckLocalFile(named);
+        byte[] content = File.ReadAllBytes(named);
+        if (checksum.GetString() != Convert.ToHexStringLower(SHA256.HashData(content)))
+        {
+            throw new InvalidDataException("The campaign checkpoint alias checksum does not match its named checkpoint. Select a verified named checkpoint to recover.");
+        }
+        using StreamReader reader = new(new MemoryStream(content, writable: false), Encoding.UTF8);
+        return (named, reader.ReadToEnd());
+    }
+
+    private static bool IsOwnedAlias(string name) => name.EndsWith(AliasSuffix, StringComparison.Ordinal) && OwnedName.IsMatch(name);
+
+    private static void RequireAliasTarget(string alias, string name)
+    {
+        if (name != Path.GetFileName(name) || !OwnedName.IsMatch(name) || !name.EndsWith(".run.json", StringComparison.Ordinal) || IsOwnedAlias(name) ||
+            !name.StartsWith(alias[..^AliasSuffix.Length] + "-", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("A campaign checkpoint alias requires an immutable named manifest from the same session.");
+        }
     }
 
     internal string RequireLocalName(string name)
@@ -153,22 +233,34 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         string[] names = System.IO.Directory.EnumerateFiles(Directory).Select(Path.GetFileName).OfType<string>().ToArray();
         HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> verifiedSnapshots = new(StringComparer.OrdinalIgnoreCase);
-        void Keep(string manifest)
+        void Keep(string manifest, string? checkedJson = null)
         {
             RequireLocalName(manifest);
             if (!visited.Add(manifest))
             {
                 return;
             }
-            using FileStream file = File.OpenRead(Path.Combine(Directory, manifest));
-            using JsonDocument document = JsonDocument.Parse(file);
+            manifests.Add(manifest);
+            string path = Path.Combine(Directory, manifest);
+            if (checkedJson is null && IsOwnedAlias(manifest))
+            {
+                var (resolved, json) = ReadManifest(path);
+                string actual = Path.GetFileName(resolved);
+                if (actual != manifest)
+                {
+                    Keep(actual, json);
+                    return;
+                }
+                checkedJson = json;
+            }
+            using FileStream? file = checkedJson is null ? File.OpenRead(path) : null;
+            using JsonDocument document = checkedJson is null ? JsonDocument.Parse(file!) : JsonDocument.Parse(checkedJson);
             AutoPlayRunState state = document.RootElement.Deserialize<AutoPlayRunState>(AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty campaign run manifest.");
             if (document.RootElement.GetProperty("Version").GetInt32() != 1 || document.RootElement.GetProperty("Seed").GetInt32() != 1 ||
                 !document.RootElement.TryGetProperty("Coverage", out _) || state.Snapshot is not { } snapshot || !snapshot.EndsWith(".json", StringComparison.Ordinal))
             {
                 throw new InvalidDataException("Invalid campaign run manifest.");
             }
-            manifests.Add(manifest);
             string snapshotPath = Path.Combine(Directory, RequireLocalName(snapshot));
             AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshotPath, state.SnapshotIndexSha256, requireCompact: true);
             verifiedSnapshots.Add(snapshot);

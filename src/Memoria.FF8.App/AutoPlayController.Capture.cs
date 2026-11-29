@@ -156,11 +156,12 @@ internal sealed partial class AutoPlayController
                 file.Flush(true);
             }
             byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
-            budget.Reserve(2L * content.Length);
+            byte[] aliasContent = campaignStore?.CreateAliasReference(Path.GetFileName(manifest), content) ?? content;
+            budget.Reserve((long)content.Length + aliasContent.Length);
             string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));
             string stagedLatest = Path.Combine(stage, latestName);
             WriteStagedManifest(stagedManifest, content);
-            WriteStagedManifest(stagedLatest, content);
+            WriteStagedManifest(stagedLatest, aliasContent);
             AutoPlayCheckpointStore.PublishStagedBlocks(stage, directory, publishedBlocks);
             File.Move(stagedSnapshot, statePath);
             statePublished = true;

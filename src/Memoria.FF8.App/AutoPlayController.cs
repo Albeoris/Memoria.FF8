@@ -346,7 +346,7 @@ internal sealed partial class AutoPlayController : IDisposable
     {
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("ResumeAndImport");
         manifest = Path.GetFullPath(manifest);
-        string json = File.ReadAllText(manifest);
+        string json = AutoPlayCampaignStore.ReadManifest(manifest).Json;
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(json, JsonOptions) ?? throw new InvalidDataException("Empty automatic play manifest.");
         RejectDiagnosticFailureManifest(saved, manifest);
         if (saved.BattleLossRecoveryManifest is { } battleRecoveryManifest)
