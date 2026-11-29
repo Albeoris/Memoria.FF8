@@ -9,7 +9,8 @@ public sealed class NativeBattleXatmDeath276ResourcesTests
     public void OriginalBreakdownResourcesKeepAllFiveEventsAndBothDifferentLengthTables()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleXatmDeath276Resources resources = game.ReadNativeXatmDeath276Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([276])[275];
+        NativeBattleXatmDeath276Resources resources = Assert.IsType<NativeBattleXatmDeath276Resources>(binding.XatmDeath276Resources);
         Assert.Same(resources, game.ReadNativeXatmDeath276Resources());
         Assert.Equal(new uint[] { 0x10D56A8, 0x10D55A8, 0x10D5528, 0x10D5628, 0x10D5728 }, resources.Events.Select(item => item.Address));
         Assert.All(resources.Events, table =>

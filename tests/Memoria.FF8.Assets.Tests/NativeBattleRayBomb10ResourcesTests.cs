@@ -8,7 +8,7 @@ public sealed class NativeBattleRayBomb10ResourcesTests
     public void OriginalRayBombResourcesKeepTheActualCameraMeshesSpriteDirectoriesAndStridedTables()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleRayBomb10Resources resources = game.ReadNativeRayBomb10Resources();
+        NativeBattleRayBomb10Resources resources = Assert.IsType<NativeBattleRayBomb10Resources>(game.ReadNativeEffectCatalogForEffects([10])[9].RayBomb10Resources);
         Assert.Same(resources, game.ReadNativeRayBomb10Resources());
         Assert.Equal(0x270, resources.Camera.Data.Length);
         Assert.Equal(new uint[] { 0xDEAD64, 0xDED00C, 0xDEC964, 0xDEC13C, 0xDEC3F4 }, resources.Meshes.Select(mesh => mesh.Address));

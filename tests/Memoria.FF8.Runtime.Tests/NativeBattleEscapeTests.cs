@@ -118,6 +118,34 @@ public sealed class NativeBattleEscapeTests
         Assert.Equal(new NativeBattleEscapeState(), restored.Escape);
     }
 
+    [Fact]
+    public void Strategic_withdrawal_gathers_first_and_preserves_the_native_two_button_hold()
+    {
+        BattleSession battle = Create(1);
+        Assert.False(battle.TryFollowStrategicWithdrawal(gatheringPending: false));
+        Assert.False(battle.Escape.Held);
+
+        BattleSnapshot snapshot = battle.Capture();
+        battle = BattleSession.Restore(snapshot with { NativeScriptState = snapshot.NativeScriptState with { EscapeDisabled = false } });
+        Assert.False(battle.TryFollowStrategicWithdrawal(gatheringPending: true));
+        Assert.False(battle.Escape.Held);
+        Assert.True(battle.TryFollowStrategicWithdrawal(gatheringPending: false));
+        Assert.True(battle.Escape.Held);
+        Assert.Equal(0, battle.Escape.HeldFrames);
+
+        BattleSnapshot held = battle.Capture();
+        battle = BattleSession.Restore(held with { Escape = held.Escape with { HeldFrames = 59 } });
+        Assert.True(battle.TryFollowStrategicWithdrawal(gatheringPending: false));
+        Assert.Equal(59, battle.Escape.HeldFrames);
+
+        held = battle.Capture();
+        BattleSession relocked = BattleSession.Restore(held with { NativeScriptState = held.NativeScriptState with { EscapeDisabled = true } });
+        Assert.False(relocked.TryFollowStrategicWithdrawal(gatheringPending: false));
+        Assert.False(relocked.Escape.Held);
+        Assert.Equal(0, relocked.Escape.HeldFrames);
+        Assert.False(Create().TryFollowStrategicWithdrawal(gatheringPending: false));
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]

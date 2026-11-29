@@ -144,7 +144,7 @@ public sealed partial class BattleSession
         }
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false)
     {
         strategicAutoPlayObserving = true;
         if (CanReturnToField)
@@ -199,6 +199,10 @@ public sealed partial class BattleSession
             }
         }
         DriveStrategicDuel();
+        if (followScriptedWithdrawal && TryFollowStrategicWithdrawal(waitingToScan || waitingToDraw))
+        {
+            return new(BattleInputKind.Tick);
+        }
 
         if (targets.Length == 0 || ready.Length == 0 || allies.Any(actor => actor.IsBusy))
         {
@@ -236,6 +240,22 @@ public sealed partial class BattleSession
             AddStrategicLimitOptions(actor, targets, usedActions, options);
         }
         return BestStrategicOption(options) ?? WaitForStrategicTurn();
+    }
+
+    internal bool TryFollowStrategicWithdrawal(bool gatheringPending)
+    {
+        bool nativeWindow = (EscapeFlags & 1) != 0 && nativeScriptState.EscapeDisabled == false;
+        if ((nativeWindow || nativeEscape.Requested) && (nativeEscape.Held || !gatheringPending) &&
+            HasEscapeParticipant && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput)
+        {
+            PublishNativeEscapeButtons(3);
+            return true;
+        }
+        if (nativeEscape.Held)
+        {
+            PublishNativeEscapeButtons(0);
+        }
+        return false;
     }
 
     private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;

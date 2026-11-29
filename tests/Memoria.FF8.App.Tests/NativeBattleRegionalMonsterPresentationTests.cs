@@ -22,9 +22,12 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         int model = values[0];
         int level = values[1];
         int slot = values[2];
-        bool expandedDarkMist = (model, level, slot) == (14, 10, 1) && Directory.Exists(Path.Combine(directory!, "DEMASTER_EXP"));
+        bool demaster = Directory.Exists(Path.Combine(directory!, "DEMASTER_EXP"));
+        bool expandedDarkMist = demaster && (model, level, slot) == (14, 10, 1);
+        bool bridgeXatm = model == 92 && level == 10 && (slot == 1 || demaster && slot == 4);
+        ushort? selectedFormation = expandedDarkMist ? (ushort)20 : bridgeXatm ? (ushort)26 : null;
         string settings = Path.Combine(output!, "settings");
-        using GameResourceHost? host = expandedDarkMist ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings), connectEncounterMods: true) : null;
+        using GameResourceHost? host = demaster && selectedFormation.HasValue ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings), connectEncounterMods: true) : null;
         using GameAssets game = new(directory!, resources: host?.Resources, modelOverrides: host);
         using BattleAssets assets = new(directory!, game.Resources);
         Assert.InRange(level, 1, 100);
@@ -41,12 +44,13 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             native = native with { Command = 252, ActionId = 1, MagicId = effect, AttackType = 0 };
             ability = new(252, 1, 0);
         }
-        BattleDefinition definition = CreateDefinition(game, assets, model, level, slot, installedAi, native, out NativeBattleGraphicsDefinition graphicsResources, expandedDarkMist);
-        if (expandedDarkMist)
+        BattleDefinition definition = CreateDefinition(game, assets, model, level, slot, installedAi, native, out NativeBattleGraphicsDefinition graphicsResources, selectedFormation);
+        if (selectedFormation is ushort checkedFormation)
         {
-            Assert.Equal(20, definition.EncounterId);
-            Assert.Equal((ushort)13, native.MagicId);
-            Assert.Equal(NativeFieldRuntimeProfile.RemasteredEnImageHash, graphicsResources.Rules.ExecutableSha256);
+            Assert.Equal((int)checkedFormation, definition.EncounterId);
+            ushort expectedEffect = expandedDarkMist ? (ushort)13 : slot == 1 ? (ushort)26 : (ushort)10;
+            Assert.Equal(expectedEffect, native.MagicId);
+            Assert.Equal(demaster ? NativeFieldRuntimeProfile.RemasteredEnImageHash : NativeFieldRuntimeProfile.FF8EnExecutableHash, graphicsResources.Rules.ExecutableSha256);
         }
         Assert.Equal(model, definition.Combatants.Single(actor => actor.Id == "monster").ModelId);
         BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.Normal, graphicsResources);
@@ -54,7 +58,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         BattleScenePresentation scene = new(assets, definition);
         BattleSnapshot prior = battle.CaptureForContinuation();
         Publish("before-entry", prior);
-        string startEvent = expandedDarkMist ? "Damage" : control is not null && native.MagicId == 18 ? "EffectContact" : "Windup";
+        string startEvent = selectedFormation.HasValue ? "Damage" : control is not null && native.MagicId == 18 ? "EffectContact" : "Windup";
         bool selected = false;
         bool produced = false;
         bool visible = false;
@@ -263,12 +267,12 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         }
     }
 
-    internal static BattleDefinition CreateDefinition(GameAssets game, BattleAssets assets, int model, int level, int slot, NativeBattleAiDefinition installedAi, BattleNativeAction action, out NativeBattleGraphicsDefinition graphicsResources, bool expandedDarkMist = false)
+    internal static BattleDefinition CreateDefinition(GameAssets game, BattleAssets assets, int model, int level, int slot, NativeBattleAiDefinition installedAi, BattleNativeAction action, out NativeBattleGraphicsDefinition graphicsResources, ushort? selectedFormation = null)
     {
         BattleEncounter formation = Enumerable.Range(0, 1024).Select(assets.LoadEncounter).First(item => item.Slots.Any(enemy => enemy.ModelId == model));
-        if (expandedDarkMist)
+        if (selectedFormation is ushort explicitFormation)
         {
-            formation = assets.LoadEncounter(20);
+            formation = assets.LoadEncounter(explicitFormation);
         }
         if (action.Command == 252 && action.MagicId is 17 or 18)
         {
@@ -296,12 +300,13 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
             new() { Id = "party", Name = "Squall", IsPlayer = true, ModelId = 0, WeaponId = 0, MaximumHp = 30000, CurrentHp = 30000, NativeStatusResistances = assets.ReadPlayerNativeStatusData(game.ReadNewGameCharacterVitals(), 0).Resistances.ToArray(), NativeDeathCount = 0 },
             new() { Id = "monster", Name = assets.ReadEnemyName(model), ModelId = model, SceneSlot = placement.Slot, Level = level, MaximumHp = stats.MaximumHp, CurrentHp = Math.Max(1, stats.MaximumHp / 2), Attack = stats.Strength, Defense = stats.Vitality, Magic = stats.Magic, Spirit = stats.Spirit, Speed = 1, ElementDefenses = stats.ElementDefenses.Select(value => (int)value).ToArray(), NativeStatusResistances = assets.ReadEnemyNativeStatusData(model).Resistances.ToArray(), Information246 = assets.ReadEnemyNativeInformation246(model), NativeCombatantFlags = assets.ReadEnemyNativeCombatantFlags(model), NativeAi = driver }
         ];
-        if (expandedDarkMist)
+        if (selectedFormation is 20 or 26)
         {
             NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
             BattleCombatantDefinition zell = actors[0] with { Id = "party-1", Name = "Zell", ModelId = 1, WeaponId = 7, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, 1).Resistances.ToArray() };
-            BattleCombatantDefinition seifer = actors[0] with { Id = "party-2", Name = "Seifer", ModelId = 6, WeaponId = 28, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, 6).Resistances.ToArray() };
-            actors = [zell, actors[0], seifer, actors[1]];
+            int guest = selectedFormation == 20 ? 6 : 5;
+            BattleCombatantDefinition third = actors[0] with { Id = "party-2", Name = guest == 6 ? "Seifer" : "Selphie", ModelId = guest, WeaponId = guest == 6 ? 28 : vitals.Records[guest].Weapon, NativeStatusResistances = assets.ReadPlayerNativeStatusData(vitals, guest).Resistances.ToArray() };
+            actors = [zell, actors[0], third, actors[1]];
         }
         if (action.Command == 252 && action.MagicId == 110)
         {

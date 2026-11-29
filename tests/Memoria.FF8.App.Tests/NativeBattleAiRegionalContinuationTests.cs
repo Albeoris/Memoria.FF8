@@ -1,11 +1,26 @@
 using System.Reflection;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeBattleAiRegionalContinuationTests
 {
+    [Fact]
+    public void Strategic_withdrawal_matches_only_the_authenticated_first_Dollet_chase()
+    {
+        const string program = "8D301BFFACE5BA34C2C101DFC7FB3A813A6C9B59EE1B2558F4B92993EB00C917";
+        NativeBattleCompletion chase = new(1, 308, program, 345, 0, 0, 0, 26, 0, 26, 0, false, NativeBattleBackend.Interactive, null, null, 0);
+        Assert.True(AutoPlayController.IsAuthoredWithdrawal(chase));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(chase with { Encounter = 9 }));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(chase with { FieldId = 321 }));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(chase with { ProgramHash = new string('0', 64) }));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(chase with { Backend = NativeBattleBackend.AutomaticVictory }));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(chase with { ReturnFrame = 600 }));
+        Assert.False(AutoPlayController.IsAuthoredWithdrawal(null));
+    }
+
     [Fact]
     public void OriginalRegionalEncountersInitializeRunAnEnemyTurnAndContinueAfterFork()
     {

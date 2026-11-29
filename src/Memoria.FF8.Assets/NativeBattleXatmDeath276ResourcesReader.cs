@@ -8,7 +8,11 @@ public static class NativeBattleXatmDeath276ResourcesReader
 {
     public static NativeBattleXatmDeath276Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleXatmDeath276Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> Read(uint address, int length) => NativeBattleEffectStaticResourcesReader.Read(memory, address, length);
         ushort cameraLength = BinaryPrimitives.ReadUInt16LittleEndian(Read(0x10D4A7E, 2).AsSpan());
         NativeBattleEffectHeapAllocation camera = new("FF8_EN:10D4A78", Read(0x10D4A78, cameraLength));
@@ -46,5 +50,5 @@ public static class NativeBattleXatmDeath276ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleXatmDeath276Resources? nativeXatmDeath276Resources;
-    public NativeBattleXatmDeath276Resources ReadNativeXatmDeath276Resources() => nativeXatmDeath276Resources ??= NativeBattleXatmDeath276ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleXatmDeath276Resources ReadNativeXatmDeath276Resources() => nativeXatmDeath276Resources ??= NativeBattleXatmDeath276ResourcesReader.Read(ReadNativeMemory());
 }

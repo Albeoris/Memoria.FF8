@@ -1,5 +1,7 @@
 ﻿using Memoria.FF8.Runtime;
 
+using Memoria.FF8.Events;
+
 namespace Memoria.FF8;
 
 internal enum AutoPlayStopBoundary
@@ -94,7 +96,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle)) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
@@ -165,6 +167,13 @@ internal sealed partial class AutoPlayController
             run.LastProgressStep = run.Steps;
             ResetIdleDeadline();
         }
+    }
+
+    internal static bool IsAuthoredWithdrawal(NativeBattleCompletion? request)
+    {
+        // NG-138. The first Dollet chase asks the party to escape when the machine falls.
+        return request is { FieldId: 308, Encounter: 26, Backend: NativeBattleBackend.Interactive, ReturnFrame: null,
+            ProgramHash: "8D301BFFACE5BA34C2C101DFC7FB3A813A6C9B59EE1B2558F4B92993EB00C917" };
     }
 
     private void SaveBattleReturn(GameWorld world, BattleOutcome outcome)
