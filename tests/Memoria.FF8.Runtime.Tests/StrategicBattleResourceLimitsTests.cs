@@ -83,6 +83,71 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadyAllyCanAttackACoveredEnemyWhileTheCollectorWaitsOrDraws(bool queued)
+    {
+        BattleSession battle = Prepare(scanKnown: true, pendingStock: true, coveredEnemy: true, secondDrawer: queued);
+        if (queued)
+        {
+            battle.QueueAction("party-0", "enemy-0", BattleAbility.Draw, 1);
+        }
+        else
+        {
+            battle.Combatants[0].Atb = 0;
+        }
+
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal((BattleInputKind.Action, "party-1", "enemy-1", BattleAbility.Attack), (input.Kind, input.ActorId, input.TargetId, input.Ability));
+        battle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId);
+        BattleAttackCommand attack = Assert.Single(battle.QueuedActions, item => item.Ability == BattleAbility.Attack);
+        Assert.Equal(BattleTargetReplacement.None, attack.TargetRequest.Replacement);
+        Assert.Equal("enemy-1", attack.TargetId);
+    }
+
+    [Fact]
+    public void ReadyAllyCanMitigateDamageWithoutRepeatingTheCollectorsDraw()
+    {
+        BattleSession battle = Prepare(scanKnown: true, defenseSpells: true, pendingStock: true);
+        BattleCombatant collector = battle.Combatants[0];
+        collector.LastAttackerId = "enemy-0";
+        collector.LastNativeAction = new(0, 16, 8, 2, 0, 3);
+        battle.QueueAction(collector.Id, "enemy-0", BattleAbility.Draw, 1);
+
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal((BattleInputKind.Action, "party-1", "party-0", BattleAbility.Magic, 29), (input.Kind, input.ActorId, input.TargetId, input.Ability, input.ActionId));
+        battle.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId);
+        Assert.Single(battle.QueuedActions, item => item.Ability == BattleAbility.Draw);
+        Assert.False(battle.CanUseStrategicResource("party-1", BattleAbility.Magic, 29));
+    }
+
+    [Fact]
+    public void QueuedScanProtectsItsUnobservedTypeWithoutHoldingBackTheOtherActor()
+    {
+        BattleSession battle = Prepare(coveredEnemy: true);
+        battle.QueueAction("party-0", "enemy-0", BattleAbility.Magic, 50);
+
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal((BattleInputKind.Action, "party-1", "enemy-1", BattleAbility.Attack), (input.Kind, input.ActorId, input.TargetId, input.Ability));
+        Assert.False(battle.Capture().NativeScannedModels!.Contains(16));
+    }
+
+    [Fact]
+    public void PendingGuardianAcquisitionProtectsBothSourcesWithoutInvitingAnotherDraw()
+    {
+        BattleSession battle = Prepare(scanKnown: true, coveredEnemy: true, sharedGuardian: true);
+        battle.QueueAction("party-0", "enemy-0", BattleAbility.Draw, 70);
+
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal(BattleInputKind.Tick, input.Kind);
+        Assert.Single(battle.QueuedActions, item => item.Ability == BattleAbility.Draw);
+    }
+
+    [Theory]
     [InlineData(0, 0, 29)]
     [InlineData(1, 0, 30)]
     [InlineData(0, 0x20, 0)]
@@ -113,7 +178,7 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expectedSpell, input.ActionId);
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false)
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
@@ -121,13 +186,23 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleNativeAction cura = NativeAction(2, 22, 1, 25, 3, 36, "Cura") with { TargetFlags = 0x10 };
         BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20 };
         BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40 };
+        List<BattleCombatantDefinition> combatants =
+        [
+            Ally("party-0"), Ally("party-1"),
+            new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(sharedGuardian ? (byte)70 : (byte)0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
+        ];
+        if (coveredEnemy)
+        {
+            combatants.Add(new() { Id = "enemy-1", Name = "Covered", ModelId = 17, Level = 7, NativeDrawSlots = [new(sharedGuardian ? (byte)70 : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] });
+        }
         BattleDefinition definition = new()
         {
             EncounterId = 142,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [scanKnown ? 1u << 16 : 0, 0, 0, 0, 0]),
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << 17 : 0), 0, 0, 0, 0]),
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
+            GuardianForces = sharedGuardian ? [new(6, 100, 100, false)] : [],
             NativeActions = [cast, scan, attack, cura, protect, shell],
             ActionDefinitions =
             [
@@ -137,11 +212,7 @@ public sealed class StrategicBattleResourceLimitsTests
                 new(BattleAbility.Magic, 29, "Protect", BattleActionEffect.Native, 0, true) { NativeAction = protect },
                 new(BattleAbility.Magic, 30, "Shell", BattleActionEffect.Native, 0, true) { NativeAction = shell }
             ],
-            Combatants =
-            [
-                Ally("party-0"), Ally("party-1"),
-                new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
-            ]
+            Combatants = [.. combatants]
         };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
         Bind(battle);
@@ -149,12 +220,13 @@ public sealed class StrategicBattleResourceLimitsTests
 
         BattleCombatantDefinition Ally(string id)
         {
+            int fire = pendingStock ? 1 : 100;
             return new()
             {
                 Id = id, Name = id, IsPlayer = true, Level = 7, Magic = 12, InitialAtb = BattleSession.AtbMaximum, NativeAttack = attack,
                 MaximumHp = defenseSpells ? 2000 : 100, CurrentHp = defenseSpells ? 2000 : 100,
-                Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw],
-                MagicStocks = defenseSpells ? [new(1, 100), new(50, 3), new(29, 1), new(30, 1)] : [new(1, 100), new(50, 3)]
+                Abilities = id == "party-0" || secondDrawer ? [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw] : [BattleAbility.Attack, BattleAbility.Magic],
+                MagicStocks = defenseSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1)] : [new(1, fire), new(50, 3)]
             };
         }
     }

@@ -115,12 +115,16 @@ public sealed class StrategicAutoPlayBattleTests
     public void DisablingStatusDoesNotLetOptionalStockOutlastTheParty()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.1");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(manifest));
+        JsonElement configuration = document.RootElement;
+        // The fixture supplies the native starting state and strategic settings without importing exploration history.
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, configuration.GetProperty("Snapshot").GetString()!);
         string directory = TestResources.GameDirectory;
         string output = TestResources.ArtifactFile("strategic-survival");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
-        GameSession session = GameSession.CreateColdProcess();
+        GameSession session = new(GameSession.Load(snapshot));
         GameWorld? world = null;
         GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
         void Restore(GameState state)
@@ -132,8 +136,17 @@ public sealed class StrategicAutoPlayBattleTests
 
         try
         {
-            AutoPlayController controller = new(session, OpenWorld, Restore, output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock());
-            controller.ResumeFrom(manifest);
+            AutoPlayController controller = new(session, OpenWorld, Restore, output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+            {
+                StrategicCombat = configuration.GetProperty("StrategicCombat").GetBoolean(),
+                ForwardOnlyDialogue = configuration.GetProperty("ForwardOnlyDialogue").GetBoolean(),
+                RequestedStrategicBattleAtbMode = Enum.Parse<BattleAtbMode>(configuration.GetProperty("StrategicBattleAtbMode").GetString()!),
+                RequestedStrategicBattleSpeedMultiplier = configuration.GetProperty("StrategicBattleSpeedMultiplier").GetInt32(),
+                CaptureBudgetMiB = 64
+            };
+            controller.StartFromCurrentState();
+            controller.State.StrategicScanSeeded = configuration.GetProperty("StrategicScanSeeded").GetBoolean();
+            controller.State.StrategicCombatActions = configuration.GetProperty("StrategicCombatActions").EnumerateArray().Select(value => value.GetInt32()).ToHashSet();
             var previousResults = session.State.AppliedBattleResultIds;
             Assert.Equal(0, session.State.CharacterVitals!.GuardianForces[6].Flags & 1);
             for (int step = 0; step < 64 && world?.Battle is null; step++)
@@ -149,7 +162,13 @@ public sealed class StrategicAutoPlayBattleTests
                 Assert.True(controller.Error is null, controller.Error);
             }
             string finalActors = string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp}, status {actor.NativeStatus0:X}/{actor.NativeStatus1:X}"));
-            Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected a native victory at frame {battle.Frame}, got {battle.Outcome}. {finalActors}. {battle.ReadStrategicAutoPlayProgress()}");
+            HashSet<string> players = battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => actor.Id).ToHashSet(StringComparer.Ordinal);
+            string contactSummary = string.Join(", ", battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId is { } actor && players.Contains(actor) &&
+                entry.TargetId is { } target && !players.Contains(target) && entry.Amount > 0).GroupBy(entry => entry.Ability)
+                .Select(group => $"{group.Key} {group.Count()} contacts/{group.Sum(entry => entry.Amount)} HP"));
+            string actionSummary = string.Join(", ", battle.Events.Where(entry => entry.Kind == "Queued" && entry.ActorId is { } actor && players.Contains(actor))
+                .GroupBy(entry => entry.Message).Select(group => $"{group.Key} ×{group.Count()}"));
+            Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected a native victory at frame {battle.Frame}, got {battle.Outcome}. {finalActors}. {battle.ReadStrategicAutoPlayProgress()}. Contacts: {contactSummary}. Queue: {actionSummary}.");
             Assert.Equal(previousResults.Length + 1, session.State.AppliedBattleResultIds.Length);
             Assert.All(previousResults, id => Assert.Contains(id, session.State.AppliedBattleResultIds));
             Assert.Equal(1, session.State.CharacterVitals!.GuardianForces[6].Flags & 1);

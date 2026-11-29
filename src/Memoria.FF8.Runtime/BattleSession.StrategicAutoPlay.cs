@@ -228,9 +228,11 @@ public sealed partial class BattleSession
         BattleCombatant[] targets = livingEnemies.Where(enemy => !enemy.Untargetable).ToArray();
         BattleCombatant[] available = allies.Where(actor => actor.IsActive && actor.CanAct && !actor.Suspended && !RequiresNativeCompelledCommand(actor) && GetGuardianForm(actor.Id) is null).ToArray();
         BattleCombatant[] ready = ReadyPlayerCommandOrder.Where(actor => GetGuardianForm(actor.Id) is null).ToArray();
+        bool allyBusy = allies.Any(actor => actor.IsBusy);
+        HashSet<string> protectedTargets = new(StringComparer.Ordinal);
         List<(string Enemy, int Spell)> cappedDraws = [];
-        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, out bool waitingToDraw);
-        BattleInput? scan = ObserveStrategicScanOptions(targets, available, ready, out bool waitingToScan);
+        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, protectedTargets, allyBusy, out bool waitingToDraw);
+        BattleInput? scan = ObserveStrategicScanOptions(targets, available, ready, protectedTargets, out bool waitingToScan);
         if (CanQueueNativeScanInput)
         {
             return new(BattleInputKind.ScanInput) { ScanButton = BattleScanButton.Confirm };
@@ -272,7 +274,7 @@ public sealed partial class BattleSession
             return emergency;
         }
 
-        if (targets.Length == 0 || ready.Length == 0 || allies.Any(actor => actor.IsBusy))
+        if (targets.Length == 0 || ready.Length == 0 || PendingSlotsDeal is not null)
         {
             return WaitForStrategicTurn();
         }
@@ -298,6 +300,17 @@ public sealed partial class BattleSession
             return draw;
         }
         if (waitingToScan || waitingToDraw)
+        {
+            BattleCombatant[] covered = targets.Where(target => !protectedTargets.Contains(target.Id)).ToArray();
+            foreach (BattleCombatant actor in ready)
+            {
+                // Ally-side support and exact physical targets cannot consume an unfinished enemy's opportunity.
+                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false);
+                AddStrategicAttackOptions(actor, covered, options);
+            }
+            return BestStrategicOption(options) ?? WaitForStrategicTurn();
+        }
+        if (allyBusy)
         {
             return WaitForStrategicTurn();
         }
@@ -329,7 +342,7 @@ public sealed partial class BattleSession
 
     private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;
 
-    private BattleInput? ObserveStrategicScanOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, out bool waitingToScan)
+    private BattleInput? ObserveStrategicScanOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, HashSet<string> protectedTargets, out bool waitingToScan)
     {
         waitingToScan = false;
         if (!targets.Any(target => (uint)target.ModelId < 160 && !IsStrategicScanTypeKnown(target.ModelId)))
@@ -356,6 +369,7 @@ public sealed partial class BattleSession
             if (pending || valid.Length != 0)
             {
                 strategicAutoPlayScannable.Add(model);
+                protectedTargets.Add(target.Id);
                 waitingToScan = true;
             }
             if (next is null && !pending && valid.FirstOrDefault(ready.Contains) is { } caster)
@@ -369,16 +383,12 @@ public sealed partial class BattleSession
             action == scan.Id && byId[actor].IsPlayer && byId[target] is { IsPlayer: false } recipient && recipient.ModelId == model;
     }
 
-    private BattleInput? ObserveStrategicDrawOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, List<(string Enemy, int Spell)> cappedDraws, out bool waitingToDraw)
+    private BattleInput? ObserveStrategicDrawOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, List<(string Enemy, int Spell)> cappedDraws, HashSet<string> protectedTargets, bool allyBusy, out bool waitingToDraw)
     {
         waitingToDraw = false;
         BattleInput? summon = null;
         List<(BattleInput Input, double Score)> draws = [];
         BattleCombatant[] drawers = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Draw, 6)).ToArray();
-        if (drawers.Length == 0)
-        {
-            return null;
-        }
         foreach (BattleCombatant source in targets)
         {
             foreach (NativeBattleDrawSlot slot in source.NativeDrawSlots.Where(slot => slot.Id > 0))
@@ -386,11 +396,13 @@ public sealed partial class BattleSession
                 (string Enemy, int Spell) entry = (source.Id, slot.Id);
                 if (slot.Id >= 64)
                 {
-                    if (guardianForces.GetValueOrDefault(slot.Id - 64) is { Acquired: false })
+                    bool pending = HasPendingDraw(source.Id, slot.Id);
+                    if ((pending || drawers.Length != 0) && guardianForces.GetValueOrDefault(slot.Id - 64) is { Acquired: false })
                     {
                         strategicAutoPlayDrawable.Add(entry);
+                        protectedTargets.Add(source.Id);
                         waitingToDraw = true;
-                        if (drawers.FirstOrDefault(ready.Contains) is { } drawer)
+                        if (!pending && drawers.FirstOrDefault(ready.Contains) is { } drawer)
                         {
                             summon ??= StrategicAction(drawer, source, BattleAbility.Draw, slot.Id);
                         }
@@ -398,6 +410,16 @@ public sealed partial class BattleSession
                     continue;
                 }
                 if (strategicAutoPlayGathered.Contains(entry) || !definition.ActionDefinitions.Any(action => action.Ability == BattleAbility.Magic && action.Id == slot.Id))
+                {
+                    continue;
+                }
+                if (HasPendingDraw(source.Id, slot.Id))
+                {
+                    protectedTargets.Add(source.Id);
+                    waitingToDraw = true;
+                    continue;
+                }
+                if (drawers.Length == 0)
                 {
                     continue;
                 }
@@ -420,8 +442,9 @@ public sealed partial class BattleSession
                     strategicAutoPlayDrawable.Add(entry);
                     strategicAutoPlayStockCapped.Remove(entry);
                     canStock = true;
+                    protectedTargets.Add(source.Id);
                     waitingToDraw = true;
-                    if (ready.Contains(drawer))
+                    if (ready.Contains(drawer) && (!allyBusy || !strategicAutoPlayStocked.Contains(entry)))
                     {
                         int expected = Math.Min(capacity, PreviewDrawQuantity(drawer, source, slot.Id, 15));
                         draws.Add((StrategicAction(drawer, source, BattleAbility.Draw, slot.Id), expected + 1));
@@ -442,6 +465,14 @@ public sealed partial class BattleSession
             }
         }
         return summon ?? BestStrategicOption(draws);
+    }
+
+    private bool HasPendingDraw(string sourceId, int spell)
+    {
+        return ActiveAction is { Ability: BattleAbility.Draw, DrawCast: false } active && Matches(active.TargetId, active.ActionId) ||
+            actions.Any(action => action is { Ability: BattleAbility.Draw, DrawCast: false } && Matches(action.TargetId, action.ActionId));
+
+        bool Matches(string targetId, int selection) => selection == spell && (spell >= 64 || targetId == sourceId);
     }
 
     private int StrategicDrawCapacity(BattleCombatant actor, int spell)
@@ -613,18 +644,27 @@ public sealed partial class BattleSession
         {
             AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly);
         }
-        if (!urgentOnly && CanUseStrategicCommand(actor, BattleAbility.Attack, PhysicalCommand(actor)))
+        if (!urgentOnly)
         {
-            foreach (BattleCombatant target in targets)
+            AddStrategicAttackOptions(actor, targets, options);
+        }
+    }
+
+    private void AddStrategicAttackOptions(BattleCombatant actor, BattleCombatant[] targets, List<(BattleInput Input, double Score)> options)
+    {
+        if (!CanUseStrategicCommand(actor, BattleAbility.Attack, PhysicalCommand(actor)))
+        {
+            return;
+        }
+        foreach (BattleCombatant target in targets)
+        {
+            BattleDamageForecast attack = ForecastPhysical(actor, target);
+            double score = StrategicDamageScore(target, attack.ExpectedDamage, attack.KillProbability);
+            if (PhysicalCommand(actor) == 12 && HasMugItem(target))
             {
-                BattleDamageForecast attack = ForecastPhysical(actor, target);
-                double score = StrategicDamageScore(target, attack.ExpectedDamage, attack.KillProbability);
-                if (PhysicalCommand(actor) == 12 && HasMugItem(target))
-                {
-                    score += target.MaximumHp * 0.35;
-                }
-                options.Add((StrategicAction(actor, target, BattleAbility.Attack), Math.Max(0.01, score)));
+                score += target.MaximumHp * 0.35;
             }
+            options.Add((StrategicAction(actor, target, BattleAbility.Attack), Math.Max(0.01, score)));
         }
     }
 
