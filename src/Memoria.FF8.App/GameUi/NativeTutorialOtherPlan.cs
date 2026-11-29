@@ -1,3 +1,4 @@
+using System.Globalization;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
@@ -27,18 +28,7 @@ internal static class NativeTutorialOtherPlan
                 Bind(90, 0x1006, "gf", "gf-1", NativeTutorialPress.Confirm);
                 // The ability list is already focused; retain the original input without confirming a learning target.
                 Bind(114, 0x1006, "gf-learn");
-                //4ACB70 sorts native ability IDs.4D2A00 uses11 rows per column, copying and clamping the row on horizontal selection.
-                (int Pc, ushort Word, int Ability)[] abilities = [(123, 0x100E, 3), (125, 0x100E, 5), (127, 0x100E, 10), (129, 0x100E, 20), (131, 0x100E, 21), (133, 0x100D, 98), (135, 0x100C, 91), (137, 0x100C, 98), (139, 0x100C, 91), (141, 0x100D, 91), (143, 0x100F, 2), (152, 0x100E, 3), (202, 0x100E, 5), (204, 0x100E, 10)];
-                IReadOnlySet<int> available = party.GuardianForceAbilities(1).Select(ability => ability.Ability).ToHashSet();
-                foreach ((int position, ushort word, int ability) in abilities)
-                {
-                    if (!available.Contains(ability))
-                    {
-                        throw new InvalidDataException("Original Shiva tutorial learning catalogue changed.");
-                    }
-                    Bind(position, word, "gf-learn", ability.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                }
-                Bind(213, 0x1006, "gf-learn", "10", NativeTutorialPress.Confirm);
+                GuardianForceLearning();
                 Bind(279, 0x1004, "gf-learn", press: NativeTutorialPress.Cancel);
                 Bind(290, 0x1004, "gf");
                 Bind(292, 0x1004, "gf", press: NativeTutorialPress.Cancel);
@@ -99,6 +89,45 @@ internal static class NativeTutorialOtherPlan
                 throw new ArgumentOutOfRangeException(nameof(id));
         }
         return result;
+
+        void GuardianForceLearning()
+        {
+            // 4ACB70 supplies an ascending native list. 4D2A00 wraps within a column and clamps a copied row.
+            const int columnSize = 11;
+            NativeGuardianForceAbility[] abilities = party.GuardianForceAbilities(1).OrderBy(ability => ability.Ability).Take(2 * columnSize).ToArray();
+            if (abilities.Length == 0)
+            {
+                throw new InvalidDataException("The GF learning tutorial requires at least one available Shiva ability.");
+            }
+            int column = 0;
+            int row = 0;
+            (int Pc, ushort Word)[] inputs = [(123, 0x100E), (125, 0x100E), (127, 0x100E), (129, 0x100E), (131, 0x100E), (133, 0x100D), (135, 0x100C), (137, 0x100C), (139, 0x100C), (141, 0x100D), (143, 0x100F), (152, 0x100E), (202, 0x100E), (204, 0x100E)];
+            foreach ((int position, ushort word) in inputs)
+            {
+                int rowCount = Math.Min(columnSize, abilities.Length - column * columnSize);
+                switch (word)
+                {
+                    case 0x100C:
+                        row = (row + rowCount - 1) % rowCount;
+                        break;
+                    case 0x100D when column == 0 && abilities.Length > columnSize:
+                        column = 1;
+                        row = Math.Min(row, abilities.Length - columnSize - 1);
+                        break;
+                    case 0x100E:
+                        row = (row + 1) % rowCount;
+                        break;
+                    case 0x100F:
+                        column = 0;
+                        break;
+                }
+                Bind(position, word, "gf-learn", Current().Ability.ToString(CultureInfo.InvariantCulture));
+            }
+            NativeGuardianForceAbility selected = Current();
+            Bind(213, 0x1006, "gf-learn", selected.Learned ? null : selected.Ability.ToString(CultureInfo.InvariantCulture), NativeTutorialPress.Confirm);
+
+            NativeGuardianForceAbility Current() => abilities[column * columnSize + row];
+        }
 
         void StatusPages(int[] positions)
         {

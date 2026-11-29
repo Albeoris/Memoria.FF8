@@ -3,6 +3,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources.Localization;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
@@ -187,6 +188,60 @@ public sealed class NativeTutorialOtherPresentationTests
         Assert.Equal("gf-learn", player.Menu.ScreenId);
         Assert.Equal("gf-1", player.Menu.GuardianForce?.Id);
         Assert.Equal(translated, Assert.Single(Descendants(view.Root).OfType<UiTextPopup>()).Text);
+    }
+
+    [Fact]
+    public void GuardianForceLearningLessonRestoresAndCompletesWithTheSelectedCatalogue()
+    {
+        string? checkpoint = Environment.GetEnvironmentVariable("MEMORIA_FF8_GF_LEARNING_TUTORIAL_SNAPSHOT");
+        Assert.SkipUnless(File.Exists(checkpoint), "Configure the original GF learning tutorial standalone.");
+        string directory = TestResources.GameDirectory;
+        GameState saved = GameSession.Load(checkpoint!);
+        DirectoryInfo settings = Directory.CreateTempSubdirectory("memoria-gf-learning-lesson-");
+        try
+        {
+            using GameResourceHost resources = new(directory, settings.FullName, watch: false, modsDirectory: settings.FullName);
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            GameSession session = new(saved);
+            using GameWorld world = new(session, directory, resources: resources.Resources, sharedAssets: assets, validateWorldPresentation: false);
+            world.EnsureField();
+            Assert.Equal<byte?>(4, world.Events.Scene.NativeTutorial?.TutorialId);
+            NativeTutorialPlayer player = Assert.IsType<NativeTutorialPlayer>(world.Tutorial);
+            NativeGuardianForceAbility[] learnedChoices = player.Party.GuardianForceAbilities(1).OrderBy(ability => ability.Ability).ToArray();
+            string secondColumnLast = learnedChoices[^1].Ability.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Assert.Equal(12, learnedChoices.Length);
+            Assert.DoesNotContain(learnedChoices, ability => ability.Ability == 91);
+            int selectedLearning = 0;
+            List<string> rightColumn = [];
+            player.OperationExecuted += (position, _) =>
+            {
+                if (position is 133 or 135 or 137 or 139 or 141)
+                {
+                    rightColumn.Add(player.Menu.SelectedEntry!.Id);
+                }
+                if (position == 213)
+                {
+                    selectedLearning = player.Party.GuardianForces[1].Learning;
+                }
+            };
+            for (int tick = 0; world.Tutorial is { } active; tick++)
+            {
+                Assert.True(tick < 10000);
+                Assert.True(world.Apply(new PlayerAction(active.WaitingForInput ? PlayerActionKind.Confirm : PlayerActionKind.Wait)).Accepted);
+            }
+            Assert.Equal(Enumerable.Repeat(secondColumnLast, 5), rightColumn);
+            Assert.Equal(10, selectedLearning);
+            Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted);
+            Assert.Null(world.Events.Scene.NativeTutorial);
+            Assert.Null(world.Events.LastFault);
+            Assert.Equal(saved.FieldId, session.State.FieldId);
+            Assert.Equal(saved.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+            Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(saved.CharacterVitals!.GuardianForces), JsonSerializer.SerializeToElement(session.State.CharacterVitals!.GuardianForces)));
+        }
+        finally
+        {
+            settings.Delete(recursive: true);
+        }
     }
 
     private static GameAssets ReadInstalledAssets()
