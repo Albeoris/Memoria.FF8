@@ -114,6 +114,42 @@ public sealed class StrategicAutoPlayPartyTests
         Assert.Same(second, StrategicAutoPlayParty.Prepare(second, 3, kernel, seedScan: false, usedActions: used, completedBattles: 1));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TwoActiveSummonersKeepCollectionAndItemWhileRespectingReserveAvailability(bool reserveAvailable)
+    {
+        NativeCharacterVitals party = CreateParty() with { CombatParty = [0, 1, 255] };
+        party = party.ToggleGuardianForceJunction(0, 1).ToggleGuardianForceJunction(1, 2).ToggleGuardianForceJunction(2, 0);
+        party = party.SetJunctionAbility(0, 0, 20, command: true).SetJunctionAbility(0, 1, 23, command: true).SetJunctionAbility(0, 2, 21, command: true);
+        party = party.SetJunctionAbility(1, 0, 20, command: true).SetJunctionAbility(1, 1, 23, command: true).SetJunctionAbility(1, 2, 22, command: true);
+        BattleActionDefinition[] actions = [Summon(0, 100, 4), Summon(1, 80, 2), Summon(2, 60, 1)];
+        byte[] kernel = CreateKernel();
+        bool CanEquip(int row) => row < 2 || row == 2 && reserveAvailable;
+
+        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(party, 3, kernel, seedScan: true, readActions: () => actions, canEquip: CanEquip);
+
+        Assert.Equal(new[] { 1 }, prepared.Records[0].Junction.GuardianForceAssignments);
+        Assert.Equal(reserveAvailable ? new[] { 0, 2 } : new[] { 2 }, prepared.Records[1].Junction.GuardianForceAssignments);
+        Assert.Equal(reserveAvailable ? Array.Empty<int>() : new[] { 0 }, prepared.Records[2].Junction.GuardianForceAssignments);
+        Assert.Equal(20u | 23u << 8 | 21u << 16, prepared.Records[0].Junction.Commands);
+        Assert.Equal(20u | 21u << 8 | 22u << 16, prepared.Records[1].Junction.Commands);
+        Assert.Same(prepared, StrategicAutoPlayParty.Prepare(prepared, 3, kernel, seedScan: false, readActions: () => actions, canEquip: CanEquip));
+
+        static BattleActionDefinition Summon(int id, byte power, byte element)
+        {
+            return new(BattleAbility.GuardianForce, id, $"Guardian {id}", BattleActionEffect.Damage, power, false, AllTargets: true, Element: element)
+            {
+                NativeAction = new(254, (ushort)(64 + id), 2, id)
+                {
+                    MagicId = (ushort)(64 + id), AttackType = 11, Power = power, HitCount = 1, TargetFlags = 0x60, AttackFlags = 0,
+                    DamagePresentation = 0, Element = element, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0,
+                    Hit = null, Critical = null, PowerModifier = 0, LevelModifier = 0, RawRecord = [], SupplementalRecord = []
+                }
+            };
+        }
+    }
+
     private static NativeCharacterVitals CreateParty(bool withTechniqueCommands = false)
     {
         NativeStatCurve curve = new(100, 0, 1, 10, 10);

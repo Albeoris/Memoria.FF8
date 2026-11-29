@@ -193,7 +193,8 @@ internal sealed partial class GameWorld
         }
 
         strategicAutoPlayJunctionKernel ??= assets.ReadResource(new ResourceKey("main/kernel.bin"));
-        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount);
+        NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount,
+            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls));
         if (!ReferenceEquals(vitals, prepared))
         {
             session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
@@ -205,14 +206,15 @@ internal sealed partial class GameWorld
     }
 }
 
-internal static class StrategicAutoPlayParty
+internal static partial class StrategicAutoPlayParty
 {
     internal const int ScanSpell = 50;
     private const int StrengthJunction = 2;
     private const int EncNone = 81;
     private static readonly byte[] rotationCommands = [7, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 38];
 
-    internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0)
+    internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0,
+        Func<IReadOnlyList<BattleActionDefinition>>? readActions = null, Func<int, bool>? canEquip = null)
     {
         NativeCharacterVitals party = original;
         if (seedScan)
@@ -244,7 +246,17 @@ internal static class StrategicAutoPlayParty
         int summonAbility = ResolveCommandAbility(party, 3);
         int itemAbility = ResolveCommandAbility(party, 4);
         byte[] roster = [.. activeRows, .. Enumerable.Range(0, party.Records.Length).Where(party.IsRosterMember).Select(row => (byte)row).Except(activeRows)];
-        party = BalanceGuardianForces(party, roster, activeRows.Length, magicAbility, drawAbility);
+        TwoSummonerLoadout? summoners = activeRows.Length == 2 && readActions is not null && canEquip is not null
+            ? PlanTwoSummonerLoadout(party, activeRows, magicAbility, drawAbility, summonAbility, itemAbility, readActions, canEquip)
+            : null;
+        if (summoners is null)
+        {
+            party = BalanceGuardianForces(party, roster, activeRows.Length, magicAbility, drawAbility);
+        }
+        else
+        {
+            party = summoners.Party;
+        }
         for (int row = 0; row < party.Records.Length; row++)
         {
             byte[] junctions = party.Records[row].Junction.MagicJunctions;
@@ -259,7 +271,15 @@ internal static class StrategicAutoPlayParty
         int[][] commands = roster.Select((row, index) => ReadDesiredCommands(party, row, index % 2 == 0
             ? [magicAbility, drawAbility, summonAbility, itemAbility]
             : [magicAbility, drawAbility, itemAbility, summonAbility])).ToArray();
-        SelectLearnedCommands(party, activeRows, commands, magicAbility, drawAbility, summonAbility, itemAbility, usedActions, completedBattles);
+        if (summoners is null)
+        {
+            SelectLearnedCommands(party, activeRows, commands, magicAbility, drawAbility, summonAbility, itemAbility, usedActions, completedBattles);
+        }
+        else
+        {
+            commands[0] = summoners.FirstCommands;
+            commands[1] = summoners.SecondCommands;
+        }
         for (int index = 0; index < roster.Length; index++)
         {
             int row = roster[index];

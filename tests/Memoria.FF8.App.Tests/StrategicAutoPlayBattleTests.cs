@@ -149,6 +149,28 @@ public sealed class StrategicAutoPlayBattleTests
             controller.State.StrategicCombatActions = configuration.GetProperty("StrategicCombatActions").EnumerateArray().Select(value => value.GetInt32()).ToHashSet();
             var previousResults = session.State.AppliedBattleResultIds;
             Assert.Equal(0, session.State.CharacterVitals!.GuardianForces[6].Flags & 1);
+            GameWorld field = OpenWorld();
+            field.EnsureField();
+            Assert.True(field.PrepareStrategicAutoPlayParty(seedScan: false, controller.State.StrategicCombatActions));
+            for (int preparation = 0; field.TryApplyStrategicFieldRecovery() || field.TryTransferStrategicRecoveryMagic(); preparation++)
+            {
+                Assert.InRange(preparation, 0, 15);
+            }
+            // Keep this combat regression on the original field passage even when fresh exploration elects the neighboring route.
+            AutoPlayTarget[] approaches = AutoPlayController.OrderAutoPlayWalkingVariants(field.DiscoverAutoPlayTargets().Where(target => target is { Kind: AutoPlayTargetKind.Gateway, DestinationField: 767 }), null);
+            foreach (AutoPlayTarget approach in approaches)
+            {
+                AutoPlayWalkResult walk = field.WalkAutoPlayApproach(approach, () => { });
+                if (walk.Arrived && !walk.Interrupted)
+                {
+                    field.WalkAutoPlayContact(approach, () => { });
+                }
+                if (session.State.FieldId == 767)
+                {
+                    break;
+                }
+            }
+            Assert.Equal(767, session.State.FieldId);
             for (int step = 0; step < 64 && world?.Battle is null; step++)
             {
                 controller.Advance(1);
