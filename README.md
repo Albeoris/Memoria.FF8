@@ -9,9 +9,10 @@
   <a href="https://github.com/Albeoris/Memoria.FF8/actions/workflows/build.yml"><img src="https://github.com/Albeoris/Memoria.FF8/actions/workflows/build.yml/badge.svg" alt="Desktop distributions"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <br/>
-  <a href="#play"><img src="https://img.shields.io/badge/Windows_x64-blue" alt="Windows x64"></a>
-  <a href="#play"><img src="https://img.shields.io/badge/Linux_x64-blue" alt="Linux x64"></a>
-  <a href="#play"><img src="https://img.shields.io/badge/MacOS_x64-blue" alt="MacOS x64"></a>
+  <a href="docs/players/getting-started.md#windows-x64"><img src="https://img.shields.io/badge/Windows_x64-blue" alt="Windows x64"></a>
+  <a href="docs/players/getting-started.md#linux-x64"><img src="https://img.shields.io/badge/Linux_x64-blue" alt="Linux x64"></a>
+  <a href="docs/players/getting-started.md#steam-deck"><img src="https://img.shields.io/badge/Steam_Deck-blue" alt="Steam Deck setup"></a>
+  <a href="docs/players/getting-started.md#macos-first-launch"><img src="https://img.shields.io/badge/macOS_Intel_and_Apple_Silicon-blue" alt="macOS Intel and Apple Silicon"></a>
 </p>
 
 <p align="center">
@@ -60,13 +61,13 @@ We will review concerns promptly and in good faith and address confirmed issues 
 
 ## About
 
-Memoria FF8 is an experimental, standalone Windows engine for FINAL FANTASY VIII. It reads resources from your own installed copy; game data, movies, music and saved games are not included. The supported playable edition is **English Steam 2013 on Windows x64**. Gameplay, battle behavior and rendering remain under development. English Remastered also supports the verified opening route from New Game into the classroom; further gameplay remains experimental and unimplemented contracts stop with an explicit error.
+Memoria FF8 is an experimental, standalone engine for FINAL FANTASY VIII. It reads resources from your own installed copy. The supported gameplay baseline is **English Steam 2013 on Windows x64**. Native Linux and macOS packages are available for testing. Gameplay, battle behavior and rendering remain under development. English Remastered has a verified opening route from New Game into the classroom. Further Remastered gameplay remains experimental, with an explicit error at unsupported boundaries.
 
 Watch the [gameplay video](https://youtu.be/QnqDSBLkN58).
 
 ## Play
 
-Download the Windows archive from [Releases](https://github.com/Albeoris/Memoria.FF8/releases), extract it, and open `Memoria.Launcher.exe`. Keep the adjacent `Data/` directory intact. The launcher discovers installations, offers manual folder selection, sets up FFmpeg with your consent and remembers your last successful selection.
+Download the archive for your system and follow its setup guide. See [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases) and [installation and first launch](docs/players/getting-started.md#choose-your-platform).
 
 FFmpeg setup shows download progress and keeps waiting if the connection pauses. After 60 seconds without response headers or download data, it reports that the transfer may be stalled. Use **Cancel setup** to stop; closing the launcher cancels setup and waits for temporary files to be removed.
 
@@ -82,8 +83,6 @@ The distribution inventory is `Data/distribution.json`. Older archives without t
 
 If the Linux launcher closes after you confirm an update and the version stays the same, manually extract a build with the updater fix into a new folder. This issue affects releases 0.7.17 and 0.7.20. Move your mods, saves and settings as needed. You can install later updates from the new launcher.
 
-Follow [Installation and first launch](docs/players/getting-started.md) for requirements and troubleshooting. The release includes the required .NET runtimes.
-
 Use **Report error** after a failure to prepare a public diagnostics ZIP and open a filled GitHub draft. Attach the ZIP in your browser before submitting. See [error reporting](docs/error-reporting.md) for contents, recovery actions and reproduction saves.
 
 ## Build
@@ -96,13 +95,13 @@ From a source checkout, use Windows, PowerShell 7 and the .NET 10 SDK:
 
 This validates and packages the distribution. Run focused tests for the changed contract separately; see [Build and test](docs/developers/building-and-testing.md). The optional `-Test` switch runs broader checks, including the entire Runtime.Tests project and its battle-effect tests.
 
-The [cross-platform migration](docs/developers/cross-platform.md) adds portable core and self-contained launcher builds for Windows, Linux and macOS. Released macOS packages target Intel; Apple Silicon Macs can build a native `osx-arm64` package locally. The complete playable distribution remains Windows DX11 at this stage. Windows developers can use [one-command Linux testing](docs/developers/linux-testing.md) through WSL2 or a configured SSH hardware target; real Linux GPU acceptance remains separate.
+Release CI builds native distributions for Windows x64, Linux x64, and macOS on Intel and Apple Silicon. See [cross-platform packaging and validation](docs/developers/cross-platform.md). Windows developers can run Linux checks through WSL2 or a configured SSH hardware target. See [Linux testing](docs/developers/linux-testing.md).
 
-GitHub Actions serializes packaging by commit SHA. Main pushes, version tags and manual reruns reuse the same tested distribution, including when a tag is pushed after its main build finishes. Release and nightly publication both use that ZIP. Failed builds can be retried; a successful build is not repeated after an upload or publication failure.
+GitHub Actions serializes packaging by commit SHA. Main pushes, version tags and manual reruns reuse the same tested archives for each platform, including when a tag is pushed after its main build finishes. Release and nightly publication use those archives. Failed builds can be retried and successful builds are reused after an upload or publication failure.
 
-Distribution artifacts are retained for 90 days. Keep workflow run records: if the original ZIP expires or is deleted, publication fails instead of rebuilding the commit. Use the original ZIP from an existing release for manual publication in that case. NuGet packages are cached between commits; the already compressed distribution ZIP is uploaded without another compression pass.
+Distribution artifacts are retained for 90 days. If an original archive expires or is deleted, publication fails. Use the corresponding original archive from an existing release for manual publication in that case. CI caches NuGet packages and uploads the distribution archives with their existing compression.
 
-The result is `artifacts/Memoria-FF8-win-x64.zip`, with this layout:
+On Windows, the build produces `artifacts/Memoria-FF8-win-x64.zip` with this layout:
 
 ```text
 Memoria.Launcher.exe

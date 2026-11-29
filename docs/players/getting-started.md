@@ -4,27 +4,85 @@
 
 ## Requirements
 
-- Windows 10 or later on x64 hardware.
 - Your own installed **English Steam 2013** copy of FINAL FANTASY VIII.
-- A writable directory for the extracted Memoria package and downloaded media tools.
+- A writable directory for the extracted Memoria package and write access to your user data directory for the downloaded media tools.
 
-The release includes the .NET runtimes it needs. Players do not need to install the SDK. Remastered has an [experimental resource provider](../developers/remastered-resources.md); it is not a supported playable edition.
+The release includes the .NET runtimes it needs. Remastered support is experimental. The English edition has a verified opening route from New Game into the classroom. See [Remastered resources](../developers/remastered-resources.md).
 
-## Install and select a game
+## Choose your platform
 
-1. Download `Memoria-FF8-win-x64.zip` from the repository's [releases](https://github.com/Albeoris/Memoria.FF8/releases). `nightly` contains the latest successful build from `main`; versioned releases are listed separately.
-2. Extract the entire archive into a writable directory. Keep this layout:
+- [Windows x64](#windows-x64)
+- [Linux x64](#linux-x64)
+- [Steam Deck](#steam-deck)
+- [macOS Intel and Apple Silicon](#macos-first-launch)
 
-   ```text
-   Memoria.Launcher.exe
-   Data/
+Download the named archive from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases). The `nightly` prerelease contains the latest published nightly build from `main`. Versioned releases are listed separately.
+
+## Windows x64
+
+1. On Windows 10 or later, extract `Memoria-FF8-win-x64.zip` into a new writable folder. Keep `Data/` beside `Memoria.Launcher.exe`.
+2. Open `Memoria.Launcher.exe`.
+3. Select **FINAL FANTASY VIII** in the game selector, then choose your installation on the **Play** page or use **Browse** to select its folder.
+4. Approve [FFmpeg setup](#ffmpeg-setup) when prompted, wait for validation, then press **Play**.
+5. On the title screen, choose **New Game** or **Continue** to load a [compatible save](saves.md).
+
+Start with **Auto** under **Settings → Graphics backend**. If graphics initialization fails, try one of the explicit backends in the launcher. For missing game data or an unsupported event, see [startup troubleshooting](#if-startup-fails).
+
+## Linux x64
+
+1. Use an x64 desktop session with working Vulkan graphics, fonts and fontconfig, X11 or Wayland libraries, and audio. Ubuntu 24.04 x64 is the project's Linux CI baseline. Dependency package names may differ on other distributions.
+2. Extract `Memoria-FF8-linux-x64.tar.gz` into a new writable folder with an archive tool that preserves executable permissions. From the download directory, for example:
+
+   ```bash
+   mkdir -p "$HOME/Games/Memoria-FF8" &&
+   tar -xzf Memoria-FF8-linux-x64.tar.gz -C "$HOME/Games/Memoria-FF8" &&
+   cd "$HOME/Games/Memoria-FF8" &&
+   ./Memoria.Launcher
    ```
 
-3. Open `Memoria.Launcher.exe`.
-4. Select an installation from the list, or use **Browse** to choose the game directory manually. Detecting an installation does not establish compatibility with its edition or language.
-5. Allow FFmpeg setup when prompted, then press **Play**.
+   Use a fresh destination for each manual installation and keep `Data/` intact. If only the launcher's execute bit was lost, run `chmod +x ./Memoria.Launcher`. If other files also lost their modes, re-extract with `tar` to a filesystem that supports executable permissions.
 
-The launcher remembers the selected folder after a successful start and offers it as the last-used installation on later launches. Its selection is stored in `%LOCALAPPDATA%/Memoria/FF8/launcher.json`. Choosing a game directory does not copy its assets into the Memoria distribution.
+3. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your installed game. This also works for Steam libraries or Wine/Proton installations that the launcher does not find automatically.
+4. Approve [FFmpeg setup](#ffmpeg-setup) for native Linux `ffmpeg` and `ffprobe`, wait for validation, then press **Play**.
+
+If startup reports a missing shared library, install the matching Linux runtime package through your distribution's package manager. Run `./Memoria.Launcher` from a terminal to retain the immediate startup error. The native Memoria package runs without Proton. GPU, audio and gameplay acceptance require testing on the target hardware.
+
+## Steam Deck
+
+These steps are for testing the native Linux release on Steam Deck. Steam Deck Verified status and a full hardware acceptance pass remain unestablished.
+
+1. Install your own copy of FINAL FANTASY VIII through Steam, then select **Steam → Power → Switch to Desktop**.
+2. Extract `Memoria-FF8-linux-x64.tar.gz` to a writable folder on internal storage, following the [Linux x64 instructions](#linux-x64). Run the launcher in Desktop Mode.
+3. Use **Browse** in Memoria to select the installed game folder. To find it, use **Properties → Installed Files → Browse** for the game in Steam.
+4. Finish FFmpeg setup in Memoria and try **Play** in Desktop Mode first.
+5. In desktop Steam, select **Add a Game → Add a Non-Steam Game → Browse**, choose the extracted `Memoria.Launcher` executable and name the shortcut **Memoria FF8**. See [Valve's Desktop Mode FAQ](https://help.steampowered.com/en/faqs/view/671A-4453-E8D2-323C).
+6. In the shortcut's properties, set **Target** to the full path to `Memoria.Launcher` and **Start In** to the folder containing it. Leave the option to force a Steam Play compatibility tool off for this shortcut. The original game's Steam compatibility setting is independent.
+7. Return to Gaming Mode and open **Memoria FF8** in the **Non-Steam** library. Use a gamepad layout. In the launcher, navigate with the D-pad or left stick, press **A** to confirm and **B** to go back. See [launcher controller controls](#launcher-controller-controls).
+
+In the game, try **Borderless** window mode and choose frame rate limits that suit your display. Actual frame rates may fall below the configured cap. If the game fails to start in Gaming Mode, try the same launch in Desktop Mode and keep the error output for a report. There is no tested Proton fallback for this setup.
+
+## macOS first launch
+
+1. Use macOS 26 or later on a Metal-capable Mac. Download `Memoria-FF8-osx-x64.tar.gz` for Intel or `Memoria-FF8-osx-arm64.tar.gz` for Apple Silicon.
+2. Extract the archive, move the complete `Memoria.FF8.app` to a writable location such as `~/Applications`, and open it.
+3. The app has an ad hoc integrity signature and ships without Apple Developer ID notarization. If macOS blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, if offered. See [Apple's instructions](https://support.apple.com/en-us/102445).
+4. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your complete local FFVIII PC installation. Keep **Model resources** on **Same as game** for the first launch.
+5. Approve [FFmpeg setup](#ffmpeg-setup) for the native prebuilt LGPL package. If that fails, the launcher can offer a source build. If prompted, install the Xcode Command Line Tools, then start setup again.
+6. After validation, press **Play**.
+
+If **Open Anyway** is unavailable, use `shasum -a 256` with the archive filename and compare the result with the SHA-256 shown for the matching GitHub release asset. If you trust the release and the digests match, you can remove quarantine from that app alone. Substitute the actual app location:
+
+```bash
+xattr -dr com.apple.quarantine "$HOME/Applications/Memoria.FF8.app"
+```
+
+If the app still fails, keep the error and check the signature with `codesign --verify --deep --strict --verbose=4 "$HOME/Applications/Memoria.FF8.app"`. Keep the bundle intact and store saves and user mods outside it.
+
+If upgrading from an older launcher that only supports distribution schema 2, download the new package and replace the complete `.app` once.
+
+## After the first launch
+
+The launcher remembers the selected folder after a successful start and offers it as the last-used installation on later launches. It reads the game data from the selected folder. On Windows, the selection is saved in `%LOCALAPPDATA%/Memoria/FF8/launcher.json`.
 
 ## Launcher pages
 
@@ -48,20 +106,6 @@ Use the right stick to scroll and the shoulder buttons to change tabs in the Enc
 
 The launcher switches to controller navigation when you use the controller, and returns to keyboard or mouse navigation as soon as you use either.
 
-## macOS first launch
-
-On macOS 26 or later, download the matching `osx-arm64` (Apple Silicon) or `osx-x64` (Intel) archive, extract it and move `Memoria.FF8.app` to a writable location. The app has an ad hoc integrity signature, but no Apple Developer ID or notarization. macOS may therefore require your explicit approval: after attempting to open it, use **System Settings → Privacy & Security → Open Anyway**, if offered. See [Apple's instructions](https://support.apple.com/en-us/102445).
-
-Older Mac launchers that only support distribution schema 2 cannot install the new signed schema 3 package automatically. Download and replace the complete `.app` once; keep your saves and user mods in their existing external locations.
-
-If you trust the downloaded release and its archive SHA-256 matches the GitHub asset digest, but macOS offers no approval button, you can remove quarantine from this app only. Substitute its actual location:
-
-```bash
-xattr -dr com.apple.quarantine "/Applications/Memoria.FF8.app"
-```
-
-This does not repair damaged signatures. If the app still fails, retain the error and run `codesign --verify --deep --strict --verbose=4 "/Applications/Memoria.FF8.app"` for diagnostics. Do not modify files inside the app bundle; keep saves and user mods outside it.
-
 ## Model resources from another installation
 
 The launcher's **Model resources** selector is independent of the game installation. **Same as game** keeps the default. Use its **Browse** button to select another complete installed edition when a texture pack requires that edition's models and UV layout. The choice is remembered and takes effect on the next start.
@@ -72,17 +116,21 @@ Direct engine launches can use `--model-source-dir <installed-game-folder>`; see
 
 ## FFmpeg setup
 
-FFmpeg and FFprobe provide movie playback and replacement audio decoding. They are external tools with their own licenses. The launcher checks whether both tools run, asks before downloading, verifies the archive against the release SHA-256 manifest, and keeps its license notices alongside the extracted executables.
+FFmpeg and FFprobe provide movie playback and replacement audio decoding. The launcher checks that both tools run, asks before downloading, verifies the download against a SHA-256 checksum and keeps license notices alongside the tools. The launcher and game share the managed directory across releases:
 
-The launcher and engine use `%LOCALAPPDATA%/Memoria.FF8/media-tools/` by default, beside the `player-saves/` folder. This shared folder survives installing new releases, so existing working tools are reused without another download or an automatic update. To reuse tools from an older release, move its entire `Data/media-tools/` folder, including licenses and notices, to this location.
+| Platform | Default media tools directory |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%/Memoria.FF8/media-tools/` |
+| Linux and Steam Deck | `$XDG_DATA_HOME/Memoria/FF8/media-tools/` (defaults to `~/.local/share/Memoria/FF8/media-tools/`) |
+| macOS | `~/Library/Application Support/Memoria/FF8/media-tools/` |
 
 Download progress shows received bytes and, when the server supplies a file size, a percentage. Verification, extraction and executable checks have separate stages.
 
-Response headers and each stalled network read have a 15-second timeout. The complete download has no fixed 15-second limit, so a transfer can take several minutes while data keeps arriving. Setup failures report the reason and manual installation instructions.
+After 60 seconds waiting for response headers or more data, the launcher reports a possible stall and keeps waiting. Use **Cancel setup** or close the launcher to stop. Setup failures show the reason and manual installation instructions.
 
-For manual setup, obtain the Windows x64 LGPL static archive from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases/latest). Put `ffmpeg.exe` and `ffprobe.exe` from its `bin` directory in `%LOCALAPPDATA%/Memoria.FF8/media-tools/`, and retain the archive's license, copyright and documentation files there. No `ffplay.exe` or FFmpeg DLLs are required. Restart the launcher to validate the tools.
+For manual setup on Windows or Linux, use the matching x64 LGPL static archive. Copy `ffmpeg.exe` and `ffprobe.exe` on Windows or the executable `ffmpeg` and `ffprobe` files on Linux from the archive's `bin/` directory to the managed directory. Keep the archive's license and copyright notices there and restart the launcher to validate the tools. See [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds/releases/latest).
 
-On macOS, FFmpeg setup first asks before downloading a prebuilt LGPL FFmpeg package for your Mac (Apple Silicon or Intel) and checks it against a pinned SHA-256. If the download or its validation fails, setup explains why and offers to build FFmpeg from its official source release instead. For the build, install the Xcode Command Line Tools when macOS offers them, then start setup again; the build takes several minutes and writes `ffmpeg-build.log` beside the tools if it fails. Use **Cancel setup**, or close the launcher, to stop the download or build. A stalled download fails after 60 seconds without data. Homebrew's `ffmpeg` is rejected because it enables GPL components.
+On macOS, setup checks the architecture-specific prebuilt LGPL FFmpeg package against a pinned SHA-256. If the download or its validation fails, setup can offer a build from the official FFmpeg source release. If prompted, install the Xcode Command Line Tools, then start setup again. The build takes several minutes. If it fails, see `ffmpeg-build.log` beside the tools. The launcher requires an LGPL build, so Homebrew's GPL-enabled `ffmpeg` is rejected.
 
 Set `MEMORIA_FF8_MEDIA_TOOLS` to select another media directory for both the launcher and engine. Direct engine launches can override it with `--media-tools`; see the [command line](../reference/command-line.md) and [environment reference](../reference/environment-variables.md). The launcher requires ready media tools before starting a game. A direct engine launch may continue without them, but movie-dependent scenes can then fail to continue.
 
@@ -116,7 +164,7 @@ Choose **Difficulty** before pressing **Begin** in New Game, or change it later 
 
 - **Normal** preserves reduced enemy magic damage and hidden random idle turns.
 - **Hard** removes the enemy magic damage reduction and hidden random idle turns. Explicit scripted do-not-attack actions and state-dependent waits remain.
-- **Hardcore** includes the Hard rules and enables its required gameplay rules. You can change difficulty before **Begin**; after the game starts, Hardcore and its required rules are locked. GF Transformations, ATB mode and rare-card markers remain editable. Smart Attack is always available through the character�s Attack command choice.
+- **Hardcore** includes the Hard rules and enables its required gameplay rules. You can change difficulty before **Begin**; after the game starts, Hardcore and its required rules are locked. GF Transformations, ATB mode and rare-card markers remain editable. Smart Attack is always available through the character’s Attack command choice.
 
 All difficulties use the same initial ATB calculation for party members and enemies, including each participant's current Speed. Status restrictions and equipped initiative abilities still apply. Hard and Hardcore require a Memoria save slot so the choice survives loading.
 
@@ -126,7 +174,7 @@ Outside New Game+, Hardcore raises the enemy level cap to 110 and adds 10 levels
 
 | Symptom | Check |
 | --- | --- |
-| Missing engine or dependency | Extract the whole archive. Keep `Data/` beside the launcher; do not move the launcher alone. |
+| Missing engine or dependency | Extract the whole archive. Keep `Data/` alongside the Windows or Linux launcher. On macOS, move the complete `.app` bundle. |
 | No installation found | Use Browse. Verify the selected folder contains the supported original installation. |
 | Media setup fails | Check network and write access. Read the installation error or use manual setup above. |
 | Game exits unexpectedly | The launcher shows the exit code, recent error output and the saved log path. Keep the log when reporting the issue. |
@@ -134,7 +182,7 @@ Outside New Game+, Hardcore raises the enemy level cap to 110 and adds 10 levels
 
 Memoria is still in development. Current rendering, battle and event support has limitations; a successful launch does not establish complete game coverage. See [controls](controls.md), [saves](saves.md) and [Debug Room](debug-room.md) for everyday use.
 
-Every launch from the launcher displays console output and complete exception stacks in a separate console window and saves them as they arrive in a separate UTF-8 log under `%LOCALAPPDATA%/Memoria/FF8/logs/`. The console remains available after the game exits while the launcher is open, so error details can be copied. Logs survive game crashes and release updates. If that location cannot be written, the launcher tries `%TEMP%/Memoria.FF8/logs/`; if neither works, the error remains visible in the launcher with a warning that it could not be saved. A process terminated without reporting an error may leave only its last console output and exit code. Direct engine launches use their own console and are not captured by the launcher.
+The launcher captures game output in a UTF-8 log and shows the log path after a failure. Windows uses `%LOCALAPPDATA%/Memoria/FF8/logs/`. Linux and Steam Deck use `$XDG_STATE_HOME/Memoria/FF8/logs/` (defaults to `~/.local/state/Memoria/FF8/logs/`). macOS uses `~/Library/Logs/Memoria/FF8/`. If the normal path cannot be written, the launcher tries `Memoria.FF8/logs/` in the system temporary directory. For direct engine launches, capture the output from its own console.
 
 In the launcher, use **Mods → Install mods in** to choose where new mods are installed. **Memoria folder** uses the `Mods` directory beside the launcher or macOS app bundle. **Game folder** uses `Mods` inside the selected game installation. **AppData** on Windows uses `%LOCALAPPDATA%/Memoria/FF8/Mods`. **User data** uses `~/Library/Application Support/Memoria/FF8/Mods` on macOS and `$XDG_DATA_HOME/Memoria/FF8/Mods` on Linux, with `~/.local/share` as the Linux default for `XDG_DATA_HOME`. **Custom folder** uses the directory you select as the mod root.
 
