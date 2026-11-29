@@ -10,7 +10,11 @@ public static class NativeBattleEffect315ResourcesReader
 {
     public static NativeBattleEffect315Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect315Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag314.tim\0")
         {
             throw new InvalidDataException("Effect315 requires its original initializer texture identity.");
@@ -28,5 +32,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleEffect315Resources? nativeEffect315Resources;
 
-    public NativeBattleEffect315Resources ReadNativeEffect315Resources() => nativeEffect315Resources ??= NativeBattleEffect315ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEffect315Resources ReadNativeEffect315Resources() => nativeEffect315Resources ??= NativeBattleEffect315ResourcesReader.Read(ReadNativeMemory());
 }

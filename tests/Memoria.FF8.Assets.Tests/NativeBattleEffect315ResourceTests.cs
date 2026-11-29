@@ -12,7 +12,8 @@ public sealed class NativeBattleEffect315ResourceTests
     public void Original_projected_frames_and_static_meshes_keep_their_distinct_native_formats()
     {
         using GameAssets game = Open();
-        NativeBattleEffect315Resources resources = game.ReadNativeEffect315Resources();
+        NativeBattleEffect315Resources resources = Assert.IsType<NativeBattleEffect315Resources>(game.ReadNativeEffectCatalogForEffects([315])[314].Effect315Resources);
+        Assert.Same(resources, game.ReadNativeEffect315Resources());
         resources.Validate();
         int[] frames = [16, 14, 21];
         for (int index = 0; index < frames.Length; index++)

@@ -1,9 +1,55 @@
+using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class NativeBattleCompanionContextSourceTests
 {
+    [Fact]
+    public void SelectedFakePresidentPresentationActivatesTheOriginalGerogeroOwner()
+    {
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-train-transformation-");
+        try
+        {
+            string isolated = temporary.FullName;
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameAssets assets = new(directory, resources: host.Resources, modelOverrides: host);
+            GameSession session = GameWorld.CreateColdProcess(assets);
+            session.StartNewGame();
+            using GameWorld world = new(session, directory, resources: host.Resources, sharedAssets: assets, modelOverrides: host);
+            BattleSession source = NativeBattleComponentSourceTests.PrepareOriginalCompanionContext(world, 315);
+            static BattleCombatant Companion(BattleSession battle) => Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.NativeActorIndex == 4 && actor.ModelId == 34);
+            Assert.True(Companion(source).Hidden);
+
+            bool rendered = false;
+            for (int callback = 0; callback < 1600; callback++)
+            {
+                source.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep);
+                NativeBattleGraphicsState graphics = source.Presentation!.Graphics;
+                rendered |= graphics.OriginalEffect is { Binding.Effect: 315, ReturnedDescriptor: > 0, PresentationPackets.IsEmpty: false };
+                if (rendered && !Companion(source).Hidden && source.ObserveDiagnosticDrainBlockers().Count == 0)
+                {
+                    break;
+                }
+            }
+            Assert.True(rendered);
+            Assert.False(Companion(source).Hidden);
+            Assert.False(Companion(source).Suspended);
+            Assert.False(Companion(source).Untargetable);
+            Assert.Empty(source.ObserveDiagnosticDrainBlockers());
+            BattleSession restored = source.ForkForContinuation();
+            source.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep);
+            restored.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep);
+            Assert.Equal(Companion(source).Hidden, Companion(restored).Hidden);
+            Assert.Equal(source.Presentation!.Graphics.Callback, restored.Presentation!.Graphics.Callback);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData((ushort)314, 216, 56, 103, 104, (ushort)191, (byte)16, false)]
     [InlineData((ushort)315, 104, 19, 75, 34, (ushort)151, (byte)13, true)]

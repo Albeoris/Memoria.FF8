@@ -8,7 +8,11 @@ public static class NativeBattleZombieResourcesReader
 {
     public static NativeBattleZombieResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleZombieResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource layout = new(0x12BA30C, NativeBattleEffectStaticResourcesReader.Read(memory, 0x12BA30C, 0x35CC));
         _ = new NativeBattleGfAnimationWorkspace(new byte[0x6F4].ToImmutableArray()).Initialize7016B0(layout, 0x6F4);
         byte[] wave = memory.Read(0x12BE238, 8192);
@@ -23,6 +27,6 @@ public sealed partial class GameAssets
 
     public NativeBattleZombieResources ReadNativeZombieResources()
     {
-        return nativeZombieResources ??= NativeBattleZombieResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeZombieResources ??= NativeBattleZombieResourcesReader.Read(ReadNativeMemory());
     }
 }

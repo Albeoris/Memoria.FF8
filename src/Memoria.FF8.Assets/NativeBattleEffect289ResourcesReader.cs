@@ -10,7 +10,11 @@ public static class NativeBattleEffect289ResourcesReader
 {
     public static NativeBattleEffect289Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect289Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag288.tim\0")
         {
             throw new InvalidDataException("Effect289 requires its selected original initializer texture identity.");
@@ -27,5 +31,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleEffect289Resources? nativeEffect289Resources;
 
-    public NativeBattleEffect289Resources ReadNativeEffect289Resources() => nativeEffect289Resources ??= NativeBattleEffect289ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEffect289Resources ReadNativeEffect289Resources() => nativeEffect289Resources ??= NativeBattleEffect289ResourcesReader.Read(ReadNativeMemory());
 }

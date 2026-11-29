@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -11,7 +10,11 @@ public sealed class NativeBattleZombieResourcesTests
     public void Original_Zombie_layout_retains_all_nineteen_records_and_its_midpoint_continuation()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeBattleZombieResources resources = game.ReadNativeZombieResources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([114])[113];
+        Assert.NotEmpty(Assert.Single(NativeBattleEffectInitializerPolicy.Assets(binding)).Data);
+        NativeBattleZombieResources resources = Assert.IsType<NativeBattleZombieResources>(binding.ZombieResources);
+        Assert.Same(resources, game.ReadNativeZombieResources());
+        Assert.Equal(4096, resources.Wave.Length);
         Assert.Equal(0x12BA30Cu, resources.Layout.Address);
         Assert.Equal(0x49430u, resources.Sound);
         int table = BinaryPrimitives.ReadInt32LittleEndian(resources.Layout.Data.AsSpan().Slice(4));

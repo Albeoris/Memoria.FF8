@@ -12,7 +12,13 @@ public sealed class NativeBattleEffect289ResourceTests
     public void Original_programmes_keep_ACT_headers_cache_extents_morph_and_complete_durations()
     {
         using GameAssets game = Open();
-        NativeBattleEffect289Resources resources = game.ReadNativeEffect289Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([289])[288];
+        NativeBattleEffect289Resources resources = Assert.IsType<NativeBattleEffect289Resources>(binding.Effect289Resources);
+        Assert.Same(resources, game.ReadNativeEffect289Resources());
+        Assert.Equal(new NativeBattleEffectInitializerResource("mag288.tim", InitializerGlobal), binding.InitializerResource);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(MainProgrammeAddress, MainProgrammeLength), resources.MainProgramme.Data.ToArray());
+        Assert.Equal(memory.Read(ChildProgrammeAddress, ChildProgrammeLength), resources.ChildProgramme.Data.ToArray());
         resources.Validate();
         NativeBattleGfAnimationSource[] sources = [resources.MainProgramme, resources.ChildProgramme];
         int[] clears = [388, 64];
