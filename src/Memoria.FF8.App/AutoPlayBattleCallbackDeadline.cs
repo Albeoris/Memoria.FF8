@@ -7,6 +7,7 @@ internal sealed class AutoPlayBattleCallbackDeadline(AutoPlayIdleDeadline wallDe
     private object? owner;
     private long lastCallback;
     private long lastSemanticCallback;
+    private int overduePresentationAttempts;
 
     internal bool Active => owner is not null;
 
@@ -15,19 +16,25 @@ internal sealed class AutoPlayBattleCallbackDeadline(AutoPlayIdleDeadline wallDe
         owner = null;
     }
 
-    internal void Observe(object battle, long callback, bool progressed)
+    internal void Observe(object battle, long callback, bool progressed, bool attemptedPresentation)
     {
         if (!ReferenceEquals(owner, battle))
         {
             owner = battle;
             lastCallback = lastSemanticCallback = callback;
+            overduePresentationAttempts = 0;
             wallDeadline.Reset();
             return;
         }
         if (callback > lastCallback)
         {
             lastCallback = callback;
+            overduePresentationAttempts = 0;
             wallDeadline.Reset();
+        }
+        else if (attemptedPresentation)
+        {
+            overduePresentationAttempts = wallDeadline.Expired ? overduePresentationAttempts + 1 : 0;
         }
         if (progressed)
         {
@@ -37,7 +44,9 @@ internal sealed class AutoPlayBattleCallbackDeadline(AutoPlayIdleDeadline wallDe
 
     internal void Check(int multiplier)
     {
-        if (wallDeadline.Expired)
+        // A delayed render/update or suspended process may make the clock overdue before the next native callback gets an opportunity to run.
+        // Require evidence from completed presentation attempts. The host observer handles a process that stops servicing its control queue.
+        if (overduePresentationAttempts >= 2 && wallDeadline.Expired)
         {
             throw new TimeoutException("Automatic battle presentation produced no native callbacks before the wall-clock deadline.");
         }

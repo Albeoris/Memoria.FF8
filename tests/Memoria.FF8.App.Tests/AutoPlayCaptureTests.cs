@@ -199,6 +199,63 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
     private sealed record FieldProjection(int FieldId);
 
     [Fact]
+    public void TimedTrialKeepsPreTrialAndBestViableForwardCheckpointOnLoss()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "autoplay-trial-retention-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            GameSession session = GameSession.CreateColdProcess();
+            session.Restore(session.State with { Scene = SceneKind.Field, FieldId = 129 });
+            AutoPlayController controller = new(session, () => throw new InvalidOperationException(), session.Restore, directory)
+            {
+                StrategicCombat = true,
+                RetainPreparationCheckpoints = true
+            };
+            controller.StartFromCurrentState();
+
+            string preTrial = Save("entry-guard", 129, 0);
+            string shallow = Save("entry-shallow", 131, 1190);
+            string firstBattle = Save("battle-return-first", 132, 870);
+            string deeper = Save("entry-deeper", 133, 500);
+            Save("battle-return-backtracking", 132, 470);
+            Save("entry-low-time", 134, 12);
+            string loss = Save("battle-return-expired", 75, 0);
+
+            Assert.True(File.Exists(preTrial));
+            Assert.False(File.Exists(shallow));
+            Assert.False(File.Exists(firstBattle));
+            Assert.True(File.Exists(deeper));
+            Assert.True(File.Exists(loss));
+            Assert.Equal(4, Directory.GetFiles(Path.GetDirectoryName(loss)!, "*.run.json").Length);
+            string deeperSnapshot = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllText(deeper), AutoPlayController.JsonOptions)!.Snapshot!;
+            GameState recovered = GameSession.Load(Path.Combine(Path.GetDirectoryName(deeper)!, deeperSnapshot));
+            Assert.Equal(133, recovered.FieldId);
+            Assert.Equal(500, Assert.Single(recovered.ExamTimer!.Alternatives).Remaining);
+
+            string Save(string name, int field, int remaining)
+            {
+                controller.State.Steps++;
+                session.Restore(session.State with
+                {
+                    FieldId = field,
+                    WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, 23),
+                    ExamTimer = NativeExamTimerState.FromReachedSet(remaining) with { DisplayEnabled = remaining > 0, Event182Mask4 = remaining > 0 }
+                });
+                string manifest = controller.SaveBundle(name, session.PrepareSnapshot());
+                controller.MaintainCapture();
+                return manifest;
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+    }
+
+    [Fact]
     public void RepeatedCheckpointsKeepCurrentStandaloneAndBoundedFiles()
     {
         string directory = Path.Combine(Path.GetTempPath(), "autoplay-retention-" + Guid.NewGuid().ToString("N"));

@@ -2764,6 +2764,7 @@ internal sealed partial class AutoPlayController
         AtomicWrite(Path.Combine(runDirectory!, "latest.run.json"), content);
         latestBundleManifest = manifest;
         bundleCaptureRoots = roots;
+        RetainFireCavernRecovery(name, manifest, state, roots);
         pendingLocationCheckpoint = false;
         captureDirty = true;
         return manifest;

@@ -28,6 +28,9 @@ internal sealed partial class AutoPlayController
     private sealed record CaptureRootSet(string[] Dependencies, string? Snapshot);
     private CaptureRootSet? bundleCaptureRoots;
     private readonly Dictionary<string, CaptureRootSet> preparationCaptureRoots = new(StringComparer.OrdinalIgnoreCase);
+    private string? fireCavernPreTrialManifest;
+    private string? fireCavernHighWaterManifest;
+    private int fireCavernHighWaterRank;
     private (string Name, GameState State)? stagedAttempt;
 
     private static CaptureRootSet FreezeCaptureRoots(AutoPlayRunState state) => new(CaptureDependencies(state).ToArray(), state.Snapshot);
@@ -36,9 +39,58 @@ internal sealed partial class AutoPlayController
     {
         bundleCaptureRoots = null;
         preparationCaptureRoots.Clear();
+        fireCavernPreTrialManifest = null;
+        fireCavernHighWaterManifest = null;
+        fireCavernHighWaterRank = 0;
         stagedAttempt = null;
         pendingLocationCheckpoint = false;
         DiagnosticFailurePath = null;
+    }
+
+    private void RetainFireCavernRecovery(string name, string manifest, GameState state, CaptureRootSet roots)
+    {
+        bool postBattle = name.StartsWith("battle-return-", StringComparison.Ordinal);
+        if (!RetainPreparationCheckpoints || !StrategicCombatEnabled || state.Scene != SceneKind.Field || ReadStoryWord(state) is < 17 or >= 30 ||
+            state.PendingBattleEncounter is not null || state.RandomEncounters?.Pending is not null ||
+            (!postBattle && !name.StartsWith("entry-", StringComparison.Ordinal) && name != "resume-start"))
+        {
+            return;
+        }
+
+        string manifestName = Path.GetFileName(manifest);
+        if (state.FieldId == 129 && state.ExamTimer?.DisplayEnabled != true)
+        {
+            if (fireCavernPreTrialManifest is null)
+            {
+                fireCavernPreTrialManifest = manifestName;
+                preparationCaptureRoots.Add(manifestName, roots);
+            }
+            return;
+        }
+
+        // Preserve ordinary forward progress with time for another battle. Capturing never changes the native countdown.
+        const int minimumRecoverySeconds = 180;
+        int depth = state.FieldId switch
+        {
+            >= 131 and <= 135 => state.FieldId - 130,
+            130 => 6,
+            _ => 0
+        };
+        int rank = depth * 2 + (postBattle ? 1 : 0);
+        if (depth == 0 || rank <= fireCavernHighWaterRank ||
+            state.ExamTimer is not { DisplayEnabled: true, Event182Mask4: true } timer ||
+            timer.Alternatives.Any(alternative => alternative.Remaining < minimumRecoverySeconds))
+        {
+            return;
+        }
+
+        if (fireCavernHighWaterManifest is not null)
+        {
+            preparationCaptureRoots.Remove(fireCavernHighWaterManifest);
+        }
+        fireCavernHighWaterManifest = manifestName;
+        fireCavernHighWaterRank = rank;
+        preparationCaptureRoots.Add(manifestName, roots);
     }
 
     internal void RetainPreparationCheckpoint(string milestone, Func<GameState> capture)

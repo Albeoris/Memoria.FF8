@@ -71,6 +71,28 @@ public sealed class AutoPlayTraversalPolicyTests
         Assert.False(AutoPlayTraversalPolicy.CanEnterField(129, 131, 21, ambiguous));
     }
 
+    [Fact]
+    public void ActiveFireCavernTrialUsesTheInstalledForwardGatewaysAndIfritApproach()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeExamTimerState active = NativeExamTimerState.FromReachedSet(600).Display(250, 10);
+        for (int field = 131; field <= 135; field++)
+        {
+            FieldLogicResources resources = game.ReadFieldLogicResources($"bdin{field - 130}");
+            AutoPlayTarget[] gateways = resources.Information.Gateways.Select((gateway, index) => (gateway, index)).Where(item => item.gateway.Defined)
+                .Select(item => new AutoPlayTarget($"{field}:gateway:{item.index}:0:0", AutoPlayTargetKind.Gateway, 0, 0, 0, 0, DestinationField: item.gateway.DestinationField)).ToArray();
+            string forward = Assert.Single(gateways, target => target.DestinationField == (field == 135 ? 130 : field + 1)).CoverageId;
+
+            Assert.Null(AutoPlayTraversalPolicy.FireCavernExamPassage(field, 23, active.KillDisplay(), gateways, _ => true));
+            Assert.Null(AutoPlayTraversalPolicy.FireCavernExamPassage(field, 24, active, gateways, id => id != forward));
+            if (field == 135)
+            {
+                Assert.Equal("135:line:9", AutoPlayTraversalPolicy.FireCavernExamPassage(field, 23, active, gateways, _ => true));
+            }
+            Assert.Equal(forward, AutoPlayTraversalPolicy.FireCavernExamPassage(field, field == 135 ? 24 : 23, active, gateways, _ => true));
+        }
+    }
+
     [Theory]
     [InlineData("CBF3122BECCE857482F93D49D96ECAC41B57B8A42776F9426779AC15EEA5D7E6", 523, 565)]
     [InlineData("BD0038DBACCB4D911689A7251398CE94D5DF0127E1E6AFC27C1E6415900FEC79", 629, 671)]

@@ -487,10 +487,17 @@ internal static class AutoPlayTraversalPolicy
         {
             return new[] { "129:talk:9", "129:talk:10" }.FirstOrDefault(canApproach);
         }
+        bool examActive = story >= 21 && timer is { TimerMemoryActivated: true, DisplayEnabled: true, Alternatives.Length: > 0 } && timer.Alternatives.All(alternative => alternative.Remaining > 0);
+        if (examActive && field == 135 && story < 24 && canApproach("135:line:9"))
+        {
+            return "135:line:9";
+        }
         int destination = field switch
         {
             136 => 129,
             129 => 131,
+            >= 131 and <= 134 when examActive => field + 1,
+            135 when examActive && story >= 24 => 130,
             _ => -1
         };
         return destination < 0 ? null : targets.FirstOrDefault(target => target.DestinationField == destination && canApproach(target.CoverageId))?.CoverageId;

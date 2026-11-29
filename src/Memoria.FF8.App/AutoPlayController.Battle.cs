@@ -120,7 +120,7 @@ internal sealed partial class AutoPlayController
             if (input.Kind == BattleInputKind.Tick && advanceBattlePresentation is not null)
             {
                 advanceBattlePresentation(active);
-                TrackBattleProgress(active, !ReferenceEquals(world.Battle, active) || before != BattleProgress(active), rendered: true);
+                TrackBattleProgress(active, !ReferenceEquals(world.Battle, active) || before != BattleProgress(active), attemptedPresentation: true);
                 return true;
             }
             world.ApplyBattleInput(input);
@@ -134,12 +134,14 @@ internal sealed partial class AutoPlayController
                 ResetIdleDeadline();
                 return true;
             }
+            bool attemptedPresentation = false;
             if (input.Kind != BattleInputKind.Tick && advanceBattlePresentation is not null && StrategicBattleSpeedMultiplier is > 1 && active.Outcome == BattleOutcome.Active)
             {
                 advanceBattlePresentation(active);
+                attemptedPresentation = true;
             }
             bool progressed = !ReferenceEquals(world.Battle, active) || before != BattleProgress(active);
-            TrackBattleProgress(active, progressed, rendered: advanceBattlePresentation is not null);
+            TrackBattleProgress(active, progressed, attemptedPresentation);
             if (input.Kind != BattleInputKind.Tick && !battleCallbackDeadline.Active)
             {
                 ResetIdleDeadline();
@@ -152,11 +154,11 @@ internal sealed partial class AutoPlayController
         return true;
     }
 
-    private void TrackBattleProgress(BattleSession battle, bool progressed, bool rendered)
+    private void TrackBattleProgress(BattleSession battle, bool progressed, bool attemptedPresentation)
     {
-        if (rendered && StrategicCombatEnabled && battle.Presentation?.Graphics is { } graphics)
+        if ((attemptedPresentation || battleCallbackDeadline.Active) && StrategicCombatEnabled && battle.Presentation?.Graphics is { } graphics)
         {
-            battleCallbackDeadline.Observe(battle, graphics.Callback, progressed);
+            battleCallbackDeadline.Observe(battle, graphics.Callback, progressed, attemptedPresentation);
         }
         if (progressed)
         {
