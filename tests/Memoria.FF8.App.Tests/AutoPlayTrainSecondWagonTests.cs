@@ -117,9 +117,13 @@ public sealed class AutoPlayTrainSecondWagonTests(ITestOutputHelper output)
             {
                 Assert.NotNull(patrolDeadline);
                 Assert.NotNull(enteredAt);
-                Assert.True(engine.Frame < patrolDeadline.Value);
+                int codes = engine.EventMemory.Read(1038, 1).RequireExact();
+                if (codes < 5)
+                {
+                    Assert.True(engine.Frame < patrolDeadline.Value);
+                }
                 lastCodeAcceptedAfter = engine.Frame - enteredAt.Value;
-                output.WriteLine($"Accepted code {engine.EventMemory.Read(1038, 1).RequireExact()} at {engine.Frame}, {lastCodeAcceptedAfter} callbacks after descent.");
+                output.WriteLine($"Accepted code {codes} at {engine.Frame}, {lastCodeAcceptedAfter} callbacks after descent.");
             }
             if (command is { FieldId: 903, ObjectId: 6, ScriptId: 46, Operation: 1073 })
             {

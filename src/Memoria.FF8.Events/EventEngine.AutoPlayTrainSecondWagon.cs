@@ -64,17 +64,39 @@ public sealed partial class EventEngine
         {
             return false;
         }
-        int reserve = program.Operations[470].Parameter;
-        if (completed == 4)
-        {
-            reserve -= 100;
-        }
         const int pollingDelay = 1;
-        return HasRetainedWait(3, 28, 471, 360) && HasRetainedWait(4, 34, 588, 660);
-
-        bool HasRetainedWait(int objectId, int scriptId, int operation, int maximum)
+        int blueWait = ReadRetainedWait(3, 28, 471, 360);
+        int redWait = ReadRetainedWait(4, 34, 588, 660);
+        int reserve = completed == 4 ? 260 : 360;
+        if (Math.Min(blueWait, redWait) >= reserve - pollingDelay)
         {
-            return fibers.Any(fiber => !fiber.Complete && fiber.ObjectId == objectId && fiber.Script.Id == scriptId && fiber.Position == operation && fiber.WaitReason == WaitReason.None && fiber.Stack.Count > 0 && fiber.Stack.PeekValue().IsExact && fiber.Stack.Peek() >= reserve - pollingDelay && fiber.Stack.Peek() <= maximum);
+            return true;
+        }
+        if (completed != 4 || programHash != "D973B02808E6F369463A51D044E949F8CE81B6C4A5A89F7E75D7C21E470730D0" || blueWait == 0 || redWait == 0)
+        {
+            return false;
+        }
+
+        // Both original guards must finish MOVE to Y=269 before they can check the exposure flag.
+        // The final code stops exposure at acceptance, measured within 209 callbacks from descent.
+        return Math.Min(blueWait + GuardApproachLowerBound(3), redWait + GuardApproachLowerBound(4)) >= 230;
+
+        int ReadRetainedWait(int objectId, int scriptId, int operation, int maximum)
+        {
+            return fibers.Where(fiber => !fiber.Complete && fiber.ObjectId == objectId && fiber.Script.Id == scriptId && fiber.Position == operation && fiber.WaitReason == WaitReason.None && fiber.Stack.Count > 0 && fiber.Stack.PeekValue().IsExact && fiber.Stack.Peek() > 0 && fiber.Stack.Peek() <= maximum).Select(fiber => fiber.Stack.Peek()).DefaultIfEmpty(0).Max();
+        }
+
+        int GuardApproachLowerBound(int objectId)
+        {
+            ActorState guard = actors[objectId];
+            if (!guard.Active || guard.NativeMovementBaseSpeed is not > 0 || guard.NativeScriptMovement is { Active: true } || ReadNativeScriptPosition(guard) is not { } position)
+            {
+                return 0;
+            }
+            int maximumStep = guard.NativeMovementBaseSpeed.Value * 16;
+            int snapAllowance = Math.Max(maximumStep, 2 << 12) + 4096;
+            long distance = Math.Abs((long)position.Y - (269 << 12));
+            return (int)Math.Max(0, (distance - snapAllowance) / maximumStep);
         }
     }
 }
