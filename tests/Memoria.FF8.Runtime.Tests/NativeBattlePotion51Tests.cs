@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -71,7 +70,7 @@ public sealed class NativeBattlePotion51Tests
             sounds.AddRange(step.Sounds);
             frame = step.Frame;
         }
-        NativeBattleCuraFrame restored = NativeBattleTestSnapshots.RestoreJson<NativeBattleCuraFrame>(NativeBattleTestSnapshots.Json(frame))!;
+        NativeBattleCuraFrame restored = NativeBattleTestSnapshots.Independent(frame);
         NativeBattleCuraControllerStep next = NativeBattleCuraController.Advance889E40(frame, fixture.Inputs, Resources(), Leaf);
         NativeBattleCuraControllerStep independent = NativeBattleCuraController.Advance889E40(restored, fixture.Inputs, Resources(), Leaf);
         Assert.Equal(NativeBattleTestSnapshots.Json(next), NativeBattleTestSnapshots.Json(independent));

@@ -10,9 +10,11 @@ public sealed class NativeBattlePotion51ResourcesTests
     {
         using GameAssets game = OpenGame();
         NativeBattleCuraResources resources = game.ReadNativePotion51Resources();
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
         Assert.Equal((ushort)51, resources.Effect);
         Assert.Equal("FF8_EN:15AA734", resources.Animation.Identity);
         Assert.Equal(0x848, resources.Animation.Data.Length);
+        Assert.Equal(memory.Read(0x15AA734, 0x848), resources.Animation.Data.ToArray());
         Assert.Equal(300077u, resources.Sound);
         Assert.Equal(new uint[] { 0x15A9DCC, 0x15A9F78, 0x15A9FEC, 0x15AA040, 0x15AA104, 0x15AA230, 0x15AA3DC, 0x15AA588 }, resources.Sprites.Select(sprite => sprite.Address));
         Assert.Equal(new[] { 16, 4, 2, 7, 11, 16, 16, 16 }, resources.Sprites.Select(sprite => sprite.Bytes[8] | sprite.Bytes[9] << 8));
@@ -47,7 +49,10 @@ public sealed class NativeBattlePotion51ResourcesTests
         Assert.Equal(0x81C800u, binding.Entry);
         Assert.Equal(0x81C7E0u, binding.Initializer);
         Assert.Equal(new NativeBattleEffectInitializerResource("mag024-050.tim", 0x2619F50), binding.InitializerResource);
-        Assert.Equal((ushort)51, binding.CuraResources!.Effect);
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag024-050.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        Assert.Same(resources, binding.CuraResources);
         NativeBattleEffectMemory memory = game.ReadColdProcessNativeBattleMemory().EffectMemory!;
         Assert.Equal((short?)0, memory.Potion51ContextF4);
         Assert.Equal((int?)0, memory.Potion51SceneFade);

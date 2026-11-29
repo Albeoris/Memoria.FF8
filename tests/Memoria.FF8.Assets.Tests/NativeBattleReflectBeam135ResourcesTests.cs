@@ -11,8 +11,14 @@ public sealed class NativeBattleReflectBeam135ResourcesTests
     public void Original_four_ACTs_sprites_static_mesh_camera_and_selectors_close_exact_sources()
     {
         using GameAssets game = Open();
-        NativeBattleReflectBeam135Resources resources = game.ReadNativeReflectBeam135Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([135])[134];
+        NativeBattleReflectBeam135Resources resources = Assert.IsType<NativeBattleReflectBeam135Resources>(binding.ReflectBeam135Resources);
         Assert.Same(resources, game.ReadNativeReflectBeam135Resources());
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag134.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
         NativeBattleReflectBeam135ResourcesReader.ValidatePayloads(resources);
         Assert.Equal(new[] { 0x2878, 0x1328, 0x1B5C, 0x744 }, new[] { resources.MainAct.Data.Length, resources.TargetAct.Data.Length, resources.SecondaryAct.Data.Length, resources.ImpactAct.Data.Length });
         Assert.Equal(new[] { 0xC4, 0xF4, 0x1C0 }, new[] { resources.SpriteA.Bytes.Length, resources.SpriteB.Bytes.Length, resources.SpriteC.Bytes.Length });

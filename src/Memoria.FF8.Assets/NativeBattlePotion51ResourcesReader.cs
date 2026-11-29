@@ -7,7 +7,12 @@ public static class NativeBattlePotion51ResourcesReader
 {
     public static NativeBattleCuraResources Read(byte[] executable)
     {
-        return NativeBattleCuraResourcesReader.Read(executable, 51);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleCuraResources Read(IGameNativeMemorySource memory)
+    {
+        return NativeBattleCuraResourcesReader.Read(memory, 51);
     }
 
     public static (short ContextF4, int SceneFade) ReadColdState(IGameNativeMemorySource memory)
@@ -23,6 +28,6 @@ public sealed partial class GameAssets
 
     public NativeBattleCuraResources ReadNativePotion51Resources()
     {
-        return nativePotion51Resources ??= NativeBattlePotion51ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+        return nativePotion51Resources ??= NativeBattlePotion51ResourcesReader.Read(ReadNativeMemory());
     }
 }

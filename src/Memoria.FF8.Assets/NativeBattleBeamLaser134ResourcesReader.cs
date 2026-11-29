@@ -9,7 +9,11 @@ public static class NativeBattleBeamLaser134ResourcesReader
 {
     public static NativeBattleBeamLaser134Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBeamLaser134Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x12077A8, 11)) != "mag133.tim\0")
         {
             throw new InvalidDataException("Beam Laser requires its original initializer texture name.");
@@ -27,5 +31,5 @@ public static class NativeBattleBeamLaser134ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBeamLaser134Resources? nativeBeamLaser134Resources;
-    public NativeBattleBeamLaser134Resources ReadNativeBeamLaser134Resources() => nativeBeamLaser134Resources ??= NativeBattleBeamLaser134ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBeamLaser134Resources ReadNativeBeamLaser134Resources() => nativeBeamLaser134Resources ??= NativeBattleBeamLaser134ResourcesReader.Read(ReadNativeMemory());
 }

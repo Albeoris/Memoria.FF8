@@ -10,7 +10,11 @@ public static class NativeBattleReflectBeam135ResourcesReader
 {
     public static NativeBattleReflectBeam135Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleReflectBeam135Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag134.tim\0")
         {
             throw new InvalidDataException("Reflect Beam requires its original initializer texture name.");
@@ -118,5 +122,5 @@ public static class NativeBattleReflectBeam135ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleReflectBeam135Resources? nativeReflectBeam135Resources;
-    public NativeBattleReflectBeam135Resources ReadNativeReflectBeam135Resources() => nativeReflectBeam135Resources ??= NativeBattleReflectBeam135ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleReflectBeam135Resources ReadNativeReflectBeam135Resources() => nativeReflectBeam135Resources ??= NativeBattleReflectBeam135ResourcesReader.Read(ReadNativeMemory());
 }
