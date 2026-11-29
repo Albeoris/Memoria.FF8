@@ -26,9 +26,11 @@ public static class NativeSteamDiscMountReader
         using Stream wrapperStream = wrapperContent.OpenRead();
         string wrapper = Convert.ToHexString(SHA256.HashData(wrapperStream));
         int version = profile.ExecutableHash == NativeFieldRuntimeProfile.RemasteredEnImageHash ? 2 : 1;
-        if (version == 2 && (resources.GetSource<Remastered.RemasteredGameDataSource>()?.ContainsExternalData("data/disk/wrong_disk") == true || File.Exists(Path.Combine(gameDirectory, "data", "disk", "WRONG_DISK"))))
+        // The original phase-6 scan advances on a zero-byte read and stops at its first nonempty marker.
+        if (version == 2 && selectedDisc > 1 && (resources.GetSource<Remastered.RemasteredGameDataSource>()?.DescribeExternalData("data/disk/wrong_disk") is { Length: > 0 } ||
+            new FileInfo(Path.Combine(gameDirectory, "data", "disk", "WRONG_DISK")) is { Exists: true, Length: > 0 }))
         {
-            throw new NotSupportedException("Remastered DISCJUMP requires the rejected-marker path to remain unavailable.");
+            throw new NotSupportedException("Remastered DISCJUMP cannot use a nonempty rejected-marker path before its selected disc.");
         }
         bool verifiedWrapper = version == 2 ? NativeSteamDiscMount.IsVerifiedRemasteredWrapper(wrapper) : wrapper == NativeSteamDiscMount.VerifiedWrapperSha256;
         if (!verifiedWrapper)

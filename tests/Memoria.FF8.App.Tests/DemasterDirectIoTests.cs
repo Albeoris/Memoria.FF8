@@ -154,6 +154,33 @@ public sealed class DemasterDirectIoTests : IDisposable
         Assert.Equal(0, marker.Length);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemasteredDiscMountAdvancesPastAnEmptyRejectedMarker(bool nonempty)
+    {
+        string game = TestResources.GameDirectory;
+        Assert.SkipUnless(File.Exists(Path.Combine(game, "FFVIII_EFIGS.dll")), "Select an installed English Remastered native runtime.");
+        string marker = Path.Combine(root, "rejected-marker");
+        File.WriteAllBytes(marker, nonempty ? [1] : []);
+        using RemasteredGameDataSource source = new(game);
+        source.PrepareLooseData([new("data/disk/wrong_disk", "Test rejected marker", 2, () => File.OpenRead(marker))]);
+        source.SealLooseData();
+        ResourceService resources = new(source);
+        Assert.Equal((byte)1, NativeSteamDiscMountReader.Read(game, 1, resources).SelectedDisc);
+        if (nonempty)
+        {
+            NotSupportedException failure = Assert.Throws<NotSupportedException>(() => NativeSteamDiscMountReader.Read(game, 2, resources));
+            Assert.Contains("nonempty rejected-marker", failure.Message, StringComparison.Ordinal);
+        }
+        else
+        {
+            var result = NativeSteamDiscMountReader.Read(game, 2, resources);
+            Assert.Equal((byte)2, result.SelectedDisc);
+            Assert.True(result.MarkerLength > 0);
+        }
+    }
+
     [Fact]
     public void OptionalExportChangesScanAndCardNameDataAndRemovesBattleMember()
     {
@@ -178,8 +205,7 @@ public sealed class DemasterDirectIoTests : IDisposable
         Assert.False(alternate.SequenceEqual(new ResourceService(stock).Read(cardNames)));
         Assert.NotNull(stock.Find(new("battle/d0w007.dat")));
         Assert.Null(source.Find(new("battle/d0w007.dat")));
-        NotSupportedException marker = Assert.Throws<NotSupportedException>(() => NativeSteamDiscMountReader.Read(game!, 1, resources));
-        Assert.Contains("rejected-marker", marker.Message);
+        Assert.Equal((byte)2, NativeSteamDiscMountReader.Read(game!, 2, resources).SelectedDisc);
     }
 
     private GameResourceHost Open(string language = "en")
