@@ -442,6 +442,8 @@ public sealed partial class WorldFieldEntryReader
             0xFF17 when nearAllocatedShape is not null => nearAllocatedShape(operand),
             0xFF27 when savedWorldFlags116 is not null => savedWorldFlags116.IsKnown(operand) ? savedWorldFlags116.Matches(operand) : null,
             0xFF2D or 0xFF30 or 0xFF31 when sectionIndex == 36 => evaluateRuntimePredicate?.Invoke(opcode, operand),
+            // Native 546100 compares the full WORD with the zero-initialized, unwritten process DWORD 1CFE948.
+            0xFF39 => operand == 0,
             _ when evaluateRuntimePredicate is not null => evaluateRuntimePredicate(opcode, operand),
             _ => throw new NotSupportedException($"Reached unsupported world field predicate 0x{opcode:X4}/{operand} at section {sectionIndex} offset {position}.")
         };
