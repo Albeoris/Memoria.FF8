@@ -60,7 +60,7 @@ public static class NativeBattleShivaBillboardBanks
         int alive = 0;
         for (int index = 0; index < 150; index++)
         {
-            int record = 0x2C000 + index * 24;
+            int record = NativeBattleShivaWorkspaceLayout.Resolve(bank.Arena).FirstParticles + index * 24;
             if ((bank.Byte(record) & flag) == 0)
             {
                 continue;
@@ -259,7 +259,7 @@ public static class NativeBattleShivaBillboardBanks
         {
             for (int index = 0; index < 150; index++)
             {
-                int record = 0x2C000 + index * 24;
+                int record = NativeBattleShivaWorkspaceLayout.Resolve(Arena).FirstParticles + index * 24;
                 if (BinaryPrimitives.ReadUInt32LittleEndian(batch.Read(record, 4)) == 0)
                 {
                     return record;

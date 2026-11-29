@@ -24,7 +24,8 @@ public static class NativeBattleShivaParticleBanks
         }
         using NativeBattleEffectArenaBatch arena = new(frame.Memory.Arena ?? throw new NotSupportedException("Native Shiva particles require their retained physical arena."));
         bool paused = (graphicsFlags & 0x201) != 0;
-        int bank = growing ? 0x2C000 : 0x2D000;
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(frame.Memory.Arena);
+        int bank = growing ? layout.FirstParticles : layout.SecondParticles;
         uint flag = growing ? 0x200u : 0x100u;
         int alive = 0;
         for (int index = 0; index < (growing ? 150 : 100); index++)
@@ -112,7 +113,7 @@ public static class NativeBattleShivaParticleBanks
                     PutWord(address + 10, -(Draw() % 100));
                     PutWord(address + 12, Draw() % 400 - 200);
                     //The original producer rotates the corresponding first-bank position before translating the second-bank particle.
-                    RotatePosition(0x2C000 + free * 24);
+                    RotatePosition(layout.FirstParticles + free * 24);
                     TranslatePosition(address);
                     angle = Draw() % 4096;
                     speed = Draw() % 350 + 270;

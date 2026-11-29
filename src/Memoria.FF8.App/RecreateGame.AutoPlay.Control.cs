@@ -67,6 +67,7 @@ internal sealed partial class RecreateGame
             BattleFrame = battle?.Frame,
             BattleEntry = AutoPlayController.ReadBattleEntryProgress(battle?.Presentation?.Graphics),
             BattleGraphicsCallback = battle?.Presentation?.Graphics.Callback,
+            BattleClockOverflowMilliseconds = ReadAcceleratedBattleClockOverflow(battle),
             BattleSwirlCounter = battleEntryTransition?.Counter,
             BattleActionPhase = action?.Phase,
             BattleAction = action is null ? null : new { action.ActorId, action.TargetId, action.Ability, action.ActionId, action.NativeQueuedCommand, Command = action.NativeAction?.Command, MagicId = action.NativeAction?.MagicId },

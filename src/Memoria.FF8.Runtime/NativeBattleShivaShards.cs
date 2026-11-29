@@ -81,7 +81,7 @@ public static class NativeBattleShivaShards
                         secondAngle = -secondAngle;
                     }
                 }
-                int address = ShardArenaOffset + shard * ShardStride;
+                int address = NativeBattleShivaWorkspaceLayout.Resolve(arena).Shards + shard * ShardStride;
                 PutWord(address, x);
                 PutWord(address + 2, y);
                 PutWord(address + 4, z);

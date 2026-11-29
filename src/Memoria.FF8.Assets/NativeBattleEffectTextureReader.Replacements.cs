@@ -62,11 +62,30 @@ public static partial class NativeBattleEffectTextureReader
             return original;
         }
         PixelImage result = new(DivideCeiling((long)original.Width * densityWidth, densityLogicalWidth), DivideCeiling((long)original.Height * densityHeight, densityLogicalHeight));
-        for (int row = 0; row < result.Height; row++)
+        Span<int> columns = result.Width <= 1024 ? stackalloc int[result.Width] : new int[result.Width];
+        var first = selected[0];
+        if (first.Left != u || first.Top != v || first.Right != u + original.Width || first.Bottom != v + original.Height)
         {
-            for (int column = 0; column < result.Width; column++)
+            if (result.Width == original.Width && result.Height == original.Height)
             {
-                result[column, row] = original[column * original.Width / result.Width, row * original.Height / result.Height];
+                original.Pixels.AsSpan().CopyTo(result.Pixels);
+            }
+            else
+            {
+                for (int column = 0; column < result.Width; column++)
+                {
+                    columns[column] = column * original.Width / result.Width;
+                }
+                for (int row = 0; row < result.Height; row++)
+                {
+                    int sourceY = row * original.Height / result.Height;
+                    ReadOnlySpan<Rgba32> sourceRow = original.Pixels.AsSpan(sourceY * original.Width, original.Width);
+                    Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width, result.Width);
+                    for (int column = 0; column < resultRow.Length; column++)
+                    {
+                        resultRow[column] = sourceRow[columns[column]];
+                    }
+                }
             }
         }
         foreach (var (replacement, left, top, right, bottom) in selected)
@@ -75,13 +94,44 @@ public static partial class NativeBattleEffectTextureReader
             int endRow = DivideCeiling((bottom - v) * result.Height, original.Height);
             int firstColumn = DivideCeiling((left - u) * result.Width, original.Width);
             int endColumn = DivideCeiling((right - u) * result.Width, original.Width);
+            int columnCount = endColumn - firstColumn;
+            if (columnCount == 0)
+            {
+                continue;
+            }
+            long sourceXOrigin = (long)(u - replacement.U + replacement.ImageSourceX) * result.Width;
+            long sourceXDivisor = (long)result.Width * replacement.LogicalImageWidth;
+            int imageWidth = replacement.Image.Width;
+            bool contiguousColumns = (long)original.Width * imageWidth == sourceXDivisor;
+            Span<int> sourceColumns = columns[..columnCount];
+            if (contiguousColumns)
+            {
+                sourceColumns[0] = checked((int)((sourceXOrigin + (long)firstColumn * original.Width) * imageWidth / sourceXDivisor));
+            }
+            else
+            {
+                for (int offset = 0; offset < sourceColumns.Length; offset++)
+                {
+                    sourceColumns[offset] = checked((int)((sourceXOrigin + (long)(firstColumn + offset) * original.Width) * imageWidth / sourceXDivisor));
+                }
+            }
+            long sourceYOrigin = (long)(v - replacement.V + replacement.ImageSourceY) * result.Height;
+            long sourceYDivisor = (long)result.Height * replacement.LogicalImageHeight;
             for (int row = firstRow; row < endRow; row++)
             {
-                int sourceY = checked((int)(((long)(v - replacement.V + replacement.ImageSourceY) * result.Height + (long)row * original.Height) * replacement.Image.Height / ((long)result.Height * replacement.LogicalImageHeight)));
-                for (int column = firstColumn; column < endColumn; column++)
+                int sourceY = checked((int)((sourceYOrigin + (long)row * original.Height) * replacement.Image.Height / sourceYDivisor));
+                ReadOnlySpan<Rgba32> sourceRow = replacement.Image.Pixels.AsSpan(checked(sourceY * imageWidth), imageWidth);
+                Span<Rgba32> resultRow = result.Pixels.AsSpan(row * result.Width + firstColumn, columnCount);
+                if (contiguousColumns)
                 {
-                    int sourceX = checked((int)(((long)(u - replacement.U + replacement.ImageSourceX) * result.Width + (long)column * original.Width) * replacement.Image.Width / ((long)result.Width * replacement.LogicalImageWidth)));
-                    result[column, row] = replacement.Image[sourceX, sourceY];
+                    sourceRow.Slice(sourceColumns[0], columnCount).CopyTo(resultRow);
+                }
+                else
+                {
+                    for (int column = 0; column < resultRow.Length; column++)
+                    {
+                        resultRow[column] = sourceRow[sourceColumns[column]];
+                    }
                 }
             }
         }

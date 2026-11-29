@@ -25,6 +25,11 @@ public static class NativeBattleShivaDirector
 {
     public static NativeBattleShivaDirectorStep Advance5C0F30(NativeBattleModulePoolTask task, NativeBattleShivaDirectorInputs inputs)
     {
+        return Advance5C0F30(task, inputs, NativeBattleShivaWorkspaceLayout.Classic);
+    }
+
+    internal static NativeBattleShivaDirectorStep Advance5C0F30(NativeBattleModulePoolTask task, NativeBattleShivaDirectorInputs inputs, NativeBattleShivaWorkspaceLayout layout)
+    {
         if (task.Callback != 0x5C0F30 || task.PayloadLength != 24)
         {
             throw new InvalidDataException("Native Shiva primary requires its original24h task.");
@@ -50,10 +55,10 @@ public static class NativeBattleShivaDirector
             case 1:
                 Sound(0xD32488);
                 Child(0x5C1390);
-                File(0x21F, 0x10000);
+                File(0x21F, layout.FirstDrawBank);
                 break;
             case 15:
-                Emit(NativeBattleShivaDirectorService.Upload, 0x10000);
+                Emit(NativeBattleShivaDirectorService.Upload, layout.FirstDrawBank);
                 File(0x220, 0);
                 break;
             case 19:
@@ -98,10 +103,10 @@ public static class NativeBattleShivaDirector
                 break;
             case 147:
                 Sound(0xD32490);
-                File(0x223, 0x10000);
+                File(0x223, layout.FirstDrawBank);
                 break;
             case 157:
-                Emit(NativeBattleShivaDirectorService.Upload, 0x10000);
+                Emit(NativeBattleShivaDirectorService.Upload, layout.FirstDrawBank);
                 File(0x224, 0, true);
                 break;
             case 225:

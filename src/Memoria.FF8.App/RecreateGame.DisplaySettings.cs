@@ -7,6 +7,8 @@ internal sealed partial class RecreateGame
 {
     private readonly PresentationTiming presentationTiming = new();
     private bool battlePresentationUpdated;
+    private BattleSession? acceleratedBattleTimingOwner;
+    private TimeSpan acceleratedBattleOverflow;
     private bool CanAdvanceBattleRenderPhase => !focusPaused && !discardFocusElapsed && !updateSave.Paused && !userPaused && !dialogContext.IsBusy && !dialogInputBlocked && pendingCapture is null && battleEntryTransition is null && !capturingControls && !fieldFaulted && autoPlay?.Paused != true;
 
     private void ApplyDisplaySettings()
@@ -26,8 +28,20 @@ internal sealed partial class RecreateGame
 
     private void UpdateDisplayFrame(GameTime gameTime)
     {
-        TimeSpan workBudget = appliedFrameLimit is > 0 ? TimeSpan.FromSeconds(1d / appliedFrameLimit.Value) : PresentationTiming.SimulationStep;
+        BattleSession? battle = ActiveBattle;
+        bool acceleratedBattle = RenderedAutoPlayBattleSpeed is > 1;
+        if (!ReferenceEquals(acceleratedBattleTimingOwner, battle))
+        {
+            acceleratedBattleTimingOwner = acceleratedBattle ? battle : null;
+            acceleratedBattleOverflow = TimeSpan.Zero;
+        }
+        TimeSpan workBudget = PresentationTiming.UpdateWorkBudget(appliedFrameLimit, acceleratedBattle);
+        TimeSpan overflowBefore = presentationTiming.OverflowElapsed;
         presentationTiming.Accumulate(gameTime.ElapsedGameTime);
+        if (acceleratedBattle)
+        {
+            acceleratedBattleOverflow += presentationTiming.OverflowElapsed - overflowBefore;
+        }
         if (pendingCapture is not null)
         {
             presentationTiming.FreezePresentationFrame();
@@ -50,5 +64,12 @@ internal sealed partial class RecreateGame
         {
             presentationTiming.FreezePresentationFrame();
         }
+    }
+
+    private double? ReadAcceleratedBattleClockOverflow(BattleSession? battle)
+    {
+        return battle is not null && ReferenceEquals(acceleratedBattleTimingOwner, battle)
+            ? acceleratedBattleOverflow.TotalMilliseconds
+            : null;
     }
 }

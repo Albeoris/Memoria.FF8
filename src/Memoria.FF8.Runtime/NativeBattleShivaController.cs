@@ -16,7 +16,8 @@ public static class NativeBattleShivaController
         {
             return frame;
         }
-        RequireController(frame);
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(frame.Entry.Memory.Arena);
+        RequireController(frame, layout);
         NativeBattleShivaControllerFrame current = frame;
         NativeBattleEffectTaskStep main = frame.Entry.Effect.Pools[0].Advance((pool, slot) =>
         {
@@ -28,7 +29,7 @@ public static class NativeBattleShivaController
             current = current with
             {
                 Entry = current.Entry with { Effect = current.Entry.Effect with { Pools = current.Entry.Effect.Pools.SetItem(0, pool) } },
-                CurrentDrawOffset = (root.ReadWord(0x0C) & 1) != 0 ? 0x10000 : 0x18000
+                CurrentDrawOffset = (root.ReadWord(0x0C) & 1) != 0 ? layout.FirstDrawBank : layout.SecondDrawBank
             };
             NativeBattleEffectTaskStep children = current.Entry.Effect.Pools[1].Advance((childPool, childSlot) =>
             {
@@ -48,10 +49,11 @@ public static class NativeBattleShivaController
         return current with { Entry = current.Entry with { Effect = current.Entry.Effect with { Pools = current.Entry.Effect.Pools.SetItem(0, main.Pool), ReturnedDescriptor = main.Survivors == 0 ? 0u : 0x22BC180u } } };
     }
 
-    private static void RequireController(NativeBattleShivaControllerFrame frame)
+    private static void RequireController(NativeBattleShivaControllerFrame frame, NativeBattleShivaWorkspaceLayout layout)
     {
         NativeBattleOriginalEffectState effect = frame.Entry.Effect;
-        if (effect.Binding is not { Effect: 185, Entry: 0x5C0D50, Initializer: 0x5C0D30 } || effect.Parameters is null || effect.ReturnedDescriptor != 0x22BC180 || effect.Pools.Length != 2 || frame.CurrentDrawOffset is not (null or 0x10000 or 0x18000))
+        if (effect.Binding is not { Effect: 185, Entry: 0x5C0D50, Initializer: 0x5C0D30 } || effect.Parameters is null || effect.ReturnedDescriptor != 0x22BC180 || effect.Pools.Length != 2 ||
+            frame.CurrentDrawOffset is int offset && offset != layout.FirstDrawBank && offset != layout.SecondDrawBank)
         {
             throw new InvalidDataException("Native Shiva scheduler requires its executed5C0D50 entry and current draw-bank publication.");
         }

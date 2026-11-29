@@ -7,6 +7,48 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleShivaResourcesTests
 {
     [Fact]
+    public void ReachedShivaUploadUsesItsEditionBankThroughTheFollowingModelLoad()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        var catalog = game.ReadNativeEffectCatalogForEffects([185]);
+        NativeBattleShivaResources assets = Assert.IsType<NativeBattleShivaResources>(catalog[184].ShivaResources);
+        var (memory, _) = NativeBattleOriginalEffects.Initialize(NativeBattleEffectMemory.FromColdProcess(), NativeBattleOriginalEffects.Select(185, catalog));
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(memory.Arena);
+        Assert.Equal(assets.RemasteredWorkspace ? 0x40000 : 0x10000, layout.FirstDrawBank);
+        Assert.Equal(assets.RemasteredWorkspace ? 0x60000 : 0x18000, layout.SecondDrawBank);
+        Assert.Equal(assets.RemasteredWorkspace ? 0xCC000 : 0x2C000, layout.FirstParticles);
+        Assert.Equal(assets.RemasteredWorkspace ? 0xD3000 : 0x33000, layout.ProjectedVertices);
+        Assert.Equal(assets.RemasteredWorkspace ? 0xE00000 : 0x100000, memory.Arena!.LogicalLength);
+        if (assets.RemasteredWorkspace)
+        {
+            Assert.True(assets.Files[1].Data.Length > 0x10000);
+        }
+
+        var (pool, slot) = NativeBattleEffectTaskPool.Initialize(0x22BC198, 0x22BC1A8, 0x24, 100).Append(0x5C0F30);
+        NativeBattleModulePoolTask director = pool.Slots[slot];
+        NativeBattleShivaDirectorInputs inputs = new(0, () => { }, () => assets.Files[0].Data.Length, () => true, operation =>
+        {
+            switch (operation.Service)
+            {
+                case NativeBattleShivaDirectorService.File:
+                    memory = memory.DeliverBattleFile(assets.Files.Single(file => file.FileId == operation.First), operation.Second);
+                    break;
+                case NativeBattleShivaDirectorService.Upload:
+                    (NativeBattleEffectTextureState textures, _) = memory.Textures!.EnqueueArenaTim505E30(memory.Arena!, operation.First);
+                    memory = memory with { Textures = textures };
+                    break;
+            }
+        });
+        NativeBattleShivaDirector.Advance5C0F30(director.WriteWord(0x0C, 1), inputs, layout);
+        NativeBattleShivaDirector.Advance5C0F30(director.WriteWord(0x0C, 15), inputs, layout);
+
+        Assert.Equal(assets.Files[1].Data.ToArray(), memory.Arena.Read(0, assets.Files[1].Data.Length));
+        Assert.Equal(assets.Files[0].Data.ToArray(), memory.Arena.Read(layout.FirstDrawBank, assets.Files[0].Data.Length));
+        Assert.Equal(layout.FirstDrawBank, memory.Textures!.Slots[0]!.ArenaOffset);
+        Assert.Equal(2, memory.Textures.Drain505D20(memory.Arena).Uploads.Length);
+    }
+
+    [Fact]
     public void Authenticated_cold_process_keeps_both_complete_vectors_and_the_current_W_alias()
     {
         using GameAssets game = new(TestResources.GameDirectory);

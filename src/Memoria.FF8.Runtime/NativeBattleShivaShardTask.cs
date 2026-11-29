@@ -48,7 +48,7 @@ public static class NativeBattleShivaShardTask
                 int length = group == 2 ? 20 : 28;
                 int faceOffset = cursor;
                 cursor += length;
-                int record = 0x2E000 + shard++ * 32;
+                int record = NativeBattleShivaWorkspaceLayout.Resolve(arena).Shards + shard++ * 32;
                 int lifetime = animated ? Word(record + 0x0E) : 0;
                 if (animated && lifetime < 0 || !animated && Word(record + 6) >= phase && phase < 6)
                 {

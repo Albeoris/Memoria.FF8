@@ -5,6 +5,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleShivaResources(NativeBattleEffectHeapAllocation CameraProgram, NativeVibrationBank Vibration, uint InitialAudioSelector, ImmutableArray<uint> Sounds, ImmutableArray<NativeBattleEffectFileAsset> Files, NativeBattleEffectHeapAllocation InitialVertexPairs, NativeBattleStaticMeshResource InitialMesh, NativeBattleEffectHeapAllocation BurstRowsD324B8)
 {
+    public bool RemasteredWorkspace { get; init; }
     public required NativeBattleStaticMeshResource BurstMeshD3138C { get; init; }
     public required NativeBattleStaticMeshResource ShardMeshD2F1C4 { get; init; }
     public required NativeBattleModuleResource FirstSpriteD209F4 { get; init; }

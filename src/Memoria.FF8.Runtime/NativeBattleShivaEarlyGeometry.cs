@@ -20,9 +20,10 @@ public static class NativeBattleShivaEarlyGeometry
             throw new InvalidDataException("Native Shiva geometry requires its retained current/previous vectors, original37 source pairs and admitted0..36 count.");
         }
         using NativeBattleEffectArenaWriter writer = new(arena);
+        int vertices = NativeBattleShivaWorkspaceLayout.Resolve(arena).ProjectedVertices;
         for (int index = 0; index < 74; index++)
         {
-            writer.Write(VertexArenaOffset + index * 8 + 6, new byte[2]);
+            writer.Write(vertices + index * 8 + 6, new byte[2]);
         }
         int startVertex = 2 * (36 - count);
         for (int index = 0; index <= count; index++)
@@ -73,7 +74,7 @@ public static class NativeBattleShivaEarlyGeometry
             BinaryPrimitives.WriteInt16LittleEndian(bytes[2..], vector.Y);
             BinaryPrimitives.WriteInt16LittleEndian(bytes[4..], vector.Z);
             BinaryPrimitives.WriteInt16LittleEndian(bytes[6..], vector.W);
-            writer.Write(VertexArenaOffset + index * 8, bytes);
+            writer.Write(vertices + index * 8, bytes);
         }
     }
 }

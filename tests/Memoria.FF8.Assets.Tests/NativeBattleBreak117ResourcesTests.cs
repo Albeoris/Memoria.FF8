@@ -11,6 +11,7 @@ public sealed class NativeBattleBreak117ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleBreak117Resources resources = game.ReadNativeBreak117Resources();
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([117])[116].Break117Resources);
         Assert.Equal(0x9658, resources.Shell.Data.Length);
         Assert.Equal(0x1D8, resources.Debris.Length);
         Assert.Equal(0xFE0, resources.Camera.Data.Length);

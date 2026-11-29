@@ -8,7 +8,11 @@ public static class NativeBattleAeroResourcesReader
 {
     public static NativeBattleAeroResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleAeroResources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource first = ReadSource(memory, 0x1287DBC, 0x4354, 0x3488, [(108, 1), (92, 3), (64, 1), (44, 1), (64, 1), (20, 1)]);
         NativeBattleGfAnimationSource second = ReadSource(memory, 0x128C110, 0x149C, 0xFD0, [(84, 2), (33, 1)]);
         return new(new("FF8_EN:128D5B0", NativeBattleEffectStaticResourcesReader.Read(memory, 0x128D5B0, 0xD14)), first, second, NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0x1287C44), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x128D5AC, 4)));
@@ -62,5 +66,5 @@ public static class NativeBattleAeroResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleAeroResources? nativeAeroResources;
-    public NativeBattleAeroResources ReadNativeAeroResources() => nativeAeroResources ??= NativeBattleAeroResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleAeroResources ReadNativeAeroResources() => nativeAeroResources ??= NativeBattleAeroResourcesReader.Read(ReadNativeMemory());
 }

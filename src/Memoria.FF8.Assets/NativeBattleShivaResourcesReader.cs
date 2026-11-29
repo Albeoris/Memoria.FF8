@@ -38,6 +38,7 @@ public static class NativeBattleShivaResourcesReader
             NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0xD215C4u),
             new("FF8_EN:D324B8", Read(0xD324B8, 64)))
         {
+            RemasteredWorkspace = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash,
             BurstMeshD3138C = NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0xD3138Cu),
             ShardMeshD2F1C4 = NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0xD2F1C4u),
             FirstSpriteD209F4 = NativeBattleEffectStaticResourcesReader.ReadSprite(memory, 0xD209F4),

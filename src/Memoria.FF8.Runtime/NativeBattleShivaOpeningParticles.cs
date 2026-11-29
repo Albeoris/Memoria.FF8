@@ -15,6 +15,7 @@ public static class NativeBattleShivaOpeningParticles
             throw new InvalidDataException("Native Shiva opening particles require their allocated5C16B0 task.");
         }
         NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Native Shiva opening particles require their retained geometry and particle arena.");
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(arena);
         int counter = TaskWord(0x0C);
         bool paused = (graphicsFlags & 0x201) != 0;
         NativeBattleActionMatrix local = NativeBattleGfMatrices.Euler56CE30(new(0, TaskWord(0x18), 0));
@@ -31,7 +32,7 @@ public static class NativeBattleShivaOpeningParticles
             int window = counter < 18 ? 36 : Math.Max(72 - 2 * counter, 0);
             NativeBattleModuleMeshContext context = new(counter < 18 ? 0x2030u : 0x20F0u, 0, counter < 18 ? null : 4096 - (window << 12) / 36, null, null, null, 17, 2);
             NativeBattleActionMatrix meshMatrix = NativeBattlePoseMatrices.Compose56C2F0(inputs.ViewWorld, local);
-            frame = inputs.DrawMesh(frame, new(inputs.Mesh, 0x33000, meshMatrix, context, maximum, window));
+            frame = inputs.DrawMesh(frame, new(inputs.Mesh, layout.ProjectedVertices, meshMatrix, context, maximum, window));
             arena = frame.Memory.Arena ?? throw new InvalidDataException("Native Shiva body drawing lost its retained arena.");
             active = 1;
         }
@@ -47,7 +48,7 @@ public static class NativeBattleShivaOpeningParticles
         uint mask = unchecked((uint)(int)TaskWord(0x0E));
         for (int index = 0; index < 150; index++)
         {
-            int address = 0x2C000 + index * 24;
+            int address = layout.FirstParticles + index * 24;
             if ((Dword(address) & mask) == 0)
             {
                 continue;
@@ -88,7 +89,7 @@ public static class NativeBattleShivaOpeningParticles
             for (int emitted = 0; emitted < 3; emitted++)
             {
                 int free = 0;
-                while (free < 150 && Dword(0x2C000 + free * 24) != 0)
+                while (free < 150 && Dword(layout.FirstParticles + free * 24) != 0)
                 {
                     free++;
                 }
@@ -96,13 +97,13 @@ public static class NativeBattleShivaOpeningParticles
                 {
                     break;
                 }
-                int address = 0x2C000 + free * 24;
+                int address = layout.FirstParticles + free * 24;
                 PutDword(address, mask);
                 NativeBattleShivaVisualIdentity.Allocated(frame, slot, address);
                 PutWord(address + 4, 0);
                 PutWord(address + 6, Draw() % 768 + 1024);
                 int vertex = Draw() % (74 - start) + start;
-                int source = 0x33000 + vertex * 8;
+                int source = layout.ProjectedVertices + vertex * 8;
                 NativeBattleVector position = NativeBattleGfMatrices.RotateShort56C4F0(worldLocal, new(Word(source), Word(source + 2), Word(source + 4)));
                 PutWord(address + 8, position.X + worldLocal.X);
                 PutWord(address + 10, position.Y + worldLocal.Y);

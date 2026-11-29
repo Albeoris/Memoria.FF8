@@ -63,7 +63,7 @@ public static class NativeBattleShivaSecondShatter
             {
                 frame = Initialize3B10(frame, geometry.MeshA);
             }
-            NativeBattleShivaFinalStep drawn = NativeBattleShivaFinalShatter.RenderAnimated3D10(frame, geometry.MeshA, 0x2E000, 287, counter + 14, matrix, paused, 3, 51, 6, geometry, NativeBattlePilotVisualLifetimes.Identity(185, task));
+            NativeBattleShivaFinalStep drawn = NativeBattleShivaFinalShatter.RenderAnimated3D10(frame, geometry.MeshA, NativeBattleShivaWorkspaceLayout.Resolve(frame.Memory.Arena).Shards, 287, counter + 14, matrix, paused, 3, 51, 6, geometry, NativeBattlePilotVisualLifetimes.Identity(185, task));
             frame = drawn.Frame;
             packets = drawn.CommonPackets;
         }
@@ -98,7 +98,7 @@ public static class NativeBattleShivaSecondShatter
             int distance = (int)Math.Sqrt(square);
             var normalized = NativeBattleActionGeometryRules.NormalizeVector56BC50(x, y, z);
             int speed = sample % 135 + 95;
-            int record = 0x2E000 + index * 32;
+            int record = NativeBattleShivaWorkspaceLayout.Resolve(arena).Shards + index * 32;
             Put(0, x);
             Put(2, y);
             Put(4, z);

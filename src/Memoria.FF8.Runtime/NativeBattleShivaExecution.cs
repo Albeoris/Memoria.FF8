@@ -53,7 +53,7 @@ public static class NativeBattleShivaExecution
             switch (task.Callback)
             {
                 case 0x5C0F30:
-                    NativeBattleShivaDirectorStep director = NativeBattleShivaDirector.Advance5C0F30(task, new(inputs.GraphicsFlags, () => SetShared(Shared with { WorldView = NativeBattleGfMatrices.Compose56C2F0(inputs.Projection.View ?? throw new NotSupportedException("Native Shiva requires its published current camera view."), World) }), inputs.Pending508500, () => Shared.SoundReady != 0, Director));
+                    NativeBattleShivaDirectorStep director = NativeBattleShivaDirector.Advance5C0F30(task, new(inputs.GraphicsFlags, () => SetShared(Shared with { WorldView = NativeBattleGfMatrices.Compose56C2F0(inputs.Projection.View ?? throw new NotSupportedException("Native Shiva requires its published current camera view."), World) }), inputs.Pending508500, () => Shared.SoundReady != 0, Director), NativeBattleShivaWorkspaceLayout.Resolve(Frame.Memory.Arena));
                     Write(address, director.Task);
                     return director.Result;
                 case 0x63E9C0:
@@ -303,7 +303,7 @@ public static class NativeBattleShivaExecution
         private NativeBattleShivaModelFrame DrawPlane(NativeBattleShivaModelFrame current, NativeBattleShivaDistortionContext context)
         {
             AcceptModel(current);
-            if (!context.Known.Skip(0xB8).Take(8).All(value => value) || !context.Known.Skip(4).Take(4).All(value => value) || BinaryPrimitives.ReadUInt32LittleEndian(context.Bytes.AsSpan().Slice(4)) != NativeBattleEffectNodeMemory.ArenaAddress + 0x33000)
+            if (!context.Known.Skip(0xB8).Take(8).All(value => value) || !context.Known.Skip(4).Take(4).All(value => value) || BinaryPrimitives.ReadUInt32LittleEndian(context.Bytes.AsSpan().Slice(4)) != NativeBattleEffectNodeMemory.ArenaAddress + (uint)NativeBattleShivaWorkspaceLayout.Resolve(Frame.Memory.Arena).ProjectedVertices)
             {
                 throw new NotSupportedException("Native Shiva plane drawing requires its constructed plane and actual shared XYZ pointer.");
             }
@@ -341,11 +341,12 @@ public static class NativeBattleShivaExecution
             AcceptModel(current);
             NativeBattleEffectArena arena = Frame.Memory.Arena ?? throw new NotSupportedException("Native Shiva model drawing requires its mutable shared vertex arena.");
             NativeBattleEffectOwnedModelResource resource = resources.Model544;
-            ImmutableArray<byte> scratch = arena.Read(0x33000, checked(resource.Geometry[0].Vertices.Length * 8)).ToImmutableArray();
+            int projectedVertices = NativeBattleShivaWorkspaceLayout.Resolve(arena).ProjectedVertices;
+            ImmutableArray<byte> scratch = arena.Read(projectedVertices, checked(resource.Geometry[0].Vertices.Length * 8)).ToImmutableArray();
             NativeBattleCactuarRawModelDraw draw = NativeBattleCactuarRawModel.Draw5A9010(current.RawModel, resource, Shared.WorldView ?? throw new NotSupportedException("Native Shiva model drawing requires its published world/view matrix."), inputs.Projection, inputs.Colors, NativeBattleShivaModelTask.Binding, scratch, drawingIdentity);
             if (draw.ProjectedBytesWritten > 0)
             {
-                arena = arena.Write(0x33000, draw.State.ProjectedScratch!.Value.AsSpan().Slice(0, draw.ProjectedBytesWritten));
+                arena = arena.Write(projectedVertices, draw.State.ProjectedScratch!.Value.AsSpan().Slice(0, draw.ProjectedBytesWritten));
             }
             Frame = Frame with { Memory = Frame.Memory with { Arena = arena } };
             SetShared(Shared with { RawModel = draw.State with { ProjectedScratch = null } });

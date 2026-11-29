@@ -21,8 +21,9 @@ public static class NativeBattleShivaFinalShatter
         frame = frame with { Pool = pool.WriteSlot(slot, task) };
         NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Native Shiva final fragments require their retained physical arena.");
         NativeCrtRandomState random = frame.Random;
-        Initialize(meshA, 0x20000);
-        Initialize(meshB, 0x24000);
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(arena);
+        Initialize(meshA, layout.FinalFragmentsA);
+        Initialize(meshB, layout.FinalFragmentsB);
         return frame with { Memory = frame.Memory with { Arena = arena }, Random = random };
 
         void Initialize(NativeBattleStaticMeshResource mesh, int start)
@@ -76,10 +77,11 @@ public static class NativeBattleShivaFinalShatter
         NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(NativeBattleGfMatrices.Euler56CE30(new(0, 2048, 0)), 5888, 6144, 6144) with { X = unchecked((short)task.ReadWord(0x10)), Y = unchecked((short)task.ReadWord(0x12)), Z = unchecked((short)task.ReadWord(0x14)) };
         NativeBattleActionMatrix basis = NativeBattlePoseMatrices.Compose56C2F0(inputs.ViewWorld, local);
         NativeBattleGfGeometryBatch common = new([], 0);
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(frame.Memory.Arena);
         if (counter < 16)
         {
-            Draw(inputs.MeshA, 0x20000, 0, 2);
-            Draw(inputs.MeshB, 0x24000, 3, 3);
+            Draw(inputs.MeshA, layout.FinalFragmentsA, 0, 2);
+            Draw(inputs.MeshB, layout.FinalFragmentsB, 3, 3);
         }
         else if (counter < 32)
         {
@@ -92,7 +94,7 @@ public static class NativeBattleShivaFinalShatter
         else
         {
             frame = frame with { Phase22BD010 = frame.Phase22BD010 | 2 };
-            NativeBattleShivaFinalStep drawn = RenderAnimated3D10(frame, inputs.MeshA, 0x20000, 400, counter - 32, basis, paused, 5, 24, 8, inputs, NativeBattlePilotVisualLifetimes.Identity(185, task));
+            NativeBattleShivaFinalStep drawn = RenderAnimated3D10(frame, inputs.MeshA, layout.FinalFragmentsA, 400, counter - 32, basis, paused, 5, 24, 8, inputs, NativeBattlePilotVisualLifetimes.Identity(185, task));
             frame = drawn.Frame;
             common = drawn.CommonPackets;
         }

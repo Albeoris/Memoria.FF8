@@ -9,7 +9,11 @@ public static class NativeBattleLaserEye71ResourcesReader
 {
     public static NativeBattleLaserEye71Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleLaserEye71Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1591C30, 11)) != "mag070.tim\0")
         {
             throw new InvalidDataException("Laser Eye requires its original initializer resource name.");
@@ -154,5 +158,5 @@ public static class NativeBattleLaserEye71ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleLaserEye71Resources? nativeLaserEye71Resources;
-    public NativeBattleLaserEye71Resources ReadNativeLaserEye71Resources() => nativeLaserEye71Resources ??= NativeBattleLaserEye71ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleLaserEye71Resources ReadNativeLaserEye71Resources() => nativeLaserEye71Resources ??= NativeBattleLaserEye71ResourcesReader.Read(ReadNativeMemory());
 }

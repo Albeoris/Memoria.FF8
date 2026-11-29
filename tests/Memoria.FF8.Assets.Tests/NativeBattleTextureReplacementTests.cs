@@ -113,6 +113,62 @@ public sealed class NativeBattleTextureReplacementTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ordered_fractional_overlays_match_native_sampling_for_each_pixel(bool coverFirst)
+    {
+        const ushort page = 0x100;
+        const string owner = "page";
+        const int u = 5;
+        const int v = 7;
+        PixelImage original = CreateImage(8, 6, 5);
+        PixelImage atlas = CreateImage(25, 17, 30);
+        PixelImage onTop = CreateImage(13, 19, 80);
+        NativeBattleTextureReplacement first = new(page, 4, 4, 6, coverFirst ? 10 : 5, 8, atlas, 0, [], [])
+        {
+            SourceOwner = owner,
+            ImageCanvasWidth = 12,
+            ImageCanvasHeight = 9,
+            ImageSourceX = 1
+        };
+        NativeBattleTextureReplacement second = new(page, 0, 9, 8, 7, 4, onTop, 0, [], []) { SourceOwner = owner };
+        NativeBattleTextureReplacement unrelated = second with { SourceOwner = "other" };
+        NativeBattleEffectTextureState state = NativeBattleEffectTextureState.FromColdProcess();
+        PixelImage result = NativeBattleEffectTextureReader.ApplyModelReplacements(original, state, page, 0, u, v, null, [first, second, unrelated], owner);
+        Assert.Equal((17, 29), (result.Width, result.Height));
+        for (int row = 0; row < result.Height; row++)
+        {
+            for (int column = 0; column < result.Width; column++)
+            {
+                int nativeX = column * original.Width / result.Width;
+                int nativeY = row * original.Height / result.Height;
+                Rgba32 expected = original[nativeX, nativeY];
+                foreach (NativeBattleTextureReplacement replacement in new[] { first, second })
+                {
+                    int dx = u + nativeX - replacement.U;
+                    int dy = v + nativeY - replacement.V;
+                    if (dx < 0 || dy < 0 || dx >= replacement.Width || dy >= replacement.Height)
+                    {
+                        continue;
+                    }
+                    long sampleX = (long)(u - replacement.U + replacement.ImageSourceX) * result.Width + (long)column * original.Width;
+                    long sampleY = (long)(v - replacement.V + replacement.ImageSourceY) * result.Height + (long)row * original.Height;
+                    int x = (int)(sampleX * replacement.Image.Width / (result.Width * replacement.LogicalImageWidth));
+                    int y = (int)(sampleY * replacement.Image.Height / (result.Height * replacement.LogicalImageHeight));
+                    expected = replacement.Image[x, y];
+                }
+                Assert.Equal(expected, result[column, row]);
+            }
+        }
+
+        static PixelImage CreateImage(int width, int height, int seed)
+        {
+            Rgba32[] pixels = Enumerable.Range(0, width * height).Select(index => new Rgba32((byte)(seed + index), (byte)index, (byte)(index / width), (byte)(index % 3 * 127))).ToArray();
+            return new(width, height, pixels);
+        }
+    }
+
+    [Theory]
     [InlineData(7, 11)]
     [InlineData(8, 13)]
     [InlineData(2, 2)]

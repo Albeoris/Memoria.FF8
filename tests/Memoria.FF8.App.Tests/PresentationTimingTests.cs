@@ -354,6 +354,34 @@ public sealed class PresentationTimingTests
     }
 
     [Fact]
+    public void Strategic_accelerated_battle_can_catch_up_and_still_yields_to_rendering()
+    {
+        PresentationTiming timing = new();
+        ManualTimeProvider clock = new();
+        TimeSpan step = PresentationTiming.UpdateStep(93);
+        TimeSpan budget = PresentationTiming.UpdateWorkBudget(60, acceleratedBattle: true);
+        Assert.Equal(PresentationTiming.SimulationStep * 2, budget);
+        Assert.Equal(PresentationTiming.SimulationStep, PresentationTiming.UpdateWorkBudget(60, acceleratedBattle: false));
+        timing.Accumulate(TimeSpan.FromSeconds(1));
+        Assert.Equal(TimeSpan.FromMilliseconds(750), timing.OverflowElapsed);
+
+        int updates = 0;
+        timing.RunUpdates(budget, () => step, Advance, clock);
+        Assert.Equal(3, updates);
+        timing.RunUpdates(budget, () => step, Advance, clock);
+        Assert.Equal(6, updates);
+        Assert.Equal(step * updates, timing.SimulationTotal);
+        Assert.Equal(TimeSpan.FromMilliseconds(750), timing.OverflowElapsed);
+
+        bool Advance(TimeSpan elapsed)
+        {
+            updates++;
+            clock.Advance(TimeSpan.FromMilliseconds(9));
+            return true;
+        }
+    }
+
+    [Fact]
     public void Accelerated_battle_can_yield_between_native_callbacks_at_sixty_fps()
     {
         const int speed = 6;

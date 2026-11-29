@@ -24,6 +24,7 @@ public static class NativeBattleShivaEntry
             throw new InvalidDataException("Native Shiva entry requires its selected185 initializer, parameters and bound graphics models.");
         }
         NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native Shiva entry requires its retained571B50 arena.");
+        NativeBattleShivaWorkspaceLayout layout = NativeBattleShivaWorkspaceLayout.Resolve(arena);
         NativeBattleActionHeaderSlot header = packets.ReadHeader(parameters.Header);
         BattleContactCursor firstContact = header.FirstContact;
         BattleModelOwner target = packets.ReadContact(firstContact).Primary.Recipient;
@@ -36,11 +37,11 @@ public static class NativeBattleShivaEntry
         world = world with { X = offset.X, Y = offset.Y, Z = unchecked(center.Z + offset.Z) };
         for (int index = 0; index < 150; index++)
         {
-            arena = arena.Write(FirstWorkspaceOffset + index * 0x18, new byte[4]);
+            arena = arena.Write(layout.FirstParticles + index * 0x18, new byte[4]);
         }
         for (int index = 0; index < 100; index++)
         {
-            arena = arena.Write(SecondWorkspaceOffset + index * 0x18, new byte[4]);
+            arena = arena.Write(layout.SecondParticles + index * 0x18, new byte[4]);
         }
         int timOffset = effect.ResourcePointers.SingleOrDefault(pointer => pointer.GlobalAddress == 0x22BC150)?.ArenaOffset ?? throw new NotSupportedException("Native Shiva entry requires its executed initializer TIM publication.");
         NativeBattleEffectTextureState textures = memory.Textures ?? throw new NotSupportedException("Native Shiva entry requires its retained texture queue.");

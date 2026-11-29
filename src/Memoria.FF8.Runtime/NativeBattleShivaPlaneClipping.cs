@@ -131,7 +131,7 @@ public static class NativeBattleShivaPlaneClipping
                 short transformed = (short)Math.Clamp(translated, short.MinValue, short.MaxValue);
                 BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(row * 2), transformed);
             }
-            writer.Write(checked(0x33000 + index * 8), bytes);
+            writer.Write(checked(NativeBattleShivaWorkspaceLayout.Resolve(arena).ProjectedVertices + index * 8), bytes);
         }
         return writer.Freeze();
     }
@@ -193,7 +193,7 @@ public static class NativeBattleShivaPlaneClipping
         NativeBattleShivaClipVertex ReadVertex(ReadOnlySpan<byte> face, int indexOffset, int uvOffset)
         {
             int index = BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(indexOffset)) & 0xFFF;
-            byte[] xyz = arena.Read(checked(0x33000 + index * 8), 6);
+            byte[] xyz = arena.Read(checked(NativeBattleShivaWorkspaceLayout.Resolve(arena).ProjectedVertices + index * 8), 6);
             return new(new(BinaryPrimitives.ReadInt16LittleEndian(xyz), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(4))), BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(uvOffset)));
         }
 

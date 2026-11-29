@@ -43,7 +43,7 @@ public static class NativeBattleShivaModelTask
             frame = WriteModelDword(frame, 0x58, unchecked((uint)(int)unchecked((short)frame.Pool.Slots[slot].ReadWord(0x20))));
             NativeBattleShivaDistortionSetup initialized = inputs.InitializeDistortion5C3130(frame, new(0, 0, 0), new(0, -4096, 0));
             frame = initialized.Frame;
-            NativeBattleShivaDistortionContext context = BindProjectedScratch(initialized.Context);
+            NativeBattleShivaDistortionContext context = BindProjectedScratch(initialized.Context, frame.Memory.Arena);
             frame = inputs.Texture5C4F80(frame, 1, 0);
             frame = inputs.DrawDistortion5C5060(frame, context);
             if (!paused)
@@ -194,7 +194,7 @@ public static class NativeBattleShivaModelTask
         return frame with { Pool = frame.Pool.WriteSlot(slot, task.UpdateHeader(task.Flags, task.State, frame.Pool.Slots[slot].Next, task.Callback)) };
     }
 
-    private static NativeBattleShivaDistortionContext BindProjectedScratch(NativeBattleShivaDistortionContext context)
+    private static NativeBattleShivaDistortionContext BindProjectedScratch(NativeBattleShivaDistortionContext context, NativeBattleEffectArena? arena)
     {
         if (context is null || context.Bytes.IsDefault || context.Known.IsDefault || context.Bytes.Length != 0x1A8 || context.Known.Length != 0x1A8)
         {
@@ -202,7 +202,7 @@ public static class NativeBattleShivaModelTask
         }
         byte[] bytes = context.Bytes.ToArray();
         bool[] known = context.Known.ToArray();
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), NativeBattleEffectNodeMemory.ArenaAddress + 0x33000);
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(4), NativeBattleEffectNodeMemory.ArenaAddress + (uint)NativeBattleShivaWorkspaceLayout.Resolve(arena).ProjectedVertices);
         Array.Fill(known, true, 4, 4);
         return new(bytes.ToImmutableArray(), known.ToImmutableArray());
     }

@@ -22,6 +22,7 @@ internal sealed class PresentationTiming
     private double presentationSpeed = 1;
 
     public TimeSpan SimulationTotal { get; private set; }
+    public TimeSpan OverflowElapsed { get; private set; }
 
     public void DiscardPendingTime()
     {
@@ -135,6 +136,13 @@ internal sealed class PresentationTiming
         return nativeCallbackRate > 60 ? TimeSpan.FromTicks(checked((long)(TimeSpan.TicksPerSecond / nativeCallbackRate))) : SimulationStep;
     }
 
+    public static TimeSpan UpdateWorkBudget(int? frameLimit, bool acceleratedBattle)
+    {
+        TimeSpan displayBudget = frameLimit is > 0 ? TimeSpan.FromSeconds(1d / frameLimit.Value) : SimulationStep;
+        TimeSpan acceleratedBudget = SimulationStep * 2;
+        return acceleratedBattle && displayBudget < acceleratedBudget ? acceleratedBudget : displayBudget;
+    }
+
     public void Accumulate(TimeSpan elapsed)
     {
         // A stalled renderer cannot create an unbounded simulation catch-up burst.
@@ -142,12 +150,14 @@ internal sealed class PresentationTiming
         {
             return;
         }
-        TimeSpan boundedElapsed = elapsed > MaximumElapsed ? MaximumElapsed : elapsed;
-        accumulated += boundedElapsed;
-        if (accumulated > MaximumElapsed)
+        TimeSpan capacity = MaximumElapsed - accumulated;
+        if (elapsed > capacity)
         {
+            OverflowElapsed += elapsed - capacity;
             accumulated = MaximumElapsed;
+            return;
         }
+        accumulated += elapsed;
     }
 
     public bool TryStep()
