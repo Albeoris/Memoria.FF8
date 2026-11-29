@@ -89,7 +89,7 @@ public sealed partial class BattlePresentationProcess
             int offset = checked((int)(relative % 12));
             if ((packet.UnknownByteMask & (1 << offset)) != 0)
             {
-                throw new NotSupportedException("Native descriptor memory cannot read an unknown physical text pointer byte.");
+                throw new NotSupportedException("Native descriptor memory cannot read an unknown physical packet byte.");
             }
             return packet.Bytes[offset];
         }

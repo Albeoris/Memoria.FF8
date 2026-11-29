@@ -67,25 +67,21 @@ public sealed class NativeBattleDescriptorPoolTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Recycled113ResolvesTheRetainedPhysicalSlotOrTheUnaliasedTypedModel(bool unaliased)
+    public void Recycled113ResolvesTheRetainedPhysicalSlotAfterPlannedLoad(bool unaliased)
     {
         BattleModelOwner oldOwner = new BattleEnemyActorModel(new("old-enemy"));
         NativeBattleModelSlot physicalSlot = NativeBattleModelSlot.Decode(4);
         NativeBattleDescriptorModelSubject.PlannedLoad previous = new(oldOwner, unaliased ? null : physicalSlot, new("old-enemy", 141, new([])));
-        (NativeBattleDescriptorState state, int priorSlot) = NativeBattleDescriptorState.Clear().EnqueuePlannedLoad(102, 128, 0, previous, 141);
+        (NativeBattleDescriptorState state, int priorSlot) = NativeBattleDescriptorState.Clear().Enqueue(105, 128, 0, 5);
+        (state, int loadSlot) = state.RemoveFirst().EnqueuePlannedLoad(102, 128, 0, previous, 141);
+        Assert.Equal(priorSlot, loadSlot);
+        Assert.Same(previous, state.Packets[loadSlot].ModelSubject);
         (state, int callbackSlot) = state.RemoveFirst().Enqueue(113, 128, 0x48AD10);
-        Assert.Equal(priorSlot, callbackSlot);
+        Assert.Equal(loadSlot, callbackSlot);
         NativeBattleDescriptorPacket callback = state.Packets[callbackSlot];
-        if (unaliased)
-        {
-            Assert.Same(previous, callback.ModelSubject);
-            Assert.Throws<NotSupportedException>(() => callback.ScalarWord8);
-        }
-        else
-        {
-            Assert.Equal(new NativeBattleDescriptorModelSubject.AuthoredOriginalSlot(physicalSlot), callback.ModelSubject);
-            Assert.Equal((short)4, callback.ScalarWord8);
-        }
+        NativeBattleModelSlot expected = unaliased ? NativeBattleModelSlot.Decode(5) : physicalSlot;
+        Assert.Equal(new NativeBattleDescriptorModelSubject.AuthoredOriginalSlot(expected), callback.ModelSubject);
+        Assert.Equal((short)expected.Offset, callback.ScalarWord8);
 
         (state, int controlSlot) = state.RemoveFirst().Enqueue(10, 128, 0x4876B0);
         Assert.Equal(callbackSlot, controlSlot);

@@ -320,9 +320,8 @@ public sealed partial class BattlePresentationProcess
                     {
                         NativeBattleDescriptorModelSubject.ExplicitModel model => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.ActorModels.Get(model.Owner)),
                         NativeBattleDescriptorModelSubject.AuthoredOriginalSlot original => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.NativeBindings.ReadOriginalCell(original.Slot, graphics.ActorModels)),
-                        NativeBattleDescriptorModelSubject.PlannedLoad { OriginalSlot: { } originalProbeSlot } => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.NativeBindings.ReadOriginalCell(originalProbeSlot, graphics.ActorModels)),
-                        NativeBattleDescriptorModelSubject.PlannedLoad retainedPlan => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.ActorModels.Get(retainedPlan.Owner)),
-                        _ => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.ActorModels, graphics.NativeBindings, packet.ScalarWord8, address => ReadNativeDescriptorByte(graphics, address))
+                        null => NativeBattleDescriptorCallbacks.IsBlocked502F30(graphics.ActorModels, graphics.NativeBindings, packet.ScalarWord8, address => ReadNativeDescriptorByte(graphics, address)),
+                        _ => throw new InvalidDataException("Native502F30 requires its published model or retained physical operand.")
                     };
                     if (blocked)
                     {

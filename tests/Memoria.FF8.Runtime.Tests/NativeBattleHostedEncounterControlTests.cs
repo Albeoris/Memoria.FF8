@@ -6,6 +6,32 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleHostedEncounterControlTests
 {
     [Fact]
+    public void Allocation_statistics_poll_after_a_typed_load_and_a_barrier_reuse_its_packet()
+    {
+        (_, BattleSession child, NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleModelLifecycleServices initialServices) = Fixture();
+        BattleEnemyActorModel enemy = Assert.IsType<BattleEnemyActorModel>(owner);
+        NativeBattleGraphicsBinding binding = new("reserve", 77, new([]));
+        NativeBattleDescriptorModelSubject.PlannedLoad load = new(enemy, null, binding);
+        var admission = new BattlePresentationProcess.HostedModelLoadAdmission(new BattlePresentationProcess.HostedDispatchControl.LoadEnemy(enemy, BattleRosterSlot.Enemy(0), null, 0, 77), binding, ImmutableHashSet<BattleModelOwner>.Empty, UsesOriginalSceneResource: true);
+        var registry = new BattlePresentationProcess.HostedModelRegistry(graphics.ActorModels.Roster, ImmutableDictionary<BattleModelOwner, BattlePresentationProcess.HostedModelLoadAdmission>.Empty.Add(enemy, admission));
+        var services = new NativeBattleModelLifecycleServices(initialServices.Facts) { Allocation = new(enemy, 0, false) };
+        NativeBattleHostedTestFixture.SetField(child.Presentation!, "hostedModelRegistry", registry);
+        NativeBattleHostedTestFixture.SetField(child.Presentation!, "hostedFrameServices", services);
+
+        (NativeBattleDescriptorState descriptors, int slot) = graphics.Descriptors.EnqueuePlannedLoad(102, 128, 0, load, 77);
+        (descriptors, int barrierSlot) = descriptors.RemoveFirst().Enqueue(112, 128, 0);
+        (descriptors, int callbackSlot) = descriptors.RemoveFirst().Enqueue(113, 128, 0x48AD10);
+        Assert.Equal(slot, barrierSlot);
+        Assert.Equal(slot, callbackSlot);
+
+        NativeBattleGraphicsState advanced = AdvanceDescriptors(child, graphics with { Descriptors = descriptors });
+        Assert.Equal(byte.MaxValue, advanced.Descriptors.Packets[callbackSlot].PriorityState);
+        Assert.Equal(new NativeBattleAllocationStatisticsRequested(enemy, 0), Assert.Single(services.ReadReceipts()));
+        NativeBattleDescriptorPacket followup = Assert.Single(advanced.Descriptors.Queue.Select(queued => advanced.Descriptors.Packets[queued]), packet => packet.Command == 103);
+        Assert.Equal(load, followup.ModelSubject);
+    }
+
+    [Fact]
     public void Effect20_schedules_its_current_hosted_model_activation_and_rejects_missing_or_stale_owners()
     {
         (_, BattleSession child, NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleModelLifecycleServices services) = Fixture();

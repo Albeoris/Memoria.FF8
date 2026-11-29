@@ -144,7 +144,7 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
             relative % NativeBattleEffectParameterWindow.HeaderSize == 0
             ? new((int)(relative / NativeBattleEffectParameterWindow.HeaderSize))
             : null;
-        return EnqueueCore(command, priority, argument, index, value, subject, false, header);
+        return EnqueueCore(command, priority, argument, index, value, subject, header);
     }
 
     internal (NativeBattleDescriptorState State, int Slot) EnqueueModel(ushort command, byte priority, uint argument, BattleModelOwner owner, NativeBattleModelAliases aliases, ushort? value = null)
@@ -157,7 +157,7 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
             throw new InvalidDataException("The descriptor model is not a current packet writer owner.");
         }
         ushort? operand = aliases.TryEncodeExact(owner, out byte slot) ? slot : null;
-        return EnqueueCore(command, priority, argument, operand, value, new NativeBattleDescriptorModelSubject.ExplicitModel(owner), operand is null, null);
+        return EnqueueCore(command, priority, argument, operand, value, new NativeBattleDescriptorModelSubject.ExplicitModel(owner), null);
     }
 
     internal (NativeBattleDescriptorState State, int Slot) EnqueuePlannedLoad(ushort command, byte priority, uint argument, NativeBattleDescriptorModelSubject.PlannedLoad plan, ushort value)
@@ -166,7 +166,7 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
         {
             throw new InvalidDataException("The model-load descriptor requires its planned owner and matching original slot.");
         }
-        return EnqueueCore(command, priority, argument, plan.OriginalSlot?.Offset, value, plan, plan.OriginalSlot is null, null);
+        return EnqueueCore(command, priority, argument, plan.OriginalSlot?.Offset, value, plan, null);
     }
 
     internal (NativeBattleDescriptorState State, int Slot) EnqueueAction(byte priority, BattleActionHeaderReference header)
@@ -174,7 +174,7 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
         uint? argument = header.Ordinal < NativeBattleRetainedActionPackets.HeaderCapacity
             ? checked(NativeBattleEffectParameterWindow.HeaderBase + (uint)header.Ordinal * NativeBattleEffectParameterWindow.HeaderSize)
             : null;
-        return EnqueueCore(104, priority, argument, null, null, null, false, header);
+        return EnqueueCore(104, priority, argument, null, null, null, header);
     }
 
     private static void RequireModelDescriptor(ushort command)
@@ -187,7 +187,7 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
 
     private static bool AcceptsModelDescriptor(ushort command) => command is 102 or 103 or 105 or 106 or 110 or 111 or 113 or 114 or 117 or 118 or 119;
 
-    private (NativeBattleDescriptorState State, int Slot) EnqueueCore(ushort command, byte priority, uint? argument, ushort? index, ushort? value, NativeBattleDescriptorModelSubject? subject, bool unknownOperand, BattleActionHeaderReference? header)
+    private (NativeBattleDescriptorState State, int Slot) EnqueueCore(ushort command, byte priority, uint? argument, ushort? index, ushort? value, NativeBattleDescriptorModelSubject? subject, BattleActionHeaderReference? header)
     {
         Validate();
         if (command == 107)
@@ -217,24 +217,17 @@ public sealed partial record NativeBattleDescriptorState([property: JsonRequired
         {
             unknown |= 0xF0;
         }
+        // A model without a native index is carried by this publication's subject. It leaves the physical WORD8 untouched.
         if (index is ushort low)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(8), low);
             unknown &= 0xCFF;
         }
-        else if (unknownOperand)
-        {
-            unknown |= 0x300;
-        }
-        else if (command == 113 && (unknown & 0x300) == 0)
+        else if (subject is null && command == 113 && (unknown & 0x300) == 0)
         {
             // 502F30 reads the current original row selected by retained WORD8.
             ushort literal = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(8));
             subject = literal < NativeBattleModelBoundary.CellCount ? new NativeBattleDescriptorModelSubject.AuthoredOriginalSlot(NativeBattleModelSlot.Decode((byte)literal)) : null;
-        }
-        else if (AcceptsModelDescriptor(command))
-        {
-            subject = previous.ModelSubject;
         }
         if (value is ushort high)
         {
