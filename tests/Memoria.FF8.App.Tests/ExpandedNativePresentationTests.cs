@@ -1,4 +1,7 @@
 using System.Collections.Immutable;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -47,6 +50,19 @@ public sealed class ExpandedNativePresentationTests
     }
 
     [Fact]
+    public void Installed_gravity_bomb_draws_and_delivers_both_native_contacts()
+    {
+        string directory = TestResources.GameDirectory;
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
+        string looseRoot = Path.Combine(directory, "DEMASTER_EXP");
+        Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")) && paths.All(path => File.Exists(Path.Combine(looseRoot, path))), "Select an installed Remastered profile with loose battle, main and magic archives.");
+        using RemasteredGameDataSource source = new(directory, "en");
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(looseRoot, path)))));
+        source.SealLooseData();
+        VerifyScenario(311, GravityBombScenario, expectedContacts: 2, selectedResources: new ResourceService(source, "en"));
+    }
+
+    [Fact]
     public void Installed_morph_preserves_its_self_context_without_publishing_an_impact()
     {
         VerifyScenario(172, world => EnemyScenario(world, 172), expectedContacts: 0);
@@ -79,12 +95,13 @@ public sealed class ExpandedNativePresentationTests
         VerifyScenario(74, world => BlueMagicScenario(world, 74), 5);
     }
 
-    private static void VerifyScenario(ushort effect, Func<GameWorld, DiagnosticBattleRequest> createScenario, int expectedContacts = 11, bool requireQuiescence = true)
+    private static void VerifyScenario(ushort effect, Func<GameWorld, DiagnosticBattleRequest> createScenario, int expectedContacts = 11, bool requireQuiescence = true, ResourceService? selectedResources = null)
     {
         string directory = TestResources.GameDirectory;
-        GameSession session = GameWorld.CreateColdProcess(directory);
+        using GameAssets assets = new(directory, resources: selectedResources);
+        GameSession session = GameWorld.CreateColdProcess(assets);
         session.StartNewGame();
-        GameWorld world = new(session, directory);
+        GameWorld world = new(session, directory, resources: selectedResources, sharedAssets: assets);
         try
         {
             DiagnosticBattleRequest request = createScenario(world);
@@ -146,6 +163,12 @@ public sealed class ExpandedNativePresentationTests
                     Assert.NotEmpty(scene.Render(battle, 320, 240));
                     rendered = true;
                 }
+                if (effect == 311 && !rendered && current && process.Graphics.OriginalEffect?.Gravija is not null &&
+                    battle.PreparedPresentation is { } gravity && gravity.Primitives.LastCommands.Any(packet => packet.Command.PilotGeometry?.Identity.Effect == effect))
+                {
+                    Assert.NotEmpty(scene.Render(battle, 320, 240));
+                    rendered = true;
+                }
             }
             Assert.True(entered);
             NativeBattleOriginalEffectState? remaining = process.Graphics.OriginalEffect;
@@ -157,6 +180,11 @@ public sealed class ExpandedNativePresentationTests
             }
             else
             {
+                if (effect == 311)
+                {
+                    Assert.True(rendered);
+                    Assert.Contains(new BattleStock(25, 1), battle.Items);
+                }
                 string?[] recipients = battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == focalActor).Select(entry => entry.TargetId).ToArray();
                 Assert.Equal(expectedContacts, recipients.Length);
                 Assert.Equal(expectedContacts, recipients.Distinct().Count());
@@ -222,6 +250,20 @@ public sealed class ExpandedNativePresentationTests
                 ExpectedNativeAction = guardian ? 71 : 9,
                 EnemyAbility = guardian ? null : new(131, 0, 0, 2, 8, 9, 14, 204)
             }
+        };
+    }
+
+    private static DiagnosticBattleRequest GravityBombScenario(GameWorld world)
+    {
+        Assert.SkipUnless(world.BattleResources.NativeActions.Any(action => action is { Command: 4, ActionId: 25, MagicId: 311 }), "Select installed resources that bind Gravity Bomb to effect 311.");
+        DiagnosticCharacterPreparation caster = new(0, 0, [], [0]) { HitPoints = 486, Commands = [new(0, 23)] };
+        BattleInput command = new(BattleInputKind.Action, ActorId: "party-0", TargetId: "enemy-0", Ability: BattleAbility.Item, ActionId: 25);
+        return new(147, 0, 128, 0, 0)
+        {
+            BattleMusic = 5,
+            PrimaryMusicChannel = -1,
+            Fixture = new([new(0, true)], [caster], true) { CombatParty = [0, 255, 255], Items = [new(25, 2)] },
+            Driver = new(command, 311) { ExpectedNativeCommand = 4, ExpectedNativeAction = 25 }
         };
     }
 
