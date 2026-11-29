@@ -51,9 +51,13 @@ public sealed class NativeBattleAiRegionalContinuationTests
         MethodInfo queueCallback = typeof(BattleSession).GetMethod("QueueExpandedAiCallback", BindingFlags.Instance | BindingFlags.NonPublic)!;
         queueCallback.Invoke(battle, [wedge, 1, null]);
         Assert.Contains(battle.QueuedActions, command => command.ExpandedAiCallback is { Stage: 1 } request && request.Actor.ActorId == wedge.Id);
+        attacker.Atb = BattleSession.AtbMaximum;
+        battle.QueueAttack(attacker.Id, wedge.Id);
+        Assert.Contains(battle.QueuedActions, command => command.ActorId == attacker.Id && command.TargetId == wedge.Id);
         AdvanceUntil(() => !wedge.IsActive && battle.ActiveAction is null && battle.QueuedActions.Count == 0, "retirement of the brothers' actions");
         Assert.False(biggs.IsActive);
         Assert.Equal(turn, wedge.AiTurnCount);
+        Assert.Contains(battle.Events, item => item.Kind == "Cancelled" && item.ActorId == attacker.Id && item.TargetId == wedge.Id);
         BattleCombatant elvoret = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 91 && actor.IsActive);
         Assert.True(elvoret.IsAlive);
         Assert.False(elvoret.Suspended);

@@ -113,6 +113,47 @@ public sealed class ExpandedAiCallbackEventTests
         Assert.Equal(release ? 0 : 1, logical.Events.Skip(eventsBeforeRelease).Count(item => item.Kind == "ActionComplete" && item.ActorId == leaving.Id));
     }
 
+    [Theory]
+    [InlineData(true, BattleAbility.Attack)]
+    [InlineData(true, BattleAbility.Draw)]
+    [InlineData(false, BattleAbility.Attack)]
+    [InlineData(false, BattleAbility.Draw)]
+    public void Departing_death_callback_retires_player_commands_for_its_own_target_before_completion(bool release, BattleAbility ability)
+    {
+        BattleCombatantDefinition staying = Combatant("staying", 22, Program());
+        var (logical, process) = Fixture(Program(), [staying], drawFixture: true);
+        for (int index = 0; index < 2; index++)
+        {
+            Dispatch(logical);
+            CompleteEmpty(logical, process, 0x47DDA0);
+        }
+
+        BattleCombatant departing = Actor(logical, Enemy);
+        BattleCombatant player = Actor(logical, "ally");
+        Queue(logical, departing, 3);
+        Dispatch(logical);
+        player.Atb = BattleSession.AtbMaximum;
+        logical.QueueAction(player.Id, departing.Id, ability, ability == BattleAbility.Draw ? 67 : 0);
+        BattleAttackCommand oldTarget = Assert.Single(logical.QueuedActions);
+        Assert.True(player.IsBusy);
+        Queue(logical, Actor(logical, staying.Id), 1);
+        BattleAttackCommand next = logical.QueuedActions[1];
+        BattleModelOwner owner = logical.ReadPresentationModelOwner(departing.Id);
+        NativeBattleModelLifecycleReceipt receipt = release
+            ? new NativeBattleModelParticipantReleased(owner, departing.Id)
+            : new NativeBattleModelParticipantSuspended(owner, departing.Id, 3);
+
+        CompleteEmpty(logical, process, 0x47DDA0, receipt);
+
+        Assert.False(player.IsBusy);
+        Assert.Equal(next, Assert.Single(logical.QueuedActions));
+        Assert.Contains(logical.Events, item => item.Kind == "Cancelled" && item.ActorId == player.Id && item.TargetId == departing.Id);
+        Assert.Contains(logical.Events, item => item.Kind == "ActionComplete" && item.ActorId == departing.Id);
+        BattleSnapshot saved = logical.Capture();
+        Assert.Throws<InvalidDataException>(() => BattleSession.Restore(saved with { QueuedActions = [oldTarget, next] }));
+        Assert.Equal(logical.QueuedActions, BattleSession.Restore(saved).QueuedActions);
+    }
+
     [Fact]
     public void Death_callback_removes_vacant_original_rows_without_allocating_a_model_task()
     {
@@ -532,8 +573,15 @@ public sealed class ExpandedAiCallbackEventTests
         };
     }
 
-    private static (BattleSession Logical, BattlePresentationProcess Process) Fixture(NativeBattleAiDefinition program, BattleCombatantDefinition[]? enemies = null, BattleNativeAction[]? actions = null, EncounterCompiledDefinition? encounter = null, byte? messageSpeed = null)
+    private static (BattleSession Logical, BattlePresentationProcess Process) Fixture(NativeBattleAiDefinition program, BattleCombatantDefinition[]? enemies = null, BattleNativeAction[]? actions = null, EncounterCompiledDefinition? encounter = null, byte? messageSpeed = null, bool drawFixture = false)
     {
+        BattleCombatantDefinition ally = new() { Id = "ally", Name = "Ally", IsPlayer = true };
+        BattleCombatantDefinition enemy = Combatant(Enemy, 21, program);
+        if (drawFixture)
+        {
+            ally = ally with { Abilities = [BattleAbility.Attack, BattleAbility.Draw] };
+            enemy = enemy with { NativeDrawSlots = [new(67, 0), new(0, 0), new(0, 0), new(0, 0)] };
+        }
         BattleDefinition definition = new()
         {
             EncounterMod = encounter,
@@ -542,7 +590,7 @@ public sealed class ExpandedAiCallbackEventTests
             NativeFieldBattleRules = 0,
             NativeGlobalRandom = new(123),
             NativeActions = actions ?? [],
-            Combatants = [new() { Id = "ally", Name = "Ally", IsPlayer = true }, Combatant(Enemy, 21, program), .. (enemies ?? [])]
+            Combatants = [ally, enemy, .. (enemies ?? [])]
         };
         BattleSession logical = new(definition, BattleAtbMode.TurnBased);
         var (roster, aliases) = logical.ReadBattlePresentationPacketBindings();

@@ -48,7 +48,7 @@ public sealed partial class BattleSession
         actor.NativeCombatantFlags = (actor.NativeCombatantFlags | 0x40) & ~1u;
         actor.NativeStatus0 |= 1;
         // The completion receipt in this frame can restore a candidate before the next logical tick prunes the queue.
-        CancelIneligibleExpandedAiCallbacks(actor);
+        CancelIneligibleQueuedActions();
     }
 
     private void AcknowledgeExpandedModelSuspension(BattleModelRoster roster, NativeBattleModelParticipantSuspended receipt)
@@ -60,7 +60,7 @@ public sealed partial class BattleSession
     {
         actor.NativeCombatantFlags |= 0x40;
         actor.NativeStatus0 |= 1;
-        CancelIneligibleExpandedAiCallbacks(actor);
+        CancelIneligibleQueuedActions();
         ObserveEncounterNativeTerminal(actor, receipt.Sequence, receipt.ActiveHeader, receipt.Owner);
     }
 

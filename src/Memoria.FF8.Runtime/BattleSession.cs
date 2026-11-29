@@ -824,6 +824,11 @@ public sealed partial class BattleSession
             ActiveAction = null;
             Log("Cancelled", active.ActorId, active.TargetId, 0, "Defeated actor cannot complete an action.");
         }
+        CancelIneligibleQueuedActions();
+    }
+
+    private void CancelIneligibleQueuedActions()
+    {
         BattleAttackCommand[] pending = actions.ToArray();
         actions.Clear();
         foreach (BattleAttackCommand command in pending)
@@ -850,7 +855,7 @@ public sealed partial class BattleSession
             {
                 RefundCancelledNativeItem(command);
                 byId[command.ActorId].IsBusy = false;
-                Log("Cancelled", command.ActorId, command.TargetId, 0, "Defeated actor cannot act.");
+                Log("Cancelled", command.ActorId, command.TargetId, 0, "The queued action has no eligible actor or target.");
             }
         }
         BattleActionPresentation? busyAction = expandedHostedEvent is { LogicallyComplete: true } completed &&
@@ -864,19 +869,19 @@ public sealed partial class BattleSession
             bool enteringForm = HasExpandedHostedGuardianFormEntry && GetGuardianForm(actor.Id) is { Phase: BattleGuardianFormPhase.Entering };
             actor.IsBusy = (actor.IsAlive || retainedSupport || retainedDeathAction) && (nativeTimedAction?.Command.ActorId == actor.Id || (nativeShotProcesses.ContainsKey(actor.Id) || nativeDuelProcesses.ContainsKey(actor.Id)) || guardianForceCasts.ContainsKey(actor.Id) || enteringForm || busyAction?.ActorId == actor.Id || actions.Any(command => command.RosterOperation is null && command.ActorId == actor.Id));
         }
+    }
 
-        bool CanRetainTargets(string actorId, string targetId, BattleAbility ability, int actionId, BattleNativeAction? native, BattleTargetRequest request, BattleNativeGraphicCommand? graphic, NativeLimitCallback? callback)
+    private bool CanRetainTargets(string actorId, string targetId, BattleAbility ability, int actionId, BattleNativeAction? native, BattleTargetRequest request, BattleNativeGraphicCommand? graphic, NativeLimitCallback? callback)
+    {
+        if (IsShotCallback(callback))
         {
-            if (IsShotCallback(callback))
-            {
-                return nativeShotProcesses.ContainsKey(actorId);
-            }
-            if (IsDuelCallback(callback))
-            {
-                return nativeDuelProcesses.ContainsKey(actorId);
-            }
-                return graphic is not null || ExpandedActionTargets(GetActor(actorId), targetId, ability, actionId, request, native).Length != 0;
+            return nativeShotProcesses.ContainsKey(actorId);
         }
+        if (IsDuelCallback(callback))
+        {
+            return nativeDuelProcesses.ContainsKey(actorId);
+        }
+        return graphic is not null || ExpandedActionTargets(GetActor(actorId), targetId, ability, actionId, request, native).Length != 0;
     }
 
     private BattleOutcome DetermineOutcome()
