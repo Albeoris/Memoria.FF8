@@ -1162,33 +1162,28 @@ public sealed partial class BattlePresentationProcess
 
     private NativeBattleGraphicsState PublishNativeOriginalEffectTitle(NativeBattleGraphicsState graphics, NativeBattleActionGraphicsState context)
     {
-        if (context.PendingData is null)
+        if (context.PendingData is not { } data)
         {
             return graphics;
         }
-        string text = context.PendingData.FormattedText ?? throw new NotSupportedException("Native50A750 requires the actual header title string.");
+        string text = data.FormattedText ?? throw new NotSupportedException("Native50A750 requires the actual header title string.");
         byte duration = unchecked((byte)(8 * (this.resources.NativeMessageSpeed ?? throw new NotSupportedException("Native50A750 requires the saved message-speed BYTE.")) + 8));
-        if (duration != 0)
+        if (duration != 0 && HasBattleEntry)
         {
-            BattleTextIdentity? identity = context.PendingData.ProducerAddress switch
+            NativeBattleModelLifecycleServices services = hostedFrameServices ?? throw new InvalidDataException("Hosted command title requires the current frame services.");
+            NativeBattleModelActorFacts actor = services.Facts.GetValueOrDefault(context.ResolveActor(graphics)) ?? throw new InvalidDataException("Hosted command title requires its current source model owner.");
+            byte command = nativeActionPackets.ReadHeader(context.Header).Command;
+            bool isFinisher = actor.IsParty && command == 250;
+            if (!actor.IsParty || command is 5 or 19 || isFinisher)
             {
-                0x47E970 when context.PendingData.Argument < 64 => new("kernel_magicspells_name", context.PendingData.Argument),
-                0x4950A0 => new("kernel_enemyattacks_name", context.PendingData.Argument),
-                _ => null
-            };
-            if (HasBattleEntry)
-            {
-                NativeBattleModelLifecycleServices services = hostedFrameServices ?? throw new InvalidDataException("Hosted command title requires the current frame services.");
-                NativeBattleModelActorFacts actor = services.Facts.GetValueOrDefault(context.ResolveActor(graphics)) ?? throw new InvalidDataException("Hosted command title requires its current source model owner.");
-                byte command = nativeActionPackets.ReadHeader(context.Header).Command;
-                bool isPlayerLimitTitle = actor.IsParty && command is 5 or 19;
-                if (!actor.IsParty || isPlayerLimitTitle)
+                services.EmitDescriptorText(new(Frame, "NativeText", actor.ActorId, null, duration, text)
                 {
-                    services.EmitDescriptorText(Title(actor.ActorId, actor.IsParty));
-                }
+                    NativeMessageMode = 1,
+                    IsEnemyActionTitle = !actor.IsParty,
+                    IsAutomaticActionTitle = isFinisher,
+                    NativeTextIdentity = BattleTextIdentity.ActionTitle(data)
+                });
             }
-
-            BattleEvent Title(string actorId, bool isParty) => new(Frame, "NativeText", actorId, null, duration, text) { NativeMessageMode = 1, IsEnemyActionTitle = !isParty, NativeTextIdentity = identity };
         }
         return graphics with { ActionGraphics = context with { PendingData = null } };
     }

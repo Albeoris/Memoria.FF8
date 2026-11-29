@@ -8,6 +8,8 @@ internal sealed partial class GameWorld
 {
     public PendingEntityName? PendingEntityName => session.State.PendingEntityNames?.FirstOrDefault();
 
+    internal string ReadNameDefault(int subject) => assets.ReadNameDefault(subject);
+
     public void CompleteEntityName(string text)
     {
         PendingEntityName pending = PendingEntityName ?? throw new InvalidOperationException("There is no required entity name request.");
@@ -44,7 +46,7 @@ internal sealed partial class GameWorld
             if ((acquired & (1 << id)) != 0)
             {
                 int subject = GameNames.GuardianForceSubject(id);
-                string name = GameNames.DefaultName(subject);
+                string name = ReadNameDefault(subject);
                 // Solomon Ring4FA5B9 uses selector14 without80, so menu15 initializes the default.
                 Events.Scene.Names[subject] = name;
                 names.Add(new PendingEntityName(subject, name, $"item:{itemId}"));
@@ -69,7 +71,7 @@ internal sealed partial class GameWorld
         NativeCharacterVitals vitals = session.State.CharacterVitals ?? throw new NotSupportedException("Naming items require canonical saved characters and Guardian Forces.");
         NativeEconomy economy = session.State.Economy ?? throw new NotSupportedException("Naming items require canonical saved inventory.");
         (NativeEconomy consumed, int subject) = item.BeginNaming(vitals, economy, action.Value, action.Quantity.Value);
-        string current = Events.Scene.Names.GetValueOrDefault(subject) ?? (subject == GameNames.BokoSubject ? NativePocketStationText.ChocoboName(session.State.PocketStation) ?? throw new NotSupportedException("Chocobo Tag requires its original saved Chocobo name buffer.") : GameNames.DefaultName(subject));
+        string current = Events.Scene.Names.GetValueOrDefault(subject) ?? (subject == GameNames.BokoSubject ? NativePocketStationText.ChocoboName(session.State.PocketStation) ?? throw new NotSupportedException("Chocobo Tag requires its original saved Chocobo name buffer.") : ReadNameDefault(subject));
         PendingEntityName pending = new(subject, current, $"item:{action.Value}");
         session.BeginItemEntityName(consumed, pending);
         PublishEventProcess();

@@ -82,6 +82,8 @@ public sealed partial class BattleHudController
 
     internal bool BattleMessageIsActionTitle => activeBattleMessage is { NativeMessageMode: 1 } message && CanPresentBattleMessage(message) && battleMessageElapsed >= BattlePresentationTiming.ElapsedForCallbacks(message.NativeMessageDelayFrames);
 
+    internal bool BattleMessageVisible => !CommandMenuHidden || activeBattleMessage is { IsAutomaticActionTitle: true } && BattleMessageIsActionTitle;
+
     internal double BattlePresentationSeconds => battlePresentationSeconds;
 
     internal double BattleCallbackRate => BattlePresentationTiming.CallbacksPerSecond;

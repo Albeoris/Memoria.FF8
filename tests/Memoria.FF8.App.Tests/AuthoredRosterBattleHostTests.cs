@@ -447,6 +447,17 @@ public sealed class AuthoredRosterBattleHostTests
             Assert.Equal((0, (byte)0), (selected.PresentedAmount, selected.Sequence));
         }
         TickUntil(world, () => battle.GetNativeRenzokuken(casterId) is null && battle.ActiveAction is null && battle.Presentation?.HasActiveAction != true, "routed Renzokuken completion");
+        IEnumerable<BattleEvent> titles = battle.Events.Skip(eventsBefore).Where(entry => entry is { Kind: "NativeText", ActorId: casterId, NativeMessageMode: 1, IsAutomaticActionTitle: true });
+        if (withFinisher)
+        {
+            BattleEvent title = Assert.Single(titles);
+            Assert.Equal(new BattleTextIdentity("kernel_squalllimits_name", 0), title.NativeTextIdentity);
+            Assert.Equal(battle.ReadDefinition().NativeActions.Single(action => action.Command == 249 && action.ActionId == 0).Name, title.Message);
+        }
+        else
+        {
+            Assert.Empty(titles);
+        }
         int[] applied = RoutedDamage();
         Assert.Equal(initialHits + (withFinisher ? 1 : 0), applied.Length);
         Assert.Equal(originalHp, source.CurrentHp);

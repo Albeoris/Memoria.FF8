@@ -12,6 +12,8 @@ public static class LocalizationTextValidation
 {
     private static readonly IReadOnlyDictionary<string, string> SystemSources = SystemTextCatalog.SourceEntries().ToDictionary(entry => entry.Key, entry => entry.Text, StringComparer.Ordinal);
 
+    internal static bool HasSystemSource(LocalizationRecord row) => row.Category == "System" && row.File == SystemTextCatalog.File && SystemSources.ContainsKey(row.Key);
+
     public static void Validate(LocalizationRecord row)
     {
         if (string.IsNullOrEmpty(row.Target))

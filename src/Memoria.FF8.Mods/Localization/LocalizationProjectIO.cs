@@ -191,7 +191,8 @@ public static partial class LocalizationProjectIO
             editionBindings.Add(profile, bindings.RootElement.Deserialize<LocalizationEditionBinding[]>(JsonOptions) ?? throw new InvalidDataException($"{profile}: empty edition bindings."));
         }
         LocalizationProject result = new() { Manifest = manifest, Entries = rows, Artwork = artwork, EncodingFiles = ReadEncodingFiles(root, ReadBytes), EditionBindings = editionBindings };
-        ValidateCore(result, cache, validateTargetText);
+        // Player targets are validated after binding to the active resource profile.
+        ValidateCore(result, cache, validateTargetText && !manifest.PlayerExport);
         if (manifest.PlayerExport)
         {
             foreach (LocalizationRecord row in result.Entries)

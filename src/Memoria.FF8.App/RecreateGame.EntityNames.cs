@@ -1,3 +1,4 @@
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -35,7 +36,7 @@ internal sealed partial class RecreateGame
             queuedEntityName = null;
             fieldSeconds = 0;
             drainUiButtons = true;
-        });
+        }, new NamePromptOptions(DefaultName: world.ReadNameDefault(pending.Subject)));
         fieldSeconds = 0;
         return true;
     }

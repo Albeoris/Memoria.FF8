@@ -66,7 +66,7 @@ public static partial class LocalizationProjectIO
                 Artwork = [],
                 ExtensionData = project.Manifest.ExtensionData.Where(pair => pair.Key is "contributors" or "translationVersion" or "packageName").ToDictionary(StringComparer.Ordinal)
             };
-            Validate(new LocalizationProject { Manifest = manifest, Entries = records });
+            ValidateCore(new LocalizationProject { Manifest = manifest, Entries = records }, null, validateTargetText: false);
             for (int index = 0; index < payloads.Length; index++)
             {
                 cancellation.ThrowIfCancellationRequested();

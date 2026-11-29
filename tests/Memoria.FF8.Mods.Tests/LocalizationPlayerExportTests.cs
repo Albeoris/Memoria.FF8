@@ -36,12 +36,27 @@ public sealed class LocalizationPlayerExportTests : IDisposable
         };
         LocalizationProjectIO.WriteNew(project, authoring, "json", "split", cancellation);
         LocalizationProjectIO.ExportPlayer(authoring, player, cancellation);
+        string path = Path.Combine(player, "Localization", "System", SystemTextCatalog.File + ".json");
+        JsonNode payload = JsonNode.Parse(File.ReadAllText(path))!;
+        JsonObject rows = payload["System"]![SystemTextCatalog.File]!.AsObject();
+        string previousKey = SystemTextCatalog.Key(previousId);
+        rows[previousKey]!["Target"] = "{999999}";
+        File.WriteAllText(path, payload.ToJsonString());
+
         ModPackage package = new("Memoria/test", "Test", ModFormat.Memoria, true, true, ModEffectiveStatus.Active, player) { HasLocalization = true };
-        LocalizationPreparation ready = LocalizationRuntime.Prepare(new(1, [package], []), [package.Id], new("fixture", GameDataEdition.Remastered, [], "en"), cancellation);
-        using var revision = ready.InputRevision;
-        Assert.Equal(target, ready.Catalog.Resolve(SystemTextCatalog.Key(previousId), "default"));
-        Assert.Equal("Продолжить", ready.Catalog.Resolve(SystemTextCatalog.Key("title.continue"), "default"));
-        Assert.Equal("Choose an ability.", SystemTextCatalog.Translate(ready.Catalog.Resolve, currentId, "Choose an ability."));
+        LocalizationPreparation Prepare() => LocalizationRuntime.Prepare(new(1, [package], []), [package.Id], new("fixture", GameDataEdition.Remastered, [], "en"), cancellation);
+        LocalizationPreparation ready = Prepare();
+        using (ready.InputRevision)
+        {
+            Assert.Equal("default", ready.Catalog.Resolve(previousKey, "default"));
+            Assert.Equal("Продолжить", ready.Catalog.Resolve(SystemTextCatalog.Key("title.continue"), "default"));
+            Assert.Equal("Choose an ability.", SystemTextCatalog.Translate(ready.Catalog.Resolve, currentId, "Choose an ability."));
+        }
+        Assert.Contains(LocalizationProjectIO.Read(player).Entries, row => row.Key == previousKey && row.Target == "{999999}");
+
+        rows[SystemTextCatalog.Key("title.continue")]!["Target"] = "{0}";
+        File.WriteAllText(path, payload.ToJsonString());
+        Assert.Throws<InvalidDataException>(Prepare);
         Assert.Throws<InvalidDataException>(() => LocalizationProjectIO.Validate(project with { Entries = [project.Entries[0] with { Key = SystemTextCatalog.Key("invalid/system/key") }] }));
     }
 
@@ -180,6 +195,11 @@ public sealed class LocalizationPlayerExportTests : IDisposable
         Assert.Contains("Классика", payloadText);
         Assert.DoesNotContain("Original prose", payloadText);
         Assert.DoesNotContain("Texte secret", payloadText);
+
+        string itemPath = Path.Combine(output, "Localization", "Items", "items.json");
+        JsonNode itemPayload = JsonNode.Parse(File.ReadAllText(itemPath))!;
+        itemPayload["Items"]!["items"]!["$en_items_9999"]!["Target"] = "{Key UnusedControl}";
+        File.WriteAllText(itemPath, itemPayload.ToJsonString());
 
         ModPackage package = new("Memoria/test", "Test", ModFormat.Memoria, true, true, ModEffectiveStatus.Active, output) { HasLocalization = true };
         ModCatalogSnapshot candidate = new(1, [package], []);

@@ -1018,6 +1018,8 @@ public sealed partial class EventEngine
                 break;
             case Jsm.Opcode.MENUNAME:
                 int nativeNameArgument = fiber.Stack.Peek();
+                int namingSubject = NativeNamingSubject(nativeNameArgument);
+                string defaultName = NameDefault(namingSubject);
                 if (TryNativeGuardianForceName(nativeNameArgument, out int namingMenuId, out int namingGuardianForce))
                 {
                     // Native521DA0 acquires through47E480 at issue, before the naming menu returns.
@@ -1041,9 +1043,8 @@ public sealed partial class EventEngine
                     services.SetPocketStation(pocketStation with { Raw = pocketStation.Raw.SetItem(0, (byte)(pocketStation.Flags | 1)) });
                 }
                 PublishNativeScriptMenuRequest((ushort)namingMenuId);
-                string defaultName = GameNames.DefaultName(NativeNamingSubject(nativeNameArgument));
                 args = Pop(fiber, 1);
-                nameEntity = NativeNamingSubject(args[0]);
+                nameEntity = namingSubject;
                 // Native4B3140 bare naming selectors have80 clear;4E696A initializes the saved buffer from its table default.
                 // Item-driven renames explicitly select80 and retain their independently owned current-name draft.
                 Scene.Names[nameEntity] = defaultName;

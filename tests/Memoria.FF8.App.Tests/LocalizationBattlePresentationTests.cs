@@ -5,6 +5,7 @@ using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -68,6 +69,60 @@ public sealed class LocalizationBattlePresentationTests
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         Assert.Equal(message.NativeTextIdentity, JsonSerializer.Deserialize<BattleEvent>(JsonSerializer.Serialize(message))!.NativeTextIdentity);
         Assert.Null(JsonSerializer.Deserialize<BattleEvent>("{\"Frame\":0,\"Kind\":\"NativeText\",\"Amount\":30,\"Message\":\"Old snapshot\"}")!.NativeTextIdentity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HudLocalizesRenzokukenAndShowsItsAutomaticFinisherWithHintsDisabled(bool commandsHidden)
+    {
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        ResourceService resources = new(source);
+        const string localizedLimit = "Предельный приём";
+        const string localizedFinisher = "Добивающий удар";
+        Dictionary<string, LocalizationValue> values = new()
+        {
+            [LocalizationSourceExporter.IndexedKey("en", "kernel_battlecommands_name", 5)] = new(localizedLimit, "test", "test"),
+            [LocalizationSourceExporter.IndexedKey("en", "kernel_squalllimits_name", 2)] = new(localizedFinisher, "test", "test")
+        };
+        resources.Prepare(null, localization: new(values)).Commit();
+        BattleSession battle = new(new BattleDefinition
+        {
+            Combatants = [new() { Id = "party", Name = "Squall", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.TurnBased);
+        BattleEvent selected = new(battle.Frame, "NativeText", "party", null, 16, "Renzokuken")
+        {
+            NativeMessageMode = 1,
+            NativeTextIdentity = new("kernel_battlecommands_name", 5)
+        };
+        BattleEvent finisher = selected with
+        {
+            Message = "Finisher",
+            NativeTextIdentity = new("kernel_squalllimits_name", 2),
+            IsAutomaticActionTitle = true
+        };
+        BattleSnapshot snapshot = battle.Capture() with { Events = [selected, finisher] };
+        battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(snapshot))!);
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: () => new(commandsHidden, true, false, false))
+        {
+            ShowEnemySpellNames = false,
+            ShowActorDialogue = false,
+            ScanHintMode = BattleScanHintMode.Off
+        };
+        hud.ConfigureLocalization(new(resources));
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        BattleUiTests.TestCanvas chosen = new();
+        view.Draw(chosen, new UiTheme());
+        Assert.Equal(!commandsHidden, chosen.Texts.Contains(localizedLimit));
+        Assert.DoesNotContain("Renzokuken", chosen.Texts);
+
+        hud.AdvancePresentation(BattlePresentationTiming.ElapsedForCallbacks(16));
+        BattleUiTests.TestCanvas reached = new();
+        view.Draw(reached, new UiTheme());
+        Assert.True(hud.BattleMessageIsActionTitle);
+        Assert.Contains(localizedFinisher, reached.Texts);
+        Assert.DoesNotContain("Finisher", reached.Texts);
     }
 
     [Fact]

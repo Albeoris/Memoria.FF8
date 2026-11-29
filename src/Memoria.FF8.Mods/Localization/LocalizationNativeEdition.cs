@@ -63,7 +63,10 @@ internal static class LocalizationNativeEdition
             }
             if (row.Category == "System")
             {
-                entries.Add(row with { Target = target });
+                if (!playerExport || LocalizationTextValidation.HasSystemSource(row))
+                {
+                    entries.Add(row with { Target = target });
+                }
                 continue;
             }
             bool keyBinding = UsesKeyBinding(project.Manifest, row);

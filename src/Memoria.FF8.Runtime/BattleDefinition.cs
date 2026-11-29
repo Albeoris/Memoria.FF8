@@ -367,6 +367,8 @@ public sealed record BattleEvent(long Frame, string Kind, string? ActorId, strin
     public int NativeMessageDelayFrames { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsEnemyActionTitle { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsAutomaticActionTitle { get; init; }
 }
 public sealed record BattleCombatantSnapshot(string Id, int CurrentHp, int Atb)
 {

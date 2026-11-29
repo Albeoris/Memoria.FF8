@@ -161,6 +161,7 @@ internal sealed partial class GameWorld : IDisposable
             clock.ResolveGameFile = resolveGameFile;
         }
         Events = new EventEngine(session);
+        Events.ResolveNameDefault = ReadNameDefault;
         Events.ReadBattlePartyCapacity = () => EffectiveBattleAllyCount;
         Events.PreparingCheckpoint += CaptureNativeTutorialPlayback;
         Events.IsInspectionScriptEnabled = (objectId, scriptId) => !inspectionDisabledScripts.Contains((objectId, scriptId));

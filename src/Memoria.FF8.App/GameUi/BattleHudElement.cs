@@ -97,7 +97,7 @@ internal sealed partial class BattleHudElement : UiElement
             DrawNativeDuel(canvas, theme, duel);
             return;
         }
-        if (!controller.CommandMenuHidden && controller.BattleMessageDocument is { } battleMessage && session.Outcome == BattleOutcome.Active)
+        if (controller.BattleMessageVisible && controller.BattleMessageDocument is { } battleMessage && session.Outcome == BattleOutcome.Active)
         {
             drewBattleMessage = true;
             theme.Panel(canvas, Layout.MessagePanel);
