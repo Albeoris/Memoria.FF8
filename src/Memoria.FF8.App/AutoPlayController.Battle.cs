@@ -89,6 +89,10 @@ internal sealed partial class AutoPlayController
             ResetIdleDeadline();
             return true;
         }
+        // Native world event fights share the world random shell. Only the movement-owned field request proves an optional encounter here.
+        bool optionalFieldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.Field } request &&
+            world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
+            session.State.PendingBattleEncounter is { ScriptedOwner: null };
         for (int callback = 0; callback < 30; callback++)
         {
             BattleSession? active = world.Battle;
@@ -103,7 +107,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle)) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();

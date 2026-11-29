@@ -131,7 +131,40 @@ public sealed class StrategicEmergencyCureTests
         Assert.False(input.Ability == BattleAbility.Item && input.ActionId == 17);
     }
 
-    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false)
+    [Theory]
+    [InlineData(true, true, 0, 0x1000u, 0, true)]
+    [InlineData(false, true, 0, 0x1000u, 0, false)]
+    [InlineData(true, false, 0, 0x1000u, 0, false)]
+    [InlineData(true, true, 1, 0x1000u, 0, false)]
+    [InlineData(true, true, 0, 0u, 0, false)]
+    [InlineData(true, true, 0, 0x400u, 0, false)]
+    [InlineData(true, true, 0, 0x1000u, 1, false)]
+    public void OnlyAnUncoveredAppliedCountdownCanTriggerOptionalSoloWithdrawal(bool optional, bool solo, int stock, uint status, ushort nativeFlags, bool withdraw)
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: stock, solo: solo, nativeFlags: nativeFlags);
+        BattleCombatant fighter = Actor(battle, "caster");
+        SetStatus(fighter, 0, status);
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null, allowSoloPetrifyWithdrawal: optional);
+
+        Assert.Equal(withdraw, battle.Escape.Held);
+        if (withdraw)
+        {
+            Assert.Equal(BattleInputKind.Tick, input.Kind);
+            SetStatus(fighter, 0, 0);
+            battle.PlanStrategicAutoPlayInput(null, allowSoloPetrifyWithdrawal: true);
+            Assert.False(battle.Escape.Held);
+        }
+        else if (stock > 0)
+        {
+            Assert.True(input.StrategicEmergencyCure);
+            Assert.Equal("caster", input.TargetId);
+            battle.QueueAction(input);
+            battle.PlanStrategicAutoPlayInput(null, allowSoloPetrifyWithdrawal: true);
+            Assert.False(battle.Escape.Held);
+        }
+    }
+
+    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
         byte command = ability == BattleAbility.Item ? (byte)4 : (byte)2;
@@ -153,6 +186,7 @@ public sealed class StrategicEmergencyCureTests
         BattleDefinition definition = new()
         {
             EncounterId = 142,
+            NativeFlags = nativeFlags,
             NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]),
             NativeActions = [remedy, scan, potion],
             Items = ability == BattleAbility.Item ? [new(id, count), new(1, 1)] : [new(1, 1)],
@@ -171,6 +205,10 @@ public sealed class StrategicEmergencyCureTests
                 new() { Id = "enemy", Name = "Enemy", ModelId = 16, Level = 7, MaximumHp = 100, NativeDrawSlots = [new(draw ? (byte)id : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ]
         };
+        if (solo)
+        {
+            definition = definition with { Combatants = [caster, definition.Combatants[^1]] };
+        }
         BattleSession battle = CreateHosted(definition);
         if (!spent)
         {

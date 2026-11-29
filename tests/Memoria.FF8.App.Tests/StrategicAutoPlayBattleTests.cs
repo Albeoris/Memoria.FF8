@@ -358,6 +358,84 @@ public sealed class StrategicAutoPlayBattleTests
     }
 
     [Fact]
+    public void AThreatenedSoloFighterWithdrawsFromAnOptionalNativeEncounter()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.4");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(manifest), AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameSession session = new(AutoPlayCheckpointStore.Load(snapshot));
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-solo-winhill-diagnostic");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        GameWorld? world = null;
+        GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods) { AutoPlayFastMovement = true };
+        void Restore(GameState state)
+        {
+            world?.Dispose();
+            world = null;
+            session.Restore(state);
+        }
+        try
+        {
+            var originalResults = session.State.AppliedBattleResultIds;
+            using AutoPlayController controller = new(session, OpenWorld, Restore, output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+            {
+                StrategicCombat = true,
+                ForwardOnlyDialogue = true,
+                RequestedStrategicBattleAtbMode = saved.StrategicBattleAtbMode,
+                RequestedStrategicBattleSpeedMultiplier = saved.StrategicBattleSpeedMultiplier,
+                CaptureBudgetMiB = 192
+            };
+            controller.StartFromCurrentState();
+            controller.State.StrategicScanSeeded = saved.StrategicScanSeeded;
+            controller.State.StrategicCombatActions = saved.StrategicCombatActions;
+            controller.State.DialogueSelections = saved.DialogueSelections;
+            for (int step = 0; step < 512 && world?.Battle is null; step++)
+            {
+                controller.Advance(1);
+                Assert.True(controller.Error is null, controller.Error);
+            }
+            BattleSession battle = Assert.IsType<BattleSession>(world?.Battle);
+            Assert.Equal(1015, battle.EncounterId);
+            Assert.False(battle.EscapeDisabled);
+            Assert.Null(session.State.PendingBattleEncounter!.ScriptedOwner);
+            Assert.Equal(session.State.RandomEncounters!.Pending, world!.Events.Scene.NativeRandomFieldBattle!.Request);
+            BattleCombatant fighter = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.IsActive);
+            (long Frame, short Timer, int HitPoints)? withdrawal = null;
+            for (int step = 0; step < 2_800 && ReferenceEquals(world?.Battle, battle); step++)
+            {
+                controller.Advance(1, active =>
+                {
+                    active.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value);
+                    world!.SynchronizeBattlePresentation();
+                });
+                Assert.True(controller.Error is null, controller.Error);
+                if (withdrawal is null && battle.Escape.Held)
+                {
+                    Assert.NotEqual(0u, fighter.NativeStatus1 & 0x1000u);
+                    withdrawal = (battle.Frame, fighter.NativeStatusTimers[12], fighter.CurrentHp);
+                }
+            }
+            Assert.True(withdrawal is not null, "Expected a native withdrawal from an applied countdown.");
+            Assert.True(withdrawal.Value.Timer > 0);
+            Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
+            Assert.Equal(669, session.State.FieldId);
+            Assert.True(fighter.CurrentHp > 0);
+            Assert.DoesNotContain(battle.Events, entry => entry.Kind == "Draw");
+            Assert.All(originalResults, id => Assert.Contains(id, session.State.AppliedBattleResultIds));
+            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native withdrawal from countdown {withdrawal.Value.Timer} at frame {withdrawal.Value.Frame}, HP {withdrawal.Value.HitPoints}, escaped at {battle.Frame} with HP {fighter.CurrentHp}.");
+        }
+        finally
+        {
+            world?.Dispose();
+        }
+    }
+
+    [Fact]
     public void APartyWithoutItsStartingGuardianForcesStopsBeforeCombat()
     {
         string directory = TestResources.GameDirectory;
