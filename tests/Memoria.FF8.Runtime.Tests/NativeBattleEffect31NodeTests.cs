@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -312,9 +313,15 @@ public sealed class NativeBattleEffect31NodeTests
         {
             NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(0x100, 0x200, 676, 1);
             (pool, int slot) = pool.Append(0x86D1D0);
-            pool.WriteSlot(slot, pool.Slots[slot].WriteBytes(12, new byte[664]));
+            NativeBattleEffectNodeVector anchor = new(0, 0, 0, 0);
+            NativeBattleEffectNodeRecipient recipient = new(OriginalOwner(0), new(0), anchor, anchor, anchor, anchor, anchor);
+            var context = new BattleExecutionReference.NodeContext(OriginalOwner(3), [recipient]);
+            NativeBattleModulePoolTask task = pool.Slots[slot].WriteBytes(12, new byte[664]);
+            task.WriteExecutionReference(NativeBattleEffectNodeContext.ReferenceOffset, 4, context);
+            pool.WriteSlot(slot, task);
             NativeBattleOriginalEffectState effect = new(31, 30, new(31, 0x86C9E0, 0x86C9C0), null, null) { Pools = [pool] };
             Memory = new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, 0x200, 0, 0x438, Particle, 0x8340);
+            Memory.WriteTraversalPosition(0x6B, 0);
             Memory.ContextDword(0x224, 0x1000);
             Memory.ContextDword(0x228, 0x1040);
             Bank = new(0x1000, Directory.ToImmutableArray(), Read);

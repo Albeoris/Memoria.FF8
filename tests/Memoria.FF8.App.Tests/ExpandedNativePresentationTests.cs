@@ -52,14 +52,27 @@ public sealed class ExpandedNativePresentationTests
     [Fact]
     public void Installed_gravity_bomb_draws_and_delivers_both_native_contacts()
     {
+        using RemasteredGameDataSource source = OpenSelectedLooseBattleResources();
+        VerifyScenario(311, GravityBombScenario, expectedContacts: 2, selectedResources: new ResourceService(source, "en"));
+    }
+
+    [Fact]
+    public void Installed_heartbreak_draws_and_delivers_its_native_contact()
+    {
+        using RemasteredGameDataSource source = OpenSelectedLooseBattleResources();
+        VerifyScenario(31, HeartbreakScenario, expectedContacts: 1, selectedResources: new ResourceService(source, "en"));
+    }
+
+    private static RemasteredGameDataSource OpenSelectedLooseBattleResources()
+    {
         string directory = TestResources.GameDirectory;
         string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs", "data/lang-en/main.fl", "data/lang-en/main.fi", "data/lang-en/main.fs", "data/magic.fl", "data/magic.fi", "data/magic.fs"];
         string looseRoot = Path.Combine(directory, "DEMASTER_EXP");
         Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")) && paths.All(path => File.Exists(Path.Combine(looseRoot, path))), "Select an installed Remastered profile with loose battle, main and magic archives.");
-        using RemasteredGameDataSource source = new(directory, "en");
+        RemasteredGameDataSource source = new(directory, "en");
         source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(looseRoot, path)))));
         source.SealLooseData();
-        VerifyScenario(311, GravityBombScenario, expectedContacts: 2, selectedResources: new ResourceService(source, "en"));
+        return source;
     }
 
     [Fact]
@@ -163,8 +176,10 @@ public sealed class ExpandedNativePresentationTests
                     Assert.NotEmpty(scene.Render(battle, 320, 240));
                     rendered = true;
                 }
-                if (effect == 311 && !rendered && current && process.Graphics.OriginalEffect?.Gravija is not null &&
-                    battle.PreparedPresentation is { } gravity && gravity.Primitives.LastCommands.Any(packet => packet.Command.PilotGeometry?.Identity.Effect == effect))
+                if (effect is 31 or 311 && !rendered && current &&
+                    battle.PreparedPresentation is { } projected && projected.Primitives.LastCommands.Any(packet => effect == 31
+                        ? packet.Command.Packet.Bank == "20DFAB8" && packet.Command.ScreenCoverage == NativeBattleScreenCoverage.Full
+                        : packet.Command.PilotGeometry?.Identity.Effect == effect))
                 {
                     Assert.NotEmpty(scene.Render(battle, 320, 240));
                     rendered = true;
@@ -180,9 +195,12 @@ public sealed class ExpandedNativePresentationTests
             }
             else
             {
-                if (effect == 311)
+                if (effect is 31 or 311)
                 {
                     Assert.True(rendered);
+                }
+                if (effect == 311)
+                {
                     Assert.Contains(new BattleStock(25, 1), battle.Items);
                 }
                 string?[] recipients = battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == focalActor).Select(entry => entry.TargetId).ToArray();
@@ -250,6 +268,21 @@ public sealed class ExpandedNativePresentationTests
                 ExpectedNativeAction = guardian ? 71 : 9,
                 EnemyAbility = guardian ? null : new(131, 0, 0, 2, 8, 9, 14, 204)
             }
+        };
+    }
+
+    private static DiagnosticBattleRequest HeartbreakScenario(GameWorld world)
+    {
+        Assert.Equal(20, world.BattleResources.LoadEncounter(142).StageId);
+        Assert.Contains(world.BattleResources.NativeActions, action => action is { Command: 8, ActionId: 26, MagicId: 31 });
+        DiagnosticCharacterPreparation target = new(0, 0, [], [0]) { HitPoints = 486 };
+        BattleInput command = new(BattleInputKind.Action, ActorId: "enemy-0", TargetId: "party-0", Ability: BattleAbility.EnemyAbility, ActionId: 26);
+        return new(142, 0, 128, 0, 0)
+        {
+            BattleMusic = 5,
+            PrimaryMusicChannel = -1,
+            Fixture = new([new(0, true)], [target], true) { CombatParty = [0, 255, 255] },
+            Driver = new(command, 31) { ExpectedNativeCommand = 8, ExpectedNativeAction = 26, EnemyAbility = new(23, 0, 0, 2, 8, 26, 13, 201) }
         };
     }
 

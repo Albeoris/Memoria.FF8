@@ -214,7 +214,7 @@ public sealed class NativeBattleEffect31ActorTests
             (packets, _) = packets.Prepare(new(OriginalOwner(3), 8, 13, 0, 26, 31, null));
             (packets, _) = packets.AppendContact(new(new(OriginalOwner(0), 0, 0, 0, 0, 0, 0), null));
             (packets, _) = packets.Publish(1);
-            Inputs = new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => packets, (_, _) => new(0), (_, _) => null!, _ => Identity, _ => new(null, 100, 160, 108), _ => 0, (current, _, _, _, retained) => new(current, retained), (current, operation) =>
+            Inputs = new(NativeBattleGteColorInterpolation.CodeConstants45F270, _ => packets, (_, _) => new(0) { Rotation14 = 0 }, (_, _) => null!, _ => Identity, _ => new(null, 100, 160, 108), _ => 0, (current, _, _, _, retained) => new(current, retained), (current, operation) =>
             {
                 if (operation is NativeBattleEffect31DrawBatch draw)
                 {

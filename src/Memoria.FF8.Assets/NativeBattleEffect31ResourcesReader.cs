@@ -10,7 +10,11 @@ public static class NativeBattleEffect31ResourcesReader
 {
     public static NativeBattleEffect31Resources Read(byte[] executable, NativeBattleEffectHeapAllocation mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    public static NativeBattleEffect31Resources Read(IGameNativeMemorySource memory, NativeBattleEffectHeapAllocation mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, InitializerTextureName.Length + 1)) != InitializerTextureName + "\0")
         {
             throw new InvalidDataException("Effect31 initializer texture name changed.");
@@ -61,7 +65,7 @@ public sealed partial class GameAssets
         if (nativeEffect31Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect31Resources = NativeBattleEffect31ResourcesReader.Read(ReadNativeExecutable(), new(InitializerTextureName, Read(magic, InitializerTextureName).ToImmutableArray()));
+            nativeEffect31Resources = NativeBattleEffect31ResourcesReader.Read(ReadNativeMemory(), new(InitializerTextureName, Read(magic, InitializerTextureName).ToImmutableArray()));
         }
         return nativeEffect31Resources;
     }
