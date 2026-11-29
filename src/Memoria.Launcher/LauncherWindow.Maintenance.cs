@@ -12,12 +12,12 @@ namespace Memoria.Launcher;
 internal sealed partial class LauncherWindow
 {
     private readonly TextBlock maintenanceSidebarTotal = new() { Name = "MaintenanceSidebarTotal", FontSize = 11, Foreground = LauncherMuted, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock maintenanceScanStatus = LauncherDescription("Calculating storage usage…");
+    private readonly TextBlock maintenanceScanStatus = LauncherDescription(Ui.Get("Maintenance.CalculatingUsage"));
     private readonly TextBlock maintenanceActionStatus = LauncherDescription("");
     private readonly TextBlock maintenanceAvailability = LauncherDescription("");
     private readonly ProgressBar maintenanceProgress = new() { Name = "MaintenanceProgress", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel maintenanceLocations = new() { Name = "MaintenanceLocations", Spacing = 10 };
-    private readonly Button maintenanceRefresh = new() { Content = "Refresh", HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Button maintenanceRefresh = new() { Content = Ui.Get("Maintenance.Refresh"), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Dictionary<MaintenanceConsequence, Button> maintenanceActions = [];
     private readonly Dictionary<MaintenanceConsequence, HashSet<MaintenanceFile>> maintenanceSelection = [];
     private readonly Dictionary<MaintenanceConsequence, HashSet<string>> maintenanceFolders = [];
@@ -30,7 +30,7 @@ internal sealed partial class LauncherWindow
 
     private TabItem CreateMaintenanceTab()
     {
-        StackPanel page = LauncherPage("Maintenance", "Storage used by Memoria. Sizes are file sizes in decimal units.");
+        StackPanel page = LauncherPage(Ui.Get("Maintenance.Title"), Ui.Get("Maintenance.Description"));
         WrapPanel actions = new();
         maintenanceRefresh.Margin = new Thickness(0, 0, 10, 8);
         actions.Children.Add(maintenanceRefresh);
@@ -43,13 +43,13 @@ internal sealed partial class LauncherWindow
         page.Children.Add(maintenanceLocations);
 
         StackPanel label = new();
-        label.Children.Add(new TextBlock { Text = "Maintenance", FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
-        maintenanceSidebarTotal.Text = "Calculating…";
+        label.Children.Add(new TextBlock { Text = Ui.Get("Maintenance.Title"), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
+        maintenanceSidebarTotal.Text = Ui.Get("Maintenance.Calculating");
         label.Children.Add(maintenanceSidebarTotal);
-        maintenanceTab = CreateLauncherTab("Maintenance", page);
+        maintenanceTab = CreateLauncherTab(Ui.Get("Maintenance.Title"), page);
         maintenanceTab.Name = "MaintenanceTab";
         maintenanceTab.Header = label;
-        AutomationProperties.SetName(maintenanceTab, $"Maintenance, {maintenanceSidebarTotal.Text}");
+        AutomationProperties.SetName(maintenanceTab, Ui.Get("Maintenance.AccessibleTotal", maintenanceSidebarTotal.Text));
 
         maintenanceRefresh.Click += (_, _) =>
         {
@@ -88,7 +88,7 @@ internal sealed partial class LauncherWindow
     {
         maintenanceScanning = true;
         UpdateMaintenanceControls();
-        maintenanceScanStatus.Text = "Calculating storage usage…";
+        maintenanceScanStatus.Text = Ui.Get("Maintenance.CalculatingUsage");
         try
         {
             while (maintenanceRefreshPending && !updateLifetime.IsCancellationRequested)
@@ -107,13 +107,13 @@ internal sealed partial class LauncherWindow
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException)
         {
             maintenanceReport = null;
-            maintenanceSidebarTotal.Text = "Unavailable";
+            maintenanceSidebarTotal.Text = Ui.Get("Maintenance.Unavailable");
             if (maintenanceTab is not null)
             {
-                AutomationProperties.SetName(maintenanceTab, "Maintenance, storage unavailable");
+                AutomationProperties.SetName(maintenanceTab, Ui.Get("Maintenance.AccessibleUnavailable"));
             }
             maintenanceLocations.Children.Clear();
-            maintenanceScanStatus.Text = "Could not calculate storage usage. " + exception.Message;
+            maintenanceScanStatus.Text = Ui.Get("Maintenance.ScanFailed", exception.Message);
         }
         finally
         {
@@ -128,12 +128,12 @@ internal sealed partial class LauncherWindow
         maintenanceSidebarTotal.Text = MaintenanceStorage.FormatGigabytes(report.TotalBytes);
         if (maintenanceTab is not null)
         {
-            AutomationProperties.SetName(maintenanceTab, $"Maintenance, {maintenanceSidebarTotal.Text}");
-            ToolTip.SetTip(maintenanceTab, report.Incomplete ? "Storage estimate. Some files could not be measured." : null);
+            AutomationProperties.SetName(maintenanceTab, Ui.Get("Maintenance.AccessibleTotal", maintenanceSidebarTotal.Text));
+            ToolTip.SetTip(maintenanceTab, report.Incomplete ? Ui.Get("Maintenance.Estimate") : null);
         }
         maintenanceScanStatus.Text = report.Incomplete
-            ? $"{MaintenanceStorage.FormatBytes(report.TotalBytes)} measured. Some files could not be measured."
-            : $"{MaintenanceStorage.FormatBytes(report.TotalBytes)} used.";
+            ? Ui.Get("Maintenance.Measured", MaintenanceStorage.FormatBytes(report.TotalBytes))
+            : Ui.Get("Maintenance.Used", MaintenanceStorage.FormatBytes(report.TotalBytes));
         maintenanceLocations.Children.Clear();
         maintenanceActions.Clear();
         maintenanceSelection.Clear();
@@ -151,7 +151,7 @@ internal sealed partial class LauncherWindow
     {
         Grid heading = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,*"), ColumnSpacing = 10, RowSpacing = 5 };
         heading.Children.Add(new TextBlock { Text = location.Name, FontSize = 15, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
-        TextBlock size = new() { Text = location.External ? "External" : MaintenanceStorage.FormatBytes(location.Bytes), Foreground = location.Incomplete ? LauncherWarning : LauncherText, FontWeight = FontWeight.SemiBold };
+        TextBlock size = new() { Text = location.External ? Ui.Get("Maintenance.External") : MaintenanceStorage.FormatBytes(location.Bytes), Foreground = location.Incomplete ? LauncherWarning : LauncherText, FontWeight = FontWeight.SemiBold };
 
         StackPanel actions = new() { Spacing = 7, HorizontalAlignment = HorizontalAlignment.Right };
         size.HorizontalAlignment = HorizontalAlignment.Right;
@@ -171,12 +171,12 @@ internal sealed partial class LauncherWindow
         details.Children.Add(path);
         if (location.Incomplete)
         {
-            details.Children.Add(new TextBlock { Text = "Size may be incomplete.", Foreground = LauncherWarning, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            details.Children.Add(new TextBlock { Text = Ui.Get("Maintenance.IncompleteSize"), Foreground = LauncherWarning, FontSize = 12, TextWrapping = TextWrapping.Wrap });
         }
         if (location.CanOpen)
         {
-            Button open = new() { Content = "Open folder", HorizontalAlignment = HorizontalAlignment.Left };
-            AutomationProperties.SetName(open, "Open folder for " + location.Name);
+            Button open = new() { Content = Ui.Get("Maintenance.OpenFolder"), HorizontalAlignment = HorizontalAlignment.Left };
+            AutomationProperties.SetName(open, Ui.Get("Maintenance.OpenNamedFolder", location.Name));
             open.Click += async (_, _) => await OpenMaintenanceFolderAsync(location.Path);
             actions.Children.Add(open);
         }
@@ -197,20 +197,21 @@ internal sealed partial class LauncherWindow
             bool exists = await Task.Run(() => MaintenanceStorage.ReadAttributes(path) is { } attributes && attributes.HasFlag(FileAttributes.Directory));
             if (!exists || !await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(path)))
             {
-                SetMaintenanceActionStatus("Could not open the folder.", warning: true);
+                SetMaintenanceActionStatus(Ui.Get("Maintenance.OpenFailed"), warning: true);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException or NotSupportedException or InvalidDataException)
         {
-            SetMaintenanceActionStatus("Could not open the folder. " + exception.Message, warning: true);
+            SetMaintenanceActionStatus(Ui.Get("Maintenance.OpenError", exception.Message), warning: true);
         }
     }
 
     private void UpdateMaintenanceControls()
     {
         maintenanceRefresh.IsEnabled = !maintenanceScanning && !maintenanceCleaning;
+        restartForLanguage.IsEnabled = !busy && !maintenanceCleaning;
         maintenanceAvailability.IsVisible = runningGame is not null;
-        maintenanceAvailability.Text = "Close the running game before changing storage.";
+        maintenanceAvailability.Text = Ui.Get("Maintenance.CloseGame");
         foreach ((MaintenanceConsequence consequence, Button action) in maintenanceActions)
         {
             HashSet<MaintenanceFile> selected = maintenanceSelection[consequence];
@@ -236,7 +237,7 @@ internal sealed partial class LauncherWindow
     {
         if (IsAnotherGameRunning())
         {
-            throw new InvalidOperationException("Close the running Memoria game before changing storage.");
+            throw new InvalidOperationException(Ui.Get("Maintenance.CloseMemoria"));
         }
         foreach (string name in new[] { "Memoria.Launcher", "Memoria.Launche", "Memoria.FF8", "Memoria.FF7", "FF8_EN", "FFVIII", "FFVIII_EN", "FFVIII_Remastered" })
         {
@@ -246,7 +247,7 @@ internal sealed partial class LauncherWindow
                 {
                     if (process.Id != Environment.ProcessId && !process.HasExited)
                     {
-                        throw new InvalidOperationException("Close other Memoria launchers and games before changing storage.");
+                        throw new InvalidOperationException(Ui.Get("Maintenance.CloseOtherInstances"));
                     }
                 }
             }
@@ -268,20 +269,20 @@ internal sealed partial class LauncherWindow
         try
         {
             await Task.Run(CheckMaintenanceIdle, updateLifetime.Token);
-            bool confirmed = await LauncherDialogs.Create(title, prompt, true, destructive ? "Delete permanently" : "Remove files").ShowDialog<bool>(this);
+            bool confirmed = await LauncherDialogs.Create(title, prompt, true, destructive ? Ui.Get("Maintenance.DeletePermanently") : Ui.Get("Maintenance.RemoveFiles")).ShowDialog<bool>(this);
             if (!confirmed || updateLifetime.IsCancellationRequested)
             {
                 return;
             }
             refresh = true;
-            SetMaintenanceActionStatus("Checking current files and application activity…");
+            SetMaintenanceActionStatus(Ui.Get("Maintenance.CheckingActivity"));
             await Task.Run(CheckMaintenanceIdle, updateLifetime.Token);
             using IDisposable storage = MaintenanceStorageLease.BeginMaintenance();
             if (restoreModLibrary)
             {
                 if (launcherModLibrary?.HasActiveWork == true)
                 {
-                    throw new InvalidOperationException("Finish or pause current mod downloads and installations before changing storage.");
+                    throw new InvalidOperationException(Ui.Get("Maintenance.PauseModWork"));
                 }
                 await StopLauncherModLibraryAsync(retainRuntime: keepModRuntime);
             }
@@ -292,7 +293,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            SetMaintenanceActionStatus("Maintenance stopped. " + exception.Message, warning: true);
+            SetMaintenanceActionStatus(Ui.Get("Maintenance.Stopped", exception.Message), warning: true);
         }
         finally
         {
@@ -329,13 +330,13 @@ internal sealed partial class LauncherWindow
         string size = MaintenanceStorage.FormatBytes(selected.Sum(file => file.Bytes));
         string warning = consequence switch
         {
-            MaintenanceConsequence.Delete => "Selected saves will be permanently deleted. Their game progress cannot be recovered through Memoria.",
-            MaintenanceConsequence.Review => "Memoria cannot identify these items. They may contain personal files or resources you need.",
-            MaintenanceConsequence.Rebuildable => "Memoria will rebuild these files when needed. The next launch or preview may take longer.",
-            _ => "Selected files will be removed. Any completed downloads will need to be downloaded again."
+            MaintenanceConsequence.Delete => Ui.Get("Maintenance.DeleteWarning"),
+            MaintenanceConsequence.Review => Ui.Get("Maintenance.ReviewWarning"),
+            MaintenanceConsequence.Rebuildable => Ui.Get("Maintenance.RebuildWarning"),
+            _ => Ui.Get("Maintenance.DisposableWarning")
         };
         await RunMaintenanceActionAsync(MaintenanceActionName(consequence).TrimEnd('…'),
-            $"Permanently remove {selected.Length:N0} selected files ({size})?\n\n{warning}", async () =>
+            Ui.Get("Maintenance.ConfirmFiles", selected.Length, size, warning), async () =>
         {
             SetMaintenanceProgress(0, selected.Length);
             MaintenanceReport current = await ScanMaintenanceAsync();
@@ -345,7 +346,7 @@ internal sealed partial class LauncherWindow
                 SetMaintenanceActionStatus(update.Message);
             });
             MaintenanceDeletion result = await Task.Run(() => MaintenanceStorage.DeleteFiles(current, selected, CheckMaintenanceIdle, progress, updateLifetime.Token, selectedFolders), updateLifetime.Token);
-            string removed = $"Removed {MaintenanceStorage.FormatBytes(result.Bytes)} from {result.Removed:N0} {(result.Removed == 1 ? "file" : "files")}.";
+            string removed = Ui.Get(result.Removed == 1 ? "Maintenance.RemovedOneFile" : "Maintenance.RemovedFiles", MaintenanceStorage.FormatBytes(result.Bytes), result.Removed);
             ShowMaintenanceResult(removed, result.Failures);
         }, suspendModLibrary: selected.Any(file => file.Kind is MaintenanceFileKind.ModDownload or MaintenanceFileKind.RemoteCatalog), destructive: consequence is MaintenanceConsequence.Delete or MaintenanceConsequence.Review);
     }
@@ -364,8 +365,8 @@ internal sealed partial class LauncherWindow
             SetMaintenanceActionStatus(message);
             return;
         }
-        SetMaintenanceActionStatus($"{message} {failures.Count:N0} issues were reported.\n{string.Join(Environment.NewLine, failures.Take(5))}" +
-            (failures.Count > 5 ? "\nRefresh to review the remaining items." : ""), warning: true);
+        SetMaintenanceActionStatus(Ui.Get("Maintenance.ResultIssues", message, failures.Count, string.Join(Environment.NewLine, failures.Take(5))) +
+            (failures.Count > 5 ? Environment.NewLine + Ui.Get("Maintenance.RefreshRemaining") : ""), warning: true);
     }
 
     private void SetMaintenanceActionStatus(string message, bool warning = false)

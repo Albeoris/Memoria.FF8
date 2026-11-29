@@ -12,7 +12,33 @@ internal sealed class LauncherModPreviewTree : TreeView
     public LauncherModPreviewTree()
     {
         AutoScrollToSelectedItem = false;
-        ItemTemplate = new FuncTreeDataTemplate<ModPreviewTreeNode>((branch, _) => new TextBlock { Text = branch.Label, TextTrimming = TextTrimming.CharacterEllipsis }, branch => branch.Children);
+        ItemTemplate = new FuncTreeDataTemplate<ModPreviewTreeNode>((branch, _) => new TextBlock { Text = CategoryLabel(branch), TextTrimming = TextTrimming.CharacterEllipsis }, branch => branch.Children);
+    }
+
+    private static string CategoryLabel(ModPreviewTreeNode branch)
+    {
+        if (branch.Category is not { } category)
+        {
+            return branch.Label;
+        }
+
+        string name = category.Name switch
+        {
+            "Battle arenas" => Ui.Get("Mods.PreviewBattleArenas"),
+            "Text" => Ui.Get("Mods.PreviewText"),
+            "World map" => Ui.Get("Mods.PreviewWorldMap"),
+            "Fields" => Ui.Get("Mods.PreviewFields"),
+            "Gameplay" => Ui.Get("Mods.PreviewGameplay"),
+            "Lighting" => Ui.Get("Mods.PreviewLighting"),
+            "Inventory" => Ui.Get("Mods.PreviewInventory"),
+            "Models" => Ui.Get("Mods.PreviewModels"),
+            "Video" => Ui.Get("Mods.PreviewVideo"),
+            "Audio" => Ui.Get("Mods.PreviewAudio"),
+            "Textures" => Ui.Get("Mods.PreviewTextures"),
+            "Resources" => Ui.Get("Mods.PreviewResources"),
+            _ => category.Name
+        };
+        return Ui.Get("Mods.CategoryCount", name, category.Count);
     }
 
     public void Load(ModPreviewTree model)

@@ -11,14 +11,14 @@ internal sealed partial class LauncherWindow
     private readonly Button headerUpdate = new() { IsVisible = false, MinHeight = 40, Padding = new Thickness(16, 5), HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Center, Background = LauncherSurface };
     private readonly TextBlock headerUpdateTitle = new() { Foreground = LauncherText, FontWeight = FontWeight.SemiBold, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
     private readonly TextBlock headerUpdateDate = new() { FontSize = 11, Foreground = LauncherSuccess, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
-    private readonly Button releaseUpdate = new() { Content = "Latest release", MinWidth = 180, MinHeight = 32, Margin = new Thickness(0, 0, 10, 0) };
-    private readonly CheckBox selectOtherRelease = new() { Content = "Choose another release", Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button releaseUpdate = new() { Content = Ui.Get("Updates.LatestRelease"), MinWidth = 180, MinHeight = 32, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly CheckBox selectOtherRelease = new() { Content = Ui.Get("Updates.ChooseRelease"), Margin = new Thickness(0, 8, 0, 0) };
     private readonly ComboBox releaseChoices = new() { MinWidth = 260, MaxWidth = 520, IsVisible = false, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, Margin = new Thickness(0, 6, 0, 0) };
     private bool releaseCatalogLoaded;
-    private readonly TextBlock updateStatus = new() { Text = "Checking for updates…", TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted, Margin = new Thickness(0, 6, 0, 0) };
+    private readonly TextBlock updateStatus = new() { Text = Ui.Get("Updates.Checking"), TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted, Margin = new Thickness(0, 6, 0, 0) };
     private readonly ProgressBar updateProgress = new() { Height = 8, Minimum = 0, Maximum = 100, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private readonly CancellationTokenSource updateLifetime = new();
-    private readonly Button cancelUpdate = new() { Content = "Cancel download", IsVisible = false, Margin = new Thickness(10, 0, 0, 0) };
+    private readonly Button cancelUpdate = new() { Content = Ui.Get("Updates.CancelDownload"), IsVisible = false, Margin = new Thickness(10, 0, 0, 0) };
     private CancellationTokenSource? updateDownload;
     private bool checkingUpdates;
 
@@ -72,12 +72,12 @@ internal sealed partial class LauncherWindow
             Task<PackageManifest?> inventory = Task.Run(() => PackageManifest.LoadOptional(MacBundleUpdate.NormalizeRoot(AppContext.BaseDirectory)), timeout.Token);
             UpdateRelease? release = await client.GetAsync(UpdateChannel.Release, timeout.Token);
             PackageManifest? installed = await inventory;
-            string current = installed is null ? "Development build" : $"Installed: {installed.Version} ({installed.BuildId[..Math.Min(8, installed.BuildId.Length)]})";
-            string description = release is null ? "Latest release: no build published." : $"Latest release: {release.Tag} | {release.UpdatedAt.ToLocalTime():g}" + (installed is not null && release.BuildId == installed.BuildId ? " | installed" : " | available");
+            string current = installed is null ? Ui.Get("Updates.Development") : Ui.Get("Updates.Installed", installed.Version, installed.BuildId[..Math.Min(8, installed.BuildId.Length)]);
+            string description = release is null ? Ui.Get("Updates.NonePublished") : Ui.Get(installed is not null && release.BuildId == installed.BuildId ? "Updates.LatestInstalled" : "Updates.LatestAvailable", release.Tag, release.UpdatedAt.ToLocalTime());
             bool available = release is not null && (installed is null || release.BuildId != installed.BuildId);
             if (available && release is not null)
             {
-                headerUpdateTitle.Text = $"Update to {release.Tag}";
+                headerUpdateTitle.Text = Ui.Get("Updates.UpdateTo", release.Tag);
                 headerUpdateDate.Text = release.UpdatedAt.ToLocalTime().ToString("yyyy.MM.dd HH:mm");
             }
             headerUpdate.IsVisible = available;
@@ -87,7 +87,7 @@ internal sealed partial class LauncherWindow
         catch (Exception exception) when (!updateLifetime.IsCancellationRequested)
         {
             updateStatus.Foreground = LauncherProblem;
-            updateStatus.Text = "Could not check updates: " + exception.Message + " Offline: installed games remain playable. Click Latest release to retry.";
+            updateStatus.Text = Ui.Get("Updates.CheckFailed", exception.Message);
         }
         catch (OperationCanceledException)
         {
@@ -104,7 +104,7 @@ internal sealed partial class LauncherWindow
     {
         bool chooseTag = selectOtherRelease.IsChecked == true;
         ReleaseCatalogEntry? selected = releaseChoices.SelectedItem as ReleaseCatalogEntry;
-        releaseUpdate.Content = chooseTag && selected is not null ? $"Download {selected.Tag}" : "Latest release";
+        releaseUpdate.Content = chooseTag && selected is not null ? Ui.Get("Updates.Download", selected.Tag) : Ui.Get("Updates.LatestRelease");
         releaseUpdate.IsEnabled = (!busy || runningGame is not null) && !updating && !maintenanceCleaning && !checkingUpdates && LauncherCapabilities.CanUpdate && (!chooseTag || selected is not null);
     }
 
@@ -115,7 +115,7 @@ internal sealed partial class LauncherWindow
         SetBusy(busy);
         try
         {
-            updateStatus.Text = "Loading available releases...";
+            updateStatus.Text = Ui.Get("Updates.Loading");
             using HttpClient http = CreateUpdateClient();
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -124,12 +124,12 @@ internal sealed partial class LauncherWindow
             releaseChoices.SelectedIndex = releases.Count > 0 ? 0 : -1;
             releaseCatalogLoaded = true;
             updateStatus.Foreground = releases.Count > 0 ? LauncherSuccess : LauncherMuted;
-            updateStatus.Text = releases.Count > 0 ? "Choose a release tag. Releases are ordered by their last update time." : "No releases have been published.";
+            updateStatus.Text = releases.Count > 0 ? Ui.Get("Updates.ChooseTag") : Ui.Get("Updates.NoReleases");
         }
         catch (Exception exception) when (!updateLifetime.IsCancellationRequested)
         {
             updateStatus.Foreground = LauncherProblem;
-            updateStatus.Text = "Could not load releases: " + exception.Message + " Turn the release selector off and on to retry.";
+            updateStatus.Text = Ui.Get("Updates.LoadFailed", exception.Message);
         }
         catch (OperationCanceledException)
         {
@@ -164,48 +164,48 @@ internal sealed partial class LauncherWindow
             using (CancellationTokenSource metadataTimeout = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token))
             {
                 metadataTimeout.CancelAfter(TimeSpan.FromSeconds(30));
-                updateStatus.Text = "Checking the selected release…";
+                updateStatus.Text = Ui.Get("Updates.CheckingSelected");
                 release = selectedTag is null ? await client.GetAsync(UpdateChannel.Release, metadataTimeout.Token) : await client.GetByTagAsync(selectedTag, metadataTimeout.Token);
             }
             if (release is null)
             {
-                updateStatus.Text = "The selected release is no longer available.";
+                updateStatus.Text = Ui.Get("Updates.SelectedUnavailable");
                 return;
             }
             string root = MacBundleUpdate.NormalizeRoot(AppContext.BaseDirectory);
             PackageManifest installed = await Task.Run(() => PackageManifest.Read(root));
             if (release.BuildId == installed.BuildId)
             {
-                updateStatus.Text = "This build is already installed.";
+                updateStatus.Text = Ui.Get("Updates.AlreadyInstalled");
                 return;
             }
-            string prompt = $"Download {release.Name} ({release.Size / 1048576d:F1} MiB)?\n\nCurrent build: {installed.Version}\nYou can keep playing during the download. You will be asked before restarting to install. Selecting another release may install an older build. Mods, saves and settings are preserved.";
-            if (!await LauncherDialogs.ConfirmAsync(this, "Memoria — install update", prompt))
+            string prompt = Ui.Get("Updates.DownloadPrompt", release.Name, release.Size / 1048576d, installed.Version);
+            if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Updates.InstallTitle"), prompt))
             {
                 return;
             }
             updateProgress.IsVisible = true;
             updateProgress.Value = 0;
-            updateStatus.Text = "Downloading and verifying the update…";
+            updateStatus.Text = Ui.Get("Updates.DownloadingVerify");
             using CancellationTokenSource downloadTimeout = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
             downloadTimeout.CancelAfter(TimeSpan.FromMinutes(20));
             updateDownload = downloadTimeout;
             cancelUpdate.IsVisible = true;
-            (UpdateRelease Release, string Archive)? downloaded = await UpdatePackageCache.GetArchiveWithNightlyRefreshAsync(root, client, release, latest => LauncherDialogs.ConfirmAsync(this, "Memoria — nightly changed", $"A new nightly was published during download. Download {latest.Name} ({latest.Size / 1048576d:F1} MiB)?"), new Progress<double>(value =>
+            (UpdateRelease Release, string Archive)? downloaded = await UpdatePackageCache.GetArchiveWithNightlyRefreshAsync(root, client, release, latest => LauncherDialogs.ConfirmAsync(this, Ui.Get("Updates.NightlyTitle"), Ui.Get("Updates.NightlyPrompt", latest.Name, latest.Size / 1048576d)), new Progress<double>(value =>
             {
                 updateProgress.Value = value * 100;
-                updateStatus.Text = $"Downloading the update — {value:P0}";
+                updateStatus.Text = Ui.Get("Updates.Downloading", value);
             }), downloadTimeout.Token);
             if (downloaded is not { } package)
             {
-                updateStatus.Text = "Download cancelled. The installed game remains available.";
+                updateStatus.Text = Ui.Get("Updates.Cancelled");
                 return;
             }
             release = package.Release;
             cancelUpdate.IsVisible = false;
             updateDownload = null;
             updateProgress.IsIndeterminate = true;
-            updateStatus.Text = "Validating the distribution and preparing installation…";
+            updateStatus.Text = Ui.Get("Updates.Validating");
             string work = await Task.Run(() => UpdateInstaller.Prepare(root));
             await Task.Run(() =>
             {
@@ -214,35 +214,35 @@ internal sealed partial class LauncherWindow
                 PackageManifest incoming = PackageManifest.Read(staged);
                 if (release.BuildId is not null && incoming.BuildId != release.BuildId)
                 {
-                    throw new InvalidDataException("The downloaded build identity does not match its release metadata. Check for updates again.");
+                    throw new InvalidDataException(Ui.Get("Updates.IdentityMismatch"));
                 }
                 if (release.EngineCompatibilityVersion is string expected && EngineBuildMetadata.ReadInstalledCompatibilityVersion(staged) != expected)
                 {
-                    throw new InvalidDataException("The downloaded engine compatibility version does not match the update feed.");
+                    throw new InvalidDataException(Ui.Get("Updates.CompatibilityMismatch"));
                 }
                 UpdateInstaller.CreateJournal(root, incoming);
             });
             updateProgress.IsVisible = false;
             bool gameRunning = runningGame is { HasExited: false };
             string restartPrompt = gameRunning
-                ? "The update is ready. Restart the game to update now?\n\nMemoria will create a separate automatic update save, install the update, then start the game and restore that save. Choose No to keep playing; the downloaded package will be kept."
-                : "The update is ready. Restart Memoria to install it now?\n\nChoose No to keep the downloaded package for later.";
-            if (!await LauncherDialogs.ConfirmAsync(this, "Memoria — restart for update", restartPrompt))
+                ? Ui.Get("Updates.RestartGame")
+                : Ui.Get("Updates.RestartLauncher");
+            if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Updates.RestartTitle"), restartPrompt))
             {
-                updateStatus.Text = "Update downloaded and kept. Select this release again to install without downloading it again.";
+                updateStatus.Text = Ui.Get("Updates.KeptForLater");
                 return;
             }
             if (runningGame is { HasExited: false } activeProcess)
             {
                 using System.Diagnostics.Process process = System.Diagnostics.Process.GetProcessById(activeProcess.Id);
-                GameUpdateSession control = gameUpdateSession ?? throw new InvalidOperationException("The running game has no update connection.");
-                string gameDirectory = runningGameDirectory ?? throw new InvalidOperationException("The running game directory is unknown.");
+                GameUpdateSession control = gameUpdateSession ?? throw new InvalidOperationException(Ui.Get("Updates.NoConnection"));
+                string gameDirectory = runningGameDirectory ?? throw new InvalidOperationException(Ui.Get("Updates.UnknownGameDirectory"));
                 try
                 {
-                    updateStatus.Text = "Asking the game to save before updating…";
+                    updateStatus.Text = Ui.Get("Updates.Saving");
                     await control.SaveAsync(() => process.HasExited);
                     new UpdateResume(gameDirectory, control.SavePath, runningAchievementsLocalOnly).Write(root);
-                    updateStatus.Text = "Save confirmed. Closing the game…";
+                    updateStatus.Text = Ui.Get("Updates.ClosingGame");
                     await control.RequestAsync("quit", () => process.HasExited);
                     using CancellationTokenSource exitTimeout = new(TimeSpan.FromSeconds(30));
                     await process.WaitForExitAsync(exitTimeout.Token);
@@ -257,31 +257,31 @@ internal sealed partial class LauncherWindow
                         }
                         catch (Exception cancelException)
                         {
-                            status.Text = "Could not resume the game after the failed update request: " + cancelException.Message;
+                            status.Text = Ui.Get("Updates.ResumeFailed", cancelException.Message);
                         }
                     }
                     if (UpdateResume.TryDelete(root) is string warning)
                     {
                         status.Text = warning;
                     }
-                    throw new InvalidOperationException("Automatic update stopped: " + exception.Message + "\nPlease finish the game yourself, close it, and install the update. The downloaded package has been kept.", exception);
+                    throw new InvalidOperationException(Ui.Get("Updates.AutomaticStopped", exception.Message), exception);
                 }
             }
             updateStatus.Foreground = LauncherSuccess;
-            updateStatus.Text = "Starting the installer. Memoria will restart automatically…";
+            updateStatus.Text = Ui.Get("Updates.StartingInstaller");
             await UpdateInstaller.StartHelperAsync(root);
             closingForUpdate = true;
             Close();
         }
         catch (OperationCanceledException)
         {
-            updateStatus.Text = "Download cancelled. The installed game remains available for offline play.";
+            updateStatus.Text = Ui.Get("Updates.CancelledOffline");
         }
         catch (Exception exception)
         {
             updateStatus.Foreground = LauncherProblem;
-            updateStatus.Text = "Update failed: " + exception.Message;
-            await ShowErrorAsync("Could not install the update.", exception);
+            updateStatus.Text = Ui.Get("Updates.Failed", exception.Message);
+            await ShowErrorAsync(Ui.Get("Updates.InstallFailed"), exception);
         }
         finally
         {

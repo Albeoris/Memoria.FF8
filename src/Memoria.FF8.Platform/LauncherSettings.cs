@@ -9,6 +9,7 @@ public sealed record LauncherSettings(string? LastGameDirectory = null, bool Ach
     public string[]? PreviousCustomModsDirectories { get; init; }
     public GameLanguageChoice? LanguageChoice { get; init; }
     public bool LanguageOfferDeclined { get; init; }
+    public string? InterfaceLanguage { get; init; }
 
     public GameLanguageChoice? LanguageChoiceFor(string installationDirectory)
     {

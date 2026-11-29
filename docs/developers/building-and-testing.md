@@ -99,6 +99,12 @@ Ordinary builds use the checked-in compiled title shader. Shader regeneration an
 
 Application icons are checked in as ICO, ICNS, alpha BMP and PNG sizes from 16 to 1024 pixels. Their [generator](../../Artwork/Application/README.md) uses the same silver lion vector contours as the title screen. Native game windows load the embedded alpha BMP; Windows additionally selects small and large ICO images for its window metrics. Linux game and launcher window classes default to `org.memoria.ff8`, matching the desktop entry; explicit SDL window-class environment overrides are preserved.
 
+## Launcher localization
+
+Keep user-facing launcher text in [the launcher resource catalogs](../../src/Memoria.Launcher/Localization). Add the same semantic key to all seven `.resx` files and use `Ui.Get` with numbered format arguments for dynamic text. Translators can reorder arguments. Store settings and selection keys as stable identifiers, and display mod-supplied text in its source language.
+
+The launcher embeds the catalogs in its main assembly to preserve the package layout on every platform. The launcher tests verify that the embedded catalogs contain the same keys and compatible formats.
+
 ## Distribution checks
 
 ```powershell

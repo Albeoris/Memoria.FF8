@@ -11,13 +11,13 @@ internal sealed record GraphicsRestartRecovery(string StatePath, string Sha256)
     {
         if (!Path.IsPathFullyQualified(StatePath) || Path.GetExtension(StatePath) != ".ff8state" || Sha256.Length != 64 || !Sha256.All(Uri.IsHexDigit))
         {
-            throw new InvalidDataException("The preserved graphics restart save has an invalid path or hash.");
+            throw new InvalidDataException(Ui.Get("Dialogs.GameRecoveryInvalid"));
         }
         UpdateInstaller.RejectLinks(StatePath);
         using FileStream stream = File.OpenRead(StatePath);
         if (stream.Length == 0 || !Convert.ToHexString(SHA256.HashData(stream)).Equals(Sha256, StringComparison.OrdinalIgnoreCase))
         {
-            throw new InvalidDataException("The preserved graphics restart save changed. Select a known save manually; the current file has been retained.");
+            throw new InvalidDataException(Ui.Get("Dialogs.GameRecoveryChanged"));
         }
         start.ArgumentList.Add("--state");
         start.ArgumentList.Add(StatePath);
@@ -80,7 +80,7 @@ internal sealed class GameProcessDiagnostics : IDisposable
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                logWarning = $"Could not save the game log: {exception.Message}";
+                logWarning = Ui.Get("Dialogs.GameLogSaveFailed", exception.Message);
             }
         }
         if (log is not null)
@@ -124,8 +124,8 @@ internal sealed class GameProcessDiagnostics : IDisposable
         {
             lock (gate)
             {
-                logWarning = $"Could not read game {source}: {exception.Message}";
-                WriteLog("launcher", logWarning);
+                logWarning = Ui.Get("Dialogs.GameLogReadFailed", source, exception.Message);
+                WriteLog("launcher", $"Could not read game {source}: {exception.Message}");
             }
         }
     }
@@ -184,29 +184,29 @@ internal sealed class GameProcessDiagnostics : IDisposable
         {
             WriteLog("launcher", $"Exited {DateTimeOffset.Now:O}; code {exitCode} (0x{unchecked((uint)exitCode):X8}){Environment.NewLine}");
             CloseLog();
-            string location = LogPath is null ? "No game log could be saved." : $"Game log: {LogPath}";
+            string location = LogPath is null ? Ui.Get("Dialogs.GameNoLog") : Ui.Get("Dialogs.GameLogLocation", LogPath);
             if (logWarning is not null)
             {
                 location += Environment.NewLine + logWarning;
             }
             if (exitCode == 0)
             {
-                return $"The game has closed. Ready to play again.{Environment.NewLine}{location}";
+                return Ui.Get("Dialogs.GameClosed", Environment.NewLine, location);
             }
             string details = errorTail.ToString().Trim();
             if (details.Length == 0)
             {
-                details = "The process ended without reporting an error.";
+                details = Ui.Get("Dialogs.GameNoErrorOutput");
                 if (outputTail.Length > 0)
                 {
-                    details += $"{Environment.NewLine}Last console output:{Environment.NewLine}{outputTail.ToString().Trim()}";
+                    details += Ui.Get("Dialogs.GameLastOutput", Environment.NewLine, outputTail.ToString().Trim());
                 }
             }
             else
             {
-                details = $"Last error output:{Environment.NewLine}{details}";
+                details = Ui.Get("Dialogs.GameLastError", Environment.NewLine, details);
             }
-            return $"The game exited with code {exitCode} (0x{unchecked((uint)exitCode):X8}).{Environment.NewLine}{details}{Environment.NewLine}{Environment.NewLine}{location}";
+            return Ui.Get("Dialogs.GameExitCode", exitCode, unchecked((uint)exitCode), Environment.NewLine, details, location);
         }
     }
 
@@ -225,7 +225,7 @@ internal sealed class GameProcessDiagnostics : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            logWarning = $"The game log is incomplete: {exception.Message}";
+            logWarning = Ui.Get("Dialogs.GameLogIncomplete", exception.Message);
             CloseLog();
         }
     }
@@ -254,7 +254,7 @@ internal sealed class GameProcessDiagnostics : IDisposable
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            logWarning = $"The game log is incomplete: {exception.Message}";
+            logWarning = Ui.Get("Dialogs.GameLogIncomplete", exception.Message);
         }
     }
 

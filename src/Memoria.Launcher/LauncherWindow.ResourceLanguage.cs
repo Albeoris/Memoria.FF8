@@ -43,7 +43,7 @@ internal sealed partial class LauncherWindow
                 available = new(GameInstallationSelection.ResolveEdition(selected.Directory), null, []);
                 if (Equals(installations.SelectedItem, selected))
                 {
-                    status.Text = "Could not detect installed resource languages: " + exception.Message;
+                    status.Text = Ui.Get("Mods.ResourceDetectionFailed", exception.Message);
                 }
             }
             finally

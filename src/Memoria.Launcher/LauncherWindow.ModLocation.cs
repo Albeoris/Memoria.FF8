@@ -8,21 +8,31 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private sealed record LauncherModLocationOption(ModInstallationLocation Location, string Label)
+    private sealed record LauncherModLocationOption(ModInstallationLocation Location)
     {
-        public override string ToString() => Label;
+        public override string ToString()
+        {
+            return Location switch
+            {
+                ModInstallationLocation.Memoria => Ui.Get("Mods.MemoriaFolder"),
+                ModInstallationLocation.Game => Ui.Get("Mods.GameFolder"),
+                ModInstallationLocation.UserData => OperatingSystem.IsWindows() ? "AppData" : Ui.Get("Mods.UserDataFolder"),
+                ModInstallationLocation.Custom => Ui.Get("Mods.CustomFolder"),
+                _ => Location.ToString()
+            };
+        }
     }
 
     private static readonly LauncherModLocationOption[] LauncherModLocationOptions =
     [
-        new(ModInstallationLocation.Memoria, "Memoria folder"),
-        new(ModInstallationLocation.Game, "Game folder"),
-        new(ModInstallationLocation.UserData, OperatingSystem.IsWindows() ? "AppData" : "User data"),
-        new(ModInstallationLocation.Custom, "Custom folder")
+        new(ModInstallationLocation.Memoria),
+        new(ModInstallationLocation.Game),
+        new(ModInstallationLocation.UserData),
+        new(ModInstallationLocation.Custom)
     ];
 
     private readonly ComboBox launcherModLocation = new() { ItemsSource = LauncherModLocationOptions, MinWidth = 144, MinHeight = 32 };
-    private readonly Button launcherModBrowseLocation = LauncherModButton("Browse…");
+    private readonly Button launcherModBrowseLocation = LauncherModButton(Ui.Get("Mods.Browse"));
     private readonly TextBlock launcherModLocationPath = new() { Foreground = LauncherMuted, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private LauncherSettings launcherModLocationSettings = new();
     private bool changingLauncherModLocation;
@@ -33,7 +43,7 @@ internal sealed partial class LauncherWindow
         ResetLauncherModLocationSelection();
 
         Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), ColumnSpacing = 8 };
-        row.Children.Add(new TextBlock { Text = "Install mods in", VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = Ui.Get("Mods.InstallModsIn"), VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(launcherModLocation, 1);
         row.Children.Add(launcherModLocation);
         Grid.SetColumn(launcherModLocationPath, 2);
@@ -41,8 +51,8 @@ internal sealed partial class LauncherWindow
         Grid.SetColumn(launcherModBrowseLocation, 3);
         row.Children.Add(launcherModBrowseLocation);
 
-        AutomationProperties.SetName(launcherModLocation, "Mod install location");
-        AutomationProperties.SetName(launcherModBrowseLocation, "Browse for a custom mod install folder");
+        AutomationProperties.SetName(launcherModLocation, Ui.Get("Mods.InstallLocation"));
+        AutomationProperties.SetName(launcherModBrowseLocation, Ui.Get("Mods.BrowseCustomLocation"));
         launcherModLocation.SelectionChanged += async (_, _) =>
         {
             if (!changingLauncherModLocation && launcherModLocation.SelectedItem is LauncherModLocationOption option)
@@ -105,7 +115,7 @@ internal sealed partial class LauncherWindow
             string? customDirectory = null;
             if (location == ModInstallationLocation.Custom)
             {
-                customDirectory = await PickFolderAsync("Select a mod install folder", launcherModLocationSettings.CustomModsDirectory ?? launcherModLocationPath.Text, "Select a local folder for mods.");
+                customDirectory = await PickFolderAsync(Ui.Get("Mods.SelectModFolder"), launcherModLocationSettings.CustomModsDirectory ?? launcherModLocationPath.Text, Ui.Get("Mods.SelectLocalModFolder"));
                 if (customDirectory is null || busy || runningGame is not null)
                 {
                     return;
@@ -126,7 +136,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
-            launcherModActionStatus.Text = "Could not change the mod install location. " + exception.Message;
+            launcherModActionStatus.Text = Ui.Get("Mods.InstallLocationFailed", exception.Message);
             launcherModActionStatus.IsVisible = true;
         }
         finally

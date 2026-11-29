@@ -20,10 +20,12 @@ internal static class Program
     internal static UpdateResume? Resume { get; private set; }
     internal static ErrorIncident? StartupIncident { get; private set; }
     internal static string? MigrationWarning { get; private set; }
+    internal static bool RestartRequested { get; set; }
 
     [STAThread]
     private static int Main(string[] arguments)
     {
+        Ui.Initialize(LauncherSettings.Load(LauncherSettings.DefaultPath).InterfaceLanguage);
         if (arguments.FirstOrDefault() == CrashReportArgument)
         {
             try
@@ -48,6 +50,11 @@ internal static class Program
         try
         {
             RunLauncher(arguments);
+            // RunLauncher releases the installation mutex before the replacement process starts.
+            if (RestartRequested)
+            {
+                using Process process = Process.Start(CreateLauncherStartInfo()) ?? throw new InvalidOperationException(Ui.Get("Core.RestartLauncherError"));
+            }
             return 0;
         }
         catch (Exception exception)
@@ -69,12 +76,7 @@ internal static class Program
             incident.Persist();
 
             // Run the report dialog in a fresh process with its own Avalonia dispatcher.
-            string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the launcher executable.");
-            ProcessStartInfo start = new(executable) { UseShellExecute = false };
-            if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
-            {
-                start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, typeof(Program).Assembly.GetName().Name + ".dll"));
-            }
+            ProcessStartInfo start = CreateLauncherStartInfo();
             start.ArgumentList.Add(CrashReportArgument);
             start.ArgumentList.Add(incident.Id);
             using Process? reporter = Process.Start(start);
@@ -84,6 +86,17 @@ internal static class Program
             Console.Error.WriteLine("Could not open or preserve the launcher crash report: " + reportFailure);
             Console.Error.WriteLine(exception);
         }
+    }
+
+    private static ProcessStartInfo CreateLauncherStartInfo()
+    {
+        string executable = Environment.ProcessPath ?? throw new InvalidOperationException("Cannot locate the launcher executable.");
+        ProcessStartInfo start = new(executable) { UseShellExecute = false };
+        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        {
+            start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, typeof(Program).Assembly.GetName().Name + ".dll"));
+        }
+        return start;
     }
 
     private static int ShowCrashReport(string[] arguments)
@@ -97,7 +110,7 @@ internal static class Program
         {
             return 1;
         }
-        StartupError = "The Memoria launcher closed unexpectedly. You can review the error and prepare a report for GitHub.";
+        StartupError = Ui.Get("Core.LauncherCrash");
         RunDesktop();
         return 0;
     }
@@ -128,7 +141,7 @@ internal static class Program
             }
             if (!acquired)
             {
-                StartupError = "Memoria's launcher is already open for this installation.";
+                StartupError = Ui.Get("Core.AlreadyOpen");
             }
             else
             {
@@ -151,7 +164,7 @@ internal static class Program
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
                 {
-                    MigrationWarning = "Girl Next Door migration will retry on the next start. " + exception.Message;
+                    MigrationWarning = Ui.Get("Core.MigrationWarning", exception.Message);
                     Console.Error.WriteLine(MigrationWarning);
                 }
                 if (arguments.Length > 0)
@@ -175,7 +188,7 @@ internal static class Program
             {
                 Console.Error.WriteLine("Could not preserve launcher incident: " + captureFailure.Message);
             }
-            StartupError = "Memoria could not complete startup or installation. " + exception.Message + "\nIf update recovery failed, keep the .memoria-update folder and its backups, close running game processes, and start the launcher again.";
+            StartupError = Ui.Get("Core.StartupError", exception.Message);
         }
         try
         {
@@ -209,6 +222,9 @@ internal sealed class LauncherApplication : Application
     {
         RequestedThemeVariant = ThemeVariant.Light;
         Styles.Add(new FluentTheme());
+        Resources["StringTextFlyoutCutText"] = Ui.Get("Core.Cut");
+        Resources["StringTextFlyoutCopyText"] = Ui.Get("Core.Copy");
+        Resources["StringTextFlyoutPasteText"] = Ui.Get("Core.Paste");
         Styles.Add(new Style(selector => selector.OfType<ListBox>())
         {
             Setters =

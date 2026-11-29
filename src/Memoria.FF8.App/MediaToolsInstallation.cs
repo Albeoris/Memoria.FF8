@@ -87,11 +87,20 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
         return directory;
     }
 
-    private static string ManualInstructions(string directory, string? archiveName = null)
+    private static string ManualInstructions(string directory, string? archiveName = null, Func<string, object?[], string>? localize = null)
     {
-        string tools = OperatingSystem.IsWindows() ? "ffmpeg.exe and ffprobe.exe" : "ffmpeg and ffprobe";
-        string source = OperatingSystem.IsMacOS() ? $"Obtain trusted FFmpeg tools built for macOS {HostArchitecture}; the launcher's FFmpeg setup can download a pinned prebuilt LGPL package or build one from the official source release. See https://ffmpeg.org/download.html and retain the matching source/license information." : $"Download {archiveName ?? (OperatingSystem.IsWindows() ? "ffmpeg-master-latest-win64-lgpl.zip" : "ffmpeg-master-latest-linux64-lgpl.tar.xz")} (x64, LGPL, static) from {LatestReleaseUrl}.";
-        return $"Continuing without FFmpeg video playback (and replacement audio decoding).\nManual installation: {source}\nPlace {tools} in:\n{directory}\nKeep copyright, license and other notices alongside the tools. Use native {HostArchitecture} builds with a reported build configuration that does not enable GPL or nonfree components. On Unix, grant executable permission to both tools. Movie-dependent scenes may require FFmpeg to continue.";
+        string extension = OperatingSystem.IsWindows() ? ".exe" : "";
+        string tools = Message(localize, "FfmpegManualTools", $"{"ffmpeg" + extension} and {"ffprobe" + extension}");
+        string archive = archiveName ?? (OperatingSystem.IsWindows() ? "ffmpeg-master-latest-win64-lgpl.zip" : "ffmpeg-master-latest-linux64-lgpl.tar.xz");
+        string source = OperatingSystem.IsMacOS()
+            ? Message(localize, "FfmpegManualMac", $"Obtain trusted FFmpeg tools built for macOS {HostArchitecture}; the launcher's FFmpeg setup can download a pinned prebuilt LGPL package or build one from the official source release. See {"https://ffmpeg.org/download.html"} and retain the matching source/license information.")
+            : Message(localize, "FfmpegManualDownload", $"Download {archive} (x64, LGPL, static) from {LatestReleaseUrl}.");
+        return Message(localize, "FfmpegManual", $"Continuing without FFmpeg video playback (and replacement audio decoding).\nManual installation: {source}\nPlace {tools} in:\n{directory}\nKeep copyright, license and other notices alongside the tools. Use native {HostArchitecture} builds with a reported build configuration that does not enable GPL or nonfree components. On Unix, grant executable permission to both tools. Movie-dependent scenes may require FFmpeg to continue.");
+    }
+
+    private static string Message(Func<string, object?[], string>? localize, string key, FormattableString message)
+    {
+        return localize is null ? message.ToString() : localize(key, message.GetArguments());
     }
 
     private static string HostArchitecture => RuntimeInformation.ProcessArchitecture == Architecture.Arm64 ? "arm64 (Apple Silicon)" : "x64";
@@ -110,11 +119,11 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
         return ManagedDirectory(ApplicationPaths.Current);
     }
 
-    public static Task<string> ResolveDirectoryAsync(string? directory = null, Action<string>? report = null, CancellationToken cancellationToken = default)
+    public static Task<string> ResolveDirectoryAsync(string? directory = null, Action<string>? report = null, CancellationToken cancellationToken = default, Func<string, object?[], string>? localize = null)
     {
         string? configured = directory ?? Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS");
         MediaToolsDiscoveryOptions sources = new(ManagedDirectory(ApplicationPaths.Current), configured, Environment.GetEnvironmentVariable("PATH"));
-        return ResolveDirectoryAsync(sources, candidate => ToolNames.All(tool => File.Exists(ResolveExecutable(candidate, tool))), (candidate, token) => ValidateAsync(candidate, report, token), cancellationToken);
+        return ResolveDirectoryAsync(sources, candidate => ToolNames.All(tool => File.Exists(ResolveExecutable(candidate, tool))), (candidate, token) => ValidateAsync(candidate, report, token, localize), cancellationToken);
     }
 
     internal static Task<string> ResolveDirectoryAsync(MediaToolsDiscoveryOptions sources, Func<string, bool> hasPair, Func<string, CancellationToken, Task<bool>> validate, CancellationToken cancellationToken = default)
@@ -190,7 +199,7 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
         return false;
     }
 
-    public async Task<bool> EnsureAsync(string directory, Func<string, bool> consent, Action<string> report, Action<MediaToolsProgress>? progress = null, CancellationToken cancellationToken = default)
+    public async Task<bool> EnsureAsync(string directory, Func<string, bool> consent, Action<string> report, Action<MediaToolsProgress>? progress = null, CancellationToken cancellationToken = default, Func<string, object?[], string>? localize = null)
     {
         try
         {
@@ -200,19 +209,19 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
             }
             if (IsUnmanagedPathDirectory(directory))
             {
-                report("Automatic FFmpeg setup cannot replace files in a system PATH directory. Select an LGPL pair or choose a separate managed/user media-tools directory.");
+                report(Message(localize, "FfmpegSystemPath", $"Automatic FFmpeg setup cannot replace files in a system PATH directory. Select an LGPL pair or choose a separate managed/user media-tools directory."));
                 return false;
             }
             Directory.CreateDirectory(directory);
             if (HostPlatforms.IsMacRuntime(options.RuntimeIdentifier))
             {
-                report(ManualInstructions(directory));
+                report(ManualInstructions(directory, localize: localize));
                 return false;
             }
             string prompt = $"FFmpeg is required for video playback and replacement audio files. Download the {options.RuntimeIdentifier} LGPL static build ({options.ArchiveName}) directly from BtbN/FFmpeg-Builds?\n\nSource: {options.ReleaseUrl}\nInstall to: {directory}\n\nFFmpeg is a separate third-party dependency licensed under LGPL. Its license notices will be kept with the tools. You can continue without installing it.";
             if (consent(prompt))
             {
-                report("Downloading and verifying FFmpeg. The download may take several minutes.");
+                report(Message(localize, "FfmpegDownloadStarting", $"Downloading and verifying FFmpeg. The download may take several minutes."));
                 await InstallAsync(directory, progress, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 return true;
@@ -224,9 +233,9 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
         {
-            report($"FFmpeg installation failed: {exception.Message}");
+            report(Message(localize, "FfmpegInstallError", $"FFmpeg installation failed: {exception.Message}"));
         }
-        report(ManualInstructions(directory, options.ArchiveName));
+        report(ManualInstructions(directory, options.ArchiveName, localize));
         return false;
     }
 
@@ -507,9 +516,9 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
 
     public static Task<bool> ValidateAsync(string directory) => ValidateAsync(directory, report: null);
 
-    public static Task<bool> ValidateAsync(string directory, Action<string>? report, CancellationToken cancellationToken = default) => Task.Run(() => ValidateToolsAsync(directory, IsHostExecutable, ProbeAsync, report, cancellationToken), cancellationToken);
+    public static Task<bool> ValidateAsync(string directory, Action<string>? report, CancellationToken cancellationToken = default, Func<string, object?[], string>? localize = null) => Task.Run(() => ValidateToolsAsync(directory, IsHostExecutable, ProbeAsync, report, cancellationToken, localize), cancellationToken);
 
-    internal static async Task<bool> ValidateToolsAsync(string directory, Func<string, bool> isNativeExecutable, Func<string, CancellationToken, Task<MediaToolProbeResult>> probe, Action<string>? report = null, CancellationToken cancellationToken = default)
+    internal static async Task<bool> ValidateToolsAsync(string directory, Func<string, bool> isNativeExecutable, Func<string, CancellationToken, Task<MediaToolProbeResult>> probe, Action<string>? report = null, CancellationToken cancellationToken = default, Func<string, object?[], string>? localize = null)
     {
         foreach (string tool in ToolNames)
         {
@@ -517,7 +526,7 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
             string path = ResolveExecutable(directory, tool);
             if (!isNativeExecutable(path))
             {
-                report?.Invoke($"{tool} is missing or is not a native {HostArchitecture} executable for this platform: {path}. Select a complete matching FFmpeg/FFprobe LGPL pair.");
+                report?.Invoke(Message(localize, "FfmpegNativeMissing", $"{tool} is missing or is not a native {HostArchitecture} executable for this platform: {path}. Select a complete matching FFmpeg/FFprobe LGPL pair."));
                 return false;
             }
             try
@@ -527,18 +536,18 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
                 string[] lines = output.Split('\n').Select(line => line.Trim()).ToArray();
                 if (result.ExitCode != 0 || !lines.Any(line => line.StartsWith(tool + " version ", StringComparison.Ordinal)))
                 {
-                    report?.Invoke($"{tool} did not report a successful FFmpeg tool version. Install a matching native {HostArchitecture} LGPL pair.");
+                    report?.Invoke(Message(localize, "FfmpegVersionError", $"{tool} did not report a successful FFmpeg tool version. Install a matching native {HostArchitecture} LGPL pair."));
                     return false;
                 }
                 string[] configurations = lines.Where(line => line.StartsWith("configuration:", StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (configurations.Length == 0)
                 {
-                    report?.Invoke($"{tool} did not report its build configuration. Its LGPL/nonfree policy cannot be verified; install a build that reports configuration with -version.");
+                    report?.Invoke(Message(localize, "FfmpegNoBuildConfig", $"{tool} did not report its build configuration. Its LGPL/nonfree policy cannot be verified; install a build that reports configuration with -version."));
                     return false;
                 }
                 if (Regex.IsMatch(output, "(?:^|[\\s'\"])--enable-(?:gpl|nonfree)(?:$|[\\s'\"=])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                 {
-                    report?.Invoke($"{tool} enables GPL or nonfree components. Memoria requires an LGPL build without --enable-gpl or --enable-nonfree; select another pair or use the checked managed installer.");
+                    report?.Invoke(Message(localize, "FfmpegLicenseError", $"{tool} enables GPL or nonfree components. Memoria requires an LGPL build without --enable-gpl or --enable-nonfree; select another pair or use the checked managed installer."));
                     return false;
                 }
             }
@@ -548,7 +557,7 @@ internal sealed class MediaToolsInstallation(HttpClient client, FfmpegDownloadOp
             }
             catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or IOException or OperationCanceledException or InvalidOperationException)
             {
-                report?.Invoke($"Could not validate {tool}: {exception.Message}. Check executable permissions and install a native {HostArchitecture} LGPL pair.");
+                report?.Invoke(Message(localize, "FfmpegValidationError", $"Could not validate {tool}: {exception.Message}. Check executable permissions and install a native {HostArchitecture} LGPL pair."));
                 return false;
             }
         }

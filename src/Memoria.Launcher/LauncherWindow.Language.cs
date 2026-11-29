@@ -18,7 +18,7 @@ namespace Memoria.Launcher;
 internal sealed partial class LauncherWindow
 {
     private readonly Button gameLanguage = new() { IsEnabled = false, MinHeight = 32, Padding = new Thickness(12, 4), Background = LauncherBackground };
-    private readonly TextBlock gameLanguageTitle = new() { Text = "Choose language…", Foreground = LauncherText };
+    private readonly TextBlock gameLanguageTitle = new() { Text = Ui.Get("Mods.ChooseLanguage"), Foreground = LauncherText };
     private readonly TextBlock gameLanguageUpdate = new() { IsVisible = false, FontSize = 11, Foreground = LauncherSuccess };
 
     private GameLanguageProfile? LauncherLanguageProfile => EffectiveResourceLanguage is { } language ? new(selectedResourceLanguages.Edition.ToString(), language) : null;
@@ -27,8 +27,8 @@ internal sealed partial class LauncherWindow
     {
         gameLanguage.Content = new StackPanel { Spacing = 2, Children = { gameLanguageTitle, gameLanguageUpdate } };
         gameLanguage.Click += async (_, _) => await OpenGameLanguagesAsync();
-        ToolTip.SetTip(gameLanguage, "Choose an original edition or a translation for the selected installation.");
-        TextBlock label = new() { Text = "Language", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
+        ToolTip.SetTip(gameLanguage, Ui.Get("Mods.LanguageHelp"));
+        TextBlock label = new() { Text = Ui.Get("Mods.Language"), VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
         AutomationProperties.SetLabeledBy(gameLanguage, label);
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { label, gameLanguage } };
     }
@@ -38,7 +38,7 @@ internal sealed partial class LauncherWindow
         GameLanguageProfile? profile = LauncherLanguageProfile;
         gameLanguage.IsEnabled = !busy && profile is not null;
         string? tag = selectedLanguageChoice?.Profile == profile ? selectedLanguageChoice?.DisplayTag : profile?.ResourceLanguage;
-        gameLanguageTitle.Text = tag is not null ? LanguageName(tag) + "…" : "Choose language…";
+        gameLanguageTitle.Text = tag is not null ? LanguageName(tag) + "…" : Ui.Get("Mods.ChooseLanguage");
 
         string? update = null;
         if (selectedLanguageChoice?.PackageId is not null && profile is not null && launcherModTarget is { } target && target.Profile == profile
@@ -49,7 +49,7 @@ internal sealed partial class LauncherWindow
                 .FirstOrDefault(offer => offer.CanUpdate && IsCurrentGameLanguage(offer));
             if (offer is { Release: { } release, Version: { } version })
             {
-                update = release.CompareVersion(version) is > 0 ? $"Update to {release.Version}" : "Update available";
+                update = release.CompareVersion(version) is > 0 ? Ui.Get("Mods.UpdateTo", release.Version) : Ui.Get("Mods.UpdateAvailable");
             }
         }
         gameLanguageUpdate.Text = update;
@@ -76,11 +76,11 @@ internal sealed partial class LauncherWindow
         }
         launcherMods?.RequestRefresh();
         PollLauncherMods();
-        Window dialog = new() { Title = "Game language", Width = 690, Height = 560, MinWidth = 410, MinHeight = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
+        Window dialog = new() { Title = Ui.Get("Mods.GameLanguage"), Width = 690, Height = 560, MinWidth = 410, MinHeight = 300, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         StackPanel branches = new() { Spacing = 8 };
         TextBlock notice = LauncherDescription("");
-        Button refresh = LauncherModButton("Refresh languages");
-        Button close = LauncherModButton("Close");
+        Button refresh = LauncherModButton(Ui.Get("Mods.RefreshLanguages"));
+        Button close = LauncherModButton(Ui.Get("Mods.Close"));
         close.IsCancel = true;
         close.Click += (_, _) => dialog.Close();
         refresh.Click += (_, _) =>
@@ -110,9 +110,9 @@ internal sealed partial class LauncherWindow
             }
             ModLibrarySnapshot? snapshot = launcherModLibrary?.View;
             refresh.IsEnabled = snapshot is not null && !snapshot.Catalog.IsRefreshing;
-            notice.Text = !selectedInstallationPlayable ? "This installation can be inspected, but the engine cannot play it."
-                : snapshot?.Catalog.IsRefreshing == true ? "Refreshing language listings…"
-                : snapshot?.Catalog.Error is not null ? "Catalog refresh was incomplete. Showing saved listings and local packages."
+            notice.Text = !selectedInstallationPlayable ? Ui.Get("Mods.InspectionOnly")
+                : snapshot?.Catalog.IsRefreshing == true ? Ui.Get("Mods.RefreshingLanguages")
+                : snapshot?.Catalog.Error is not null ? Ui.Get("Mods.IncompleteRefresh")
                 : launcherModInitializationError ?? "";
             notice.IsVisible = notice.Text.Length > 0;
             IReadOnlyList<RemoteModEntry> entries = snapshot?.LanguageEntries ?? [];
@@ -131,7 +131,7 @@ internal sealed partial class LauncherWindow
             {
                 bool activeLanguage = group.Offers.Any(IsCurrentGameLanguage);
                 StackPanel editions = new() { Spacing = 8, Margin = new Thickness(12, 4, 4, 4) };
-                TextBlock heading = new() { Text = group.Label, Foreground = activeLanguage ? LauncherSuccess : LauncherText };
+                TextBlock heading = new() { Text = LanguageGroupLabel(group), Foreground = activeLanguage ? LauncherSuccess : LauncherText };
                 Expander branch = new() { Header = heading, Tag = group.DisplayTag, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = editions };
                 branch.IsExpanded = expanded.Contains(group.DisplayTag) || initial && activeLanguage;
                 foreach (GameLanguageOffer offer in group.Offers)
@@ -147,14 +147,14 @@ internal sealed partial class LauncherWindow
                     StackPanel commands = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
                     if (!active)
                     {
-                        Button select = LauncherModButton(offer.RequiresAcquisition ? "Download and select…" : "Select…");
+                        Button select = LauncherModButton(offer.RequiresAcquisition ? Ui.Get("Mods.DownloadAndSelect") : Ui.Get("Mods.SelectLanguage"));
                         select.IsEnabled = canApply;
                         select.Click += async (_, _) => await ReviewAndApplyAsync(offer, update: false);
                         commands.Children.Add(select);
                     }
                     if (offer.CanUpdate)
                     {
-                        Button update = LauncherModButton("Update and select…");
+                        Button update = LauncherModButton(Ui.Get("Mods.UpdateAndSelect"));
                         update.IsEnabled = canApply;
                         update.Click += async (_, _) => await ReviewAndApplyAsync(offer, update: true);
                         commands.Children.Add(update);
@@ -162,10 +162,10 @@ internal sealed partial class LauncherWindow
                     if (offer.InstalledPackage is { Status: not ModEffectiveStatus.Active } package && package.Id != selectedLanguageChoice?.PackageId
                         && offer.Release is { } release && snapshot?.LanguageInstallations.Any(item => item.SourceId == release.SourceId && item.Id == release.Id && item.CanUninstall) == true)
                     {
-                        Button remove = LauncherModButton("Uninstall…");
+                        Button remove = LauncherModButton(Ui.Get("Mods.UninstallLanguage"));
                         remove.Click += async (_, _) =>
                         {
-                            if (await LauncherDialogs.ConfirmAsync(dialog, "Uninstall language package", $"Remove {release.Name}? This removes every language edition supplied by the package."))
+                            if (await LauncherDialogs.ConfirmAsync(dialog, Ui.Get("Mods.UninstallLanguageTitle"), Ui.Get("Mods.UninstallLanguageBody", release.Name)))
                             {
                                 launcherModLibrary?.Uninstall(release);
                             }
@@ -191,15 +191,15 @@ internal sealed partial class LauncherWindow
             interacting = true;
             try
             {
-                if (!await LauncherDialogs.ConfirmAsync(dialog, "Review language change", LanguageConfirmation(offer, profile, update)))
+                if (!await LauncherDialogs.ConfirmAsync(dialog, Ui.Get("Mods.ReviewLanguageChange"), LanguageConfirmation(offer, profile, update)))
                 {
                     return;
                 }
                 using CancellationTokenSource cancellation = new();
-                Window progress = new() { Title = "Changing game language", Width = 450, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
-                Button stop = LauncherModButton("Cancel");
-                TextBlock detail = LauncherDescription("Preparing language and required packages…");
-                TextBlock package = LauncherDescription(offer.Title);
+                Window progress = new() { Title = Ui.Get("Mods.ChangingLanguage"), Width = 450, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false };
+                Button stop = LauncherModButton(Ui.Get("Mods.Cancel"));
+                TextBlock detail = LauncherDescription(Ui.Get("Mods.PreparingLanguage"));
+                TextBlock package = LauncherDescription(LanguageOfferTitle(offer));
                 TextBlock amount = LauncherDescription("");
                 amount.IsVisible = false;
                 ProgressBar bar = new() { IsIndeterminate = true };
@@ -213,7 +213,7 @@ internal sealed partial class LauncherWindow
                         return;
                     }
                     stop.IsEnabled = false;
-                    detail.Text = "Cancelling language change…";
+                    detail.Text = Ui.Get("Mods.CancellingLanguage");
                     if (bar.IsIndeterminate)
                     {
                         bar.IsVisible = false;
@@ -228,31 +228,31 @@ internal sealed partial class LauncherWindow
                     }
                     detail.Text = transfer.Phase switch
                     {
-                        LanguageAcquisitionPhase.Downloading => "Downloading language packages…",
-                        LanguageAcquisitionPhase.Verifying => "Verifying language package…",
-                        LanguageAcquisitionPhase.Installing => "Installing language package…",
-                        _ => "Preparing language and required packages…"
+                        LanguageAcquisitionPhase.Downloading => Ui.Get("Mods.DownloadingLanguages"),
+                        LanguageAcquisitionPhase.Verifying => Ui.Get("Mods.VerifyingLanguage"),
+                        LanguageAcquisitionPhase.Installing => Ui.Get("Mods.InstallingLanguage"),
+                        _ => Ui.Get("Mods.PreparingLanguage")
                     };
-                    package.Text = transfer.MemberName.Length > 0 ? $"Package: {transfer.MemberName}" : offer.Title;
+                    package.Text = transfer.MemberName.Length > 0 ? Ui.Get("Mods.LanguageTransferPackage", transfer.MemberName) : LanguageOfferTitle(offer);
                     double receivedMiB = transfer.DownloadedBytes / 1048576d;
                     if (transfer.TotalBytes is > 0)
                     {
                         double fraction = Math.Clamp((double)transfer.DownloadedBytes / transfer.TotalBytes.Value, 0, 1);
                         bar.Value = fraction * 100;
                         bar.IsIndeterminate = false;
-                        amount.Text = $"{receivedMiB:N1} / {transfer.TotalBytes.Value / 1048576d:N1} MiB · {fraction:P1}";
+                        amount.Text = Ui.Get("Mods.LanguageTransferProgress", receivedMiB, transfer.TotalBytes.Value / 1048576d, fraction);
                     }
                     else
                     {
                         bar.IsIndeterminate = true;
-                        amount.Text = $"{receivedMiB:N1} MiB received";
+                        amount.Text = Ui.Get("Mods.LanguageTransferReceived", receivedMiB);
                     }
                     amount.IsVisible = true;
                 });
                 void ShowApplying()
                 {
                     applying = true;
-                    detail.Text = "Applying language…";
+                    detail.Text = Ui.Get("Mods.ApplyingLanguage");
                     package.Text = offer.Title;
                     bar.IsIndeterminate = true;
                     amount.IsVisible = false;
@@ -290,7 +290,7 @@ internal sealed partial class LauncherWindow
                 }
                 if (error is not null)
                 {
-                    await LauncherDialogs.ShowAsync(dialog, "Could not change game language", error);
+                    await LauncherDialogs.ShowAsync(dialog, Ui.Get("Mods.LanguageChangeFailed"), error);
                 }
                 if (changed)
                 {
@@ -324,7 +324,7 @@ internal sealed partial class LauncherWindow
         {
             await RecheckOfficialModSelectionAsync();
             status.Foreground = LauncherSuccess;
-            status.Text = "Language applied.";
+            status.Text = Ui.Get("Mods.LanguageApplied");
         }
     }
 
@@ -332,11 +332,11 @@ internal sealed partial class LauncherWindow
     {
         if (!selectedInstallationPlayable || !offer.CanSelect || offer.Profile is not { } profile || launcherMods is not { } mods || launcherModLibrary is not { } library)
         {
-            throw new InvalidOperationException(offer.Requirement ?? "The language is unavailable for this installation.");
+            throw new InvalidOperationException(LanguageRequirement(offer) ?? Ui.Get("Mods.LanguageUnavailable"));
         }
         if (await Task.Run(IsAnotherGameRunning, cancellationToken))
         {
-            throw new InvalidOperationException("Choose Language in the game menu or close the game before changing its language.");
+            throw new InvalidOperationException(Ui.Get("Mods.ChangeLanguageInGame"));
         }
         bool junction = profile.Edition == "Classic" && profile.ResourceLanguage == "en";
         ModPackageInstaller installer = ModLibraryProfile.CreateInstaller(mods.PrimaryModsDirectory, installation.Directory, profile.Edition, profile.ResourceLanguage, junction, mods.PreferencesDirectory);
@@ -369,13 +369,13 @@ internal sealed partial class LauncherWindow
         using IResourceSource source = GameDataSourceFactory.Open(directory, null, profile.ResourceLanguage);
         if (new GameLanguageProfile(source.Descriptor.Edition.ToString(), GameResourceLanguages.Normalize(source.Descriptor.Language) ?? source.Descriptor.Language) != profile)
         {
-            throw new InvalidDataException("The selected game profile could not be opened.");
+            throw new InvalidDataException(Ui.Get("Mods.LanguageProfileOpenFailed"));
         }
         using ModRuntime validation = new(ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), watch: false, edition: profile.Edition, language: profile.ResourceLanguage, modLocations: locations);
         bool prepared = validation.PreparePending(force: true);
         if (!validation.PendingLanguageMatches(packageId, previousId) || prepared && !validation.CommitPending())
         {
-            throw new InvalidOperationException(validation.View.Diagnostics.FirstOrDefault(diagnostic => diagnostic.PackageId == packageId)?.Message ?? "The language package did not prepare for the selected game resources.");
+            throw new InvalidOperationException(validation.View.Diagnostics.FirstOrDefault(diagnostic => diagnostic.PackageId == packageId)?.Message ?? Ui.Get("Mods.LanguagePreparationFailed"));
         }
         ModPackage? selected = validation.Catalog.Packages.FirstOrDefault(package => package.Id == packageId);
         if (selected?.Format == ModFormat.Junction)
@@ -398,7 +398,7 @@ internal sealed partial class LauncherWindow
             using LocalizationInputRevision? inputs = localization.InputRevision;
             if (localization.RequiresSelection || !localization.RequestedOrder.Contains(selected.Id, StringComparer.OrdinalIgnoreCase))
             {
-                throw new InvalidDataException("The language could not be applied to the active localization stack.");
+                throw new InvalidDataException(Ui.Get("Mods.LanguageApplyFailed"));
             }
             var knownEntries = LocalizationBindingValidation.RequiresNonFieldSourceCatalog(localization)
                 ? (native ?? LocalizationSourceExporter.ReadNonFields(directory, source.Descriptor.Language, cancellationToken)).Entries.Where(row => row.Category != "Fields").ToDictionary(row => row.Key, StringComparer.Ordinal) : null;
@@ -410,7 +410,7 @@ internal sealed partial class LauncherWindow
                 {
                     if (!artwork.TryGetValue(image.Key, out var original) || !original.SourceSha256.Equals(image.SourceSha256, StringComparison.OrdinalIgnoreCase) || original.Width != image.LogicalWidth || original.Height != image.LogicalHeight)
                     {
-                        throw new InvalidDataException($"{image.Key}: artwork does not match a supported original image in this resource profile.");
+                        throw new InvalidDataException(Ui.Get("Mods.LanguageArtworkMismatch", image.Key));
                     }
                 }
             }
@@ -429,34 +429,34 @@ internal sealed partial class LauncherWindow
     internal static string LanguageEditionSummary(GameLanguageOffer offer, bool active)
     {
         string version = offer.Version is { Length: > 0 } value ? " " + value : "";
-        string availability = !offer.CanSelect ? "Unavailable" : offer.IsInstalled ? "Installed" : "Download available";
+        string availability = !offer.CanSelect ? Ui.Get("Mods.Unavailable") : offer.IsInstalled ? Ui.Get("Mods.Installed") : Ui.Get("Mods.LanguageDownloadAvailable");
         string download = offer.RequiresAcquisition || offer.CanUpdate ? " · " + LanguageDownloadSize(offer, offer.CanUpdate) : "";
-        string update = offer.CanUpdate ? " · Update available" : "";
-        string selection = active ? " · Current" : "";
-        return $"{offer.Title}{version} · {offer.Source} · {availability}{update}{download}{selection}" + (offer.Requirement is { } required ? "\n" + required : "");
+        string update = offer.CanUpdate ? " · " + Ui.Get("Mods.UpdateAvailable") : "";
+        string selection = active ? " · " + Ui.Get("Mods.LanguageCurrent") : "";
+        return $"{LanguageOfferTitle(offer)}{version} · {LanguageOfferSource(offer)} · {availability}{update}{download}{selection}" + (LanguageRequirement(offer) is { } required ? "\n" + required : "");
     }
 
     internal static string LanguageConfirmation(GameLanguageOffer offer, GameLanguageProfile current, bool update)
     {
-        string nativeBase = offer.Profile is { } next ? $"{next.Edition} {LanguageName(next.ResourceLanguage)}" : "Unavailable";
-        string baseChange = offer.Profile != current ? $"\nSwitches base from {current.Edition} {LanguageName(current.ResourceLanguage)}." : "";
+        string nativeBase = offer.Profile is { } next ? LanguageNativeEdition(next.Edition, next.ResourceLanguage) : Ui.Get("Mods.Unavailable");
+        string baseChange = offer.Profile != current ? "\n" + Ui.Get("Mods.LanguageSwitchBase", LanguageNativeEdition(current.Edition, current.ResourceLanguage)) : "";
         string version = offer.Version is { Length: > 0 } value ? " " + value : "";
-        string status = offer.IsInstalled ? "Installed" : "Download available";
-        List<string> lines = [$"{LanguageName(offer.DisplayTag)} · {offer.Title}{version} · {offer.Source} · {status}", "Native base: " + nativeBase + baseChange, "Total download: " + LanguageDownloadSize(offer, update)];
+        string status = offer.IsInstalled ? Ui.Get("Mods.Installed") : Ui.Get("Mods.LanguageDownloadAvailable");
+        List<string> lines = [$"{LanguageName(offer.DisplayTag)} · {LanguageOfferTitle(offer)}{version} · {LanguageOfferSource(offer)} · {status}", Ui.Get("Mods.LanguageNativeBase", nativeBase) + baseChange, Ui.Get("Mods.LanguageTotalDownload", LanguageDownloadSize(offer, update))];
         foreach (GameLanguageDownloadMember member in offer.DownloadMembers)
         {
             bool download = DownloadLanguageMember(offer, member, update);
             bool provider = member == offer.DownloadMembers[0];
             string? memberVersion = provider && !download ? offer.Version : member.Version;
-            string size = "installed";
+            string size = Ui.Get("Mods.LanguageMemberInstalled");
             if (download)
             {
-                size = member.Bytes is long bytes ? FormatLanguageBytes(bytes) : (provider ? PublishedLanguageSize(offer) : null) ?? "size unknown";
+                size = member.Bytes is long bytes ? FormatLanguageBytes(bytes) : (provider ? PublishedLanguageSize(offer) : null) ?? Ui.Get("Mods.LanguageMemberSizeUnknown");
             }
             else if (!provider && !member.IsInstalled)
             {
                 memberVersion = null;
-                size = "installed version in use";
+                size = Ui.Get("Mods.LanguageMemberInUse");
             }
             lines.Add($"• {member.Name}{(memberVersion is { Length: > 0 } ? " " + memberVersion : "")} · {size}");
         }
@@ -473,22 +473,73 @@ internal sealed partial class LauncherWindow
         GameLanguageDownloadMember[] downloads = offer.DownloadMembers.Where(member => DownloadLanguageMember(offer, member, update)).ToArray();
         if (downloads.Length == 0)
         {
-            return "No download";
+            return Ui.Get("Mods.LanguageNoDownload");
         }
         if (downloads.All(member => member.Bytes.HasValue))
         {
             return FormatLanguageBytes(downloads.Sum(member => member.Bytes!.Value));
         }
-        return downloads.Length == 1 && downloads[0] == offer.DownloadMembers[0] ? PublishedLanguageSize(offer) ?? "Download size unknown" : "Download size unknown";
+        return downloads.Length == 1 && downloads[0] == offer.DownloadMembers[0] ? PublishedLanguageSize(offer) ?? Ui.Get("Mods.LanguageDownloadSizeUnknown") : Ui.Get("Mods.LanguageDownloadSizeUnknown");
     }
 
     private static string? PublishedLanguageSize(GameLanguageOffer offer) => string.IsNullOrWhiteSpace(offer.PublishedSize) ? null : offer.PublishedSize;
 
-    private static string FormatLanguageBytes(long bytes) => bytes < 1024 ? $"{bytes:N0} bytes" : bytes < 1048576 ? $"{bytes / 1024d:N1} KiB" : $"{bytes / 1048576d:N1} MiB";
+    private static string FormatLanguageBytes(long bytes) => bytes < 1024 ? Ui.Get("Mods.LanguageBytes", bytes) : bytes < 1048576 ? Ui.Get("Mods.LanguageKiB", bytes / 1024d) : Ui.Get("Mods.LanguageMiB", bytes / 1048576d);
+
+    private static string LanguageOfferTitle(GameLanguageOffer offer) => offer.IsOriginal ? Ui.Get("Mods.LanguageOriginal") : offer.Title;
+
+    private static string LanguageOfferSource(GameLanguageOffer offer)
+    {
+        return offer.Source switch
+        {
+            "Installed game" => Ui.Get("Mods.LanguageSourceGame"),
+            "Installed mod" => Ui.Get("Mods.LanguageSourceMod"),
+            _ => offer.Source
+        };
+    }
+
+    private static string? LanguageRequirement(GameLanguageOffer offer)
+    {
+        return offer.CompatibilityRequirement switch
+        {
+            { Kind: GameLanguageRequirementKind.NativeBase, NativeVariants.Count: > 0 } requirement => Ui.Get("Mods.LanguageNeedsBase", requirement.NativeVariants.Select(variant => LanguageNativeEdition(variant.Edition, variant.Language)).Aggregate((left, right) => Ui.Get("Mods.LanguageNativeAlternative", left, right))),
+            { Kind: GameLanguageRequirementKind.UnsupportedBase } => Ui.Get("Mods.LanguageBaseUnsupported"),
+            { Kind: GameLanguageRequirementKind.EngineVersion } requirement => Ui.Get("Mods.LanguageNeedsEngine", requirement.MinimumEngineVersion),
+            { Kind: GameLanguageRequirementKind.UnknownEngineVersion } => Ui.Get("Mods.LanguageEngineUnknown"),
+            { Kind: GameLanguageRequirementKind.UnreviewedMapping } => Ui.Get("Mods.LanguageUnreviewedMapping"),
+            { Kind: GameLanguageRequirementKind.JunctionBase } => Ui.Get("Mods.LanguageJunctionBase"),
+            { Kind: GameLanguageRequirementKind.MissingOption } => Ui.Get("Mods.LanguageMissingOption"),
+            { Kind: GameLanguageRequirementKind.MissingDependencies } => Ui.Get("Mods.LanguageMissingDependencies"),
+            _ => offer.Requirement
+        };
+    }
+
+    private static string LanguageNativeEdition(string edition, string tag) => Ui.Get("Mods.LanguageNativeEdition", edition, LanguageName(tag));
+
+    private static string LanguageGroupLabel(GameLanguageGroup group)
+    {
+        string name = LanguageName(group.DisplayTag);
+        return name.Equals(group.SelfName, StringComparison.OrdinalIgnoreCase) ? name : $"{name} ({group.SelfName})";
+    }
 
     private static string LanguageName(string tag)
     {
-        string? language = LanguagePackages.DisplayTag(tag);
-        return language is null ? tag : CultureInfo.GetCultureInfo(language).EnglishName;
+        return LanguagePackages.DisplayTag(tag) switch
+        {
+            "en" => Ui.Get("Mods.LanguageNameEnglish"),
+            "fr" => Ui.Get("Mods.LanguageNameFrench"),
+            "de" => Ui.Get("Mods.LanguageNameGerman"),
+            "es" => Ui.Get("Mods.LanguageNameSpanish"),
+            "it" => Ui.Get("Mods.LanguageNameItalian"),
+            "ja" => Ui.Get("Mods.LanguageNameJapanese"),
+            "ru" => Ui.Get("Mods.LanguageNameRussian"),
+            "pl" => Ui.Get("Mods.LanguageNamePolish"),
+            "zh-Hans" => Ui.Get("Mods.LanguageNameChineseSimplified"),
+            "zh-Hant" => Ui.Get("Mods.LanguageNameChineseTraditional"),
+            "ko" => Ui.Get("Mods.LanguageNameKorean"),
+            "pt" => Ui.Get("Mods.LanguageNamePortuguese"),
+            { } language => CultureInfo.GetCultureInfo(language).EnglishName,
+            _ => tag
+        };
     }
 }

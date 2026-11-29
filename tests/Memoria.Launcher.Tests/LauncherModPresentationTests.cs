@@ -73,8 +73,15 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 Button language = Get<Button>(window, "gameLanguage");
                 TextBlock update = Get<TextBlock>(window, "gameLanguageUpdate");
                 TabItem[] tabs = Get<TabControl>(window, "launcherPages").Items.OfType<TabItem>().ToArray();
-                Assert.Contains(language, ((Control)tabs.Single(tab => Equals(tab.Header, "Play")).Content!).GetLogicalDescendants());
-                Assert.DoesNotContain(language, ((Control)tabs.Single(tab => Equals(tab.Header, "Settings")).Content!).GetLogicalDescendants());
+                Control playPage = (Control)tabs.Single(tab => Equals(tab.Header, "Play")).Content!;
+                Control settingsPage = (Control)tabs.Single(tab => Equals(tab.Header, "Settings")).Content!;
+                ComboBox interfaceLanguage = Get<ComboBox>(window, "interfaceLanguage");
+                Assert.Contains(language, playPage.GetLogicalDescendants());
+                Assert.DoesNotContain(language, settingsPage.GetLogicalDescendants());
+                Assert.Contains(interfaceLanguage, settingsPage.GetLogicalDescendants());
+                Assert.Contains(Ui.Get("Core.SystemLanguage"), interfaceLanguage.Items.Select(item => item?.ToString()));
+                Assert.Contains("Русский", interfaceLanguage.Items.Select(item => item?.ToString()));
+                Assert.Equal("Interface language", AutomationProperties.GetName(interfaceLanguage));
 
                 void PublishCatalog(long revision, string version)
                 {

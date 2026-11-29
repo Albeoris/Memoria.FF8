@@ -54,7 +54,7 @@ internal static class GameInstallationResourceLanguages
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
             {
-                report($"Could not inspect resources in {installation.Directory}: {exception.Message}");
+                report(Ui.Get("Core.InspectResourcesError", installation.Directory, exception.Message));
             }
         }
         return result;

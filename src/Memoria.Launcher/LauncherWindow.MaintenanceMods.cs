@@ -17,14 +17,14 @@ internal sealed partial class LauncherWindow
         MaintenanceLocation[] locations = report.Locations.Where(location => location.Consequence == MaintenanceConsequence.Mods).ToArray();
         long total = locations.Sum(location => location.Bytes);
         StackPanel summary = new() { Spacing = 8 };
-        summary.Children.Add(LauncherDescription("Remove selected mods for the game installation currently selected in the launcher."));
+        summary.Children.Add(LauncherDescription(Ui.Get("Maintenance.RemoveInstalled")));
         foreach (MaintenanceLocation location in locations)
         {
             summary.Children.Add(CreateMaintenanceLocation(location));
         }
-        maintenanceChooseMods = MaintenanceActionButton("Delete specific mods…", MaintenanceConsequence.Mods);
+        maintenanceChooseMods = MaintenanceActionButton(Ui.Get("Maintenance.ChooseMods"), MaintenanceConsequence.Mods);
         maintenanceChooseMods.Click += async (_, _) => await ReviewMaintenanceModsAsync(report, locations);
-        return CreateMaintenanceExpander("Installed mods", MaintenanceStorage.FormatBytes(total), LauncherProblem, summary, maintenanceChooseMods);
+        return CreateMaintenanceExpander(Ui.Get("Maintenance.InstalledMods"), MaintenanceStorage.FormatBytes(total), LauncherProblem, summary, maintenanceChooseMods);
     }
 
     private void UpdateMaintenanceModControls()
@@ -45,7 +45,7 @@ internal sealed partial class LauncherWindow
             }
             if (launcherMods is not { } runtime)
             {
-                await LauncherDialogs.ShowAsync(this, "Installed mods", "Select a supported game installation and wait for its mod list to load.");
+                await LauncherDialogs.ShowAsync(this, Ui.Get("Maintenance.InstalledMods"), Ui.Get("Maintenance.ChooseInstallation"));
                 return;
             }
 
@@ -83,7 +83,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         {
-            SetMaintenanceActionStatus("Could not review mod ownership. " + exception.Message, warning: true);
+            SetMaintenanceActionStatus(Ui.Get("Maintenance.OwnershipFailed", exception.Message), warning: true);
         }
     }
 
@@ -91,19 +91,19 @@ internal sealed partial class LauncherWindow
     {
         Window dialog = new()
         {
-            Title = "Delete specific mods", Width = 700, Height = 570, MinWidth = 440, MinHeight = 350,
+            Title = Ui.Get("Maintenance.ChooseModsTitle"), Width = 700, Height = 570, MinWidth = 440, MinHeight = 350,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, RequestedThemeVariant = ActualThemeVariant
         };
         StyleIncidentDialog(dialog);
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(20) };
-        layout.Children.Add(LauncherDescription("Select mods to uninstall. Mods still required by another installed mod stay protected, even when that mod is disabled."));
+        layout.Children.Add(LauncherDescription(Ui.Get("Maintenance.UninstallInstructions")));
         StackPanel list = new() { Spacing = 13 };
         if (choices.Count == 0)
         {
-            list.Children.Add(LauncherDescription("No removable mods were found for the selected game installation."));
+            list.Children.Add(LauncherDescription(Ui.Get("Maintenance.NoRemovableMods")));
         }
         HashSet<MaintenanceModChoice> selected = [];
-        Button remove = MaintenanceActionButton("Continue…", MaintenanceConsequence.Mods);
+        Button remove = MaintenanceActionButton(Ui.Get("Maintenance.Continue"), MaintenanceConsequence.Mods);
         remove.IsEnabled = false;
         remove.Click += (_, _) => dialog.Close(true);
         foreach (MaintenanceModChoice choice in choices)
@@ -123,7 +123,7 @@ internal sealed partial class LauncherWindow
                     selected.Remove(choice);
                 }
                 remove.IsEnabled = selected.Count > 0;
-                remove.Content = selected.Count == 0 ? "Continue…" : $"Continue ({MaintenanceStorage.FormatBytes(selected.Sum(item => item.Files.Sum(file => file.Bytes)))})…";
+                remove.Content = selected.Count == 0 ? Ui.Get("Maintenance.Continue") : Ui.Get("Maintenance.ContinueSize", MaintenanceStorage.FormatBytes(selected.Sum(item => item.Files.Sum(file => file.Bytes))));
             };
             row.Children.Add(check);
             if (choice.Blocker is not null)
@@ -132,7 +132,7 @@ internal sealed partial class LauncherWindow
             }
             string folder = Directory.Exists(choice.Package.RootDirectory) ? choice.Package.RootDirectory : Path.GetDirectoryName(choice.Package.RootDirectory)!;
             row.Children.Add(LauncherDescription(choice.Package.RootDirectory));
-            Button open = new() { Content = "Open folder", HorizontalAlignment = HorizontalAlignment.Left };
+            Button open = new() { Content = Ui.Get("Maintenance.OpenFolder"), HorizontalAlignment = HorizontalAlignment.Left };
             open.Click += async (_, _) => await OpenMaintenanceFolderAsync(folder);
             row.Children.Add(open);
             row.Children.Add(CreateMaintenancePreview(folder, choice.Files, MaintenanceConsequence.Protected));
@@ -143,7 +143,7 @@ internal sealed partial class LauncherWindow
         layout.Children.Add(scroll);
         StackPanel actions = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(remove);
-        Button cancel = new() { Content = "Cancel", IsDefault = true, IsCancel = true };
+        Button cancel = new() { Content = Ui.Get("Maintenance.Cancel"), IsDefault = true, IsCancel = true };
         cancel.Click += (_, _) => dialog.Close(false);
         actions.Children.Add(cancel);
         Grid.SetRow(actions, 2);
@@ -155,7 +155,7 @@ internal sealed partial class LauncherWindow
     private async Task RemoveMaintenanceModsAsync(ModRuntime runtime, MaintenanceModChoice[] selected)
     {
         string names = string.Join(Environment.NewLine, selected.Select(choice => choice.Package.Name));
-        await RunMaintenanceActionAsync("Delete selected mods", "Permanently remove these installed mods? Reinstall them to use them again.\n\n" + names, async () =>
+        await RunMaintenanceActionAsync(Ui.Get("Maintenance.DeleteModsTitle"), Ui.Get("Maintenance.ConfirmMods", names), async () =>
         {
             List<string> failures = [];
             int completed = 0;
@@ -167,7 +167,7 @@ internal sealed partial class LauncherWindow
             foreach (MaintenanceModChoice choice in selected)
             {
                 updateLifetime.Token.ThrowIfCancellationRequested();
-                SetMaintenanceActionStatus($"Removing {choice.Package.Name}…");
+                SetMaintenanceActionStatus(Ui.Get("Maintenance.RemovingMod", choice.Package.Name));
                 try
                 {
                     await Task.Run(() =>
@@ -175,7 +175,7 @@ internal sealed partial class LauncherWindow
                         CheckMaintenanceIdle();
                         if (choice.Files.Any(file => !eligible.TryGetValue(file.Path, out MaintenanceFile? fresh) || fresh != file))
                         {
-                            throw new InvalidOperationException("The mod files or their protection status changed after review.");
+                            throw new InvalidOperationException(Ui.Get("Maintenance.ModFilesChanged"));
                         }
                         runtime.RemoveInstalledPackage(choice.Package, actual => MaintenanceStorage.ValidateModSelection(actual, choice.Files));
                     }, updateLifetime.Token);
@@ -187,7 +187,7 @@ internal sealed partial class LauncherWindow
                 }
                 SetMaintenanceProgress(++completed, selected.Length);
             }
-            ShowMaintenanceResult($"Removed {removed:N0} {(removed == 1 ? "mod" : "mods")}.", failures);
+            ShowMaintenanceResult(Ui.Get(removed == 1 ? "Maintenance.RemovedOneMod" : "Maintenance.RemovedMods", removed), failures);
         }, keepModRuntime: true, destructive: true);
     }
 

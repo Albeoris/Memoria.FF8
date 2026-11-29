@@ -9,10 +9,10 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private readonly TextBlock officialModStatus = new() { Text = "Checking official mods…", TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted };
-    private readonly Button officialModDetails = new() { Content = "Official mod details", IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
-    private readonly Button manageOfficialMods = new() { Content = "Advanced settings in game", IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
-    private readonly Button refreshOfficialMods = new() { Content = "Refresh mods", IsEnabled = false };
+    private readonly TextBlock officialModStatus = new() { Text = Ui.Get("Updates.CheckingOfficial"), TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted };
+    private readonly Button officialModDetails = new() { Content = Ui.Get("Updates.OfficialDetails"), IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly Button manageOfficialMods = new() { Content = Ui.Get("Updates.AdvancedInGame"), IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
+    private readonly Button refreshOfficialMods = new() { Content = Ui.Get("Updates.RefreshMods"), IsEnabled = false };
     private OfficialModNotifications? officialModNotifications;
     private CancellationTokenSource? officialModCheck;
     private long lastManualModRefresh;
@@ -53,7 +53,7 @@ internal sealed partial class LauncherWindow
             officialModNotifications = null;
             officialModDetails.IsEnabled = false;
             refreshOfficialMods.IsEnabled = false;
-            officialModStatus.Text = "Choose an installation to check official mods.";
+            officialModStatus.Text = Ui.Get("Updates.ChooseInstallation");
             UpdateOfficialModOverview();
             return;
         }
@@ -62,7 +62,7 @@ internal sealed partial class LauncherWindow
             officialModNotifications = null;
             officialModDetails.IsEnabled = false;
             refreshOfficialMods.IsEnabled = false;
-            officialModStatus.Text = "No supported text resources found in the selected installation.";
+            officialModStatus.Text = Ui.Get("Updates.NoTextResources");
             UpdateOfficialModOverview();
             return;
         }
@@ -70,7 +70,7 @@ internal sealed partial class LauncherWindow
         officialModNotifications = null;
         officialModDetails.IsEnabled = false;
         refreshOfficialMods.IsEnabled = false;
-        officialModStatus.Text = "Checking official mods…";
+        officialModStatus.Text = Ui.Get("Updates.CheckingOfficial");
         UpdateOfficialModOverview();
         using CancellationTokenSource check = CancellationTokenSource.CreateLinkedTokenSource(updateLifetime.Token);
         officialModCheck = check;
@@ -109,7 +109,7 @@ internal sealed partial class LauncherWindow
         {
             if (!check.IsCancellationRequested)
             {
-                officialModStatus.Text = "Could not check official mods. " + exception.Message;
+                officialModStatus.Text = Ui.Get("Updates.CheckOfficialFailed", exception.Message);
             }
         }
         finally
@@ -131,9 +131,9 @@ internal sealed partial class LauncherWindow
         string details = string.Join("\n\n", shown.Notices.Select(notice => notice.Describe()));
         if (shown.Error is string error)
         {
-            details = "Saved information · " + error + "\n\n" + details;
+            details = Ui.Get("Updates.SavedDetails", error, details);
         }
-        await LauncherDialogs.ShowAsync(this, "Memoria — official mods", details);
+        await LauncherDialogs.ShowAsync(this, Ui.Get("Updates.OfficialTitle"), details);
         if (shown.Notices.All(notice => notice is { AcknowledgementKey: null } or { Reviewed: true }))
         {
             return;
@@ -150,7 +150,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            officialModStatus.Text = "Could not mark official mod changes as reviewed. " + exception.Message;
+            officialModStatus.Text = Ui.Get("Updates.ReviewFailed", exception.Message);
         }
     }
 
@@ -182,6 +182,6 @@ internal sealed partial class LauncherWindow
 
     private Task ShowRunningGameModInstructionsAsync()
     {
-        return LauncherDialogs.ShowAsync(this, "Memoria — manage mods", "Memoria is already running. Open Mods from the title screen or from the in-game menu to manage official mods. For another installation, close the running game first.");
+        return LauncherDialogs.ShowAsync(this, Ui.Get("Updates.ManageTitle"), Ui.Get("Updates.ManageRunning"));
     }
 }

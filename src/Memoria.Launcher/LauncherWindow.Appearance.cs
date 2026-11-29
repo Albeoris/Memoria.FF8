@@ -10,12 +10,23 @@ internal sealed partial class LauncherWindow
 {
     private readonly ComboBox launcherAppearance = new() { MinHeight = 36, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
 
-    private string SelectedLauncherAppearance => launcherAppearance.SelectedItem as string ?? "System";
+    private sealed record AppearanceOption(string Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private string SelectedLauncherAppearance => (launcherAppearance.SelectedItem as AppearanceOption)?.Id ?? "System";
 
     private Control CreateAppearanceSelection()
     {
-        launcherAppearance.ItemsSource = new[] { "System", "Dark", "Light" };
-        ToolTip.SetTip(launcherAppearance, "System follows your operating system's appearance. Changes apply immediately.");
+        launcherAppearance.ItemsSource = new AppearanceOption[]
+        {
+            new("System", Ui.Get("Core.ThemeSystem")),
+            new("Dark", Ui.Get("Core.ThemeDark")),
+            new("Light", Ui.Get("Core.ThemeLight"))
+        };
+        Avalonia.Automation.AutomationProperties.SetName(launcherAppearance, Ui.Get("Core.Appearance"));
+        ToolTip.SetTip(launcherAppearance, Ui.Get("Core.AppearanceTip"));
         return launcherAppearance;
     }
 
@@ -26,7 +37,7 @@ internal sealed partial class LauncherWindow
             application.RequestedThemeVariant = ThemeVariant.Default;
         }
         string preference = LauncherSettings.Load(LauncherSettings.DefaultPath).Appearance;
-        launcherAppearance.SelectedItem = preference is "Dark" or "Light" ? preference : "System";
+        launcherAppearance.SelectedIndex = preference switch { "Dark" => 1, "Light" => 2, _ => 0 };
         ActualThemeVariantChanged += (_, _) => ApplyLauncherPalette();
         ApplyLauncherAppearance();
         launcherAppearance.SelectionChanged += (_, _) =>

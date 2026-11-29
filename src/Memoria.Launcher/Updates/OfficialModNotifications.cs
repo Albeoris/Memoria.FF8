@@ -5,31 +5,44 @@ using NuGet.Versioning;
 
 namespace Memoria.Launcher;
 
-internal sealed record OfficialModNotice(OfficialModComponent Component, ModPackageInstallResult? Installation, string? Compatibility, string? AcknowledgementKey, bool Reviewed)
+internal sealed record OfficialModNotice(OfficialModComponent Component, ModPackageInstallResult? Installation, OfficialModCompatibilityIssue? Compatibility, string? AcknowledgementKey, bool Reviewed)
 {
     public string Describe()
     {
         OfficialModRelease? latest = Component.Latest;
         string installed = Installation switch
         {
-            { RestartRequired: true } => $"{Installation.Version} staged · restart required",
-            { Installed: true, Version.Length: 0 } => "Installed legacy copy · version unknown",
-            { Installed: true } => $"Installed {Installation.Version}",
-            { Error: not null } => $"Installed copy needs attention · {Installation.Error}",
-            _ => "Not installed"
+            { RestartRequired: true } => Ui.Get("Updates.OfficialStaged", Installation.Version),
+            { Installed: true, Version.Length: 0 } => Ui.Get("Updates.OfficialLegacy"),
+            { Installed: true } => Ui.Get("Updates.OfficialInstalled", Installation.Version),
+            { Error: not null } => Ui.Get("Updates.OfficialAttention", Installation.Error),
+            _ => Ui.Get("Updates.OfficialNotInstalled")
         };
-        string available = latest is null ? "No release listed" : $"Latest {latest.Version} · {FormatSize(latest.Artifact.Size)}";
-        string target = Compatibility ?? (latest is null ? "Supports the selected game edition and language" : "Compatible with the selected game and installed engine");
+        string available = latest is null ? Ui.Get("Updates.OfficialNoRelease") : Ui.Get("Updates.OfficialLatest", latest.Version, FormatSize(latest.Artifact.Size));
+        string target = Compatibility is { } reason
+            ? DescribeCompatibility(reason)
+            : Ui.Get(latest is null ? "Updates.OfficialSupportsTarget" : "Updates.OfficialSupportsEngine");
         return $"{Component.Name}\n{installed} · {available}\n{target}\n{Component.Description}" + (string.IsNullOrWhiteSpace(latest?.ReleaseNotes) ? "" : $"\n{latest.ReleaseNotes}");
+    }
+
+    internal static string DescribeCompatibility(OfficialModCompatibilityIssue issue)
+    {
+        return issue.Kind switch
+        {
+            OfficialModCompatibilityKind.WrongTarget => Ui.Get("Updates.OfficialWrongTarget"),
+            OfficialModCompatibilityKind.UnknownEngineVersion => Ui.Get("Updates.OfficialUnknownEngine"),
+            OfficialModCompatibilityKind.RequiresNewerEngine => Ui.Get("Updates.OfficialRequires", issue.MinimumEngineVersion),
+            _ => throw new ArgumentOutOfRangeException(nameof(issue))
+        };
     }
 
     private static string FormatSize(long bytes)
     {
         return bytes switch
         {
-            < 1024 => $"{bytes:N0} bytes",
-            < 1048576 => $"{bytes / 1024d:N1} KiB",
-            _ => $"{bytes / 1048576d:N1} MiB"
+            < 1024 => Ui.Get("Updates.OfficialBytes", bytes),
+            < 1048576 => Ui.Get("Updates.OfficialKib", bytes / 1024d),
+            _ => Ui.Get("Updates.OfficialMib", bytes / 1048576d)
         };
     }
 }
@@ -43,34 +56,49 @@ internal sealed record OfficialModNotifications(string? Error, string ProfileSta
             List<string> summaries = [];
             if (Error is not null)
             {
-                summaries.Add("Could not check official mods — showing saved information.");
+                summaries.Add(Ui.Get("Updates.OfficialCached"));
             }
             OfficialModNotice[] pending = Notices.Where(notice => notice is { AcknowledgementKey: not null, Reviewed: false }).ToArray();
             int updates = pending.Count(notice => notice.Installation is not null && notice.Compatibility is null);
             int added = pending.Count(notice => notice.Installation is null && notice.Compatibility is null);
             if (updates > 0)
             {
-                summaries.Add(updates == 1 ? "1 mod update available" : $"{updates} mod updates available");
+                summaries.Add(updates == 1 ? Ui.Get("Updates.OfficialOneUpdate") : Ui.Get("Updates.OfficialUpdates", updates));
             }
             if (added > 0)
             {
-                summaries.Add(added == 1 ? "1 new official mod available" : $"{added} new official mods available");
+                summaries.Add(added == 1 ? Ui.Get("Updates.OfficialOneNew") : Ui.Get("Updates.OfficialNew", added));
             }
             foreach (var blocked in pending.Where(notice => notice.Compatibility is not null).GroupBy(notice => (HasInstallation: notice.Installation is not null, Reason: notice.Compatibility!)))
             {
                 int count = blocked.Count();
-                string name = blocked.Key.HasInstallation ? "mod update" : "new official mod";
-                string subject = $"{count} {name}{(count == 1 ? "" : "s")}";
-                summaries.Add(blocked.Key.Reason.StartsWith("Requires Memoria ", StringComparison.Ordinal)
-                    ? $"{subject} {(count == 1 ? "requires" : "require")} {blocked.Key.Reason["Requires ".Length..].TrimEnd('.')}"
-                    : $"{subject} · {blocked.Key.Reason}");
+                summaries.Add(DescribeBlocked(blocked.Key.HasInstallation, count, blocked.Key.Reason));
             }
             if (summaries.Count != 0)
             {
                 return string.Join(" · ", summaries);
             }
-            return Notices.Any(notice => notice.Reviewed) ? "Official mod changes reviewed" : "Official mods are up to date";
+            return Notices.Any(notice => notice.Reviewed) ? Ui.Get("Updates.OfficialReviewed") : Ui.Get("Updates.OfficialCurrent");
         }
+    }
+
+    private static string DescribeBlocked(bool hasInstallation, int count, OfficialModCompatibilityIssue reason)
+    {
+        if (reason is { Kind: OfficialModCompatibilityKind.RequiresNewerEngine, MinimumEngineVersion: { } minimum })
+        {
+            if (count == 1)
+            {
+                return Ui.Get(hasInstallation ? "Updates.OfficialOneUpdateRequires" : "Updates.OfficialOneNewRequires", minimum);
+            }
+            return Ui.Get(hasInstallation ? "Updates.OfficialUpdatesRequire" : "Updates.OfficialNewRequire", count, minimum);
+        }
+
+        string description = OfficialModNotice.DescribeCompatibility(reason);
+        if (count == 1)
+        {
+            return Ui.Get(hasInstallation ? "Updates.OfficialOneUpdateBlocked" : "Updates.OfficialOneNewBlocked", description);
+        }
+        return Ui.Get(hasInstallation ? "Updates.OfficialUpdatesBlocked" : "Updates.OfficialNewBlocked", count, description);
     }
 
     public static OfficialModNotifications Create(OfficialCatalogSnapshot catalog, string profileStateDirectory, string? engineVersion, string edition, string language, IReadOnlyDictionary<string, ModPackageInstallResult> installed)
@@ -80,7 +108,7 @@ internal sealed record OfficialModNotifications(string? Error, string ProfileSta
         OfficialModNotice[] notices = catalog.Components.Concat(localOnly).Where(component => !component.IsLanguageDependency && component.LanguageOffers?.Count is not > 0).DistinctBy(component => component.CatalogId).Select(component =>
         {
             ModPackageInstallResult? installation = installations[component.CatalogId].FirstOrDefault();
-            string? compatibility = OfficialModCatalog.CompatibilityError(component, engineVersion, edition, language);
+            OfficialModCompatibilityIssue? compatibility = OfficialModCatalog.CheckCompatibility(component, engineVersion, edition, language);
             string? key = null;
             if (component.Latest is { } latest && OfficialModCatalog.TargetMatches(component.Target, edition, language))
             {

@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -21,7 +22,7 @@ internal sealed partial class LauncherWindow
     private static readonly SolidColorBrush LauncherWarning = new(Color.Parse("#F3A654"));
     private static readonly SolidColorBrush LauncherProblem = new(Color.Parse("#EF8EA8"));
     private readonly Grid launcherHeader = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto"), Margin = new Thickness(24, 14), ColumnSpacing = 12 };
-    private readonly ComboBox selectedGame = new() { MinHeight = 36, Width = 270 };
+    private readonly ComboBox selectedGame = new() { MinHeight = 36, MinWidth = 270, MaxWidth = 328 };
     private readonly TabControl launcherPages = new()
     {
         TabStripPlacement = Dock.Left,
@@ -101,9 +102,9 @@ internal sealed partial class LauncherWindow
             }
         });
 
-        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", "FINAL FANTASY VII · Experimental" };
+        selectedGame.ItemsSource = new[] { "FINAL FANTASY VIII", Ui.Get("Core.Ff7Choice") };
         selectedGame.SelectedIndex = 0;
-        ToolTip.SetTip(selectedGame, "Choose the game to launch. Both resource installations are kept.");
+        ToolTip.SetTip(selectedGame, Ui.Get("Core.GameChoiceHelp"));
 
         StackPanel brand = new() { Orientation = Orientation.Horizontal, Spacing = 9, VerticalAlignment = VerticalAlignment.Center };
         using (Stream? crestStream = typeof(LauncherWindow).Assembly.GetManifestResourceStream("Memoria.Launcher.Crest.png"))
@@ -116,7 +117,7 @@ internal sealed partial class LauncherWindow
             }
         }
         brand.Children.Add(new TextBlock { Text = "MEMORIA", FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        brand.Children.Add(new TextBlock { Text = "ENGINE", FontSize = 11, Foreground = LauncherMuted, VerticalAlignment = VerticalAlignment.Center });
+        brand.Children.Add(new TextBlock { Text = Ui.Get("Core.Engine"), FontSize = 11, Foreground = LauncherMuted, VerticalAlignment = VerticalAlignment.Center });
         launcherHeader.Children.Add(brand);
         Grid.SetColumn(selectedGame, 1);
         launcherHeader.Children.Add(selectedGame);
@@ -131,11 +132,11 @@ internal sealed partial class LauncherWindow
         home.Children.Add(ff7Home);
         launcherPages.ItemsSource = new[]
         {
-            CreateLauncherTab("Play", home),
-            CreateLauncherTab("Mods", CreateModsPage(), scroll: false),
-            CreateLauncherTab("Settings", CreateSettingsPage()),
-            CreateLauncherTab("Updates", CreateUpdatesPage()),
-            CreateLauncherTab("Tools", CreateToolsPage()),
+            CreateLauncherTab(Ui.Get("Core.Play"), home),
+            CreateLauncherTab(Ui.Get("Core.Mods"), CreateModsPage(), scroll: false),
+            CreateLauncherTab(Ui.Get("Core.Settings"), CreateSettingsPage()),
+            CreateLauncherTab(Ui.Get("Core.Updates"), CreateUpdatesPage()),
+            CreateLauncherTab(Ui.Get("Core.Tools"), CreateToolsPage()),
             CreateMaintenanceTab()
         };
         launcherPages.Margin = new Thickness(12, 8, 0, 0);
@@ -164,6 +165,7 @@ internal sealed partial class LauncherWindow
         TabItem tab = new()
         {
             Header = name,
+            HeaderTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }),
             Width = 142,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,
@@ -183,10 +185,10 @@ internal sealed partial class LauncherWindow
     private Control CreateFf8Home()
     {
         StackPanel content = new() { Spacing = 20 };
-        content.Children.Add(CreateGameHero("FINAL FANTASY VIII", "Your world. Your memories.", "THE JOURNEY CONTINUES"));
+        content.Children.Add(CreateGameHero("FINAL FANTASY VIII", Ui.Get("Core.Ff8HeroSubtitle"), Ui.Get("Core.Ff8HeroEyebrow")));
 
         installations.HorizontalAlignment = HorizontalAlignment.Stretch;
-        installations.PlaceholderText = "Choose your installed game";
+        installations.PlaceholderText = Ui.Get("Core.ChooseInstallation");
         browse.Margin = new Thickness(10, 0, 0, 0);
         Grid selection = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         selection.Children.Add(installations);
@@ -197,7 +199,7 @@ internal sealed partial class LauncherWindow
         installationContent.Children.Add(installationProblem);
         installationContent.Children.Add(cancel);
         installationContent.Children.Add(CreateGameLanguageControl());
-        content.Children.Add(LauncherCard("Game installation", "English Steam (2013) or Remastered. Remastered support is partial.", installationContent));
+        content.Children.Add(LauncherCard(Ui.Get("Core.GameInstallation"), Ui.Get("Core.Ff8InstallationHelp"), installationContent));
 
         return content;
     }
@@ -244,31 +246,31 @@ internal sealed partial class LauncherWindow
 
     private Control CreateSettingsPage()
     {
-        StackPanel page = LauncherPage("Settings", "Changes are saved automatically and apply on the next game start.");
+        StackPanel page = LauncherPage(Ui.Get("Core.Settings"), Ui.Get("Core.SettingsHelp"));
         StackPanel graphics = new() { Spacing = 8 };
+        AutomationProperties.SetName(graphicsBackend, Ui.Get("Core.GraphicsBackend"));
         graphicsBackend.HorizontalAlignment = HorizontalAlignment.Stretch;
         graphics.Children.Add(graphicsBackend);
         graphics.Children.Add(graphicsStatus);
         graphics.Children.Add(tryAuto);
-        page.Children.Add(LauncherCard("Graphics backend", "Choose the renderer for the shared engine.", graphics));
+        page.Children.Add(LauncherCard(Ui.Get("Core.GraphicsBackend"), Ui.Get("Core.GraphicsHelp"), graphics));
 
         achievementsLocalOnly.Margin = new Thickness(0);
-        achievementsLocalOnly.Content = "Keep achievements local";
-        closeAfterLaunch.Content = "Close launcher after starting the game";
         StackPanel preferences = new() { Spacing = 10 };
         preferences.Children.Add(achievementsLocalOnly);
-        preferences.Children.Add(LauncherDescription("Local achievements disable the Steam or GOG connection."));
+        preferences.Children.Add(LauncherDescription(Ui.Get("Core.AchievementsHelp")));
         preferences.Children.Add(closeAfterLaunch);
-        page.Children.Add(LauncherCard("Launcher", null, preferences));
-        page.Children.Add(LauncherCard("Appearance", "Follow your system or choose a launcher theme.", CreateAppearanceSelection()));
+        page.Children.Add(LauncherCard(Ui.Get("Core.Launcher"), null, preferences));
+        page.Children.Add(LauncherCard(Ui.Get("Core.InterfaceLanguage"), null, CreateInterfaceLanguageSelection()));
+        page.Children.Add(LauncherCard(Ui.Get("Core.Appearance"), Ui.Get("Core.AppearanceHelp"), CreateAppearanceSelection()));
 
         return page;
     }
 
     private Control CreateToolsPage()
     {
-        StackPanel page = LauncherPage("Tools", "Manage engine resources and mod authoring tools.");
-        page.Children.Add(LauncherCard("Model resources", null, CreateModelSourceSelection()));
+        StackPanel page = LauncherPage(Ui.Get("Core.Tools"), Ui.Get("Core.ToolsHelp"));
+        page.Children.Add(LauncherCard(Ui.Get("Core.ModelResources"), null, CreateModelSourceSelection()));
 
         StackPanel media = new() { Spacing = 12 };
         mediaStatus.TextWrapping = TextWrapping.Wrap;
@@ -282,19 +284,19 @@ internal sealed partial class LauncherWindow
         mediaProgressPanel.Children.Add(mediaProgressText);
         mediaProgressPanel.Children.Add(cancelMediaSetup);
         media.Children.Add(mediaProgressPanel);
-        page.Children.Add(LauncherCard("Video and audio", "FFmpeg is used for movie and replacement audio playback.", media));
+        page.Children.Add(LauncherCard(Ui.Get("Core.Media"), Ui.Get("Core.MediaHelp"), media));
 
-        Button encodingEditor = new() { Content = "Open Encoding Editor…", HorizontalAlignment = HorizontalAlignment.Left };
+        Button encodingEditor = new() { Content = Ui.Get("Core.OpenEncoding"), HorizontalAlignment = HorizontalAlignment.Left };
         encodingEditor.Click += (_, _) => new EncodingProfiles.EncodingEditorWindow().Show(this);
-        page.Children.Add(LauncherCard("Mod authoring", "Edit font encodings and language resources.", encodingEditor));
+        page.Children.Add(LauncherCard(Ui.Get("Core.ModAuthoring"), Ui.Get("Core.ModAuthoringHelp"), encodingEditor));
         return page;
     }
 
     private Control CreateUpdatesPage()
     {
-        StackPanel page = LauncherPage("Updates", "Keep the engine up to date. Installed games remain playable offline.");
-        page.Children.Add(LauncherCard("Memoria Engine", "Download the latest release, or choose another published tag. The package is verified before installation.", CreateUpdatePanel()));
-        page.Children.Add(LauncherDescription("Other tags are ordered by update time, newest first. Installing another tag may downgrade the engine; your mods, saves and settings are preserved."));
+        StackPanel page = LauncherPage(Ui.Get("Core.Updates"), Ui.Get("Core.UpdatePageHelp"));
+        page.Children.Add(LauncherCard(Ui.Get("Core.EngineName"), Ui.Get("Core.ReleaseHelp"), CreateUpdatePanel()));
+        page.Children.Add(LauncherDescription(Ui.Get("Core.OtherReleasesHelp")));
         return page;
     }
 
@@ -310,7 +312,7 @@ internal sealed partial class LauncherWindow
         foreach (Button button in new[] { play, startFf7 })
         {
             button.IsDefault = false;
-            button.Content = "Play";
+            button.Content = Ui.Get("Core.Play");
             button.MinWidth = 112;
             button.MinHeight = 40;
             button.Padding = new Thickness(20, 8);
@@ -332,7 +334,7 @@ internal sealed partial class LauncherWindow
         }
         play.IsVisible = !ff7;
         startFf7.IsVisible = ff7;
-        Title = ff7 ? "Memoria — FINAL FANTASY VII (experimental)" : "Memoria — FINAL FANTASY VIII";
+        Title = ff7 ? Ui.Get("Core.Ff7Title") : "Memoria — FINAL FANTASY VIII";
     }
 
     private void UpdateNavigationWidth()
@@ -346,7 +348,7 @@ internal sealed partial class LauncherWindow
         launcherHeader.RowSpacing = narrowHeader ? 8 : 0;
         foreach (TabItem tab in launcherPages.Items.OfType<TabItem>())
         {
-            tab.Width = Bounds.Width > 0 && Bounds.Width < 840 ? 108 : 142;
+            tab.Width = narrowHeader ? 128 : 142;
             // Keep navigation in one column even on a short working area.
             bool shortWindow = Bounds.Height > 0 && Bounds.Height < 500;
             tab.MinHeight = 0;

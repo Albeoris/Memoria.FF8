@@ -22,13 +22,13 @@ internal sealed partial class LauncherWindow
     private readonly ListBox launcherModRows = new() { MinWidth = 180, Background = LauncherSurface, BorderBrush = LauncherBorder, BorderThickness = new Thickness(1) };
     private readonly StackPanel launcherModDetails = new() { Spacing = 8 };
     private readonly ScrollViewer launcherModDetailScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-    private readonly Button launcherModClearFilters = LauncherModButton("Clear filters");
-    private readonly Button launcherModPrevious = LauncherModButton("← Previous");
-    private readonly Button launcherModNext = LauncherModButton("Next →");
-    private readonly Button launcherModExpand = LauncherModButton("Expand details");
-    private readonly Button launcherModIssues = LauncherModButton("View issues");
-    private readonly Button launcherModComplete = LauncherModButton("Download missing components");
-    private readonly Button launcherModRefresh = LauncherModButton("Refresh");
+    private readonly Button launcherModClearFilters = LauncherModButton(Ui.Get("Mods.ClearFilters"));
+    private readonly Button launcherModPrevious = LauncherModButton(Ui.Get("Mods.Previous"));
+    private readonly Button launcherModNext = LauncherModButton(Ui.Get("Mods.Next"));
+    private readonly Button launcherModExpand = LauncherModButton(Ui.Get("Mods.ExpandDetails"));
+    private readonly Button launcherModIssues = LauncherModButton(Ui.Get("Mods.ViewIssues"));
+    private readonly Button launcherModComplete = LauncherModButton(Ui.Get("Mods.DownloadMissing"));
+    private readonly Button launcherModRefresh = LauncherModButton(Ui.Get("Mods.Refresh"));
     private string? launcherModInitializationError;
     private (LauncherModRow Row, ModLibraryInstallation? Managed, bool Busy, bool TargetSupported, bool OfficialSupported, string? Language)? launcherModRenderedCard;
     private string launcherModIssueText = "";
@@ -52,13 +52,13 @@ internal sealed partial class LauncherWindow
         public bool IsMemoria => Entry?.Official is not null || Installed is not null && ModRuntime.SettingsGroupId(Installed.Package) == ModRuntime.MemoriaPackageId;
     }
 
-    internal sealed record LauncherModCategory(string Name, int Count)
+    internal sealed record LauncherModCategory(string? Name, int Count)
     {
-        public override string ToString() => $"{Name} ({Count})";
+        public override string ToString() => Ui.Get("Mods.CategoryCount", Name ?? Ui.Get("Mods.AllCategories"), Count);
     }
-    private static readonly string[] LauncherModFilters = ["All mods", "Check required", "Installed", "Downloads", "Needs attention", "Official mods"];
-    private readonly TextBox launcherModSearch = new() { Watermark = "Search mods…", MinWidth = 100, MinHeight = 32 };
-    private readonly ComboBox launcherModCategory = new() { ItemsSource = new[] { new LauncherModCategory("All categories", 0) }, SelectedIndex = 0, MinWidth = 128, MaxWidth = 170, MinHeight = 32 };
+    private static string[] LauncherModFilters => [Ui.Get("Mods.AllMods"), Ui.Get("Mods.CheckRequired"), Ui.Get("Mods.Installed"), Ui.Get("Mods.Downloads"), Ui.Get("Mods.NeedsAttention"), Ui.Get("Mods.OfficialMods")];
+    private readonly TextBox launcherModSearch = new() { Watermark = Ui.Get("Mods.SearchPlaceholder"), MinWidth = 100, MinHeight = 32 };
+    private readonly ComboBox launcherModCategory = new() { ItemsSource = new[] { new LauncherModCategory(null, 0) }, SelectedIndex = 0, MinWidth = 128, MaxWidth = 170, MinHeight = 32 };
     private readonly ComboBox launcherModFilter = new() { ItemsSource = LauncherModFilters, SelectedIndex = 0, MinWidth = 120, MinHeight = 32 };
     private readonly TextBlock launcherModSummary = new() { Foreground = LauncherMuted, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
     private readonly TabControl launcherModTabs = new();
@@ -86,7 +86,7 @@ internal sealed partial class LauncherWindow
         launcherModTabs.FontSize = 14;
         launcherModTabs.MinHeight = 0;
         launcherModTabs.Height = 34;
-        launcherModTabs.ItemsSource = new[] { "Installed", "Catalog", "Downloads" }.Select(title => new TabItem { Header = title, FontSize = 14, MinHeight = 0, Height = 34, Padding = new Thickness(8, 4) }).ToArray();
+        launcherModTabs.ItemsSource = new[] { Ui.Get("Mods.Installed"), Ui.Get("Mods.Catalog"), Ui.Get("Mods.Downloads") }.Select(title => new TabItem { Header = title, FontSize = 14, MinHeight = 0, Height = 34, Padding = new Thickness(8, 4) }).ToArray();
         launcherModTabs.SelectedIndex = 0;
         launcherModTabs.SelectionChanged += (_, _) =>
         {
@@ -123,9 +123,9 @@ internal sealed partial class LauncherWindow
         launcherModCategory.SelectionChanged += (_, _) => LauncherModFilterChanged();
         launcherModFilter.SelectionChanged += (_, _) => LauncherModFilterChanged();
         launcherModClearFilters.Click += (_, _) => ClearLauncherModFilters();
-        AutomationProperties.SetName(launcherModSearch, "Search mods");
-        AutomationProperties.SetName(launcherModCategory, "Mod category");
-        AutomationProperties.SetName(launcherModFilter, "Mod status");
+        AutomationProperties.SetName(launcherModSearch, Ui.Get("Mods.Search"));
+        AutomationProperties.SetName(launcherModCategory, Ui.Get("Mods.Category"));
+        AutomationProperties.SetName(launcherModFilter, Ui.Get("Mods.Status"));
         header.Children.Add(filters);
 
         Grid status = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto,Auto"), ColumnSpacing = 8 };
@@ -141,7 +141,7 @@ internal sealed partial class LauncherWindow
                 QueueMissingLauncherMods(launcherModMissing, library.View);
             }
         };
-        launcherModIssues.Click += async (_, _) => await ShowLauncherModDetailsAsync("Mod library issues", launcherModIssueText);
+        launcherModIssues.Click += async (_, _) => await ShowLauncherModDetailsAsync(Ui.Get("Mods.LibraryIssues"), launcherModIssueText);
         header.Children.Add(status);
         header.Children.Add(launcherModActionStatus);
         page.Children.Add(header);
@@ -158,8 +158,8 @@ internal sealed partial class LauncherWindow
         GridSplitter splitter = new() { ResizeDirection = GridResizeDirection.Columns, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent };
         Grid.SetColumn(splitter, 1);
         Grid.SetRowSpan(splitter, 2);
-        AutomationProperties.SetName(splitter, "Resize mod list and details");
-        ToolTip.SetTip(splitter, "Resize list and details");
+        AutomationProperties.SetName(splitter, Ui.Get("Mods.ResizeModList"));
+        ToolTip.SetTip(splitter, Ui.Get("Mods.ResizeList"));
         collection.Children.Add(splitter);
 
         launcherModDetailScroll.Content = launcherModDetails;
@@ -176,7 +176,7 @@ internal sealed partial class LauncherWindow
         collection.Children.Add(launcherModExpand);
         launcherModPrevious.Click += (_, _) => MoveLauncherModSelection(-1);
         launcherModNext.Click += (_, _) => MoveLauncherModSelection(1);
-        launcherModExpand.Click += async (_, _) => await ShowLauncherModDetailsAsync("Mod details", launcherModDetailText);
+        launcherModExpand.Click += async (_, _) => await ShowLauncherModDetailsAsync(Ui.Get("Mods.Details"), launcherModDetailText);
         Grid.SetRow(collection, 1);
         page.Children.Add(collection);
 
@@ -281,13 +281,13 @@ internal sealed partial class LauncherWindow
         ScrollViewer scroll = new() { Content = new SelectableTextBlock { Text = detail, TextWrapping = TextWrapping.Wrap }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = true };
         layout.Children.Add(scroll);
         StackPanel actions = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
-        Button maximize = LauncherModButton("Maximize");
+        Button maximize = LauncherModButton(Ui.Get("Mods.Maximize"));
         maximize.Click += (_, _) =>
         {
             dialog.WindowState = dialog.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-            maximize.Content = dialog.WindowState == WindowState.Maximized ? "Restore size" : "Maximize";
+            maximize.Content = dialog.WindowState == WindowState.Maximized ? Ui.Get("Mods.RestoreSize") : Ui.Get("Mods.Maximize");
         };
-        Button close = LauncherModButton("Back");
+        Button close = LauncherModButton(Ui.Get("Mods.Back"));
         close.IsCancel = true;
         close.Click += (_, _) => dialog.Close();
         actions.Children.Add(maximize);
@@ -534,12 +534,12 @@ internal sealed partial class LauncherWindow
             launcherModRefresh.IsEnabled = !busy && runningGame is null && installations.SelectedItem is not null;
             SetLauncherModIssues(new[] { launcherModInitializationError }.OfType<string>());
             launcherModSummary.Foreground = launcherModInitializationError is null ? LauncherMuted : LauncherProblem;
-            launcherModSummary.Text = launcherModInitializationError is not null ? "Could not open the mod library." : runningGame is not null ? "Use Mods in the game menu while the game is running." : EffectiveResourceLanguage is null && installations.SelectedItem is not null ? "Choose an installation with supported game language resources." : "Choose an installation to open your mod collection.";
+            launcherModSummary.Text = launcherModInitializationError is not null ? Ui.Get("Mods.LibraryOpenFailed") : runningGame is not null ? Ui.Get("Mods.UseGameMenu") : EffectiveResourceLanguage is null && installations.SelectedItem is not null ? Ui.Get("Mods.ChooseSupportedInstallation") : Ui.Get("Mods.ChooseInstallation");
             RenderLauncherModDetails();
             return;
         }
         ModLibrarySnapshot snapshot = launcherModLibrary.View;
-        string category = (launcherModCategory.SelectedItem as LauncherModCategory)?.Name ?? "All categories";
+        string? category = (launcherModCategory.SelectedItem as LauncherModCategory)?.Name;
         string search = launcherModSearch.Text?.Trim() ?? "";
         bool downloads = launcherModTabs.SelectedIndex == 2;
         launcherModRefresh.IsEnabled = !busy && !snapshot.Catalog.IsRefreshing;
@@ -564,7 +564,7 @@ internal sealed partial class LauncherWindow
         {
             launcherModChangingFilter = true;
             launcherModCategory.ItemsSource = categories;
-            launcherModCategory.SelectedItem = categories.FirstOrDefault(item => item.Name.Equals(category, StringComparison.OrdinalIgnoreCase)) ?? categories[0];
+            launcherModCategory.SelectedItem = categories.FirstOrDefault(item => string.Equals(item.Name, category, StringComparison.OrdinalIgnoreCase)) ?? categories[0];
             launcherModChangingFilter = false;
         }
         category = ((LauncherModCategory)launcherModCategory.SelectedItem!).Name;
@@ -575,12 +575,12 @@ internal sealed partial class LauncherWindow
 
         int activeDownloads = jobs.Count(job => job.Phase is not ("Installed" or "Cancelled"));
         launcherModSummary.Foreground = snapshot.Error is null && snapshot.Catalog.Error is null ? LauncherMuted : LauncherProblem;
-        launcherModSummary.Text = snapshot.Catalog.IsRefreshing ? "Refreshing catalog…" : downloads ? $"{filtered.Length} matching downloads" : $"{filtered.Length} matching mods · {activeDownloads} pending downloads";
+        launcherModSummary.Text = snapshot.Catalog.IsRefreshing ? Ui.Get("Mods.RefreshingCatalog") : downloads ? Ui.Get("Mods.MatchingDownloads", filtered.Length) : Ui.Get("Mods.MatchingMods", filtered.Length, activeDownloads);
         launcherModMissing = entries.Where(entry => IsLauncherDownloadComponent(entry) && FindLauncherPackage(entry, packages) is null).ToArray();
         int eligible = launcherModMissing.Count(entry => LauncherModDownloadAllowed(entry, snapshot));
         launcherModComplete.IsVisible = !downloads && eligible > 0;
         launcherModComplete.IsEnabled = !busy && eligible > 0;
-        launcherModComplete.Content = $"Download missing components ({eligible})";
+        launcherModComplete.Content = Ui.Get("Mods.DownloadMissingCount", eligible);
         IEnumerable<string> unavailable = launcherModMissing.Select(entry => (entry.Name, Reason: LauncherModDownloadBlocker(entry, snapshot))).Where(item => item.Reason is not null).Select(item => item.Name + "\n" + item.Reason);
         SetLauncherModIssues(new[] { snapshot.Error, snapshot.Catalog.Error }.OfType<string>().Concat(unavailable));
 
@@ -690,7 +690,7 @@ internal sealed partial class LauncherWindow
         {
             return rows.ToArray();
         }
-        LauncherModRow group = new(LauncherMemoriaGroupKey, "Memoria", "Official Memoria components", "Memoria", null, null);
+        LauncherModRow group = new(LauncherMemoriaGroupKey, "Memoria", Ui.Get("Mods.OfficialComponents"), "Memoria", null, null);
         return new[] { group }.Concat(expanded ? components : []).Concat(rows.Where(row => !row.IsMemoria)).ToArray();
     }
 
@@ -725,8 +725,8 @@ internal sealed partial class LauncherWindow
         }
         Button button = (Button)header.Children[0];
         button.Content = expanded ? "\u25BE" : "\u25B8";
-        AutomationProperties.SetName(button, expanded ? "Collapse Memoria components" : "Expand Memoria components");
-        ((TextBlock)((StackPanel)header.Children[2]).Children[1]).Text = $"{launcherMemoriaComponents.Length} components";
+        AutomationProperties.SetName(button, expanded ? Ui.Get("Mods.CollapseComponents") : Ui.Get("Mods.ExpandComponents"));
+        ((TextBlock)((StackPanel)header.Children[2]).Children[1]).Text = Ui.Get("Mods.ComponentCount", launcherMemoriaComponents.Length);
     }
 
     internal static IEnumerable<RemoteModEntry> LauncherKnownModEntries(ModLibrarySnapshot snapshot)
@@ -743,7 +743,7 @@ internal sealed partial class LauncherWindow
     internal static LauncherModCategory[] CreateLauncherModCategories(IEnumerable<string> categories)
     {
         string[] values = categories.ToArray();
-        return new[] { new LauncherModCategory("All categories", values.Length) }.Concat(values.Where(value => value.Length > 0).GroupBy(value => value, StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase).Select(group => new LauncherModCategory(group.Key, group.Count()))).ToArray();
+        return new[] { new LauncherModCategory(null, values.Length) }.Concat(values.Where(value => value.Length > 0).GroupBy(value => value, StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase).Select(group => new LauncherModCategory(group.Key, group.Count()))).ToArray();
     }
 
     internal static string? SelectLauncherModKey(IReadOnlyList<string> keys, string? selected)
@@ -754,18 +754,40 @@ internal sealed partial class LauncherWindow
     private static string LauncherModJobStatus(ModLibraryJob job)
     {
         string progress = job.TotalBytes is > 0 ? $" | {job.ReceivedBytes * 100 / job.TotalBytes}%" : job.ReceivedBytes > 0 ? $" | {job.ReceivedBytes / (1024 * 1024)} MB" : "";
-        return job.Phase + progress + (job.VersionWarning is not null ? " · Version mismatch" : "");
+        string phase = job.Phase switch
+        {
+            "Queued" => Ui.Get("Mods.Queued"),
+            "Resolving" => Ui.Get("Mods.Resolving"),
+            "Downloading" => Ui.Get("Mods.Downloading"),
+            "Paused" => Ui.Get("Mods.Paused"),
+            "Failed" => Ui.Get("Mods.Failed"),
+            "Cancelled" => Ui.Get("Mods.Cancelled"),
+            "Needs attention" => Ui.Get("Mods.NeedsAttention"),
+            "Installed" => Ui.Get("Mods.JobInstalled"),
+            "Waiting to apply" => Ui.Get("Mods.WaitingToApply"),
+            "Preparing installation" => Ui.Get("Mods.PreparingInstallation"),
+            "Ready to install" => Ui.Get("Mods.ReadyToInstall"),
+            "Inspecting package" => Ui.Get("Mods.InspectingPackage"),
+            "Downloaded" => Ui.Get("Mods.Downloaded"),
+            "Checking download" => Ui.Get("Mods.CheckingDownload"),
+            "Waiting to retry" => Ui.Get("Mods.WaitingToRetry"),
+            "Provider action required" => Ui.Get("Mods.ProviderActionRequired"),
+            "Uninstall pending" => Ui.Get("Mods.UninstallPending"),
+            "Refreshing catalog" => Ui.Get("Mods.CatalogRefreshing"),
+            _ => job.Phase
+        };
+        return phase + progress + (job.VersionWarning is not null ? " · " + Ui.Get("Mods.VersionMismatch") : "");
     }
 
     private static string LauncherModStatusText(ModPackageView? installed, RemoteModEntry? entry, ModLibraryJob? job, ModLibraryInstallation? managed, ModLibrarySnapshot snapshot)
     {
         if (managed is { PendingRemoval: true })
         {
-            return "Waiting to uninstall";
+            return Ui.Get("Mods.WaitingToUninstall");
         }
         if (managed is { Pending: true })
         {
-            return "Waiting to apply";
+            return Ui.Get("Mods.WaitingToApply");
         }
         if (job is not null)
         {
@@ -773,17 +795,41 @@ internal sealed partial class LauncherWindow
         }
         if (managed is { Available: false })
         {
-            return "Repair required";
+            return Ui.Get("Mods.RepairRequired");
         }
         if (entry is not null && managed is not null && entry.CompareVersion(managed.Version) is > 0)
         {
-            return "Update available";
+            return Ui.Get("Mods.UpdateAvailable");
         }
         if (installed is not null)
         {
-            return installed.StatusText;
+            return LauncherInstalledStatus(installed);
         }
-        return entry is not null && LauncherModDownloadAllowed(entry, snapshot) ? "Check required" : "Unavailable";
+        return entry is not null && LauncherModDownloadAllowed(entry, snapshot) ? Ui.Get("Mods.CheckRequired") : Ui.Get("Mods.Unavailable");
+    }
+
+    private static string LauncherInstalledStatus(ModPackageView installed)
+    {
+        bool active = installed.CommittedStatus == ModEffectiveStatus.Active;
+        string current = active ? Ui.Get("Mods.Active") : Ui.Get("Mods.Inactive");
+        return installed.PresentationKind switch
+        {
+            ModPackagePresentationKind.Basic => active || installed.Package.RequestedEnabled ? current : Ui.Get("Mods.Disabled"),
+            ModPackagePresentationKind.Incompatible => Ui.Get("Mods.IncompatibleEdition"),
+            ModPackagePresentationKind.NoUsableEntries => active ? current + " · " + Ui.Get("Mods.NoUsableUpdate") : Ui.Get("Mods.NoUsableEntries"),
+            ModPackagePresentationKind.JunctionCompatibilityBlocked => Ui.Get("Mods.Inactive") + " · " + Ui.Get("Mods.CompatibilityConflict"),
+            ModPackagePresentationKind.LoadFailed => current + " · " + Ui.Get("Mods.LoadFailed"),
+            ModPackagePresentationKind.SettingNotSaved => (active ? current : Ui.Get("Mods.Disabled")) + " · " + Ui.Get("Mods.SettingNotSaved"),
+            ModPackagePresentationKind.ReviewRequired => current + " · " + Ui.Get("Mods.ReviewRequired"),
+            ModPackagePresentationKind.ChangesBlocked => current + " · " + Ui.Get("Mods.ChangesBlocked"),
+            ModPackagePresentationKind.DisableFailed => current + " · " + Ui.Get("Mods.DisableFailed"),
+            ModPackagePresentationKind.UpdateFailed => current + " · " + Ui.Get("Mods.UpdateFailed"),
+            ModPackagePresentationKind.EnableFailed => current + " · " + Ui.Get("Mods.EnableFailed"),
+            ModPackagePresentationKind.ActiveUpdating => current + " · " + Ui.Get("Mods.Updating"),
+            ModPackagePresentationKind.ActiveDisabling => current + " · " + Ui.Get("Mods.Disabling"),
+            ModPackagePresentationKind.Enabling => Ui.Get("Mods.Enabling"),
+            _ => installed.StatusText
+        };
     }
 
     private void RenderLauncherModDetails()
@@ -811,7 +857,7 @@ internal sealed partial class LauncherWindow
             {
                 launcherModDetails.Children.Add(new TextBlock { Text = "Memoria", FontSize = 20, FontWeight = FontWeight.SemiBold });
                 launcherModDetailText = "Memoria\n\n" + string.Join("\n", launcherMemoriaComponents.Select(component =>
-                    component.Name + " · " + (component.Job is { } job ? LauncherModJobStatus(job) : component.Installed?.StatusText ?? component.Category)));
+                    component.Name + " · " + (component.Job is { } job ? LauncherModJobStatus(job) : component.Installed is { } installed ? LauncherInstalledStatus(installed) : component.Category)));
                 foreach (LauncherModRow component in launcherMemoriaComponents)
                 {
                     Button open = LauncherModButton(component.Name);
@@ -834,7 +880,7 @@ internal sealed partial class LauncherWindow
         }
         else if (launcherModLibrary is not null)
         {
-            launcherModDetails.Children.Add(LauncherDescription(launcherModTabs.SelectedIndex == 2 ? "No downloads match your filters." : "No mods match your filters."));
+            launcherModDetails.Children.Add(LauncherDescription(launcherModTabs.SelectedIndex == 2 ? Ui.Get("Mods.NoMatchingDownloads") : Ui.Get("Mods.NoMatchingMods")));
         }
         launcherModExpand.IsEnabled = launcherModDetailText.Length > 0;
         launcherModDetailScroll.Offset = offset;
@@ -855,8 +901,8 @@ internal sealed partial class LauncherWindow
         int blocked = missing.Length - allowed.Length;
         launcherModActionStatus.IsVisible = true;
         launcherModActionStatus.Text = allowed.Length == 0
-            ? "No eligible downloads. Select a component to see the reason."
-            : $"Requested {allowed.Length} downloads." + (blocked > 0 ? $" Unavailable: {blocked}." : "");
+            ? Ui.Get("Mods.NoEligibleDownloads")
+            : blocked > 0 ? Ui.Get("Mods.RequestedWithBlocked", allowed.Length, blocked) : Ui.Get("Mods.RequestedDownloads", allowed.Length);
         if (allowed.Length > 0)
         {
             launcherModChangingFilter = true;
@@ -871,9 +917,9 @@ internal sealed partial class LauncherWindow
         RenderLauncherMods();
     }
 
-    internal static bool MatchesLauncherModFilter(string name, string description, string category, string search, string selectedCategory)
+    internal static bool MatchesLauncherModFilter(string name, string description, string category, string search, string? selectedCategory)
     {
-        return (selectedCategory == "All categories" || category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && (search.Length == 0 || name.Contains(search, StringComparison.OrdinalIgnoreCase) || description.Contains(search, StringComparison.OrdinalIgnoreCase));
+        return (selectedCategory is null || category.Equals(selectedCategory, StringComparison.OrdinalIgnoreCase)) && (search.Length == 0 || name.Contains(search, StringComparison.OrdinalIgnoreCase) || description.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
     private static ModPackageView? FindLauncherPackage(RemoteModEntry entry, IReadOnlyList<ModPackageView> packages)
@@ -892,15 +938,15 @@ internal sealed partial class LauncherWindow
     {
         if (IsLauncherLanguageEntry(entry, snapshot))
         {
-            return "Manage this package in Language.";
+            return Ui.Get("Mods.ManageInLanguage");
         }
         if (entry.IsStale)
         {
-            return "Refresh the catalog before downloading stale entries.";
+            return Ui.Get("Mods.RefreshStaleEntries");
         }
         if (entry.Official is { Delivery: "engine" })
         {
-            return "This component is included with the engine.";
+            return Ui.Get("Mods.IncludedWithEngine");
         }
         if (entry.CompatibilityError is not null)
         {
@@ -908,11 +954,11 @@ internal sealed partial class LauncherWindow
         }
         if (entry.Links.Count == 0)
         {
-            return "No download is published. Refresh the catalog when online.";
+            return Ui.Get("Mods.DownloadUnpublished");
         }
         if (entry.Official is null ? !snapshot.TargetSupported : !snapshot.OfficialSupported)
         {
-            return "Downloads are unavailable for the selected installation.";
+            return Ui.Get("Mods.DownloadsUnsupported");
         }
         return null;
     }
@@ -925,7 +971,7 @@ internal sealed partial class LauncherWindow
     private Control CreateLauncherModCard(ModPackageView? installed, RemoteModEntry? entry, ModLibraryJob? job, ModLibrarySnapshot snapshot, out string expandedDetails)
     {
         StackPanel body = new() { Spacing = 8 };
-        string description = entry?.Description ?? installed?.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? $"{installed?.Package.Format} mod";
+        string description = entry?.Description ?? installed?.Package.Descriptor?.DescriptionForLanguage(SelectedResourceLanguage) ?? Ui.Get("Mods.FallbackDescription", installed?.Package.Format);
         string title = entry?.Name ?? installed!.Package.Name;
         ModLibraryInstallation? managed = LauncherManagedMod(entry, snapshot);
         string state = LauncherModStatusText(installed, entry, job, managed, snapshot);
@@ -953,7 +999,7 @@ internal sealed partial class LauncherWindow
         WrapPanel actions = new() { Orientation = Orientation.Horizontal };
         if (installed is not null)
         {
-            CheckBox enabled = new() { Content = "Enabled", IsChecked = installed.Package.RequestedEnabled, IsEnabled = !busy && installed.CanToggle, Margin = new Thickness(0, 0, 16, 0) };
+            CheckBox enabled = new() { Content = Ui.Get("Mods.Enabled"), IsChecked = installed.Package.RequestedEnabled, IsEnabled = !busy && installed.CanToggle, Margin = new Thickness(0, 0, 16, 0) };
             enabled.IsCheckedChanged += async (_, _) =>
             {
                 if (launcherMods is null || busy)
@@ -963,7 +1009,7 @@ internal sealed partial class LauncherWindow
                 ModOperationResult result = launcherMods.SetEnabled(installed.Package.Id, enabled.IsChecked == true);
                 if (!result.Success)
                 {
-                    await LauncherDialogs.ShowAsync(this, "Could not change mod", result.Error ?? "The preference could not be saved.");
+                    await LauncherDialogs.ShowAsync(this, Ui.Get("Mods.ChangeModFailed"), result.Error ?? Ui.Get("Mods.SavePreferenceFailed"));
                 }
                 PollLauncherMods();
                 RenderLauncherMods();
@@ -980,13 +1026,13 @@ internal sealed partial class LauncherWindow
                 button.IsEnabled = false;
                 action();
                 launcherModActionStatus.IsVisible = true;
-                launcherModActionStatus.Text = label + " requested.";
+                launcherModActionStatus.Text = Ui.Get("Mods.ActionRequested", label);
             };
             actions.Children.Add(button);
         }
         if (entry is not null && job is null && managed is not { Pending: true } and not { PendingRemoval: true } && LauncherModDownloadAllowed(entry, snapshot))
         {
-            string? label = managed is { Available: false } ? "Download & check repair" : installed is null ? "Download & check" : managed is not null && entry.CompareVersion(managed.Version) is > 0 ? "Download update & check" : null;
+            string? label = managed is { Available: false } ? Ui.Get("Mods.DownloadCheckRepair") : installed is null ? Ui.Get("Mods.DownloadCheck") : managed is not null && entry.CompareVersion(managed.Version) is > 0 ? Ui.Get("Mods.DownloadCheckUpdate") : null;
             if (label is not null)
             {
                 AddAction(label, () => launcherModLibrary?.Queue(entry));
@@ -994,11 +1040,11 @@ internal sealed partial class LauncherWindow
         }
         if (entry is not null && managed is { CanUninstall: true })
         {
-            AddAction("Uninstall", () => launcherModLibrary?.Uninstall(entry));
+            AddAction(Ui.Get("Mods.Uninstall"), () => launcherModLibrary?.Uninstall(entry));
         }
         else if (launcherModTabs.SelectedIndex == 0 && installed is not null && launcherMods is { } mods && mods.CanDeleteLocalPackage(installed.Package))
         {
-            Button delete = LauncherModButton("Delete");
+            Button delete = LauncherModButton(Ui.Get("Mods.Delete"));
             delete.IsEnabled = !busy;
             delete.Margin = new Thickness(0, 0, 6, 4);
             delete.Click += async (_, _) => await DeleteLauncherLocalModAsync(mods, installed.Package);
@@ -1008,32 +1054,32 @@ internal sealed partial class LauncherWindow
         {
             if (job.CanDeleteDownload)
             {
-                AddAction("Delete downloaded archive", () => launcherModLibrary?.DeleteDownload(job.Id));
+                AddAction(Ui.Get("Mods.DeleteArchive"), () => launcherModLibrary?.DeleteDownload(job.Id));
             }
             if (job.CanPause)
             {
-                AddAction("Pause", () => launcherModLibrary?.Pause(job.Id));
+                AddAction(Ui.Get("Mods.Pause"), () => launcherModLibrary?.Pause(job.Id));
             }
             if (job.CanResume)
             {
-                AddAction("Resume", () => launcherModLibrary?.Resume(job.Id));
+                AddAction(Ui.Get("Mods.Resume"), () => launcherModLibrary?.Resume(job.Id));
             }
             if (job.CanInstall)
             {
                 bool allowVersionMismatch = job.VersionWarning is not null;
-                AddAction(allowVersionMismatch ? "Install anyway" : "Install", () => launcherModLibrary?.Install(job.Id, allowVersionMismatch));
+                AddAction(allowVersionMismatch ? Ui.Get("Mods.InstallAnyway") : Ui.Get("Mods.Install"), () => launcherModLibrary?.Install(job.Id, allowVersionMismatch));
             }
             if (job.CanRetry)
             {
-                AddAction("Retry", () => launcherModLibrary?.Retry(job.Id));
+                AddAction(Ui.Get("Mods.Retry"), () => launcherModLibrary?.Retry(job.Id));
             }
             if (job.CanOpenDownloadPage)
             {
-                AddAction("Open download page", () => launcherModLibrary?.OpenDownloadPage(job.Id));
+                AddAction(Ui.Get("Mods.OpenDownloadPage"), () => launcherModLibrary?.OpenDownloadPage(job.Id));
             }
             if (job.CanCancel)
             {
-                AddAction("Cancel", () => launcherModLibrary?.Cancel(job.Id));
+                AddAction(Ui.Get("Mods.Cancel"), () => launcherModLibrary?.Cancel(job.Id));
             }
         }
         if (CreateLauncherModPreview(installed, job) is { } preview)
@@ -1055,11 +1101,11 @@ internal sealed partial class LauncherWindow
         AddDetail(null, description);
         if (entry is not null)
         {
-            AddDetail(null, $"Version {entry.Version} · {entry.Category}\nEdition: {entry.Edition} · Language: {entry.Language}\nSource: {entry.SourceId}");
-            AddDetail("Published size", entry.PublishedSize);
-            AddDetail("Requirements", entry.Requirements);
-            AddDetail("Release notes", entry.ReleaseNotes);
-            AddDetail("Unsupported catalog metadata", entry.UnsupportedMetadata);
+            AddDetail(null, Ui.Get("Mods.EntryDetails", entry.Version, entry.Category, entry.Edition, entry.Language, entry.SourceId));
+            AddDetail(Ui.Get("Mods.PublishedSize"), entry.PublishedSize);
+            AddDetail(Ui.Get("Mods.Requirements"), entry.Requirements);
+            AddDetail(Ui.Get("Mods.ReleaseNotes"), entry.ReleaseNotes);
+            AddDetail(Ui.Get("Mods.UnsupportedMetadata"), entry.UnsupportedMetadata);
         }
         expandedDetails = string.Join("\n\n", details);
         return LauncherCard(title, string.IsNullOrWhiteSpace(entry?.Author) ? null : entry.Author, body);
@@ -1078,7 +1124,7 @@ internal sealed partial class LauncherWindow
 
     private async Task DeleteLauncherLocalModAsync(ModRuntime mods, ModPackage package)
     {
-        if (busy || !await LauncherDialogs.ConfirmAsync(this, "Delete installed mod?", $"Permanently delete {package.Name} from disk?\n\n{package.RootDirectory}"))
+        if (busy || !await LauncherDialogs.ConfirmAsync(this, Ui.Get("Mods.ConfirmDelete"), Ui.Get("Mods.ConfirmDeleteBody", package.Name, package.RootDirectory)))
         {
             return;
         }
@@ -1092,11 +1138,11 @@ internal sealed partial class LauncherWindow
         try
         {
             await Task.Run(() => mods.DeleteLocalPackage(package));
-            launcherModActionStatus.Text = $"Deleted {package.Name}.";
+            launcherModActionStatus.Text = Ui.Get("Mods.Deleted", package.Name);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or System.Text.Json.JsonException)
         {
-            launcherModActionStatus.Text = $"Could not finish deleting {package.Name}. {exception.Message}";
+            launcherModActionStatus.Text = Ui.Get("Mods.DeleteFailed", package.Name, exception.Message);
         }
         finally
         {
@@ -1113,7 +1159,7 @@ internal sealed partial class LauncherWindow
     {
         if (uri.Scheme is not ("https" or "http") || !string.IsNullOrEmpty(uri.UserInfo))
         {
-            throw new InvalidOperationException("This download page address is unsupported.");
+            throw new InvalidOperationException(Ui.Get("Mods.UnsupportedAddress"));
         }
         ProcessStartInfo start = OperatingSystem.IsWindows() ? new(uri.AbsoluteUri) { UseShellExecute = true } : new(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { UseShellExecute = false, CreateNoWindow = true };
         if (!OperatingSystem.IsWindows())

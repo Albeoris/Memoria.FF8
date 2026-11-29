@@ -18,13 +18,13 @@ internal sealed class LauncherCatalogPreviewPlayer
     private readonly CancellationTokenSource lifetime = new();
     private readonly DispatcherTimer display = new() { Interval = TimeSpan.FromMilliseconds(15) };
     private readonly DispatcherTimer scrub = new() { Interval = TimeSpan.FromMilliseconds(120) };
-    private readonly Button play = new() { Content = "Play", MinWidth = 66 };
+    private readonly Button play = new() { Content = Ui.Get("Mods.PlayMedia"), MinWidth = 66 };
     private readonly Button sound = new() { MinWidth = 122 };
     private readonly Slider timeline = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock time = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
-    private readonly Pane before = new("Before", "Original media could not be matched.");
-    private readonly Pane after = new("After", "Package media is unavailable.");
+    private readonly Pane before = new(Ui.Get("Mods.Before"), Ui.Get("Mods.OriginalMediaUnavailable"));
+    private readonly Pane after = new(Ui.Get("Mods.After"), Ui.Get("Mods.PackageMediaUnavailable"));
     private Task<CatalogMediaPlayback>? seeking;
     private bool updatingTimeline;
     private double? requestedPosition;
@@ -123,7 +123,7 @@ internal sealed class LauncherCatalogPreviewPlayer
             }
             else
             {
-                SetStatus(completed.Exception?.GetBaseException().Message ?? "Seeking was cancelled.");
+                SetStatus(completed.Exception?.GetBaseException().Message ?? Ui.Get("Mods.SeekCancelled"));
             }
             if (!scrub.IsEnabled)
             {
@@ -158,9 +158,9 @@ internal sealed class LauncherCatalogPreviewPlayer
     {
         bool moving = seeking is not null || requestedPosition is not null;
         play.IsEnabled = Playback.DurationSeconds > 0 && !moving;
-        play.Content = Playback.IsPlaying ? "Pause" : Playback.PositionSeconds >= Playback.DurationSeconds && Playback.DurationSeconds > 0 ? "Replay" : "Play";
+        play.Content = Playback.IsPlaying ? Ui.Get("Mods.Pause") : Playback.PositionSeconds >= Playback.DurationSeconds && Playback.DurationSeconds > 0 ? Ui.Get("Mods.ReplayMedia") : Ui.Get("Mods.PlayMedia");
         sound.IsVisible = Playback.Before.HasAudio || Playback.After.HasAudio;
-        sound.Content = Playback.ListenAfter ? "Sound · After" : "Sound · Before";
+        sound.Content = Playback.ListenAfter ? Ui.Get("Mods.SoundAfter") : Ui.Get("Mods.SoundBefore");
         timeline.IsEnabled = Playback.DurationSeconds > 0;
         if (!moving)
         {
@@ -168,7 +168,7 @@ internal sealed class LauncherCatalogPreviewPlayer
             timeline.Value = Playback.PositionSeconds;
             updatingTimeline = false;
         }
-        time.Text = moving ? $"Seeking… {Format(timeline.Value)}" : $"{Format(Playback.PositionSeconds)} / {Format(Playback.DurationSeconds)}";
+        time.Text = moving ? Ui.Get("Mods.Seeking", Format(timeline.Value)) : $"{Format(Playback.PositionSeconds)} / {Format(Playback.DurationSeconds)}";
         double? playingPosition = Playback.IsPlaying ? Playback.PositionSeconds : null;
         before.Update(Playback.Before, playingPosition);
         after.Update(Playback.After, playingPosition);

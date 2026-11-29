@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -24,9 +25,9 @@ internal sealed class ErrorReportDialog : Window
     private readonly string? reportsDirectory;
     private readonly List<ErrorIncident> incidents;
     private readonly ListBox incidentList = new();
-    private readonly SelectAllCheckBox selectAll = new() { Content = "Select all" };
+    private readonly SelectAllCheckBox selectAll = new() { Content = Ui.Get("Dialogs.ReportSelectAll") };
     private readonly Dictionary<string, CheckBox> selections = [];
-    private readonly Button deleteSelected = new() { Content = "Delete selected", IsEnabled = false };
+    private readonly Button deleteSelected = new() { Content = Ui.Get("Dialogs.ReportDeleteSelected"), IsEnabled = false };
     private readonly StackPanel incidentContent = new() { Spacing = 14 };
     private readonly TextBox details = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 320 };
     private readonly TextBlock count = new();
@@ -36,10 +37,10 @@ internal sealed class ErrorReportDialog : Window
     private readonly TextBox location = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox url = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap };
     private readonly TextBox summary = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly Button prepare = new() { Content = "Report error" };
-    private readonly Button delete = new() { Content = "Delete incident" };
+    private readonly Button prepare = new() { Content = Ui.Get("Dialogs.ReportPrepare") };
+    private readonly Button delete = new() { Content = Ui.Get("Dialogs.ReportDeleteIncident") };
     private readonly StackPanel recovery = new() { Spacing = 8 };
-    private readonly Expander recoverySection = new() { Header = "Prepared report and recovery actions", IsExpanded = true, IsVisible = false };
+    private readonly Expander recoverySection = new() { Header = Ui.Get("Dialogs.ReportRecovery"), IsExpanded = true, IsVisible = false };
     private Task presentation = Task.CompletedTask;
     private PreparedErrorReport? report;
     private bool preparing;
@@ -49,7 +50,7 @@ internal sealed class ErrorReportDialog : Window
     {
         this.incidents = incidents.ToList();
         this.reportsDirectory = reportsDirectory;
-        Title = "Memoria - Error reports";
+        Title = Ui.Get("Dialogs.ReportTitle");
         Width = 960;
         Height = 700;
         MinWidth = 720;
@@ -60,7 +61,7 @@ internal sealed class ErrorReportDialog : Window
 
         Grid shell = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(24) };
         StackPanel heading = new() { Spacing = 8, Margin = new Thickness(0, 0, 0, 20) };
-        heading.Children.Add(new TextBlock { Text = "Error reports", FontSize = 24, FontWeight = FontWeight.SemiBold });
+        heading.Children.Add(new TextBlock { Text = Ui.Get("Dialogs.ReportHeading"), FontSize = 24, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
         heading.Children.Add(new TextBlock { Text = ReportPrivacy.Text(message), TextWrapping = TextWrapping.Wrap });
         shell.Children.Add(heading);
 
@@ -84,27 +85,27 @@ internal sealed class ErrorReportDialog : Window
         ScrollViewer.SetHorizontalScrollBarVisibility(summary, ScrollBarVisibility.Disabled);
         incidentContent.SizeChanged += (_, _) => summary.MaxWidth = Math.Max(0, incidentContent.Bounds.Width);
         incidentContent.Children.Add(summary);
-        AddCopy(incidentContent, "Copy incident path", () => incident!.GetStoragePath(reportsDirectory));
+        AddCopy(incidentContent, Ui.Get("Dialogs.ReportCopyIncidentPath"), () => incident!.GetStoragePath(reportsDirectory));
         WrapPanel actions = new() { Orientation = Orientation.Horizontal };
         prepare.Margin = new Thickness(0, 0, 12, 8);
         delete.Margin = new Thickness(0, 0, 0, 8);
         actions.Children.Add(prepare);
         actions.Children.Add(delete);
         incidentContent.Children.Add(actions);
-        recovery.Children.Add(new TextBlock { Text = ErrorReport.PublicInstructions, TextWrapping = TextWrapping.Wrap });
+        recovery.Children.Add(new TextBlock { Text = Ui.Get("Dialogs.ReportPublicInstructions"), TextWrapping = TextWrapping.Wrap });
         recovery.Children.Add(location);
-        AddAction(recovery, "Open GitHub again", OpenGitHub);
-        AddAction(recovery, "Show ZIP", () => DisplayDesktopResult(ReportDesktop.RevealFile(report!.ArchivePath)));
-        AddCopy(recovery, "Copy full description", () => report!.Description);
-        AddCopy(recovery, "Copy report path", () => report!.ArchivePath);
+        AddAction(recovery, Ui.Get("Dialogs.ReportOpenGitHubAgain"), OpenGitHub);
+        AddAction(recovery, Ui.Get("Dialogs.ReportShowZip"), () => DisplayDesktopResult(ReportDesktop.RevealFile(report!.ArchivePath)));
+        AddCopy(recovery, Ui.Get("Dialogs.ReportCopyDescription"), () => report!.Description);
+        AddCopy(recovery, Ui.Get("Dialogs.ReportCopyPath"), () => report!.ArchivePath);
         recovery.Children.Add(url);
-        AddCopy(recovery, "Copy issue URL", () => report!.IssueUrl);
+        AddCopy(recovery, Ui.Get("Dialogs.ReportCopyIssueUrl"), () => report!.IssueUrl);
         recoverySection.Content = recovery;
         incidentContent.Children.Add(recoverySection);
         StackPanel detailPanel = new() { Spacing = 8 };
         detailPanel.Children.Add(details);
-        AddCopy(detailPanel, "Copy error details", () => ReportPrivacy.Text(incident!.ExceptionText));
-        incidentContent.Children.Add(new Expander { Header = "Details", IsExpanded = true, Content = detailPanel, HorizontalAlignment = HorizontalAlignment.Stretch });
+        AddCopy(detailPanel, Ui.Get("Dialogs.ReportCopyDetails"), () => ReportPrivacy.Text(incident!.ExceptionText));
+        incidentContent.Children.Add(new Expander { Header = Ui.Get("Dialogs.ReportDetails"), IsExpanded = true, Content = detailPanel, HorizontalAlignment = HorizontalAlignment.Stretch });
         ScrollViewer detailScroll = new() { Content = incidentContent, Padding = new Thickness(18), HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Border detailCard = LauncherWindow.IncidentCard(detailScroll);
         Grid.SetColumn(detailCard, 2);
@@ -112,7 +113,7 @@ internal sealed class ErrorReportDialog : Window
 
         Grid footer = new() { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 16, 0, 0) };
         footer.Children.Add(progress);
-        Button close = new() { Content = "Close", IsCancel = true, MinWidth = 90, Margin = new Thickness(16, 0, 0, 0) };
+        Button close = new() { Content = Ui.Get("Dialogs.ReportClose"), IsCancel = true, MinWidth = 90, Margin = new Thickness(16, 0, 0, 0) };
         close.Click += (_, _) => Close();
         Grid.SetColumn(close, 1);
         footer.Children.Add(close);
@@ -176,11 +177,13 @@ internal sealed class ErrorReportDialog : Window
         List<ListBoxItem> rows = [];
         foreach (ErrorIncident entry in incidents)
         {
+            string timestamp = Ui.Get("Dialogs.ReportIncidentTimestamp", entry.Timestamp.ToLocalTime());
             CheckBox selection = new() { VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(selection, Ui.Get("Dialogs.ReportSelectIncident", timestamp));
             selections.Add(entry.Id, selection);
             selection.IsCheckedChanged += (_, _) => RefreshSelection();
             StackPanel label = new() { Spacing = 4, Margin = new Thickness(8, 4) };
-            label.Children.Add(new TextBlock { Text = entry.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"), FontWeight = FontWeight.SemiBold });
+            label.Children.Add(new TextBlock { Text = timestamp, FontWeight = FontWeight.SemiBold });
             label.Children.Add(new TextBlock { Text = ReportPrivacy.Text(entry.Subsystem), Opacity = 0.75, TextTrimming = TextTrimming.CharacterEllipsis });
             Grid row = new() { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             row.Children.Add(selection);
@@ -189,7 +192,7 @@ internal sealed class ErrorReportDialog : Window
             rows.Add(new ListBoxItem { Content = row, Tag = entry, HorizontalContentAlignment = HorizontalAlignment.Stretch });
         }
         incidentList.ItemsSource = rows;
-        count.Text = $"Incidents ({incidents.Count})";
+        count.Text = Ui.Get("Dialogs.ReportIncidentsCount", incidents.Count);
         int index = incidents.FindIndex(entry => entry.Id == selectedId);
         incidentList.SelectedIndex = index >= 0 ? index : Math.Min(fallbackIndex, incidents.Count - 1);
         SelectIncident();
@@ -204,16 +207,16 @@ internal sealed class ErrorReportDialog : Window
         if (incident is not null)
         {
             RefreshSummary();
-            string saveDetails = incident.Save is null ? "Save unavailable: " + incident.SaveUnavailableReason : $"Save: {incident.Save.Kind}; {incident.Save.CapturedUtc:O}; {incident.Save.Validation}";
+            string saveDetails = incident.Save is null ? Ui.Get("Dialogs.ReportSaveUnavailable", incident.SaveUnavailableReason) : Ui.Get("Dialogs.ReportSaveDetails", incident.Save.Kind, incident.Save.CapturedUtc, incident.Save.Validation);
             details.Text = ReportPrivacy.Text(incident.ExceptionText + Environment.NewLine + saveDetails);
             if (report is not null)
             {
-                location.Text = $"{report.ArchivePath}{Environment.NewLine}{report.Size:N0} bytes";
+                location.Text = Ui.Get("Dialogs.ReportZipSize", report.ArchivePath, Environment.NewLine, report.Size);
                 url.Text = report.IssueUrl;
             }
         }
         recoverySection.IsVisible = report is not null;
-        progress.Text = incidents.Count == 0 ? "No saved incidents." : "";
+        progress.Text = incidents.Count == 0 ? Ui.Get("Dialogs.ReportNoIncidents") : "";
         prepare.IsEnabled = incident is not null && !preparing;
         delete.IsEnabled = incident is not null && !preparing;
     }
@@ -229,7 +232,7 @@ internal sealed class ErrorReportDialog : Window
         selectAll.IsChecked = selected == 0 ? false : selected == incidents.Count ? true : null;
         updatingSelection = false;
         selectAll.IsEnabled = incidents.Count > 0 && !preparing;
-        deleteSelected.Content = selected == 0 ? "Delete selected" : $"Delete selected ({selected})";
+        deleteSelected.Content = selected == 0 ? Ui.Get("Dialogs.ReportDeleteSelected") : Ui.Get("Dialogs.ReportDeleteSelectedCount", selected);
         deleteSelected.IsEnabled = selected > 0 && !preparing;
     }
 
@@ -248,7 +251,7 @@ internal sealed class ErrorReportDialog : Window
         {
             return;
         }
-        summary.Text = $"Incident time: {incident.Timestamp.ToLocalTime():yyyy-MM-dd HH:mm:ss zzz}{Environment.NewLine}" + ReportPrivacy.Text($"{incident.Subsystem}: {incident.Exception.Type}: {incident.Exception.Message}") + $"{Environment.NewLine}Incident file: {incident.GetStoragePath(reportsDirectory)}";
+        summary.Text = Ui.Get("Dialogs.ReportSummary", incident.Timestamp.ToLocalTime(), Environment.NewLine, ReportPrivacy.Text($"{incident.Subsystem}: {incident.Exception.Type}: {incident.Exception.Message}"), incident.GetStoragePath(reportsDirectory));
     }
 
     private async Task MarkPresentedAsync()
@@ -262,7 +265,7 @@ internal sealed class ErrorReportDialog : Window
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            progress.Text = "Could not record that this report was shown: " + exception.Message;
+            progress.Text = Ui.Get("Dialogs.ReportMarkFailed", exception.Message);
         }
     }
 
@@ -283,7 +286,7 @@ internal sealed class ErrorReportDialog : Window
         List<string> failures = [];
         try
         {
-            if (!await LauncherDialogs.ConfirmAsync(this, "Delete incidents", $"Delete {targets.Length} local incident(s) and their prepared ZIPs? This cannot be undone. Ordinary saves and original logs will be kept. Nothing will be sent to GitHub."))
+            if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Dialogs.ReportConfirmDeleteTitle"), Ui.Get("Dialogs.ReportConfirmDelete", targets.Length)))
             {
                 return;
             }
@@ -307,7 +310,7 @@ internal sealed class ErrorReportDialog : Window
             RefreshList(selectedId, index);
             if (failures.Count > 0)
             {
-                progress.Text = "Could not delete some incidents: " + string.Join(Environment.NewLine, failures);
+                progress.Text = Ui.Get("Dialogs.ReportDeleteFailed", string.Join(Environment.NewLine, failures));
             }
         }
         finally
@@ -328,27 +331,27 @@ internal sealed class ErrorReportDialog : Window
             return;
         }
         SetPreparing(true);
-        progress.Text = "Preparing…";
+        progress.Text = Ui.Get("Dialogs.ReportPreparing");
         try
         {
             await presentation;
             report = await Memoria.FF8.GameErrorReport.PrepareAsync(incident, reportsDirectory);
             reports[incident.Id] = report;
             RefreshSummary();
-            location.Text = $"{report.ArchivePath}{Environment.NewLine}{new FileInfo(report.ArchivePath).Length:N0} bytes";
+            location.Text = Ui.Get("Dialogs.ReportZipSize", report.ArchivePath, Environment.NewLine, new FileInfo(report.ArchivePath).Length);
             url.Text = report.IssueUrl;
             recoverySection.IsVisible = true;
-            progress.Text = "Ready";
+            progress.Text = Ui.Get("Dialogs.ReportReady");
             string? revealFailure = ReportDesktop.RevealFile(report.ArchivePath);
             OpenGitHub();
             if (revealFailure is not null)
             {
-                progress.Text += Environment.NewLine + revealFailure;
+                progress.Text += Environment.NewLine + Ui.Get("Dialogs.ReportShowZipFailed", revealFailure);
             }
         }
         catch (Exception exception)
         {
-            progress.Text = "Preparation failed: " + exception.Message;
+            progress.Text = Ui.Get("Dialogs.ReportPreparationFailed", exception.Message);
         }
         finally
         {
@@ -364,12 +367,12 @@ internal sealed class ErrorReportDialog : Window
         }
         lastOpen = DateTimeOffset.UtcNow;
         string? failure = ReportDesktop.OpenUrl(report.IssueUrl);
-        progress.Text = failure is null ? "GitHub form opened. Attach the ZIP in your browser." : "Ready. " + failure;
+        progress.Text = failure is null ? Ui.Get("Dialogs.ReportGitHubOpened") : Ui.Get("Dialogs.ReportOpenGitHubFailed", failure);
     }
 
     private void DisplayDesktopResult(string? failure)
     {
-        progress.Text = failure ?? "Ready";
+        progress.Text = failure is null ? Ui.Get("Dialogs.ReportReady") : Ui.Get("Dialogs.ReportShowZipFailed", failure);
     }
 
     private static void AddAction(StackPanel panel, string label, Action action)
@@ -388,14 +391,14 @@ internal sealed class ErrorReportDialog : Window
             {
                 if (Clipboard is null)
                 {
-                    progress.Text = "Clipboard unavailable. Select and copy the text in Details or the prepared report fields.";
+                    progress.Text = Ui.Get("Dialogs.ReportClipboardUnavailable");
                     return;
                 }
                 await Clipboard.SetTextAsync(value());
             }
             catch (Exception exception)
             {
-                progress.Text = "Could not copy: " + exception.Message;
+                progress.Text = Ui.Get("Dialogs.ReportCopyFailed", exception.Message);
             }
         };
         panel.Children.Add(button);

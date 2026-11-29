@@ -7,9 +7,9 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private readonly TextBox modelSourcePath = new() { IsReadOnly = true, MinHeight = 32, Watermark = "Same as game" };
-    private readonly Button browseModelSource = new() { Content = "Browse…", MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
-    private readonly Button resetModelSource = new() { Content = "Same as game", MinWidth = 110, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly TextBox modelSourcePath = new() { IsReadOnly = true, MinHeight = 32, Watermark = Ui.Get("Mods.SameAsGame") };
+    private readonly Button browseModelSource = new() { Content = Ui.Get("Mods.Browse"), MinWidth = 90, Margin = new Thickness(8, 0, 0, 0) };
+    private readonly Button resetModelSource = new() { Content = Ui.Get("Mods.SameAsGame"), MinWidth = 110, Margin = new Thickness(8, 0, 0, 0) };
     private string? selectedModelSourceDirectory;
 
     private Control CreateModelSourceSelection()
@@ -22,7 +22,7 @@ internal sealed partial class LauncherWindow
         actions.Children.Add(browseModelSource);
         actions.Children.Add(resetModelSource);
         panel.Children.Add(actions);
-        panel.Children.Add(new TextBlock { Text = "Choose another installed edition for compatible models and their textures. Game scripts, language and rules stay with the game installation. Applies on the next start.", TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted });
+        panel.Children.Add(new TextBlock { Text = Ui.Get("Mods.ModelSourceHelp"), TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted });
         browseModelSource.Click += async (_, _) => await BrowseModelSourceAsync();
         resetModelSource.Click += (_, _) =>
         {
@@ -36,14 +36,14 @@ internal sealed partial class LauncherWindow
     {
         selectedModelSourceDirectory = string.IsNullOrWhiteSpace(directory) ? null : directory;
         modelSourcePath.Text = selectedModelSourceDirectory ?? string.Empty;
-        ToolTip.SetTip(modelSourcePath, selectedModelSourceDirectory ?? "Use model resources from the selected game installation.");
+        ToolTip.SetTip(modelSourcePath, selectedModelSourceDirectory ?? Ui.Get("Mods.DefaultModelSource"));
     }
 
     private async Task BrowseModelSourceAsync()
     {
         try
         {
-            string? directory = await PickFolderAsync("Select an installed FINAL FANTASY VIII model resource source", selectedModelSourceDirectory ?? (installations.SelectedItem as GameInstallation)?.Directory, "Select a local installed game folder.");
+            string? directory = await PickFolderAsync(Ui.Get("Mods.SelectModelSource"), selectedModelSourceDirectory ?? (installations.SelectedItem as GameInstallation)?.Directory, Ui.Get("Mods.SelectLocalGameFolder"));
             if (directory is null)
             {
                 return;
@@ -57,7 +57,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("Could not select model resources.", exception);
+            await ShowErrorAsync(Ui.Get("Mods.ModelSourceFailed"), exception);
         }
     }
 }

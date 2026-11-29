@@ -12,6 +12,7 @@ public sealed class ModPreviewTreeNode
     public string Label { get; }
     public IReadOnlyList<ModPreviewTreeNode> Children { get; }
     public ModPreviewEntry? Entry { get; }
+    public (string Name, int Count)? Category { get; init; }
 }
 
 public sealed class ModPreviewTree
@@ -38,7 +39,7 @@ public sealed class ModPreviewTree
         ModPreviewTreeNode[] branches = entries.GroupBy(entry => entry.Category, StringComparer.OrdinalIgnoreCase)
             .Select(category => Folder(category.Key, category, category.Where(entry => !nestedTracks.Contains(entry)).GroupBy(entry => entry.Group, StringComparer.OrdinalIgnoreCase)
                 .OrderByDescending(group => group.Any(entry => entry.Id == ModPreviewDocument.WorldSceneId))
-                .Select(group => Folder(group.Key, group, BuildGroup(group))))).ToArray();
+                .Select(group => Folder(group.Key, group, BuildGroup(group))), category: true)).ToArray();
         List<ModPreviewTreeNode> initialPath = [];
         if ((entries.FirstOrDefault(entry => IsFile(entry) && !nestedTracks.Contains(entry)) ?? entries.FirstOrDefault()) is { } first)
         {
@@ -72,7 +73,7 @@ public sealed class ModPreviewTree
 
         bool IsFile(ModPreviewEntry entry) => files.Contains(entry.SourcePath ?? entry.Id);
 
-        ModPreviewTreeNode Folder(string name, IEnumerable<ModPreviewEntry> entries, IEnumerable<ModPreviewTreeNode> children)
+        ModPreviewTreeNode Folder(string name, IEnumerable<ModPreviewEntry> entries, IEnumerable<ModPreviewTreeNode> children, bool category = false)
         {
             HashSet<string> countedFiles = new(StringComparer.OrdinalIgnoreCase);
             int count = 0;
@@ -84,7 +85,7 @@ public sealed class ModPreviewTree
                     count++;
                 }
             }
-            return CreateFolder(name, count, children);
+            return CreateFolder(name, count, children, category);
         }
 
         IEnumerable<ModPreviewTreeNode> BuildGroup(IEnumerable<ModPreviewEntry> group)
@@ -108,7 +109,10 @@ public sealed class ModPreviewTree
 
     private static ModPreviewTreeNode Leaf(ModPreviewEntry entry) => new(entry.Name, [], entry);
 
-    private static ModPreviewTreeNode CreateFolder(string name, int count, IEnumerable<ModPreviewTreeNode> children) => new($"{name} ({count})", Array.AsReadOnly(children.ToArray()));
+    private static ModPreviewTreeNode CreateFolder(string name, int count, IEnumerable<ModPreviewTreeNode> children, bool category = false)
+    {
+        return new($"{name} ({count})", Array.AsReadOnly(children.ToArray())) { Category = category ? (name, count) : null };
+    }
 
     private static bool FindPath(IEnumerable<ModPreviewTreeNode> branches, ModPreviewEntry entry, List<ModPreviewTreeNode> path)
     {

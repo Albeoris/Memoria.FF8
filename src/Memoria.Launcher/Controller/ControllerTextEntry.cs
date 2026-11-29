@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
@@ -12,7 +13,7 @@ internal sealed class ControllerTextEntry : Window
 
     private ControllerTextEntry(TextBox target)
     {
-        Title = string.IsNullOrWhiteSpace(target.Watermark) ? "Edit text" : target.Watermark;
+        Title = string.IsNullOrWhiteSpace(target.Watermark) ? Ui.Get("Dialogs.EditText") : target.Watermark;
         Width = 580;
         MaxHeight = 580;
         SizeToContent = SizeToContent.Height;
@@ -50,8 +51,8 @@ internal sealed class ControllerTextEntry : Window
             content.Children.Add(keys);
         }
 
-        UniformGrid commands = new() { Columns = target.AcceptsReturn ? 7 : 6 };
-        commands.Children.Add(CreateKey("Shift", () =>
+        WrapPanel commands = new() { Orientation = Orientation.Horizontal };
+        commands.Children.Add(CreateKey(Ui.Get("Dialogs.Shift"), () =>
         {
             uppercase = !uppercase;
             foreach ((Button key, char lower) in letterKeys)
@@ -59,26 +60,30 @@ internal sealed class ControllerTextEntry : Window
                 key.Content = (uppercase ? char.ToUpperInvariant(lower) : lower).ToString();
             }
         }));
-        commands.Children.Add(CreateKey("Space", () => Insert(" ")));
-        commands.Children.Add(CreateKey("←", () => MoveCaret(-1)));
-        commands.Children.Add(CreateKey("→", () => MoveCaret(1)));
-        commands.Children.Add(CreateKey("Backspace", Backspace));
-        commands.Children.Add(CreateKey("Clear", () =>
+        commands.Children.Add(CreateKey(Ui.Get("Dialogs.Space"), () => Insert(" ")));
+        Button left = CreateKey("←", () => MoveCaret(-1));
+        AutomationProperties.SetName(left, Ui.Get("Dialogs.MoveCaretLeft"));
+        commands.Children.Add(left);
+        Button right = CreateKey("→", () => MoveCaret(1));
+        AutomationProperties.SetName(right, Ui.Get("Dialogs.MoveCaretRight"));
+        commands.Children.Add(right);
+        commands.Children.Add(CreateKey(Ui.Get("Dialogs.Backspace"), Backspace));
+        commands.Children.Add(CreateKey(Ui.Get("Dialogs.Clear"), () =>
         {
             editor.SelectAll();
             Insert(string.Empty);
         }));
         if (target.AcceptsReturn)
         {
-            commands.Children.Add(CreateKey("New line", () => Insert(editor.NewLine)));
+            commands.Children.Add(CreateKey(Ui.Get("Dialogs.NewLine"), () => Insert(editor.NewLine)));
         }
         content.Children.Add(commands);
 
         StackPanel footer = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 6 };
-        Button apply = CreateKey("Apply", () => Close(true));
+        Button apply = CreateKey(Ui.Get("Dialogs.Apply"), () => Close(true));
         apply.IsDefault = true;
         footer.Children.Add(apply);
-        Button cancel = CreateKey("Cancel", () => Close(false));
+        Button cancel = CreateKey(Ui.Get("Dialogs.Cancel"), () => Close(false));
         cancel.IsCancel = true;
         footer.Children.Add(cancel);
         content.Children.Add(footer);

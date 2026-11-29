@@ -44,7 +44,7 @@ internal static class GameInstallationDiscovery
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException)
             {
-                report($"Could not inspect a classic installation: {exception.Message}");
+                report(Ui.Get("Core.InspectClassicError", exception.Message));
             }
         }
         try
@@ -57,7 +57,7 @@ internal static class GameInstallationDiscovery
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)
         {
-            report($"Could not inspect Steam: {exception.Message}");
+            report(Ui.Get("Core.InspectSteamError", exception.Message));
         }
         if (ff7)
         {
@@ -77,13 +77,13 @@ internal static class GameInstallationDiscovery
                 }
                 else
                 {
-                    report("The GOG installation's product metadata could not be validated. Browse to select it for local play.");
+                    report(Ui.Get("Core.GogMetadataError"));
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException)
         {
-            report($"Could not inspect GOG: {exception.Message}");
+            report(Ui.Get("Core.InspectGogError", exception.Message));
         }
         cancellationToken.ThrowIfCancellationRequested();
         return result;
@@ -106,7 +106,7 @@ internal static class GameInstallationDiscovery
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)
             {
-                report($"Could not inspect a Steam library: {exception.Message}");
+                report(Ui.Get("Core.InspectSteamLibraryError", exception.Message));
             }
         }
         return GameInstallationSelection.Order(null, result);
@@ -130,7 +130,7 @@ internal static class GameInstallationDiscovery
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or SecurityException or UnauthorizedAccessException or FormatException or InvalidOperationException)
             {
-                report($"Could not inspect {release}: {exception.Message}");
+                report(Ui.Get("Core.InspectReleaseError", release, exception.Message));
             }
         }
     }

@@ -12,6 +12,8 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Keep launcher translations in the main assembly so every package and updater can carry them without extra files. -->
+    <EmbeddedResource Update="Localization/LauncherStrings.*.resx" WithCulture="false" />
     <EmbeddedResource Include="../../Artwork/Application/application.ico" LogicalName="Memoria.Application.ico" />
     <EmbeddedResource Include="../../Artwork/Application/application-512.png" LogicalName="Memoria.Launcher.Crest.png" />
     <PackageReference Include="Tmds.DBus.Protocol" />

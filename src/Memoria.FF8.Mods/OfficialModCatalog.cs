@@ -54,6 +54,24 @@ public sealed record OfficialCatalogSnapshot(long Revision, IReadOnlyList<Offici
     }
 }
 
+public enum OfficialModCompatibilityKind
+{
+    WrongTarget,
+    UnknownEngineVersion,
+    RequiresNewerEngine
+}
+
+public sealed record OfficialModCompatibilityIssue(OfficialModCompatibilityKind Kind, string? MinimumEngineVersion = null)
+{
+    internal string Message => Kind switch
+    {
+        OfficialModCompatibilityKind.WrongTarget => "This component is unavailable for this game edition or language.",
+        OfficialModCompatibilityKind.UnknownEngineVersion => "The installed Memoria engine version is unknown.",
+        OfficialModCompatibilityKind.RequiresNewerEngine => $"Requires Memoria {MinimumEngineVersion} or later.",
+        _ => throw new ArgumentOutOfRangeException(nameof(Kind))
+    };
+}
+
 public static class OfficialModCatalog
 {
     private sealed record Document(int SchemaVersion, string SourceId, long Revision, DateTimeOffset PublishedAt, IReadOnlyList<OfficialModComponent> Components, IReadOnlyList<string>? RequiredCapabilities = null, IReadOnlyList<OfficialModComponent>? Dependencies = null);
@@ -130,11 +148,17 @@ public static class OfficialModCatalog
 
     public static string? CompatibilityError(OfficialModComponent component, string? engineVersion, string edition, string language)
     {
+        return CheckCompatibility(component, engineVersion, edition, language)?.Message;
+    }
+
+    public static OfficialModCompatibilityIssue? CheckCompatibility(OfficialModComponent component, string? engineVersion, string edition, string language)
+    {
         if (!TargetMatches(component.Target, edition, language))
         {
-            return "This component is unavailable for this game edition or language.";
+            return new(OfficialModCompatibilityKind.WrongTarget);
         }
-        return component.Latest is null ? null : EngineError(component.Latest.EngineVersionRange, engineVersion);
+
+        return component.Latest is null ? null : CheckEngineCompatibility(component.Latest.EngineVersionRange, engineVersion);
     }
 
     public static bool TargetMatches(OfficialModTarget target, string edition, string language) =>
@@ -142,12 +166,18 @@ public static class OfficialModCatalog
 
     internal static string? EngineError(string required, string? engineVersion)
     {
+        return CheckEngineCompatibility(required, engineVersion)?.Message;
+    }
+
+    private static OfficialModCompatibilityIssue? CheckEngineCompatibility(string required, string? engineVersion)
+    {
         if (!NuGetVersion.TryParse(engineVersion, out NuGetVersion? engine))
         {
-            return "The installed Memoria engine version is unknown.";
+            return new(OfficialModCompatibilityKind.UnknownEngineVersion);
         }
+
         VersionRange range = ParseRange(required);
-        return range.Satisfies(engine) ? null : $"Requires Memoria {range.MinVersion!.ToNormalizedString()} or later.";
+        return range.Satisfies(engine) ? null : new(OfficialModCompatibilityKind.RequiresNewerEngine, range.MinVersion!.ToNormalizedString());
     }
 
     internal static VersionRange ParseRange(string value)

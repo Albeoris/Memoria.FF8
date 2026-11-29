@@ -9,11 +9,11 @@ namespace Memoria.Launcher;
 
 internal sealed partial class LauncherWindow
 {
-    private readonly ComboBox ff7Installations = new() { MinHeight = 32, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Select an installed FINAL FANTASY VII folder" };
+    private readonly ComboBox ff7Installations = new() { MinHeight = 32, HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = Ui.Get("Ff7.SelectInstallation") };
     private readonly TextBlock ff7Status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button selectFf7 = new() { Content = "Browse...", MinWidth = 100 };
-    private readonly Button clearFf7 = new() { Content = "Clear", MinWidth = 100 };
-    private readonly Button startFf7 = new() { Content = "Start FFVII debug", MinHeight = 38, MinWidth = 180 };
+    private readonly Button selectFf7 = new() { Content = Ui.Get("Ff7.Browse"), MinWidth = 100 };
+    private readonly Button clearFf7 = new() { Content = Ui.Get("Ff7.Clear"), MinWidth = 100 };
+    private readonly Button startFf7 = new() { Content = Ui.Get("Ff7.StartDebug"), MinHeight = 38, MinWidth = 180 };
     private string? selectedFf7GameDirectory;
     private bool ff7ResourcesAvailable;
     private bool updatingFf7Installations;
@@ -21,7 +21,7 @@ internal sealed partial class LauncherWindow
     private Control CreateFf7Selection()
     {
         StackPanel panel = new() { Spacing = 18 };
-        panel.Children.Add(CreateGameHero("FINAL FANTASY VII", "Experimental field gameplay", "A NEW WORLD TO EXPLORE"));
+        panel.Children.Add(CreateGameHero("FINAL FANTASY VII", Ui.Get("Ff7.ExperimentalField"), Ui.Get("Ff7.NewWorld")));
         StackPanel resources = new() { Spacing = 12 };
         resources.Children.Add(ff7Installations);
         WrapPanel actions = new();
@@ -30,10 +30,10 @@ internal sealed partial class LauncherWindow
         actions.Children.Add(clearFf7);
         resources.Children.Add(actions);
         resources.Children.Add(ff7Status);
-        panel.Children.Add(LauncherCard("Game installation", "Use the current Steam release (app 3837340). Steam 2013 (app 39140) is unsupported.", resources));
-        panel.Children.Add(LauncherDescription("The shared engine also needs your FINAL FANTASY VIII installation. Select it using the game selector above before starting FFVII."));
-        panel.Children.Add(LauncherDescription("The debug host supports the opening field route and Memoria crossover saves. Original FFVII saves and full-game compatibility are not supported. Play FFVII opens its original title; choose New Game or Continue there."));
-        panel.Children.Add(LauncherDescription("Use the in-game Debug Menu World switch to change worlds at an allowed save boundary."));
+        panel.Children.Add(LauncherCard(Ui.Get("Ff7.Installation"), Ui.Get("Ff7.SteamRequirements"), resources));
+        panel.Children.Add(LauncherDescription(Ui.Get("Ff7.SharedEngineRequirements")));
+        panel.Children.Add(LauncherDescription(Ui.Get("Ff7.Scope")));
+        panel.Children.Add(LauncherDescription(Ui.Get("Ff7.WorldSwitch")));
         ff7Installations.SelectionChanged += (_, _) =>
         {
             if (updatingFf7Installations)
@@ -56,7 +56,7 @@ internal sealed partial class LauncherWindow
         {
             if (installations.SelectedItem is not GameInstallation)
             {
-                ff7Status.Text = "Choose FINAL FANTASY VIII above and select its installation before starting the shared engine.";
+                ff7Status.Text = Ui.Get("Ff7.SelectFf8First");
                 status.Text = ff7Status.Text;
                 return;
             }
@@ -90,7 +90,7 @@ internal sealed partial class LauncherWindow
         UpdateFf7Controls();
         if (selectedFf7GameDirectory is null)
         {
-            ff7Status.Text = "No FINAL FANTASY VII resource installation configured.";
+            ff7Status.Text = Ui.Get("Ff7.NoInstallation");
             return;
         }
         try
@@ -98,11 +98,11 @@ internal sealed partial class LauncherWindow
             Ff7Installation installation = Ff7Installation.Discover(selectedFf7GameDirectory);
             ff7ResourcesAvailable = true;
             UpdateFf7Controls();
-            ff7Status.Text = $"Resource layout found: {installation.Layout}. Ready to start the experimental FFVII title.";
+            ff7Status.Text = Ui.Get("Ff7.LayoutReady", installation.Layout);
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            ff7Status.Text = "Configured resources are unavailable: " + exception.Message;
+            ff7Status.Text = Ui.Get("Ff7.Unavailable", exception.Message);
         }
     }
 
@@ -123,7 +123,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            ff7Status.Text = "Could not save FINAL FANTASY VII configuration: " + exception.Message;
+            ff7Status.Text = Ui.Get("Ff7.SaveFailed", exception.Message);
         }
     }
 
@@ -131,7 +131,7 @@ internal sealed partial class LauncherWindow
     {
         try
         {
-            string? directory = await PickFolderAsync("Select installed FINAL FANTASY VII resources", selectedFf7GameDirectory, "Select a local installed game folder.");
+            string? directory = await PickFolderAsync(Ui.Get("Ff7.BrowseTitle"), selectedFf7GameDirectory, Ui.Get("Ff7.BrowseHint"));
             if (directory is null)
             {
                 return;
@@ -142,7 +142,7 @@ internal sealed partial class LauncherWindow
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("Could not select FINAL FANTASY VII resources.", exception);
+            await ShowErrorAsync(Ui.Get("Ff7.BrowseFailed"), exception);
         }
     }
 }

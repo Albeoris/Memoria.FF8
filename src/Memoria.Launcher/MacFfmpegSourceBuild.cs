@@ -31,7 +31,12 @@ internal static class MacFfmpegSourceBuild
 
     internal static Uri ReleaseUrl => new((Environment.GetEnvironmentVariable("MEMORIA_FF8_FFMPEG_SOURCE_URL") ?? "https://ffmpeg.org/releases/").TrimEnd('/') + "/");
 
-    internal static string Prompt(string directory, string? reason = null) => $"{(reason is null ? "" : "The prebuilt FFmpeg package could not be installed: " + reason + "\n\n")}Build FFmpeg {Version} from the official source release {(reason is null ? "now" : "instead")}?\n\nSource: {new Uri(ReleaseUrl, ArchiveName)} (SHA-256 verified)\nInstall to: {directory}\n\nThe build needs the Xcode Command Line Tools (macOS offers to install them when missing) and takes several minutes. It enables only LGPL components, without --enable-gpl or --enable-nonfree. License notices are kept with the tools. Cancel to stay in the launcher.";
+    internal static string Prompt(string directory, string? reason = null)
+    {
+        string title = Ui.Get(reason is null ? "Core.FfmpegMacSourceNow" : "Core.FfmpegMacSourceInstead", Version);
+        string instructions = Ui.Get("Core.FfmpegMacSourcePrompt", title, new Uri(ReleaseUrl, ArchiveName), directory);
+        return reason is null ? instructions : Ui.Get("Core.FfmpegPrebuiltError", reason) + Environment.NewLine + Environment.NewLine + instructions;
+    }
 
     /// <summary>Configuration uses only system libraries; FFmpeg's default license is LGPL, and GPL/nonfree parts are never enabled.</summary>
     /// <remarks>

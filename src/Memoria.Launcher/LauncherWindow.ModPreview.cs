@@ -31,7 +31,7 @@ internal sealed partial class LauncherWindow
             return null;
         }
         ModPreviewResourcesProfile profile = CatalogPreviewPresentation.CreateProfile(game.Directory, selectedModelSourceDirectory, SelectedResourceLanguage);
-        Button button = new() { Content = "Preview changes", Margin = new Thickness(0, 0, 8, 0) };
+        Button button = new() { Content = Ui.Get("Mods.PreviewChanges"), Margin = new Thickness(0, 0, 8, 0) };
         button.Click += async (_, _) => await ShowLauncherModPreviewAsync(library, entry, installed?.Package, profile);
         return button;
     }
@@ -58,7 +58,7 @@ internal sealed partial class LauncherWindow
         long lastMovement = 0;
         Window window = new()
         {
-            Title = (entry?.Name ?? installed?.Name ?? "Mod") + " · Preview changes",
+            Title = Ui.Get("Mods.PreviewTitle", entry?.Name ?? installed?.Name ?? Ui.Get("Mods.DefaultModTitle")),
             Width = 1100,
             Height = 630,
             MinWidth = 680,
@@ -93,8 +93,8 @@ internal sealed partial class LauncherWindow
         StackPanel controls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8 };
         StackPanel interaction = new() { Orientation = Orientation.Horizontal, Spacing = 6 };
         controls.Children.Add(interaction);
-        Button expand = new() { Content = "Expand comparison", IsEnabled = false };
-        Button close = new() { Content = "Back", IsCancel = true };
+        Button expand = new() { Content = Ui.Get("Mods.ExpandComparison"), IsEnabled = false };
+        Button close = new() { Content = Ui.Get("Mods.Back"), IsCancel = true };
         close.Click += (_, _) => window.Close();
         expand.Click += (_, _) =>
         {
@@ -102,7 +102,7 @@ internal sealed partial class LauncherWindow
             tree.IsVisible = showList;
             root.ColumnDefinitions[0].Width = showList ? new GridLength(280) : new GridLength(0);
             comparison.Margin = showList ? default : new Thickness(-12, 0, 0, 0);
-            expand.Content = showList ? "Expand comparison" : "Show change list";
+            expand.Content = showList ? Ui.Get("Mods.ExpandComparison") : Ui.Get("Mods.ShowChangeList");
             window.WindowState = showList ? WindowState.Normal : WindowState.Maximized;
             if (showList)
             {
@@ -112,7 +112,7 @@ internal sealed partial class LauncherWindow
         controls.Children.Add(expand);
         controls.Children.Add(close);
         StackPanel playbackControls = new();
-        TextBlock flightHelp = new() { Text = "W/S Move · A/D Rotate · Shift+A/D Strafe · Q Rise · E Descend", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right, TextWrapping = TextWrapping.Wrap };
+        TextBlock flightHelp = new() { Text = Ui.Get("Mods.FlightControls"), IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right, TextWrapping = TextWrapping.Wrap };
         StackPanel footer = new() { Spacing = 8 };
         footer.Children.Add(playbackControls);
         footer.Children.Add(flightHelp);
@@ -188,7 +188,7 @@ internal sealed partial class LauncherWindow
             world = null;
             RetirePlayer();
         };
-        ShowMessage("Reading package changes…");
+        ShowMessage(Ui.Get("Mods.ReadingChanges"));
         Task closed = window.ShowDialog(this);
         try
         {
@@ -206,7 +206,7 @@ internal sealed partial class LauncherWindow
             };
             if (document.Tree.Branches.Count == 0)
             {
-                ShowMessage("No changes are available for comparison.");
+                ShowMessage(Ui.Get("Mods.NoChanges"));
             }
             else
             {
@@ -229,7 +229,7 @@ internal sealed partial class LauncherWindow
                 flightHelp.IsVisible = false;
                 using CancellationTokenSource requested = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 selection = requested;
-                ShowMessage("Comparing with the original game…");
+                ShowMessage(Ui.Get("Mods.CompareOriginal"));
                 try
                 {
                     if (item.IsMedia)
@@ -274,16 +274,16 @@ internal sealed partial class LauncherWindow
                         if (world is { } readyWorld)
                         {
                             flightHelp.IsVisible = true;
-                            AddInteraction("West", token => readyWorld.RenderAsync(-900, 0, token));
-                            AddInteraction("North", token => readyWorld.RenderAsync(0, -900, token));
-                            AddInteraction("South", token => readyWorld.RenderAsync(0, 900, token));
-                            AddInteraction("East", token => readyWorld.RenderAsync(900, 0, token));
+                            AddInteraction(Ui.Get("Mods.West"), token => readyWorld.RenderAsync(-900, 0, token));
+                            AddInteraction(Ui.Get("Mods.North"), token => readyWorld.RenderAsync(0, -900, token));
+                            AddInteraction(Ui.Get("Mods.South"), token => readyWorld.RenderAsync(0, 900, token));
+                            AddInteraction(Ui.Get("Mods.East"), token => readyWorld.RenderAsync(900, 0, token));
                         }
                         else if (result.Before.HasModel || result.After.HasModel)
                         {
-                            AddModelInteraction("Rotate left", () => camera.Orbit(-0.35f, 0));
-                            AddModelInteraction("Next pose", () => pose += 0.15f);
-                            AddModelInteraction("Rotate right", () => camera.Orbit(0.35f, 0));
+                            AddModelInteraction(Ui.Get("Mods.RotateLeft"), () => camera.Orbit(-0.35f, 0));
+                            AddModelInteraction(Ui.Get("Mods.NextPose"), () => pose += 0.15f);
+                            AddModelInteraction(Ui.Get("Mods.RotateRight"), () => camera.Orbit(0.35f, 0));
                         }
                     }
                 }
@@ -410,7 +410,7 @@ internal sealed partial class LauncherWindow
 
         void EnableModelNavigation(Image image)
         {
-            ToolTip.SetTip(image, "Middle drag to orbit · Shift + middle drag to pan · Ctrl + middle drag or mouse wheel to zoom");
+            ToolTip.SetTip(image, Ui.Get("Mods.ImageControls"));
             image.PointerPressed += (_, args) =>
             {
                 PointerPoint point = args.GetCurrentPoint(image);
@@ -607,8 +607,8 @@ internal sealed partial class LauncherWindow
             current = result;
             comparison.ColumnDefinitions = new ColumnDefinitions("*,*");
             comparison.ColumnSpacing = 12;
-            Control before = CreateSide("Before", result.Before, out beforeModelImage);
-            Control after = CreateSide("After", result.After, out afterModelImage);
+            Control before = CreateSide(Ui.Get("Mods.Before"), result.Before, out beforeModelImage);
+            Control after = CreateSide(Ui.Get("Mods.After"), result.After, out afterModelImage);
             Grid.SetColumn(after, 1);
             comparison.Children.Add(before);
             comparison.Children.Add(after);
@@ -648,7 +648,7 @@ internal sealed partial class LauncherWindow
                 }
                 if (side.CanUseItem)
                 {
-                    Button use = new() { Content = "Use item" };
+                    Button use = new() { Content = Ui.Get("Mods.UseItem") };
                     use.Click += (_, _) => image.IsVisible = !image.IsVisible;
                     Grid.SetRow(use, 3);
                     pane.Children.Add(use);

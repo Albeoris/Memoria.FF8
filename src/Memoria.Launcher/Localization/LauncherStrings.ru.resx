@@ -1,0 +1,2449 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Core.AchievementsHelp" xml:space="preserve">
+    <value>Хранение достижений локально отключает подключение к Steam или GOG.</value>
+  </data>
+  <data name="Core.AlreadyOpen" xml:space="preserve">
+    <value>Лаунчер Memoria уже открыт для этой установки.</value>
+  </data>
+  <data name="Core.Appearance" xml:space="preserve">
+    <value>Оформление</value>
+  </data>
+  <data name="Core.AppearanceHelp" xml:space="preserve">
+    <value>Используйте системную тему или выберите тему лаунчера.</value>
+  </data>
+  <data name="Core.AppearanceTip" xml:space="preserve">
+    <value>Вариант «Системное» использует оформление операционной системы. Изменения применяются сразу.</value>
+  </data>
+  <data name="Core.AutoBackend" xml:space="preserve">
+    <value>Автовыбор</value>
+  </data>
+  <data name="Core.Browse" xml:space="preserve">
+    <value>Обзор…</value>
+  </data>
+  <data name="Core.CancelScan" xml:space="preserve">
+    <value>Отменить поиск</value>
+  </data>
+  <data name="Core.CancelSetup" xml:space="preserve">
+    <value>Отменить настройку</value>
+  </data>
+  <data name="Core.CheckingFfmpeg" xml:space="preserve">
+    <value>Проверка FFmpeg…</value>
+  </data>
+  <data name="Core.ChooseAndPlay" xml:space="preserve">
+    <value>Выберите папку установленной игры и нажмите «Играть». Чтобы указать папку вручную, нажмите «Обзор».</value>
+  </data>
+  <data name="Core.ChooseFf8Folder" xml:space="preserve">
+    <value>Выберите папку установленной FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Core.ChooseFf8Installation" xml:space="preserve">
+    <value>Выберите установку FINAL FANTASY VIII, в которую хотите играть.</value>
+  </data>
+  <data name="Core.ChooseInstallation" xml:space="preserve">
+    <value>Выберите установленную игру</value>
+  </data>
+  <data name="Core.ClassicMissing" xml:space="preserve">
+    <value>В выбранной установке отсутствует {0}. Укажите папку полной английской версии Steam (2013).</value>
+  </data>
+  <data name="Core.CloseAfterLaunch" xml:space="preserve">
+    <value>Закрывать лаунчер после запуска игры</value>
+  </data>
+  <data name="Core.CloseBusy" xml:space="preserve">
+    <value>Дождитесь завершения текущей операции или закройте игру, прежде чем закрывать лаунчер.</value>
+  </data>
+  <data name="Core.Copy" xml:space="preserve">
+    <value>Копировать</value>
+  </data>
+  <data name="Core.Cut" xml:space="preserve">
+    <value>Вырезать</value>
+  </data>
+  <data name="Core.Engine" xml:space="preserve">
+    <value>ДВИЖОК</value>
+  </data>
+  <data name="Core.EngineName" xml:space="preserve">
+    <value>Движок Memoria</value>
+  </data>
+  <data name="Core.Ff7Choice" xml:space="preserve">
+    <value>FINAL FANTASY VII · Экспериментально</value>
+  </data>
+  <data name="Core.Ff7Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY VII (экспериментально)</value>
+  </data>
+  <data name="Core.Ff8FilesRequired" xml:space="preserve">
+    <value>Выберите файлы английской версии Steam (2013) с FF8_EN.exe и Data/lang-en или Steam Remastered с main.zzz, other.zzz и FFVIII_EFIGS.dll. Поддержка Remastered частичная.</value>
+  </data>
+  <data name="Core.Ff8HeroEyebrow" xml:space="preserve">
+    <value>ПУТЕШЕСТВИЕ ПРОДОЛЖАЕТСЯ</value>
+  </data>
+  <data name="Core.Ff8HeroSubtitle" xml:space="preserve">
+    <value>Твой мир. Твои воспоминания.</value>
+  </data>
+  <data name="Core.Ff8InstallationHelp" xml:space="preserve">
+    <value>Английская версия Steam (2013) или Remastered. Поддержка Remastered частичная.</value>
+  </data>
+  <data name="Core.FfmpegCancelled" xml:space="preserve">
+    <value>Настройка FFmpeg отменена.</value>
+  </data>
+  <data name="Core.FfmpegCancelledHelp" xml:space="preserve">
+    <value>Настройка FFmpeg отменена. Вы можете запустить её снова.</value>
+  </data>
+  <data name="Core.FfmpegCancelling" xml:space="preserve">
+    <value>Отмена настройки FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegChecksums" xml:space="preserve">
+    <value>Получение контрольных сумм FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegCompiling" xml:space="preserve">
+    <value>Компиляция FFmpeg. Это займёт несколько минут…</value>
+  </data>
+  <data name="Core.FfmpegComplete" xml:space="preserve">
+    <value>FFmpeg установлен и готов к работе.</value>
+  </data>
+  <data name="Core.FfmpegConfiguring" xml:space="preserve">
+    <value>Подготовка сборки FFmpeg под LGPL…</value>
+  </data>
+  <data name="Core.FfmpegDownloadPrompt" xml:space="preserve">
+    <value>Загрузить и проверить {0} для воспроизведения роликов и заменённых звуковых дорожек?
+
+Источник: {1}
+Папка установки: {2}
+
+FFmpeg — отдельная сторонняя зависимость под лицензией LGPL. Уведомления о лицензии хранятся вместе с инструментами. Нажмите «Отмена», чтобы вернуться в лаунчер.</value>
+  </data>
+  <data name="Core.FfmpegDownloadStarting" xml:space="preserve">
+    <value>Загрузка и проверка FFmpeg. Загрузка может занять несколько минут.</value>
+  </data>
+  <data name="Core.FfmpegDownloading" xml:space="preserve">
+    <value>Загрузка FFmpeg — получено {0:F1} МиБ</value>
+  </data>
+  <data name="Core.FfmpegDownloadingTotal" xml:space="preserve">
+    <value>Загрузка FFmpeg — {0:P0} · {1:F1} / {2:F1} МиБ</value>
+  </data>
+  <data name="Core.FfmpegExtracting" xml:space="preserve">
+    <value>Распаковка FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegFailed" xml:space="preserve">
+    <value>Не удалось настроить FFmpeg.</value>
+  </data>
+  <data name="Core.FfmpegInstallError" xml:space="preserve">
+    <value>Не удалось установить FFmpeg: {0}</value>
+  </data>
+  <data name="Core.FfmpegLicenseError" xml:space="preserve">
+    <value>В {0} включены компоненты под GPL или несвободные компоненты. Memoria требуется сборка LGPL без --enable-gpl и --enable-nonfree. Выберите другую пару или воспользуйтесь установкой через лаунчер.</value>
+  </data>
+  <data name="Core.FfmpegMacPrebuiltPrompt" xml:space="preserve">
+    <value>Загрузить и проверить готовый пакет FFmpeg {0} под LGPL для macOS?
+
+Источник: {1} (сверяется с известной суммой SHA-256)
+Соответствующие исходники: {2}
+Папка установки: {3}
+
+FFmpeg — отдельная сторонняя зависимость под лицензией LGPL. Уведомления о лицензии и сведения о сборке хранятся вместе с инструментами. Если загрузка или проверка не удастся, можно собрать FFmpeg из исходников. Нажмите «Отмена», чтобы вернуться в лаунчер.</value>
+  </data>
+  <data name="Core.FfmpegMacSourceInstead" xml:space="preserve">
+    <value>Собрать FFmpeg {0} из официальных исходников вместо установки готового пакета?</value>
+  </data>
+  <data name="Core.FfmpegMacSourceNow" xml:space="preserve">
+    <value>Собрать FFmpeg {0} из официальных исходников?</value>
+  </data>
+  <data name="Core.FfmpegMacSourcePrompt" xml:space="preserve">
+    <value>{0}
+
+Источник: {1} (с проверкой SHA-256)
+Папка установки: {2}
+
+Сборка занимает несколько минут и требует Xcode Command Line Tools. Если их нет, macOS предложит их установить. Сборка включает только компоненты LGPL без --enable-gpl и --enable-nonfree. Уведомления о лицензии хранятся вместе с инструментами. Нажмите «Отмена», чтобы вернуться в лаунчер.</value>
+  </data>
+  <data name="Core.FfmpegManual" xml:space="preserve">
+    <value>Воспроизведение видео и декодирование заменённых звуковых дорожек через FFmpeg будут недоступны.
+Ручная установка: {0}
+Поместите {1} в папку:
+{2}
+Храните уведомления об авторских правах и лицензиях вместе с инструментами. Используйте нативные сборки {3}, которые выводят параметры сборки и не включают компоненты под GPL или несвободные компоненты. В Unix дайте обоим инструментам право на запуск. Для прохождения некоторых сцен с роликами может понадобиться FFmpeg.</value>
+  </data>
+  <data name="Core.FfmpegManualDownload" xml:space="preserve">
+    <value>Загрузите {0} (x64, LGPL, статическая сборка) с {1}.</value>
+  </data>
+  <data name="Core.FfmpegManualMac" xml:space="preserve">
+    <value>Возьмите инструменты FFmpeg для macOS {0} из надёжного источника. Лаунчер может загрузить проверенный готовый пакет под LGPL или собрать его из официальных исходников. См. {1}. Сохраните соответствующие исходники и сведения о лицензии.</value>
+  </data>
+  <data name="Core.FfmpegManualTools" xml:space="preserve">
+    <value>{0} и {1}</value>
+  </data>
+  <data name="Core.FfmpegNativeMissing" xml:space="preserve">
+    <value>{0} отсутствует или не является нативным исполняемым файлом {1} для этой платформы: {2}. Выберите совместимую пару FFmpeg и FFprobe под LGPL.</value>
+  </data>
+  <data name="Core.FfmpegNoBuildConfig" xml:space="preserve">
+    <value>{0} не выводит параметры сборки. Соответствие требованиям LGPL проверить не удалось. Установите сборку, которая выводит параметры по команде -version.</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltError" xml:space="preserve">
+    <value>Не удалось установить готовый пакет FFmpeg: {0}</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltReady" xml:space="preserve">
+    <value>Готовый пакет FFmpeg {0} загружен и проверен.</value>
+  </data>
+  <data name="Core.FfmpegReady" xml:space="preserve">
+    <value>FFmpeg готов к воспроизведению видео и звука.</value>
+  </data>
+  <data name="Core.FfmpegSettingUp" xml:space="preserve">
+    <value>Настройка FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegSourceReady" xml:space="preserve">
+    <value>FFmpeg {0} собран из исходного кода и проверен.</value>
+  </data>
+  <data name="Core.FfmpegStalled" xml:space="preserve">
+    <value>Данные FFmpeg не поступают уже 60 секунд. Возможно, загрузка зависла. Ожидание продолжается. Чтобы остановить загрузку, нажмите «Отменить настройку».</value>
+  </data>
+  <data name="Core.FfmpegSystemPath" xml:space="preserve">
+    <value>Автоматическая настройка FFmpeg не может заменять файлы в системной папке из PATH. Выберите пару инструментов под LGPL или отдельную папку для них.</value>
+  </data>
+  <data name="Core.FfmpegTitle" xml:space="preserve">
+    <value>Memoria — Настройка FFmpeg</value>
+  </data>
+  <data name="Core.FfmpegUnavailable" xml:space="preserve">
+    <value>FFmpeg недоступен. Запустите настройку или выберите комплект инструментов под лицензией LGPL.</value>
+  </data>
+  <data name="Core.FfmpegValidated" xml:space="preserve">
+    <value>Инструменты FFmpeg установлены и проверены.</value>
+  </data>
+  <data name="Core.FfmpegValidating" xml:space="preserve">
+    <value>Проверка исполняемых файлов FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegValidationError" xml:space="preserve">
+    <value>Не удалось проверить {0}: {1}. Проверьте права на запуск и установите нативную пару {2} под LGPL.</value>
+  </data>
+  <data name="Core.FfmpegVerifying" xml:space="preserve">
+    <value>Проверка контрольной суммы FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegVersionError" xml:space="preserve">
+    <value>{0} не сообщил действительную версию FFmpeg. Установите совместимую нативную пару {1} под LGPL.</value>
+  </data>
+  <data name="Core.GameChoiceHelp" xml:space="preserve">
+    <value>Выберите игру для запуска. Обе установки сохраняются.</value>
+  </data>
+  <data name="Core.GameInstallation" xml:space="preserve">
+    <value>Установка игры</value>
+  </data>
+  <data name="Core.GamePlatformRequired" xml:space="preserve">
+    <value>Для игры нужны Windows, Linux или macOS на x64 либо Mac с Apple Silicon и соответствующий пакет Memoria.</value>
+  </data>
+  <data name="Core.GameStartFailed" xml:space="preserve">
+    <value>Не удалось запустить процесс игры.</value>
+  </data>
+  <data name="Core.GogMetadataError" xml:space="preserve">
+    <value>Не удалось проверить метаданные установки GOG. Для локальной игры выберите её через «Обзор».</value>
+  </data>
+  <data name="Core.GraphicsApplyError" xml:space="preserve">
+    <value>Не удалось применить настройку графики или безопасно перезапустить игру: {0}</value>
+  </data>
+  <data name="Core.GraphicsBackend" xml:space="preserve">
+    <value>Графический бэкенд</value>
+  </data>
+  <data name="Core.GraphicsHelp" xml:space="preserve">
+    <value>Выберите способ рендеринга для общего движка.</value>
+  </data>
+  <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
+    <value>Процесс завершился без подтверждения инициализации графики.</value>
+  </data>
+  <data name="Core.GraphicsRecoveryFailed" xml:space="preserve">
+    <value>Графический процесс не инициализировался после перезапуска. Попробуйте автовыбор, чтобы продолжить сохранённую игру.</value>
+  </data>
+  <data name="Core.GraphicsRecoveryHelp" xml:space="preserve">
+    <value>Сохранённая игра: {0}
+Попробуйте автовыбор, чтобы продолжить эту игру с доступным графическим бэкендом.</value>
+  </data>
+  <data name="Core.GraphicsRequested" xml:space="preserve">
+    <value>Выбрано: {0}. Применяется при следующем запуске. Фактический бэкенд отображается после инициализации графики.</value>
+  </data>
+  <data name="Core.GraphicsRequiresWindows" xml:space="preserve">
+    <value>Для {0} требуется Windows. Попробуйте автовыбор, чтобы использовать Vulkan на этой платформе.</value>
+  </data>
+  <data name="Core.GraphicsRestartPrompt" xml:space="preserve">
+    <value>Перезапустить игру, чтобы применить настройку?
+
+Memoria запишет текущую игру в отдельное сохранение и продолжит с него. Выберите «Позже», чтобы продолжить играть.</value>
+  </data>
+  <data name="Core.GraphicsRestartTitle" xml:space="preserve">
+    <value>Для смены графического бэкенда нужен перезапуск</value>
+  </data>
+  <data name="Core.GraphicsRestarting" xml:space="preserve">
+    <value>Перезапуск с выбранным бэкендом: {0}. Если запуск не удастся, отдельное сохранение останется доступно.</value>
+  </data>
+  <data name="Core.GraphicsUnavailable" xml:space="preserve">
+    <value>Выбрано: {0}. {1}</value>
+  </data>
+  <data name="Core.GraphicsUnknown" xml:space="preserve">
+    <value>Неизвестный графический бэкенд. Попробуйте автовыбор.</value>
+  </data>
+  <data name="Core.InspectClassicError" xml:space="preserve">
+    <value>Не удалось проверить установку классической версии: {0}</value>
+  </data>
+  <data name="Core.InspectGogError" xml:space="preserve">
+    <value>Не удалось проверить GOG: {0}</value>
+  </data>
+  <data name="Core.InspectReleaseError" xml:space="preserve">
+    <value>Не удалось проверить {0}: {1}</value>
+  </data>
+  <data name="Core.InspectResourcesError" xml:space="preserve">
+    <value>Не удалось проверить ресурсы в {0}: {1}</value>
+  </data>
+  <data name="Core.InspectSteamError" xml:space="preserve">
+    <value>Не удалось проверить Steam: {0}</value>
+  </data>
+  <data name="Core.InspectSteamLibraryError" xml:space="preserve">
+    <value>Не удалось проверить библиотеку Steam: {0}</value>
+  </data>
+  <data name="Core.InterfaceLanguage" xml:space="preserve">
+    <value>Язык интерфейса</value>
+  </data>
+  <data name="Core.InterfaceLanguageHelp" xml:space="preserve">
+    <value>Выберите язык лаунчера. Язык игры можно выбрать на вкладке «Играть».</value>
+  </data>
+  <data name="Core.LanguageEndonym" xml:space="preserve">
+    <value>Русский</value>
+  </data>
+  <data name="Core.LanguagePending" xml:space="preserve">
+    <value>Выбранный язык будет применён при следующем запуске лаунчера.</value>
+  </data>
+  <data name="Core.LastUsed" xml:space="preserve">
+    <value>Последняя установка</value>
+  </data>
+  <data name="Core.Later" xml:space="preserve">
+    <value>Позже</value>
+  </data>
+  <data name="Core.Launcher" xml:space="preserve">
+    <value>Лаунчер</value>
+  </data>
+  <data name="Core.LauncherCrash" xml:space="preserve">
+    <value>Лаунчер Memoria неожиданно закрылся. Вы можете просмотреть сведения об ошибке и подготовить отчёт для GitHub.</value>
+  </data>
+  <data name="Core.LocalAchievements" xml:space="preserve">
+    <value>Хранить достижения локально</value>
+  </data>
+  <data name="Core.LocalFolderRequired" xml:space="preserve">
+    <value>Выберите локальную папку игры.</value>
+  </data>
+  <data name="Core.Media" xml:space="preserve">
+    <value>Видео и звук</value>
+  </data>
+  <data name="Core.MediaHelp" xml:space="preserve">
+    <value>FFmpeg используется для воспроизведения роликов и заменённых звуковых дорожек.</value>
+  </data>
+  <data name="Core.MigrationWarning" xml:space="preserve">
+    <value>Перенос Girl Next Door будет повторён при следующем запуске. {0}</value>
+  </data>
+  <data name="Core.MissingEngine" xml:space="preserve">
+    <value>Движок не найден. Распакуйте весь пакет Memoria и оставьте папку Data рядом с исполняемым файлом лаунчера.</value>
+  </data>
+  <data name="Core.ModAuthoring" xml:space="preserve">
+    <value>Создание модов</value>
+  </data>
+  <data name="Core.ModAuthoringHelp" xml:space="preserve">
+    <value>Редактируйте кодировки шрифтов и языковые ресурсы.</value>
+  </data>
+  <data name="Core.ModelResources" xml:space="preserve">
+    <value>Ресурсы моделей</value>
+  </data>
+  <data name="Core.Mods" xml:space="preserve">
+    <value>Моды</value>
+  </data>
+  <data name="Core.NoFf8Installation" xml:space="preserve">
+    <value>Совместимая установка FINAL FANTASY VIII не найдена. Нажмите «Обзор», чтобы выбрать папку игры.</value>
+  </data>
+  <data name="Core.NoTextResources" xml:space="preserve">
+    <value>В выбранной установке нет поддерживаемых текстовых ресурсов.</value>
+  </data>
+  <data name="Core.OpenEncoding" xml:space="preserve">
+    <value>Открыть редактор кодировок…</value>
+  </data>
+  <data name="Core.OtherReleasesHelp" xml:space="preserve">
+    <value>Остальные теги отсортированы по дате обновления, от новых к старым. Другой тег может установить более раннюю версию движка. Моды, сохранения и настройки сохраняются.</value>
+  </data>
+  <data name="Core.Paste" xml:space="preserve">
+    <value>Вставить</value>
+  </data>
+  <data name="Core.PickFf8Folder" xml:space="preserve">
+    <value>Выберите папку установленной FINAL FANTASY VIII</value>
+  </data>
+  <data name="Core.PickFolderFailed" xml:space="preserve">
+    <value>Не удалось выбрать папку игры.</value>
+  </data>
+  <data name="Core.Play" xml:space="preserve">
+    <value>Играть</value>
+  </data>
+  <data name="Core.ReadGraphicsError" xml:space="preserve">
+    <value>Не удалось прочитать настройку графики: {0} Чтобы сохранить новую настройку, попробуйте автовыбор.</value>
+  </data>
+  <data name="Core.ReadyToPlay" xml:space="preserve">
+    <value>Файлы игры найдены. Можно играть без интернета и без проверки обновлений.</value>
+  </data>
+  <data name="Core.ReleaseHelp" xml:space="preserve">
+    <value>Загрузите последний выпуск или выберите другой опубликованный тег. Перед установкой пакет проверяется.</value>
+  </data>
+  <data name="Core.RemasteredMissing" xml:space="preserve">
+    <value>В выбранной установке Remastered отсутствует {0}. Укажите папку полной английской версии Steam Remastered или проверьте файлы игры в Steam.</value>
+  </data>
+  <data name="Core.RememberError" xml:space="preserve">
+    <value>Игра запустилась, но запомнить её папку не удалось: {0}</value>
+  </data>
+  <data name="Core.ReportReadError" xml:space="preserve">
+    <value>Не удалось прочитать сохранённые данные об ошибке: {0}</value>
+  </data>
+  <data name="Core.ReportSaveError" xml:space="preserve">
+    <value>Не удалось сохранить диагностические данные для отчёта: {0}</value>
+  </data>
+  <data name="Core.ResourcesUnavailable" xml:space="preserve">
+    <value>Ресурсы игры недоступны</value>
+  </data>
+  <data name="Core.ResourcesUnavailableHelp" xml:space="preserve">
+    <value>Дождитесь поиска ресурсов или выберите установку с поддерживаемыми текстовыми ресурсами.</value>
+  </data>
+  <data name="Core.RestartLauncher" xml:space="preserve">
+    <value>Перезапустить лаунчер</value>
+  </data>
+  <data name="Core.RestartLauncherError" xml:space="preserve">
+    <value>Не удалось перезапустить лаунчер.</value>
+  </data>
+  <data name="Core.RestartNow" xml:space="preserve">
+    <value>Перезапустить сейчас</value>
+  </data>
+  <data name="Core.ResumeAutoFailed" xml:space="preserve">
+    <value>Не удалось продолжить сохранённую игру в режиме автовыбора.</value>
+  </data>
+  <data name="Core.SaveSettingsError" xml:space="preserve">
+    <value>Не удалось сохранить настройки лаунчера: {0}</value>
+  </data>
+  <data name="Core.SavedReports" xml:space="preserve">
+    <value>Есть сохранённые отчёты об ошибках. Выберите инцидент, чтобы просмотреть подробности или подготовить отчёт для GitHub.</value>
+  </data>
+  <data name="Core.ScanCancelled" xml:space="preserve">
+    <value>Поиск отменён. Нажмите «Обзор», чтобы выбрать папку игры.</value>
+  </data>
+  <data name="Core.ScanFailed" xml:space="preserve">
+    <value>Не удалось найти игру. Вы можете выбрать папку через «Обзор».</value>
+  </data>
+  <data name="Core.SelectOrBrowse" xml:space="preserve">
+    <value>Выберите установку или укажите папку игры через «Обзор».</value>
+  </data>
+  <data name="Core.SelectedFolder" xml:space="preserve">
+    <value>Выбранная папка</value>
+  </data>
+  <data name="Core.SetUpFfmpeg" xml:space="preserve">
+    <value>Настроить FFmpeg</value>
+  </data>
+  <data name="Core.Settings" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="Core.SettingsHelp" xml:space="preserve">
+    <value>Настройки игры сохраняются автоматически и применяются при следующем запуске игры.</value>
+  </data>
+  <data name="Core.StartError" xml:space="preserve">
+    <value>Не удалось запустить игру.</value>
+  </data>
+  <data name="Core.StartingGame" xml:space="preserve">
+    <value>Запуск игры…</value>
+  </data>
+  <data name="Core.StartupError" xml:space="preserve">
+    <value>Memoria не удалось завершить запуск или установку. {0}
+Если не удалось восстановиться после обновления, сохраните папку .memoria-update и её резервные копии, завершите процессы игры и снова откройте лаунчер.</value>
+  </data>
+  <data name="Core.StopModDownloadError" xml:space="preserve">
+    <value>Не удалось остановить загрузку модов: {0}</value>
+  </data>
+  <data name="Core.SystemLanguage" xml:space="preserve">
+    <value>Язык системы</value>
+  </data>
+  <data name="Core.ThemeDark" xml:space="preserve">
+    <value>Тёмное</value>
+  </data>
+  <data name="Core.ThemeLight" xml:space="preserve">
+    <value>Светлое</value>
+  </data>
+  <data name="Core.ThemeSystem" xml:space="preserve">
+    <value>Системное</value>
+  </data>
+  <data name="Core.Tools" xml:space="preserve">
+    <value>Инструменты</value>
+  </data>
+  <data name="Core.ToolsHelp" xml:space="preserve">
+    <value>Управляйте ресурсами движка и инструментами создания модов.</value>
+  </data>
+  <data name="Core.TryAuto" xml:space="preserve">
+    <value>Попробовать автовыбор</value>
+  </data>
+  <data name="Core.UpdatePageHelp" xml:space="preserve">
+    <value>Обновляйте движок. Установленные игры доступны без интернета.</value>
+  </data>
+  <data name="Core.UpdatePlatformRequired" xml:space="preserve">
+    <value>Для обновления нужен пакет для ОС и архитектуры лаунчера: Windows x64, Linux x64, macOS на Intel или macOS на Apple Silicon.</value>
+  </data>
+  <data name="Core.UpdateResume" xml:space="preserve">
+    <value>Продолжение после обновления</value>
+  </data>
+  <data name="Core.UpdateSaveRetained" xml:space="preserve">
+    <value>Автоматическое сохранение перед обновлением осталось в папке: {0}</value>
+  </data>
+  <data name="Core.Updates" xml:space="preserve">
+    <value>Обновления</value>
+  </data>
+  <data name="Core.WaitingForGraphics" xml:space="preserve">
+    <value>Ожидание перезапуска графического процесса. Текущая игра сохранена.</value>
+  </data>
+  <data name="Dialogs.Apply" xml:space="preserve">
+    <value>Применить</value>
+  </data>
+  <data name="Dialogs.Backspace" xml:space="preserve">
+    <value>Стереть</value>
+  </data>
+  <data name="Dialogs.Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="Dialogs.Clear" xml:space="preserve">
+    <value>Очистить</value>
+  </data>
+  <data name="Dialogs.Continue" xml:space="preserve">
+    <value>Продолжить</value>
+  </data>
+  <data name="Dialogs.EditText" xml:space="preserve">
+    <value>Изменить текст</value>
+  </data>
+  <data name="Dialogs.EmptyLocation" xml:space="preserve">
+    <value>Здесь нет файлов и папок.</value>
+  </data>
+  <data name="Dialogs.EncodingAliasTag" xml:space="preserve">
+    <value> [псевдоним]</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAssignments" xml:space="preserve">
+    <value>Применить назначения</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAtlases" xml:space="preserve">
+    <value>Применить объявления атласов</value>
+  </data>
+  <data name="Dialogs.EncodingApplyDomains" xml:space="preserve">
+    <value>Применить нативные домены / высоту строки</value>
+  </data>
+  <data name="Dialogs.EncodingApplyGlyph" xml:space="preserve">
+    <value>Применить глиф / изображение</value>
+  </data>
+  <data name="Dialogs.EncodingApplyPrintable" xml:space="preserve">
+    <value>Применить сопоставление печатных символов</value>
+  </data>
+  <data name="Dialogs.EncodingAssignmentDeclarations" xml:space="preserve">
+    <value>Назначения наборов данных (массив JSON): роль Source/Reference/Target, dataset, постоянный profileId и явно заданный контекст.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDeclarations" xml:space="preserve">
+    <value>Объявления атласов (массив JSON): идентификатор, относительный путь, размеры, необязательные SHA-256 и палитра.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDimensions" xml:space="preserve">
+    <value>Размеры атласа «{0}» изменились. Проверьте назначения изображений.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasExplanation" xml:space="preserve">
+    <value>Щёлкните изображение с рамкой в атласе, чтобы выбрать его сопоставление. Выбранное изображение выделяется розовым.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasId" xml:space="preserve">
+    <value>Идентификатор атласа</value>
+  </data>
+  <data name="Dialogs.EncodingCanonical" xml:space="preserve">
+    <value>Каноническое обратное сопоставление Юникода</value>
+  </data>
+  <data name="Dialogs.EncodingCanonicalTag" xml:space="preserve">
+    <value> [каноническое]</value>
+  </data>
+  <data name="Dialogs.EncodingCharacter" xml:space="preserve">
+    <value>Текстовый элемент Юникода</value>
+  </data>
+  <data name="Dialogs.EncodingChooseLocalFile" xml:space="preserve">
+    <value>Выберите локальный файл профиля.</value>
+  </data>
+  <data name="Dialogs.EncodingCodecExplanation" xml:space="preserve">
+    <value>Отдельные сопоставления для нативных байтов. Зарезервированные управляющие сопоставления защищены. Для другой нативной грамматики импортируйте проверенный профиль.</value>
+  </data>
+  <data name="Dialogs.EncodingControlSlotsProtected" xml:space="preserve">
+    <value>Зарезервированные управляющие позиции защищены в редакторе таблиц.</value>
+  </data>
+  <data name="Dialogs.EncodingDecodedText" xml:space="preserve">
+    <value>Декодированный текст</value>
+  </data>
+  <data name="Dialogs.EncodingDependencies" xml:space="preserve">
+    <value>Зависимости / роли</value>
+  </data>
+  <data name="Dialogs.EncodingDiagnosticPosition" xml:space="preserve">
+    <value>{0} в позиции {1}: {2}</value>
+  </data>
+  <data name="Dialogs.EncodingDictionaryLanguage" xml:space="preserve">
+    <value>Язык словаря</value>
+  </data>
+  <data name="Dialogs.EncodingDiscardChanges" xml:space="preserve">
+    <value>Закрыть редактор и отбросить несохранённые изменения? Чтобы сохранить изменения, сначала сохраните каждый изменённый профиль.</value>
+  </data>
+  <data name="Dialogs.EncodingDisplayName" xml:space="preserve">
+    <value>Отображаемое имя</value>
+  </data>
+  <data name="Dialogs.EncodingDuplicate" xml:space="preserve">
+    <value>Дублировать</value>
+  </data>
+  <data name="Dialogs.EncodingEdition" xml:space="preserve">
+    <value>Издание</value>
+  </data>
+  <data name="Dialogs.EncodingEnabled" xml:space="preserve">
+    <value>Включить в экспорт</value>
+  </data>
+  <data name="Dialogs.EncodingExportEnabled" xml:space="preserve">
+    <value>Экспортировать включённые профили в мод…</value>
+  </data>
+  <data name="Dialogs.EncodingExportPicker" xml:space="preserve">
+    <value>Выберите корневую папку мода (будут созданы папки Encoding/Name)</value>
+  </data>
+  <data name="Dialogs.EncodingExported" xml:space="preserve">
+    <value>Включённые профили экспортированы с зависимостями: {0}. Отдельно проверьте использование в оригинальной игре.</value>
+  </data>
+  <data name="Dialogs.EncodingFieldOverride" xml:space="preserve">
+    <value>Переопределение для локации (необязательно)</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphExplanation" xml:space="preserve">
+    <value>Юникод / текстовый элемент → индекс изображения → прямоугольник в атласе и метрики. Индексы изображений не зависят от нативных байтов.</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphField" xml:space="preserve">
+    <value>  локация={0}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImage" xml:space="preserve">
+    <value>{0} → изображение {1}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImages" xml:space="preserve">
+    <value>Изображения глифов</value>
+  </data>
+  <data name="Dialogs.EncodingHex" xml:space="preserve">
+    <value>Нативные байты (шестнадцатеричные)</value>
+  </data>
+  <data name="Dialogs.EncodingImageIndex" xml:space="preserve">
+    <value>Индекс изображения (десятичный)</value>
+  </data>
+  <data name="Dialogs.EncodingLineHeight" xml:space="preserve">
+    <value>Высота строки</value>
+  </data>
+  <data name="Dialogs.EncodingLocalModDirectory" xml:space="preserve">
+    <value>Выберите локальную папку мода.</value>
+  </data>
+  <data name="Dialogs.EncodingNativeBytes" xml:space="preserve">
+    <value>Нативные байты</value>
+  </data>
+  <data name="Dialogs.EncodingNew" xml:space="preserve">
+    <value>Создать</value>
+  </data>
+  <data name="Dialogs.EncodingOpen" xml:space="preserve">
+    <value>Открыть / импортировать…</value>
+  </data>
+  <data name="Dialogs.EncodingOpenPicker" xml:space="preserve">
+    <value>Открыть / импортировать profile.json</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewExplanation" xml:space="preserve">
+    <value>Используются игровые метрики и размещение глифов. Первая страница показана в двойном масштабе. Подстановки имён и словаря нужно раскрыть до растровой компоновки.</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewSize" xml:space="preserve">
+    <value>Образец в нативном стиле: {0}×{1}, страниц: {2}.{3}</value>
+  </data>
+  <data name="Dialogs.EncodingProfileSaved" xml:space="preserve">
+    <value>Профиль сохранён. </value>
+  </data>
+  <data name="Dialogs.EncodingProfileStatus" xml:space="preserve">
+    <value>Профиль: {0}{1}{2}{1}Для каждой операции выбирайте один профиль. У включённых профилей отдельные пространства имён.</value>
+  </data>
+  <data name="Dialogs.EncodingProtectedTag" xml:space="preserve">
+    <value> [защищено]</value>
+  </data>
+  <data name="Dialogs.EncodingRectangleFormatError" xml:space="preserve">
+    <value>Для прямоугольника нужны четыре целых числа. Для метрик укажите advance,bearingX,bearingY.</value>
+  </data>
+  <data name="Dialogs.EncodingRemoveCharacter" xml:space="preserve">
+    <value>Удалить символ</value>
+  </data>
+  <data name="Dialogs.EncodingRename" xml:space="preserve">
+    <value>Переименовать</value>
+  </data>
+  <data name="Dialogs.EncodingResourceFamily" xml:space="preserve">
+    <value>Группа ресурсов</value>
+  </data>
+  <data name="Dialogs.EncodingSample" xml:space="preserve">
+    <value>Пример</value>
+  </data>
+  <data name="Dialogs.EncodingSampleText" xml:space="preserve">
+    <value>Пример текста</value>
+  </data>
+  <data name="Dialogs.EncodingSave" xml:space="preserve">
+    <value>Сохранить / экспортировать профиль…</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforeExport" xml:space="preserve">
+    <value>Сохраните все включённые профили перед экспортом со всеми зависимостями.</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforePreview" xml:space="preserve">
+    <value>Сохраните профиль и настройте пути к атласам перед предпросмотром.</value>
+  </data>
+  <data name="Dialogs.EncodingSavePicker" xml:space="preserve">
+    <value>Сохранение профиля рядом с относительными зависимостями</value>
+  </data>
+  <data name="Dialogs.EncodingSearch" xml:space="preserve">
+    <value>Поиск символа или индекса изображения</value>
+  </data>
+  <data name="Dialogs.EncodingSupportedDomains" xml:space="preserve">
+    <value>Поддерживаемые нативные домены (массив JSON): edition, resourceFamily и необязательные field и dictionaryLanguage. Пустой массив ограничивает профиль отрисовкой.</value>
+  </data>
+  <data name="Dialogs.EncodingTitle" xml:space="preserve">
+    <value>Редактор кодировок</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedProfile" xml:space="preserve">
+    <value>Несохранённый профиль</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedTitle" xml:space="preserve">
+    <value>Несохранённые профили кодировок</value>
+  </data>
+  <data name="Dialogs.EncodingValidatePreview" xml:space="preserve">
+    <value>Проверить и показать</value>
+  </data>
+  <data name="Dialogs.EncodingValidationPassed" xml:space="preserve">
+    <value>Сопоставления и нативные таблицы прошли строгую проверку. Использование в оригинальной игре ещё не проверено.</value>
+  </data>
+  <data name="Dialogs.FileName" xml:space="preserve">
+    <value>Имя файла</value>
+  </data>
+  <data name="Dialogs.FileSystem" xml:space="preserve">
+    <value>Файловая система</value>
+  </data>
+  <data name="Dialogs.FolderNameTaken" xml:space="preserve">
+    <value>Папка с таким именем уже существует.</value>
+  </data>
+  <data name="Dialogs.GameClosed" xml:space="preserve">
+    <value>Игра закрылась. Её можно запустить снова.{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameExitCode" xml:space="preserve">
+    <value>Игра завершилась с кодом {0} (0x{1:X8}).{2}{3}{2}{2}{4}</value>
+  </data>
+  <data name="Dialogs.GameLastError" xml:space="preserve">
+    <value>Последние строки вывода ошибок:{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLastOutput" xml:space="preserve">
+    <value>{0}Последние строки вывода консоли:{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLogIncomplete" xml:space="preserve">
+    <value>Журнал игры неполный: {0}</value>
+  </data>
+  <data name="Dialogs.GameLogLocation" xml:space="preserve">
+    <value>Журнал игры: {0}</value>
+  </data>
+  <data name="Dialogs.GameLogReadFailed" xml:space="preserve">
+    <value>Не удалось прочитать поток игры {0}: {1}</value>
+  </data>
+  <data name="Dialogs.GameLogSaveFailed" xml:space="preserve">
+    <value>Не удалось сохранить журнал игры: {0}</value>
+  </data>
+  <data name="Dialogs.GameNoErrorOutput" xml:space="preserve">
+    <value>Процесс завершился без сообщения об ошибке.</value>
+  </data>
+  <data name="Dialogs.GameNoLog" xml:space="preserve">
+    <value>Сохранить журнал игры не удалось.</value>
+  </data>
+  <data name="Dialogs.GameRecoveryChanged" xml:space="preserve">
+    <value>Сохранение для перезапуска графики изменилось. Выберите проверенное сохранение вручную. Текущий файл сохранён.</value>
+  </data>
+  <data name="Dialogs.GameRecoveryInvalid" xml:space="preserve">
+    <value>У сохранения для перезапуска графики недопустимый путь или хеш.</value>
+  </data>
+  <data name="Dialogs.InvalidFileName" xml:space="preserve">
+    <value>Введите допустимое имя файла.</value>
+  </data>
+  <data name="Dialogs.MoveCaretLeft" xml:space="preserve">
+    <value>Переместить курсор влево</value>
+  </data>
+  <data name="Dialogs.MoveCaretRight" xml:space="preserve">
+    <value>Переместить курсор вправо</value>
+  </data>
+  <data name="Dialogs.NewLine" xml:space="preserve">
+    <value>Новая строка</value>
+  </data>
+  <data name="Dialogs.NoFolders" xml:space="preserve">
+    <value>Нет папок для открытия.</value>
+  </data>
+  <data name="Dialogs.Ok" xml:space="preserve">
+    <value>ОК</value>
+  </data>
+  <data name="Dialogs.Open" xml:space="preserve">
+    <value>Открыть</value>
+  </data>
+  <data name="Dialogs.ReadLocationFailed" xml:space="preserve">
+    <value>Не удалось прочитать папку. {0}</value>
+  </data>
+  <data name="Dialogs.ReadingLocation" xml:space="preserve">
+    <value>Чтение папки…</value>
+  </data>
+  <data name="Dialogs.ReplaceProfile" xml:space="preserve">
+    <value>Заменить существующий файл {0}?</value>
+  </data>
+  <data name="Dialogs.ReplaceProfileTitle" xml:space="preserve">
+    <value>Заменить файл профиля?</value>
+  </data>
+  <data name="Dialogs.ReportClipboardUnavailable" xml:space="preserve">
+    <value>Буфер обмена недоступен. Выделите и скопируйте текст в разделе «Подробности» или в полях подготовленного отчёта.</value>
+  </data>
+  <data name="Dialogs.ReportClose" xml:space="preserve">
+    <value>Закрыть</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDelete" xml:space="preserve">
+    <value>Удалить выбранные локальные инциденты ({0}) и подготовленные ZIP-архивы? Это действие необратимо. Обычные сохранения и исходные журналы будут сохранены. Данные не будут отправлены в GitHub.</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDeleteTitle" xml:space="preserve">
+    <value>Удалить инциденты</value>
+  </data>
+  <data name="Dialogs.ReportCopyDescription" xml:space="preserve">
+    <value>Копировать полное описание</value>
+  </data>
+  <data name="Dialogs.ReportCopyDetails" xml:space="preserve">
+    <value>Копировать сведения об ошибке</value>
+  </data>
+  <data name="Dialogs.ReportCopyFailed" xml:space="preserve">
+    <value>Не удалось скопировать: {0}</value>
+  </data>
+  <data name="Dialogs.ReportCopyIncidentPath" xml:space="preserve">
+    <value>Копировать путь к инциденту</value>
+  </data>
+  <data name="Dialogs.ReportCopyIssueUrl" xml:space="preserve">
+    <value>Копировать URL задачи</value>
+  </data>
+  <data name="Dialogs.ReportCopyPath" xml:space="preserve">
+    <value>Копировать путь к отчёту</value>
+  </data>
+  <data name="Dialogs.ReportDeleteFailed" xml:space="preserve">
+    <value>Не удалось удалить некоторые инциденты: {0}</value>
+  </data>
+  <data name="Dialogs.ReportDeleteIncident" xml:space="preserve">
+    <value>Удалить инцидент</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelected" xml:space="preserve">
+    <value>Удалить выбранные</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelectedCount" xml:space="preserve">
+    <value>Удалить выбранные ({0})</value>
+  </data>
+  <data name="Dialogs.ReportDetails" xml:space="preserve">
+    <value>Подробности</value>
+  </data>
+  <data name="Dialogs.ReportGitHubOpened" xml:space="preserve">
+    <value>Форма GitHub открыта. Прикрепите ZIP в браузере.</value>
+  </data>
+  <data name="Dialogs.ReportHeading" xml:space="preserve">
+    <value>Отчёты об ошибках</value>
+  </data>
+  <data name="Dialogs.ReportIncidentTimestamp" xml:space="preserve">
+    <value>{0:dd.MM.yyyy HH:mm:ss}</value>
+  </data>
+  <data name="Dialogs.ReportIncidentsCount" xml:space="preserve">
+    <value>Инциденты ({0})</value>
+  </data>
+  <data name="Dialogs.ReportMarkFailed" xml:space="preserve">
+    <value>Не удалось записать, что отчёт был показан: {0}</value>
+  </data>
+  <data name="Dialogs.ReportNoIncidents" xml:space="preserve">
+    <value>Сохранённых инцидентов нет.</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubAgain" xml:space="preserve">
+    <value>Снова открыть GitHub</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubFailed" xml:space="preserve">
+    <value>Отчёт готов. Не удалось открыть GitHub: {0}</value>
+  </data>
+  <data name="Dialogs.ReportPreparationFailed" xml:space="preserve">
+    <value>Не удалось подготовить отчёт: {0}</value>
+  </data>
+  <data name="Dialogs.ReportPrepare" xml:space="preserve">
+    <value>Сообщить об ошибке</value>
+  </data>
+  <data name="Dialogs.ReportPreparing" xml:space="preserve">
+    <value>Подготовка…</value>
+  </data>
+  <data name="Dialogs.ReportPublicInstructions" xml:space="preserve">
+    <value>При необходимости войдите в GitHub. Перетащите ZIP в задачу, дождитесь загрузки и отправьте задачу. Отчёт и вложения будут общедоступны.</value>
+  </data>
+  <data name="Dialogs.ReportReady" xml:space="preserve">
+    <value>Готово</value>
+  </data>
+  <data name="Dialogs.ReportRecovery" xml:space="preserve">
+    <value>Подготовленный отчёт и действия по восстановлению</value>
+  </data>
+  <data name="Dialogs.ReportSaveDetails" xml:space="preserve">
+    <value>Сохранение: {0} · {1:O} · {2}</value>
+  </data>
+  <data name="Dialogs.ReportSaveUnavailable" xml:space="preserve">
+    <value>Сохранение недоступно: {0}</value>
+  </data>
+  <data name="Dialogs.ReportSelectAll" xml:space="preserve">
+    <value>Выбрать все</value>
+  </data>
+  <data name="Dialogs.ReportSelectIncident" xml:space="preserve">
+    <value>Выбрать инцидент от {0}</value>
+  </data>
+  <data name="Dialogs.ReportShowZip" xml:space="preserve">
+    <value>Показать ZIP</value>
+  </data>
+  <data name="Dialogs.ReportShowZipFailed" xml:space="preserve">
+    <value>Не удалось показать ZIP: {0}</value>
+  </data>
+  <data name="Dialogs.ReportSummary" xml:space="preserve">
+    <value>Время инцидента: {0:dd.MM.yyyy HH:mm:ss zzz}{1}{2}{1}Файл инцидента: {3}</value>
+  </data>
+  <data name="Dialogs.ReportTitle" xml:space="preserve">
+    <value>Memoria — Отчёты об ошибках</value>
+  </data>
+  <data name="Dialogs.ReportZipSize" xml:space="preserve">
+    <value>{0}{1}{2:N0} байт</value>
+  </data>
+  <data name="Dialogs.Save" xml:space="preserve">
+    <value>Сохранить</value>
+  </data>
+  <data name="Dialogs.Shift" xml:space="preserve">
+    <value>Регистр</value>
+  </data>
+  <data name="Dialogs.Space" xml:space="preserve">
+    <value>Пробел</value>
+  </data>
+  <data name="Dialogs.Up" xml:space="preserve">
+    <value>Вверх</value>
+  </data>
+  <data name="Dialogs.UseFolder" xml:space="preserve">
+    <value>Выбрать папку</value>
+  </data>
+  <data name="Ff7.Browse" xml:space="preserve">
+    <value>Обзор…</value>
+  </data>
+  <data name="Ff7.BrowseFailed" xml:space="preserve">
+    <value>Не удалось выбрать ресурсы FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.BrowseHint" xml:space="preserve">
+    <value>Выберите локальную папку установки игры.</value>
+  </data>
+  <data name="Ff7.BrowseTitle" xml:space="preserve">
+    <value>Выберите установленные ресурсы FINAL FANTASY VII</value>
+  </data>
+  <data name="Ff7.Clear" xml:space="preserve">
+    <value>Очистить</value>
+  </data>
+  <data name="Ff7.ExperimentalField" xml:space="preserve">
+    <value>Экспериментальный режим исследования локаций</value>
+  </data>
+  <data name="Ff7.Installation" xml:space="preserve">
+    <value>Установка игры</value>
+  </data>
+  <data name="Ff7.LayoutReady" xml:space="preserve">
+    <value>Обнаружена структура ресурсов: {0}. Можно запускать экспериментальный режим FFVII.</value>
+  </data>
+  <data name="Ff7.NewWorld" xml:space="preserve">
+    <value>НОВЫЙ МИР ДЛЯ ИССЛЕДОВАНИЯ</value>
+  </data>
+  <data name="Ff7.NoInstallation" xml:space="preserve">
+    <value>Расположение ресурсов FINAL FANTASY VII не задано.</value>
+  </data>
+  <data name="Ff7.SaveFailed" xml:space="preserve">
+    <value>Не удалось сохранить настройки FINAL FANTASY VII: {0}</value>
+  </data>
+  <data name="Ff7.Scope" xml:space="preserve">
+    <value>Режим отладки поддерживает начальный маршрут и сохранения Memoria для перехода между мирами. Оригинальные сохранения и полное прохождение не поддерживаются. Запустите FFVII и выберите новую игру или продолжение на оригинальном титульном экране.</value>
+  </data>
+  <data name="Ff7.SelectFf8First" xml:space="preserve">
+    <value>Перед запуском общего движка выберите выше FINAL FANTASY VIII и укажите его установку.</value>
+  </data>
+  <data name="Ff7.SelectInstallation" xml:space="preserve">
+    <value>Выберите папку установки FINAL FANTASY VII</value>
+  </data>
+  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
+    <value>Общему движку также нужна установка FINAL FANTASY VIII. Выберите её выше перед запуском FFVII.</value>
+  </data>
+  <data name="Ff7.StartDebug" xml:space="preserve">
+    <value>Запустить FFVII в режиме отладки</value>
+  </data>
+  <data name="Ff7.SteamRequirements" xml:space="preserve">
+    <value>Используйте актуальную версию Steam (приложение 3837340). Версия Steam 2013 года (приложение 39140) не поддерживается.</value>
+  </data>
+  <data name="Ff7.Unavailable" xml:space="preserve">
+    <value>Настроенные ресурсы недоступны: {0}</value>
+  </data>
+  <data name="Ff7.WorldSwitch" xml:space="preserve">
+    <value>Чтобы сменить мир, воспользуйтесь меню отладки в разрешённой точке сохранения.</value>
+  </data>
+  <data name="Maintenance.AccessibleTotal" xml:space="preserve">
+    <value>Обслуживание, {0}</value>
+  </data>
+  <data name="Maintenance.AccessibleUnavailable" xml:space="preserve">
+    <value>Обслуживание, данные о занятом месте недоступны</value>
+  </data>
+  <data name="Maintenance.BrowseFiles" xml:space="preserve">
+    <value>Просмотреть файлы ({0:N0})</value>
+  </data>
+  <data name="Maintenance.CacheInstructions" xml:space="preserve">
+    <value>Выберите файлы кэша для очистки. Memoria создаст их заново при необходимости, поэтому следующий запуск или предпросмотр может занять больше времени.</value>
+  </data>
+  <data name="Maintenance.Calculating" xml:space="preserve">
+    <value>Подсчёт…</value>
+  </data>
+  <data name="Maintenance.CalculatingUsage" xml:space="preserve">
+    <value>Подсчёт занятого места…</value>
+  </data>
+  <data name="Maintenance.Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="Maintenance.CatalogCache" xml:space="preserve">
+    <value>Кэш каталога Junction</value>
+  </data>
+  <data name="Maintenance.CatalogCacheDescription" xml:space="preserve">
+    <value>Memoria загрузит каталог при следующем обновлении. До этого просмотр без подключения может быть недоступен.</value>
+  </data>
+  <data name="Maintenance.CatalogsRecords" xml:space="preserve">
+    <value>Каталоги модов и записи загрузок</value>
+  </data>
+  <data name="Maintenance.CatalogsRecordsDescription" xml:space="preserve">
+    <value>Каталоги хранят проверенные метаданные выпусков. Записи очереди и частичные загрузки сохраняют прогресс.</value>
+  </data>
+  <data name="Maintenance.CheckingActivity" xml:space="preserve">
+    <value>Проверка файлов и активности приложений…</value>
+  </data>
+  <data name="Maintenance.ChooseInstallation" xml:space="preserve">
+    <value>Выберите поддерживаемую установку игры и дождитесь загрузки списка модов.</value>
+  </data>
+  <data name="Maintenance.ChooseMods" xml:space="preserve">
+    <value>Удалить отдельные моды…</value>
+  </data>
+  <data name="Maintenance.ChooseModsTitle" xml:space="preserve">
+    <value>Удаление отдельных модов</value>
+  </data>
+  <data name="Maintenance.ClearSelection" xml:space="preserve">
+    <value>Снять выделение</value>
+  </data>
+  <data name="Maintenance.CloseGame" xml:space="preserve">
+    <value>Закройте запущенную игру перед изменением хранилища.</value>
+  </data>
+  <data name="Maintenance.CloseMemoria" xml:space="preserve">
+    <value>Закройте запущенную игру Memoria перед изменением хранилища.</value>
+  </data>
+  <data name="Maintenance.CloseOtherInstances" xml:space="preserve">
+    <value>Закройте другие экземпляры лаунчера и игр Memoria перед изменением хранилища.</value>
+  </data>
+  <data name="Maintenance.ConfiguredMedia" xml:space="preserve">
+    <value>Настроенные медиаинструменты</value>
+  </data>
+  <data name="Maintenance.ConfiguredMediaDescription" xml:space="preserve">
+    <value>FFmpeg, FFprobe и файлы, зарегистрированные при настройке мультимедиа Memoria.</value>
+  </data>
+  <data name="Maintenance.ConfirmFiles" xml:space="preserve">
+    <value>Удалить выбранные файлы безвозвратно ({0:N0}, {1})?
+
+{2}</value>
+  </data>
+  <data name="Maintenance.ConfirmMods" xml:space="preserve">
+    <value>Удалить эти моды безвозвратно? Для повторного использования их придётся установить заново.
+
+{0}</value>
+  </data>
+  <data name="Maintenance.Continue" xml:space="preserve">
+    <value>Продолжить…</value>
+  </data>
+  <data name="Maintenance.ContinueSize" xml:space="preserve">
+    <value>Продолжить ({0})…</value>
+  </data>
+  <data name="Maintenance.DeleteModsTitle" xml:space="preserve">
+    <value>Удаление выбранных модов</value>
+  </data>
+  <data name="Maintenance.DeletePermanently" xml:space="preserve">
+    <value>Удалить безвозвратно</value>
+  </data>
+  <data name="Maintenance.DeleteSaves" xml:space="preserve">
+    <value>Удалить выбранные сохранения…</value>
+  </data>
+  <data name="Maintenance.DeleteWarning" xml:space="preserve">
+    <value>Выбранные сохранения будут удалены безвозвратно. Восстановить прогресс через Memoria невозможно.</value>
+  </data>
+  <data name="Maintenance.Description" xml:space="preserve">
+    <value>Место, занятое Memoria. Размеры файлов указаны в десятичных единицах.</value>
+  </data>
+  <data name="Maintenance.DiagnosticReports" xml:space="preserve">
+    <value>Диагностические отчёты</value>
+  </data>
+  <data name="Maintenance.DiagnosticsDescription" xml:space="preserve">
+    <value>Сохранённые отчёты о сбоях и приложения к ним.</value>
+  </data>
+  <data name="Maintenance.DisposableDescription" xml:space="preserve">
+    <value>Удалите старые журналы, завершённые загрузки и неиспользуемые файлы установки.</value>
+  </data>
+  <data name="Maintenance.DisposableFiles" xml:space="preserve">
+    <value>Ненужные файлы</value>
+  </data>
+  <data name="Maintenance.DisposableInstructions" xml:space="preserve">
+    <value>Выберите ненужные файлы. При удалении загруженных установщиков исчезнут их офлайн-копии. Каталоги, записи загрузок и активные файлы восстановления сохранятся.</value>
+  </data>
+  <data name="Maintenance.DisposableWarning" xml:space="preserve">
+    <value>Выбранные файлы будут удалены. Завершённые загрузки придётся скачать заново.</value>
+  </data>
+  <data name="Maintenance.DownloadNoLongerEligible" xml:space="preserve">
+    <value>Загрузка больше недоступна для удаления.</value>
+  </data>
+  <data name="Maintenance.EligibleCount" xml:space="preserve">
+    <value>{0} (можно удалить {1:N0} из {2:N0})</value>
+  </data>
+  <data name="Maintenance.EligibleSize" xml:space="preserve">
+    <value>{0} · можно удалить {1}</value>
+  </data>
+  <data name="Maintenance.EngineBackups" xml:space="preserve">
+    <value>Подготовка обновлений движка и резервные копии</value>
+  </data>
+  <data name="Maintenance.EngineBackupsDescription" xml:space="preserve">
+    <value>Используются для установки или восстановления обновления.</value>
+  </data>
+  <data name="Maintenance.EngineDownloads" xml:space="preserve">
+    <value>Загрузки обновлений движка</value>
+  </data>
+  <data name="Maintenance.EngineDownloadsDescription" xml:space="preserve">
+    <value>Загруженные установщики движка и прерванные загрузки. Обновления можно скачать заново.</value>
+  </data>
+  <data name="Maintenance.EngineInstallation" xml:space="preserve">
+    <value>Установка движка</value>
+  </data>
+  <data name="Maintenance.EngineInventory" xml:space="preserve">
+    <value>Файлы из перечня установленного пакета.</value>
+  </data>
+  <data name="Maintenance.Estimate" xml:space="preserve">
+    <value>Приблизительный объём. Не удалось определить размер некоторых файлов.</value>
+  </data>
+  <data name="Maintenance.External" xml:space="preserve">
+    <value>Внешнее</value>
+  </data>
+  <data name="Maintenance.ExternalSaveBank" xml:space="preserve">
+    <value>Настроенная папка сохранений без учёта в общем объёме Memoria.</value>
+  </data>
+  <data name="Maintenance.ExtractionCache" xml:space="preserve">
+    <value>Кэш распаковки ресурсов</value>
+  </data>
+  <data name="Maintenance.ExtractionDescription" xml:space="preserve">
+    <value>Memoria заново распаковывает ресурсы при необходимости.</value>
+  </data>
+  <data name="Maintenance.FallbackLogs" xml:space="preserve">
+    <value>Резервные журналы</value>
+  </data>
+  <data name="Maintenance.FallbackLogsDescription" xml:space="preserve">
+    <value>Журналы процессов во временном хранилище.</value>
+  </data>
+  <data name="Maintenance.FileChanged" xml:space="preserve">
+    <value>Файл изменился после проверки.</value>
+  </data>
+  <data name="Maintenance.FileDisappeared" xml:space="preserve">
+    <value>Файл исчез или его тип изменился.</value>
+  </data>
+  <data name="Maintenance.FileNoLongerEligible" xml:space="preserve">
+    <value>{0}: изменён или больше недоступен для удаления.</value>
+  </data>
+  <data name="Maintenance.IncompleteSize" xml:space="preserve">
+    <value>Указанный размер может быть неполным.</value>
+  </data>
+  <data name="Maintenance.InstalledMods" xml:space="preserve">
+    <value>Установленные моды</value>
+  </data>
+  <data name="Maintenance.InstalledModsDescription" xml:space="preserve">
+    <value>Папки пакетов и настройки модов.</value>
+  </data>
+  <data name="Maintenance.JunctionCache" xml:space="preserve">
+    <value>Кэш ресурсов Junction</value>
+  </data>
+  <data name="Maintenance.JunctionDescription" xml:space="preserve">
+    <value>Memoria заново распаковывает ресурсы модов при необходимости.</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimes" xml:space="preserve">
+    <value>Распакованные библиотеки лаунчера</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimesDescription" xml:space="preserve">
+    <value>Нативные библиотеки, распакованные лаунчером .NET.</value>
+  </data>
+  <data name="Maintenance.LibraryDownloads" xml:space="preserve">
+    <value>Загрузки библиотеки модов</value>
+  </data>
+  <data name="Maintenance.LibraryRecords" xml:space="preserve">
+    <value>Манифесты и данные отката библиотеки модов</value>
+  </data>
+  <data name="Maintenance.LibraryRecordsDescription" xml:space="preserve">
+    <value>Квитанции установки, файлы восстановления и состояние операций.</value>
+  </data>
+  <data name="Maintenance.Logs" xml:space="preserve">
+    <value>Журналы</value>
+  </data>
+  <data name="Maintenance.LogsDescription" xml:space="preserve">
+    <value>Журналы лаунчера и игры, включая диагностику графики.</value>
+  </data>
+  <data name="Maintenance.Measured" xml:space="preserve">
+    <value>Подсчитано {0}. Не удалось определить размер некоторых файлов.</value>
+  </data>
+  <data name="Maintenance.MediaDescription" xml:space="preserve">
+    <value>FFmpeg и его вспомогательные файлы.</value>
+  </data>
+  <data name="Maintenance.MediaTools" xml:space="preserve">
+    <value>Медиаинструменты</value>
+  </data>
+  <data name="Maintenance.ModDownloads" xml:space="preserve">
+    <value>Загрузки пакетов модов</value>
+  </data>
+  <data name="Maintenance.ModDownloadsDescription" xml:space="preserve">
+    <value>Завершённые загрузки можно скачать снова, пока доступны источники. При удалении исчезнут офлайн-копии.</value>
+  </data>
+  <data name="Maintenance.ModFilesChanged" xml:space="preserve">
+    <value>Файлы мода или их статус защиты изменились после проверки.</value>
+  </data>
+  <data name="Maintenance.ModPreviews" xml:space="preserve">
+    <value>Предпросмотры модов</value>
+  </data>
+  <data name="Maintenance.ModPreviewsDescription" xml:space="preserve">
+    <value>Memoria заново создаёт миниатюры и предпросмотры при необходимости.</value>
+  </data>
+  <data name="Maintenance.ModSelectionChanged" xml:space="preserve">
+    <value>Файлы мода изменились после проверки.</value>
+  </data>
+  <data name="Maintenance.ModSelectionProtected" xml:space="preserve">
+    <value>Файлы мода изменились или содержат защищённые данные.</value>
+  </data>
+  <data name="Maintenance.NoRemovableMods" xml:space="preserve">
+    <value>В выбранной установке игры нет модов, доступных для удаления.</value>
+  </data>
+  <data name="Maintenance.NoneEligible" xml:space="preserve">
+    <value>Здесь нет файлов, доступных для удаления.</value>
+  </data>
+  <data name="Maintenance.OpenError" xml:space="preserve">
+    <value>Не удалось открыть папку. {0}</value>
+  </data>
+  <data name="Maintenance.OpenFailed" xml:space="preserve">
+    <value>Не удалось открыть папку.</value>
+  </data>
+  <data name="Maintenance.OpenFolder" xml:space="preserve">
+    <value>Открыть папку</value>
+  </data>
+  <data name="Maintenance.OpenNamedFolder" xml:space="preserve">
+    <value>Открыть папку «{0}»</value>
+  </data>
+  <data name="Maintenance.OriginalFf7Saves" xml:space="preserve">
+    <value>Оригинальные сохранения FFVII</value>
+  </data>
+  <data name="Maintenance.OriginalFf8Saves" xml:space="preserve">
+    <value>Оригинальные сохранения FFVIII</value>
+  </data>
+  <data name="Maintenance.OtherCaches" xml:space="preserve">
+    <value>Прочие кэши движка</value>
+  </data>
+  <data name="Maintenance.OtherData" xml:space="preserve">
+    <value>Прочие данные пользователя</value>
+  </data>
+  <data name="Maintenance.OtherDataDescription" xml:space="preserve">
+    <value>Тренировка в Triple Triad и настройки движка.</value>
+  </data>
+  <data name="Maintenance.OtherFiles" xml:space="preserve">
+    <value>Прочие файлы в папке данных Memoria</value>
+  </data>
+  <data name="Maintenance.OwnershipFailed" xml:space="preserve">
+    <value>Не удалось проверить принадлежность файлов модам. {0}</value>
+  </data>
+  <data name="Maintenance.PauseModWork" xml:space="preserve">
+    <value>Завершите или приостановите загрузку и установку модов перед изменением хранилища.</value>
+  </data>
+  <data name="Maintenance.PendingDiagnostics" xml:space="preserve">
+    <value>Ожидающие диагностические отчёты</value>
+  </data>
+  <data name="Maintenance.PendingDiagnosticsDescription" xml:space="preserve">
+    <value>Отчёты и снимки, ожидающие проверки.</value>
+  </data>
+  <data name="Maintenance.PerformanceDescription" xml:space="preserve">
+    <value>Записанные замеры производительности.</value>
+  </data>
+  <data name="Maintenance.PerformanceReports" xml:space="preserve">
+    <value>Отчёты о производительности</value>
+  </data>
+  <data name="Maintenance.PlayerSaves" xml:space="preserve">
+    <value>Сохранения игрока</value>
+  </data>
+  <data name="Maintenance.PlayerSavesDescription" xml:space="preserve">
+    <value>Выберите слоты Memoria, быстрые или автоматические сохранения для удаления.</value>
+  </data>
+  <data name="Maintenance.ProtectedDescription" xml:space="preserve">
+    <value>Файлы движка, настройки, каталоги и данные восстановления. Откройте папки, чтобы их просмотреть.</value>
+  </data>
+  <data name="Maintenance.ProtectedStorage" xml:space="preserve">
+    <value>Защищённое хранилище</value>
+  </data>
+  <data name="Maintenance.RebuildDescription" xml:space="preserve">
+    <value>Memoria может заново создать эти файлы. Следующий запуск или предпросмотр может занять больше времени.</value>
+  </data>
+  <data name="Maintenance.RebuildWarning" xml:space="preserve">
+    <value>Memoria создаст эти файлы заново при необходимости. Следующий запуск или предпросмотр может занять больше времени.</value>
+  </data>
+  <data name="Maintenance.RebuildableCaches" xml:space="preserve">
+    <value>Восстанавливаемые кэши</value>
+  </data>
+  <data name="Maintenance.RecoveryDescription" xml:space="preserve">
+    <value>Виртуальные машины и сохранённые данные восстановления.</value>
+  </data>
+  <data name="Maintenance.RecoveryFiles" xml:space="preserve">
+    <value>Системные файлы и файлы восстановления</value>
+  </data>
+  <data name="Maintenance.Refresh" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="Maintenance.RefreshRemaining" xml:space="preserve">
+    <value>Обновите список, чтобы проверить оставшиеся элементы.</value>
+  </data>
+  <data name="Maintenance.RemoveFiles" xml:space="preserve">
+    <value>Удалить файлы</value>
+  </data>
+  <data name="Maintenance.RemoveInstalled" xml:space="preserve">
+    <value>Удалите выбранные моды из установки игры, выбранной в лаунчере.</value>
+  </data>
+  <data name="Maintenance.RemovedFiles" xml:space="preserve">
+    <value>Освобождено {0}. Удалено файлов: {1:N0}.</value>
+  </data>
+  <data name="Maintenance.RemovedMods" xml:space="preserve">
+    <value>Удалено модов: {0:N0}.</value>
+  </data>
+  <data name="Maintenance.RemovedOneFile" xml:space="preserve">
+    <value>Освобождено {0}. Удалён {1:N0} файл.</value>
+  </data>
+  <data name="Maintenance.RemovedOneMod" xml:space="preserve">
+    <value>Удалён {0:N0} мод.</value>
+  </data>
+  <data name="Maintenance.RemovingFrom" xml:space="preserve">
+    <value>Удаление выбранных файлов из «{0}»…</value>
+  </data>
+  <data name="Maintenance.RemovingMod" xml:space="preserve">
+    <value>Удаление «{0}»…</value>
+  </data>
+  <data name="Maintenance.ResultIssues" xml:space="preserve">
+    <value>{0} Количество ошибок: {1:N0}.
+{2}</value>
+  </data>
+  <data name="Maintenance.ReviewCaches" xml:space="preserve">
+    <value>Просмотреть кэши…</value>
+  </data>
+  <data name="Maintenance.ReviewDisposable" xml:space="preserve">
+    <value>Просмотреть ненужные файлы…</value>
+  </data>
+  <data name="Maintenance.ReviewInstructions" xml:space="preserve">
+    <value>Memoria не может определить назначение этих элементов. Выбирайте только знакомые файлы и папки, которые хотите удалить безвозвратно. Защищённые файлы и файлы, созданные после проверки, сохранятся.</value>
+  </data>
+  <data name="Maintenance.ReviewUntracked" xml:space="preserve">
+    <value>Просмотреть неучтённые файлы…</value>
+  </data>
+  <data name="Maintenance.ReviewWarning" xml:space="preserve">
+    <value>Memoria не может определить назначение этих элементов. Среди них могут быть личные файлы и нужные ресурсы.</value>
+  </data>
+  <data name="Maintenance.SaveInstructions" xml:space="preserve">
+    <value>Выберите отдельные сохранения. Восстановить удалённые сохранения и их прогресс через Memoria невозможно.</value>
+  </data>
+  <data name="Maintenance.ScanFailed" xml:space="preserve">
+    <value>Не удалось подсчитать занятое место. {0}</value>
+  </data>
+  <data name="Maintenance.SelectAll" xml:space="preserve">
+    <value>Выбрать все доступные для удаления файлы</value>
+  </data>
+  <data name="Maintenance.SelectedSize" xml:space="preserve">
+    <value>Выбрано: {0:N0} · {1}</value>
+  </data>
+  <data name="Maintenance.Settings" xml:space="preserve">
+    <value>Настройки</value>
+  </data>
+  <data name="Maintenance.SettingsDescription" xml:space="preserve">
+    <value>Настройки лаунчера и игры.</value>
+  </data>
+  <data name="Maintenance.ShowMore" xml:space="preserve">
+    <value>Показать ещё {0:N0}</value>
+  </data>
+  <data name="Maintenance.SizeBytes" xml:space="preserve">
+    <value>{0:N0} Б</value>
+  </data>
+  <data name="Maintenance.SizeGb" xml:space="preserve">
+    <value>{0:F2} ГБ</value>
+  </data>
+  <data name="Maintenance.SizeKb" xml:space="preserve">
+    <value>{0:F2} кБ</value>
+  </data>
+  <data name="Maintenance.SizeMb" xml:space="preserve">
+    <value>{0:F2} МБ</value>
+  </data>
+  <data name="Maintenance.SpecificSaves" xml:space="preserve">
+    <value>Удаление отдельных сохранений</value>
+  </data>
+  <data name="Maintenance.SpecificSavesDescription" xml:space="preserve">
+    <value>Выберите отдельные сохранения. Записанный в них прогресс будет удалён безвозвратно.</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpoint" xml:space="preserve">
+    <value>Отдельная контрольная точка</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpointDescription" xml:space="preserve">
+    <value>Сохранённая игровая сессия для возобновления Memoria.</value>
+  </data>
+  <data name="Maintenance.Stopped" xml:space="preserve">
+    <value>Обслуживание остановлено. {0}</value>
+  </data>
+  <data name="Maintenance.StorageMetadataTooLarge" xml:space="preserve">
+    <value>Метаданные хранилища превышают допустимый размер.</value>
+  </data>
+  <data name="Maintenance.Title" xml:space="preserve">
+    <value>Обслуживание</value>
+  </data>
+  <data name="Maintenance.Unavailable" xml:space="preserve">
+    <value>Недоступно</value>
+  </data>
+  <data name="Maintenance.UnidentifiedDescription" xml:space="preserve">
+    <value>Просмотрите отдельные элементы, назначение которых Memoria не смогла определить.</value>
+  </data>
+  <data name="Maintenance.UninstallInstructions" xml:space="preserve">
+    <value>Выберите моды для удаления. Моды, от которых зависят другие установленные моды, защищены, даже если зависимые моды отключены.</value>
+  </data>
+  <data name="Maintenance.UntrackedDescription" xml:space="preserve">
+    <value>Memoria не может определить назначение этих файлов. Раскройте папки и выбирайте только знакомые элементы, которые хотите удалить.</value>
+  </data>
+  <data name="Maintenance.UntrackedFiles" xml:space="preserve">
+    <value>Просмотр неучтённых файлов</value>
+  </data>
+  <data name="Maintenance.UnusedInstallation" xml:space="preserve">
+    <value>Неиспользуемые файлы установки модов</value>
+  </data>
+  <data name="Maintenance.UnusedInstallationDescription" xml:space="preserve">
+    <value>Старые файлы подготовки и отката, не связанные с установкой или восстановлением.</value>
+  </data>
+  <data name="Maintenance.UpdateSaves" xml:space="preserve">
+    <value>Автосохранения при обновлении</value>
+  </data>
+  <data name="Maintenance.UpdateSavesDescription" xml:space="preserve">
+    <value>Игровые сессии, сохранённые для перезапуска.</value>
+  </data>
+  <data name="Maintenance.UpdateStagingCache" xml:space="preserve">
+    <value>Кэш подготовки обновлений</value>
+  </data>
+  <data name="Maintenance.Used" xml:space="preserve">
+    <value>Занято {0}.</value>
+  </data>
+  <data name="Maintenance.WorldTransfer" xml:space="preserve">
+    <value>Снимки перехода между мирами</value>
+  </data>
+  <data name="Maintenance.WorldTransferDescription" xml:space="preserve">
+    <value>Временные данные для перехода между мирами.</value>
+  </data>
+  <data name="Mods.ActionRequested" xml:space="preserve">
+    <value>Запрошено действие «{0}».</value>
+  </data>
+  <data name="Mods.Active" xml:space="preserve">
+    <value>Активен</value>
+  </data>
+  <data name="Mods.After" xml:space="preserve">
+    <value>После</value>
+  </data>
+  <data name="Mods.AllCategories" xml:space="preserve">
+    <value>Все категории</value>
+  </data>
+  <data name="Mods.AllMods" xml:space="preserve">
+    <value>Все моды</value>
+  </data>
+  <data name="Mods.ApplyingLanguage" xml:space="preserve">
+    <value>Применение языка…</value>
+  </data>
+  <data name="Mods.Back" xml:space="preserve">
+    <value>Назад</value>
+  </data>
+  <data name="Mods.Before" xml:space="preserve">
+    <value>До</value>
+  </data>
+  <data name="Mods.Browse" xml:space="preserve">
+    <value>Обзор…</value>
+  </data>
+  <data name="Mods.BrowseCustomLocation" xml:space="preserve">
+    <value>Выбрать другую папку для установки модов</value>
+  </data>
+  <data name="Mods.Cancel" xml:space="preserve">
+    <value>Отмена</value>
+  </data>
+  <data name="Mods.Cancelled" xml:space="preserve">
+    <value>Отменено</value>
+  </data>
+  <data name="Mods.CancellingLanguage" xml:space="preserve">
+    <value>Отмена смены языка…</value>
+  </data>
+  <data name="Mods.Catalog" xml:space="preserve">
+    <value>Каталог</value>
+  </data>
+  <data name="Mods.CatalogRefreshing" xml:space="preserve">
+    <value>Обновление каталога</value>
+  </data>
+  <data name="Mods.Category" xml:space="preserve">
+    <value>Категория мода</value>
+  </data>
+  <data name="Mods.CategoryCount" xml:space="preserve">
+    <value>{0} ({1:N0})</value>
+  </data>
+  <data name="Mods.ChangeLanguageInGame" xml:space="preserve">
+    <value>Выберите «Язык» в игровом меню или закройте игру перед сменой языка.</value>
+  </data>
+  <data name="Mods.ChangeModFailed" xml:space="preserve">
+    <value>Не удалось изменить мод</value>
+  </data>
+  <data name="Mods.ChangesBlocked" xml:space="preserve">
+    <value>изменения заблокированы</value>
+  </data>
+  <data name="Mods.ChangingLanguage" xml:space="preserve">
+    <value>Смена языка игры</value>
+  </data>
+  <data name="Mods.CheckRequired" xml:space="preserve">
+    <value>Требуется проверка</value>
+  </data>
+  <data name="Mods.CheckingDownload" xml:space="preserve">
+    <value>Проверка загрузки</value>
+  </data>
+  <data name="Mods.ChooseInstallation" xml:space="preserve">
+    <value>Выберите установленную игру, чтобы открыть коллекцию модов.</value>
+  </data>
+  <data name="Mods.ChooseLanguage" xml:space="preserve">
+    <value>Выбрать язык…</value>
+  </data>
+  <data name="Mods.ChooseSupportedInstallation" xml:space="preserve">
+    <value>Выберите установленную игру с поддерживаемыми языковыми ресурсами.</value>
+  </data>
+  <data name="Mods.ClearFilters" xml:space="preserve">
+    <value>Сбросить фильтры</value>
+  </data>
+  <data name="Mods.Close" xml:space="preserve">
+    <value>Закрыть</value>
+  </data>
+  <data name="Mods.CollapseComponents" xml:space="preserve">
+    <value>Свернуть компоненты Memoria</value>
+  </data>
+  <data name="Mods.CompareOriginal" xml:space="preserve">
+    <value>Сравнение с оригинальной игрой…</value>
+  </data>
+  <data name="Mods.CompatibilityConflict" xml:space="preserve">
+    <value>конфликт совместимости</value>
+  </data>
+  <data name="Mods.ComponentCount" xml:space="preserve">
+    <value>Компоненты: {0:N0}</value>
+  </data>
+  <data name="Mods.ConfirmDelete" xml:space="preserve">
+    <value>Удалить установленный мод?</value>
+  </data>
+  <data name="Mods.ConfirmDeleteBody" xml:space="preserve">
+    <value>Безвозвратно удалить {0} с диска?
+
+{1}</value>
+  </data>
+  <data name="Mods.CustomFolder" xml:space="preserve">
+    <value>Другая папка</value>
+  </data>
+  <data name="Mods.DefaultModTitle" xml:space="preserve">
+    <value>Мод</value>
+  </data>
+  <data name="Mods.DefaultModelSource" xml:space="preserve">
+    <value>Использовать модели из выбранной установки игры.</value>
+  </data>
+  <data name="Mods.Delete" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="Mods.DeleteArchive" xml:space="preserve">
+    <value>Удалить загруженный архив</value>
+  </data>
+  <data name="Mods.DeleteFailed" xml:space="preserve">
+    <value>Не удалось завершить удаление {0}. {1}</value>
+  </data>
+  <data name="Mods.Deleted" xml:space="preserve">
+    <value>Удалено: {0}.</value>
+  </data>
+  <data name="Mods.Details" xml:space="preserve">
+    <value>Сведения о моде</value>
+  </data>
+  <data name="Mods.DisableFailed" xml:space="preserve">
+    <value>не удалось отключить</value>
+  </data>
+  <data name="Mods.Disabled" xml:space="preserve">
+    <value>Отключён</value>
+  </data>
+  <data name="Mods.Disabling" xml:space="preserve">
+    <value>отключается…</value>
+  </data>
+  <data name="Mods.DownloadAndSelect" xml:space="preserve">
+    <value>Скачать и выбрать…</value>
+  </data>
+  <data name="Mods.DownloadCheck" xml:space="preserve">
+    <value>Скачать и проверить</value>
+  </data>
+  <data name="Mods.DownloadCheckRepair" xml:space="preserve">
+    <value>Скачать и проверить исправление</value>
+  </data>
+  <data name="Mods.DownloadCheckUpdate" xml:space="preserve">
+    <value>Скачать и проверить обновление</value>
+  </data>
+  <data name="Mods.DownloadMissing" xml:space="preserve">
+    <value>Скачать недостающие компоненты</value>
+  </data>
+  <data name="Mods.DownloadMissingCount" xml:space="preserve">
+    <value>Скачать недостающие компоненты ({0:N0})</value>
+  </data>
+  <data name="Mods.DownloadUnpublished" xml:space="preserve">
+    <value>Файл для загрузки не опубликован. Обновите каталог при подключении к интернету.</value>
+  </data>
+  <data name="Mods.Downloaded" xml:space="preserve">
+    <value>Загружено</value>
+  </data>
+  <data name="Mods.Downloading" xml:space="preserve">
+    <value>Загружается</value>
+  </data>
+  <data name="Mods.DownloadingLanguages" xml:space="preserve">
+    <value>Загрузка языковых пакетов…</value>
+  </data>
+  <data name="Mods.Downloads" xml:space="preserve">
+    <value>Загрузки</value>
+  </data>
+  <data name="Mods.DownloadsUnsupported" xml:space="preserve">
+    <value>Для выбранной установки загрузки недоступны.</value>
+  </data>
+  <data name="Mods.East" xml:space="preserve">
+    <value>Восток</value>
+  </data>
+  <data name="Mods.EnableFailed" xml:space="preserve">
+    <value>не удалось включить</value>
+  </data>
+  <data name="Mods.Enabled" xml:space="preserve">
+    <value>Включено</value>
+  </data>
+  <data name="Mods.Enabling" xml:space="preserve">
+    <value>Включается…</value>
+  </data>
+  <data name="Mods.EntryDetails" xml:space="preserve">
+    <value>Версия {0} · {1}
+Издание: {2} · Язык: {3}
+Источник: {4}</value>
+  </data>
+  <data name="Mods.ExpandComparison" xml:space="preserve">
+    <value>Развернуть сравнение</value>
+  </data>
+  <data name="Mods.ExpandComponents" xml:space="preserve">
+    <value>Развернуть компоненты Memoria</value>
+  </data>
+  <data name="Mods.ExpandDetails" xml:space="preserve">
+    <value>Развернуть сведения</value>
+  </data>
+  <data name="Mods.Failed" xml:space="preserve">
+    <value>Ошибка</value>
+  </data>
+  <data name="Mods.FallbackDescription" xml:space="preserve">
+    <value>Мод {0}</value>
+  </data>
+  <data name="Mods.FlightControls" xml:space="preserve">
+    <value>W/S Вперёд и назад · A/D Поворот · Shift+A/D Вбок · Q Вверх · E Вниз</value>
+  </data>
+  <data name="Mods.GameFolder" xml:space="preserve">
+    <value>Папка игры</value>
+  </data>
+  <data name="Mods.GameLanguage" xml:space="preserve">
+    <value>Язык игры</value>
+  </data>
+  <data name="Mods.ImageControls" xml:space="preserve">
+    <value>Перетаскивание средней кнопкой — вращение · Shift + перетаскивание — сдвиг · Ctrl + перетаскивание или колёсико — масштаб</value>
+  </data>
+  <data name="Mods.Inactive" xml:space="preserve">
+    <value>Неактивен</value>
+  </data>
+  <data name="Mods.IncludedWithEngine" xml:space="preserve">
+    <value>Этот компонент входит в состав движка.</value>
+  </data>
+  <data name="Mods.IncompatibleEdition" xml:space="preserve">
+    <value>Несовместимое издание</value>
+  </data>
+  <data name="Mods.IncompleteRefresh" xml:space="preserve">
+    <value>Обновление каталога не завершено. Показаны сохранённые записи и локальные пакеты.</value>
+  </data>
+  <data name="Mods.InspectingPackage" xml:space="preserve">
+    <value>Проверка пакета</value>
+  </data>
+  <data name="Mods.InspectionOnly" xml:space="preserve">
+    <value>Эту установку можно просмотреть. Движок не может её запустить.</value>
+  </data>
+  <data name="Mods.Install" xml:space="preserve">
+    <value>Установить</value>
+  </data>
+  <data name="Mods.InstallAnyway" xml:space="preserve">
+    <value>Всё равно установить</value>
+  </data>
+  <data name="Mods.InstallLocation" xml:space="preserve">
+    <value>Папка установки модов</value>
+  </data>
+  <data name="Mods.InstallLocationFailed" xml:space="preserve">
+    <value>Не удалось изменить папку установки модов. {0}</value>
+  </data>
+  <data name="Mods.InstallModsIn" xml:space="preserve">
+    <value>Устанавливать моды в</value>
+  </data>
+  <data name="Mods.Installed" xml:space="preserve">
+    <value>Установлено</value>
+  </data>
+  <data name="Mods.InstallingLanguage" xml:space="preserve">
+    <value>Установка языкового пакета…</value>
+  </data>
+  <data name="Mods.JobInstalled" xml:space="preserve">
+    <value>Установлено</value>
+  </data>
+  <data name="Mods.Language" xml:space="preserve">
+    <value>Язык</value>
+  </data>
+  <data name="Mods.LanguageApplied" xml:space="preserve">
+    <value>Язык применён.</value>
+  </data>
+  <data name="Mods.LanguageApplyFailed" xml:space="preserve">
+    <value>Не удалось применить язык к активному набору локализаций.</value>
+  </data>
+  <data name="Mods.LanguageArtworkMismatch" xml:space="preserve">
+    <value>{0}: изображение не соответствует ни одному поддерживаемому оригиналу в этом профиле ресурсов.</value>
+  </data>
+  <data name="Mods.LanguageBaseUnsupported" xml:space="preserve">
+    <value>У этого перевода нет поддерживаемой базовой версии.</value>
+  </data>
+  <data name="Mods.LanguageBytes" xml:space="preserve">
+    <value>{0:N0} Б</value>
+  </data>
+  <data name="Mods.LanguageChangeFailed" xml:space="preserve">
+    <value>Не удалось изменить язык игры</value>
+  </data>
+  <data name="Mods.LanguageCurrent" xml:space="preserve">
+    <value>Текущий выбор</value>
+  </data>
+  <data name="Mods.LanguageDownloadAvailable" xml:space="preserve">
+    <value>Доступно для загрузки</value>
+  </data>
+  <data name="Mods.LanguageDownloadSizeUnknown" xml:space="preserve">
+    <value>Размер загрузки неизвестен</value>
+  </data>
+  <data name="Mods.LanguageEngineUnknown" xml:space="preserve">
+    <value>Версия установленного движка Memoria неизвестна.</value>
+  </data>
+  <data name="Mods.LanguageHelp" xml:space="preserve">
+    <value>Выберите оригинальное издание или перевод для выбранной установки.</value>
+  </data>
+  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
+    <value>Для пакетов Junction сейчас требуются данные английского издания Classic.</value>
+  </data>
+  <data name="Mods.LanguageKiB" xml:space="preserve">
+    <value>{0:N1} КиБ</value>
+  </data>
+  <data name="Mods.LanguageMemberInUse" xml:space="preserve">
+    <value>используется установленная версия</value>
+  </data>
+  <data name="Mods.LanguageMemberInstalled" xml:space="preserve">
+    <value>установлено</value>
+  </data>
+  <data name="Mods.LanguageMemberSizeUnknown" xml:space="preserve">
+    <value>размер неизвестен</value>
+  </data>
+  <data name="Mods.LanguageMiB" xml:space="preserve">
+    <value>{0:N1} МиБ</value>
+  </data>
+  <data name="Mods.LanguageMissingDependencies" xml:space="preserve">
+    <value>Необходимые языковые пакеты отсутствуют или несовместимы.</value>
+  </data>
+  <data name="Mods.LanguageMissingOption" xml:space="preserve">
+    <value>В установленном выпуске эта языковая опция не объявлена.</value>
+  </data>
+  <data name="Mods.LanguageNameChineseSimplified" xml:space="preserve">
+    <value>Китайский (упрощённый)</value>
+  </data>
+  <data name="Mods.LanguageNameChineseTraditional" xml:space="preserve">
+    <value>Китайский (традиционный)</value>
+  </data>
+  <data name="Mods.LanguageNameEnglish" xml:space="preserve">
+    <value>Английский</value>
+  </data>
+  <data name="Mods.LanguageNameFrench" xml:space="preserve">
+    <value>Французский</value>
+  </data>
+  <data name="Mods.LanguageNameGerman" xml:space="preserve">
+    <value>Немецкий</value>
+  </data>
+  <data name="Mods.LanguageNameItalian" xml:space="preserve">
+    <value>Итальянский</value>
+  </data>
+  <data name="Mods.LanguageNameJapanese" xml:space="preserve">
+    <value>Японский</value>
+  </data>
+  <data name="Mods.LanguageNameKorean" xml:space="preserve">
+    <value>Корейский</value>
+  </data>
+  <data name="Mods.LanguageNamePolish" xml:space="preserve">
+    <value>Польский</value>
+  </data>
+  <data name="Mods.LanguageNamePortuguese" xml:space="preserve">
+    <value>Португальский</value>
+  </data>
+  <data name="Mods.LanguageNameRussian" xml:space="preserve">
+    <value>Русский</value>
+  </data>
+  <data name="Mods.LanguageNameSpanish" xml:space="preserve">
+    <value>Испанский</value>
+  </data>
+  <data name="Mods.LanguageNativeAlternative" xml:space="preserve">
+    <value>{0} или {1}</value>
+  </data>
+  <data name="Mods.LanguageNativeBase" xml:space="preserve">
+    <value>Базовая версия: {0}</value>
+  </data>
+  <data name="Mods.LanguageNativeEdition" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="Mods.LanguageNeedsBase" xml:space="preserve">
+    <value>Требуются данные игры {0}.</value>
+  </data>
+  <data name="Mods.LanguageNeedsEngine" xml:space="preserve">
+    <value>Требуется Memoria {0} или новее.</value>
+  </data>
+  <data name="Mods.LanguageNoDownload" xml:space="preserve">
+    <value>Загрузка не требуется</value>
+  </data>
+  <data name="Mods.LanguageOriginal" xml:space="preserve">
+    <value>Оригинал</value>
+  </data>
+  <data name="Mods.LanguagePreparationFailed" xml:space="preserve">
+    <value>Не удалось подготовить языковой пакет для выбранных ресурсов игры.</value>
+  </data>
+  <data name="Mods.LanguageProfileOpenFailed" xml:space="preserve">
+    <value>Не удалось открыть выбранный профиль игры.</value>
+  </data>
+  <data name="Mods.LanguageSourceGame" xml:space="preserve">
+    <value>Установленная игра</value>
+  </data>
+  <data name="Mods.LanguageSourceMod" xml:space="preserve">
+    <value>Установленный мод</value>
+  </data>
+  <data name="Mods.LanguageSwitchBase" xml:space="preserve">
+    <value>Будет заменена базовая версия {0}.</value>
+  </data>
+  <data name="Mods.LanguageTotalDownload" xml:space="preserve">
+    <value>Общий объём загрузки: {0}</value>
+  </data>
+  <data name="Mods.LanguageTransferPackage" xml:space="preserve">
+    <value>Пакет: {0}</value>
+  </data>
+  <data name="Mods.LanguageTransferProgress" xml:space="preserve">
+    <value>{0:N1} / {1:N1} МиБ · {2:P1}</value>
+  </data>
+  <data name="Mods.LanguageTransferReceived" xml:space="preserve">
+    <value>Получено {0:N1} МиБ</value>
+  </data>
+  <data name="Mods.LanguageUnavailable" xml:space="preserve">
+    <value>Этот язык недоступен для данной установки.</value>
+  </data>
+  <data name="Mods.LanguageUnreviewedMapping" xml:space="preserve">
+    <value>Соответствие загрузки языковой опции пакета не подтверждено.</value>
+  </data>
+  <data name="Mods.LibraryIssues" xml:space="preserve">
+    <value>Проблемы библиотеки модов</value>
+  </data>
+  <data name="Mods.LibraryOpenFailed" xml:space="preserve">
+    <value>Не удалось открыть библиотеку модов.</value>
+  </data>
+  <data name="Mods.LoadFailed" xml:space="preserve">
+    <value>ошибка загрузки</value>
+  </data>
+  <data name="Mods.ManageInLanguage" xml:space="preserve">
+    <value>Управляйте этим пакетом в разделе «Язык».</value>
+  </data>
+  <data name="Mods.MatchingDownloads" xml:space="preserve">
+    <value>Подходящие загрузки: {0:N0}</value>
+  </data>
+  <data name="Mods.MatchingMods" xml:space="preserve">
+    <value>Подходящие моды: {0:N0} · Ожидающие загрузки: {1:N0}</value>
+  </data>
+  <data name="Mods.Maximize" xml:space="preserve">
+    <value>Развернуть</value>
+  </data>
+  <data name="Mods.MemoriaFolder" xml:space="preserve">
+    <value>Папка Memoria</value>
+  </data>
+  <data name="Mods.ModelSourceFailed" xml:space="preserve">
+    <value>Не удалось выбрать ресурсы моделей.</value>
+  </data>
+  <data name="Mods.ModelSourceHelp" xml:space="preserve">
+    <value>Выберите другое установленное издание, чтобы использовать совместимые модели и текстуры. Скрипты, язык и правила берутся из основной установки игры. Изменение вступит в силу при следующем запуске.</value>
+  </data>
+  <data name="Mods.NeedsAttention" xml:space="preserve">
+    <value>Требуется внимание</value>
+  </data>
+  <data name="Mods.Next" xml:space="preserve">
+    <value>Далее →</value>
+  </data>
+  <data name="Mods.NextPose" xml:space="preserve">
+    <value>Следующая поза</value>
+  </data>
+  <data name="Mods.NoChanges" xml:space="preserve">
+    <value>Нет изменений для сравнения.</value>
+  </data>
+  <data name="Mods.NoEligibleDownloads" xml:space="preserve">
+    <value>Загрузки недоступны. Выберите компонент, чтобы узнать причину.</value>
+  </data>
+  <data name="Mods.NoMatchingDownloads" xml:space="preserve">
+    <value>Нет загрузок, соответствующих фильтрам.</value>
+  </data>
+  <data name="Mods.NoMatchingMods" xml:space="preserve">
+    <value>Нет модов, соответствующих фильтрам.</value>
+  </data>
+  <data name="Mods.NoUsableEntries" xml:space="preserve">
+    <value>Нет подходящих записей</value>
+  </data>
+  <data name="Mods.NoUsableUpdate" xml:space="preserve">
+    <value>нет подходящего обновления</value>
+  </data>
+  <data name="Mods.North" xml:space="preserve">
+    <value>Север</value>
+  </data>
+  <data name="Mods.OfficialComponents" xml:space="preserve">
+    <value>Официальные компоненты Memoria</value>
+  </data>
+  <data name="Mods.OfficialMods" xml:space="preserve">
+    <value>Официальные моды</value>
+  </data>
+  <data name="Mods.OpenDownloadPage" xml:space="preserve">
+    <value>Открыть страницу загрузки</value>
+  </data>
+  <data name="Mods.OriginalMediaUnavailable" xml:space="preserve">
+    <value>Не удалось найти соответствующий исходный медиафайл.</value>
+  </data>
+  <data name="Mods.PackageMediaUnavailable" xml:space="preserve">
+    <value>Медиафайл пакета недоступен.</value>
+  </data>
+  <data name="Mods.Pause" xml:space="preserve">
+    <value>Приостановить</value>
+  </data>
+  <data name="Mods.Paused" xml:space="preserve">
+    <value>Приостановлено</value>
+  </data>
+  <data name="Mods.PlayMedia" xml:space="preserve">
+    <value>Воспроизвести</value>
+  </data>
+  <data name="Mods.PreparingInstallation" xml:space="preserve">
+    <value>Подготовка к установке</value>
+  </data>
+  <data name="Mods.PreparingLanguage" xml:space="preserve">
+    <value>Подготовка языка и необходимых пакетов…</value>
+  </data>
+  <data name="Mods.PreviewAudio" xml:space="preserve">
+    <value>Аудио</value>
+  </data>
+  <data name="Mods.PreviewBattleArenas" xml:space="preserve">
+    <value>Боевые арены</value>
+  </data>
+  <data name="Mods.PreviewChanges" xml:space="preserve">
+    <value>Предпросмотр изменений</value>
+  </data>
+  <data name="Mods.PreviewFields" xml:space="preserve">
+    <value>Локации</value>
+  </data>
+  <data name="Mods.PreviewGameplay" xml:space="preserve">
+    <value>Игровая механика</value>
+  </data>
+  <data name="Mods.PreviewInventory" xml:space="preserve">
+    <value>Инвентарь</value>
+  </data>
+  <data name="Mods.PreviewLighting" xml:space="preserve">
+    <value>Освещение</value>
+  </data>
+  <data name="Mods.PreviewModels" xml:space="preserve">
+    <value>Модели</value>
+  </data>
+  <data name="Mods.PreviewResources" xml:space="preserve">
+    <value>Ресурсы</value>
+  </data>
+  <data name="Mods.PreviewText" xml:space="preserve">
+    <value>Текст</value>
+  </data>
+  <data name="Mods.PreviewTextures" xml:space="preserve">
+    <value>Текстуры</value>
+  </data>
+  <data name="Mods.PreviewTitle" xml:space="preserve">
+    <value>{0} · Предпросмотр изменений</value>
+  </data>
+  <data name="Mods.PreviewVideo" xml:space="preserve">
+    <value>Видео</value>
+  </data>
+  <data name="Mods.PreviewWorldMap" xml:space="preserve">
+    <value>Карта мира</value>
+  </data>
+  <data name="Mods.Previous" xml:space="preserve">
+    <value>← Назад</value>
+  </data>
+  <data name="Mods.ProviderActionRequired" xml:space="preserve">
+    <value>Требуется действие на сайте поставщика</value>
+  </data>
+  <data name="Mods.PublishedSize" xml:space="preserve">
+    <value>Заявленный размер</value>
+  </data>
+  <data name="Mods.Queued" xml:space="preserve">
+    <value>В очереди</value>
+  </data>
+  <data name="Mods.ReadingChanges" xml:space="preserve">
+    <value>Чтение изменений пакета…</value>
+  </data>
+  <data name="Mods.ReadyToInstall" xml:space="preserve">
+    <value>Готово к установке</value>
+  </data>
+  <data name="Mods.Refresh" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="Mods.RefreshLanguages" xml:space="preserve">
+    <value>Обновить список языков</value>
+  </data>
+  <data name="Mods.RefreshStaleEntries" xml:space="preserve">
+    <value>Обновите каталог перед загрузкой устаревших записей.</value>
+  </data>
+  <data name="Mods.RefreshingCatalog" xml:space="preserve">
+    <value>Обновление каталога…</value>
+  </data>
+  <data name="Mods.RefreshingLanguages" xml:space="preserve">
+    <value>Обновление списка языков…</value>
+  </data>
+  <data name="Mods.ReleaseNotes" xml:space="preserve">
+    <value>Примечания к выпуску</value>
+  </data>
+  <data name="Mods.RepairRequired" xml:space="preserve">
+    <value>Требуется восстановление</value>
+  </data>
+  <data name="Mods.ReplayMedia" xml:space="preserve">
+    <value>Воспроизвести снова</value>
+  </data>
+  <data name="Mods.RequestedDownloads" xml:space="preserve">
+    <value>Запрошено загрузок: {0:N0}.</value>
+  </data>
+  <data name="Mods.RequestedWithBlocked" xml:space="preserve">
+    <value>Запрошено загрузок: {0:N0}. Недоступно: {1:N0}.</value>
+  </data>
+  <data name="Mods.Requirements" xml:space="preserve">
+    <value>Требования</value>
+  </data>
+  <data name="Mods.ResizeList" xml:space="preserve">
+    <value>Изменить размер списка и панели сведений</value>
+  </data>
+  <data name="Mods.ResizeModList" xml:space="preserve">
+    <value>Изменить размер списка модов и панели сведений</value>
+  </data>
+  <data name="Mods.Resolving" xml:space="preserve">
+    <value>Поиск источника</value>
+  </data>
+  <data name="Mods.ResourceDetectionFailed" xml:space="preserve">
+    <value>Не удалось определить языки установленных ресурсов: {0}</value>
+  </data>
+  <data name="Mods.RestoreSize" xml:space="preserve">
+    <value>Восстановить размер</value>
+  </data>
+  <data name="Mods.Resume" xml:space="preserve">
+    <value>Возобновить</value>
+  </data>
+  <data name="Mods.Retry" xml:space="preserve">
+    <value>Повторить</value>
+  </data>
+  <data name="Mods.ReviewLanguageChange" xml:space="preserve">
+    <value>Проверка смены языка</value>
+  </data>
+  <data name="Mods.ReviewRequired" xml:space="preserve">
+    <value>требуется проверка</value>
+  </data>
+  <data name="Mods.RotateLeft" xml:space="preserve">
+    <value>Повернуть влево</value>
+  </data>
+  <data name="Mods.RotateRight" xml:space="preserve">
+    <value>Повернуть вправо</value>
+  </data>
+  <data name="Mods.SameAsGame" xml:space="preserve">
+    <value>Как в игре</value>
+  </data>
+  <data name="Mods.SavePreferenceFailed" xml:space="preserve">
+    <value>Не удалось сохранить настройку.</value>
+  </data>
+  <data name="Mods.Search" xml:space="preserve">
+    <value>Поиск модов</value>
+  </data>
+  <data name="Mods.SearchPlaceholder" xml:space="preserve">
+    <value>Поиск модов…</value>
+  </data>
+  <data name="Mods.SeekCancelled" xml:space="preserve">
+    <value>Перемотка отменена.</value>
+  </data>
+  <data name="Mods.Seeking" xml:space="preserve">
+    <value>Перемотка… {0}</value>
+  </data>
+  <data name="Mods.SelectLanguage" xml:space="preserve">
+    <value>Выбрать…</value>
+  </data>
+  <data name="Mods.SelectLocalGameFolder" xml:space="preserve">
+    <value>Выберите локальную папку установленной игры.</value>
+  </data>
+  <data name="Mods.SelectLocalModFolder" xml:space="preserve">
+    <value>Выберите локальную папку для модов.</value>
+  </data>
+  <data name="Mods.SelectModFolder" xml:space="preserve">
+    <value>Выберите папку для установки модов</value>
+  </data>
+  <data name="Mods.SelectModelSource" xml:space="preserve">
+    <value>Выберите установленную копию FINAL FANTASY VIII как источник моделей</value>
+  </data>
+  <data name="Mods.SettingNotSaved" xml:space="preserve">
+    <value>настройка не сохранена</value>
+  </data>
+  <data name="Mods.ShowChangeList" xml:space="preserve">
+    <value>Показать список изменений</value>
+  </data>
+  <data name="Mods.SoundAfter" xml:space="preserve">
+    <value>Звук · После</value>
+  </data>
+  <data name="Mods.SoundBefore" xml:space="preserve">
+    <value>Звук · До</value>
+  </data>
+  <data name="Mods.South" xml:space="preserve">
+    <value>Юг</value>
+  </data>
+  <data name="Mods.Status" xml:space="preserve">
+    <value>Состояние мода</value>
+  </data>
+  <data name="Mods.Unavailable" xml:space="preserve">
+    <value>Недоступно</value>
+  </data>
+  <data name="Mods.Uninstall" xml:space="preserve">
+    <value>Удалить</value>
+  </data>
+  <data name="Mods.UninstallLanguage" xml:space="preserve">
+    <value>Удалить…</value>
+  </data>
+  <data name="Mods.UninstallLanguageBody" xml:space="preserve">
+    <value>Удалить {0}? Будут удалены все языковые издания, входящие в пакет.</value>
+  </data>
+  <data name="Mods.UninstallLanguageTitle" xml:space="preserve">
+    <value>Удаление языкового пакета</value>
+  </data>
+  <data name="Mods.UninstallPending" xml:space="preserve">
+    <value>Ожидает удаления</value>
+  </data>
+  <data name="Mods.UnsupportedAddress" xml:space="preserve">
+    <value>Адрес этой страницы загрузки не поддерживается.</value>
+  </data>
+  <data name="Mods.UnsupportedMetadata" xml:space="preserve">
+    <value>Неподдерживаемые метаданные каталога</value>
+  </data>
+  <data name="Mods.UpdateAndSelect" xml:space="preserve">
+    <value>Обновить и выбрать…</value>
+  </data>
+  <data name="Mods.UpdateAvailable" xml:space="preserve">
+    <value>Доступно обновление</value>
+  </data>
+  <data name="Mods.UpdateFailed" xml:space="preserve">
+    <value>ошибка обновления</value>
+  </data>
+  <data name="Mods.UpdateTo" xml:space="preserve">
+    <value>Обновить до {0}</value>
+  </data>
+  <data name="Mods.Updating" xml:space="preserve">
+    <value>обновляется…</value>
+  </data>
+  <data name="Mods.UseGameMenu" xml:space="preserve">
+    <value>Во время игры откройте раздел «Моды» в игровом меню.</value>
+  </data>
+  <data name="Mods.UseItem" xml:space="preserve">
+    <value>Использовать предмет</value>
+  </data>
+  <data name="Mods.UserDataFolder" xml:space="preserve">
+    <value>Данные пользователя</value>
+  </data>
+  <data name="Mods.VerifyingLanguage" xml:space="preserve">
+    <value>Проверка языкового пакета…</value>
+  </data>
+  <data name="Mods.VersionMismatch" xml:space="preserve">
+    <value>Несовпадение версий</value>
+  </data>
+  <data name="Mods.ViewIssues" xml:space="preserve">
+    <value>Показать проблемы</value>
+  </data>
+  <data name="Mods.WaitingToApply" xml:space="preserve">
+    <value>Ожидает применения</value>
+  </data>
+  <data name="Mods.WaitingToRetry" xml:space="preserve">
+    <value>Ожидает повторной попытки</value>
+  </data>
+  <data name="Mods.WaitingToUninstall" xml:space="preserve">
+    <value>Ожидает удаления</value>
+  </data>
+  <data name="Mods.West" xml:space="preserve">
+    <value>Запад</value>
+  </data>
+  <data name="Updates.AdvancedInGame" xml:space="preserve">
+    <value>Расширенные настройки в игре</value>
+  </data>
+  <data name="Updates.AlreadyInstalled" xml:space="preserve">
+    <value>Эта сборка уже установлена.</value>
+  </data>
+  <data name="Updates.AutomaticStopped" xml:space="preserve">
+    <value>Автоматическое обновление остановлено: {0}
+Завершите игру, закройте её и установите обновление. Загруженный пакет сохранён.</value>
+  </data>
+  <data name="Updates.CancelDownload" xml:space="preserve">
+    <value>Отменить загрузку</value>
+  </data>
+  <data name="Updates.Cancelled" xml:space="preserve">
+    <value>Загрузка отменена. Установленная игра по-прежнему доступна.</value>
+  </data>
+  <data name="Updates.CancelledOffline" xml:space="preserve">
+    <value>Загрузка отменена. В установленную игру можно играть офлайн.</value>
+  </data>
+  <data name="Updates.CheckFailed" xml:space="preserve">
+    <value>Не удалось проверить обновления: {0} В установленные игры можно играть офлайн. Нажмите «Последний выпуск», чтобы повторить проверку.</value>
+  </data>
+  <data name="Updates.CheckOfficialFailed" xml:space="preserve">
+    <value>Не удалось проверить официальные моды. {0}</value>
+  </data>
+  <data name="Updates.Checking" xml:space="preserve">
+    <value>Проверка обновлений…</value>
+  </data>
+  <data name="Updates.CheckingOfficial" xml:space="preserve">
+    <value>Проверка официальных модов…</value>
+  </data>
+  <data name="Updates.CheckingSelected" xml:space="preserve">
+    <value>Проверка выбранного выпуска…</value>
+  </data>
+  <data name="Updates.ChooseInstallation" xml:space="preserve">
+    <value>Выберите установку, чтобы проверить официальные моды.</value>
+  </data>
+  <data name="Updates.ChooseRelease" xml:space="preserve">
+    <value>Выбрать другой выпуск</value>
+  </data>
+  <data name="Updates.ChooseTag" xml:space="preserve">
+    <value>Выберите тег. Выпуски отсортированы по времени последнего обновления.</value>
+  </data>
+  <data name="Updates.ClosingGame" xml:space="preserve">
+    <value>Сохранение подтверждено. Игра закрывается…</value>
+  </data>
+  <data name="Updates.CompatibilityMismatch" xml:space="preserve">
+    <value>Версия совместимости загруженного движка не совпадает с данными обновления.</value>
+  </data>
+  <data name="Updates.Development" xml:space="preserve">
+    <value>Сборка для разработки</value>
+  </data>
+  <data name="Updates.Download" xml:space="preserve">
+    <value>Скачать {0}</value>
+  </data>
+  <data name="Updates.DownloadPrompt" xml:space="preserve">
+    <value>Скачать {0} ({1:F1} МиБ)?
+
+Текущая сборка: {2}
+Во время загрузки можно продолжать игру. Перед перезапуском для установки появится запрос. Другой выпуск может содержать более старую сборку. Моды, сохранения и настройки сохранятся.</value>
+  </data>
+  <data name="Updates.Downloading" xml:space="preserve">
+    <value>Загрузка обновления — {0:P0}</value>
+  </data>
+  <data name="Updates.DownloadingVerify" xml:space="preserve">
+    <value>Загрузка и проверка обновления…</value>
+  </data>
+  <data name="Updates.Failed" xml:space="preserve">
+    <value>Ошибка обновления: {0}</value>
+  </data>
+  <data name="Updates.IdentityMismatch" xml:space="preserve">
+    <value>Идентификатор загруженной сборки не совпадает с метаданными выпуска. Проверьте обновления ещё раз.</value>
+  </data>
+  <data name="Updates.InstallFailed" xml:space="preserve">
+    <value>Не удалось установить обновление.</value>
+  </data>
+  <data name="Updates.InstallTitle" xml:space="preserve">
+    <value>Memoria — установка обновления</value>
+  </data>
+  <data name="Updates.Installed" xml:space="preserve">
+    <value>Установлено: {0} ({1})</value>
+  </data>
+  <data name="Updates.KeptForLater" xml:space="preserve">
+    <value>Обновление загружено и сохранено. Выберите этот выпуск снова, чтобы установить без повторной загрузки.</value>
+  </data>
+  <data name="Updates.LatestAvailable" xml:space="preserve">
+    <value>Последний выпуск: {0} | {1:g} | доступен</value>
+  </data>
+  <data name="Updates.LatestInstalled" xml:space="preserve">
+    <value>Последний выпуск: {0} | {1:g} | установлен</value>
+  </data>
+  <data name="Updates.LatestRelease" xml:space="preserve">
+    <value>Последний выпуск</value>
+  </data>
+  <data name="Updates.LoadFailed" xml:space="preserve">
+    <value>Не удалось загрузить выпуски: {0} Отключите и снова включите выбор выпуска.</value>
+  </data>
+  <data name="Updates.Loading" xml:space="preserve">
+    <value>Загрузка списка выпусков…</value>
+  </data>
+  <data name="Updates.ManageRunning" xml:space="preserve">
+    <value>Memoria уже запущена. Для управления официальными модами откройте «Моды» на титульном экране или в меню игры. Для другой установки сначала закройте игру.</value>
+  </data>
+  <data name="Updates.ManageTitle" xml:space="preserve">
+    <value>Memoria — управление модами</value>
+  </data>
+  <data name="Updates.NightlyPrompt" xml:space="preserve">
+    <value>Во время загрузки вышла новая ночная сборка. Скачать {0} ({1:F1} МиБ)?</value>
+  </data>
+  <data name="Updates.NightlyTitle" xml:space="preserve">
+    <value>Memoria — ночная сборка изменилась</value>
+  </data>
+  <data name="Updates.NoConnection" xml:space="preserve">
+    <value>Нет связи с запущенной игрой для обновления.</value>
+  </data>
+  <data name="Updates.NoReleases" xml:space="preserve">
+    <value>Выпуски ещё не опубликованы.</value>
+  </data>
+  <data name="Updates.NoTextResources" xml:space="preserve">
+    <value>В выбранной установке нет поддерживаемых текстовых ресурсов.</value>
+  </data>
+  <data name="Updates.NonePublished" xml:space="preserve">
+    <value>Последний выпуск: сборки не опубликованы.</value>
+  </data>
+  <data name="Updates.OfficialAttention" xml:space="preserve">
+    <value>Установленная копия требует внимания · {0}</value>
+  </data>
+  <data name="Updates.OfficialBytes" xml:space="preserve">
+    <value>{0:N0} Б</value>
+  </data>
+  <data name="Updates.OfficialCached" xml:space="preserve">
+    <value>Не удалось проверить официальные моды. Показаны сохранённые сведения.</value>
+  </data>
+  <data name="Updates.OfficialCurrent" xml:space="preserve">
+    <value>Официальные моды актуальны</value>
+  </data>
+  <data name="Updates.OfficialDetails" xml:space="preserve">
+    <value>Сведения об официальных модах</value>
+  </data>
+  <data name="Updates.OfficialInstalled" xml:space="preserve">
+    <value>Установлена версия {0}</value>
+  </data>
+  <data name="Updates.OfficialKib" xml:space="preserve">
+    <value>{0:N1} КиБ</value>
+  </data>
+  <data name="Updates.OfficialLatest" xml:space="preserve">
+    <value>Последняя версия: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialLegacy" xml:space="preserve">
+    <value>Установлена старая копия · версия неизвестна</value>
+  </data>
+  <data name="Updates.OfficialMib" xml:space="preserve">
+    <value>{0:N1} МиБ</value>
+  </data>
+  <data name="Updates.OfficialNew" xml:space="preserve">
+    <value>Доступно новых официальных модов: {0}</value>
+  </data>
+  <data name="Updates.OfficialNewBlocked" xml:space="preserve">
+    <value>Новых официальных модов: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialNewRequire" xml:space="preserve">
+    <value>Для новых официальных модов ({0}) требуется Memoria {1} или новее</value>
+  </data>
+  <data name="Updates.OfficialNoRelease" xml:space="preserve">
+    <value>Нет сведений о выпуске</value>
+  </data>
+  <data name="Updates.OfficialNotInstalled" xml:space="preserve">
+    <value>Не установлен</value>
+  </data>
+  <data name="Updates.OfficialOneNew" xml:space="preserve">
+    <value>Доступен 1 новый официальный мод</value>
+  </data>
+  <data name="Updates.OfficialOneNewBlocked" xml:space="preserve">
+    <value>1 новый официальный мод · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneNewRequires" xml:space="preserve">
+    <value>Для 1 нового официального мода требуется Memoria {0} или новее</value>
+  </data>
+  <data name="Updates.OfficialOneUpdate" xml:space="preserve">
+    <value>Доступно 1 обновление мода</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateBlocked" xml:space="preserve">
+    <value>1 обновление мода · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateRequires" xml:space="preserve">
+    <value>Для 1 обновления мода требуется Memoria {0} или новее</value>
+  </data>
+  <data name="Updates.OfficialRequires" xml:space="preserve">
+    <value>Требуется Memoria {0} или новее.</value>
+  </data>
+  <data name="Updates.OfficialReviewed" xml:space="preserve">
+    <value>Изменения официальных модов просмотрены</value>
+  </data>
+  <data name="Updates.OfficialStaged" xml:space="preserve">
+    <value>Версия {0} подготовлена · требуется перезапуск</value>
+  </data>
+  <data name="Updates.OfficialSupportsEngine" xml:space="preserve">
+    <value>Совместим с выбранной игрой и установленным движком</value>
+  </data>
+  <data name="Updates.OfficialSupportsTarget" xml:space="preserve">
+    <value>Поддерживает выбранное издание игры и язык</value>
+  </data>
+  <data name="Updates.OfficialTitle" xml:space="preserve">
+    <value>Memoria — официальные моды</value>
+  </data>
+  <data name="Updates.OfficialUnknownEngine" xml:space="preserve">
+    <value>Версия установленного движка Memoria неизвестна.</value>
+  </data>
+  <data name="Updates.OfficialUpdates" xml:space="preserve">
+    <value>Доступно обновлений модов: {0}</value>
+  </data>
+  <data name="Updates.OfficialUpdatesBlocked" xml:space="preserve">
+    <value>Обновлений модов: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialUpdatesRequire" xml:space="preserve">
+    <value>Для обновлений модов ({0}) требуется Memoria {1} или новее</value>
+  </data>
+  <data name="Updates.OfficialWrongTarget" xml:space="preserve">
+    <value>Компонент недоступен для этого издания или языка игры.</value>
+  </data>
+  <data name="Updates.RefreshMods" xml:space="preserve">
+    <value>Обновить список модов</value>
+  </data>
+  <data name="Updates.RestartGame" xml:space="preserve">
+    <value>Обновление готово. Перезапустить игру сейчас?
+
+Memoria создаст отдельное автосохранение, установит обновление, перезапустит игру и загрузит сохранение. Нажмите «Нет», чтобы продолжить игру. Пакет останется на диске.</value>
+  </data>
+  <data name="Updates.RestartLauncher" xml:space="preserve">
+    <value>Обновление готово. Перезапустить Memoria для установки?
+
+Нажмите «Нет», чтобы сохранить пакет на потом.</value>
+  </data>
+  <data name="Updates.RestartTitle" xml:space="preserve">
+    <value>Memoria — перезапуск для обновления</value>
+  </data>
+  <data name="Updates.ResumeFailed" xml:space="preserve">
+    <value>Не удалось возобновить игру после сбоя запроса обновления: {0}</value>
+  </data>
+  <data name="Updates.ReviewFailed" xml:space="preserve">
+    <value>Не удалось отметить изменения официальных модов как просмотренные. {0}</value>
+  </data>
+  <data name="Updates.SavedDetails" xml:space="preserve">
+    <value>Сохранённые сведения · {0}
+
+{1}</value>
+  </data>
+  <data name="Updates.Saving" xml:space="preserve">
+    <value>Запрос сохранения перед обновлением…</value>
+  </data>
+  <data name="Updates.SelectedUnavailable" xml:space="preserve">
+    <value>Выбранный выпуск больше недоступен.</value>
+  </data>
+  <data name="Updates.StartingInstaller" xml:space="preserve">
+    <value>Запуск установщика. Memoria перезапустится автоматически…</value>
+  </data>
+  <data name="Updates.UnknownGameDirectory" xml:space="preserve">
+    <value>Папка запущенной игры неизвестна.</value>
+  </data>
+  <data name="Updates.UpdateTo" xml:space="preserve">
+    <value>Обновить до {0}</value>
+  </data>
+  <data name="Updates.Validating" xml:space="preserve">
+    <value>Проверка пакета и подготовка установки…</value>
+  </data>
+</root>

@@ -19,7 +19,7 @@ internal sealed partial class LauncherWindow : Window
 
     private readonly ComboBox graphicsBackend = new() { MinHeight = 32, MinWidth = 180 };
     private readonly TextBlock graphicsStatus = new() { TextWrapping = TextWrapping.Wrap, Foreground = LauncherMuted, Margin = new Thickness(0, 6, 0, 0) };
-    private readonly Button tryAuto = new() { Content = "Try Auto", IsVisible = false, MinHeight = 30 };
+    private readonly Button tryAuto = new() { Content = Ui.Get("Core.TryAuto"), IsVisible = false, MinHeight = 30 };
     private GraphicsBackend requestedGraphicsBackend;
     private bool loadingGraphicsBackend;
     private bool savingGraphicsBackend;
@@ -27,21 +27,21 @@ internal sealed partial class LauncherWindow : Window
     private UpdateResume? pendingGraphicsRecoveryResume;
     private bool graphicsPreferenceReadFailed;
     private bool launchFf7Debug;
-    private readonly Button browse = new() { Content = "Browse…", MinWidth = 92, Margin = new Thickness(10, 0, 0, 0) };
-    private readonly Button mediaSetup = new() { Content = "Set up FFmpeg", MinWidth = 130, MinHeight = 32 };
-    private readonly Button play = new() { Content = "Play", MinWidth = 130, MinHeight = 38, IsDefault = true };
-    private readonly CheckBox closeAfterLaunch = new() { Content = "Close launcher after starting the game", VerticalAlignment = VerticalAlignment.Center };
-    private readonly CheckBox achievementsLocalOnly = new() { Content = "Keep achievements local (disable platform connection)", Margin = new Thickness(0, 12, 0, 0) };
-    private readonly TextBlock mediaStatus = new() { Text = "Checking FFmpeg…", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly Button browse = new() { Content = Ui.Get("Core.Browse"), MinWidth = 92, Margin = new Thickness(10, 0, 0, 0) };
+    private readonly Button mediaSetup = new() { Content = Ui.Get("Core.SetUpFfmpeg"), MinWidth = 130, MinHeight = 32 };
+    private readonly Button play = new() { Content = Ui.Get("Core.Play"), MinWidth = 130, MinHeight = 38, IsDefault = true };
+    private readonly CheckBox closeAfterLaunch = new() { Content = Ui.Get("Core.CloseAfterLaunch"), VerticalAlignment = VerticalAlignment.Center };
+    private readonly CheckBox achievementsLocalOnly = new() { Content = Ui.Get("Core.LocalAchievements"), Margin = new Thickness(0, 12, 0, 0) };
+    private readonly TextBlock mediaStatus = new() { Text = Ui.Get("Core.CheckingFfmpeg"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
     private readonly ProgressBar mediaProgress = new() { Height = 8, Minimum = 0, Maximum = 100 };
     private readonly TextBlock mediaProgressText = new() { Margin = new Thickness(0, 6, 0, 0), Foreground = LauncherMuted };
     private readonly StackPanel mediaProgressPanel = new() { IsVisible = false, Margin = new Thickness(0, 10, 0, 0) };
-    private readonly Button cancelMediaSetup = new() { Content = "Cancel setup", IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly Button cancelMediaSetup = new() { Content = Ui.Get("Core.CancelSetup"), IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private CancellationTokenSource? mediaSetupLifetime;
     private bool closeAfterMediaSetup;
     private readonly TextBox status = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     private string mediaDirectory = MediaToolsInstallation.ResolveDirectory();
-    private readonly Button cancel = new() { Content = "Cancel scan", IsVisible = false };
+    private readonly Button cancel = new() { Content = Ui.Get("Core.CancelScan"), IsVisible = false };
     private readonly CancellationTokenSource discoveryLifetime = new();
     private bool busy;
     private bool updatingInstallationSelection;
@@ -79,6 +79,7 @@ internal sealed partial class LauncherWindow : Window
         };
         achievementsLocalOnly.IsCheckedChanged += (_, _) => SaveSelection();
         graphicsBackend.ItemsSource = GraphicsBackendSelection.Available(HostPlatforms.Current);
+        graphicsBackend.ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<GraphicsBackend>((backend, _) => new TextBlock { Text = GraphicsBackendLabel(backend) });
         graphicsBackend.SelectionChanged += async (_, _) => await SaveGraphicsBackendAsync();
         tryAuto.Click += async (_, _) => await TryAutoAsync();
         mediaSetup.Click += async (_, _) => await RunSetupAsync();
@@ -130,7 +131,7 @@ internal sealed partial class LauncherWindow : Window
                 if (initial is null)
                 {
                     installationProblem.Foreground = LauncherMuted;
-                    installationProblem.Text = playable.Count == 0 ? "No compatible FINAL FANTASY VIII installation was found. Use Browse to select your game folder." : "Choose the FINAL FANTASY VIII installation you want to play.";
+                    installationProblem.Text = playable.Count == 0 ? Ui.Get("Core.NoFf8Installation") : Ui.Get("Core.ChooseFf8Installation");
                     installationProblem.IsVisible = true;
                 }
             }
@@ -154,12 +155,12 @@ internal sealed partial class LauncherWindow : Window
             {
                 ff7Status.Text += Environment.NewLine + string.Join(Environment.NewLine, ff7Warnings);
             }
-            status.Text = warnings.Count > 0 ? string.Join(Environment.NewLine, warnings) : "Choose your installed game folder, then press Play. Browse to select a folder manually.";
+            status.Text = warnings.Count > 0 ? string.Join(Environment.NewLine, warnings) : Ui.Get("Core.ChooseAndPlay");
             await RefreshMediaStatusAsync();
         }
         catch (OperationCanceledException)
         {
-            status.Text = "Discovery cancelled. Browse to select your game folder.";
+            status.Text = Ui.Get("Core.ScanCancelled");
             if (installations.SelectedItem is null)
             {
                 installations.PlaceholderText = status.Text;
@@ -167,7 +168,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("Game discovery failed. You can still select a folder with Browse.", exception);
+            await ShowErrorAsync(Ui.Get("Core.ScanFailed"), exception);
         }
         finally
         {
@@ -209,7 +210,7 @@ internal sealed partial class LauncherWindow : Window
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
         {
             graphicsPreferenceReadFailed = true;
-            graphicsStatus.Text = "Could not read graphics preference: " + exception.Message + " Try Auto to save a new preference.";
+            graphicsStatus.Text = Ui.Get("Core.ReadGraphicsError", exception.Message);
             tryAuto.IsVisible = true;
         }
         finally
@@ -234,22 +235,22 @@ internal sealed partial class LauncherWindow : Window
             await Task.Run(() => GraphicsBackendPreferences.Write(GraphicsBackendPreferences.DefaultPath, selected));
             if (runningGame is { HasExited: false } active && gameUpdateSession is { } control)
             {
-                Window restartDialog = LauncherDialogs.Create("Graphics backend - requires restart", "Restart game now to apply?\n\nMemoria will preserve your current game in a separate standalone save and resume it. Choose Later to keep playing.", true);
+                Window restartDialog = LauncherDialogs.Create(Ui.Get("Core.GraphicsRestartTitle"), Ui.Get("Core.GraphicsRestartPrompt"), true);
                 if (restartDialog.Content is StackPanel panel && panel.Children.LastOrDefault() is StackPanel buttons)
                 {
-                    ((Button)buttons.Children[0]).Content = "Restart now";
-                    ((Button)buttons.Children[1]).Content = "Later";
+                    ((Button)buttons.Children[0]).Content = Ui.Get("Core.RestartNow");
+                    ((Button)buttons.Children[1]).Content = Ui.Get("Core.Later");
                 }
                 if (await restartDialog.ShowDialog<bool>(this))
                 {
                     await control.RequestAsync("graphics-restart", () => active.HasExited, name: selected.ToString());
-                    graphicsStatus.Text = $"Restarting with requested backend: {selected}. The standalone save is retained if startup fails.";
+                    graphicsStatus.Text = Ui.Get("Core.GraphicsRestarting", GraphicsBackendLabel(selected));
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or InvalidOperationException or TimeoutException)
         {
-            graphicsStatus.Text = "Could not apply the graphics preference or restart safely: " + exception.Message;
+            graphicsStatus.Text = Ui.Get("Core.GraphicsApplyError", exception.Message);
         }
         finally
         {
@@ -260,16 +261,31 @@ internal sealed partial class LauncherWindow : Window
 
     private void UpdateGraphicsStatus()
     {
-        string? unavailable = GraphicsBackendSelection.UnavailableReason(requestedGraphicsBackend, HostPlatforms.Current);
-        graphicsStatus.Text = unavailable is null ? $"Requested: {requestedGraphicsBackend}. Applies on the next start. Actual backend is reported after graphics initialization." : $"Requested: {requestedGraphicsBackend}. {unavailable}";
+        string? unavailable = LocalizedGraphicsUnavailable(requestedGraphicsBackend);
+        graphicsStatus.Text = unavailable is null ? Ui.Get("Core.GraphicsRequested", GraphicsBackendLabel(requestedGraphicsBackend)) : Ui.Get("Core.GraphicsUnavailable", GraphicsBackendLabel(requestedGraphicsBackend), unavailable);
         tryAuto.IsVisible = unavailable is not null;
+    }
+
+    private static string GraphicsBackendLabel(GraphicsBackend backend)
+    {
+        return backend == GraphicsBackend.Auto ? Ui.Get("Core.AutoBackend") : backend.ToString();
+    }
+
+    private static string? LocalizedGraphicsUnavailable(GraphicsBackend backend)
+    {
+        if (GraphicsBackendSelection.UnavailableReason(backend, HostPlatforms.Current) is null)
+        {
+            return null;
+        }
+
+        return Enum.IsDefined(backend) ? Ui.Get("Core.GraphicsRequiresWindows", GraphicsBackendLabel(backend)) : Ui.Get("Core.GraphicsUnknown");
     }
 
     private async Task BrowseAsync()
     {
         try
         {
-            string? folder = await PickFolderAsync("Select the installed FINAL FANTASY VIII folder", (installations.SelectedItem as GameInstallation)?.Directory, "Select a local game folder.");
+            string? folder = await PickFolderAsync(Ui.Get("Core.PickFf8Folder"), (installations.SelectedItem as GameInstallation)?.Directory, Ui.Get("Core.LocalFolderRequired"));
             if (folder is null)
             {
                 return;
@@ -278,7 +294,7 @@ internal sealed partial class LauncherWindow : Window
             GameInstallation? existing = items.FirstOrDefault(item => LauncherCapabilities.PathComparer.Equals(item.Directory, folder));
             if (existing is null)
             {
-                existing = new GameInstallation(folder, "Selected folder");
+                existing = new GameInstallation(folder, Ui.Get("Core.SelectedFolder"));
                 items.Add(existing);
             }
             installations.ItemsSource = items;
@@ -287,7 +303,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("Could not select the game folder.", exception);
+            await ShowErrorAsync(Ui.Get("Core.PickFolderFailed"), exception);
         }
     }
 
@@ -319,12 +335,12 @@ internal sealed partial class LauncherWindow : Window
         {
             return;
         }
-        error ??= SelectedResourceLanguage is null ? "No supported text resources were found in the selected installation." : null;
+        error ??= SelectedResourceLanguage is null ? Ui.Get("Core.NoTextResources") : null;
         installationProblem.Foreground = LauncherProblem;
         installationProblem.Text = error;
         installationProblem.IsVisible = error is not null;
         status.Foreground = error is null ? LauncherSuccess : LauncherProblem;
-        status.Text = error ?? (LauncherCapabilities.CanLaunchGame ? "Game files found. Ready to play. Offline play is available without checking for updates." : LauncherCapabilities.GameStatus);
+        status.Text = error ?? (LauncherCapabilities.CanLaunchGame ? Ui.Get("Core.ReadyToPlay") : LauncherCapabilities.GameStatus);
         SaveSelection();
     }
 
@@ -341,7 +357,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            status.Text = "Could not save launcher settings: " + exception.Message;
+            status.Text = Ui.Get("Core.SaveSettingsError", exception.Message);
         }
     }
 
@@ -379,7 +395,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("FFmpeg setup failed.", exception);
+            await ShowErrorAsync(Ui.Get("Core.FfmpegFailed"), exception);
         }
         finally
         {
@@ -387,13 +403,18 @@ internal sealed partial class LauncherWindow : Window
         }
     }
 
+    private static string LocalizeMediaMessage(string key, object?[] arguments)
+    {
+        return Ui.Get("Core." + key, arguments);
+    }
+
     private async Task<bool> EnsureMediaAsync()
     {
         IProgress<string> discoveryReport = new Progress<string>(message => status.Text = message);
-        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: discoveryReport.Report, cancellationToken: updateLifetime.Token);
-        if (await MediaToolsInstallation.ValidateAsync(mediaDirectory, discoveryReport.Report, updateLifetime.Token))
+        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: discoveryReport.Report, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
+        if (await MediaToolsInstallation.ValidateAsync(mediaDirectory, discoveryReport.Report, updateLifetime.Token, LocalizeMediaMessage))
         {
-            mediaStatus.Text = "FFmpeg is ready for video and audio playback.";
+            mediaStatus.Text = Ui.Get("Core.FfmpegReady");
             return true;
         }
         // Only the configured or managed destination may receive an installation, never a PATH discovery result.
@@ -407,19 +428,19 @@ internal sealed partial class LauncherWindow : Window
             {
                 return await InstallMacFfmpegAsync(client, installation);
             }
-            if (!OperatingSystem.IsMacOS() && !await MediaToolsInstallation.ValidateAsync(mediaDirectory) && !await LauncherDialogs.ConfirmAsync(this, "Memoria — FFmpeg setup", $"Download and verify {options.ArchiveName} for video and replacement audio playback?\n\nSource: {options.ReleaseUrl}\nInstall to: {mediaDirectory}\n\nFFmpeg is a separate third-party LGPL dependency. License notices are kept with the tools. Cancel to stay in the launcher."))
+            if (!OperatingSystem.IsMacOS() && !await MediaToolsInstallation.ValidateAsync(mediaDirectory) && !await LauncherDialogs.ConfirmAsync(this, Ui.Get("Core.FfmpegTitle"), Ui.Get("Core.FfmpegDownloadPrompt", options.ArchiveName, options.ReleaseUrl, mediaDirectory)))
             {
                 return false;
             }
             bool ready = false;
-            if (!await RunMediaSetupAsync(async token => ready = await installation.EnsureAsync(mediaDirectory, _ => true, message => status.Text = message, UpdateMediaProgress, token)))
+            if (!await RunMediaSetupAsync(async token => ready = await installation.EnsureAsync(mediaDirectory, _ => true, message => status.Text = message, UpdateMediaProgress, token, LocalizeMediaMessage)))
             {
                 return false;
             }
             await RefreshMediaStatusAsync();
             if (ready)
             {
-                status.Text = "FFmpeg tools are installed and validated.";
+                status.Text = Ui.Get("Core.FfmpegValidated");
             }
             return ready;
         }
@@ -433,10 +454,10 @@ internal sealed partial class LauncherWindow : Window
     /// <summary>Offers the pinned prebuilt package first; if it cannot be downloaded or validated, offers the local source build.</summary>
     private async Task<bool> InstallMacFfmpegAsync(HttpClient client, MediaToolsInstallation installation)
     {
-        if (!await LauncherDialogs.ConfirmAsync(this, "Memoria — FFmpeg setup", MacFfmpegPrebuiltInstall.Prompt(mediaDirectory, RuntimeInformation.ProcessArchitecture)))
+        if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Core.FfmpegTitle"), MacFfmpegPrebuiltInstall.Prompt(mediaDirectory, RuntimeInformation.ProcessArchitecture)))
         {
             // Declining keeps the manual LGPL instructions.
-            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message);
+            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
         }
         string failure;
         try
@@ -446,25 +467,25 @@ internal sealed partial class LauncherWindow : Window
                 return false;
             }
             await RefreshMediaStatusAsync();
-            status.Text = $"Prebuilt FFmpeg {MacFfmpegPrebuiltInstall.Version} was downloaded and validated.";
+            status.Text = Ui.Get("Core.FfmpegPrebuiltReady", MacFfmpegPrebuiltInstall.Version);
             return true;
         }
         catch (Exception exception) when (exception is HttpRequestException or TimeoutException or InvalidDataException or IOException or UnauthorizedAccessException or InvalidOperationException or PlatformNotSupportedException or System.ComponentModel.Win32Exception)
         {
             failure = exception.Message;
             mediaProgressPanel.IsVisible = false;
-            status.Text = "The prebuilt FFmpeg package could not be installed: " + failure;
+            status.Text = Ui.Get("Core.FfmpegPrebuiltError", failure);
         }
-        if (!await LauncherDialogs.ConfirmAsync(this, "Memoria — FFmpeg setup", MacFfmpegSourceBuild.Prompt(mediaDirectory, failure)))
+        if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Core.FfmpegTitle"), MacFfmpegSourceBuild.Prompt(mediaDirectory, failure)))
         {
-            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message);
+            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
         }
         if (!await RunMediaSetupAsync(token => MacFfmpegSourceBuild.InstallAsync(client, mediaDirectory, UpdateMediaProgress, token)))
         {
             return false;
         }
         await RefreshMediaStatusAsync();
-        status.Text = $"FFmpeg {MacFfmpegSourceBuild.Version} was built from source and validated.";
+        status.Text = Ui.Get("Core.FfmpegSourceReady", MacFfmpegSourceBuild.Version);
         return true;
     }
 
@@ -482,8 +503,8 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (OperationCanceledException) when (setup.IsCancellationRequested)
         {
-            mediaStatus.Text = "FFmpeg setup was cancelled.";
-            status.Text = "FFmpeg setup was cancelled. Start setup again when ready.";
+            mediaStatus.Text = Ui.Get("Core.FfmpegCancelled");
+            status.Text = Ui.Get("Core.FfmpegCancelledHelp");
             return false;
         }
         finally
@@ -495,22 +516,22 @@ internal sealed partial class LauncherWindow : Window
 
     private void UpdateMediaProgress(MediaToolsProgress progress)
     {
-        mediaStatus.Text = "Setting up FFmpeg…";
+        mediaStatus.Text = Ui.Get("Core.FfmpegSettingUp");
         mediaProgressPanel.IsVisible = true;
         mediaProgress.IsIndeterminate = progress.Stage != MediaToolsStage.Complete && (progress.Stage != MediaToolsStage.Downloading || progress.TotalBytes is not > 0);
         mediaProgress.Value = progress.Stage == MediaToolsStage.Complete ? 100 : progress.TotalBytes is > 0 ? Math.Clamp(100d * progress.BytesReceived / progress.TotalBytes.Value, 0, 100) : 0;
         mediaProgressText.Text = progress.Stage switch
         {
-            _ when progress.IsStalled => "No FFmpeg download data for 60 seconds; the transfer may be stalled. Still waiting. Use Cancel setup to stop.",
-            MediaToolsStage.FetchingChecksums => "Fetching FFmpeg checksums…",
-            MediaToolsStage.Downloading when progress.TotalBytes is > 0 => $"Downloading FFmpeg — {mediaProgress.Value:F0}% · {progress.BytesReceived / 1048576d:F1} / {progress.TotalBytes.Value / 1048576d:F1} MiB",
-            MediaToolsStage.Downloading => $"Downloading FFmpeg — {progress.BytesReceived / 1048576d:F1} MiB received",
-            MediaToolsStage.Verifying => "Verifying FFmpeg checksum…",
-            MediaToolsStage.Extracting => "Extracting FFmpeg…",
-            MediaToolsStage.Configuring => "Configuring the FFmpeg LGPL build…",
-            MediaToolsStage.Compiling => "Compiling FFmpeg — this takes several minutes…",
-            MediaToolsStage.Validating => "Checking FFmpeg executables…",
-            MediaToolsStage.Complete => "FFmpeg is installed and ready.",
+            _ when progress.IsStalled => Ui.Get("Core.FfmpegStalled"),
+            MediaToolsStage.FetchingChecksums => Ui.Get("Core.FfmpegChecksums"),
+            MediaToolsStage.Downloading when progress.TotalBytes is > 0 => Ui.Get("Core.FfmpegDownloadingTotal", mediaProgress.Value / 100, progress.BytesReceived / 1048576d, progress.TotalBytes.Value / 1048576d),
+            MediaToolsStage.Downloading => Ui.Get("Core.FfmpegDownloading", progress.BytesReceived / 1048576d),
+            MediaToolsStage.Verifying => Ui.Get("Core.FfmpegVerifying"),
+            MediaToolsStage.Extracting => Ui.Get("Core.FfmpegExtracting"),
+            MediaToolsStage.Configuring => Ui.Get("Core.FfmpegConfiguring"),
+            MediaToolsStage.Compiling => Ui.Get("Core.FfmpegCompiling"),
+            MediaToolsStage.Validating => Ui.Get("Core.FfmpegValidating"),
+            MediaToolsStage.Complete => Ui.Get("Core.FfmpegComplete"),
             _ => throw new ArgumentOutOfRangeException(nameof(progress))
         };
         status.Text = string.Empty;
@@ -519,10 +540,10 @@ internal sealed partial class LauncherWindow : Window
     private async Task RefreshMediaStatusAsync()
     {
         IProgress<string> report = new Progress<string>(message => status.Text = message);
-        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: report.Report, cancellationToken: updateLifetime.Token);
+        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: report.Report, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
         List<string> diagnostics = [];
-        bool ready = await MediaToolsInstallation.ValidateAsync(mediaDirectory, diagnostics.Add, updateLifetime.Token);
-        mediaStatus.Text = ready ? "FFmpeg is ready for video and audio playback." : "FFmpeg is unavailable. Use setup or select an LGPL tool pair.";
+        bool ready = await MediaToolsInstallation.ValidateAsync(mediaDirectory, diagnostics.Add, updateLifetime.Token, LocalizeMediaMessage);
+        mediaStatus.Text = ready ? Ui.Get("Core.FfmpegReady") : Ui.Get("Core.FfmpegUnavailable");
         if (!ready && diagnostics.Count > 0)
         {
             status.Text = string.Join(Environment.NewLine, diagnostics);
@@ -542,7 +563,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception)
         {
-            await ShowErrorAsync("Could not resume the preserved game with Auto.", exception);
+            await ShowErrorAsync(Ui.Get("Core.ResumeAutoFailed"), exception);
         }
     }
 
@@ -565,13 +586,13 @@ internal sealed partial class LauncherWindow : Window
         }
         if (ResourceLanguageDiscoveryPending || SelectedResourceLanguage is null)
         {
-            await LauncherDialogs.ShowAsync(this, "Game resources unavailable", "Wait for resource detection, or choose an installation containing supported text resources.");
+            await LauncherDialogs.ShowAsync(this, Ui.Get("Core.ResourcesUnavailable"), Ui.Get("Core.ResourcesUnavailableHelp"));
             return;
         }
-        GameInstallation? selected = resume is null ? installations.SelectedItem as GameInstallation : new GameInstallation(resume.GameDirectory, "Update resume");
+        GameInstallation? selected = resume is null ? installations.SelectedItem as GameInstallation : new GameInstallation(resume.GameDirectory, Ui.Get("Core.UpdateResume"));
         if (selected is null)
         {
-            status.Text = "Select an installation, or use Browse to choose your game folder.";
+            status.Text = Ui.Get("Core.SelectOrBrowse");
             return;
         }
         SetBusy(true);
@@ -589,7 +610,7 @@ internal sealed partial class LauncherWindow : Window
             {
                 return;
             }
-            if (GraphicsBackendSelection.UnavailableReason(requestedGraphicsBackend, HostPlatforms.Current) is string unavailable)
+            if (LocalizedGraphicsUnavailable(requestedGraphicsBackend) is string unavailable)
             {
                 graphicsStatus.Text = unavailable;
                 tryAuto.IsVisible = true;
@@ -607,7 +628,7 @@ internal sealed partial class LauncherWindow : Window
             ProcessStartInfo start = GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, selected.Directory, localOnly, graphicsBackend: requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: ff7Debug);
             if (!File.Exists(start.FileName))
             {
-                throw new FileNotFoundException("The engine is missing. Extract the complete Memoria package, keeping its Data folder beside the launcher executable.", start.FileName);
+                throw new FileNotFoundException(Ui.Get("Core.MissingEngine"), start.FileName);
             }
             if (!await EnsureMediaAsync())
             {
@@ -623,12 +644,12 @@ internal sealed partial class LauncherWindow : Window
             await StopLauncherModLibraryAsync();
             if (detached)
             {
-                using Process game = Process.Start(start) ?? throw new InvalidOperationException("The game process could not be started.");
+                using Process game = Process.Start(start) ?? throw new InvalidOperationException(Ui.Get("Core.GameStartFailed"));
                 SaveSelection();
                 closeLauncher = true;
                 return;
             }
-            status.Text = "Starting the game…";
+            status.Text = Ui.Get("Core.StartingGame");
             GameUpdateSession control = new();
             start.ArgumentList.Add("--update-control-dir");
             start.ArgumentList.Add(control.ControlDirectory);
@@ -649,7 +670,7 @@ internal sealed partial class LauncherWindow : Window
             {
                 start.Environment["MEMORIA_FF8_REPORT_LOG_PATH"] = diagnostics.LogPath;
             }
-            using Process process = Process.Start(start) ?? throw new InvalidOperationException("The game process could not be started.");
+            using Process process = Process.Start(start) ?? throw new InvalidOperationException(Ui.Get("Core.GameStartFailed"));
             gameStarted = true;
             runningGame = process;
             runningGameDirectory = selected.Directory;
@@ -666,7 +687,7 @@ internal sealed partial class LauncherWindow : Window
                 }
                 else if (diagnostics.RestartRecovery is not null)
                 {
-                    graphicsStatus.Text = "Waiting for the restarted graphics host. The current game has been preserved.";
+                    graphicsStatus.Text = Ui.Get("Core.WaitingForGraphics");
                 }
                 if (!remembered && diagnostics.GraphicsReady is string ready)
                 {
@@ -691,8 +712,8 @@ internal sealed partial class LauncherWindow : Window
             pendingGraphicsRecoveryResume = pendingGraphicsRecovery is null ? null : new UpdateResume(selected.Directory, pendingGraphicsRecovery.StatePath, localOnly);
             if (pendingGraphicsRecovery is not null)
             {
-                graphicsStatus.Text = "The restarted graphics host did not initialize. Select Try Auto to resume the preserved game.";
-                completion += Environment.NewLine + "Preserved game: " + pendingGraphicsRecovery.StatePath + Environment.NewLine + "Select Try Auto to resume this exact game with an available graphics backend.";
+                graphicsStatus.Text = Ui.Get("Core.GraphicsRecoveryFailed");
+                completion += Environment.NewLine + Ui.Get("Core.GraphicsRecoveryHelp", pendingGraphicsRecovery.StatePath);
             }
             if (!updating)
             {
@@ -709,7 +730,7 @@ internal sealed partial class LauncherWindow : Window
                 if (diagnostics.GraphicsReady is null)
                 {
                     tryAuto.IsVisible = pendingGraphicsRecovery is not null || requestedGraphicsBackend != GraphicsBackend.Auto;
-                    status.Text = "The host exited without confirming graphics initialization." + Environment.NewLine + completion;
+                    status.Text = Ui.Get("Core.GraphicsNotConfirmed") + Environment.NewLine + completion;
                 }
                 else
                 {
@@ -719,7 +740,7 @@ internal sealed partial class LauncherWindow : Window
             else
             {
                 tryAuto.IsVisible = pendingGraphicsRecovery is not null || diagnostics.GraphicsReady is null && requestedGraphicsBackend != GraphicsBackend.Auto;
-                status.Text = completion + (resume is null ? string.Empty : Environment.NewLine + "Automatic update save retained at: " + resume.SavePath);
+                status.Text = completion + (resume is null ? string.Empty : Environment.NewLine + Ui.Get("Core.UpdateSaveRetained", resume.SavePath));
                 ErrorIncident incident = await Task.Run(() => diagnostics.CaptureFailure(process.ExitCode, reportLaunchId));
                 await ShowReportAsync(status.Text, incident);
             }
@@ -728,7 +749,7 @@ internal sealed partial class LauncherWindow : Window
         {
             WindowState = WindowState.Normal;
             tryAuto.IsVisible = requestedGraphicsBackend != GraphicsBackend.Auto;
-            await ShowErrorAsync("Could not start the game.", exception);
+            await ShowErrorAsync(Ui.Get("Core.StartError"), exception);
         }
         finally
         {
@@ -758,7 +779,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            status.Text = $"The game started, but its folder could not be remembered: {exception.Message}";
+            status.Text = Ui.Get("Core.RememberError", exception.Message);
         }
     }
 
@@ -778,7 +799,7 @@ internal sealed partial class LauncherWindow : Window
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            message += Environment.NewLine + "Could not preserve report evidence: " + exception.Message;
+            message += Environment.NewLine + Ui.Get("Core.ReportSaveError", exception.Message);
         }
         IReadOnlyList<ErrorIncident> saved = await Task.Run(() => ErrorIncident.DiscoverAll());
         ErrorIncident[] incidents = saved.Where(entry => entry.Id != incident.Id).Prepend(incident).OrderByDescending(entry => entry.Timestamp).ToArray();
@@ -793,12 +814,12 @@ internal sealed partial class LauncherWindow : Window
             if (incident is not null && IsVisible)
             {
                 IReadOnlyList<ErrorIncident> incidents = await Task.Run(() => ErrorIncident.DiscoverAll());
-                await new ErrorReportDialog("Saved error reports are available. Select an incident to review its details or prepare a report for GitHub.", incidents, incident.Id) { RequestedThemeVariant = ActualThemeVariant }.ShowDialog(this);
+                await new ErrorReportDialog(Ui.Get("Core.SavedReports"), incidents, incident.Id) { RequestedThemeVariant = ActualThemeVariant }.ShowDialog(this);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
-            status.Text += Environment.NewLine + "Could not read preserved error evidence: " + exception.Message;
+            status.Text += Environment.NewLine + Ui.Get("Core.ReportReadError", exception.Message);
         }
     }
 
@@ -806,6 +827,7 @@ internal sealed partial class LauncherWindow : Window
     {
         busy = value || updating || runningGame is not null;
         selectedGame.IsEnabled = !busy;
+        interfaceLanguage.IsEnabled = restartForLanguage.IsEnabled = !busy;
         installations.IsEnabled = !busy;
         browse.IsEnabled = !busy;
         achievementsLocalOnly.IsEnabled = !busy;
@@ -843,12 +865,12 @@ internal sealed partial class LauncherWindow : Window
             args.Cancel = true;
             closeAfterMediaSetup = true;
             mediaSetupLifetime.Cancel();
-            status.Text = "Cancelling FFmpeg setup…";
+            status.Text = Ui.Get("Core.FfmpegCancelling");
         }
         else if ((busy || maintenanceCleaning) && !closingForUpdate)
         {
             args.Cancel = true;
-            status.Text = "Wait for the current operation to finish, or close the game before closing the launcher.";
+            status.Text = Ui.Get("Core.CloseBusy");
         }
         else if (!launcherModsStopped)
         {
@@ -869,7 +891,8 @@ internal sealed partial class LauncherWindow : Window
             catch (Exception exception)
             {
                 stoppingLauncherMods = false;
-                status.Text = "Could not stop mod downloads: " + exception.Message;
+                restartAfterClose = false;
+                status.Text = Ui.Get("Core.StopModDownloadError", exception.Message);
                 status.Foreground = LauncherProblem;
             }
         }

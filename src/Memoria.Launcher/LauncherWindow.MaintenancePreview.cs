@@ -13,10 +13,10 @@ internal sealed partial class LauncherWindow
 
     private static string MaintenanceActionName(MaintenanceConsequence consequence) => consequence switch
     {
-        MaintenanceConsequence.Disposable => "Review disposable files…",
-        MaintenanceConsequence.Rebuildable => "Review caches…",
-        MaintenanceConsequence.Review => "Review untracked files…",
-        MaintenanceConsequence.Delete => "Delete selected saves…",
+        MaintenanceConsequence.Disposable => Ui.Get("Maintenance.ReviewDisposable"),
+        MaintenanceConsequence.Rebuildable => Ui.Get("Maintenance.ReviewCaches"),
+        MaintenanceConsequence.Review => Ui.Get("Maintenance.ReviewUntracked"),
+        MaintenanceConsequence.Delete => Ui.Get("Maintenance.DeleteSaves"),
         _ => throw new ArgumentOutOfRangeException(nameof(consequence))
     };
 
@@ -24,11 +24,11 @@ internal sealed partial class LauncherWindow
     {
         (string title, string description, IBrush color) = consequence switch
         {
-            MaintenanceConsequence.Disposable => ("Disposable files", "Remove old logs, completed downloads and unused installer files.", LauncherSuccess),
-            MaintenanceConsequence.Rebuildable => ("Rebuildable caches", "Memoria can recreate these files. The next launch or preview may take longer.", LauncherWarning),
-            MaintenanceConsequence.Review => ("Review untracked files", "Memoria cannot identify these files. Expand folders and select only items you recognize and want to delete.", LauncherWarning),
-            MaintenanceConsequence.Delete => ("Delete specific saves", "Choose individual saves. This permanently removes their saved progress.", LauncherProblem),
-            _ => ("Protected storage", "Engine files, settings, catalogs and recovery data. Open folders to inspect them.", LauncherMuted)
+            MaintenanceConsequence.Disposable => (Ui.Get("Maintenance.DisposableFiles"), Ui.Get("Maintenance.DisposableDescription"), LauncherSuccess),
+            MaintenanceConsequence.Rebuildable => (Ui.Get("Maintenance.RebuildableCaches"), Ui.Get("Maintenance.RebuildDescription"), LauncherWarning),
+            MaintenanceConsequence.Review => (Ui.Get("Maintenance.UntrackedFiles"), Ui.Get("Maintenance.UntrackedDescription"), LauncherWarning),
+            MaintenanceConsequence.Delete => (Ui.Get("Maintenance.SpecificSaves"), Ui.Get("Maintenance.SpecificSavesDescription"), LauncherProblem),
+            _ => (Ui.Get("Maintenance.ProtectedStorage"), Ui.Get("Maintenance.ProtectedDescription"), LauncherMuted)
         };
         StackPanel content = new() { Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
         content.Children.Add(LauncherDescription(description));
@@ -47,7 +47,7 @@ internal sealed partial class LauncherWindow
                 WrapPanel controls = new();
                 if (consequence is MaintenanceConsequence.Disposable or MaintenanceConsequence.Rebuildable)
                 {
-                    Button selectAll = new() { Content = "Select all eligible files", Margin = new Thickness(0, 0, 8, 0) };
+                    Button selectAll = new() { Content = Ui.Get("Maintenance.SelectAll"), Margin = new Thickness(0, 0, 8, 0) };
                     selectAll.Click += (_, _) =>
                     {
                         selection.UnionWith(eligible);
@@ -56,7 +56,7 @@ internal sealed partial class LauncherWindow
                     };
                     controls.Children.Add(selectAll);
                 }
-                Button clear = new() { Content = "Clear selection", Margin = new Thickness(0, 0, 8, 0) };
+                Button clear = new() { Content = Ui.Get("Maintenance.ClearSelection"), Margin = new Thickness(0, 0, 8, 0) };
                 clear.Click += (_, _) =>
                 {
                     selection.Clear();
@@ -70,7 +70,7 @@ internal sealed partial class LauncherWindow
             }
             else
             {
-                content.Children.Add(LauncherDescription("No files are eligible here."));
+                content.Children.Add(LauncherDescription(Ui.Get("Maintenance.NoneEligible")));
             }
         }
         foreach (MaintenanceLocation location in locations)
@@ -84,7 +84,7 @@ internal sealed partial class LauncherWindow
         string eligibleSize = MaintenanceStorage.FormatBytes(selectable);
         if (eligibleSize != detail && consequence != MaintenanceConsequence.Protected)
         {
-            detail += $" · {eligibleSize} eligible";
+            detail = Ui.Get("Maintenance.EligibleSize", detail, eligibleSize);
         }
         return CreateMaintenanceExpander(title, detail, color, content, reviewAction);
     }
@@ -119,10 +119,10 @@ internal sealed partial class LauncherWindow
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 12, Margin = new Thickness(20) };
         string explanation = consequence switch
         {
-            MaintenanceConsequence.Review => "Memoria cannot identify the purpose of these items. Select only files or folders you recognize and want to delete permanently. Protected files and files created after the scan will be kept.",
-            MaintenanceConsequence.Rebuildable => "Select the cached files to clear. Memoria recreates them when needed, which can make the next launch or preview take longer.",
-            MaintenanceConsequence.Delete => "Select specific saves. Deleted saves and their progress cannot be recovered through Memoria.",
-            _ => "Select disposable files. Clearing downloaded installers removes their offline copies. Catalogs, download records, and active recovery files are kept."
+            MaintenanceConsequence.Review => Ui.Get("Maintenance.ReviewInstructions"),
+            MaintenanceConsequence.Rebuildable => Ui.Get("Maintenance.CacheInstructions"),
+            MaintenanceConsequence.Delete => Ui.Get("Maintenance.SaveInstructions"),
+            _ => Ui.Get("Maintenance.DisposableInstructions")
         };
         layout.Children.Add(LauncherDescription(explanation));
         StackPanel folders = new() { Spacing = 10 };
@@ -130,7 +130,7 @@ internal sealed partial class LauncherWindow
         MaintenanceLocation[] eligibleLocations = report.Locations.Where(location => location.Consequence == consequence && location.Files.Any(file => file.CanDelete)).ToArray();
         if (consequence is MaintenanceConsequence.Disposable or MaintenanceConsequence.Rebuildable)
         {
-            Button all = new() { Content = "Select all eligible files", HorizontalAlignment = HorizontalAlignment.Left };
+            Button all = new() { Content = Ui.Get("Maintenance.SelectAll"), HorizontalAlignment = HorizontalAlignment.Left };
             all.Click += (_, _) =>
             {
                 selected.UnionWith(eligibleLocations.SelectMany(location => location.Files).Where(file => file.CanDelete));
@@ -165,10 +165,10 @@ internal sealed partial class LauncherWindow
         TextBlock summary = LauncherDescription("");
         summary.VerticalAlignment = VerticalAlignment.Center;
         actions.Children.Add(summary);
-        Button next = MaintenanceActionButton("Continue…", consequence);
+        Button next = MaintenanceActionButton(Ui.Get("Maintenance.Continue"), consequence);
         next.Click += (_, _) => dialog.Close(true);
         actions.Children.Add(next);
-        Button cancel = new() { Content = "Cancel", IsDefault = true, IsCancel = true };
+        Button cancel = new() { Content = Ui.Get("Maintenance.Cancel"), IsDefault = true, IsCancel = true };
         cancel.Click += (_, _) => dialog.Close(false);
         actions.Children.Add(cancel);
         Grid.SetRow(actions, 2);
@@ -192,7 +192,7 @@ internal sealed partial class LauncherWindow
             if (kind == consequence)
             {
                 next.IsEnabled = selected.Count > 0;
-                summary.Text = $"{selected.Count:N0} selected · {MaintenanceStorage.FormatBytes(selected.Sum(file => file.Bytes))}";
+                summary.Text = Ui.Get("Maintenance.SelectedSize", selected.Count, MaintenanceStorage.FormatBytes(selected.Sum(file => file.Bytes)));
             }
         }
     }
@@ -218,7 +218,7 @@ internal sealed partial class LauncherWindow
 
     private Expander CreateMaintenancePreview(string directory, IReadOnlyList<MaintenanceFile> files, MaintenanceConsequence consequence)
     {
-        Expander preview = new() { Header = $"Browse files ({files.Count:N0})", HorizontalAlignment = HorizontalAlignment.Stretch };
+        Expander preview = new() { Header = Ui.Get("Maintenance.BrowseFiles", files.Count), HorizontalAlignment = HorizontalAlignment.Stretch };
         LoadMaintenanceFolderWhenExpanded(preview, directory, files, consequence);
         return preview;
     }
@@ -260,7 +260,7 @@ internal sealed partial class LauncherWindow
                 string detail = $"{node.Name} · {MaintenanceStorage.FormatBytes(node.Files.Sum(file => file.Bytes))}";
                 if (eligible.Length > 0 && eligible.Length != node.Files.Length)
                 {
-                    detail += $" ({eligible.Length:N0} of {node.Files.Length:N0} files eligible)";
+                    detail = Ui.Get("Maintenance.EligibleCount", detail, eligible.Length, node.Files.Length);
                 }
                 Control label = eligible.Length == 0 || (folder && consequence == MaintenanceConsequence.Delete)
                     ? LauncherDescription(detail)
@@ -279,7 +279,7 @@ internal sealed partial class LauncherWindow
             }
             if (position < nodes.Length)
             {
-                more.Content = $"Show {Math.Min(pageSize, nodes.Length - position):N0} more";
+                more.Content = Ui.Get("Maintenance.ShowMore", Math.Min(pageSize, nodes.Length - position));
                 items.Children.Add(more);
             }
         }

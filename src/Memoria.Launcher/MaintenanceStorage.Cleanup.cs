@@ -149,7 +149,7 @@ internal sealed partial class MaintenanceStorage
             return stream;
         }
         stream.Dispose();
-        throw new InvalidDataException("The storage metadata exceeds its supported size.");
+        throw new InvalidDataException(Ui.Get("Maintenance.StorageMetadataTooLarge"));
     }
 
     private static bool HasProtectedExtension(string path) => ProtectedExtensions.Contains(Path.GetExtension(path));
@@ -159,14 +159,14 @@ internal sealed partial class MaintenanceStorage
         HashSet<string> reviewed = new(selected.Select(file => file.Path), PathComparer);
         if (!reviewed.SetEquals(installed))
         {
-            throw new IOException("The mod files changed after review.");
+            throw new IOException(Ui.Get("Maintenance.ModSelectionChanged"));
         }
         foreach (MaintenanceFile file in selected)
         {
             FileInfo current = new(file.Path);
             if (HasProtectedExtension(file.Path) || current.Length != file.Bytes || current.LastWriteTimeUtc != file.LastWriteTimeUtc || current.CreationTimeUtc != file.CreationTimeUtc)
             {
-                throw new IOException("The mod files changed or include protected data.");
+                throw new IOException(Ui.Get("Maintenance.ModSelectionProtected"));
             }
         }
     }
@@ -287,21 +287,21 @@ internal sealed partial class MaintenanceStorage
             if (entry is DirectoryInfo directory)
             {
                 string catalog = Path.Combine(directory.FullName, "catalog");
-                AddDirectory("Junction catalog cache", "Memoria downloads this catalog again when it refreshes. Offline browsing may be unavailable until then.", catalog,
+                AddDirectory(Ui.Get("Maintenance.CatalogCache"), Ui.Get("Maintenance.CatalogCacheDescription"), catalog,
                     consequence: MaintenanceConsequence.Rebuildable, eligible: file => PathComparer.Equals(file.DirectoryName, catalog) && RemoteModCatalogCoordinator.IsRebuildableCacheFile(file.Name), kind: MaintenanceFileKind.RemoteCatalog);
                 foreach (string name in new[] { "downloads", "official-downloads" })
                 {
-                    AddModDownloads(Path.Combine(directory.FullName, name), "Mod package downloads");
+                    AddModDownloads(Path.Combine(directory.FullName, name), Ui.Get("Maintenance.ModDownloads"));
                 }
             }
         });
         incomplete |= row.Incomplete;
-        AddDirectory("Mod catalogs and download records", "Catalogs preserve verified release metadata. Queue records and unfinished downloads retain progress.", library);
+        AddDirectory(Ui.Get("Maintenance.CatalogsRecords"), Ui.Get("Maintenance.CatalogsRecordsDescription"), library);
     }
 
     private void AddModDownloads(string directory, string name)
     {
-        Add(name, "Completed downloads can be downloaded again while their sources are available. Clearing them removes the offline copies.", directory,
+        Add(name, Ui.Get("Maintenance.ModDownloadsDescription"), directory,
             row => Tree(row, row.Path), consequence: MaintenanceConsequence.Disposable,
             eligible: file => IsCachedModDownload(file, directory), kind: MaintenanceFileKind.ModDownload, owner: directory);
     }
@@ -334,7 +334,7 @@ internal sealed partial class MaintenanceStorage
         try
         {
             IReadOnlyList<string> retired = ModPackageInstaller.InspectRetiredStaging(root);
-            Add("Unused mod installation files", "Old preparations and rollbacks that no installation or recovery operation owns.", library, row =>
+            Add(Ui.Get("Maintenance.UnusedInstallation"), Ui.Get("Maintenance.UnusedInstallationDescription"), library, row =>
             {
                 foreach (string directory in retired)
                 {
@@ -373,11 +373,11 @@ internal sealed partial class MaintenanceStorage
             cancellation.ThrowIfCancellationRequested();
             if (selection.Key is not { } location)
             {
-                failures.AddRange(selection.Select(file => $"{file.Path}: changed or is no longer eligible."));
+                failures.AddRange(selection.Select(file => Ui.Get("Maintenance.FileNoLongerEligible", file.Path)));
                 completed += selection.Count();
                 continue;
             }
-            string message = $"Removing selected files from {location.Name}…";
+            string message = Ui.Get("Maintenance.RemovingFrom", location.Name);
             int groupEnd = completed + selection.Count();
             try
             {
@@ -442,12 +442,12 @@ internal sealed partial class MaintenanceStorage
                     {
                         if (ReadAttributes(selected.Path) is not { } attributes || attributes.HasFlag(FileAttributes.Directory))
                         {
-                            throw new IOException("The file disappeared or changed type.");
+                            throw new IOException(Ui.Get("Maintenance.FileDisappeared"));
                         }
                         FileInfo file = new(selected.Path);
                         if (selected.Kind == MaintenanceFileKind.ModDownload && !IsCachedModDownload(file, selected.Owner!))
                         {
-                            throw new IOException("The download is no longer eligible.");
+                            throw new IOException(Ui.Get("Maintenance.DownloadNoLongerEligible"));
                         }
                         // Windows requires delete sharing to remove the open file. Unix permits unlink under an exclusive lock.
                         FileShare share = OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None;
@@ -455,7 +455,7 @@ internal sealed partial class MaintenanceStorage
                         file.Refresh();
                         if (handle.Length != selected.Bytes || file.LastWriteTimeUtc != selected.LastWriteTimeUtc || file.CreationTimeUtc != selected.CreationTimeUtc)
                         {
-                            throw new IOException("The file changed after review.");
+                            throw new IOException(Ui.Get("Maintenance.FileChanged"));
                         }
                         ReadAttributes(file.FullName);
                         file.Delete();

@@ -20,7 +20,7 @@ internal static class GameInstallationSelection
         HashSet<string> seen = new(LauncherCapabilities.PathComparer);
         if (Normalize(lastGameDirectory) is string previous)
         {
-            result.Add(new GameInstallation(previous, "Last used"));
+            result.Add(new GameInstallation(previous, Ui.Get("Core.LastUsed")));
             seen.Add(previous);
         }
         foreach (GameInstallation installation in discovered)
@@ -54,7 +54,7 @@ internal static class GameInstallationSelection
     {
         if (Normalize(path) is null)
         {
-            return "Choose an installed FINAL FANTASY VIII folder.";
+            return Ui.Get("Core.ChooseFf8Folder");
         }
         if (ResolveEdition(path) == GameDataEdition.Remastered)
         {
@@ -62,14 +62,14 @@ internal static class GameInstallationSelection
             {
                 if (!File.Exists(Path.Combine(path, relative)))
                 {
-                    return $"The selected Remastered installation is missing {relative}. Select the complete English Steam Remastered game folder or verify its game files in Steam.";
+                    return Ui.Get("Core.RemasteredMissing", relative);
                 }
             }
             return null;
         }
         if (!File.Exists(Path.Combine(path, "FF8_EN.exe")))
         {
-            return "Select English Steam (2013) game files including FF8_EN.exe and Data/lang-en, or English Steam Remastered game files including main.zzz, other.zzz and FFVIII_EFIGS.dll. Remastered support is partial.";
+            return Ui.Get("Core.Ff8FilesRequired");
         }
         foreach (string archive in new[] { "main", "menu", "field", "battle", "world", "magic" })
         {
@@ -78,7 +78,7 @@ internal static class GameInstallationSelection
                 string relative = Path.Combine("Data", "lang-en", archive + extension);
                 if (!File.Exists(Path.Combine(path, relative)))
                 {
-                    return $"The selected installation is missing {relative}. Select the complete English Steam (2013) game folder.";
+                    return Ui.Get("Core.ClassicMissing", relative);
                 }
             }
         }

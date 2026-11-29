@@ -48,7 +48,7 @@ internal sealed class NativeFontPreview : Control, IDisposable
             var pixels = NativeInstalledFontProfile.DecodeAtlas(File.ReadAllBytes(path), path, atlas.Palette);
             if (pixels.Width != atlas.Width || pixels.Height != atlas.Height)
             {
-                throw new InvalidDataException($"Atlas '{atlas.Id}' changed dimensions; its image assignments must be reviewed.");
+                throw new InvalidDataException(Ui.Get("Dialogs.EncodingAtlasDimensions", atlas.Id));
             }
             WriteableBitmap bitmap = new(new PixelSize(pixels.Width, pixels.Height), new Vector(96, 96), PixelFormat.Rgba8888, AlphaFormat.Unpremul);
             using (ILockedFramebuffer frame = bitmap.Lock())

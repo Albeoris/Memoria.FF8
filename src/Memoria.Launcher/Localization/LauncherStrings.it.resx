@@ -1,0 +1,2449 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Core.AchievementsHelp" xml:space="preserve">
+    <value>Gli obiettivi locali disattivano la connessione a Steam o GOG.</value>
+  </data>
+  <data name="Core.AlreadyOpen" xml:space="preserve">
+    <value>Il launcher di Memoria è già aperto per questa installazione.</value>
+  </data>
+  <data name="Core.Appearance" xml:space="preserve">
+    <value>Aspetto</value>
+  </data>
+  <data name="Core.AppearanceHelp" xml:space="preserve">
+    <value>Usa il tema di sistema o scegline uno per il launcher.</value>
+  </data>
+  <data name="Core.AppearanceTip" xml:space="preserve">
+    <value>L’opzione Sistema segue l’aspetto del sistema operativo. Le modifiche sono immediate.</value>
+  </data>
+  <data name="Core.AutoBackend" xml:space="preserve">
+    <value>Automatico</value>
+  </data>
+  <data name="Core.Browse" xml:space="preserve">
+    <value>Sfoglia…</value>
+  </data>
+  <data name="Core.CancelScan" xml:space="preserve">
+    <value>Annulla ricerca</value>
+  </data>
+  <data name="Core.CancelSetup" xml:space="preserve">
+    <value>Annulla configurazione</value>
+  </data>
+  <data name="Core.CheckingFfmpeg" xml:space="preserve">
+    <value>Verifica di FFmpeg…</value>
+  </data>
+  <data name="Core.ChooseAndPlay" xml:space="preserve">
+    <value>Scegli la cartella del gioco installato, poi premi Gioca. Usa Sfoglia per sceglierla manualmente.</value>
+  </data>
+  <data name="Core.ChooseFf8Folder" xml:space="preserve">
+    <value>Scegli la cartella di installazione di FINAL FANTASY VIII.</value>
+  </data>
+  <data name="Core.ChooseFf8Installation" xml:space="preserve">
+    <value>Scegli l’installazione di FINAL FANTASY VIII con cui vuoi giocare.</value>
+  </data>
+  <data name="Core.ChooseInstallation" xml:space="preserve">
+    <value>Scegli il gioco installato</value>
+  </data>
+  <data name="Core.ClassicMissing" xml:space="preserve">
+    <value>Nell’installazione selezionata manca {0}. Scegli la cartella completa della versione inglese di Steam (2013).</value>
+  </data>
+  <data name="Core.CloseAfterLaunch" xml:space="preserve">
+    <value>Chiudi il launcher dopo l’avvio del gioco</value>
+  </data>
+  <data name="Core.CloseBusy" xml:space="preserve">
+    <value>Attendi che l’operazione finisca o chiudi il gioco prima di chiudere il launcher.</value>
+  </data>
+  <data name="Core.Copy" xml:space="preserve">
+    <value>Copia</value>
+  </data>
+  <data name="Core.Cut" xml:space="preserve">
+    <value>Taglia</value>
+  </data>
+  <data name="Core.Engine" xml:space="preserve">
+    <value>MOTORE</value>
+  </data>
+  <data name="Core.EngineName" xml:space="preserve">
+    <value>Motore Memoria</value>
+  </data>
+  <data name="Core.Ff7Choice" xml:space="preserve">
+    <value>FINAL FANTASY VII · Sperimentale</value>
+  </data>
+  <data name="Core.Ff7Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY VII (sperimentale)</value>
+  </data>
+  <data name="Core.Ff8FilesRequired" xml:space="preserve">
+    <value>Seleziona i file Steam (2013) in inglese con FF8_EN.exe e Data/lang-en, oppure i file Steam Remastered in inglese con main.zzz, other.zzz e FFVIII_EFIGS.dll. Il supporto per Remastered è parziale.</value>
+  </data>
+  <data name="Core.Ff8HeroEyebrow" xml:space="preserve">
+    <value>IL VIAGGIO CONTINUA</value>
+  </data>
+  <data name="Core.Ff8HeroSubtitle" xml:space="preserve">
+    <value>Il tuo mondo. I tuoi ricordi.</value>
+  </data>
+  <data name="Core.Ff8InstallationHelp" xml:space="preserve">
+    <value>Versione inglese Steam (2013) o Remastered. Il supporto per Remastered è parziale.</value>
+  </data>
+  <data name="Core.FfmpegCancelled" xml:space="preserve">
+    <value>La configurazione di FFmpeg è stata annullata.</value>
+  </data>
+  <data name="Core.FfmpegCancelledHelp" xml:space="preserve">
+    <value>La configurazione di FFmpeg è stata annullata. Puoi riavviarla in qualsiasi momento.</value>
+  </data>
+  <data name="Core.FfmpegCancelling" xml:space="preserve">
+    <value>Annullamento della configurazione di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegChecksums" xml:space="preserve">
+    <value>Recupero delle checksum di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegCompiling" xml:space="preserve">
+    <value>Compilazione di FFmpeg. L’operazione richiede alcuni minuti…</value>
+  </data>
+  <data name="Core.FfmpegComplete" xml:space="preserve">
+    <value>FFmpeg è installato e pronto.</value>
+  </data>
+  <data name="Core.FfmpegConfiguring" xml:space="preserve">
+    <value>Configurazione della compilazione LGPL di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegDownloadPrompt" xml:space="preserve">
+    <value>Scaricare e verificare {0} per riprodurre filmati e tracce audio sostitutive?
+
+Origine: {1}
+Cartella di installazione: {2}
+
+FFmpeg è una dipendenza separata di terze parti distribuita con licenza LGPL. Le informazioni sulla licenza sono conservate insieme agli strumenti. Annulla per tornare al launcher.</value>
+  </data>
+  <data name="Core.FfmpegDownloadStarting" xml:space="preserve">
+    <value>Download e verifica di FFmpeg. Il download può richiedere alcuni minuti.</value>
+  </data>
+  <data name="Core.FfmpegDownloading" xml:space="preserve">
+    <value>Download di FFmpeg — {0:F1} MiB ricevuti</value>
+  </data>
+  <data name="Core.FfmpegDownloadingTotal" xml:space="preserve">
+    <value>Download di FFmpeg — {0:P0} · {1:F1} / {2:F1} MiB</value>
+  </data>
+  <data name="Core.FfmpegExtracting" xml:space="preserve">
+    <value>Estrazione di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegFailed" xml:space="preserve">
+    <value>Configurazione di FFmpeg non riuscita.</value>
+  </data>
+  <data name="Core.FfmpegInstallError" xml:space="preserve">
+    <value>Installazione di FFmpeg non riuscita: {0}</value>
+  </data>
+  <data name="Core.FfmpegLicenseError" xml:space="preserve">
+    <value>{0} abilita componenti GPL o non liberi. Memoria richiede una build LGPL senza --enable-gpl o --enable-nonfree. Scegli un’altra coppia o usa l’installazione verificata del launcher.</value>
+  </data>
+  <data name="Core.FfmpegMacPrebuiltPrompt" xml:space="preserve">
+    <value>Scaricare e verificare il pacchetto precompilato LGPL FFmpeg {0} per macOS?
+
+Origine: {1} (SHA-256 fissato)
+Codice sorgente corrispondente: {2}
+Cartella di installazione: {3}
+
+FFmpeg è una dipendenza di terze parti con licenza LGPL. Le informazioni sulla licenza e sulla compilazione sono conservate insieme agli strumenti. Se il download o la verifica non riesce, puoi compilare FFmpeg dal sorgente. Annulla per tornare al launcher.</value>
+  </data>
+  <data name="Core.FfmpegMacSourceInstead" xml:space="preserve">
+    <value>Compilare invece FFmpeg {0} a partire dal codice sorgente ufficiale?</value>
+  </data>
+  <data name="Core.FfmpegMacSourceNow" xml:space="preserve">
+    <value>Compilare FFmpeg {0} a partire dal codice sorgente ufficiale?</value>
+  </data>
+  <data name="Core.FfmpegMacSourcePrompt" xml:space="preserve">
+    <value>{0}
+
+Origine: {1} (SHA-256 verificato)
+Cartella di installazione: {2}
+
+La compilazione richiede gli strumenti da riga di comando di Xcode e dura alcuni minuti. Se mancano, macOS propone di installarli. Sono abilitati solo i componenti LGPL, senza --enable-gpl o --enable-nonfree. Le informazioni sulla licenza sono conservate con gli strumenti. Annulla per tornare al launcher.</value>
+  </data>
+  <data name="Core.FfmpegManual" xml:space="preserve">
+    <value>Si continua senza riproduzione video e decodifica dell’audio sostitutivo tramite FFmpeg.
+Installazione manuale: {0}
+Metti {1} in:
+{2}
+Conserva le informazioni su copyright, licenza e altri avvisi insieme agli strumenti. Usa build native {3} che dichiarino la configurazione e non abilitino componenti GPL o non liberi. Su Unix, rendi eseguibili entrambi gli strumenti. Alcune scene video possono richiedere FFmpeg.</value>
+  </data>
+  <data name="Core.FfmpegManualDownload" xml:space="preserve">
+    <value>Scarica {0} (x64, LGPL, statico) da {1}.</value>
+  </data>
+  <data name="Core.FfmpegManualMac" xml:space="preserve">
+    <value>Procurati strumenti FFmpeg affidabili per macOS {0}. Il launcher può scaricare un pacchetto precompilato LGPL di una versione fissata o compilarlo dal sorgente ufficiale. Vedi {1} e conserva il sorgente e le informazioni sulla licenza corrispondenti.</value>
+  </data>
+  <data name="Core.FfmpegManualTools" xml:space="preserve">
+    <value>{0} e {1}</value>
+  </data>
+  <data name="Core.FfmpegNativeMissing" xml:space="preserve">
+    <value>{0} manca o non è un eseguibile nativo {1} per questa piattaforma: {2}. Seleziona una coppia FFmpeg/FFprobe LGPL completa e compatibile.</value>
+  </data>
+  <data name="Core.FfmpegNoBuildConfig" xml:space="preserve">
+    <value>{0} non ha indicato la configurazione di compilazione. Non è possibile verificarne la conformità alla LGPL. Installa una build che mostri la configurazione con -version.</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltError" xml:space="preserve">
+    <value>Impossibile installare il pacchetto FFmpeg precompilato: {0}</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltReady" xml:space="preserve">
+    <value>Il pacchetto precompilato FFmpeg {0} è stato scaricato e verificato.</value>
+  </data>
+  <data name="Core.FfmpegReady" xml:space="preserve">
+    <value>FFmpeg è pronto per la riproduzione di video e audio.</value>
+  </data>
+  <data name="Core.FfmpegSettingUp" xml:space="preserve">
+    <value>Configurazione di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegSourceReady" xml:space="preserve">
+    <value>FFmpeg {0} è stato compilato dal codice sorgente e verificato.</value>
+  </data>
+  <data name="Core.FfmpegStalled" xml:space="preserve">
+    <value>Nessun dato FFmpeg ricevuto da 60 secondi. Il trasferimento potrebbe essersi bloccato. L’attesa continua. Usa Annulla configurazione per interrompere.</value>
+  </data>
+  <data name="Core.FfmpegSystemPath" xml:space="preserve">
+    <value>La configurazione automatica di FFmpeg non può sostituire file in una cartella del PATH di sistema. Seleziona una coppia LGPL o scegli una cartella separata per gli strumenti multimediali.</value>
+  </data>
+  <data name="Core.FfmpegTitle" xml:space="preserve">
+    <value>Memoria — Configurazione di FFmpeg</value>
+  </data>
+  <data name="Core.FfmpegUnavailable" xml:space="preserve">
+    <value>FFmpeg non è disponibile. Avvia la configurazione o scegli una coppia di strumenti con licenza LGPL.</value>
+  </data>
+  <data name="Core.FfmpegValidated" xml:space="preserve">
+    <value>Gli strumenti FFmpeg sono installati e verificati.</value>
+  </data>
+  <data name="Core.FfmpegValidating" xml:space="preserve">
+    <value>Verifica degli eseguibili FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegValidationError" xml:space="preserve">
+    <value>Impossibile verificare {0}: {1}. Controlla i permessi di esecuzione e installa una coppia LGPL nativa {2}.</value>
+  </data>
+  <data name="Core.FfmpegVerifying" xml:space="preserve">
+    <value>Verifica della checksum di FFmpeg…</value>
+  </data>
+  <data name="Core.FfmpegVersionError" xml:space="preserve">
+    <value>{0} non ha indicato una versione FFmpeg valida. Installa una coppia LGPL nativa {1} compatibile.</value>
+  </data>
+  <data name="Core.GameChoiceHelp" xml:space="preserve">
+    <value>Scegli il gioco da avviare. Entrambe le installazioni vengono conservate.</value>
+  </data>
+  <data name="Core.GameInstallation" xml:space="preserve">
+    <value>Installazione del gioco</value>
+  </data>
+  <data name="Core.GamePlatformRequired" xml:space="preserve">
+    <value>Il gioco richiede Windows, Linux o macOS su x64, oppure un Mac con Apple Silicon, e la distribuzione nativa corrispondente.</value>
+  </data>
+  <data name="Core.GameStartFailed" xml:space="preserve">
+    <value>Impossibile avviare il processo del gioco.</value>
+  </data>
+  <data name="Core.GogMetadataError" xml:space="preserve">
+    <value>Impossibile verificare i metadati dell’installazione GOG. Usa Sfoglia per selezionarla e giocare in locale.</value>
+  </data>
+  <data name="Core.GraphicsApplyError" xml:space="preserve">
+    <value>Impossibile applicare l’impostazione grafica o riavviare in sicurezza: {0}</value>
+  </data>
+  <data name="Core.GraphicsBackend" xml:space="preserve">
+    <value>Sistema di rendering</value>
+  </data>
+  <data name="Core.GraphicsHelp" xml:space="preserve">
+    <value>Scegli il sistema di rendering per il motore condiviso.</value>
+  </data>
+  <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
+    <value>Il processo è terminato senza confermare l’inizializzazione grafica.</value>
+  </data>
+  <data name="Core.GraphicsRecoveryFailed" xml:space="preserve">
+    <value>Il processo grafico riavviato non si è inizializzato. Prova la modalità automatica per riprendere la partita.</value>
+  </data>
+  <data name="Core.GraphicsRecoveryHelp" xml:space="preserve">
+    <value>Partita salvata: {0}
+Prova la modalità automatica per riprendere questa partita con un sistema di rendering disponibile.</value>
+  </data>
+  <data name="Core.GraphicsRequested" xml:space="preserve">
+    <value>Richiesto: {0}. Si applica al prossimo avvio. Il sistema effettivo viene indicato dopo l’inizializzazione grafica.</value>
+  </data>
+  <data name="Core.GraphicsRequiresWindows" xml:space="preserve">
+    <value>{0} richiede Windows. Prova la modalità automatica per usare Vulkan su questa piattaforma.</value>
+  </data>
+  <data name="Core.GraphicsRestartPrompt" xml:space="preserve">
+    <value>Riavviare ora il gioco per applicare la modifica?
+
+Memoria salverà la partita in un file autonomo e la riprenderà. Scegli Più tardi per continuare a giocare.</value>
+  </data>
+  <data name="Core.GraphicsRestartTitle" xml:space="preserve">
+    <value>Sistema di rendering — riavvio necessario</value>
+  </data>
+  <data name="Core.GraphicsRestarting" xml:space="preserve">
+    <value>Riavvio con il sistema di rendering {0}. Se l’avvio non riesce, il salvataggio autonomo viene conservato.</value>
+  </data>
+  <data name="Core.GraphicsUnavailable" xml:space="preserve">
+    <value>Richiesto: {0}. {1}</value>
+  </data>
+  <data name="Core.GraphicsUnknown" xml:space="preserve">
+    <value>Sistema di rendering sconosciuto. Prova la modalità automatica.</value>
+  </data>
+  <data name="Core.InspectClassicError" xml:space="preserve">
+    <value>Impossibile esaminare un’installazione classica: {0}</value>
+  </data>
+  <data name="Core.InspectGogError" xml:space="preserve">
+    <value>Impossibile esaminare GOG: {0}</value>
+  </data>
+  <data name="Core.InspectReleaseError" xml:space="preserve">
+    <value>Impossibile esaminare {0}: {1}</value>
+  </data>
+  <data name="Core.InspectResourcesError" xml:space="preserve">
+    <value>Impossibile esaminare le risorse in {0}: {1}</value>
+  </data>
+  <data name="Core.InspectSteamError" xml:space="preserve">
+    <value>Impossibile esaminare Steam: {0}</value>
+  </data>
+  <data name="Core.InspectSteamLibraryError" xml:space="preserve">
+    <value>Impossibile esaminare una libreria Steam: {0}</value>
+  </data>
+  <data name="Core.InterfaceLanguage" xml:space="preserve">
+    <value>Lingua dell’interfaccia</value>
+  </data>
+  <data name="Core.InterfaceLanguageHelp" xml:space="preserve">
+    <value>Scegli la lingua del launcher. Puoi scegliere la lingua del gioco nella scheda Gioca.</value>
+  </data>
+  <data name="Core.LanguageEndonym" xml:space="preserve">
+    <value>Italiano</value>
+  </data>
+  <data name="Core.LanguagePending" xml:space="preserve">
+    <value>La lingua scelta verrà usata alla prossima apertura del launcher.</value>
+  </data>
+  <data name="Core.LastUsed" xml:space="preserve">
+    <value>Ultima utilizzata</value>
+  </data>
+  <data name="Core.Later" xml:space="preserve">
+    <value>Più tardi</value>
+  </data>
+  <data name="Core.Launcher" xml:space="preserve">
+    <value>Launcher</value>
+  </data>
+  <data name="Core.LauncherCrash" xml:space="preserve">
+    <value>Il launcher di Memoria si è chiuso inaspettatamente. Puoi esaminare l’errore e preparare un rapporto per GitHub.</value>
+  </data>
+  <data name="Core.LocalAchievements" xml:space="preserve">
+    <value>Salva gli obiettivi in locale</value>
+  </data>
+  <data name="Core.LocalFolderRequired" xml:space="preserve">
+    <value>Seleziona una cartella di gioco locale.</value>
+  </data>
+  <data name="Core.Media" xml:space="preserve">
+    <value>Video e audio</value>
+  </data>
+  <data name="Core.MediaHelp" xml:space="preserve">
+    <value>FFmpeg viene usato per riprodurre filmati e tracce audio sostitutive.</value>
+  </data>
+  <data name="Core.MigrationWarning" xml:space="preserve">
+    <value>La migrazione di Girl Next Door verrà ritentata al prossimo avvio. {0}</value>
+  </data>
+  <data name="Core.MissingEngine" xml:space="preserve">
+    <value>Il motore non è presente. Estrai l’intero pacchetto Memoria e lascia la cartella Data accanto all’eseguibile del launcher.</value>
+  </data>
+  <data name="Core.ModAuthoring" xml:space="preserve">
+    <value>Creazione di mod</value>
+  </data>
+  <data name="Core.ModAuthoringHelp" xml:space="preserve">
+    <value>Modifica le codifiche dei caratteri e le risorse linguistiche.</value>
+  </data>
+  <data name="Core.ModelResources" xml:space="preserve">
+    <value>Risorse dei modelli</value>
+  </data>
+  <data name="Core.Mods" xml:space="preserve">
+    <value>Mod</value>
+  </data>
+  <data name="Core.NoFf8Installation" xml:space="preserve">
+    <value>Nessuna installazione compatibile di FINAL FANTASY VIII trovata. Usa Sfoglia per scegliere la cartella del gioco.</value>
+  </data>
+  <data name="Core.NoTextResources" xml:space="preserve">
+    <value>Nessuna risorsa testuale supportata nell’installazione selezionata.</value>
+  </data>
+  <data name="Core.OpenEncoding" xml:space="preserve">
+    <value>Apri l’editor delle codifiche…</value>
+  </data>
+  <data name="Core.OtherReleasesHelp" xml:space="preserve">
+    <value>Gli altri tag sono ordinati per data di aggiornamento, dal più recente. Un altro tag può installare una versione precedente. Mod, salvataggi e impostazioni vengono conservati.</value>
+  </data>
+  <data name="Core.Paste" xml:space="preserve">
+    <value>Incolla</value>
+  </data>
+  <data name="Core.PickFf8Folder" xml:space="preserve">
+    <value>Seleziona la cartella di installazione di FINAL FANTASY VIII</value>
+  </data>
+  <data name="Core.PickFolderFailed" xml:space="preserve">
+    <value>Impossibile selezionare la cartella del gioco.</value>
+  </data>
+  <data name="Core.Play" xml:space="preserve">
+    <value>Gioca</value>
+  </data>
+  <data name="Core.ReadGraphicsError" xml:space="preserve">
+    <value>Impossibile leggere la preferenza grafica: {0} Prova la modalità automatica per salvare una nuova impostazione.</value>
+  </data>
+  <data name="Core.ReadyToPlay" xml:space="preserve">
+    <value>File di gioco trovati. Puoi giocare offline senza verificare gli aggiornamenti.</value>
+  </data>
+  <data name="Core.ReleaseHelp" xml:space="preserve">
+    <value>Scarica l’ultima versione o scegli un altro tag pubblicato. Il pacchetto viene verificato prima dell’installazione.</value>
+  </data>
+  <data name="Core.RemasteredMissing" xml:space="preserve">
+    <value>Nell’installazione Remastered selezionata manca {0}. Scegli la cartella completa della versione inglese di Steam Remastered o verifica i file su Steam.</value>
+  </data>
+  <data name="Core.RememberError" xml:space="preserve">
+    <value>Il gioco è stato avviato, ma non è stato possibile memorizzare la sua cartella: {0}</value>
+  </data>
+  <data name="Core.ReportReadError" xml:space="preserve">
+    <value>Impossibile leggere i dati di errore conservati: {0}</value>
+  </data>
+  <data name="Core.ReportSaveError" xml:space="preserve">
+    <value>Impossibile conservare i dati del rapporto: {0}</value>
+  </data>
+  <data name="Core.ResourcesUnavailable" xml:space="preserve">
+    <value>Risorse del gioco non disponibili</value>
+  </data>
+  <data name="Core.ResourcesUnavailableHelp" xml:space="preserve">
+    <value>Attendi il rilevamento delle risorse o scegli un’installazione con risorse testuali supportate.</value>
+  </data>
+  <data name="Core.RestartLauncher" xml:space="preserve">
+    <value>Riavvia il launcher</value>
+  </data>
+  <data name="Core.RestartLauncherError" xml:space="preserve">
+    <value>Impossibile riavviare il launcher.</value>
+  </data>
+  <data name="Core.RestartNow" xml:space="preserve">
+    <value>Riavvia ora</value>
+  </data>
+  <data name="Core.ResumeAutoFailed" xml:space="preserve">
+    <value>Impossibile riprendere la partita salvata in modalità automatica.</value>
+  </data>
+  <data name="Core.SaveSettingsError" xml:space="preserve">
+    <value>Impossibile salvare le impostazioni del launcher: {0}</value>
+  </data>
+  <data name="Core.SavedReports" xml:space="preserve">
+    <value>Sono disponibili rapporti di errore salvati. Seleziona un incidente per vedere i dettagli o preparare un rapporto per GitHub.</value>
+  </data>
+  <data name="Core.ScanCancelled" xml:space="preserve">
+    <value>Ricerca annullata. Usa Sfoglia per scegliere la cartella del gioco.</value>
+  </data>
+  <data name="Core.ScanFailed" xml:space="preserve">
+    <value>Ricerca del gioco non riuscita. Puoi scegliere una cartella con Sfoglia.</value>
+  </data>
+  <data name="Core.SelectOrBrowse" xml:space="preserve">
+    <value>Seleziona un’installazione o usa Sfoglia per scegliere la cartella del gioco.</value>
+  </data>
+  <data name="Core.SelectedFolder" xml:space="preserve">
+    <value>Cartella selezionata</value>
+  </data>
+  <data name="Core.SetUpFfmpeg" xml:space="preserve">
+    <value>Configura FFmpeg</value>
+  </data>
+  <data name="Core.Settings" xml:space="preserve">
+    <value>Impostazioni</value>
+  </data>
+  <data name="Core.SettingsHelp" xml:space="preserve">
+    <value>Le impostazioni del gioco vengono salvate automaticamente e applicate al prossimo avvio.</value>
+  </data>
+  <data name="Core.StartError" xml:space="preserve">
+    <value>Impossibile avviare il gioco.</value>
+  </data>
+  <data name="Core.StartingGame" xml:space="preserve">
+    <value>Avvio del gioco…</value>
+  </data>
+  <data name="Core.StartupError" xml:space="preserve">
+    <value>Memoria non ha completato l’avvio o l’installazione. {0}
+Se il ripristino dell’aggiornamento non è riuscito, conserva la cartella .memoria-update e le copie di sicurezza, chiudi i processi del gioco e riapri il launcher.</value>
+  </data>
+  <data name="Core.StopModDownloadError" xml:space="preserve">
+    <value>Impossibile interrompere i download dei mod: {0}</value>
+  </data>
+  <data name="Core.SystemLanguage" xml:space="preserve">
+    <value>Lingua di sistema</value>
+  </data>
+  <data name="Core.ThemeDark" xml:space="preserve">
+    <value>Scuro</value>
+  </data>
+  <data name="Core.ThemeLight" xml:space="preserve">
+    <value>Chiaro</value>
+  </data>
+  <data name="Core.ThemeSystem" xml:space="preserve">
+    <value>Sistema</value>
+  </data>
+  <data name="Core.Tools" xml:space="preserve">
+    <value>Strumenti</value>
+  </data>
+  <data name="Core.ToolsHelp" xml:space="preserve">
+    <value>Gestisci le risorse del motore e gli strumenti per creare mod.</value>
+  </data>
+  <data name="Core.TryAuto" xml:space="preserve">
+    <value>Prova Auto</value>
+  </data>
+  <data name="Core.UpdatePageHelp" xml:space="preserve">
+    <value>Mantieni aggiornato il motore. I giochi installati restano utilizzabili offline.</value>
+  </data>
+  <data name="Core.UpdatePlatformRequired" xml:space="preserve">
+    <value>Gli aggiornamenti richiedono un pacchetto compatibile con il sistema e l’architettura del launcher: Windows x64, Linux x64, macOS Intel o macOS Apple Silicon.</value>
+  </data>
+  <data name="Core.UpdateResume" xml:space="preserve">
+    <value>Ripresa dopo l’aggiornamento</value>
+  </data>
+  <data name="Core.UpdateSaveRetained" xml:space="preserve">
+    <value>Salvataggio automatico dell’aggiornamento conservato in: {0}</value>
+  </data>
+  <data name="Core.Updates" xml:space="preserve">
+    <value>Aggiornamenti</value>
+  </data>
+  <data name="Core.WaitingForGraphics" xml:space="preserve">
+    <value>In attesa del riavvio del processo grafico. La partita in corso è stata salvata.</value>
+  </data>
+  <data name="Dialogs.Apply" xml:space="preserve">
+    <value>Applica</value>
+  </data>
+  <data name="Dialogs.Backspace" xml:space="preserve">
+    <value>Cancella</value>
+  </data>
+  <data name="Dialogs.Cancel" xml:space="preserve">
+    <value>Annulla</value>
+  </data>
+  <data name="Dialogs.Clear" xml:space="preserve">
+    <value>Svuota</value>
+  </data>
+  <data name="Dialogs.Continue" xml:space="preserve">
+    <value>Continua</value>
+  </data>
+  <data name="Dialogs.EditText" xml:space="preserve">
+    <value>Modifica testo</value>
+  </data>
+  <data name="Dialogs.EmptyLocation" xml:space="preserve">
+    <value>Non ci sono file o cartelle qui.</value>
+  </data>
+  <data name="Dialogs.EncodingAliasTag" xml:space="preserve">
+    <value> [alias]</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAssignments" xml:space="preserve">
+    <value>Applica assegnazioni</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAtlases" xml:space="preserve">
+    <value>Applica dichiarazioni degli atlanti</value>
+  </data>
+  <data name="Dialogs.EncodingApplyDomains" xml:space="preserve">
+    <value>Applica domini nativi / altezza della riga</value>
+  </data>
+  <data name="Dialogs.EncodingApplyGlyph" xml:space="preserve">
+    <value>Applica glifo / immagine</value>
+  </data>
+  <data name="Dialogs.EncodingApplyPrintable" xml:space="preserve">
+    <value>Applica corrispondenza stampabile</value>
+  </data>
+  <data name="Dialogs.EncodingAssignmentDeclarations" xml:space="preserve">
+    <value>Assegnazioni dei set di dati (array JSON): ruolo Source/Reference/Target, dataset, profileId stabile e contesto esplicito.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDeclarations" xml:space="preserve">
+    <value>Dichiarazioni degli atlanti (array JSON): ID, percorso relativo, dimensioni, SHA-256 e tavolozza facoltativi.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDimensions" xml:space="preserve">
+    <value>Le dimensioni dell’atlante «{0}» sono cambiate. Controlla le assegnazioni delle immagini.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasExplanation" xml:space="preserve">
+    <value>Fai clic su un’immagine contornata dell’atlante per selezionare la corrispondenza. L’immagine selezionata è evidenziata in rosa.</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasId" xml:space="preserve">
+    <value>ID dell’atlante</value>
+  </data>
+  <data name="Dialogs.EncodingCanonical" xml:space="preserve">
+    <value>Corrispondenza inversa canonica Unicode</value>
+  </data>
+  <data name="Dialogs.EncodingCanonicalTag" xml:space="preserve">
+    <value> [canonica]</value>
+  </data>
+  <data name="Dialogs.EncodingCharacter" xml:space="preserve">
+    <value>Elemento di testo Unicode</value>
+  </data>
+  <data name="Dialogs.EncodingChooseLocalFile" xml:space="preserve">
+    <value>Scegli un file di profilo locale.</value>
+  </data>
+  <data name="Dialogs.EncodingCodecExplanation" xml:space="preserve">
+    <value>Corrispondenze separate per i byte nativi. Le corrispondenze di controllo riservate sono protette. Per un’altra grammatica nativa, importa un profilo verificato.</value>
+  </data>
+  <data name="Dialogs.EncodingControlSlotsProtected" xml:space="preserve">
+    <value>Le posizioni di controllo riservate sono protette nell’editor di tabelle.</value>
+  </data>
+  <data name="Dialogs.EncodingDecodedText" xml:space="preserve">
+    <value>Testo decodificato</value>
+  </data>
+  <data name="Dialogs.EncodingDependencies" xml:space="preserve">
+    <value>Dipendenze / ruoli</value>
+  </data>
+  <data name="Dialogs.EncodingDiagnosticPosition" xml:space="preserve">
+    <value>{0} alla posizione {1}: {2}</value>
+  </data>
+  <data name="Dialogs.EncodingDictionaryLanguage" xml:space="preserve">
+    <value>Lingua del dizionario</value>
+  </data>
+  <data name="Dialogs.EncodingDiscardChanges" xml:space="preserve">
+    <value>Chiudere e scartare le modifiche non salvate? Salva prima ogni profilo modificato per conservarle.</value>
+  </data>
+  <data name="Dialogs.EncodingDisplayName" xml:space="preserve">
+    <value>Nome visualizzato</value>
+  </data>
+  <data name="Dialogs.EncodingDuplicate" xml:space="preserve">
+    <value>Duplica</value>
+  </data>
+  <data name="Dialogs.EncodingEdition" xml:space="preserve">
+    <value>Edizione</value>
+  </data>
+  <data name="Dialogs.EncodingEnabled" xml:space="preserve">
+    <value>Includi nell’esportazione</value>
+  </data>
+  <data name="Dialogs.EncodingExportEnabled" xml:space="preserve">
+    <value>Esporta i profili abilitati nella mod…</value>
+  </data>
+  <data name="Dialogs.EncodingExportPicker" xml:space="preserve">
+    <value>Scegli la cartella principale della mod (verranno create le cartelle Encoding/Name)</value>
+  </data>
+  <data name="Dialogs.EncodingExported" xml:space="preserve">
+    <value>Profili abilitati esportati con le dipendenze: {0}. Verifica separatamente l’uso nel gioco originale.</value>
+  </data>
+  <data name="Dialogs.EncodingFieldOverride" xml:space="preserve">
+    <value>Assegnazione per scenario (facoltativa)</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphExplanation" xml:space="preserve">
+    <value>Unicode/elemento di testo → indice dell’immagine → rettangolo e metriche dell’atlante. Gli indici delle immagini sono indipendenti dai byte nativi.</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphField" xml:space="preserve">
+    <value>  scenario={0}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImage" xml:space="preserve">
+    <value>{0} → immagine {1}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImages" xml:space="preserve">
+    <value>Immagini dei glifi</value>
+  </data>
+  <data name="Dialogs.EncodingHex" xml:space="preserve">
+    <value>Byte nativi in esadecimale</value>
+  </data>
+  <data name="Dialogs.EncodingImageIndex" xml:space="preserve">
+    <value>Indice dell’immagine (decimale)</value>
+  </data>
+  <data name="Dialogs.EncodingLineHeight" xml:space="preserve">
+    <value>Altezza della riga</value>
+  </data>
+  <data name="Dialogs.EncodingLocalModDirectory" xml:space="preserve">
+    <value>Scegli una cartella locale della mod.</value>
+  </data>
+  <data name="Dialogs.EncodingNativeBytes" xml:space="preserve">
+    <value>Byte nativi</value>
+  </data>
+  <data name="Dialogs.EncodingNew" xml:space="preserve">
+    <value>Nuovo</value>
+  </data>
+  <data name="Dialogs.EncodingOpen" xml:space="preserve">
+    <value>Apri / importa…</value>
+  </data>
+  <data name="Dialogs.EncodingOpenPicker" xml:space="preserve">
+    <value>Apri / importa profile.json</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewExplanation" xml:space="preserve">
+    <value>Usa il posizionamento e le metriche dei glifi del gioco. La prima pagina è mostrata al doppio della scala. Espandi le sostituzioni di nomi e dizionario prima di comporre la bitmap.</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewSize" xml:space="preserve">
+    <value>Esempio in stile nativo: {0}×{1}, pagine: {2}.{3}</value>
+  </data>
+  <data name="Dialogs.EncodingProfileSaved" xml:space="preserve">
+    <value>Profilo salvato. </value>
+  </data>
+  <data name="Dialogs.EncodingProfileStatus" xml:space="preserve">
+    <value>Profilo: {0}{1}{2}{1}Seleziona un solo profilo per operazione. I profili abilitati mantengono spazi dei nomi separati.</value>
+  </data>
+  <data name="Dialogs.EncodingProtectedTag" xml:space="preserve">
+    <value> [protetta]</value>
+  </data>
+  <data name="Dialogs.EncodingRectangleFormatError" xml:space="preserve">
+    <value>Il rettangolo richiede quattro interi. Per le metriche, indica advance,bearingX,bearingY.</value>
+  </data>
+  <data name="Dialogs.EncodingRemoveCharacter" xml:space="preserve">
+    <value>Rimuovi carattere</value>
+  </data>
+  <data name="Dialogs.EncodingRename" xml:space="preserve">
+    <value>Rinomina</value>
+  </data>
+  <data name="Dialogs.EncodingResourceFamily" xml:space="preserve">
+    <value>Famiglia di risorse</value>
+  </data>
+  <data name="Dialogs.EncodingSample" xml:space="preserve">
+    <value>Esempio</value>
+  </data>
+  <data name="Dialogs.EncodingSampleText" xml:space="preserve">
+    <value>Testo di esempio</value>
+  </data>
+  <data name="Dialogs.EncodingSave" xml:space="preserve">
+    <value>Salva / esporta profilo…</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforeExport" xml:space="preserve">
+    <value>Salva tutti i profili abilitati prima di esportarli con tutte le dipendenze.</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforePreview" xml:space="preserve">
+    <value>Salva un profilo e configura i percorsi degli atlanti prima di aprire l’anteprima.</value>
+  </data>
+  <data name="Dialogs.EncodingSavePicker" xml:space="preserve">
+    <value>Salva il profilo accanto alle relative dipendenze</value>
+  </data>
+  <data name="Dialogs.EncodingSearch" xml:space="preserve">
+    <value>Cerca carattere o indice dell’immagine</value>
+  </data>
+  <data name="Dialogs.EncodingSupportedDomains" xml:space="preserve">
+    <value>Domini nativi supportati (array JSON): edition, resourceFamily e, facoltativamente, field e dictionaryLanguage. Un array vuoto limita il profilo al rendering.</value>
+  </data>
+  <data name="Dialogs.EncodingTitle" xml:space="preserve">
+    <value>Editor delle codifiche</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedProfile" xml:space="preserve">
+    <value>Profilo non salvato</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedTitle" xml:space="preserve">
+    <value>Profili di codifica non salvati</value>
+  </data>
+  <data name="Dialogs.EncodingValidatePreview" xml:space="preserve">
+    <value>Verifica e mostra anteprima</value>
+  </data>
+  <data name="Dialogs.EncodingValidationPassed" xml:space="preserve">
+    <value>La corrispondenza e la convalida rigorosa delle tabelle native sono riuscite. L’uso nel gioco originale è ancora da verificare.</value>
+  </data>
+  <data name="Dialogs.FileName" xml:space="preserve">
+    <value>Nome del file</value>
+  </data>
+  <data name="Dialogs.FileSystem" xml:space="preserve">
+    <value>File system</value>
+  </data>
+  <data name="Dialogs.FolderNameTaken" xml:space="preserve">
+    <value>Esiste già una cartella con questo nome.</value>
+  </data>
+  <data name="Dialogs.GameClosed" xml:space="preserve">
+    <value>Il gioco è stato chiuso. Puoi riavviarlo.{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameExitCode" xml:space="preserve">
+    <value>Il gioco è terminato con il codice {0} (0x{1:X8}).{2}{3}{2}{2}{4}</value>
+  </data>
+  <data name="Dialogs.GameLastError" xml:space="preserve">
+    <value>Ultimo output di errore:{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLastOutput" xml:space="preserve">
+    <value>{0}Ultimo output della console:{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLogIncomplete" xml:space="preserve">
+    <value>Il log di gioco è incompleto: {0}</value>
+  </data>
+  <data name="Dialogs.GameLogLocation" xml:space="preserve">
+    <value>Log di gioco: {0}</value>
+  </data>
+  <data name="Dialogs.GameLogReadFailed" xml:space="preserve">
+    <value>Impossibile leggere il flusso {0} del gioco: {1}</value>
+  </data>
+  <data name="Dialogs.GameLogSaveFailed" xml:space="preserve">
+    <value>Impossibile salvare il log di gioco: {0}</value>
+  </data>
+  <data name="Dialogs.GameNoErrorOutput" xml:space="preserve">
+    <value>Il processo è terminato senza segnalare errori.</value>
+  </data>
+  <data name="Dialogs.GameNoLog" xml:space="preserve">
+    <value>Non è stato possibile salvare alcun log di gioco.</value>
+  </data>
+  <data name="Dialogs.GameRecoveryChanged" xml:space="preserve">
+    <value>Il salvataggio conservato per il riavvio grafico è cambiato. Seleziona manualmente un salvataggio noto. Il file attuale è stato conservato.</value>
+  </data>
+  <data name="Dialogs.GameRecoveryInvalid" xml:space="preserve">
+    <value>Il salvataggio conservato per il riavvio grafico ha un percorso o un hash non valido.</value>
+  </data>
+  <data name="Dialogs.InvalidFileName" xml:space="preserve">
+    <value>Inserisci un nome di file valido.</value>
+  </data>
+  <data name="Dialogs.MoveCaretLeft" xml:space="preserve">
+    <value>Sposta il cursore a sinistra</value>
+  </data>
+  <data name="Dialogs.MoveCaretRight" xml:space="preserve">
+    <value>Sposta il cursore a destra</value>
+  </data>
+  <data name="Dialogs.NewLine" xml:space="preserve">
+    <value>A capo</value>
+  </data>
+  <data name="Dialogs.NoFolders" xml:space="preserve">
+    <value>Non ci sono cartelle da aprire.</value>
+  </data>
+  <data name="Dialogs.Ok" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Dialogs.Open" xml:space="preserve">
+    <value>Apri</value>
+  </data>
+  <data name="Dialogs.ReadLocationFailed" xml:space="preserve">
+    <value>Impossibile leggere il percorso. {0}</value>
+  </data>
+  <data name="Dialogs.ReadingLocation" xml:space="preserve">
+    <value>Lettura del percorso…</value>
+  </data>
+  <data name="Dialogs.ReplaceProfile" xml:space="preserve">
+    <value>Sostituire il file esistente {0}?</value>
+  </data>
+  <data name="Dialogs.ReplaceProfileTitle" xml:space="preserve">
+    <value>Sostituire il file del profilo?</value>
+  </data>
+  <data name="Dialogs.ReportClipboardUnavailable" xml:space="preserve">
+    <value>Appunti non disponibili. Seleziona e copia il testo in Dettagli o nei campi del rapporto preparato.</value>
+  </data>
+  <data name="Dialogs.ReportClose" xml:space="preserve">
+    <value>Chiudi</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDelete" xml:space="preserve">
+    <value>Eliminare gli incidenti locali selezionati ({0}) e i relativi ZIP preparati? L’operazione è irreversibile. I salvataggi ordinari e i log originali saranno conservati. Nessun dato verrà inviato a GitHub.</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDeleteTitle" xml:space="preserve">
+    <value>Elimina incidenti</value>
+  </data>
+  <data name="Dialogs.ReportCopyDescription" xml:space="preserve">
+    <value>Copia descrizione completa</value>
+  </data>
+  <data name="Dialogs.ReportCopyDetails" xml:space="preserve">
+    <value>Copia dettagli dell’errore</value>
+  </data>
+  <data name="Dialogs.ReportCopyFailed" xml:space="preserve">
+    <value>Impossibile copiare: {0}</value>
+  </data>
+  <data name="Dialogs.ReportCopyIncidentPath" xml:space="preserve">
+    <value>Copia percorso dell’incidente</value>
+  </data>
+  <data name="Dialogs.ReportCopyIssueUrl" xml:space="preserve">
+    <value>Copia URL della segnalazione</value>
+  </data>
+  <data name="Dialogs.ReportCopyPath" xml:space="preserve">
+    <value>Copia percorso del rapporto</value>
+  </data>
+  <data name="Dialogs.ReportDeleteFailed" xml:space="preserve">
+    <value>Impossibile eliminare alcuni incidenti: {0}</value>
+  </data>
+  <data name="Dialogs.ReportDeleteIncident" xml:space="preserve">
+    <value>Elimina incidente</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelected" xml:space="preserve">
+    <value>Elimina selezionati</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelectedCount" xml:space="preserve">
+    <value>Elimina selezionati ({0})</value>
+  </data>
+  <data name="Dialogs.ReportDetails" xml:space="preserve">
+    <value>Dettagli</value>
+  </data>
+  <data name="Dialogs.ReportGitHubOpened" xml:space="preserve">
+    <value>Il modulo di GitHub è aperto. Allega lo ZIP nel browser.</value>
+  </data>
+  <data name="Dialogs.ReportHeading" xml:space="preserve">
+    <value>Rapporti di errore</value>
+  </data>
+  <data name="Dialogs.ReportIncidentTimestamp" xml:space="preserve">
+    <value>{0:dd/MM/yyyy HH:mm:ss}</value>
+  </data>
+  <data name="Dialogs.ReportIncidentsCount" xml:space="preserve">
+    <value>Incidenti ({0})</value>
+  </data>
+  <data name="Dialogs.ReportMarkFailed" xml:space="preserve">
+    <value>Impossibile registrare la visualizzazione del rapporto: {0}</value>
+  </data>
+  <data name="Dialogs.ReportNoIncidents" xml:space="preserve">
+    <value>Nessun incidente salvato.</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubAgain" xml:space="preserve">
+    <value>Riapri GitHub</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubFailed" xml:space="preserve">
+    <value>Rapporto pronto. Impossibile aprire GitHub: {0}</value>
+  </data>
+  <data name="Dialogs.ReportPreparationFailed" xml:space="preserve">
+    <value>Preparazione non riuscita: {0}</value>
+  </data>
+  <data name="Dialogs.ReportPrepare" xml:space="preserve">
+    <value>Segnala errore</value>
+  </data>
+  <data name="Dialogs.ReportPreparing" xml:space="preserve">
+    <value>Preparazione…</value>
+  </data>
+  <data name="Dialogs.ReportPublicInstructions" xml:space="preserve">
+    <value>Accedi a GitHub se necessario. Trascina lo ZIP nella segnalazione, attendi il caricamento e inviala. Il rapporto e gli allegati saranno pubblici.</value>
+  </data>
+  <data name="Dialogs.ReportReady" xml:space="preserve">
+    <value>Pronto</value>
+  </data>
+  <data name="Dialogs.ReportRecovery" xml:space="preserve">
+    <value>Rapporto preparato e opzioni di recupero</value>
+  </data>
+  <data name="Dialogs.ReportSaveDetails" xml:space="preserve">
+    <value>Salvataggio: {0} · {1:O} · {2}</value>
+  </data>
+  <data name="Dialogs.ReportSaveUnavailable" xml:space="preserve">
+    <value>Salvataggio non disponibile: {0}</value>
+  </data>
+  <data name="Dialogs.ReportSelectAll" xml:space="preserve">
+    <value>Seleziona tutto</value>
+  </data>
+  <data name="Dialogs.ReportSelectIncident" xml:space="preserve">
+    <value>Seleziona l’incidente del {0}</value>
+  </data>
+  <data name="Dialogs.ReportShowZip" xml:space="preserve">
+    <value>Mostra ZIP</value>
+  </data>
+  <data name="Dialogs.ReportShowZipFailed" xml:space="preserve">
+    <value>Impossibile mostrare lo ZIP: {0}</value>
+  </data>
+  <data name="Dialogs.ReportSummary" xml:space="preserve">
+    <value>Ora dell’incidente: {0:dd/MM/yyyy HH:mm:ss zzz}{1}{2}{1}File dell’incidente: {3}</value>
+  </data>
+  <data name="Dialogs.ReportTitle" xml:space="preserve">
+    <value>Memoria - Rapporti di errore</value>
+  </data>
+  <data name="Dialogs.ReportZipSize" xml:space="preserve">
+    <value>{0}{1}{2:N0} byte</value>
+  </data>
+  <data name="Dialogs.Save" xml:space="preserve">
+    <value>Salva</value>
+  </data>
+  <data name="Dialogs.Shift" xml:space="preserve">
+    <value>Maiusc</value>
+  </data>
+  <data name="Dialogs.Space" xml:space="preserve">
+    <value>Spazio</value>
+  </data>
+  <data name="Dialogs.Up" xml:space="preserve">
+    <value>Cartella superiore</value>
+  </data>
+  <data name="Dialogs.UseFolder" xml:space="preserve">
+    <value>Usa questa cartella</value>
+  </data>
+  <data name="Ff7.Browse" xml:space="preserve">
+    <value>Sfoglia…</value>
+  </data>
+  <data name="Ff7.BrowseFailed" xml:space="preserve">
+    <value>Impossibile selezionare le risorse di FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.BrowseHint" xml:space="preserve">
+    <value>Seleziona una cartella di installazione locale del gioco.</value>
+  </data>
+  <data name="Ff7.BrowseTitle" xml:space="preserve">
+    <value>Seleziona le risorse installate di FINAL FANTASY VII</value>
+  </data>
+  <data name="Ff7.Clear" xml:space="preserve">
+    <value>Cancella</value>
+  </data>
+  <data name="Ff7.ExperimentalField" xml:space="preserve">
+    <value>Esplorazione sperimentale</value>
+  </data>
+  <data name="Ff7.Installation" xml:space="preserve">
+    <value>Installazione del gioco</value>
+  </data>
+  <data name="Ff7.LayoutReady" xml:space="preserve">
+    <value>Struttura delle risorse rilevata: {0}. FFVII può essere avviato in modalità sperimentale.</value>
+  </data>
+  <data name="Ff7.NewWorld" xml:space="preserve">
+    <value>UN NUOVO MONDO DA ESPLORARE</value>
+  </data>
+  <data name="Ff7.NoInstallation" xml:space="preserve">
+    <value>Non è configurata un’installazione delle risorse di FINAL FANTASY VII.</value>
+  </data>
+  <data name="Ff7.SaveFailed" xml:space="preserve">
+    <value>Impossibile salvare la configurazione di FINAL FANTASY VII: {0}</value>
+  </data>
+  <data name="Ff7.Scope" xml:space="preserve">
+    <value>La modalità debug supporta il percorso iniziale e i salvataggi di transizione di Memoria. I salvataggi originali e il gioco completo non sono supportati. Avvia FFVII e scegli Nuova partita o Continua nel titolo originale.</value>
+  </data>
+  <data name="Ff7.SelectFf8First" xml:space="preserve">
+    <value>Scegli FINAL FANTASY VIII e la sua installazione qui sopra prima di avviare il motore condiviso.</value>
+  </data>
+  <data name="Ff7.SelectInstallation" xml:space="preserve">
+    <value>Seleziona la cartella di installazione di FINAL FANTASY VII</value>
+  </data>
+  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
+    <value>Il motore condiviso richiede anche un’installazione di FINAL FANTASY VIII. Selezionala qui sopra prima di avviare FFVII.</value>
+  </data>
+  <data name="Ff7.StartDebug" xml:space="preserve">
+    <value>Avvia FFVII in modalità debug</value>
+  </data>
+  <data name="Ff7.SteamRequirements" xml:space="preserve">
+    <value>Usa la versione Steam attuale (app 3837340). La versione Steam del 2013 (app 39140) non è supportata.</value>
+  </data>
+  <data name="Ff7.Unavailable" xml:space="preserve">
+    <value>Le risorse configurate non sono disponibili: {0}</value>
+  </data>
+  <data name="Ff7.WorldSwitch" xml:space="preserve">
+    <value>Cambia mondo dal menu di debug presso un punto di salvataggio compatibile.</value>
+  </data>
+  <data name="Maintenance.AccessibleTotal" xml:space="preserve">
+    <value>Manutenzione, {0}</value>
+  </data>
+  <data name="Maintenance.AccessibleUnavailable" xml:space="preserve">
+    <value>Manutenzione, spazio utilizzato non disponibile</value>
+  </data>
+  <data name="Maintenance.BrowseFiles" xml:space="preserve">
+    <value>Sfoglia i file ({0:N0})</value>
+  </data>
+  <data name="Maintenance.CacheInstructions" xml:space="preserve">
+    <value>Seleziona i file della cache da eliminare. Memoria li ricrea quando serve e il prossimo avvio o anteprima potrebbe richiedere più tempo.</value>
+  </data>
+  <data name="Maintenance.Calculating" xml:space="preserve">
+    <value>Calcolo in corso…</value>
+  </data>
+  <data name="Maintenance.CalculatingUsage" xml:space="preserve">
+    <value>Calcolo dello spazio utilizzato…</value>
+  </data>
+  <data name="Maintenance.Cancel" xml:space="preserve">
+    <value>Annulla</value>
+  </data>
+  <data name="Maintenance.CatalogCache" xml:space="preserve">
+    <value>Cache del catalogo Junction</value>
+  </data>
+  <data name="Maintenance.CatalogCacheDescription" xml:space="preserve">
+    <value>Memoria riscarica il catalogo al prossimo aggiornamento. Fino ad allora la consultazione offline potrebbe essere indisponibile.</value>
+  </data>
+  <data name="Maintenance.CatalogsRecords" xml:space="preserve">
+    <value>Cataloghi delle mod e registri di download</value>
+  </data>
+  <data name="Maintenance.CatalogsRecordsDescription" xml:space="preserve">
+    <value>I cataloghi conservano i metadati verificati delle versioni. Le code e i download incompleti mantengono i progressi.</value>
+  </data>
+  <data name="Maintenance.CheckingActivity" xml:space="preserve">
+    <value>Verifica dei file e delle applicazioni in esecuzione…</value>
+  </data>
+  <data name="Maintenance.ChooseInstallation" xml:space="preserve">
+    <value>Scegli un’installazione di gioco supportata e attendi il caricamento dell’elenco delle mod.</value>
+  </data>
+  <data name="Maintenance.ChooseMods" xml:space="preserve">
+    <value>Elimina singole mod…</value>
+  </data>
+  <data name="Maintenance.ChooseModsTitle" xml:space="preserve">
+    <value>Elimina singole mod</value>
+  </data>
+  <data name="Maintenance.ClearSelection" xml:space="preserve">
+    <value>Deseleziona tutto</value>
+  </data>
+  <data name="Maintenance.CloseGame" xml:space="preserve">
+    <value>Chiudi il gioco prima di modificare lo spazio di archiviazione.</value>
+  </data>
+  <data name="Maintenance.CloseMemoria" xml:space="preserve">
+    <value>Chiudi il gioco Memoria prima di modificare lo spazio di archiviazione.</value>
+  </data>
+  <data name="Maintenance.CloseOtherInstances" xml:space="preserve">
+    <value>Chiudi gli altri launcher e giochi Memoria prima di modificare lo spazio di archiviazione.</value>
+  </data>
+  <data name="Maintenance.ConfiguredMedia" xml:space="preserve">
+    <value>Strumenti multimediali configurati</value>
+  </data>
+  <data name="Maintenance.ConfiguredMediaDescription" xml:space="preserve">
+    <value>FFmpeg, FFprobe e i file registrati dalla configurazione multimediale di Memoria.</value>
+  </data>
+  <data name="Maintenance.ConfirmFiles" xml:space="preserve">
+    <value>Rimuovere definitivamente i file selezionati ({0:N0}, {1})?
+
+{2}</value>
+  </data>
+  <data name="Maintenance.ConfirmMods" xml:space="preserve">
+    <value>Rimuovere definitivamente queste mod installate? Reinstallale per usarle di nuovo.
+
+{0}</value>
+  </data>
+  <data name="Maintenance.Continue" xml:space="preserve">
+    <value>Continua…</value>
+  </data>
+  <data name="Maintenance.ContinueSize" xml:space="preserve">
+    <value>Continua ({0})…</value>
+  </data>
+  <data name="Maintenance.DeleteModsTitle" xml:space="preserve">
+    <value>Elimina le mod selezionate</value>
+  </data>
+  <data name="Maintenance.DeletePermanently" xml:space="preserve">
+    <value>Elimina definitivamente</value>
+  </data>
+  <data name="Maintenance.DeleteSaves" xml:space="preserve">
+    <value>Elimina i salvataggi selezionati…</value>
+  </data>
+  <data name="Maintenance.DeleteWarning" xml:space="preserve">
+    <value>I salvataggi selezionati verranno eliminati definitivamente. Memoria non potrà recuperarne i progressi.</value>
+  </data>
+  <data name="Maintenance.Description" xml:space="preserve">
+    <value>Spazio utilizzato da Memoria. Le dimensioni sono espresse in unità decimali.</value>
+  </data>
+  <data name="Maintenance.DiagnosticReports" xml:space="preserve">
+    <value>Rapporti diagnostici</value>
+  </data>
+  <data name="Maintenance.DiagnosticsDescription" xml:space="preserve">
+    <value>Rapporti di errore e allegati salvati.</value>
+  </data>
+  <data name="Maintenance.DisposableDescription" xml:space="preserve">
+    <value>Rimuovi vecchi log, download completati e file di installazione inutilizzati.</value>
+  </data>
+  <data name="Maintenance.DisposableFiles" xml:space="preserve">
+    <value>File eliminabili</value>
+  </data>
+  <data name="Maintenance.DisposableInstructions" xml:space="preserve">
+    <value>Seleziona i file da eliminare. Eliminare i programmi di installazione scaricati rimuove le copie offline. Cataloghi, registri di download e file di ripristino attivi vengono conservati.</value>
+  </data>
+  <data name="Maintenance.DisposableWarning" xml:space="preserve">
+    <value>I file selezionati verranno rimossi. Dovrai scaricare di nuovo eventuali download completati.</value>
+  </data>
+  <data name="Maintenance.DownloadNoLongerEligible" xml:space="preserve">
+    <value>Il download non è più rimovibile.</value>
+  </data>
+  <data name="Maintenance.EligibleCount" xml:space="preserve">
+    <value>{0} ({1:N0} file rimovibili su {2:N0})</value>
+  </data>
+  <data name="Maintenance.EligibleSize" xml:space="preserve">
+    <value>{0} · {1} rimovibili</value>
+  </data>
+  <data name="Maintenance.EngineBackups" xml:space="preserve">
+    <value>Preparazione e backup degli aggiornamenti del motore</value>
+  </data>
+  <data name="Maintenance.EngineBackupsDescription" xml:space="preserve">
+    <value>Usati per installare o ripristinare un aggiornamento.</value>
+  </data>
+  <data name="Maintenance.EngineDownloads" xml:space="preserve">
+    <value>Download degli aggiornamenti del motore</value>
+  </data>
+  <data name="Maintenance.EngineDownloadsDescription" xml:space="preserve">
+    <value>Programmi di installazione completi e download parziali abbandonati. Gli aggiornamenti possono essere scaricati di nuovo.</value>
+  </data>
+  <data name="Maintenance.EngineInstallation" xml:space="preserve">
+    <value>Installazione del motore</value>
+  </data>
+  <data name="Maintenance.EngineInventory" xml:space="preserve">
+    <value>File elencati nell’inventario del pacchetto installato.</value>
+  </data>
+  <data name="Maintenance.Estimate" xml:space="preserve">
+    <value>Stima dello spazio utilizzato. Impossibile misurare alcuni file.</value>
+  </data>
+  <data name="Maintenance.External" xml:space="preserve">
+    <value>Esterno</value>
+  </data>
+  <data name="Maintenance.ExternalSaveBank" xml:space="preserve">
+    <value>Cartella dei salvataggi configurata, esclusa dal totale di Memoria.</value>
+  </data>
+  <data name="Maintenance.ExtractionCache" xml:space="preserve">
+    <value>Cache di estrazione delle risorse</value>
+  </data>
+  <data name="Maintenance.ExtractionDescription" xml:space="preserve">
+    <value>Memoria estrae di nuovo le risorse quando necessario.</value>
+  </data>
+  <data name="Maintenance.FallbackLogs" xml:space="preserve">
+    <value>Log di riserva</value>
+  </data>
+  <data name="Maintenance.FallbackLogsDescription" xml:space="preserve">
+    <value>Log dei processi scritti nello spazio temporaneo.</value>
+  </data>
+  <data name="Maintenance.FileChanged" xml:space="preserve">
+    <value>Il file è cambiato dopo il controllo.</value>
+  </data>
+  <data name="Maintenance.FileDisappeared" xml:space="preserve">
+    <value>Il file è scomparso o ha cambiato tipo.</value>
+  </data>
+  <data name="Maintenance.FileNoLongerEligible" xml:space="preserve">
+    <value>{0}: modificato o non più rimovibile.</value>
+  </data>
+  <data name="Maintenance.IncompleteSize" xml:space="preserve">
+    <value>Le dimensioni indicate potrebbero essere parziali.</value>
+  </data>
+  <data name="Maintenance.InstalledMods" xml:space="preserve">
+    <value>Mod installate</value>
+  </data>
+  <data name="Maintenance.InstalledModsDescription" xml:space="preserve">
+    <value>Cartelle dei pacchetti e preferenze delle mod.</value>
+  </data>
+  <data name="Maintenance.JunctionCache" xml:space="preserve">
+    <value>Cache delle risorse Junction</value>
+  </data>
+  <data name="Maintenance.JunctionDescription" xml:space="preserve">
+    <value>Memoria estrae di nuovo le risorse delle mod quando necessario.</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimes" xml:space="preserve">
+    <value>Librerie estratte del launcher</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimesDescription" xml:space="preserve">
+    <value>Librerie native estratte dal launcher .NET.</value>
+  </data>
+  <data name="Maintenance.LibraryDownloads" xml:space="preserve">
+    <value>Download della libreria di mod</value>
+  </data>
+  <data name="Maintenance.LibraryRecords" xml:space="preserve">
+    <value>Manifesti e dati di ripristino della libreria di mod</value>
+  </data>
+  <data name="Maintenance.LibraryRecordsDescription" xml:space="preserve">
+    <value>Registri di installazione, file di ripristino e stato delle transazioni.</value>
+  </data>
+  <data name="Maintenance.Logs" xml:space="preserve">
+    <value>Log</value>
+  </data>
+  <data name="Maintenance.LogsDescription" xml:space="preserve">
+    <value>Log del launcher e del gioco, inclusa la diagnostica grafica.</value>
+  </data>
+  <data name="Maintenance.Measured" xml:space="preserve">
+    <value>{0} misurati. Impossibile misurare alcuni file.</value>
+  </data>
+  <data name="Maintenance.MediaDescription" xml:space="preserve">
+    <value>FFmpeg e i relativi file di supporto.</value>
+  </data>
+  <data name="Maintenance.MediaTools" xml:space="preserve">
+    <value>Strumenti multimediali</value>
+  </data>
+  <data name="Maintenance.ModDownloads" xml:space="preserve">
+    <value>Download dei pacchetti mod</value>
+  </data>
+  <data name="Maintenance.ModDownloadsDescription" xml:space="preserve">
+    <value>Puoi scaricare di nuovo i file completati finché le fonti sono disponibili. Eliminarli rimuove le copie offline.</value>
+  </data>
+  <data name="Maintenance.ModFilesChanged" xml:space="preserve">
+    <value>I file della mod o il loro stato di protezione sono cambiati dopo il controllo.</value>
+  </data>
+  <data name="Maintenance.ModPreviews" xml:space="preserve">
+    <value>Anteprime delle mod</value>
+  </data>
+  <data name="Maintenance.ModPreviewsDescription" xml:space="preserve">
+    <value>Memoria ricrea miniature e anteprime quando necessario.</value>
+  </data>
+  <data name="Maintenance.ModSelectionChanged" xml:space="preserve">
+    <value>I file della mod sono cambiati dopo il controllo.</value>
+  </data>
+  <data name="Maintenance.ModSelectionProtected" xml:space="preserve">
+    <value>I file della mod sono cambiati o includono dati protetti.</value>
+  </data>
+  <data name="Maintenance.NoRemovableMods" xml:space="preserve">
+    <value>Nessuna mod rimovibile trovata per l’installazione selezionata.</value>
+  </data>
+  <data name="Maintenance.NoneEligible" xml:space="preserve">
+    <value>Qui non ci sono file rimovibili.</value>
+  </data>
+  <data name="Maintenance.OpenError" xml:space="preserve">
+    <value>Impossibile aprire la cartella. {0}</value>
+  </data>
+  <data name="Maintenance.OpenFailed" xml:space="preserve">
+    <value>Impossibile aprire la cartella.</value>
+  </data>
+  <data name="Maintenance.OpenFolder" xml:space="preserve">
+    <value>Apri cartella</value>
+  </data>
+  <data name="Maintenance.OpenNamedFolder" xml:space="preserve">
+    <value>Apri la cartella di {0}</value>
+  </data>
+  <data name="Maintenance.OriginalFf7Saves" xml:space="preserve">
+    <value>Salvataggi originali di FFVII</value>
+  </data>
+  <data name="Maintenance.OriginalFf8Saves" xml:space="preserve">
+    <value>Salvataggi originali di FFVIII</value>
+  </data>
+  <data name="Maintenance.OtherCaches" xml:space="preserve">
+    <value>Altre cache del motore</value>
+  </data>
+  <data name="Maintenance.OtherData" xml:space="preserve">
+    <value>Altri dati utente</value>
+  </data>
+  <data name="Maintenance.OtherDataDescription" xml:space="preserve">
+    <value>Allenamento di Triple Triad e preferenze del motore.</value>
+  </data>
+  <data name="Maintenance.OtherFiles" xml:space="preserve">
+    <value>Altri file nella cartella dati di Memoria</value>
+  </data>
+  <data name="Maintenance.OwnershipFailed" xml:space="preserve">
+    <value>Impossibile verificare a quali mod appartengono i file. {0}</value>
+  </data>
+  <data name="Maintenance.PauseModWork" xml:space="preserve">
+    <value>Completa o sospendi i download e le installazioni delle mod prima di modificare lo spazio di archiviazione.</value>
+  </data>
+  <data name="Maintenance.PendingDiagnostics" xml:space="preserve">
+    <value>Rapporti diagnostici in attesa</value>
+  </data>
+  <data name="Maintenance.PendingDiagnosticsDescription" xml:space="preserve">
+    <value>Rapporti e istantanee in attesa di revisione.</value>
+  </data>
+  <data name="Maintenance.PerformanceDescription" xml:space="preserve">
+    <value>Misurazioni delle prestazioni registrate.</value>
+  </data>
+  <data name="Maintenance.PerformanceReports" xml:space="preserve">
+    <value>Rapporti sulle prestazioni</value>
+  </data>
+  <data name="Maintenance.PlayerSaves" xml:space="preserve">
+    <value>Salvataggi del giocatore</value>
+  </data>
+  <data name="Maintenance.PlayerSavesDescription" xml:space="preserve">
+    <value>Seleziona slot di Memoria, salvataggi rapidi o automatici da eliminare definitivamente.</value>
+  </data>
+  <data name="Maintenance.ProtectedDescription" xml:space="preserve">
+    <value>File del motore, impostazioni, cataloghi e dati di ripristino. Apri le cartelle per esaminarli.</value>
+  </data>
+  <data name="Maintenance.ProtectedStorage" xml:space="preserve">
+    <value>Archiviazione protetta</value>
+  </data>
+  <data name="Maintenance.RebuildDescription" xml:space="preserve">
+    <value>Memoria può ricreare questi file. Il prossimo avvio o anteprima potrebbe richiedere più tempo.</value>
+  </data>
+  <data name="Maintenance.RebuildWarning" xml:space="preserve">
+    <value>Memoria ricreerà questi file quando necessario. Il prossimo avvio o anteprima potrebbe richiedere più tempo.</value>
+  </data>
+  <data name="Maintenance.RebuildableCaches" xml:space="preserve">
+    <value>Cache rigenerabili</value>
+  </data>
+  <data name="Maintenance.RecoveryDescription" xml:space="preserve">
+    <value>Macchine virtuali e dati di ripristino salvati.</value>
+  </data>
+  <data name="Maintenance.RecoveryFiles" xml:space="preserve">
+    <value>File di sistema e di ripristino</value>
+  </data>
+  <data name="Maintenance.Refresh" xml:space="preserve">
+    <value>Aggiorna</value>
+  </data>
+  <data name="Maintenance.RefreshRemaining" xml:space="preserve">
+    <value>Aggiorna per esaminare gli elementi rimanenti.</value>
+  </data>
+  <data name="Maintenance.RemoveFiles" xml:space="preserve">
+    <value>Rimuovi file</value>
+  </data>
+  <data name="Maintenance.RemoveInstalled" xml:space="preserve">
+    <value>Rimuovi le mod selezionate dall’installazione di gioco attualmente scelta nel launcher.</value>
+  </data>
+  <data name="Maintenance.RemovedFiles" xml:space="preserve">
+    <value>Liberati {0} rimuovendo {1:N0} file.</value>
+  </data>
+  <data name="Maintenance.RemovedMods" xml:space="preserve">
+    <value>Rimosse {0:N0} mod.</value>
+  </data>
+  <data name="Maintenance.RemovedOneFile" xml:space="preserve">
+    <value>Liberati {0} rimuovendo {1:N0} file.</value>
+  </data>
+  <data name="Maintenance.RemovedOneMod" xml:space="preserve">
+    <value>Rimossa {0:N0} mod.</value>
+  </data>
+  <data name="Maintenance.RemovingFrom" xml:space="preserve">
+    <value>Rimozione dei file selezionati da {0}…</value>
+  </data>
+  <data name="Maintenance.RemovingMod" xml:space="preserve">
+    <value>Rimozione di {0}…</value>
+  </data>
+  <data name="Maintenance.ResultIssues" xml:space="preserve">
+    <value>{0} Problemi segnalati: {1:N0}.
+{2}</value>
+  </data>
+  <data name="Maintenance.ReviewCaches" xml:space="preserve">
+    <value>Esamina le cache…</value>
+  </data>
+  <data name="Maintenance.ReviewDisposable" xml:space="preserve">
+    <value>Esamina i file eliminabili…</value>
+  </data>
+  <data name="Maintenance.ReviewInstructions" xml:space="preserve">
+    <value>Memoria non riconosce questi elementi. Seleziona solo file o cartelle che riconosci e vuoi eliminare definitivamente. I file protetti o creati dopo l’analisi verranno conservati.</value>
+  </data>
+  <data name="Maintenance.ReviewUntracked" xml:space="preserve">
+    <value>Esamina i file non tracciati…</value>
+  </data>
+  <data name="Maintenance.ReviewWarning" xml:space="preserve">
+    <value>Memoria non può identificare questi elementi. Potrebbero contenere file personali o risorse necessarie.</value>
+  </data>
+  <data name="Maintenance.SaveInstructions" xml:space="preserve">
+    <value>Seleziona i singoli salvataggi. Memoria non può recuperare i salvataggi eliminati o i relativi progressi.</value>
+  </data>
+  <data name="Maintenance.ScanFailed" xml:space="preserve">
+    <value>Impossibile calcolare lo spazio utilizzato. {0}</value>
+  </data>
+  <data name="Maintenance.SelectAll" xml:space="preserve">
+    <value>Seleziona tutti i file rimovibili</value>
+  </data>
+  <data name="Maintenance.SelectedSize" xml:space="preserve">
+    <value>Selezione: {0:N0} · {1}</value>
+  </data>
+  <data name="Maintenance.Settings" xml:space="preserve">
+    <value>Impostazioni</value>
+  </data>
+  <data name="Maintenance.SettingsDescription" xml:space="preserve">
+    <value>Preferenze del launcher e del gioco.</value>
+  </data>
+  <data name="Maintenance.ShowMore" xml:space="preserve">
+    <value>Mostra altri {0:N0} elementi</value>
+  </data>
+  <data name="Maintenance.SizeBytes" xml:space="preserve">
+    <value>{0:N0} B</value>
+  </data>
+  <data name="Maintenance.SizeGb" xml:space="preserve">
+    <value>{0:F2} GB</value>
+  </data>
+  <data name="Maintenance.SizeKb" xml:space="preserve">
+    <value>{0:F2} kB</value>
+  </data>
+  <data name="Maintenance.SizeMb" xml:space="preserve">
+    <value>{0:F2} MB</value>
+  </data>
+  <data name="Maintenance.SpecificSaves" xml:space="preserve">
+    <value>Elimina singoli salvataggi</value>
+  </data>
+  <data name="Maintenance.SpecificSavesDescription" xml:space="preserve">
+    <value>Scegli i singoli salvataggi. I relativi progressi verranno eliminati definitivamente.</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpoint" xml:space="preserve">
+    <value>Punto di ripresa autonomo</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpointDescription" xml:space="preserve">
+    <value>Una sessione di gioco salvata per riprendere Memoria.</value>
+  </data>
+  <data name="Maintenance.Stopped" xml:space="preserve">
+    <value>Manutenzione interrotta. {0}</value>
+  </data>
+  <data name="Maintenance.StorageMetadataTooLarge" xml:space="preserve">
+    <value>I metadati di archiviazione superano le dimensioni supportate.</value>
+  </data>
+  <data name="Maintenance.Title" xml:space="preserve">
+    <value>Manutenzione</value>
+  </data>
+  <data name="Maintenance.Unavailable" xml:space="preserve">
+    <value>Non disponibile</value>
+  </data>
+  <data name="Maintenance.UnidentifiedDescription" xml:space="preserve">
+    <value>Esamina i singoli elementi di cui Memoria non riconosce lo scopo.</value>
+  </data>
+  <data name="Maintenance.UninstallInstructions" xml:space="preserve">
+    <value>Seleziona le mod da disinstallare. Le mod richieste da un’altra mod installata restano protette anche se l’altra mod è disattivata.</value>
+  </data>
+  <data name="Maintenance.UntrackedDescription" xml:space="preserve">
+    <value>Memoria non riconosce questi file. Espandi le cartelle e seleziona solo gli elementi che riconosci e vuoi eliminare.</value>
+  </data>
+  <data name="Maintenance.UntrackedFiles" xml:space="preserve">
+    <value>Esamina i file non tracciati</value>
+  </data>
+  <data name="Maintenance.UnusedInstallation" xml:space="preserve">
+    <value>File di installazione delle mod inutilizzati</value>
+  </data>
+  <data name="Maintenance.UnusedInstallationDescription" xml:space="preserve">
+    <value>Vecchi file di preparazione e ripristino senza operazioni di installazione o recupero associate.</value>
+  </data>
+  <data name="Maintenance.UpdateSaves" xml:space="preserve">
+    <value>Salvataggi automatici di aggiornamento</value>
+  </data>
+  <data name="Maintenance.UpdateSavesDescription" xml:space="preserve">
+    <value>Sessioni di gioco conservate per il riavvio.</value>
+  </data>
+  <data name="Maintenance.UpdateStagingCache" xml:space="preserve">
+    <value>Cache di preparazione aggiornamenti</value>
+  </data>
+  <data name="Maintenance.Used" xml:space="preserve">
+    <value>{0} utilizzati.</value>
+  </data>
+  <data name="Maintenance.WorldTransfer" xml:space="preserve">
+    <value>Istantanee di cambio mondo</value>
+  </data>
+  <data name="Maintenance.WorldTransferDescription" xml:space="preserve">
+    <value>Dati temporanei usati per cambiare mondo.</value>
+  </data>
+  <data name="Mods.ActionRequested" xml:space="preserve">
+    <value>Azione richiesta: {0}.</value>
+  </data>
+  <data name="Mods.Active" xml:space="preserve">
+    <value>Attiva</value>
+  </data>
+  <data name="Mods.After" xml:space="preserve">
+    <value>Dopo</value>
+  </data>
+  <data name="Mods.AllCategories" xml:space="preserve">
+    <value>Tutte le categorie</value>
+  </data>
+  <data name="Mods.AllMods" xml:space="preserve">
+    <value>Tutte le mod</value>
+  </data>
+  <data name="Mods.ApplyingLanguage" xml:space="preserve">
+    <value>Applicazione della lingua…</value>
+  </data>
+  <data name="Mods.Back" xml:space="preserve">
+    <value>Indietro</value>
+  </data>
+  <data name="Mods.Before" xml:space="preserve">
+    <value>Prima</value>
+  </data>
+  <data name="Mods.Browse" xml:space="preserve">
+    <value>Sfoglia…</value>
+  </data>
+  <data name="Mods.BrowseCustomLocation" xml:space="preserve">
+    <value>Cerca una cartella personalizzata per le mod</value>
+  </data>
+  <data name="Mods.Cancel" xml:space="preserve">
+    <value>Annulla</value>
+  </data>
+  <data name="Mods.Cancelled" xml:space="preserve">
+    <value>Annullato</value>
+  </data>
+  <data name="Mods.CancellingLanguage" xml:space="preserve">
+    <value>Annullamento del cambio di lingua…</value>
+  </data>
+  <data name="Mods.Catalog" xml:space="preserve">
+    <value>Catalogo</value>
+  </data>
+  <data name="Mods.CatalogRefreshing" xml:space="preserve">
+    <value>Aggiornamento del catalogo</value>
+  </data>
+  <data name="Mods.Category" xml:space="preserve">
+    <value>Categoria della mod</value>
+  </data>
+  <data name="Mods.CategoryCount" xml:space="preserve">
+    <value>{0} ({1:N0})</value>
+  </data>
+  <data name="Mods.ChangeLanguageInGame" xml:space="preserve">
+    <value>Seleziona Lingua nel menu di gioco o chiudi il gioco prima di cambiare lingua.</value>
+  </data>
+  <data name="Mods.ChangeModFailed" xml:space="preserve">
+    <value>Impossibile modificare la mod</value>
+  </data>
+  <data name="Mods.ChangesBlocked" xml:space="preserve">
+    <value>modifiche bloccate</value>
+  </data>
+  <data name="Mods.ChangingLanguage" xml:space="preserve">
+    <value>Cambio della lingua del gioco</value>
+  </data>
+  <data name="Mods.CheckRequired" xml:space="preserve">
+    <value>Verifica necessaria</value>
+  </data>
+  <data name="Mods.CheckingDownload" xml:space="preserve">
+    <value>Verifica del download</value>
+  </data>
+  <data name="Mods.ChooseInstallation" xml:space="preserve">
+    <value>Scegli un’installazione per aprire la tua raccolta di mod.</value>
+  </data>
+  <data name="Mods.ChooseLanguage" xml:space="preserve">
+    <value>Scegli lingua…</value>
+  </data>
+  <data name="Mods.ChooseSupportedInstallation" xml:space="preserve">
+    <value>Scegli un’installazione con risorse linguistiche supportate.</value>
+  </data>
+  <data name="Mods.ClearFilters" xml:space="preserve">
+    <value>Azzera filtri</value>
+  </data>
+  <data name="Mods.Close" xml:space="preserve">
+    <value>Chiudi</value>
+  </data>
+  <data name="Mods.CollapseComponents" xml:space="preserve">
+    <value>Comprimi i componenti di Memoria</value>
+  </data>
+  <data name="Mods.CompareOriginal" xml:space="preserve">
+    <value>Confronto con il gioco originale…</value>
+  </data>
+  <data name="Mods.CompatibilityConflict" xml:space="preserve">
+    <value>conflitto di compatibilità</value>
+  </data>
+  <data name="Mods.ComponentCount" xml:space="preserve">
+    <value>Componenti: {0:N0}</value>
+  </data>
+  <data name="Mods.ConfirmDelete" xml:space="preserve">
+    <value>Eliminare la mod installata?</value>
+  </data>
+  <data name="Mods.ConfirmDeleteBody" xml:space="preserve">
+    <value>Eliminare definitivamente {0} dal disco?
+
+{1}</value>
+  </data>
+  <data name="Mods.CustomFolder" xml:space="preserve">
+    <value>Cartella personalizzata</value>
+  </data>
+  <data name="Mods.DefaultModTitle" xml:space="preserve">
+    <value>Mod</value>
+  </data>
+  <data name="Mods.DefaultModelSource" xml:space="preserve">
+    <value>Usa le risorse dei modelli dell’installazione selezionata.</value>
+  </data>
+  <data name="Mods.Delete" xml:space="preserve">
+    <value>Elimina</value>
+  </data>
+  <data name="Mods.DeleteArchive" xml:space="preserve">
+    <value>Elimina l’archivio scaricato</value>
+  </data>
+  <data name="Mods.DeleteFailed" xml:space="preserve">
+    <value>Impossibile completare l’eliminazione di {0}. {1}</value>
+  </data>
+  <data name="Mods.Deleted" xml:space="preserve">
+    <value>{0} è stato eliminato.</value>
+  </data>
+  <data name="Mods.Details" xml:space="preserve">
+    <value>Dettagli della mod</value>
+  </data>
+  <data name="Mods.DisableFailed" xml:space="preserve">
+    <value>disattivazione non riuscita</value>
+  </data>
+  <data name="Mods.Disabled" xml:space="preserve">
+    <value>Disattivata</value>
+  </data>
+  <data name="Mods.Disabling" xml:space="preserve">
+    <value>disattivazione…</value>
+  </data>
+  <data name="Mods.DownloadAndSelect" xml:space="preserve">
+    <value>Scarica e seleziona…</value>
+  </data>
+  <data name="Mods.DownloadCheck" xml:space="preserve">
+    <value>Scarica e verifica</value>
+  </data>
+  <data name="Mods.DownloadCheckRepair" xml:space="preserve">
+    <value>Scarica e verifica la riparazione</value>
+  </data>
+  <data name="Mods.DownloadCheckUpdate" xml:space="preserve">
+    <value>Scarica e verifica l’aggiornamento</value>
+  </data>
+  <data name="Mods.DownloadMissing" xml:space="preserve">
+    <value>Scarica componenti mancanti</value>
+  </data>
+  <data name="Mods.DownloadMissingCount" xml:space="preserve">
+    <value>Scarica componenti mancanti ({0:N0})</value>
+  </data>
+  <data name="Mods.DownloadUnpublished" xml:space="preserve">
+    <value>Non è stato pubblicato alcun download. Aggiorna il catalogo quando sei online.</value>
+  </data>
+  <data name="Mods.Downloaded" xml:space="preserve">
+    <value>Scaricato</value>
+  </data>
+  <data name="Mods.Downloading" xml:space="preserve">
+    <value>Download in corso</value>
+  </data>
+  <data name="Mods.DownloadingLanguages" xml:space="preserve">
+    <value>Download dei pacchetti lingua…</value>
+  </data>
+  <data name="Mods.Downloads" xml:space="preserve">
+    <value>Download</value>
+  </data>
+  <data name="Mods.DownloadsUnsupported" xml:space="preserve">
+    <value>I download non sono disponibili per l’installazione selezionata.</value>
+  </data>
+  <data name="Mods.East" xml:space="preserve">
+    <value>Est</value>
+  </data>
+  <data name="Mods.EnableFailed" xml:space="preserve">
+    <value>attivazione non riuscita</value>
+  </data>
+  <data name="Mods.Enabled" xml:space="preserve">
+    <value>Attiva</value>
+  </data>
+  <data name="Mods.Enabling" xml:space="preserve">
+    <value>Attivazione…</value>
+  </data>
+  <data name="Mods.EntryDetails" xml:space="preserve">
+    <value>Versione {0} · {1}
+Edizione: {2} · Lingua: {3}
+Origine: {4}</value>
+  </data>
+  <data name="Mods.ExpandComparison" xml:space="preserve">
+    <value>Ingrandisci confronto</value>
+  </data>
+  <data name="Mods.ExpandComponents" xml:space="preserve">
+    <value>Espandi i componenti di Memoria</value>
+  </data>
+  <data name="Mods.ExpandDetails" xml:space="preserve">
+    <value>Espandi dettagli</value>
+  </data>
+  <data name="Mods.Failed" xml:space="preserve">
+    <value>Non riuscito</value>
+  </data>
+  <data name="Mods.FallbackDescription" xml:space="preserve">
+    <value>Mod {0}</value>
+  </data>
+  <data name="Mods.FlightControls" xml:space="preserve">
+    <value>W/S Avanza/arretra · A/D Ruota · Maiusc+A/D Spostati di lato · Q Sali · E Scendi</value>
+  </data>
+  <data name="Mods.GameFolder" xml:space="preserve">
+    <value>Cartella del gioco</value>
+  </data>
+  <data name="Mods.GameLanguage" xml:space="preserve">
+    <value>Lingua del gioco</value>
+  </data>
+  <data name="Mods.ImageControls" xml:space="preserve">
+    <value>Trascina con il tasto centrale per ruotare · Maiusc + trascina per spostare · Ctrl + trascina o rotellina per lo zoom</value>
+  </data>
+  <data name="Mods.Inactive" xml:space="preserve">
+    <value>Non attiva</value>
+  </data>
+  <data name="Mods.IncludedWithEngine" xml:space="preserve">
+    <value>Questo componente è incluso nel motore.</value>
+  </data>
+  <data name="Mods.IncompatibleEdition" xml:space="preserve">
+    <value>Edizione incompatibile</value>
+  </data>
+  <data name="Mods.IncompleteRefresh" xml:space="preserve">
+    <value>L’aggiornamento del catalogo è incompleto. Vengono mostrati gli elenchi salvati e i pacchetti locali.</value>
+  </data>
+  <data name="Mods.InspectingPackage" xml:space="preserve">
+    <value>Controllo del pacchetto</value>
+  </data>
+  <data name="Mods.InspectionOnly" xml:space="preserve">
+    <value>Puoi esaminare questa installazione. Il motore non può avviarla.</value>
+  </data>
+  <data name="Mods.Install" xml:space="preserve">
+    <value>Installa</value>
+  </data>
+  <data name="Mods.InstallAnyway" xml:space="preserve">
+    <value>Installa comunque</value>
+  </data>
+  <data name="Mods.InstallLocation" xml:space="preserve">
+    <value>Percorso di installazione delle mod</value>
+  </data>
+  <data name="Mods.InstallLocationFailed" xml:space="preserve">
+    <value>Impossibile cambiare il percorso di installazione delle mod. {0}</value>
+  </data>
+  <data name="Mods.InstallModsIn" xml:space="preserve">
+    <value>Installa mod in</value>
+  </data>
+  <data name="Mods.Installed" xml:space="preserve">
+    <value>Installate</value>
+  </data>
+  <data name="Mods.InstallingLanguage" xml:space="preserve">
+    <value>Installazione del pacchetto lingua…</value>
+  </data>
+  <data name="Mods.JobInstalled" xml:space="preserve">
+    <value>Installata</value>
+  </data>
+  <data name="Mods.Language" xml:space="preserve">
+    <value>Lingua</value>
+  </data>
+  <data name="Mods.LanguageApplied" xml:space="preserve">
+    <value>Lingua applicata.</value>
+  </data>
+  <data name="Mods.LanguageApplyFailed" xml:space="preserve">
+    <value>Impossibile applicare la lingua alle traduzioni attive.</value>
+  </data>
+  <data name="Mods.LanguageArtworkMismatch" xml:space="preserve">
+    <value>{0}: la grafica non corrisponde a un’immagine originale supportata in questo profilo di risorse.</value>
+  </data>
+  <data name="Mods.LanguageBaseUnsupported" xml:space="preserve">
+    <value>Questa traduzione non ha una versione base supportata.</value>
+  </data>
+  <data name="Mods.LanguageBytes" xml:space="preserve">
+    <value>{0:N0} byte</value>
+  </data>
+  <data name="Mods.LanguageChangeFailed" xml:space="preserve">
+    <value>Impossibile cambiare la lingua del gioco</value>
+  </data>
+  <data name="Mods.LanguageCurrent" xml:space="preserve">
+    <value>Selezione attuale</value>
+  </data>
+  <data name="Mods.LanguageDownloadAvailable" xml:space="preserve">
+    <value>Download disponibile</value>
+  </data>
+  <data name="Mods.LanguageDownloadSizeUnknown" xml:space="preserve">
+    <value>Dimensione del download sconosciuta</value>
+  </data>
+  <data name="Mods.LanguageEngineUnknown" xml:space="preserve">
+    <value>La versione installata del motore Memoria è sconosciuta.</value>
+  </data>
+  <data name="Mods.LanguageHelp" xml:space="preserve">
+    <value>Scegli un’edizione originale o una traduzione per l’installazione selezionata.</value>
+  </data>
+  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
+    <value>Al momento i pacchetti Junction richiedono i dati di gioco Classic in inglese.</value>
+  </data>
+  <data name="Mods.LanguageKiB" xml:space="preserve">
+    <value>{0:N1} KiB</value>
+  </data>
+  <data name="Mods.LanguageMemberInUse" xml:space="preserve">
+    <value>versione installata in uso</value>
+  </data>
+  <data name="Mods.LanguageMemberInstalled" xml:space="preserve">
+    <value>installato</value>
+  </data>
+  <data name="Mods.LanguageMemberSizeUnknown" xml:space="preserve">
+    <value>dimensione sconosciuta</value>
+  </data>
+  <data name="Mods.LanguageMiB" xml:space="preserve">
+    <value>{0:N1} MiB</value>
+  </data>
+  <data name="Mods.LanguageMissingDependencies" xml:space="preserve">
+    <value>Mancano pacchetti lingua necessari o sono incompatibili.</value>
+  </data>
+  <data name="Mods.LanguageMissingOption" xml:space="preserve">
+    <value>La versione installata non dichiara questa opzione di lingua.</value>
+  </data>
+  <data name="Mods.LanguageNameChineseSimplified" xml:space="preserve">
+    <value>Cinese (semplificato)</value>
+  </data>
+  <data name="Mods.LanguageNameChineseTraditional" xml:space="preserve">
+    <value>Cinese (tradizionale)</value>
+  </data>
+  <data name="Mods.LanguageNameEnglish" xml:space="preserve">
+    <value>Inglese</value>
+  </data>
+  <data name="Mods.LanguageNameFrench" xml:space="preserve">
+    <value>Francese</value>
+  </data>
+  <data name="Mods.LanguageNameGerman" xml:space="preserve">
+    <value>Tedesco</value>
+  </data>
+  <data name="Mods.LanguageNameItalian" xml:space="preserve">
+    <value>Italiano</value>
+  </data>
+  <data name="Mods.LanguageNameJapanese" xml:space="preserve">
+    <value>Giapponese</value>
+  </data>
+  <data name="Mods.LanguageNameKorean" xml:space="preserve">
+    <value>Coreano</value>
+  </data>
+  <data name="Mods.LanguageNamePolish" xml:space="preserve">
+    <value>Polacco</value>
+  </data>
+  <data name="Mods.LanguageNamePortuguese" xml:space="preserve">
+    <value>Portoghese</value>
+  </data>
+  <data name="Mods.LanguageNameRussian" xml:space="preserve">
+    <value>Russo</value>
+  </data>
+  <data name="Mods.LanguageNameSpanish" xml:space="preserve">
+    <value>Spagnolo</value>
+  </data>
+  <data name="Mods.LanguageNativeAlternative" xml:space="preserve">
+    <value>{0} o {1}</value>
+  </data>
+  <data name="Mods.LanguageNativeBase" xml:space="preserve">
+    <value>Versione base: {0}</value>
+  </data>
+  <data name="Mods.LanguageNativeEdition" xml:space="preserve">
+    <value>{0} in {1}</value>
+  </data>
+  <data name="Mods.LanguageNeedsBase" xml:space="preserve">
+    <value>Richiede i dati di gioco {0}.</value>
+  </data>
+  <data name="Mods.LanguageNeedsEngine" xml:space="preserve">
+    <value>Richiede Memoria {0} o successivo.</value>
+  </data>
+  <data name="Mods.LanguageNoDownload" xml:space="preserve">
+    <value>Nessun download</value>
+  </data>
+  <data name="Mods.LanguageOriginal" xml:space="preserve">
+    <value>Originale</value>
+  </data>
+  <data name="Mods.LanguagePreparationFailed" xml:space="preserve">
+    <value>Impossibile preparare il pacchetto lingua per le risorse di gioco selezionate.</value>
+  </data>
+  <data name="Mods.LanguageProfileOpenFailed" xml:space="preserve">
+    <value>Impossibile aprire il profilo di gioco selezionato.</value>
+  </data>
+  <data name="Mods.LanguageSourceGame" xml:space="preserve">
+    <value>Gioco installato</value>
+  </data>
+  <data name="Mods.LanguageSourceMod" xml:space="preserve">
+    <value>Mod installata</value>
+  </data>
+  <data name="Mods.LanguageSwitchBase" xml:space="preserve">
+    <value>Cambia la versione base da {0}.</value>
+  </data>
+  <data name="Mods.LanguageTotalDownload" xml:space="preserve">
+    <value>Download totale: {0}</value>
+  </data>
+  <data name="Mods.LanguageTransferPackage" xml:space="preserve">
+    <value>Pacchetto: {0}</value>
+  </data>
+  <data name="Mods.LanguageTransferProgress" xml:space="preserve">
+    <value>{0:N1} / {1:N1} MiB · {2:P1}</value>
+  </data>
+  <data name="Mods.LanguageTransferReceived" xml:space="preserve">
+    <value>{0:N1} MiB ricevuti</value>
+  </data>
+  <data name="Mods.LanguageUnavailable" xml:space="preserve">
+    <value>La lingua non è disponibile per questa installazione.</value>
+  </data>
+  <data name="Mods.LanguageUnreviewedMapping" xml:space="preserve">
+    <value>Non è stata verificata l’associazione del download a un’opzione di lingua del pacchetto.</value>
+  </data>
+  <data name="Mods.LibraryIssues" xml:space="preserve">
+    <value>Problemi della libreria delle mod</value>
+  </data>
+  <data name="Mods.LibraryOpenFailed" xml:space="preserve">
+    <value>Impossibile aprire la libreria delle mod.</value>
+  </data>
+  <data name="Mods.LoadFailed" xml:space="preserve">
+    <value>caricamento non riuscito</value>
+  </data>
+  <data name="Mods.ManageInLanguage" xml:space="preserve">
+    <value>Gestisci questo pacchetto in Lingua.</value>
+  </data>
+  <data name="Mods.MatchingDownloads" xml:space="preserve">
+    <value>Download corrispondenti: {0:N0}</value>
+  </data>
+  <data name="Mods.MatchingMods" xml:space="preserve">
+    <value>Mod corrispondenti: {0:N0} · Download in attesa: {1:N0}</value>
+  </data>
+  <data name="Mods.Maximize" xml:space="preserve">
+    <value>Ingrandisci</value>
+  </data>
+  <data name="Mods.MemoriaFolder" xml:space="preserve">
+    <value>Cartella di Memoria</value>
+  </data>
+  <data name="Mods.ModelSourceFailed" xml:space="preserve">
+    <value>Impossibile selezionare le risorse dei modelli.</value>
+  </data>
+  <data name="Mods.ModelSourceHelp" xml:space="preserve">
+    <value>Scegli un’altra edizione installata per usare i suoi modelli e le sue texture compatibili. Script, lingua e regole provengono dall’installazione del gioco. La modifica si applica al prossimo avvio.</value>
+  </data>
+  <data name="Mods.NeedsAttention" xml:space="preserve">
+    <value>Richiede attenzione</value>
+  </data>
+  <data name="Mods.Next" xml:space="preserve">
+    <value>Successivo →</value>
+  </data>
+  <data name="Mods.NextPose" xml:space="preserve">
+    <value>Posa successiva</value>
+  </data>
+  <data name="Mods.NoChanges" xml:space="preserve">
+    <value>Non ci sono modifiche da confrontare.</value>
+  </data>
+  <data name="Mods.NoEligibleDownloads" xml:space="preserve">
+    <value>Non è possibile avviare alcun download. Seleziona un componente per conoscerne il motivo.</value>
+  </data>
+  <data name="Mods.NoMatchingDownloads" xml:space="preserve">
+    <value>Nessun download corrisponde ai filtri.</value>
+  </data>
+  <data name="Mods.NoMatchingMods" xml:space="preserve">
+    <value>Nessuna mod corrisponde ai filtri.</value>
+  </data>
+  <data name="Mods.NoUsableEntries" xml:space="preserve">
+    <value>Nessuna voce utilizzabile</value>
+  </data>
+  <data name="Mods.NoUsableUpdate" xml:space="preserve">
+    <value>aggiornamento inutilizzabile</value>
+  </data>
+  <data name="Mods.North" xml:space="preserve">
+    <value>Nord</value>
+  </data>
+  <data name="Mods.OfficialComponents" xml:space="preserve">
+    <value>Componenti ufficiali di Memoria</value>
+  </data>
+  <data name="Mods.OfficialMods" xml:space="preserve">
+    <value>Mod ufficiali</value>
+  </data>
+  <data name="Mods.OpenDownloadPage" xml:space="preserve">
+    <value>Apri la pagina di download</value>
+  </data>
+  <data name="Mods.OriginalMediaUnavailable" xml:space="preserve">
+    <value>Impossibile trovare il contenuto multimediale originale corrispondente.</value>
+  </data>
+  <data name="Mods.PackageMediaUnavailable" xml:space="preserve">
+    <value>Il contenuto multimediale del pacchetto non è disponibile.</value>
+  </data>
+  <data name="Mods.Pause" xml:space="preserve">
+    <value>Pausa</value>
+  </data>
+  <data name="Mods.Paused" xml:space="preserve">
+    <value>In pausa</value>
+  </data>
+  <data name="Mods.PlayMedia" xml:space="preserve">
+    <value>Riproduci</value>
+  </data>
+  <data name="Mods.PreparingInstallation" xml:space="preserve">
+    <value>Preparazione dell’installazione</value>
+  </data>
+  <data name="Mods.PreparingLanguage" xml:space="preserve">
+    <value>Preparazione della lingua e dei pacchetti richiesti…</value>
+  </data>
+  <data name="Mods.PreviewAudio" xml:space="preserve">
+    <value>Audio</value>
+  </data>
+  <data name="Mods.PreviewBattleArenas" xml:space="preserve">
+    <value>Arene di battaglia</value>
+  </data>
+  <data name="Mods.PreviewChanges" xml:space="preserve">
+    <value>Anteprima delle modifiche</value>
+  </data>
+  <data name="Mods.PreviewFields" xml:space="preserve">
+    <value>Scenari</value>
+  </data>
+  <data name="Mods.PreviewGameplay" xml:space="preserve">
+    <value>Dinamiche di gioco</value>
+  </data>
+  <data name="Mods.PreviewInventory" xml:space="preserve">
+    <value>Inventario</value>
+  </data>
+  <data name="Mods.PreviewLighting" xml:space="preserve">
+    <value>Illuminazione</value>
+  </data>
+  <data name="Mods.PreviewModels" xml:space="preserve">
+    <value>Modelli</value>
+  </data>
+  <data name="Mods.PreviewResources" xml:space="preserve">
+    <value>Risorse</value>
+  </data>
+  <data name="Mods.PreviewText" xml:space="preserve">
+    <value>Testo</value>
+  </data>
+  <data name="Mods.PreviewTextures" xml:space="preserve">
+    <value>Texture</value>
+  </data>
+  <data name="Mods.PreviewTitle" xml:space="preserve">
+    <value>{0} · Anteprima delle modifiche</value>
+  </data>
+  <data name="Mods.PreviewVideo" xml:space="preserve">
+    <value>Video</value>
+  </data>
+  <data name="Mods.PreviewWorldMap" xml:space="preserve">
+    <value>Mappa del mondo</value>
+  </data>
+  <data name="Mods.Previous" xml:space="preserve">
+    <value>← Precedente</value>
+  </data>
+  <data name="Mods.ProviderActionRequired" xml:space="preserve">
+    <value>Azione richiesta sul sito del fornitore</value>
+  </data>
+  <data name="Mods.PublishedSize" xml:space="preserve">
+    <value>Dimensione dichiarata</value>
+  </data>
+  <data name="Mods.Queued" xml:space="preserve">
+    <value>In coda</value>
+  </data>
+  <data name="Mods.ReadingChanges" xml:space="preserve">
+    <value>Lettura delle modifiche del pacchetto…</value>
+  </data>
+  <data name="Mods.ReadyToInstall" xml:space="preserve">
+    <value>Pronto per l’installazione</value>
+  </data>
+  <data name="Mods.Refresh" xml:space="preserve">
+    <value>Aggiorna</value>
+  </data>
+  <data name="Mods.RefreshLanguages" xml:space="preserve">
+    <value>Aggiorna lingue</value>
+  </data>
+  <data name="Mods.RefreshStaleEntries" xml:space="preserve">
+    <value>Aggiorna il catalogo prima di scaricare voci obsolete.</value>
+  </data>
+  <data name="Mods.RefreshingCatalog" xml:space="preserve">
+    <value>Aggiornamento del catalogo…</value>
+  </data>
+  <data name="Mods.RefreshingLanguages" xml:space="preserve">
+    <value>Aggiornamento dell’elenco delle lingue…</value>
+  </data>
+  <data name="Mods.ReleaseNotes" xml:space="preserve">
+    <value>Note di rilascio</value>
+  </data>
+  <data name="Mods.RepairRequired" xml:space="preserve">
+    <value>Riparazione necessaria</value>
+  </data>
+  <data name="Mods.ReplayMedia" xml:space="preserve">
+    <value>Riproduci di nuovo</value>
+  </data>
+  <data name="Mods.RequestedDownloads" xml:space="preserve">
+    <value>Download richiesti: {0:N0}.</value>
+  </data>
+  <data name="Mods.RequestedWithBlocked" xml:space="preserve">
+    <value>Download richiesti: {0:N0}. Non disponibili: {1:N0}.</value>
+  </data>
+  <data name="Mods.Requirements" xml:space="preserve">
+    <value>Requisiti</value>
+  </data>
+  <data name="Mods.ResizeList" xml:space="preserve">
+    <value>Ridimensiona l’elenco e i dettagli</value>
+  </data>
+  <data name="Mods.ResizeModList" xml:space="preserve">
+    <value>Ridimensiona l’elenco delle mod e i dettagli</value>
+  </data>
+  <data name="Mods.Resolving" xml:space="preserve">
+    <value>Ricerca dell’origine</value>
+  </data>
+  <data name="Mods.ResourceDetectionFailed" xml:space="preserve">
+    <value>Impossibile rilevare le lingue delle risorse installate: {0}</value>
+  </data>
+  <data name="Mods.RestoreSize" xml:space="preserve">
+    <value>Ripristina dimensioni</value>
+  </data>
+  <data name="Mods.Resume" xml:space="preserve">
+    <value>Riprendi</value>
+  </data>
+  <data name="Mods.Retry" xml:space="preserve">
+    <value>Riprova</value>
+  </data>
+  <data name="Mods.ReviewLanguageChange" xml:space="preserve">
+    <value>Verifica cambio lingua</value>
+  </data>
+  <data name="Mods.ReviewRequired" xml:space="preserve">
+    <value>richiede verifica</value>
+  </data>
+  <data name="Mods.RotateLeft" xml:space="preserve">
+    <value>Ruota a sinistra</value>
+  </data>
+  <data name="Mods.RotateRight" xml:space="preserve">
+    <value>Ruota a destra</value>
+  </data>
+  <data name="Mods.SameAsGame" xml:space="preserve">
+    <value>Come il gioco</value>
+  </data>
+  <data name="Mods.SavePreferenceFailed" xml:space="preserve">
+    <value>Impossibile salvare la preferenza.</value>
+  </data>
+  <data name="Mods.Search" xml:space="preserve">
+    <value>Cerca mod</value>
+  </data>
+  <data name="Mods.SearchPlaceholder" xml:space="preserve">
+    <value>Cerca mod…</value>
+  </data>
+  <data name="Mods.SeekCancelled" xml:space="preserve">
+    <value>Lo spostamento nella riproduzione è stato annullato.</value>
+  </data>
+  <data name="Mods.Seeking" xml:space="preserve">
+    <value>Spostamento… {0}</value>
+  </data>
+  <data name="Mods.SelectLanguage" xml:space="preserve">
+    <value>Seleziona…</value>
+  </data>
+  <data name="Mods.SelectLocalGameFolder" xml:space="preserve">
+    <value>Seleziona la cartella locale di un gioco installato.</value>
+  </data>
+  <data name="Mods.SelectLocalModFolder" xml:space="preserve">
+    <value>Seleziona una cartella locale per le mod.</value>
+  </data>
+  <data name="Mods.SelectModFolder" xml:space="preserve">
+    <value>Seleziona la cartella di installazione delle mod</value>
+  </data>
+  <data name="Mods.SelectModelSource" xml:space="preserve">
+    <value>Seleziona un’installazione di FINAL FANTASY VIII come origine dei modelli</value>
+  </data>
+  <data name="Mods.SettingNotSaved" xml:space="preserve">
+    <value>impostazione non salvata</value>
+  </data>
+  <data name="Mods.ShowChangeList" xml:space="preserve">
+    <value>Mostra elenco modifiche</value>
+  </data>
+  <data name="Mods.SoundAfter" xml:space="preserve">
+    <value>Audio · Dopo</value>
+  </data>
+  <data name="Mods.SoundBefore" xml:space="preserve">
+    <value>Audio · Prima</value>
+  </data>
+  <data name="Mods.South" xml:space="preserve">
+    <value>Sud</value>
+  </data>
+  <data name="Mods.Status" xml:space="preserve">
+    <value>Stato della mod</value>
+  </data>
+  <data name="Mods.Unavailable" xml:space="preserve">
+    <value>Non disponibile</value>
+  </data>
+  <data name="Mods.Uninstall" xml:space="preserve">
+    <value>Disinstalla</value>
+  </data>
+  <data name="Mods.UninstallLanguage" xml:space="preserve">
+    <value>Disinstalla…</value>
+  </data>
+  <data name="Mods.UninstallLanguageBody" xml:space="preserve">
+    <value>Rimuovere {0}? Verranno rimosse tutte le edizioni linguistiche incluse nel pacchetto.</value>
+  </data>
+  <data name="Mods.UninstallLanguageTitle" xml:space="preserve">
+    <value>Disinstalla pacchetto lingua</value>
+  </data>
+  <data name="Mods.UninstallPending" xml:space="preserve">
+    <value>Disinstallazione in attesa</value>
+  </data>
+  <data name="Mods.UnsupportedAddress" xml:space="preserve">
+    <value>L’indirizzo di questa pagina di download non è supportato.</value>
+  </data>
+  <data name="Mods.UnsupportedMetadata" xml:space="preserve">
+    <value>Metadati del catalogo non supportati</value>
+  </data>
+  <data name="Mods.UpdateAndSelect" xml:space="preserve">
+    <value>Aggiorna e seleziona…</value>
+  </data>
+  <data name="Mods.UpdateAvailable" xml:space="preserve">
+    <value>Aggiornamento disponibile</value>
+  </data>
+  <data name="Mods.UpdateFailed" xml:space="preserve">
+    <value>aggiornamento non riuscito</value>
+  </data>
+  <data name="Mods.UpdateTo" xml:space="preserve">
+    <value>Aggiorna a {0}</value>
+  </data>
+  <data name="Mods.Updating" xml:space="preserve">
+    <value>aggiornamento…</value>
+  </data>
+  <data name="Mods.UseGameMenu" xml:space="preserve">
+    <value>Mentre il gioco è in esecuzione, apri Mod dal menu di gioco.</value>
+  </data>
+  <data name="Mods.UseItem" xml:space="preserve">
+    <value>Usa oggetto</value>
+  </data>
+  <data name="Mods.UserDataFolder" xml:space="preserve">
+    <value>Dati utente</value>
+  </data>
+  <data name="Mods.VerifyingLanguage" xml:space="preserve">
+    <value>Verifica del pacchetto lingua…</value>
+  </data>
+  <data name="Mods.VersionMismatch" xml:space="preserve">
+    <value>Versione non corrispondente</value>
+  </data>
+  <data name="Mods.ViewIssues" xml:space="preserve">
+    <value>Mostra problemi</value>
+  </data>
+  <data name="Mods.WaitingToApply" xml:space="preserve">
+    <value>In attesa di applicazione</value>
+  </data>
+  <data name="Mods.WaitingToRetry" xml:space="preserve">
+    <value>In attesa di riprovare</value>
+  </data>
+  <data name="Mods.WaitingToUninstall" xml:space="preserve">
+    <value>In attesa di disinstallazione</value>
+  </data>
+  <data name="Mods.West" xml:space="preserve">
+    <value>Ovest</value>
+  </data>
+  <data name="Updates.AdvancedInGame" xml:space="preserve">
+    <value>Impostazioni avanzate nel gioco</value>
+  </data>
+  <data name="Updates.AlreadyInstalled" xml:space="preserve">
+    <value>Questa build è già installata.</value>
+  </data>
+  <data name="Updates.AutomaticStopped" xml:space="preserve">
+    <value>Aggiornamento automatico interrotto: {0}
+Termina la partita, chiudi il gioco e installa l’aggiornamento. Il pacchetto scaricato è stato conservato.</value>
+  </data>
+  <data name="Updates.CancelDownload" xml:space="preserve">
+    <value>Annulla download</value>
+  </data>
+  <data name="Updates.Cancelled" xml:space="preserve">
+    <value>Download annullato. Il gioco installato rimane disponibile.</value>
+  </data>
+  <data name="Updates.CancelledOffline" xml:space="preserve">
+    <value>Download annullato. Il gioco installato resta disponibile offline.</value>
+  </data>
+  <data name="Updates.CheckFailed" xml:space="preserve">
+    <value>Impossibile verificare gli aggiornamenti: {0} Puoi continuare a giocare offline. Seleziona Ultima versione per riprovare.</value>
+  </data>
+  <data name="Updates.CheckOfficialFailed" xml:space="preserve">
+    <value>Impossibile verificare le mod ufficiali. {0}</value>
+  </data>
+  <data name="Updates.Checking" xml:space="preserve">
+    <value>Ricerca di aggiornamenti…</value>
+  </data>
+  <data name="Updates.CheckingOfficial" xml:space="preserve">
+    <value>Verifica delle mod ufficiali…</value>
+  </data>
+  <data name="Updates.CheckingSelected" xml:space="preserve">
+    <value>Verifica della versione selezionata…</value>
+  </data>
+  <data name="Updates.ChooseInstallation" xml:space="preserve">
+    <value>Scegli un’installazione per verificare le mod ufficiali.</value>
+  </data>
+  <data name="Updates.ChooseRelease" xml:space="preserve">
+    <value>Scegli un’altra versione</value>
+  </data>
+  <data name="Updates.ChooseTag" xml:space="preserve">
+    <value>Scegli un tag. Le versioni sono ordinate per data dell’ultimo aggiornamento.</value>
+  </data>
+  <data name="Updates.ClosingGame" xml:space="preserve">
+    <value>Salvataggio confermato. Chiusura del gioco…</value>
+  </data>
+  <data name="Updates.CompatibilityMismatch" xml:space="preserve">
+    <value>La versione di compatibilità del motore scaricato non corrisponde al feed degli aggiornamenti.</value>
+  </data>
+  <data name="Updates.Development" xml:space="preserve">
+    <value>Build di sviluppo</value>
+  </data>
+  <data name="Updates.Download" xml:space="preserve">
+    <value>Scarica {0}</value>
+  </data>
+  <data name="Updates.DownloadPrompt" xml:space="preserve">
+    <value>Scaricare {0} ({1:F1} MiB)?
+
+Build attuale: {2}
+Puoi continuare a giocare durante il download. Verrà chiesta conferma prima del riavvio per l’installazione. Scegliendo un’altra versione potresti installare una build precedente. Mod, salvataggi e impostazioni vengono conservati.</value>
+  </data>
+  <data name="Updates.Downloading" xml:space="preserve">
+    <value>Download dell’aggiornamento — {0:P0}</value>
+  </data>
+  <data name="Updates.DownloadingVerify" xml:space="preserve">
+    <value>Download e verifica dell’aggiornamento…</value>
+  </data>
+  <data name="Updates.Failed" xml:space="preserve">
+    <value>Aggiornamento non riuscito: {0}</value>
+  </data>
+  <data name="Updates.IdentityMismatch" xml:space="preserve">
+    <value>L’identità della build scaricata non corrisponde ai metadati della versione. Cerca nuovamente gli aggiornamenti.</value>
+  </data>
+  <data name="Updates.InstallFailed" xml:space="preserve">
+    <value>Impossibile installare l’aggiornamento.</value>
+  </data>
+  <data name="Updates.InstallTitle" xml:space="preserve">
+    <value>Memoria — installa aggiornamento</value>
+  </data>
+  <data name="Updates.Installed" xml:space="preserve">
+    <value>Installata: {0} ({1})</value>
+  </data>
+  <data name="Updates.KeptForLater" xml:space="preserve">
+    <value>Pacchetto scaricato e conservato. Seleziona di nuovo questa versione per installarla senza riscaricarla.</value>
+  </data>
+  <data name="Updates.LatestAvailable" xml:space="preserve">
+    <value>Ultima versione: {0} | {1:g} | disponibile</value>
+  </data>
+  <data name="Updates.LatestInstalled" xml:space="preserve">
+    <value>Ultima versione: {0} | {1:g} | installata</value>
+  </data>
+  <data name="Updates.LatestRelease" xml:space="preserve">
+    <value>Ultima versione</value>
+  </data>
+  <data name="Updates.LoadFailed" xml:space="preserve">
+    <value>Impossibile caricare le versioni: {0} Disattiva e riattiva il selettore per riprovare.</value>
+  </data>
+  <data name="Updates.Loading" xml:space="preserve">
+    <value>Caricamento delle versioni disponibili…</value>
+  </data>
+  <data name="Updates.ManageRunning" xml:space="preserve">
+    <value>Memoria è già in esecuzione. Apri Mod dalla schermata del titolo o dal menu di gioco per gestire le mod ufficiali. Chiudi il gioco prima di gestire un’altra installazione.</value>
+  </data>
+  <data name="Updates.ManageTitle" xml:space="preserve">
+    <value>Memoria — gestisci mod</value>
+  </data>
+  <data name="Updates.NightlyPrompt" xml:space="preserve">
+    <value>Durante il download è uscita una nuova build notturna. Scaricare {0} ({1:F1} MiB)?</value>
+  </data>
+  <data name="Updates.NightlyTitle" xml:space="preserve">
+    <value>Memoria — build notturna aggiornata</value>
+  </data>
+  <data name="Updates.NoConnection" xml:space="preserve">
+    <value>Il gioco in esecuzione non dispone di una connessione di aggiornamento.</value>
+  </data>
+  <data name="Updates.NoReleases" xml:space="preserve">
+    <value>Non è stata pubblicata alcuna versione.</value>
+  </data>
+  <data name="Updates.NoTextResources" xml:space="preserve">
+    <value>Nell’installazione selezionata non sono state trovate risorse di testo supportate.</value>
+  </data>
+  <data name="Updates.NonePublished" xml:space="preserve">
+    <value>Ultima versione: nessuna build pubblicata.</value>
+  </data>
+  <data name="Updates.OfficialAttention" xml:space="preserve">
+    <value>La copia installata richiede attenzione · {0}</value>
+  </data>
+  <data name="Updates.OfficialBytes" xml:space="preserve">
+    <value>{0:N0} byte</value>
+  </data>
+  <data name="Updates.OfficialCached" xml:space="preserve">
+    <value>Impossibile verificare le mod ufficiali. Vengono mostrate le informazioni salvate.</value>
+  </data>
+  <data name="Updates.OfficialCurrent" xml:space="preserve">
+    <value>Le mod ufficiali sono aggiornate</value>
+  </data>
+  <data name="Updates.OfficialDetails" xml:space="preserve">
+    <value>Dettagli delle mod ufficiali</value>
+  </data>
+  <data name="Updates.OfficialInstalled" xml:space="preserve">
+    <value>Versione installata: {0}</value>
+  </data>
+  <data name="Updates.OfficialKib" xml:space="preserve">
+    <value>{0:N1} KiB</value>
+  </data>
+  <data name="Updates.OfficialLatest" xml:space="preserve">
+    <value>Ultima versione: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialLegacy" xml:space="preserve">
+    <value>Copia precedente installata · versione sconosciuta</value>
+  </data>
+  <data name="Updates.OfficialMib" xml:space="preserve">
+    <value>{0:N1} MiB</value>
+  </data>
+  <data name="Updates.OfficialNew" xml:space="preserve">
+    <value>Nuove mod ufficiali disponibili: {0}</value>
+  </data>
+  <data name="Updates.OfficialNewBlocked" xml:space="preserve">
+    <value>Nuove mod ufficiali: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialNewRequire" xml:space="preserve">
+    <value>Nuove mod ufficiali che richiedono Memoria {1} o successiva: {0}</value>
+  </data>
+  <data name="Updates.OfficialNoRelease" xml:space="preserve">
+    <value>Nessuna versione elencata</value>
+  </data>
+  <data name="Updates.OfficialNotInstalled" xml:space="preserve">
+    <value>Non installata</value>
+  </data>
+  <data name="Updates.OfficialOneNew" xml:space="preserve">
+    <value>1 nuova mod ufficiale disponibile</value>
+  </data>
+  <data name="Updates.OfficialOneNewBlocked" xml:space="preserve">
+    <value>1 nuova mod ufficiale · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneNewRequires" xml:space="preserve">
+    <value>1 nuova mod ufficiale richiede Memoria {0} o successiva</value>
+  </data>
+  <data name="Updates.OfficialOneUpdate" xml:space="preserve">
+    <value>1 aggiornamento di una mod disponibile</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateBlocked" xml:space="preserve">
+    <value>1 aggiornamento di una mod · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateRequires" xml:space="preserve">
+    <value>1 aggiornamento di una mod richiede Memoria {0} o successiva</value>
+  </data>
+  <data name="Updates.OfficialRequires" xml:space="preserve">
+    <value>Richiede Memoria {0} o successiva.</value>
+  </data>
+  <data name="Updates.OfficialReviewed" xml:space="preserve">
+    <value>Modifiche alle mod ufficiali già viste</value>
+  </data>
+  <data name="Updates.OfficialStaged" xml:space="preserve">
+    <value>{0} pronta · riavvio necessario</value>
+  </data>
+  <data name="Updates.OfficialSupportsEngine" xml:space="preserve">
+    <value>Compatibile con il gioco selezionato e il motore installato</value>
+  </data>
+  <data name="Updates.OfficialSupportsTarget" xml:space="preserve">
+    <value>Supporta l’edizione e la lingua selezionate</value>
+  </data>
+  <data name="Updates.OfficialTitle" xml:space="preserve">
+    <value>Memoria — mod ufficiali</value>
+  </data>
+  <data name="Updates.OfficialUnknownEngine" xml:space="preserve">
+    <value>La versione del motore Memoria installato è sconosciuta.</value>
+  </data>
+  <data name="Updates.OfficialUpdates" xml:space="preserve">
+    <value>Aggiornamenti di mod disponibili: {0}</value>
+  </data>
+  <data name="Updates.OfficialUpdatesBlocked" xml:space="preserve">
+    <value>Aggiornamenti di mod: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialUpdatesRequire" xml:space="preserve">
+    <value>Aggiornamenti di mod che richiedono Memoria {1} o successiva: {0}</value>
+  </data>
+  <data name="Updates.OfficialWrongTarget" xml:space="preserve">
+    <value>Questo componente non è disponibile per questa edizione del gioco o lingua.</value>
+  </data>
+  <data name="Updates.RefreshMods" xml:space="preserve">
+    <value>Aggiorna elenco mod</value>
+  </data>
+  <data name="Updates.RestartGame" xml:space="preserve">
+    <value>L’aggiornamento è pronto. Riavviare il gioco ora?
+
+Memoria creerà un salvataggio automatico separato, installerà l’aggiornamento e ricaricherà il salvataggio al riavvio. Scegli No per continuare a giocare. Il pacchetto scaricato verrà conservato.</value>
+  </data>
+  <data name="Updates.RestartLauncher" xml:space="preserve">
+    <value>L’aggiornamento è pronto. Riavviare Memoria per installarlo ora?
+
+Scegli No per conservare il pacchetto per dopo.</value>
+  </data>
+  <data name="Updates.RestartTitle" xml:space="preserve">
+    <value>Memoria — riavvio per aggiornamento</value>
+  </data>
+  <data name="Updates.ResumeFailed" xml:space="preserve">
+    <value>Impossibile riprendere il gioco dopo la richiesta di aggiornamento fallita: {0}</value>
+  </data>
+  <data name="Updates.ReviewFailed" xml:space="preserve">
+    <value>Impossibile contrassegnare come viste le modifiche alle mod ufficiali. {0}</value>
+  </data>
+  <data name="Updates.SavedDetails" xml:space="preserve">
+    <value>Informazioni salvate · {0}
+
+{1}</value>
+  </data>
+  <data name="Updates.Saving" xml:space="preserve">
+    <value>Richiesta di salvataggio al gioco prima dell’aggiornamento…</value>
+  </data>
+  <data name="Updates.SelectedUnavailable" xml:space="preserve">
+    <value>La versione selezionata non è più disponibile.</value>
+  </data>
+  <data name="Updates.StartingInstaller" xml:space="preserve">
+    <value>Avvio del programma di installazione. Memoria si riavvierà automaticamente…</value>
+  </data>
+  <data name="Updates.UnknownGameDirectory" xml:space="preserve">
+    <value>La cartella del gioco in esecuzione è sconosciuta.</value>
+  </data>
+  <data name="Updates.UpdateTo" xml:space="preserve">
+    <value>Aggiorna a {0}</value>
+  </data>
+  <data name="Updates.Validating" xml:space="preserve">
+    <value>Verifica del pacchetto e preparazione dell’installazione…</value>
+  </data>
+</root>

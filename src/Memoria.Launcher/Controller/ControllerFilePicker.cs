@@ -22,12 +22,12 @@ internal sealed class ControllerFilePicker : Window
         private string PathSeparator => System.IO.Path.EndsInDirectorySeparator(Path) ? string.Empty : System.IO.Path.DirectorySeparatorChar.ToString();
     }
 
-    private readonly TextBlock location = new() { Text = "File system", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
+    private readonly TextBlock location = new() { Text = Ui.Get("Dialogs.FileSystem"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
     private readonly ListBox entries = new() { SelectionMode = SelectionMode.Single };
-    private readonly TextBox fileName = new() { Watermark = "File name", Margin = new Thickness(0, 8, 0, 0) };
+    private readonly TextBox fileName = new() { Watermark = Ui.Get("Dialogs.FileName"), Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-    private readonly Button up = new() { Content = "Up", IsEnabled = false };
-    private readonly Button open = new() { Content = "Open", IsDefault = true, IsEnabled = false };
+    private readonly Button up = new() { Content = Ui.Get("Dialogs.Up"), IsEnabled = false };
+    private readonly Button open = new() { Content = Ui.Get("Dialogs.Open"), IsDefault = true, IsEnabled = false };
     private readonly Button accept = new() { IsEnabled = false };
     private readonly PickerMode mode;
     private string? currentDirectory;
@@ -46,15 +46,16 @@ internal sealed class ControllerFilePicker : Window
 
         fileName.Text = suggestedFileName;
         fileName.IsVisible = mode == PickerMode.SaveFile;
-        accept.Content = mode == PickerMode.SaveFile ? "Save" : "Use this folder";
+        accept.Content = mode == PickerMode.SaveFile ? Ui.Get("Dialogs.Save") : Ui.Get("Dialogs.UseFolder");
         accept.IsVisible = mode != PickerMode.OpenFile;
 
-        Button cancel = new() { Content = "Cancel", IsCancel = true };
-        StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Margin = new Thickness(0, 12, 0, 0) };
-        buttons.Children.Add(up);
-        buttons.Children.Add(open);
-        buttons.Children.Add(accept);
-        buttons.Children.Add(cancel);
+        Button cancel = new() { Content = Ui.Get("Dialogs.Cancel"), IsCancel = true };
+        WrapPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        foreach (Button button in new[] { up, open, accept, cancel })
+        {
+            button.Margin = new Thickness(4, 4, 0, 0);
+            buttons.Children.Add(button);
+        }
 
         Grid layout = new() { RowDefinitions = new RowDefinitions("Auto,*,Auto,Auto,Auto"), Margin = new Thickness(20) };
         Grid.SetRow(entries, 1);
@@ -122,18 +123,18 @@ internal sealed class ControllerFilePicker : Window
         string name = fileName.Text?.Trim() ?? string.Empty;
         if (name.Length == 0 || name.EndsWith('.') || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
-            status.Text = "Enter a valid file name.";
+            status.Text = Ui.Get("Dialogs.InvalidFileName");
             return;
         }
 
         string path = Path.Combine(currentDirectory, Path.HasExtension(name) ? name : name + ".json");
         if (Directory.Exists(path))
         {
-            status.Text = "A folder already has that name.";
+            status.Text = Ui.Get("Dialogs.FolderNameTaken");
             return;
         }
 
-        if (!File.Exists(path) || await LauncherDialogs.ConfirmAsync(this, "Replace profile file?", $"Replace the existing file {Path.GetFileName(path)}?"))
+        if (!File.Exists(path) || await LauncherDialogs.ConfirmAsync(this, Ui.Get("Dialogs.ReplaceProfileTitle"), Ui.Get("Dialogs.ReplaceProfile", Path.GetFileName(path))))
         {
             Close(path);
         }
@@ -147,7 +148,7 @@ internal sealed class ControllerFilePicker : Window
         }
 
         loading = true;
-        status.Text = "Reading location…";
+        status.Text = Ui.Get("Dialogs.ReadingLocation");
         try
         {
             bool includeFiles = mode == PickerMode.OpenFile;
@@ -158,18 +159,18 @@ internal sealed class ControllerFilePicker : Window
             }
 
             currentDirectory = path;
-            location.Text = path ?? "File system";
+            location.Text = path ?? Ui.Get("Dialogs.FileSystem");
             entries.ItemsSource = listing;
             entries.SelectedIndex = listing.Length == 0 ? -1 : 0;
             up.IsEnabled = path is not null;
             accept.IsEnabled = path is not null;
-            status.Text = listing.Length == 0 ? includeFiles ? "No files or folders here." : "No folders to open." : string.Empty;
+            status.Text = listing.Length == 0 ? includeFiles ? Ui.Get("Dialogs.EmptyLocation") : Ui.Get("Dialogs.NoFolders") : string.Empty;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             if (!closed)
             {
-                status.Text = $"Could not read location. {exception.Message}";
+                status.Text = Ui.Get("Dialogs.ReadLocationFailed", exception.Message);
             }
         }
         finally

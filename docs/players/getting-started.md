@@ -9,6 +9,12 @@
 
 The release includes the .NET runtimes it needs. Remastered support is experimental. The English edition has a verified opening route from New Game into the classroom. See [Remastered resources](../developers/remastered-resources.md).
 
+## Launcher language
+
+The launcher follows your system language by default and uses English if that language is unavailable. Open **Settings → Interface language** to choose English, French, German, Spanish, Italian, Japanese, or Russian. The launcher saves your choice and applies it the next time it opens. Select **Restart launcher now** to apply it immediately.
+
+To change the game's language or install a translation, use the language selector on **Play**.
+
 ## Manage storage
 
 Open **Maintenance** in the launcher to see how much space Memoria uses. Expand a section to inspect locations, and use **Open folder** to browse them in the file manager. Close the game before clearing files or uninstalling mods.

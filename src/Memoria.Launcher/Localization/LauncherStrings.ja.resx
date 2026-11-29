@@ -1,0 +1,2449 @@
+<?xml version='1.0' encoding='utf-8'?>
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="Core.AchievementsHelp" xml:space="preserve">
+    <value>実績をローカルに保存すると、Steam や GOG への接続が無効になります。</value>
+  </data>
+  <data name="Core.AlreadyOpen" xml:space="preserve">
+    <value>このインストールの Memoria ランチャーはすでに開いています。</value>
+  </data>
+  <data name="Core.Appearance" xml:space="preserve">
+    <value>外観</value>
+  </data>
+  <data name="Core.AppearanceHelp" xml:space="preserve">
+    <value>システム設定に従うか、ランチャーのテーマを選びます。</value>
+  </data>
+  <data name="Core.AppearanceTip" xml:space="preserve">
+    <value>「システム」は OS の外観設定に従います。変更はすぐに適用されます。</value>
+  </data>
+  <data name="Core.AutoBackend" xml:space="preserve">
+    <value>自動</value>
+  </data>
+  <data name="Core.Browse" xml:space="preserve">
+    <value>参照…</value>
+  </data>
+  <data name="Core.CancelScan" xml:space="preserve">
+    <value>検索をキャンセル</value>
+  </data>
+  <data name="Core.CancelSetup" xml:space="preserve">
+    <value>セットアップをキャンセル</value>
+  </data>
+  <data name="Core.CheckingFfmpeg" xml:space="preserve">
+    <value>FFmpeg を確認中…</value>
+  </data>
+  <data name="Core.ChooseAndPlay" xml:space="preserve">
+    <value>ゲームフォルダーを選び、「プレイ」を押してください。「参照」からフォルダーを手動で選べます。</value>
+  </data>
+  <data name="Core.ChooseFf8Folder" xml:space="preserve">
+    <value>FINAL FANTASY VIII のインストールフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.ChooseFf8Installation" xml:space="preserve">
+    <value>プレイする FINAL FANTASY VIII のインストールを選んでください。</value>
+  </data>
+  <data name="Core.ChooseInstallation" xml:space="preserve">
+    <value>インストール済みのゲームを選択</value>
+  </data>
+  <data name="Core.ClassicMissing" xml:space="preserve">
+    <value>選んだインストールに {0} がありません。英語版 Steam（2013）の完全なフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.CloseAfterLaunch" xml:space="preserve">
+    <value>ゲーム起動後にランチャーを閉じる</value>
+  </data>
+  <data name="Core.CloseBusy" xml:space="preserve">
+    <value>ランチャーを閉じる前に、処理が完了するまで待つか、ゲームを終了してください。</value>
+  </data>
+  <data name="Core.Copy" xml:space="preserve">
+    <value>コピー</value>
+  </data>
+  <data name="Core.Cut" xml:space="preserve">
+    <value>切り取り</value>
+  </data>
+  <data name="Core.Engine" xml:space="preserve">
+    <value>エンジン</value>
+  </data>
+  <data name="Core.EngineName" xml:space="preserve">
+    <value>Memoria エンジン</value>
+  </data>
+  <data name="Core.Ff7Choice" xml:space="preserve">
+    <value>FINAL FANTASY VII · 実験的</value>
+  </data>
+  <data name="Core.Ff7Title" xml:space="preserve">
+    <value>Memoria — FINAL FANTASY VII（実験的）</value>
+  </data>
+  <data name="Core.Ff8FilesRequired" xml:space="preserve">
+    <value>FF8_EN.exe と Data/lang-en を含む英語版 Steam（2013）、または main.zzz、other.zzz、FFVIII_EFIGS.dll を含む英語版 Steam Remastered のファイルを選んでください。Remastered への対応は一部に限られます。</value>
+  </data>
+  <data name="Core.Ff8HeroEyebrow" xml:space="preserve">
+    <value>旅は続く</value>
+  </data>
+  <data name="Core.Ff8HeroSubtitle" xml:space="preserve">
+    <value>あなたの世界。あなたの思い出。</value>
+  </data>
+  <data name="Core.Ff8InstallationHelp" xml:space="preserve">
+    <value>英語版 Steam（2013）または Remastered。Remastered への対応は一部に限られます。</value>
+  </data>
+  <data name="Core.FfmpegCancelled" xml:space="preserve">
+    <value>FFmpeg のセットアップをキャンセルしました。</value>
+  </data>
+  <data name="Core.FfmpegCancelledHelp" xml:space="preserve">
+    <value>FFmpeg のセットアップをキャンセルしました。セットアップはいつでも再開できます。</value>
+  </data>
+  <data name="Core.FfmpegCancelling" xml:space="preserve">
+    <value>FFmpeg のセットアップをキャンセル中…</value>
+  </data>
+  <data name="Core.FfmpegChecksums" xml:space="preserve">
+    <value>FFmpeg のチェックサムを取得中…</value>
+  </data>
+  <data name="Core.FfmpegCompiling" xml:space="preserve">
+    <value>FFmpeg をコンパイル中です。数分かかります…</value>
+  </data>
+  <data name="Core.FfmpegComplete" xml:space="preserve">
+    <value>FFmpeg がインストールされ、使用できる状態です。</value>
+  </data>
+  <data name="Core.FfmpegConfiguring" xml:space="preserve">
+    <value>FFmpeg の LGPL ビルドを構成中…</value>
+  </data>
+  <data name="Core.FfmpegDownloadPrompt" xml:space="preserve">
+    <value>ムービーや差し替え音声の再生用に {0} をダウンロードして検証しますか？
+
+取得元：{1}
+インストール先：{2}
+
+FFmpeg はサードパーティー製の独立した LGPL 依存コンポーネントです。ライセンス情報はツールと共に保存されます。キャンセルするとランチャーに戻ります。</value>
+  </data>
+  <data name="Core.FfmpegDownloadStarting" xml:space="preserve">
+    <value>FFmpeg をダウンロードして検証します。ダウンロードには数分かかることがあります。</value>
+  </data>
+  <data name="Core.FfmpegDownloading" xml:space="preserve">
+    <value>FFmpeg をダウンロード中 — {0:F1} MiB 受信済み</value>
+  </data>
+  <data name="Core.FfmpegDownloadingTotal" xml:space="preserve">
+    <value>FFmpeg をダウンロード中 — {0:P0} · {1:F1} / {2:F1} MiB</value>
+  </data>
+  <data name="Core.FfmpegExtracting" xml:space="preserve">
+    <value>FFmpeg を展開中…</value>
+  </data>
+  <data name="Core.FfmpegFailed" xml:space="preserve">
+    <value>FFmpeg のセットアップに失敗しました。</value>
+  </data>
+  <data name="Core.FfmpegInstallError" xml:space="preserve">
+    <value>FFmpeg をインストールできませんでした：{0}</value>
+  </data>
+  <data name="Core.FfmpegLicenseError" xml:space="preserve">
+    <value>{0} では GPL または非フリーのコンポーネントが有効です。Memoria には --enable-gpl と --enable-nonfree を使わない LGPL ビルドが必要です。別のツール一式を選ぶか、ランチャーの検証付きセットアップを使ってください。</value>
+  </data>
+  <data name="Core.FfmpegMacPrebuiltPrompt" xml:space="preserve">
+    <value>macOS 用のビルド済み LGPL 版 FFmpeg {0} をダウンロードして検証しますか？
+
+取得元：{1}（SHA-256 固定）
+対応するソースコード：{2}
+インストール先：{3}
+
+FFmpeg はサードパーティー製の独立した LGPL 依存コンポーネントです。ライセンス情報とビルド情報はツールと共に保存されます。ダウンロードや検証に失敗した場合は、ソースからビルドできます。キャンセルするとランチャーに戻ります。</value>
+  </data>
+  <data name="Core.FfmpegMacSourceInstead" xml:space="preserve">
+    <value>代わりに公式リリースのソースから FFmpeg {0} をビルドしますか？</value>
+  </data>
+  <data name="Core.FfmpegMacSourceNow" xml:space="preserve">
+    <value>公式リリースのソースから FFmpeg {0} をビルドしますか？</value>
+  </data>
+  <data name="Core.FfmpegMacSourcePrompt" xml:space="preserve">
+    <value>{0}
+
+取得元：{1}（SHA-256 検証済み）
+インストール先：{2}
+
+ビルドには Xcode Command Line Tools が必要で、数分かかります。未導入の場合は macOS がインストールを案内します。LGPL のコンポーネントのみを有効にし、--enable-gpl と --enable-nonfree は使用しません。ライセンス情報はツールと共に保存されます。キャンセルするとランチャーに戻ります。</value>
+  </data>
+  <data name="Core.FfmpegManual" xml:space="preserve">
+    <value>FFmpeg を使った動画再生と差し替え音声のデコードを無効にして続行します。
+手動インストール：{0}
+{1} を次の場所に置いてください。
+{2}
+著作権、ライセンスなどの情報をツールと共に保存してください。ビルド設定を表示し、GPL や非フリーのコンポーネントを有効にしていない {3} ネイティブ版を使ってください。Unix では両方のツールに実行権限を付与してください。ムービー付きの場面では FFmpeg が必要になる場合があります。</value>
+  </data>
+  <data name="Core.FfmpegManualDownload" xml:space="preserve">
+    <value>{1} から {0}（x64、LGPL、静的ビルド）をダウンロードしてください。</value>
+  </data>
+  <data name="Core.FfmpegManualMac" xml:space="preserve">
+    <value>macOS {0} 用の信頼できる FFmpeg ツールを入手してください。ランチャーでは、指定のビルド済み LGPL パッケージを取得するか、公式リリースのソースからビルドできます。{1} を参照し、対応するソースとライセンス情報を保存してください。</value>
+  </data>
+  <data name="Core.FfmpegManualTools" xml:space="preserve">
+    <value>{0} と {1}</value>
+  </data>
+  <data name="Core.FfmpegNativeMissing" xml:space="preserve">
+    <value>{0} がないか、この環境の {1} ネイティブ実行ファイルではありません：{2}。対応する LGPL 版 FFmpeg と FFprobe の両方を選んでください。</value>
+  </data>
+  <data name="Core.FfmpegNoBuildConfig" xml:space="preserve">
+    <value>{0} がビルド設定を表示しなかったため、LGPL の要件を満たすか検証できません。-version で設定を表示するビルドをインストールしてください。</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltError" xml:space="preserve">
+    <value>ビルド済みの FFmpeg パッケージをインストールできませんでした：{0}</value>
+  </data>
+  <data name="Core.FfmpegPrebuiltReady" xml:space="preserve">
+    <value>ビルド済みの FFmpeg {0} のダウンロードと検証が完了しました。</value>
+  </data>
+  <data name="Core.FfmpegReady" xml:space="preserve">
+    <value>FFmpeg で映像と音声を再生できます。</value>
+  </data>
+  <data name="Core.FfmpegSettingUp" xml:space="preserve">
+    <value>FFmpeg をセットアップ中…</value>
+  </data>
+  <data name="Core.FfmpegSourceReady" xml:space="preserve">
+    <value>FFmpeg {0} のソースからのビルドと検証が完了しました。</value>
+  </data>
+  <data name="Core.FfmpegStalled" xml:space="preserve">
+    <value>60 秒間 FFmpeg のデータを受信していません。転送が止まっている可能性があります。待機を続けています。中止するには「セットアップをキャンセル」を押してください。</value>
+  </data>
+  <data name="Core.FfmpegSystemPath" xml:space="preserve">
+    <value>FFmpeg の自動セットアップはシステムの PATH にあるファイルを置き換えられません。LGPL 版のツール一式を選ぶか、メディアツール用の別のフォルダーを指定してください。</value>
+  </data>
+  <data name="Core.FfmpegTitle" xml:space="preserve">
+    <value>Memoria — FFmpeg のセットアップ</value>
+  </data>
+  <data name="Core.FfmpegUnavailable" xml:space="preserve">
+    <value>FFmpeg を使用できません。セットアップを実行するか、LGPL 版のツール一式を選んでください。</value>
+  </data>
+  <data name="Core.FfmpegValidated" xml:space="preserve">
+    <value>FFmpeg ツールのインストールと検証が完了しました。</value>
+  </data>
+  <data name="Core.FfmpegValidating" xml:space="preserve">
+    <value>FFmpeg の実行ファイルを確認中…</value>
+  </data>
+  <data name="Core.FfmpegValidationError" xml:space="preserve">
+    <value>{0} を検証できませんでした：{1}。実行権限を確認し、{2} ネイティブの LGPL 版を両方インストールしてください。</value>
+  </data>
+  <data name="Core.FfmpegVerifying" xml:space="preserve">
+    <value>FFmpeg のチェックサムを検証中…</value>
+  </data>
+  <data name="Core.FfmpegVersionError" xml:space="preserve">
+    <value>{0} から FFmpeg のバージョンを取得できませんでした。対応する {1} ネイティブの LGPL 版を両方インストールしてください。</value>
+  </data>
+  <data name="Core.GameChoiceHelp" xml:space="preserve">
+    <value>起動するゲームを選びます。両方のインストールは保持されます。</value>
+  </data>
+  <data name="Core.GameInstallation" xml:space="preserve">
+    <value>ゲームのインストール</value>
+  </data>
+  <data name="Core.GamePlatformRequired" xml:space="preserve">
+    <value>ゲームを実行するには Windows、Linux、macOS の x64 環境、または Apple Silicon Mac と、対応するネイティブ配布パッケージが必要です。</value>
+  </data>
+  <data name="Core.GameStartFailed" xml:space="preserve">
+    <value>ゲームプロセスを起動できませんでした。</value>
+  </data>
+  <data name="Core.GogMetadataError" xml:space="preserve">
+    <value>GOG インストールの製品情報を検証できませんでした。ローカルでプレイするには「参照」から選んでください。</value>
+  </data>
+  <data name="Core.GraphicsApplyError" xml:space="preserve">
+    <value>描画設定の適用または安全な再起動ができませんでした：{0}</value>
+  </data>
+  <data name="Core.GraphicsBackend" xml:space="preserve">
+    <value>描画バックエンド</value>
+  </data>
+  <data name="Core.GraphicsHelp" xml:space="preserve">
+    <value>共通エンジンで使用する描画方式を選びます。</value>
+  </data>
+  <data name="Core.GraphicsNotConfirmed" xml:space="preserve">
+    <value>描画の初期化が確認される前にホストが終了しました。</value>
+  </data>
+  <data name="Core.GraphicsRecoveryFailed" xml:space="preserve">
+    <value>再起動した描画ホストを初期化できませんでした。「自動選択を試す」で保存済みのゲームを再開してください。</value>
+  </data>
+  <data name="Core.GraphicsRecoveryHelp" xml:space="preserve">
+    <value>保存済みのゲーム：{0}
+「自動選択を試す」で利用可能な描画バックエンドを選び、このゲームを再開できます。</value>
+  </data>
+  <data name="Core.GraphicsRequested" xml:space="preserve">
+    <value>指定：{0}。次回起動時に適用されます。実際のバックエンドは描画の初期化後に表示されます。</value>
+  </data>
+  <data name="Core.GraphicsRequiresWindows" xml:space="preserve">
+    <value>{0} には Windows が必要です。この環境で Vulkan を使うには自動選択を試してください。</value>
+  </data>
+  <data name="Core.GraphicsRestartPrompt" xml:space="preserve">
+    <value>設定を適用するために今すぐゲームを再起動しますか？
+
+Memoria は現在のゲームを独立したセーブに保存し、再開します。そのまま遊ぶには「後で」を選んでください。</value>
+  </data>
+  <data name="Core.GraphicsRestartTitle" xml:space="preserve">
+    <value>描画バックエンドの変更には再起動が必要です</value>
+  </data>
+  <data name="Core.GraphicsRestarting" xml:space="preserve">
+    <value>指定のバックエンドで再起動中：{0}。起動に失敗した場合も独立したセーブは保持されます。</value>
+  </data>
+  <data name="Core.GraphicsUnavailable" xml:space="preserve">
+    <value>指定：{0}。{1}</value>
+  </data>
+  <data name="Core.GraphicsUnknown" xml:space="preserve">
+    <value>不明な描画バックエンドです。自動選択を試してください。</value>
+  </data>
+  <data name="Core.InspectClassicError" xml:space="preserve">
+    <value>クラシック版のインストールを確認できませんでした：{0}</value>
+  </data>
+  <data name="Core.InspectGogError" xml:space="preserve">
+    <value>GOG を確認できませんでした：{0}</value>
+  </data>
+  <data name="Core.InspectReleaseError" xml:space="preserve">
+    <value>{0} を確認できませんでした：{1}</value>
+  </data>
+  <data name="Core.InspectResourcesError" xml:space="preserve">
+    <value>{0} のリソースを確認できませんでした：{1}</value>
+  </data>
+  <data name="Core.InspectSteamError" xml:space="preserve">
+    <value>Steam を確認できませんでした：{0}</value>
+  </data>
+  <data name="Core.InspectSteamLibraryError" xml:space="preserve">
+    <value>Steam ライブラリを確認できませんでした：{0}</value>
+  </data>
+  <data name="Core.InterfaceLanguage" xml:space="preserve">
+    <value>表示言語</value>
+  </data>
+  <data name="Core.InterfaceLanguageHelp" xml:space="preserve">
+    <value>ランチャーの表示言語を選びます。ゲームの言語は「プレイ」タブで選べます。</value>
+  </data>
+  <data name="Core.LanguageEndonym" xml:space="preserve">
+    <value>日本語</value>
+  </data>
+  <data name="Core.LanguagePending" xml:space="preserve">
+    <value>選んだ言語は、次にランチャーを開いたときに適用されます。</value>
+  </data>
+  <data name="Core.LastUsed" xml:space="preserve">
+    <value>前回使用</value>
+  </data>
+  <data name="Core.Later" xml:space="preserve">
+    <value>後で</value>
+  </data>
+  <data name="Core.Launcher" xml:space="preserve">
+    <value>ランチャー</value>
+  </data>
+  <data name="Core.LauncherCrash" xml:space="preserve">
+    <value>Memoria ランチャーが予期せず終了しました。エラー内容を確認し、GitHub 向けのレポートを作成できます。</value>
+  </data>
+  <data name="Core.LocalAchievements" xml:space="preserve">
+    <value>実績をローカルに保存</value>
+  </data>
+  <data name="Core.LocalFolderRequired" xml:space="preserve">
+    <value>ローカルのゲームフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.Media" xml:space="preserve">
+    <value>映像と音声</value>
+  </data>
+  <data name="Core.MediaHelp" xml:space="preserve">
+    <value>FFmpeg はムービーや差し替え音声の再生に使用します。</value>
+  </data>
+  <data name="Core.MigrationWarning" xml:space="preserve">
+    <value>Girl Next Door の移行は次回起動時に再試行されます。{0}</value>
+  </data>
+  <data name="Core.MissingEngine" xml:space="preserve">
+    <value>エンジンが見つかりません。Memoria パッケージ全体を展開し、Data フォルダーをランチャーの実行ファイルと同じ場所に置いてください。</value>
+  </data>
+  <data name="Core.ModAuthoring" xml:space="preserve">
+    <value>MOD 制作</value>
+  </data>
+  <data name="Core.ModAuthoringHelp" xml:space="preserve">
+    <value>フォントのエンコーディングや言語リソースを編集します。</value>
+  </data>
+  <data name="Core.ModelResources" xml:space="preserve">
+    <value>モデルリソース</value>
+  </data>
+  <data name="Core.Mods" xml:space="preserve">
+    <value>MOD</value>
+  </data>
+  <data name="Core.NoFf8Installation" xml:space="preserve">
+    <value>対応する FINAL FANTASY VIII のインストールが見つかりません。「参照」からゲームフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.NoTextResources" xml:space="preserve">
+    <value>選んだインストールに対応するテキストリソースが見つかりません。</value>
+  </data>
+  <data name="Core.OpenEncoding" xml:space="preserve">
+    <value>エンコーディングエディターを開く…</value>
+  </data>
+  <data name="Core.OtherReleasesHelp" xml:space="preserve">
+    <value>ほかのタグは更新日の新しい順です。別のタグを選ぶとエンジンが古いバージョンになる場合があります。MOD、セーブデータ、設定は保持されます。</value>
+  </data>
+  <data name="Core.Paste" xml:space="preserve">
+    <value>貼り付け</value>
+  </data>
+  <data name="Core.PickFf8Folder" xml:space="preserve">
+    <value>FINAL FANTASY VIII のインストールフォルダーを選択</value>
+  </data>
+  <data name="Core.PickFolderFailed" xml:space="preserve">
+    <value>ゲームフォルダーを選択できませんでした。</value>
+  </data>
+  <data name="Core.Play" xml:space="preserve">
+    <value>プレイ</value>
+  </data>
+  <data name="Core.ReadGraphicsError" xml:space="preserve">
+    <value>描画設定を読み込めませんでした：{0}「自動選択を試す」で新しい設定を保存できます。</value>
+  </data>
+  <data name="Core.ReadyToPlay" xml:space="preserve">
+    <value>ゲームファイルが見つかりました。アップデートを確認せずオフラインでプレイできます。</value>
+  </data>
+  <data name="Core.ReleaseHelp" xml:space="preserve">
+    <value>最新版をダウンロードするか、公開済みの別のタグを選びます。パッケージはインストール前に検証されます。</value>
+  </data>
+  <data name="Core.RemasteredMissing" xml:space="preserve">
+    <value>選んだ Remastered のインストールに {0} がありません。英語版 Steam Remastered の完全なフォルダーを選ぶか、Steam でゲームファイルを確認してください。</value>
+  </data>
+  <data name="Core.RememberError" xml:space="preserve">
+    <value>ゲームは起動しましたが、フォルダーを記憶できませんでした：{0}</value>
+  </data>
+  <data name="Core.ReportReadError" xml:space="preserve">
+    <value>保存されたエラーの診断データを読み取れませんでした：{0}</value>
+  </data>
+  <data name="Core.ReportSaveError" xml:space="preserve">
+    <value>レポートの診断データを保存できませんでした：{0}</value>
+  </data>
+  <data name="Core.ResourcesUnavailable" xml:space="preserve">
+    <value>ゲームリソースを使用できません</value>
+  </data>
+  <data name="Core.ResourcesUnavailableHelp" xml:space="preserve">
+    <value>リソースの検出を待つか、対応するテキストリソースを含むインストールを選んでください。</value>
+  </data>
+  <data name="Core.RestartLauncher" xml:space="preserve">
+    <value>ランチャーを今すぐ再起動</value>
+  </data>
+  <data name="Core.RestartLauncherError" xml:space="preserve">
+    <value>ランチャーを再起動できませんでした。</value>
+  </data>
+  <data name="Core.RestartNow" xml:space="preserve">
+    <value>今すぐ再起動</value>
+  </data>
+  <data name="Core.ResumeAutoFailed" xml:space="preserve">
+    <value>自動選択で保存済みのゲームを再開できませんでした。</value>
+  </data>
+  <data name="Core.SaveSettingsError" xml:space="preserve">
+    <value>ランチャーの設定を保存できませんでした：{0}</value>
+  </data>
+  <data name="Core.SavedReports" xml:space="preserve">
+    <value>保存済みのエラーレポートがあります。問題を選ぶと、詳細の確認や GitHub 向けのレポートの準備ができます。</value>
+  </data>
+  <data name="Core.ScanCancelled" xml:space="preserve">
+    <value>検索をキャンセルしました。「参照」からゲームフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.ScanFailed" xml:space="preserve">
+    <value>ゲームの検索に失敗しました。「参照」からフォルダーを選べます。</value>
+  </data>
+  <data name="Core.SelectOrBrowse" xml:space="preserve">
+    <value>インストールを選ぶか、「参照」からゲームフォルダーを選んでください。</value>
+  </data>
+  <data name="Core.SelectedFolder" xml:space="preserve">
+    <value>選択したフォルダー</value>
+  </data>
+  <data name="Core.SetUpFfmpeg" xml:space="preserve">
+    <value>FFmpeg をセットアップ</value>
+  </data>
+  <data name="Core.Settings" xml:space="preserve">
+    <value>設定</value>
+  </data>
+  <data name="Core.SettingsHelp" xml:space="preserve">
+    <value>ゲームの設定は自動保存され、次の起動時に適用されます。</value>
+  </data>
+  <data name="Core.StartError" xml:space="preserve">
+    <value>ゲームを起動できませんでした。</value>
+  </data>
+  <data name="Core.StartingGame" xml:space="preserve">
+    <value>ゲームを起動中…</value>
+  </data>
+  <data name="Core.StartupError" xml:space="preserve">
+    <value>Memoria の起動またはインストールを完了できませんでした。{0}
+アップデートの復旧に失敗した場合は、.memoria-update フォルダーとバックアップを残し、ゲームのプロセスを終了してからランチャーを起動し直してください。</value>
+  </data>
+  <data name="Core.StopModDownloadError" xml:space="preserve">
+    <value>MOD のダウンロードを停止できませんでした：{0}</value>
+  </data>
+  <data name="Core.SystemLanguage" xml:space="preserve">
+    <value>システムの言語</value>
+  </data>
+  <data name="Core.ThemeDark" xml:space="preserve">
+    <value>ダーク</value>
+  </data>
+  <data name="Core.ThemeLight" xml:space="preserve">
+    <value>ライト</value>
+  </data>
+  <data name="Core.ThemeSystem" xml:space="preserve">
+    <value>システム</value>
+  </data>
+  <data name="Core.Tools" xml:space="preserve">
+    <value>ツール</value>
+  </data>
+  <data name="Core.ToolsHelp" xml:space="preserve">
+    <value>エンジンのリソースや MOD 制作ツールを管理します。</value>
+  </data>
+  <data name="Core.TryAuto" xml:space="preserve">
+    <value>自動選択を試す</value>
+  </data>
+  <data name="Core.UpdatePageHelp" xml:space="preserve">
+    <value>エンジンを最新の状態に保てます。インストール済みのゲームはオフラインでも遊べます。</value>
+  </data>
+  <data name="Core.UpdatePlatformRequired" xml:space="preserve">
+    <value>更新には、ランチャーの OS とアーキテクチャ（Windows x64、Linux x64、Intel Mac、Apple Silicon Mac）に対応する配布パッケージが必要です。</value>
+  </data>
+  <data name="Core.UpdateResume" xml:space="preserve">
+    <value>アップデート後の再開</value>
+  </data>
+  <data name="Core.UpdateSaveRetained" xml:space="preserve">
+    <value>アップデート時の自動セーブの保存先：{0}</value>
+  </data>
+  <data name="Core.Updates" xml:space="preserve">
+    <value>アップデート</value>
+  </data>
+  <data name="Core.WaitingForGraphics" xml:space="preserve">
+    <value>描画ホストの再起動を待っています。現在のゲームは保存済みです。</value>
+  </data>
+  <data name="Dialogs.Apply" xml:space="preserve">
+    <value>適用</value>
+  </data>
+  <data name="Dialogs.Backspace" xml:space="preserve">
+    <value>後退</value>
+  </data>
+  <data name="Dialogs.Cancel" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="Dialogs.Clear" xml:space="preserve">
+    <value>全消去</value>
+  </data>
+  <data name="Dialogs.Continue" xml:space="preserve">
+    <value>続行</value>
+  </data>
+  <data name="Dialogs.EditText" xml:space="preserve">
+    <value>テキストを編集</value>
+  </data>
+  <data name="Dialogs.EmptyLocation" xml:space="preserve">
+    <value>ファイルやフォルダーがありません。</value>
+  </data>
+  <data name="Dialogs.EncodingAliasTag" xml:space="preserve">
+    <value>［別名］</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAssignments" xml:space="preserve">
+    <value>割り当てを適用</value>
+  </data>
+  <data name="Dialogs.EncodingApplyAtlases" xml:space="preserve">
+    <value>アトラス定義を適用</value>
+  </data>
+  <data name="Dialogs.EncodingApplyDomains" xml:space="preserve">
+    <value>ネイティブドメイン／行の高さを適用</value>
+  </data>
+  <data name="Dialogs.EncodingApplyGlyph" xml:space="preserve">
+    <value>グリフ／画像を適用</value>
+  </data>
+  <data name="Dialogs.EncodingApplyPrintable" xml:space="preserve">
+    <value>表示文字のマッピングを適用</value>
+  </data>
+  <data name="Dialogs.EncodingAssignmentDeclarations" xml:space="preserve">
+    <value>データセットの割り当て（JSON 配列）：役割 Source/Reference/Target、dataset、固定の profileId、明示的なコンテキスト。</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDeclarations" xml:space="preserve">
+    <value>アトラス定義（JSON 配列）：ID、相対パス、寸法、任意の SHA-256 とパレット。</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasDimensions" xml:space="preserve">
+    <value>アトラス「{0}」の寸法が変更されました。画像の割り当てを確認してください。</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasExplanation" xml:space="preserve">
+    <value>アトラスの枠付き画像をクリックしてマッピングを選択します。選択した画像はピンクで表示されます。</value>
+  </data>
+  <data name="Dialogs.EncodingAtlasId" xml:space="preserve">
+    <value>アトラス ID</value>
+  </data>
+  <data name="Dialogs.EncodingCanonical" xml:space="preserve">
+    <value>正規の Unicode 逆引きマッピング</value>
+  </data>
+  <data name="Dialogs.EncodingCanonicalTag" xml:space="preserve">
+    <value>［正規］</value>
+  </data>
+  <data name="Dialogs.EncodingCharacter" xml:space="preserve">
+    <value>Unicode テキスト要素</value>
+  </data>
+  <data name="Dialogs.EncodingChooseLocalFile" xml:space="preserve">
+    <value>ローカルのプロファイルファイルを選択してください。</value>
+  </data>
+  <data name="Dialogs.EncodingCodecExplanation" xml:space="preserve">
+    <value>ネイティブバイトのマッピングは別に設定します。予約済みの制御マッピングは保護されています。別のネイティブ文法を使う場合は確認済みのプロファイルをインポートしてください。</value>
+  </data>
+  <data name="Dialogs.EncodingControlSlotsProtected" xml:space="preserve">
+    <value>テーブルエディターでは予約済みの制御スロットが保護されています。</value>
+  </data>
+  <data name="Dialogs.EncodingDecodedText" xml:space="preserve">
+    <value>デコード後のテキスト</value>
+  </data>
+  <data name="Dialogs.EncodingDependencies" xml:space="preserve">
+    <value>依存関係／役割</value>
+  </data>
+  <data name="Dialogs.EncodingDiagnosticPosition" xml:space="preserve">
+    <value>{0}（位置 {1}）：{2}</value>
+  </data>
+  <data name="Dialogs.EncodingDictionaryLanguage" xml:space="preserve">
+    <value>辞書の言語</value>
+  </data>
+  <data name="Dialogs.EncodingDiscardChanges" xml:space="preserve">
+    <value>閉じて未保存の変更を破棄しますか？変更を残す場合は、先に変更した各プロファイルを保存してください。</value>
+  </data>
+  <data name="Dialogs.EncodingDisplayName" xml:space="preserve">
+    <value>表示名</value>
+  </data>
+  <data name="Dialogs.EncodingDuplicate" xml:space="preserve">
+    <value>複製</value>
+  </data>
+  <data name="Dialogs.EncodingEdition" xml:space="preserve">
+    <value>エディション</value>
+  </data>
+  <data name="Dialogs.EncodingEnabled" xml:space="preserve">
+    <value>エクスポートに含める</value>
+  </data>
+  <data name="Dialogs.EncodingExportEnabled" xml:space="preserve">
+    <value>有効なプロファイルを Mod にエクスポート…</value>
+  </data>
+  <data name="Dialogs.EncodingExportPicker" xml:space="preserve">
+    <value>Mod のルートを選択（Encoding/Name フォルダーが作成されます）</value>
+  </data>
+  <data name="Dialogs.EncodingExported" xml:space="preserve">
+    <value>依存ファイルとともにエクスポートした有効なプロファイル：{0} 件。オリジナルゲームへの導入は別途確認してください。</value>
+  </data>
+  <data name="Dialogs.EncodingFieldOverride" xml:space="preserve">
+    <value>フィールド別の上書き（任意）</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphExplanation" xml:space="preserve">
+    <value>Unicode／テキスト要素 → 画像インデックス → アトラス内の矩形とメトリクス。画像インデックスはネイティブバイトとは独立しています。</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphField" xml:space="preserve">
+    <value>  フィールド={0}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImage" xml:space="preserve">
+    <value>{0} → 画像 {1}</value>
+  </data>
+  <data name="Dialogs.EncodingGlyphImages" xml:space="preserve">
+    <value>グリフ画像</value>
+  </data>
+  <data name="Dialogs.EncodingHex" xml:space="preserve">
+    <value>ネイティブバイト（16 進数）</value>
+  </data>
+  <data name="Dialogs.EncodingImageIndex" xml:space="preserve">
+    <value>画像インデックス（10 進数）</value>
+  </data>
+  <data name="Dialogs.EncodingLineHeight" xml:space="preserve">
+    <value>行の高さ</value>
+  </data>
+  <data name="Dialogs.EncodingLocalModDirectory" xml:space="preserve">
+    <value>ローカルの Mod フォルダーを選択してください。</value>
+  </data>
+  <data name="Dialogs.EncodingNativeBytes" xml:space="preserve">
+    <value>ネイティブバイト</value>
+  </data>
+  <data name="Dialogs.EncodingNew" xml:space="preserve">
+    <value>新規</value>
+  </data>
+  <data name="Dialogs.EncodingOpen" xml:space="preserve">
+    <value>開く／インポート…</value>
+  </data>
+  <data name="Dialogs.EncodingOpenPicker" xml:space="preserve">
+    <value>profile.json を開く／インポート</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewExplanation" xml:space="preserve">
+    <value>ゲームと同じグリフ配置とメトリクスを使用します。最初のページを 2 倍で表示します。名前や辞書の置換はビットマップのレイアウト前に展開してください。</value>
+  </data>
+  <data name="Dialogs.EncodingPreviewSize" xml:space="preserve">
+    <value>ネイティブ形式のサンプル：{0}×{1}、{2} ページ。{3}</value>
+  </data>
+  <data name="Dialogs.EncodingProfileSaved" xml:space="preserve">
+    <value>プロファイルを保存しました。</value>
+  </data>
+  <data name="Dialogs.EncodingProfileStatus" xml:space="preserve">
+    <value>プロファイル：{0}{1}{2}{1}操作ごとにプロファイルを 1 つ選択してください。有効なプロファイルは個別の名前空間を保持します。</value>
+  </data>
+  <data name="Dialogs.EncodingProtectedTag" xml:space="preserve">
+    <value>［保護］</value>
+  </data>
+  <data name="Dialogs.EncodingRectangleFormatError" xml:space="preserve">
+    <value>矩形には 4 つの整数が必要です。メトリクスには advance,bearingX,bearingY を指定してください。</value>
+  </data>
+  <data name="Dialogs.EncodingRemoveCharacter" xml:space="preserve">
+    <value>文字を削除</value>
+  </data>
+  <data name="Dialogs.EncodingRename" xml:space="preserve">
+    <value>名前を変更</value>
+  </data>
+  <data name="Dialogs.EncodingResourceFamily" xml:space="preserve">
+    <value>リソースファミリー</value>
+  </data>
+  <data name="Dialogs.EncodingSample" xml:space="preserve">
+    <value>サンプル</value>
+  </data>
+  <data name="Dialogs.EncodingSampleText" xml:space="preserve">
+    <value>サンプルテキスト</value>
+  </data>
+  <data name="Dialogs.EncodingSave" xml:space="preserve">
+    <value>プロファイルを保存／エクスポート…</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforeExport" xml:space="preserve">
+    <value>有効なプロファイルを依存ファイル一式とともにエクスポートする前に、すべて保存してください。</value>
+  </data>
+  <data name="Dialogs.EncodingSaveBeforePreview" xml:space="preserve">
+    <value>プレビューの前にプロファイルを保存し、アトラスのパスを設定してください。</value>
+  </data>
+  <data name="Dialogs.EncodingSavePicker" xml:space="preserve">
+    <value>プロファイルを保存（相対パスの依存ファイルは同じ場所に保持）</value>
+  </data>
+  <data name="Dialogs.EncodingSearch" xml:space="preserve">
+    <value>文字または画像インデックスを検索</value>
+  </data>
+  <data name="Dialogs.EncodingSupportedDomains" xml:space="preserve">
+    <value>対応するネイティブドメイン（JSON 配列）：edition、resourceFamily、任意の field と dictionaryLanguage。空の配列は描画専用です。</value>
+  </data>
+  <data name="Dialogs.EncodingTitle" xml:space="preserve">
+    <value>エンコーディングエディター</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedProfile" xml:space="preserve">
+    <value>未保存のプロファイル</value>
+  </data>
+  <data name="Dialogs.EncodingUnsavedTitle" xml:space="preserve">
+    <value>未保存のエンコーディングプロファイル</value>
+  </data>
+  <data name="Dialogs.EncodingValidatePreview" xml:space="preserve">
+    <value>検証してプレビュー</value>
+  </data>
+  <data name="Dialogs.EncodingValidationPassed" xml:space="preserve">
+    <value>マッピングとネイティブテーブルの厳密な検証に合格しました。オリジナルゲームへの導入は未検証です。</value>
+  </data>
+  <data name="Dialogs.FileName" xml:space="preserve">
+    <value>ファイル名</value>
+  </data>
+  <data name="Dialogs.FileSystem" xml:space="preserve">
+    <value>ファイルシステム</value>
+  </data>
+  <data name="Dialogs.FolderNameTaken" xml:space="preserve">
+    <value>同じ名前のフォルダーが既にあります。</value>
+  </data>
+  <data name="Dialogs.GameClosed" xml:space="preserve">
+    <value>ゲームを終了しました。もう一度起動できます。{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameExitCode" xml:space="preserve">
+    <value>ゲームは終了コード {0} (0x{1:X8}) で終了しました。{2}{3}{2}{2}{4}</value>
+  </data>
+  <data name="Dialogs.GameLastError" xml:space="preserve">
+    <value>エラー出力の末尾：{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLastOutput" xml:space="preserve">
+    <value>{0}コンソール出力の末尾：{0}{1}</value>
+  </data>
+  <data name="Dialogs.GameLogIncomplete" xml:space="preserve">
+    <value>ゲームログが不完全です：{0}</value>
+  </data>
+  <data name="Dialogs.GameLogLocation" xml:space="preserve">
+    <value>ゲームログ：{0}</value>
+  </data>
+  <data name="Dialogs.GameLogReadFailed" xml:space="preserve">
+    <value>ゲームの {0} を読み込めませんでした：{1}</value>
+  </data>
+  <data name="Dialogs.GameLogSaveFailed" xml:space="preserve">
+    <value>ゲームログを保存できませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.GameNoErrorOutput" xml:space="preserve">
+    <value>プロセスはエラーを報告せずに終了しました。</value>
+  </data>
+  <data name="Dialogs.GameNoLog" xml:space="preserve">
+    <value>ゲームログを保存できませんでした。</value>
+  </data>
+  <data name="Dialogs.GameRecoveryChanged" xml:space="preserve">
+    <value>グラフィックス再起動用に保持したセーブデータが変更されました。使用できるセーブデータを手動で選択してください。現在のファイルは保持されています。</value>
+  </data>
+  <data name="Dialogs.GameRecoveryInvalid" xml:space="preserve">
+    <value>グラフィックス再起動用に保持したセーブデータのパスまたはハッシュが無効です。</value>
+  </data>
+  <data name="Dialogs.InvalidFileName" xml:space="preserve">
+    <value>有効なファイル名を入力してください。</value>
+  </data>
+  <data name="Dialogs.MoveCaretLeft" xml:space="preserve">
+    <value>カーソルを左に移動</value>
+  </data>
+  <data name="Dialogs.MoveCaretRight" xml:space="preserve">
+    <value>カーソルを右に移動</value>
+  </data>
+  <data name="Dialogs.NewLine" xml:space="preserve">
+    <value>改行</value>
+  </data>
+  <data name="Dialogs.NoFolders" xml:space="preserve">
+    <value>開くフォルダーがありません。</value>
+  </data>
+  <data name="Dialogs.Ok" xml:space="preserve">
+    <value>OK</value>
+  </data>
+  <data name="Dialogs.Open" xml:space="preserve">
+    <value>開く</value>
+  </data>
+  <data name="Dialogs.ReadLocationFailed" xml:space="preserve">
+    <value>場所を読み込めませんでした。{0}</value>
+  </data>
+  <data name="Dialogs.ReadingLocation" xml:space="preserve">
+    <value>場所を読み込んでいます…</value>
+  </data>
+  <data name="Dialogs.ReplaceProfile" xml:space="preserve">
+    <value>既存のファイル {0} を置き換えますか？</value>
+  </data>
+  <data name="Dialogs.ReplaceProfileTitle" xml:space="preserve">
+    <value>プロファイルファイルを置き換えますか？</value>
+  </data>
+  <data name="Dialogs.ReportClipboardUnavailable" xml:space="preserve">
+    <value>クリップボードを利用できません。「詳細」または作成済みレポートの欄からテキストを選択してコピーしてください。</value>
+  </data>
+  <data name="Dialogs.ReportClose" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDelete" xml:space="preserve">
+    <value>選択したローカルのインシデント（{0} 件）と作成済み ZIP を削除しますか？この操作は元に戻せません。通常のセーブデータと元のログは保持されます。GitHub には送信されません。</value>
+  </data>
+  <data name="Dialogs.ReportConfirmDeleteTitle" xml:space="preserve">
+    <value>インシデントを削除</value>
+  </data>
+  <data name="Dialogs.ReportCopyDescription" xml:space="preserve">
+    <value>説明全文をコピー</value>
+  </data>
+  <data name="Dialogs.ReportCopyDetails" xml:space="preserve">
+    <value>エラーの詳細をコピー</value>
+  </data>
+  <data name="Dialogs.ReportCopyFailed" xml:space="preserve">
+    <value>コピーできませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.ReportCopyIncidentPath" xml:space="preserve">
+    <value>インシデントのパスをコピー</value>
+  </data>
+  <data name="Dialogs.ReportCopyIssueUrl" xml:space="preserve">
+    <value>Issue の URL をコピー</value>
+  </data>
+  <data name="Dialogs.ReportCopyPath" xml:space="preserve">
+    <value>レポートのパスをコピー</value>
+  </data>
+  <data name="Dialogs.ReportDeleteFailed" xml:space="preserve">
+    <value>一部のインシデントを削除できませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.ReportDeleteIncident" xml:space="preserve">
+    <value>インシデントを削除</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelected" xml:space="preserve">
+    <value>選択項目を削除</value>
+  </data>
+  <data name="Dialogs.ReportDeleteSelectedCount" xml:space="preserve">
+    <value>選択項目を削除（{0} 件）</value>
+  </data>
+  <data name="Dialogs.ReportDetails" xml:space="preserve">
+    <value>詳細</value>
+  </data>
+  <data name="Dialogs.ReportGitHubOpened" xml:space="preserve">
+    <value>GitHub のフォームを開きました。ブラウザーで ZIP を添付してください。</value>
+  </data>
+  <data name="Dialogs.ReportHeading" xml:space="preserve">
+    <value>エラーレポート</value>
+  </data>
+  <data name="Dialogs.ReportIncidentTimestamp" xml:space="preserve">
+    <value>{0:yyyy/MM/dd HH:mm:ss}</value>
+  </data>
+  <data name="Dialogs.ReportIncidentsCount" xml:space="preserve">
+    <value>インシデント（{0} 件）</value>
+  </data>
+  <data name="Dialogs.ReportMarkFailed" xml:space="preserve">
+    <value>このレポートの表示を記録できませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.ReportNoIncidents" xml:space="preserve">
+    <value>保存済みのインシデントはありません。</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubAgain" xml:space="preserve">
+    <value>GitHub を開き直す</value>
+  </data>
+  <data name="Dialogs.ReportOpenGitHubFailed" xml:space="preserve">
+    <value>レポートの準備は完了しました。GitHub を開けませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.ReportPreparationFailed" xml:space="preserve">
+    <value>準備に失敗しました：{0}</value>
+  </data>
+  <data name="Dialogs.ReportPrepare" xml:space="preserve">
+    <value>エラーを報告</value>
+  </data>
+  <data name="Dialogs.ReportPreparing" xml:space="preserve">
+    <value>準備中…</value>
+  </data>
+  <data name="Dialogs.ReportPublicInstructions" xml:space="preserve">
+    <value>必要に応じて GitHub にサインインしてください。ZIP を Issue にドラッグし、アップロードの完了を待ってから送信してください。レポートと添付ファイルは公開されます。</value>
+  </data>
+  <data name="Dialogs.ReportReady" xml:space="preserve">
+    <value>準備完了</value>
+  </data>
+  <data name="Dialogs.ReportRecovery" xml:space="preserve">
+    <value>作成済みレポートと復旧操作</value>
+  </data>
+  <data name="Dialogs.ReportSaveDetails" xml:space="preserve">
+    <value>セーブデータ：{0} · {1:O} · {2}</value>
+  </data>
+  <data name="Dialogs.ReportSaveUnavailable" xml:space="preserve">
+    <value>セーブデータを利用できません：{0}</value>
+  </data>
+  <data name="Dialogs.ReportSelectAll" xml:space="preserve">
+    <value>すべて選択</value>
+  </data>
+  <data name="Dialogs.ReportSelectIncident" xml:space="preserve">
+    <value>{0} のインシデントを選択</value>
+  </data>
+  <data name="Dialogs.ReportShowZip" xml:space="preserve">
+    <value>ZIP を表示</value>
+  </data>
+  <data name="Dialogs.ReportShowZipFailed" xml:space="preserve">
+    <value>ZIP を表示できませんでした：{0}</value>
+  </data>
+  <data name="Dialogs.ReportSummary" xml:space="preserve">
+    <value>発生日時：{0:yyyy/MM/dd HH:mm:ss zzz}{1}{2}{1}インシデントファイル：{3}</value>
+  </data>
+  <data name="Dialogs.ReportTitle" xml:space="preserve">
+    <value>Memoria - エラーレポート</value>
+  </data>
+  <data name="Dialogs.ReportZipSize" xml:space="preserve">
+    <value>{0}{1}{2:N0} バイト</value>
+  </data>
+  <data name="Dialogs.Save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="Dialogs.Shift" xml:space="preserve">
+    <value>シフト</value>
+  </data>
+  <data name="Dialogs.Space" xml:space="preserve">
+    <value>空白</value>
+  </data>
+  <data name="Dialogs.Up" xml:space="preserve">
+    <value>上へ</value>
+  </data>
+  <data name="Dialogs.UseFolder" xml:space="preserve">
+    <value>このフォルダーを使用</value>
+  </data>
+  <data name="Ff7.Browse" xml:space="preserve">
+    <value>参照…</value>
+  </data>
+  <data name="Ff7.BrowseFailed" xml:space="preserve">
+    <value>FINAL FANTASY VII のリソースを選択できませんでした。</value>
+  </data>
+  <data name="Ff7.BrowseHint" xml:space="preserve">
+    <value>ローカルのゲームインストールフォルダーを選択してください。</value>
+  </data>
+  <data name="Ff7.BrowseTitle" xml:space="preserve">
+    <value>インストール済みの FINAL FANTASY VII のリソースを選択</value>
+  </data>
+  <data name="Ff7.Clear" xml:space="preserve">
+    <value>クリア</value>
+  </data>
+  <data name="Ff7.ExperimentalField" xml:space="preserve">
+    <value>実験的なフィールドプレイ</value>
+  </data>
+  <data name="Ff7.Installation" xml:space="preserve">
+    <value>ゲームのインストール</value>
+  </data>
+  <data name="Ff7.LayoutReady" xml:space="preserve">
+    <value>リソース構成を検出しました（{0}）。実験版の FFVII を起動できます。</value>
+  </data>
+  <data name="Ff7.NewWorld" xml:space="preserve">
+    <value>新たな世界を探索</value>
+  </data>
+  <data name="Ff7.NoInstallation" xml:space="preserve">
+    <value>FINAL FANTASY VII のリソースのインストール先が設定されていません。</value>
+  </data>
+  <data name="Ff7.SaveFailed" xml:space="preserve">
+    <value>FINAL FANTASY VII の設定を保存できませんでした: {0}</value>
+  </data>
+  <data name="Ff7.Scope" xml:space="preserve">
+    <value>デバッグモードは冒頭のフィールドルートと Memoria のワールド間セーブに対応しています。オリジナルのセーブやゲーム全編には対応していません。FFVII を起動し、元のタイトル画面で「ニューゲーム」か「コンティニュー」を選択してください。</value>
+  </data>
+  <data name="Ff7.SelectFf8First" xml:space="preserve">
+    <value>共通エンジンを起動する前に、上で FINAL FANTASY VIII とそのインストール先を選択してください。</value>
+  </data>
+  <data name="Ff7.SelectInstallation" xml:space="preserve">
+    <value>FINAL FANTASY VII のインストールフォルダーを選択</value>
+  </data>
+  <data name="Ff7.SharedEngineRequirements" xml:space="preserve">
+    <value>共通エンジンには FINAL FANTASY VIII も必要です。FFVII を起動する前に、上の欄でそのインストール先を選んでください。</value>
+  </data>
+  <data name="Ff7.StartDebug" xml:space="preserve">
+    <value>FFVII をデバッグモードで開始</value>
+  </data>
+  <data name="Ff7.SteamRequirements" xml:space="preserve">
+    <value>現在の Steam 版（アプリ ID 3837340）を使用してください。2013 年の Steam 版（アプリ ID 39140）には対応していません。</value>
+  </data>
+  <data name="Ff7.Unavailable" xml:space="preserve">
+    <value>設定されたリソースを利用できません: {0}</value>
+  </data>
+  <data name="Ff7.WorldSwitch" xml:space="preserve">
+    <value>ワールドの切り替えは、利用可能なセーブ地点でゲーム内のデバッグメニューから行ってください。</value>
+  </data>
+  <data name="Maintenance.AccessibleTotal" xml:space="preserve">
+    <value>メンテナンス、{0}</value>
+  </data>
+  <data name="Maintenance.AccessibleUnavailable" xml:space="preserve">
+    <value>メンテナンス、ストレージ使用量は利用できません</value>
+  </data>
+  <data name="Maintenance.BrowseFiles" xml:space="preserve">
+    <value>ファイルを参照（{0:N0}）</value>
+  </data>
+  <data name="Maintenance.CacheInstructions" xml:space="preserve">
+    <value>消去するキャッシュファイルを選択してください。必要に応じて Memoria が再作成するため、次の起動やプレビューに時間がかかる場合があります。</value>
+  </data>
+  <data name="Maintenance.Calculating" xml:space="preserve">
+    <value>計算中…</value>
+  </data>
+  <data name="Maintenance.CalculatingUsage" xml:space="preserve">
+    <value>ストレージ使用量を計算中…</value>
+  </data>
+  <data name="Maintenance.Cancel" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="Maintenance.CatalogCache" xml:space="preserve">
+    <value>Junction カタログキャッシュ</value>
+  </data>
+  <data name="Maintenance.CatalogCacheDescription" xml:space="preserve">
+    <value>更新時に Memoria がカタログを再ダウンロードします。それまではオフラインで参照できない場合があります。</value>
+  </data>
+  <data name="Maintenance.CatalogsRecords" xml:space="preserve">
+    <value>MOD カタログとダウンロード記録</value>
+  </data>
+  <data name="Maintenance.CatalogsRecordsDescription" xml:space="preserve">
+    <value>カタログは検証済みのリリース情報を保持し、キューの記録と未完了のダウンロードは進行状況を保持します。</value>
+  </data>
+  <data name="Maintenance.CheckingActivity" xml:space="preserve">
+    <value>ファイルとアプリの動作状況を確認中…</value>
+  </data>
+  <data name="Maintenance.ChooseInstallation" xml:space="preserve">
+    <value>対応するゲームのインストール先を選択し、MOD 一覧が読み込まれるまでお待ちください。</value>
+  </data>
+  <data name="Maintenance.ChooseMods" xml:space="preserve">
+    <value>個別の MOD を削除…</value>
+  </data>
+  <data name="Maintenance.ChooseModsTitle" xml:space="preserve">
+    <value>個別の MOD を削除</value>
+  </data>
+  <data name="Maintenance.ClearSelection" xml:space="preserve">
+    <value>選択を解除</value>
+  </data>
+  <data name="Maintenance.CloseGame" xml:space="preserve">
+    <value>ストレージを変更する前に実行中のゲームを終了してください。</value>
+  </data>
+  <data name="Maintenance.CloseMemoria" xml:space="preserve">
+    <value>ストレージを変更する前に実行中の Memoria ゲームを終了してください。</value>
+  </data>
+  <data name="Maintenance.CloseOtherInstances" xml:space="preserve">
+    <value>ストレージを変更する前にほかの Memoria ランチャーとゲームを終了してください。</value>
+  </data>
+  <data name="Maintenance.ConfiguredMedia" xml:space="preserve">
+    <value>設定済みメディアツール</value>
+  </data>
+  <data name="Maintenance.ConfiguredMediaDescription" xml:space="preserve">
+    <value>FFmpeg、FFprobe、および Memoria のメディア設定が記録したファイルです。</value>
+  </data>
+  <data name="Maintenance.ConfirmFiles" xml:space="preserve">
+    <value>選択したファイル {0:N0} 件（{1}）を完全に削除しますか？
+
+{2}</value>
+  </data>
+  <data name="Maintenance.ConfirmMods" xml:space="preserve">
+    <value>これらのインストール済み MOD を完全に削除しますか？再度使うにはインストールし直してください。
+
+{0}</value>
+  </data>
+  <data name="Maintenance.Continue" xml:space="preserve">
+    <value>続行…</value>
+  </data>
+  <data name="Maintenance.ContinueSize" xml:space="preserve">
+    <value>続行（{0}）…</value>
+  </data>
+  <data name="Maintenance.DeleteModsTitle" xml:space="preserve">
+    <value>選択した MOD を削除</value>
+  </data>
+  <data name="Maintenance.DeletePermanently" xml:space="preserve">
+    <value>完全に削除</value>
+  </data>
+  <data name="Maintenance.DeleteSaves" xml:space="preserve">
+    <value>選択したセーブを削除…</value>
+  </data>
+  <data name="Maintenance.DeleteWarning" xml:space="preserve">
+    <value>選択したセーブを完全に削除します。進行状況は Memoria で復元できません。</value>
+  </data>
+  <data name="Maintenance.Description" xml:space="preserve">
+    <value>Memoria のストレージ使用量です。ファイルサイズは 10 進単位で表示されます。</value>
+  </data>
+  <data name="Maintenance.DiagnosticReports" xml:space="preserve">
+    <value>診断レポート</value>
+  </data>
+  <data name="Maintenance.DiagnosticsDescription" xml:space="preserve">
+    <value>保存済みの問題レポートと添付ファイルです。</value>
+  </data>
+  <data name="Maintenance.DisposableDescription" xml:space="preserve">
+    <value>古いログ、完了したダウンロード、未使用のインストールファイルを削除します。</value>
+  </data>
+  <data name="Maintenance.DisposableFiles" xml:space="preserve">
+    <value>削除可能なファイル</value>
+  </data>
+  <data name="Maintenance.DisposableInstructions" xml:space="preserve">
+    <value>削除可能なファイルを選択してください。ダウンロード済みインストーラーを消去するとオフラインコピーが失われます。カタログ、ダウンロード記録、使用中の復旧ファイルは保持されます。</value>
+  </data>
+  <data name="Maintenance.DisposableWarning" xml:space="preserve">
+    <value>選択したファイルを削除します。削除したダウンロード済みファイルは再ダウンロードが必要です。</value>
+  </data>
+  <data name="Maintenance.DownloadNoLongerEligible" xml:space="preserve">
+    <value>このダウンロードは削除対象外になりました。</value>
+  </data>
+  <data name="Maintenance.EligibleCount" xml:space="preserve">
+    <value>{0}（{2:N0} 件中 {1:N0} 件が削除対象）</value>
+  </data>
+  <data name="Maintenance.EligibleSize" xml:space="preserve">
+    <value>{0} · 削除対象 {1}</value>
+  </data>
+  <data name="Maintenance.EngineBackups" xml:space="preserve">
+    <value>エンジン更新の準備領域とバックアップ</value>
+  </data>
+  <data name="Maintenance.EngineBackupsDescription" xml:space="preserve">
+    <value>アップデートのインストールや復旧に使います。</value>
+  </data>
+  <data name="Maintenance.EngineDownloads" xml:space="preserve">
+    <value>エンジン更新のダウンロード</value>
+  </data>
+  <data name="Maintenance.EngineDownloadsDescription" xml:space="preserve">
+    <value>ダウンロード済みのエンジンインストーラーと中断された途中ファイルです。再ダウンロードできます。</value>
+  </data>
+  <data name="Maintenance.EngineInstallation" xml:space="preserve">
+    <value>エンジンのインストール</value>
+  </data>
+  <data name="Maintenance.EngineInventory" xml:space="preserve">
+    <value>インストール済みパッケージの一覧にあるファイルです。</value>
+  </data>
+  <data name="Maintenance.Estimate" xml:space="preserve">
+    <value>推定使用量です。一部のファイルサイズを取得できませんでした。</value>
+  </data>
+  <data name="Maintenance.External" xml:space="preserve">
+    <value>外部</value>
+  </data>
+  <data name="Maintenance.ExternalSaveBank" xml:space="preserve">
+    <value>設定済みの保存先です。Memoria の合計には含まれません。</value>
+  </data>
+  <data name="Maintenance.ExtractionCache" xml:space="preserve">
+    <value>リソース展開キャッシュ</value>
+  </data>
+  <data name="Maintenance.ExtractionDescription" xml:space="preserve">
+    <value>必要に応じて Memoria がリソースを再展開します。</value>
+  </data>
+  <data name="Maintenance.FallbackLogs" xml:space="preserve">
+    <value>予備ログ</value>
+  </data>
+  <data name="Maintenance.FallbackLogsDescription" xml:space="preserve">
+    <value>一時ストレージに書き込まれたプロセスログです。</value>
+  </data>
+  <data name="Maintenance.FileChanged" xml:space="preserve">
+    <value>確認後にファイルが変更されました。</value>
+  </data>
+  <data name="Maintenance.FileDisappeared" xml:space="preserve">
+    <value>ファイルがなくなったか、種類が変更されました。</value>
+  </data>
+  <data name="Maintenance.FileNoLongerEligible" xml:space="preserve">
+    <value>{0}: 変更されたか、削除対象外になりました。</value>
+  </data>
+  <data name="Maintenance.IncompleteSize" xml:space="preserve">
+    <value>表示サイズは一部のファイルのみの場合があります。</value>
+  </data>
+  <data name="Maintenance.InstalledMods" xml:space="preserve">
+    <value>インストール済み MOD</value>
+  </data>
+  <data name="Maintenance.InstalledModsDescription" xml:space="preserve">
+    <value>パッケージフォルダーと MOD 設定です。</value>
+  </data>
+  <data name="Maintenance.JunctionCache" xml:space="preserve">
+    <value>Junction リソースキャッシュ</value>
+  </data>
+  <data name="Maintenance.JunctionDescription" xml:space="preserve">
+    <value>必要に応じて Memoria が MOD リソースを再展開します。</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimes" xml:space="preserve">
+    <value>展開済みランチャーランタイム</value>
+  </data>
+  <data name="Maintenance.LauncherRuntimesDescription" xml:space="preserve">
+    <value>.NET ランチャーが展開したネイティブライブラリです。</value>
+  </data>
+  <data name="Maintenance.LibraryDownloads" xml:space="preserve">
+    <value>MOD ライブラリのダウンロード</value>
+  </data>
+  <data name="Maintenance.LibraryRecords" xml:space="preserve">
+    <value>MOD ライブラリのマニフェストとロールバック</value>
+  </data>
+  <data name="Maintenance.LibraryRecordsDescription" xml:space="preserve">
+    <value>インストール記録、復旧ファイル、処理状態です。</value>
+  </data>
+  <data name="Maintenance.Logs" xml:space="preserve">
+    <value>ログ</value>
+  </data>
+  <data name="Maintenance.LogsDescription" xml:space="preserve">
+    <value>ランチャーとゲームのプロセスログです。グラフィックス診断も含みます。</value>
+  </data>
+  <data name="Maintenance.Measured" xml:space="preserve">
+    <value>確認済み: {0}。一部のファイルサイズを取得できませんでした。</value>
+  </data>
+  <data name="Maintenance.MediaDescription" xml:space="preserve">
+    <value>FFmpeg と関連ファイルです。</value>
+  </data>
+  <data name="Maintenance.MediaTools" xml:space="preserve">
+    <value>メディアツール</value>
+  </data>
+  <data name="Maintenance.ModDownloads" xml:space="preserve">
+    <value>MOD パッケージのダウンロード</value>
+  </data>
+  <data name="Maintenance.ModDownloadsDescription" xml:space="preserve">
+    <value>配布元が有効な間は再ダウンロードできます。消去するとオフラインコピーが失われます。</value>
+  </data>
+  <data name="Maintenance.ModFilesChanged" xml:space="preserve">
+    <value>確認後に MOD ファイルまたはその保護状態が変わりました。</value>
+  </data>
+  <data name="Maintenance.ModPreviews" xml:space="preserve">
+    <value>MOD のプレビュー</value>
+  </data>
+  <data name="Maintenance.ModPreviewsDescription" xml:space="preserve">
+    <value>サムネイルとプレビューは必要に応じて Memoria が再作成します。</value>
+  </data>
+  <data name="Maintenance.ModSelectionChanged" xml:space="preserve">
+    <value>確認後に MOD ファイルが変更されました。</value>
+  </data>
+  <data name="Maintenance.ModSelectionProtected" xml:space="preserve">
+    <value>MOD ファイルが変更されたか、保護データが含まれています。</value>
+  </data>
+  <data name="Maintenance.NoRemovableMods" xml:space="preserve">
+    <value>選択したゲームのインストール先に削除できる MOD は見つかりませんでした。</value>
+  </data>
+  <data name="Maintenance.NoneEligible" xml:space="preserve">
+    <value>削除対象のファイルはありません。</value>
+  </data>
+  <data name="Maintenance.OpenError" xml:space="preserve">
+    <value>フォルダーを開けませんでした。{0}</value>
+  </data>
+  <data name="Maintenance.OpenFailed" xml:space="preserve">
+    <value>フォルダーを開けませんでした。</value>
+  </data>
+  <data name="Maintenance.OpenFolder" xml:space="preserve">
+    <value>フォルダーを開く</value>
+  </data>
+  <data name="Maintenance.OpenNamedFolder" xml:space="preserve">
+    <value>{0} のフォルダーを開く</value>
+  </data>
+  <data name="Maintenance.OriginalFf7Saves" xml:space="preserve">
+    <value>オリジナルの FFVII セーブ</value>
+  </data>
+  <data name="Maintenance.OriginalFf8Saves" xml:space="preserve">
+    <value>オリジナルの FFVIII セーブ</value>
+  </data>
+  <data name="Maintenance.OtherCaches" xml:space="preserve">
+    <value>その他のエンジンキャッシュ</value>
+  </data>
+  <data name="Maintenance.OtherData" xml:space="preserve">
+    <value>その他のユーザーデータ</value>
+  </data>
+  <data name="Maintenance.OtherDataDescription" xml:space="preserve">
+    <value>トリプルトライアドの練習データとエンジン設定です。</value>
+  </data>
+  <data name="Maintenance.OtherFiles" xml:space="preserve">
+    <value>Memoria データフォルダー内のその他のファイル</value>
+  </data>
+  <data name="Maintenance.OwnershipFailed" xml:space="preserve">
+    <value>ファイルがどの MOD に属するかを確認できませんでした。{0}</value>
+  </data>
+  <data name="Maintenance.PauseModWork" xml:space="preserve">
+    <value>ストレージを変更する前に MOD のダウンロードとインストールを完了するか一時停止してください。</value>
+  </data>
+  <data name="Maintenance.PendingDiagnostics" xml:space="preserve">
+    <value>確認待ちの診断レポート</value>
+  </data>
+  <data name="Maintenance.PendingDiagnosticsDescription" xml:space="preserve">
+    <value>確認待ちのレポートとスナップショットです。</value>
+  </data>
+  <data name="Maintenance.PerformanceDescription" xml:space="preserve">
+    <value>記録済みのパフォーマンス測定結果です。</value>
+  </data>
+  <data name="Maintenance.PerformanceReports" xml:space="preserve">
+    <value>パフォーマンスレポート</value>
+  </data>
+  <data name="Maintenance.PlayerSaves" xml:space="preserve">
+    <value>プレイヤーのセーブデータ</value>
+  </data>
+  <data name="Maintenance.PlayerSavesDescription" xml:space="preserve">
+    <value>完全に削除する Memoria のスロット、クイックセーブ、自動セーブを個別に選択してください。</value>
+  </data>
+  <data name="Maintenance.ProtectedDescription" xml:space="preserve">
+    <value>エンジンファイル、設定、カタログ、復旧データです。フォルダーを開いて確認できます。</value>
+  </data>
+  <data name="Maintenance.ProtectedStorage" xml:space="preserve">
+    <value>保護されたストレージ</value>
+  </data>
+  <data name="Maintenance.RebuildDescription" xml:space="preserve">
+    <value>Memoria はこれらのファイルを再作成できます。次の起動やプレビューに時間がかかる場合があります。</value>
+  </data>
+  <data name="Maintenance.RebuildWarning" xml:space="preserve">
+    <value>必要に応じてファイルを再作成します。次の起動やプレビューに時間がかかる場合があります。</value>
+  </data>
+  <data name="Maintenance.RebuildableCaches" xml:space="preserve">
+    <value>再生成可能なキャッシュ</value>
+  </data>
+  <data name="Maintenance.RecoveryDescription" xml:space="preserve">
+    <value>仮想マシンと保存済みの復旧データです。</value>
+  </data>
+  <data name="Maintenance.RecoveryFiles" xml:space="preserve">
+    <value>システムと復旧ファイル</value>
+  </data>
+  <data name="Maintenance.Refresh" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="Maintenance.RefreshRemaining" xml:space="preserve">
+    <value>更新して残りの項目を確認してください。</value>
+  </data>
+  <data name="Maintenance.RemoveFiles" xml:space="preserve">
+    <value>ファイルを削除</value>
+  </data>
+  <data name="Maintenance.RemoveInstalled" xml:space="preserve">
+    <value>ランチャーで選択しているゲームのインストール先から、選んだ MOD を削除します。</value>
+  </data>
+  <data name="Maintenance.RemovedFiles" xml:space="preserve">
+    <value>ファイル {1:N0} 件を削除し、{0} を解放しました。</value>
+  </data>
+  <data name="Maintenance.RemovedMods" xml:space="preserve">
+    <value>MOD を {0:N0} 件削除しました。</value>
+  </data>
+  <data name="Maintenance.RemovedOneFile" xml:space="preserve">
+    <value>ファイル {1:N0} 件を削除し、{0} を解放しました。</value>
+  </data>
+  <data name="Maintenance.RemovedOneMod" xml:space="preserve">
+    <value>MOD を {0:N0} 件削除しました。</value>
+  </data>
+  <data name="Maintenance.RemovingFrom" xml:space="preserve">
+    <value>{0} から選択したファイルを削除中…</value>
+  </data>
+  <data name="Maintenance.RemovingMod" xml:space="preserve">
+    <value>{0} を削除中…</value>
+  </data>
+  <data name="Maintenance.ResultIssues" xml:space="preserve">
+    <value>{0} 問題が {1:N0} 件報告されました。
+{2}</value>
+  </data>
+  <data name="Maintenance.ReviewCaches" xml:space="preserve">
+    <value>キャッシュを確認…</value>
+  </data>
+  <data name="Maintenance.ReviewDisposable" xml:space="preserve">
+    <value>削除可能なファイルを確認…</value>
+  </data>
+  <data name="Maintenance.ReviewInstructions" xml:space="preserve">
+    <value>これらの項目の用途は判別できません。中身が分かっていて完全に削除したいファイルやフォルダーだけを選択してください。保護されたファイルとスキャン後に作成されたファイルは保持されます。</value>
+  </data>
+  <data name="Maintenance.ReviewUntracked" xml:space="preserve">
+    <value>追跡対象外のファイルを確認…</value>
+  </data>
+  <data name="Maintenance.ReviewWarning" xml:space="preserve">
+    <value>これらの項目は識別できません。個人ファイルや必要なリソースが含まれる場合があります。</value>
+  </data>
+  <data name="Maintenance.SaveInstructions" xml:space="preserve">
+    <value>セーブを個別に選択してください。削除したセーブと進行状況は Memoria で復元できません。</value>
+  </data>
+  <data name="Maintenance.ScanFailed" xml:space="preserve">
+    <value>ストレージ使用量を計算できませんでした。{0}</value>
+  </data>
+  <data name="Maintenance.SelectAll" xml:space="preserve">
+    <value>削除対象のファイルをすべて選択</value>
+  </data>
+  <data name="Maintenance.SelectedSize" xml:space="preserve">
+    <value>{0:N0} 件選択 · {1}</value>
+  </data>
+  <data name="Maintenance.Settings" xml:space="preserve">
+    <value>設定</value>
+  </data>
+  <data name="Maintenance.SettingsDescription" xml:space="preserve">
+    <value>ランチャーとゲームの設定です。</value>
+  </data>
+  <data name="Maintenance.ShowMore" xml:space="preserve">
+    <value>さらに {0:N0} 件表示</value>
+  </data>
+  <data name="Maintenance.SizeBytes" xml:space="preserve">
+    <value>{0:N0} バイト</value>
+  </data>
+  <data name="Maintenance.SizeGb" xml:space="preserve">
+    <value>{0:F2} GB</value>
+  </data>
+  <data name="Maintenance.SizeKb" xml:space="preserve">
+    <value>{0:F2} kB</value>
+  </data>
+  <data name="Maintenance.SizeMb" xml:space="preserve">
+    <value>{0:F2} MB</value>
+  </data>
+  <data name="Maintenance.SpecificSaves" xml:space="preserve">
+    <value>個別のセーブを削除</value>
+  </data>
+  <data name="Maintenance.SpecificSavesDescription" xml:space="preserve">
+    <value>セーブを個別に選択します。記録した進行状況が完全に削除されます。</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpoint" xml:space="preserve">
+    <value>独立したチェックポイント</value>
+  </data>
+  <data name="Maintenance.StandaloneCheckpointDescription" xml:space="preserve">
+    <value>Memoria を再開するための保存済みゲームセッションです。</value>
+  </data>
+  <data name="Maintenance.Stopped" xml:space="preserve">
+    <value>メンテナンスを中止しました。{0}</value>
+  </data>
+  <data name="Maintenance.StorageMetadataTooLarge" xml:space="preserve">
+    <value>ストレージのメタデータが対応サイズを超えています。</value>
+  </data>
+  <data name="Maintenance.Title" xml:space="preserve">
+    <value>メンテナンス</value>
+  </data>
+  <data name="Maintenance.Unavailable" xml:space="preserve">
+    <value>利用不可</value>
+  </data>
+  <data name="Maintenance.UnidentifiedDescription" xml:space="preserve">
+    <value>Memoria で用途を識別できない項目を個別に確認します。</value>
+  </data>
+  <data name="Maintenance.UninstallInstructions" xml:space="preserve">
+    <value>アンインストールする MOD を選択してください。ほかのインストール済み MOD が必要とする MOD は、その MOD が無効でも保護されます。</value>
+  </data>
+  <data name="Maintenance.UntrackedDescription" xml:space="preserve">
+    <value>Memoria では識別できないファイルです。フォルダーを展開し、中身が分かっていて削除したい項目だけを選択してください。</value>
+  </data>
+  <data name="Maintenance.UntrackedFiles" xml:space="preserve">
+    <value>追跡対象外のファイルを確認</value>
+  </data>
+  <data name="Maintenance.UnusedInstallation" xml:space="preserve">
+    <value>未使用の MOD インストールファイル</value>
+  </data>
+  <data name="Maintenance.UnusedInstallationDescription" xml:space="preserve">
+    <value>インストールや復旧処理で使われていない古い準備ファイルとロールバックデータです。</value>
+  </data>
+  <data name="Maintenance.UpdateSaves" xml:space="preserve">
+    <value>アップデート用自動セーブ</value>
+  </data>
+  <data name="Maintenance.UpdateSavesDescription" xml:space="preserve">
+    <value>再起動に備えて保存したゲームセッションです。</value>
+  </data>
+  <data name="Maintenance.UpdateStagingCache" xml:space="preserve">
+    <value>アップデート準備キャッシュ</value>
+  </data>
+  <data name="Maintenance.Used" xml:space="preserve">
+    <value>使用量: {0}。</value>
+  </data>
+  <data name="Maintenance.WorldTransfer" xml:space="preserve">
+    <value>ワールド間移動のスナップショット</value>
+  </data>
+  <data name="Maintenance.WorldTransferDescription" xml:space="preserve">
+    <value>ワールドを切り替える際の一時データです。</value>
+  </data>
+  <data name="Mods.ActionRequested" xml:space="preserve">
+    <value>「{0}」をリクエストしました。</value>
+  </data>
+  <data name="Mods.Active" xml:space="preserve">
+    <value>有効</value>
+  </data>
+  <data name="Mods.After" xml:space="preserve">
+    <value>変更後</value>
+  </data>
+  <data name="Mods.AllCategories" xml:space="preserve">
+    <value>すべてのカテゴリ</value>
+  </data>
+  <data name="Mods.AllMods" xml:space="preserve">
+    <value>すべてのMOD</value>
+  </data>
+  <data name="Mods.ApplyingLanguage" xml:space="preserve">
+    <value>言語を適用中…</value>
+  </data>
+  <data name="Mods.Back" xml:space="preserve">
+    <value>戻る</value>
+  </data>
+  <data name="Mods.Before" xml:space="preserve">
+    <value>変更前</value>
+  </data>
+  <data name="Mods.Browse" xml:space="preserve">
+    <value>参照…</value>
+  </data>
+  <data name="Mods.BrowseCustomLocation" xml:space="preserve">
+    <value>MODのカスタムインストール先を参照</value>
+  </data>
+  <data name="Mods.Cancel" xml:space="preserve">
+    <value>キャンセル</value>
+  </data>
+  <data name="Mods.Cancelled" xml:space="preserve">
+    <value>キャンセル済み</value>
+  </data>
+  <data name="Mods.CancellingLanguage" xml:space="preserve">
+    <value>言語変更をキャンセル中…</value>
+  </data>
+  <data name="Mods.Catalog" xml:space="preserve">
+    <value>カタログ</value>
+  </data>
+  <data name="Mods.CatalogRefreshing" xml:space="preserve">
+    <value>カタログを更新中</value>
+  </data>
+  <data name="Mods.Category" xml:space="preserve">
+    <value>MODのカテゴリ</value>
+  </data>
+  <data name="Mods.CategoryCount" xml:space="preserve">
+    <value>{0}（{1:N0} 件）</value>
+  </data>
+  <data name="Mods.ChangeLanguageInGame" xml:space="preserve">
+    <value>ゲーム内メニューの「言語」を選択するか、ゲームを終了してから言語を変更してください。</value>
+  </data>
+  <data name="Mods.ChangeModFailed" xml:space="preserve">
+    <value>MODを変更できませんでした</value>
+  </data>
+  <data name="Mods.ChangesBlocked" xml:space="preserve">
+    <value>変更がブロックされました</value>
+  </data>
+  <data name="Mods.ChangingLanguage" xml:space="preserve">
+    <value>ゲーム言語を変更中</value>
+  </data>
+  <data name="Mods.CheckRequired" xml:space="preserve">
+    <value>確認が必要</value>
+  </data>
+  <data name="Mods.CheckingDownload" xml:space="preserve">
+    <value>ダウンロードを検証中</value>
+  </data>
+  <data name="Mods.ChooseInstallation" xml:space="preserve">
+    <value>MODコレクションを開くにはインストール先を選択してください。</value>
+  </data>
+  <data name="Mods.ChooseLanguage" xml:space="preserve">
+    <value>言語を選択…</value>
+  </data>
+  <data name="Mods.ChooseSupportedInstallation" xml:space="preserve">
+    <value>対応する言語データを含むインストール先を選択してください。</value>
+  </data>
+  <data name="Mods.ClearFilters" xml:space="preserve">
+    <value>フィルターを解除</value>
+  </data>
+  <data name="Mods.Close" xml:space="preserve">
+    <value>閉じる</value>
+  </data>
+  <data name="Mods.CollapseComponents" xml:space="preserve">
+    <value>Memoriaコンポーネントを折りたたむ</value>
+  </data>
+  <data name="Mods.CompareOriginal" xml:space="preserve">
+    <value>オリジナルのゲームと比較中…</value>
+  </data>
+  <data name="Mods.CompatibilityConflict" xml:space="preserve">
+    <value>互換性の競合</value>
+  </data>
+  <data name="Mods.ComponentCount" xml:space="preserve">
+    <value>コンポーネント：{0:N0} 件</value>
+  </data>
+  <data name="Mods.ConfirmDelete" xml:space="preserve">
+    <value>インストール済みのMODを削除しますか？</value>
+  </data>
+  <data name="Mods.ConfirmDeleteBody" xml:space="preserve">
+    <value>{0} をディスクから完全に削除しますか？
+
+{1}</value>
+  </data>
+  <data name="Mods.CustomFolder" xml:space="preserve">
+    <value>カスタムフォルダー</value>
+  </data>
+  <data name="Mods.DefaultModTitle" xml:space="preserve">
+    <value>MOD</value>
+  </data>
+  <data name="Mods.DefaultModelSource" xml:space="preserve">
+    <value>選択したゲームのモデルリソースを使用します。</value>
+  </data>
+  <data name="Mods.Delete" xml:space="preserve">
+    <value>削除</value>
+  </data>
+  <data name="Mods.DeleteArchive" xml:space="preserve">
+    <value>ダウンロードしたアーカイブを削除</value>
+  </data>
+  <data name="Mods.DeleteFailed" xml:space="preserve">
+    <value>{0} の削除を完了できませんでした。{1}</value>
+  </data>
+  <data name="Mods.Deleted" xml:space="preserve">
+    <value>{0} を削除しました。</value>
+  </data>
+  <data name="Mods.Details" xml:space="preserve">
+    <value>MODの詳細</value>
+  </data>
+  <data name="Mods.DisableFailed" xml:space="preserve">
+    <value>無効化失敗</value>
+  </data>
+  <data name="Mods.Disabled" xml:space="preserve">
+    <value>無効</value>
+  </data>
+  <data name="Mods.Disabling" xml:space="preserve">
+    <value>無効にしています…</value>
+  </data>
+  <data name="Mods.DownloadAndSelect" xml:space="preserve">
+    <value>ダウンロードして選択…</value>
+  </data>
+  <data name="Mods.DownloadCheck" xml:space="preserve">
+    <value>ダウンロードして確認</value>
+  </data>
+  <data name="Mods.DownloadCheckRepair" xml:space="preserve">
+    <value>修復データをダウンロードして確認</value>
+  </data>
+  <data name="Mods.DownloadCheckUpdate" xml:space="preserve">
+    <value>アップデートをダウンロードして確認</value>
+  </data>
+  <data name="Mods.DownloadMissing" xml:space="preserve">
+    <value>不足しているコンポーネントをダウンロード</value>
+  </data>
+  <data name="Mods.DownloadMissingCount" xml:space="preserve">
+    <value>不足しているコンポーネントをダウンロード（{0:N0} 件）</value>
+  </data>
+  <data name="Mods.DownloadUnpublished" xml:space="preserve">
+    <value>ダウンロードは公開されていません。オンラインでカタログを更新してください。</value>
+  </data>
+  <data name="Mods.Downloaded" xml:space="preserve">
+    <value>ダウンロード済み</value>
+  </data>
+  <data name="Mods.Downloading" xml:space="preserve">
+    <value>ダウンロード中</value>
+  </data>
+  <data name="Mods.DownloadingLanguages" xml:space="preserve">
+    <value>言語パッケージをダウンロード中…</value>
+  </data>
+  <data name="Mods.Downloads" xml:space="preserve">
+    <value>ダウンロード</value>
+  </data>
+  <data name="Mods.DownloadsUnsupported" xml:space="preserve">
+    <value>選択したインストール先ではダウンロードを利用できません。</value>
+  </data>
+  <data name="Mods.East" xml:space="preserve">
+    <value>東</value>
+  </data>
+  <data name="Mods.EnableFailed" xml:space="preserve">
+    <value>有効化に失敗しました</value>
+  </data>
+  <data name="Mods.Enabled" xml:space="preserve">
+    <value>有効</value>
+  </data>
+  <data name="Mods.Enabling" xml:space="preserve">
+    <value>有効化中…</value>
+  </data>
+  <data name="Mods.EntryDetails" xml:space="preserve">
+    <value>バージョン {0}・{1}
+エディション：{2}・言語：{3}
+配布元：{4}</value>
+  </data>
+  <data name="Mods.ExpandComparison" xml:space="preserve">
+    <value>比較を拡大</value>
+  </data>
+  <data name="Mods.ExpandComponents" xml:space="preserve">
+    <value>Memoriaコンポーネントを展開</value>
+  </data>
+  <data name="Mods.ExpandDetails" xml:space="preserve">
+    <value>詳細を拡大</value>
+  </data>
+  <data name="Mods.Failed" xml:space="preserve">
+    <value>失敗</value>
+  </data>
+  <data name="Mods.FallbackDescription" xml:space="preserve">
+    <value>{0} MOD</value>
+  </data>
+  <data name="Mods.FlightControls" xml:space="preserve">
+    <value>W/S 前後移動・A/D 回転・Shift+A/D 左右移動・Q 上昇・E 下降</value>
+  </data>
+  <data name="Mods.GameFolder" xml:space="preserve">
+    <value>ゲームフォルダー</value>
+  </data>
+  <data name="Mods.GameLanguage" xml:space="preserve">
+    <value>ゲーム言語</value>
+  </data>
+  <data name="Mods.ImageControls" xml:space="preserve">
+    <value>中ボタンをドラッグで回転・Shift＋中ボタンドラッグで移動・Ctrl＋中ボタンドラッグまたはホイールで拡大縮小</value>
+  </data>
+  <data name="Mods.Inactive" xml:space="preserve">
+    <value>適用されていません</value>
+  </data>
+  <data name="Mods.IncludedWithEngine" xml:space="preserve">
+    <value>このコンポーネントはエンジンに含まれています。</value>
+  </data>
+  <data name="Mods.IncompatibleEdition" xml:space="preserve">
+    <value>互換性のないエディション</value>
+  </data>
+  <data name="Mods.IncompleteRefresh" xml:space="preserve">
+    <value>カタログの更新が完了しませんでした。保存済みの一覧とローカルパッケージを表示しています。</value>
+  </data>
+  <data name="Mods.InspectingPackage" xml:space="preserve">
+    <value>パッケージを確認中</value>
+  </data>
+  <data name="Mods.InspectionOnly" xml:space="preserve">
+    <value>このインストール先の内容は確認できますが、エンジンではプレイできません。</value>
+  </data>
+  <data name="Mods.Install" xml:space="preserve">
+    <value>インストール</value>
+  </data>
+  <data name="Mods.InstallAnyway" xml:space="preserve">
+    <value>そのままインストール</value>
+  </data>
+  <data name="Mods.InstallLocation" xml:space="preserve">
+    <value>MODのインストール先</value>
+  </data>
+  <data name="Mods.InstallLocationFailed" xml:space="preserve">
+    <value>MODのインストール先を変更できませんでした。{0}</value>
+  </data>
+  <data name="Mods.InstallModsIn" xml:space="preserve">
+    <value>MODのインストール先</value>
+  </data>
+  <data name="Mods.Installed" xml:space="preserve">
+    <value>インストール済み</value>
+  </data>
+  <data name="Mods.InstallingLanguage" xml:space="preserve">
+    <value>言語パッケージをインストール中…</value>
+  </data>
+  <data name="Mods.JobInstalled" xml:space="preserve">
+    <value>インストール済み</value>
+  </data>
+  <data name="Mods.Language" xml:space="preserve">
+    <value>言語</value>
+  </data>
+  <data name="Mods.LanguageApplied" xml:space="preserve">
+    <value>言語を適用しました。</value>
+  </data>
+  <data name="Mods.LanguageApplyFailed" xml:space="preserve">
+    <value>有効な翻訳に言語を適用できませんでした。</value>
+  </data>
+  <data name="Mods.LanguageArtworkMismatch" xml:space="preserve">
+    <value>{0}：この画像はリソースプロファイル内の対応するオリジナル画像と一致しません。</value>
+  </data>
+  <data name="Mods.LanguageBaseUnsupported" xml:space="preserve">
+    <value>この翻訳に対応するベースゲームはありません。</value>
+  </data>
+  <data name="Mods.LanguageBytes" xml:space="preserve">
+    <value>{0:N0} バイト</value>
+  </data>
+  <data name="Mods.LanguageChangeFailed" xml:space="preserve">
+    <value>ゲーム言語を変更できませんでした</value>
+  </data>
+  <data name="Mods.LanguageCurrent" xml:space="preserve">
+    <value>選択中</value>
+  </data>
+  <data name="Mods.LanguageDownloadAvailable" xml:space="preserve">
+    <value>ダウンロード可能</value>
+  </data>
+  <data name="Mods.LanguageDownloadSizeUnknown" xml:space="preserve">
+    <value>ダウンロードサイズ不明</value>
+  </data>
+  <data name="Mods.LanguageEngineUnknown" xml:space="preserve">
+    <value>インストール済みの Memoria エンジンのバージョンが不明です。</value>
+  </data>
+  <data name="Mods.LanguageHelp" xml:space="preserve">
+    <value>選択したインストール先で使うオリジナル版または翻訳版を選択します。</value>
+  </data>
+  <data name="Mods.LanguageJunctionBase" xml:space="preserve">
+    <value>現在、Junction パッケージには英語版 Classic のゲームデータが必要です。</value>
+  </data>
+  <data name="Mods.LanguageKiB" xml:space="preserve">
+    <value>{0:N1} KiB</value>
+  </data>
+  <data name="Mods.LanguageMemberInUse" xml:space="preserve">
+    <value>インストール済みのバージョンを使用</value>
+  </data>
+  <data name="Mods.LanguageMemberInstalled" xml:space="preserve">
+    <value>インストール済み</value>
+  </data>
+  <data name="Mods.LanguageMemberSizeUnknown" xml:space="preserve">
+    <value>サイズ不明</value>
+  </data>
+  <data name="Mods.LanguageMiB" xml:space="preserve">
+    <value>{0:N1} MiB</value>
+  </data>
+  <data name="Mods.LanguageMissingDependencies" xml:space="preserve">
+    <value>必要な言語パッケージが不足しているか、互換性がありません。</value>
+  </data>
+  <data name="Mods.LanguageMissingOption" xml:space="preserve">
+    <value>インストール済みのバージョンにこの言語オプションは定義されていません。</value>
+  </data>
+  <data name="Mods.LanguageNameChineseSimplified" xml:space="preserve">
+    <value>中国語（簡体字）</value>
+  </data>
+  <data name="Mods.LanguageNameChineseTraditional" xml:space="preserve">
+    <value>中国語（繁体字）</value>
+  </data>
+  <data name="Mods.LanguageNameEnglish" xml:space="preserve">
+    <value>英語</value>
+  </data>
+  <data name="Mods.LanguageNameFrench" xml:space="preserve">
+    <value>フランス語</value>
+  </data>
+  <data name="Mods.LanguageNameGerman" xml:space="preserve">
+    <value>ドイツ語</value>
+  </data>
+  <data name="Mods.LanguageNameItalian" xml:space="preserve">
+    <value>イタリア語</value>
+  </data>
+  <data name="Mods.LanguageNameJapanese" xml:space="preserve">
+    <value>日本語</value>
+  </data>
+  <data name="Mods.LanguageNameKorean" xml:space="preserve">
+    <value>韓国語</value>
+  </data>
+  <data name="Mods.LanguageNamePolish" xml:space="preserve">
+    <value>ポーランド語</value>
+  </data>
+  <data name="Mods.LanguageNamePortuguese" xml:space="preserve">
+    <value>ポルトガル語</value>
+  </data>
+  <data name="Mods.LanguageNameRussian" xml:space="preserve">
+    <value>ロシア語</value>
+  </data>
+  <data name="Mods.LanguageNameSpanish" xml:space="preserve">
+    <value>スペイン語</value>
+  </data>
+  <data name="Mods.LanguageNativeAlternative" xml:space="preserve">
+    <value>{0} または {1}</value>
+  </data>
+  <data name="Mods.LanguageNativeBase" xml:space="preserve">
+    <value>ベースとなるゲームデータ：{0}</value>
+  </data>
+  <data name="Mods.LanguageNativeEdition" xml:space="preserve">
+    <value>{1}版 {0}</value>
+  </data>
+  <data name="Mods.LanguageNeedsBase" xml:space="preserve">
+    <value>{0} のゲームデータが必要です。</value>
+  </data>
+  <data name="Mods.LanguageNeedsEngine" xml:space="preserve">
+    <value>Memoria {0} 以降が必要です。</value>
+  </data>
+  <data name="Mods.LanguageNoDownload" xml:space="preserve">
+    <value>ダウンロード不要</value>
+  </data>
+  <data name="Mods.LanguageOriginal" xml:space="preserve">
+    <value>オリジナル</value>
+  </data>
+  <data name="Mods.LanguagePreparationFailed" xml:space="preserve">
+    <value>選択したゲームリソース用に言語パッケージを準備できませんでした。</value>
+  </data>
+  <data name="Mods.LanguageProfileOpenFailed" xml:space="preserve">
+    <value>選択したゲームプロファイルを開けませんでした。</value>
+  </data>
+  <data name="Mods.LanguageSourceGame" xml:space="preserve">
+    <value>インストール済みのゲーム</value>
+  </data>
+  <data name="Mods.LanguageSourceMod" xml:space="preserve">
+    <value>インストール済みのMOD</value>
+  </data>
+  <data name="Mods.LanguageSwitchBase" xml:space="preserve">
+    <value>ベースを {0} から切り替えます。</value>
+  </data>
+  <data name="Mods.LanguageTotalDownload" xml:space="preserve">
+    <value>合計ダウンロードサイズ：{0}</value>
+  </data>
+  <data name="Mods.LanguageTransferPackage" xml:space="preserve">
+    <value>パッケージ：{0}</value>
+  </data>
+  <data name="Mods.LanguageTransferProgress" xml:space="preserve">
+    <value>{0:N1} / {1:N1} MiB・{2:P1}</value>
+  </data>
+  <data name="Mods.LanguageTransferReceived" xml:space="preserve">
+    <value>{0:N1} MiB 受信済み</value>
+  </data>
+  <data name="Mods.LanguageUnavailable" xml:space="preserve">
+    <value>このインストール先ではこの言語を利用できません。</value>
+  </data>
+  <data name="Mods.LanguageUnreviewedMapping" xml:space="preserve">
+    <value>ダウンロードとパッケージの言語オプションの対応が確認されていません。</value>
+  </data>
+  <data name="Mods.LibraryIssues" xml:space="preserve">
+    <value>MODライブラリの問題</value>
+  </data>
+  <data name="Mods.LibraryOpenFailed" xml:space="preserve">
+    <value>MODライブラリを開けませんでした。</value>
+  </data>
+  <data name="Mods.LoadFailed" xml:space="preserve">
+    <value>読み込み失敗</value>
+  </data>
+  <data name="Mods.ManageInLanguage" xml:space="preserve">
+    <value>このパッケージは「言語」で管理してください。</value>
+  </data>
+  <data name="Mods.MatchingDownloads" xml:space="preserve">
+    <value>一致するダウンロード：{0:N0} 件</value>
+  </data>
+  <data name="Mods.MatchingMods" xml:space="preserve">
+    <value>一致するMOD：{0:N0} 件・保留中のダウンロード：{1:N0} 件</value>
+  </data>
+  <data name="Mods.Maximize" xml:space="preserve">
+    <value>最大化</value>
+  </data>
+  <data name="Mods.MemoriaFolder" xml:space="preserve">
+    <value>Memoriaフォルダー</value>
+  </data>
+  <data name="Mods.ModelSourceFailed" xml:space="preserve">
+    <value>モデルリソースを選択できませんでした。</value>
+  </data>
+  <data name="Mods.ModelSourceHelp" xml:space="preserve">
+    <value>互換性のあるモデルとテクスチャを使うには、インストール済みの別エディションを選択してください。スクリプト、言語、ルールには選択済みのゲームを使用します。変更は次回起動時に適用されます。</value>
+  </data>
+  <data name="Mods.NeedsAttention" xml:space="preserve">
+    <value>対応が必要</value>
+  </data>
+  <data name="Mods.Next" xml:space="preserve">
+    <value>次へ →</value>
+  </data>
+  <data name="Mods.NextPose" xml:space="preserve">
+    <value>次のポーズ</value>
+  </data>
+  <data name="Mods.NoChanges" xml:space="preserve">
+    <value>比較できる変更はありません。</value>
+  </data>
+  <data name="Mods.NoEligibleDownloads" xml:space="preserve">
+    <value>ダウンロード可能な項目がありません。理由を確認するにはコンポーネントを選択してください。</value>
+  </data>
+  <data name="Mods.NoMatchingDownloads" xml:space="preserve">
+    <value>フィルターに一致するダウンロードはありません。</value>
+  </data>
+  <data name="Mods.NoMatchingMods" xml:space="preserve">
+    <value>フィルターに一致するMODはありません。</value>
+  </data>
+  <data name="Mods.NoUsableEntries" xml:space="preserve">
+    <value>使用可能な項目なし</value>
+  </data>
+  <data name="Mods.NoUsableUpdate" xml:space="preserve">
+    <value>使用可能なアップデートなし</value>
+  </data>
+  <data name="Mods.North" xml:space="preserve">
+    <value>北</value>
+  </data>
+  <data name="Mods.OfficialComponents" xml:space="preserve">
+    <value>Memoria公式コンポーネント</value>
+  </data>
+  <data name="Mods.OfficialMods" xml:space="preserve">
+    <value>公式MOD</value>
+  </data>
+  <data name="Mods.OpenDownloadPage" xml:space="preserve">
+    <value>ダウンロードページを開く</value>
+  </data>
+  <data name="Mods.OriginalMediaUnavailable" xml:space="preserve">
+    <value>対応するオリジナルのメディアが見つかりませんでした。</value>
+  </data>
+  <data name="Mods.PackageMediaUnavailable" xml:space="preserve">
+    <value>パッケージのメディアは利用できません。</value>
+  </data>
+  <data name="Mods.Pause" xml:space="preserve">
+    <value>一時停止</value>
+  </data>
+  <data name="Mods.Paused" xml:space="preserve">
+    <value>一時停止中</value>
+  </data>
+  <data name="Mods.PlayMedia" xml:space="preserve">
+    <value>再生</value>
+  </data>
+  <data name="Mods.PreparingInstallation" xml:space="preserve">
+    <value>インストールを準備中</value>
+  </data>
+  <data name="Mods.PreparingLanguage" xml:space="preserve">
+    <value>言語と必要なパッケージを準備中…</value>
+  </data>
+  <data name="Mods.PreviewAudio" xml:space="preserve">
+    <value>オーディオ</value>
+  </data>
+  <data name="Mods.PreviewBattleArenas" xml:space="preserve">
+    <value>バトルフィールド</value>
+  </data>
+  <data name="Mods.PreviewChanges" xml:space="preserve">
+    <value>変更をプレビュー</value>
+  </data>
+  <data name="Mods.PreviewFields" xml:space="preserve">
+    <value>フィールド</value>
+  </data>
+  <data name="Mods.PreviewGameplay" xml:space="preserve">
+    <value>ゲームシステム</value>
+  </data>
+  <data name="Mods.PreviewInventory" xml:space="preserve">
+    <value>所持品</value>
+  </data>
+  <data name="Mods.PreviewLighting" xml:space="preserve">
+    <value>ライティング</value>
+  </data>
+  <data name="Mods.PreviewModels" xml:space="preserve">
+    <value>モデル</value>
+  </data>
+  <data name="Mods.PreviewResources" xml:space="preserve">
+    <value>リソース</value>
+  </data>
+  <data name="Mods.PreviewText" xml:space="preserve">
+    <value>テキスト</value>
+  </data>
+  <data name="Mods.PreviewTextures" xml:space="preserve">
+    <value>テクスチャ</value>
+  </data>
+  <data name="Mods.PreviewTitle" xml:space="preserve">
+    <value>{0}・変更のプレビュー</value>
+  </data>
+  <data name="Mods.PreviewVideo" xml:space="preserve">
+    <value>ビデオ</value>
+  </data>
+  <data name="Mods.PreviewWorldMap" xml:space="preserve">
+    <value>ワールドマップ</value>
+  </data>
+  <data name="Mods.Previous" xml:space="preserve">
+    <value>← 前へ</value>
+  </data>
+  <data name="Mods.ProviderActionRequired" xml:space="preserve">
+    <value>配布元サイトで操作が必要</value>
+  </data>
+  <data name="Mods.PublishedSize" xml:space="preserve">
+    <value>公開サイズ</value>
+  </data>
+  <data name="Mods.Queued" xml:space="preserve">
+    <value>キューに追加済み</value>
+  </data>
+  <data name="Mods.ReadingChanges" xml:space="preserve">
+    <value>パッケージの変更内容を読み込み中…</value>
+  </data>
+  <data name="Mods.ReadyToInstall" xml:space="preserve">
+    <value>インストール可能</value>
+  </data>
+  <data name="Mods.Refresh" xml:space="preserve">
+    <value>更新</value>
+  </data>
+  <data name="Mods.RefreshLanguages" xml:space="preserve">
+    <value>言語一覧を更新</value>
+  </data>
+  <data name="Mods.RefreshStaleEntries" xml:space="preserve">
+    <value>古い項目をダウンロードする前にカタログを更新してください。</value>
+  </data>
+  <data name="Mods.RefreshingCatalog" xml:space="preserve">
+    <value>カタログを更新中…</value>
+  </data>
+  <data name="Mods.RefreshingLanguages" xml:space="preserve">
+    <value>言語一覧を更新中…</value>
+  </data>
+  <data name="Mods.ReleaseNotes" xml:space="preserve">
+    <value>リリースノート</value>
+  </data>
+  <data name="Mods.RepairRequired" xml:space="preserve">
+    <value>修復が必要</value>
+  </data>
+  <data name="Mods.ReplayMedia" xml:space="preserve">
+    <value>もう一度再生</value>
+  </data>
+  <data name="Mods.RequestedDownloads" xml:space="preserve">
+    <value>ダウンロードを {0:N0} 件リクエストしました。</value>
+  </data>
+  <data name="Mods.RequestedWithBlocked" xml:space="preserve">
+    <value>ダウンロードを {0:N0} 件リクエストしました。利用不可：{1:N0} 件。</value>
+  </data>
+  <data name="Mods.Requirements" xml:space="preserve">
+    <value>要件</value>
+  </data>
+  <data name="Mods.ResizeList" xml:space="preserve">
+    <value>一覧と詳細の幅を変更</value>
+  </data>
+  <data name="Mods.ResizeModList" xml:space="preserve">
+    <value>MOD一覧と詳細の幅を変更</value>
+  </data>
+  <data name="Mods.Resolving" xml:space="preserve">
+    <value>取得元を確認中</value>
+  </data>
+  <data name="Mods.ResourceDetectionFailed" xml:space="preserve">
+    <value>インストール済みのリソースの言語を検出できませんでした：{0}</value>
+  </data>
+  <data name="Mods.RestoreSize" xml:space="preserve">
+    <value>元のサイズに戻す</value>
+  </data>
+  <data name="Mods.Resume" xml:space="preserve">
+    <value>再開</value>
+  </data>
+  <data name="Mods.Retry" xml:space="preserve">
+    <value>再試行</value>
+  </data>
+  <data name="Mods.ReviewLanguageChange" xml:space="preserve">
+    <value>言語変更の確認</value>
+  </data>
+  <data name="Mods.ReviewRequired" xml:space="preserve">
+    <value>確認が必要</value>
+  </data>
+  <data name="Mods.RotateLeft" xml:space="preserve">
+    <value>左回転</value>
+  </data>
+  <data name="Mods.RotateRight" xml:space="preserve">
+    <value>右回転</value>
+  </data>
+  <data name="Mods.SameAsGame" xml:space="preserve">
+    <value>ゲームと同じ</value>
+  </data>
+  <data name="Mods.SavePreferenceFailed" xml:space="preserve">
+    <value>設定を保存できませんでした。</value>
+  </data>
+  <data name="Mods.Search" xml:space="preserve">
+    <value>MODを検索</value>
+  </data>
+  <data name="Mods.SearchPlaceholder" xml:space="preserve">
+    <value>MODを検索…</value>
+  </data>
+  <data name="Mods.SeekCancelled" xml:space="preserve">
+    <value>再生位置の移動はキャンセルされました。</value>
+  </data>
+  <data name="Mods.Seeking" xml:space="preserve">
+    <value>再生位置の移動中… {0}</value>
+  </data>
+  <data name="Mods.SelectLanguage" xml:space="preserve">
+    <value>選択…</value>
+  </data>
+  <data name="Mods.SelectLocalGameFolder" xml:space="preserve">
+    <value>ローカルのゲームインストールフォルダーを選択してください。</value>
+  </data>
+  <data name="Mods.SelectLocalModFolder" xml:space="preserve">
+    <value>MOD用のローカルフォルダーを選択してください。</value>
+  </data>
+  <data name="Mods.SelectModFolder" xml:space="preserve">
+    <value>MODのインストール先を選択</value>
+  </data>
+  <data name="Mods.SelectModelSource" xml:space="preserve">
+    <value>モデルの取得元にする FINAL FANTASY VIII のインストール先を選択</value>
+  </data>
+  <data name="Mods.SettingNotSaved" xml:space="preserve">
+    <value>設定は保存されていません</value>
+  </data>
+  <data name="Mods.ShowChangeList" xml:space="preserve">
+    <value>変更一覧を表示</value>
+  </data>
+  <data name="Mods.SoundAfter" xml:space="preserve">
+    <value>音声・変更後</value>
+  </data>
+  <data name="Mods.SoundBefore" xml:space="preserve">
+    <value>音声・変更前</value>
+  </data>
+  <data name="Mods.South" xml:space="preserve">
+    <value>南</value>
+  </data>
+  <data name="Mods.Status" xml:space="preserve">
+    <value>MODの状態</value>
+  </data>
+  <data name="Mods.Unavailable" xml:space="preserve">
+    <value>利用不可</value>
+  </data>
+  <data name="Mods.Uninstall" xml:space="preserve">
+    <value>アンインストール</value>
+  </data>
+  <data name="Mods.UninstallLanguage" xml:space="preserve">
+    <value>アンインストール…</value>
+  </data>
+  <data name="Mods.UninstallLanguageBody" xml:space="preserve">
+    <value>{0} を削除しますか？パッケージに含まれるすべての言語版が削除されます。</value>
+  </data>
+  <data name="Mods.UninstallLanguageTitle" xml:space="preserve">
+    <value>言語パッケージのアンインストール</value>
+  </data>
+  <data name="Mods.UninstallPending" xml:space="preserve">
+    <value>アンインストール待ち</value>
+  </data>
+  <data name="Mods.UnsupportedAddress" xml:space="preserve">
+    <value>このダウンロードページのアドレスには対応していません。</value>
+  </data>
+  <data name="Mods.UnsupportedMetadata" xml:space="preserve">
+    <value>未対応のカタログメタデータ</value>
+  </data>
+  <data name="Mods.UpdateAndSelect" xml:space="preserve">
+    <value>アップデートして選択…</value>
+  </data>
+  <data name="Mods.UpdateAvailable" xml:space="preserve">
+    <value>アップデートあり</value>
+  </data>
+  <data name="Mods.UpdateFailed" xml:space="preserve">
+    <value>アップデート失敗</value>
+  </data>
+  <data name="Mods.UpdateTo" xml:space="preserve">
+    <value>{0} にアップデート</value>
+  </data>
+  <data name="Mods.Updating" xml:space="preserve">
+    <value>アップデート中…</value>
+  </data>
+  <data name="Mods.UseGameMenu" xml:space="preserve">
+    <value>ゲームの起動中はゲーム内メニューの「MOD」を使用してください。</value>
+  </data>
+  <data name="Mods.UseItem" xml:space="preserve">
+    <value>アイテムを使う</value>
+  </data>
+  <data name="Mods.UserDataFolder" xml:space="preserve">
+    <value>ユーザーデータ</value>
+  </data>
+  <data name="Mods.VerifyingLanguage" xml:space="preserve">
+    <value>言語パッケージを検証中…</value>
+  </data>
+  <data name="Mods.VersionMismatch" xml:space="preserve">
+    <value>バージョンが一致しません</value>
+  </data>
+  <data name="Mods.ViewIssues" xml:space="preserve">
+    <value>問題を表示</value>
+  </data>
+  <data name="Mods.WaitingToApply" xml:space="preserve">
+    <value>適用待ち</value>
+  </data>
+  <data name="Mods.WaitingToRetry" xml:space="preserve">
+    <value>再試行待ち</value>
+  </data>
+  <data name="Mods.WaitingToUninstall" xml:space="preserve">
+    <value>アンインストール待ち</value>
+  </data>
+  <data name="Mods.West" xml:space="preserve">
+    <value>西</value>
+  </data>
+  <data name="Updates.AdvancedInGame" xml:space="preserve">
+    <value>ゲーム内の詳細設定</value>
+  </data>
+  <data name="Updates.AlreadyInstalled" xml:space="preserve">
+    <value>このビルドはインストール済みです。</value>
+  </data>
+  <data name="Updates.AutomaticStopped" xml:space="preserve">
+    <value>自動アップデートを中止しました: {0}
+プレイを終えてゲームを閉じてからアップデートをインストールしてください。パッケージは保持されています。</value>
+  </data>
+  <data name="Updates.CancelDownload" xml:space="preserve">
+    <value>ダウンロードをキャンセル</value>
+  </data>
+  <data name="Updates.Cancelled" xml:space="preserve">
+    <value>ダウンロードをキャンセルしました。インストール済みのゲームは引き続き遊べます。</value>
+  </data>
+  <data name="Updates.CancelledOffline" xml:space="preserve">
+    <value>ダウンロードをキャンセルしました。インストール済みのゲームはオフラインでも遊べます。</value>
+  </data>
+  <data name="Updates.CheckFailed" xml:space="preserve">
+    <value>アップデートを確認できませんでした: {0} インストール済みのゲームはオフラインでも遊べます。「最新リリース」で再試行してください。</value>
+  </data>
+  <data name="Updates.CheckOfficialFailed" xml:space="preserve">
+    <value>公式 MOD を確認できませんでした。{0}</value>
+  </data>
+  <data name="Updates.Checking" xml:space="preserve">
+    <value>アップデートを確認中…</value>
+  </data>
+  <data name="Updates.CheckingOfficial" xml:space="preserve">
+    <value>公式 MOD を確認中…</value>
+  </data>
+  <data name="Updates.CheckingSelected" xml:space="preserve">
+    <value>選択したリリースを確認中…</value>
+  </data>
+  <data name="Updates.ChooseInstallation" xml:space="preserve">
+    <value>公式 MOD を確認するにはインストール先を選択してください。</value>
+  </data>
+  <data name="Updates.ChooseRelease" xml:space="preserve">
+    <value>別のリリースを選択</value>
+  </data>
+  <data name="Updates.ChooseTag" xml:space="preserve">
+    <value>リリースタグを選択してください。リリースは最終更新日時順です。</value>
+  </data>
+  <data name="Updates.ClosingGame" xml:space="preserve">
+    <value>セーブを確認しました。ゲームを終了中…</value>
+  </data>
+  <data name="Updates.CompatibilityMismatch" xml:space="preserve">
+    <value>ダウンロードしたエンジンの互換バージョンがアップデート情報と一致しません。</value>
+  </data>
+  <data name="Updates.Development" xml:space="preserve">
+    <value>開発ビルド</value>
+  </data>
+  <data name="Updates.Download" xml:space="preserve">
+    <value>{0} をダウンロード</value>
+  </data>
+  <data name="Updates.DownloadPrompt" xml:space="preserve">
+    <value>{0}（{1:F1} MiB）をダウンロードしますか？
+
+現在のビルド: {2}
+ダウンロード中もプレイを続けられます。インストールのために再起動する前に確認します。別のリリースを選ぶと古いビルドがインストールされる場合があります。MOD、セーブデータ、設定は保持されます。</value>
+  </data>
+  <data name="Updates.Downloading" xml:space="preserve">
+    <value>アップデートをダウンロード中 — {0:P0}</value>
+  </data>
+  <data name="Updates.DownloadingVerify" xml:space="preserve">
+    <value>アップデートをダウンロードして検証中…</value>
+  </data>
+  <data name="Updates.Failed" xml:space="preserve">
+    <value>アップデートに失敗しました: {0}</value>
+  </data>
+  <data name="Updates.IdentityMismatch" xml:space="preserve">
+    <value>ダウンロードしたビルド ID がリリース情報と一致しません。アップデートを再確認してください。</value>
+  </data>
+  <data name="Updates.InstallFailed" xml:space="preserve">
+    <value>アップデートをインストールできませんでした。</value>
+  </data>
+  <data name="Updates.InstallTitle" xml:space="preserve">
+    <value>Memoria — アップデートのインストール</value>
+  </data>
+  <data name="Updates.Installed" xml:space="preserve">
+    <value>インストール済み: {0}（{1}）</value>
+  </data>
+  <data name="Updates.KeptForLater" xml:space="preserve">
+    <value>アップデートをダウンロードして保存しました。同じリリースを選び直すと再ダウンロードせずにインストールできます。</value>
+  </data>
+  <data name="Updates.LatestAvailable" xml:space="preserve">
+    <value>最新リリース: {0} | {1:g} | 利用可能</value>
+  </data>
+  <data name="Updates.LatestInstalled" xml:space="preserve">
+    <value>最新リリース: {0} | {1:g} | インストール済み</value>
+  </data>
+  <data name="Updates.LatestRelease" xml:space="preserve">
+    <value>最新リリース</value>
+  </data>
+  <data name="Updates.LoadFailed" xml:space="preserve">
+    <value>リリースを読み込めませんでした: {0} リリース選択をオフにしてからオンに戻して再試行してください。</value>
+  </data>
+  <data name="Updates.Loading" xml:space="preserve">
+    <value>利用可能なリリースを読み込み中…</value>
+  </data>
+  <data name="Updates.ManageRunning" xml:space="preserve">
+    <value>Memoria は起動済みです。公式 MOD を管理するには、タイトル画面またはゲーム内メニューから「MOD」を開いてください。別のインストール先を管理する場合は先にゲームを終了してください。</value>
+  </data>
+  <data name="Updates.ManageTitle" xml:space="preserve">
+    <value>Memoria — MOD の管理</value>
+  </data>
+  <data name="Updates.NightlyPrompt" xml:space="preserve">
+    <value>ダウンロード中に新しいナイトリービルドが公開されました。{0}（{1:F1} MiB）をダウンロードしますか？</value>
+  </data>
+  <data name="Updates.NightlyTitle" xml:space="preserve">
+    <value>Memoria — ナイトリービルドの変更</value>
+  </data>
+  <data name="Updates.NoConnection" xml:space="preserve">
+    <value>実行中のゲームにアップデート用の接続がありません。</value>
+  </data>
+  <data name="Updates.NoReleases" xml:space="preserve">
+    <value>公開されたリリースはありません。</value>
+  </data>
+  <data name="Updates.NoTextResources" xml:space="preserve">
+    <value>選択したインストール先に対応するテキストリソースが見つかりません。</value>
+  </data>
+  <data name="Updates.NonePublished" xml:space="preserve">
+    <value>最新リリース: 公開されたビルドはありません。</value>
+  </data>
+  <data name="Updates.OfficialAttention" xml:space="preserve">
+    <value>インストール済みのコピーに問題があります · {0}</value>
+  </data>
+  <data name="Updates.OfficialBytes" xml:space="preserve">
+    <value>{0:N0} バイト</value>
+  </data>
+  <data name="Updates.OfficialCached" xml:space="preserve">
+    <value>公式 MOD を確認できなかったため、保存済みの情報を表示しています。</value>
+  </data>
+  <data name="Updates.OfficialCurrent" xml:space="preserve">
+    <value>公式 MOD は最新です</value>
+  </data>
+  <data name="Updates.OfficialDetails" xml:space="preserve">
+    <value>公式 MOD の詳細</value>
+  </data>
+  <data name="Updates.OfficialInstalled" xml:space="preserve">
+    <value>インストール済み: {0}</value>
+  </data>
+  <data name="Updates.OfficialKib" xml:space="preserve">
+    <value>{0:N1} KiB</value>
+  </data>
+  <data name="Updates.OfficialLatest" xml:space="preserve">
+    <value>最新版: {0} · {1}</value>
+  </data>
+  <data name="Updates.OfficialLegacy" xml:space="preserve">
+    <value>旧版がインストール済み · バージョン不明</value>
+  </data>
+  <data name="Updates.OfficialMib" xml:space="preserve">
+    <value>{0:N1} MiB</value>
+  </data>
+  <data name="Updates.OfficialNew" xml:space="preserve">
+    <value>新しい公式 MOD が {0} 件あります</value>
+  </data>
+  <data name="Updates.OfficialNewBlocked" xml:space="preserve">
+    <value>新しい公式 MOD {0} 件 · {1}</value>
+  </data>
+  <data name="Updates.OfficialNewRequire" xml:space="preserve">
+    <value>新しい公式 MOD {0} 件に Memoria {1} 以降が必要です</value>
+  </data>
+  <data name="Updates.OfficialNoRelease" xml:space="preserve">
+    <value>リリース情報なし</value>
+  </data>
+  <data name="Updates.OfficialNotInstalled" xml:space="preserve">
+    <value>未インストール</value>
+  </data>
+  <data name="Updates.OfficialOneNew" xml:space="preserve">
+    <value>新しい公式 MOD が 1 件あります</value>
+  </data>
+  <data name="Updates.OfficialOneNewBlocked" xml:space="preserve">
+    <value>新しい公式 MOD 1 件 · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneNewRequires" xml:space="preserve">
+    <value>新しい公式 MOD 1 件に Memoria {0} 以降が必要です</value>
+  </data>
+  <data name="Updates.OfficialOneUpdate" xml:space="preserve">
+    <value>MOD のアップデートが 1 件あります</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateBlocked" xml:space="preserve">
+    <value>MOD のアップデート 1 件 · {0}</value>
+  </data>
+  <data name="Updates.OfficialOneUpdateRequires" xml:space="preserve">
+    <value>MOD のアップデート 1 件に Memoria {0} 以降が必要です</value>
+  </data>
+  <data name="Updates.OfficialRequires" xml:space="preserve">
+    <value>Memoria {0} 以降が必要です。</value>
+  </data>
+  <data name="Updates.OfficialReviewed" xml:space="preserve">
+    <value>公式 MOD の変更は確認済みです</value>
+  </data>
+  <data name="Updates.OfficialStaged" xml:space="preserve">
+    <value>{0} の準備完了 · 再起動が必要</value>
+  </data>
+  <data name="Updates.OfficialSupportsEngine" xml:space="preserve">
+    <value>選択中のゲームとインストール済みのエンジンに対応</value>
+  </data>
+  <data name="Updates.OfficialSupportsTarget" xml:space="preserve">
+    <value>選択中のゲームエディションと言語に対応</value>
+  </data>
+  <data name="Updates.OfficialTitle" xml:space="preserve">
+    <value>Memoria — 公式 MOD</value>
+  </data>
+  <data name="Updates.OfficialUnknownEngine" xml:space="preserve">
+    <value>インストール済みの Memoria エンジンのバージョンが不明です。</value>
+  </data>
+  <data name="Updates.OfficialUpdates" xml:space="preserve">
+    <value>MOD のアップデートが {0} 件あります</value>
+  </data>
+  <data name="Updates.OfficialUpdatesBlocked" xml:space="preserve">
+    <value>MOD のアップデート {0} 件 · {1}</value>
+  </data>
+  <data name="Updates.OfficialUpdatesRequire" xml:space="preserve">
+    <value>MOD のアップデート {0} 件に Memoria {1} 以降が必要です</value>
+  </data>
+  <data name="Updates.OfficialWrongTarget" xml:space="preserve">
+    <value>このゲームエディションまたは言語ではこのコンポーネントを利用できません。</value>
+  </data>
+  <data name="Updates.RefreshMods" xml:space="preserve">
+    <value>MOD 一覧を更新</value>
+  </data>
+  <data name="Updates.RestartGame" xml:space="preserve">
+    <value>アップデートの準備ができました。今すぐゲームを再起動しますか？
+
+Memoria がアップデート用の自動セーブを作成し、インストール後にゲームを起動してそのセーブを読み込みます。「いいえ」でプレイを続けられます。パッケージは保持されます。</value>
+  </data>
+  <data name="Updates.RestartLauncher" xml:space="preserve">
+    <value>アップデートの準備ができました。今すぐ Memoria を再起動してインストールしますか？
+
+「いいえ」を選ぶとパッケージは保持され、後でインストールできます。</value>
+  </data>
+  <data name="Updates.RestartTitle" xml:space="preserve">
+    <value>Memoria — アップデートのための再起動</value>
+  </data>
+  <data name="Updates.ResumeFailed" xml:space="preserve">
+    <value>アップデート要求の失敗後にゲームを再開できませんでした: {0}</value>
+  </data>
+  <data name="Updates.ReviewFailed" xml:space="preserve">
+    <value>公式 MOD の変更を確認済みにできませんでした。{0}</value>
+  </data>
+  <data name="Updates.SavedDetails" xml:space="preserve">
+    <value>保存済みの情報 · {0}
+
+{1}</value>
+  </data>
+  <data name="Updates.Saving" xml:space="preserve">
+    <value>アップデート前にゲームにセーブを要求中…</value>
+  </data>
+  <data name="Updates.SelectedUnavailable" xml:space="preserve">
+    <value>選択したリリースは利用できなくなりました。</value>
+  </data>
+  <data name="Updates.StartingInstaller" xml:space="preserve">
+    <value>インストーラーを起動中です。Memoria は自動で再起動します…</value>
+  </data>
+  <data name="Updates.UnknownGameDirectory" xml:space="preserve">
+    <value>実行中のゲームのフォルダーが不明です。</value>
+  </data>
+  <data name="Updates.UpdateTo" xml:space="preserve">
+    <value>{0} にアップデート</value>
+  </data>
+  <data name="Updates.Validating" xml:space="preserve">
+    <value>配布パッケージを検証してインストールを準備中…</value>
+  </data>
+</root>

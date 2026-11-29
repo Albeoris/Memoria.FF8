@@ -32,7 +32,10 @@ internal static class MacFfmpegPrebuiltInstall
         _ => throw new PlatformNotSupportedException("No prebuilt FFmpeg package is pinned for this macOS architecture.")
     };
 
-    internal static string Prompt(string directory, Architecture architecture) => $"Download and verify a prebuilt LGPL FFmpeg {Version} for macOS?\n\nSource: {new Uri(ReleaseUrl, Package(architecture).Root + ".tar.xz")} (SHA-256 pinned)\nCorresponding sources: {ReleasePage}\nInstall to: {directory}\n\nFFmpeg is a separate third-party LGPL dependency. License notices and build information are kept with the tools. If the download or validation fails, you can build FFmpeg from source instead. Cancel to stay in the launcher.";
+    internal static string Prompt(string directory, Architecture architecture)
+    {
+        return Ui.Get("Core.FfmpegMacPrebuiltPrompt", Version, new Uri(ReleaseUrl, Package(architecture).Root + ".tar.xz"), ReleasePage, directory);
+    }
 
     public static async Task InstallAsync(HttpClient client, string directory, Action<MediaToolsProgress>? progress = null, CancellationToken cancellationToken = default)
     {
