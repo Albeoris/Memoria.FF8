@@ -15,6 +15,19 @@ public sealed class NativeBattleChainGun190ResourcesTests
         NativeBattleChainGun190Resources resources = game.ReadNativeChainGun190Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeChainGun190Resources());
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([190])[189];
+        Assert.Equal((Effect, Entry, Initializer), (binding.Effect, binding.Entry, binding.Initializer));
+        Assert.Same(resources, binding.ChainGun190Resources);
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        foreach (NativeBattleStaticMeshResource mesh in new[] { resources.MeshA, resources.MeshB, resources.MeshC })
+        {
+            Assert.Equal(selected.Read(mesh.Address, mesh.Bytes.Length), mesh.Bytes.ToArray());
+        }
+        foreach (NativeBattleModuleResource sprite in new[] { resources.SpriteA, resources.SpriteB, resources.SpriteC })
+        {
+            Assert.Equal(selected.Read(sprite.Address, sprite.Bytes.Length), sprite.Bytes.ToArray());
+        }
         Assert.Equal(0x300, resources.MeshA.Bytes.Length);
         Assert.Equal(0x2C8, resources.MeshB.Bytes.Length);
         Assert.Equal(0x2C8, resources.MeshC.Bytes.Length);

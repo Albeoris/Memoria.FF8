@@ -10,7 +10,11 @@ public static class NativeBattleChainGun190ResourcesReader
 {
     public static NativeBattleChainGun190Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleChainGun190Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag149.tim\0")
         {
             throw new InvalidDataException("Chain Gun requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattleChainGun190ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleChainGun190Resources? nativeChainGun190Resources;
-    public NativeBattleChainGun190Resources ReadNativeChainGun190Resources() => nativeChainGun190Resources ??= NativeBattleChainGun190ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleChainGun190Resources ReadNativeChainGun190Resources() => nativeChainGun190Resources ??= NativeBattleChainGun190ResourcesReader.Read(ReadNativeMemory());
 }
