@@ -15,6 +15,7 @@ public sealed class NativeBattleBreath129ResourcesTests
         NativeBattleBreath129Resources resources = game.ReadNativeBreath129Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeBreath129Resources());
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
         uint[] addresses = [FirstActAddress, SecondActAddress, ThirdActAddress, FourthActAddress];
         int[] lengths = [0x1AB0, 0xC30, 0x7F4, 0xA50];
         int[] workspaces = [0x108, 0x110, 0x68, 0x188];
@@ -22,11 +23,16 @@ public sealed class NativeBattleBreath129ResourcesTests
         {
             NativeBattleGfAnimationSource act = resources.Act(addresses[index]);
             Assert.Equal(lengths[index], act.Data.Length);
+            Assert.Equal(selected.Read(addresses[index], lengths[index]), act.Data.ToArray());
             NativeBattleGfAnimationWorkspace workspace = new(new byte[workspaces[index]].ToImmutableArray());
             _ = workspace.Initialize7016B0(act, workspaces[index]);
         }
         Assert.Equal(0x1EF0, resources.SourceSeeds.Data.Length);
         Assert.Equal(0x128, resources.Camera.Data.Length);
+        Assert.Equal(selected.Read(MeshAddress, MutableSourcesLength), resources.SourceSeeds.Data.ToArray());
+        Assert.Equal(selected.Read(CameraAddress, 0x128), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(SpriteAddress, 0xF8), resources.Sprite.Bytes.ToArray());
+        Assert.Equal(selected.Read(DistanceTableAddress, 0x4000), resources.DistanceTable.ToArray());
         Assert.Equal(0x6F0, resources.ControlTriangles.Length);
         Assert.Equal(0x500, resources.Streams.Length);
         Assert.Equal(8192, resources.TrigonometricWords8192.Length);
