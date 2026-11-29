@@ -658,7 +658,7 @@ internal sealed partial class AutoPlayController
         using (performance.Measure("World.Prepare"))
         {
             world = getWorld();
-            if (session.State.Scene == SceneKind.WorldMap)
+            if (ShouldObserveWorldSurvey(session.State.Scene, world.Battle?.Outcome))
             {
                 ObserveSurveySegmentChanges(world);
             }

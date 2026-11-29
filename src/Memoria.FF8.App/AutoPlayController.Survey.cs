@@ -9,6 +9,10 @@ internal sealed partial class AutoPlayController
 {
     private bool surveyAwaitingInitialization;
 
+    // The world scene stays selected during combat. Check guards again before the settled encounter returns.
+    internal static bool ShouldObserveWorldSurvey(SceneKind scene, BattleOutcome? battleOutcome) =>
+        scene == SceneKind.WorldMap && battleOutcome != BattleOutcome.Active;
+
     private void ObserveSurveyOperation()
     {
         ObserveSurveyInitialization(getWorld());

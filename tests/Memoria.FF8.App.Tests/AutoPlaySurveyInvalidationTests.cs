@@ -1,11 +1,23 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Events;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlaySurveyInvalidationTests
 {
+    [Theory]
+    [InlineData(SceneKind.WorldMap, null, true)]
+    [InlineData(SceneKind.WorldMap, BattleOutcome.Active, false)]
+    [InlineData(SceneKind.WorldMap, BattleOutcome.Victory, true)]
+    [InlineData(SceneKind.WorldMap, BattleOutcome.Escaped, true)]
+    [InlineData(SceneKind.Field, null, false)]
+    public void WorldSurveyWaitsForActiveBattleToSettle(SceneKind scene, BattleOutcome? outcome, bool expected)
+    {
+        Assert.Equal(expected, AutoPlayController.ShouldObserveWorldSurvey(scene, outcome));
+    }
+
     [Fact]
     public void AFlagReadOnlyByAnotherVisitRearmsThatVisitWithoutRearmingTheSource()
     {
