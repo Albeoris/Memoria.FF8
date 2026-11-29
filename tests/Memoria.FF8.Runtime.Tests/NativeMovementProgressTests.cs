@@ -38,6 +38,137 @@ public sealed class NativeMovementProgressTests
     }
 
     [Fact]
+    public void FieldCountersBatchPreservesTypedOverlapsAndThePreviousSnapshot()
+    {
+        NativeEventMemory before = NativeEventMemory.Empty.Write(2, 4, 0x000500A1).Write(7, 4, 0x02005500).Write(11, 4, 0x000004B3).Write(243, 4, 0x000010C4);
+        string previousSnapshot = JsonSerializer.Serialize(before);
+        NativeEventMemory sequential = before.Write(4, 4, 8).Write(12, 4, 7).Write(244, 4, 19);
+
+        NativeMovementProgressResult result = NativeMovementProgress.Sample(before, null, null, null, null, 3);
+
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(sequential), JsonSerializer.SerializeToElement(result.Memory)));
+        Assert.Equal(previousSnapshot, JsonSerializer.Serialize(before));
+        Assert.Same(before, NativeMovementProgress.Sample(before, null, null, null, null, 0).Memory);
+    }
+
+    [Fact]
+    public void FieldOwnersReuseUnchangedDataAndDetachAcceptedExternalChanges()
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        NativeEconomy economy = new()
+        {
+            Version = 1,
+            Rule = NativeEconomy.InitializationRule,
+            InitOutSha256 = vitals.InitOutSha256,
+            Items = Enumerable.Repeat(new NativeItemStock(0, 0), NativeEconomy.ItemSlotCount).ToArray(),
+            Gil = 100,
+            EventBankGil72 = 100,
+            PastGil = 20,
+            EventBankPastGil76 = 20
+        };
+        NativeWorldControlState controls = NativeWorldControlState.CreateNewGame();
+        GameSession session = new(new GameState
+        {
+            Scene = SceneKind.Field,
+            FieldId = 74,
+            WorldControls = controls,
+            CharacterVitals = vitals,
+            Economy = economy,
+            EventMemory = Memory(),
+            EventRandom = NativeEventRandomState.FromColdProcess(),
+            LimitProgress = Limits(),
+            SeeD = NativeSeeDState.CreateNewGame()
+        });
+        IEventServices field = session;
+        GameState before = session.PrepareSnapshot();
+        string frozenBefore = JsonSerializer.Serialize(before);
+        NativeMovementProgressResult idle = NativeMovementProgress.Sample(before.EventMemory, before.CharacterVitals, before.LimitProgress, null, null, 0);
+        NativeEventRandomState firstDraw = before.EventRandom!.Draw(out _);
+        field.CommitNativeFieldCallbackOwners(idle, controls, salaryPaid: false, economy: before.Economy!.CopyGilToEventBank(), eventRandom: firstDraw);
+
+        Assert.Same(before.CharacterVitals, session.CharacterVitals);
+        Assert.Same(before.Economy, session.Economy);
+        Assert.Same(before.EventMemory, session.EventMemory);
+        Assert.Equal(firstDraw, session.EventRandom);
+
+        GameState idleState = session.State;
+        NativeCharacterVitals healed = idleState.CharacterVitals!.DeepCopy();
+        healed.Records[0] = healed.Records[0] with { HitPoints = new(11, 11) };
+        NativeEconomy paid = idleState.Economy!.DeepCopy().AddGil(500, past: false);
+        NativeSeeDState nextSeeD = idleState.SeeD! with { RankPoints = 490 };
+        NativeEventRandomState secondDraw = firstDraw.Draw(out _);
+        NativeMovementProgressResult walking = NativeMovementProgress.Sample(idleState.EventMemory, healed, idleState.LimitProgress, null, null, 3);
+        Assert.Throws<InvalidDataException>(() => field.CommitNativeFieldCallbackOwners(walking with { Memory = walking.Memory.Write(72, 4, 7) }, controls, salaryPaid: true, seeD: nextSeeD, economy: paid, eventRandom: secondDraw));
+        Assert.Same(idleState, session.State);
+        Assert.Empty(session.State.PendingOriginalAchievementActions);
+
+        field.CommitNativeFieldCallbackOwners(walking, controls, salaryPaid: true, seeD: nextSeeD, economy: paid, eventRandom: secondDraw);
+        healed.Records[0].StatBonuses[0] = 255;
+        paid.Items[0] = new(99, 3);
+
+        Assert.Equal(new NativeHpWord(11, 11), session.CharacterVitals!.Records[0].HitPoints);
+        Assert.Equal(0, session.CharacterVitals.Records[0].StatBonuses[0]);
+        Assert.Equal(new NativeItemStock(0, 0), session.Economy!.Items[0]);
+        Assert.Equal(600u, session.Economy.Gil);
+        Assert.Equal(600u, session.Economy.EventBankGil72);
+        Assert.Equal(nextSeeD, session.SeeD);
+        Assert.Equal(secondDraw, session.EventRandom);
+        Assert.Equal(3u, Read(session.EventMemory, 4));
+        Assert.Equal(OriginalAchievementActionKind.FirstSalary, Assert.Single(session.State.PendingOriginalAchievementActions).Kind);
+        Assert.Equal(frozenBefore, JsonSerializer.Serialize(before));
+
+        GameState prior = session.State;
+        session.SetNativeMovementOwners(new(prior.EventMemory, prior.CharacterVitals, prior.LimitProgress, false), controls, economy: prior.Economy);
+        prior.CharacterVitals!.Records[0].StatBonuses[0] = 128;
+        prior.Economy!.Items[0] = new(36, 2);
+        Assert.Equal(0, session.CharacterVitals.Records[0].StatBonuses[0]);
+        Assert.Equal(new NativeItemStock(0, 0), session.Economy.Items[0]);
+    }
+
+    [Fact]
+    public void FieldCallbackUsesTheExistingMovementOverrideForOtherEventServices()
+    {
+        MovementService service = new();
+        IEventServices field = service;
+        NativeMovementProgressResult progress = new(Memory(), null, null, false);
+
+        field.CommitNativeFieldCallbackOwners(progress, NativeWorldControlState.CreateNewGame(), salaryPaid: true);
+
+        Assert.Same(progress, service.Progress);
+        Assert.True(service.SalaryRecorded);
+    }
+
+    private sealed class MovementService : IEventServices
+    {
+        public NativeMovementProgressResult? Progress { get; private set; }
+        public bool SalaryRecorded { get; private set; }
+        public bool IsMoviePlaying => false;
+
+        public void SetNativeMovementOwners(NativeMovementProgressResult progress, NativeWorldControlState controls, NativeSeeDState? seeD = null, NativeEconomy? economy = null, NativeGlobalSoundProcess? globalSoundProcess = null, NativeSalaryPresentation? salaryPresentation = null, NativeEventRandomState? eventRandom = null)
+        {
+            Progress = progress;
+        }
+
+        public void RecordOriginalSalaryPayment()
+        {
+            Assert.NotNull(Progress);
+            SalaryRecorded = true;
+        }
+
+        public void RequestMovie(int index)
+        {
+        }
+
+        public void RequestField(int fieldId, int entryPoint)
+        {
+        }
+
+        public void ShowDialog(string text)
+        {
+        }
+    }
+
+    [Fact]
     public void RecoveryUsesEquippedStatusBit17AndPhysicalCombatRows()
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Create();

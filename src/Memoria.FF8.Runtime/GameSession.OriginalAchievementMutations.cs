@@ -8,7 +8,7 @@ public sealed partial class GameSession
     {
         if (salaryPaid)
         {
-            candidate = StageOriginalAchievementNativeMutation(candidate, OriginalAchievementActionKind.FirstSalary, "salary");
+            candidate = StageOriginalSalaryPayment(candidate);
         }
         NativeDrawPointMemory? before = State.EventRandom?.DrawPoints;
         NativeDrawPointMemory? after = candidate.EventRandom?.DrawPoints;
@@ -43,7 +43,12 @@ public sealed partial class GameSession
 
     public void RecordOriginalSalaryPayment()
     {
-        State = StageOriginalAchievementNativeMutation(State, OriginalAchievementActionKind.FirstSalary, "salary");
+        State = StageOriginalSalaryPayment(State);
+    }
+
+    private GameState StageOriginalSalaryPayment(GameState candidate)
+    {
+        return StageOriginalAchievementNativeMutation(candidate, OriginalAchievementActionKind.FirstSalary, "salary");
     }
 
     private GameState StageOriginalMovieAchievement(GameState candidate, int movieIndex)

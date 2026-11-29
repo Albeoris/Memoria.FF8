@@ -411,6 +411,16 @@ public interface IEventServices
         SetNativeEventOwners(controls, seeD: seeD, characterVitals: progress.Vitals, economy: economy, globalSoundProcess: globalSoundProcess, salaryPresentation: salaryPresentation, eventRandom: eventRandom, eventMemory: progress.Memory);
     }
 
+    /// <summary>Publishes prepared field callback owners, including any salary payment.</summary>
+    void CommitNativeFieldCallbackOwners(NativeMovementProgressResult progress, NativeWorldControlState controls, bool salaryPaid, NativeSeeDState? seeD = null, NativeEconomy? economy = null, NativeGlobalSoundProcess? globalSoundProcess = null, NativeSalaryPresentation? salaryPresentation = null, NativeEventRandomState? eventRandom = null)
+    {
+        SetNativeMovementOwners(progress, controls, seeD, economy, globalSoundProcess, salaryPresentation, eventRandom);
+        if (salaryPaid)
+        {
+            RecordOriginalSalaryPayment();
+        }
+    }
+
     void SetNativeEventOwners(NativeWorldControlState controls, NativeSeeDState? seeD = null, NativeExamTimerState? timer = null, NativeCharacterVitals? characterVitals = null, NativeEconomy? economy = null, NativeGlobalSoundProcess? globalSoundProcess = null, NativeSalaryPresentation? salaryPresentation = null, NativeEventRandomState? eventRandom = null, NativeVibrationProcessState? vibrationProcess = null, NativeFieldFadeState? fieldFade = null, NativeEventMemory? eventMemory = null, NativeInputConfiguration? inputConfiguration = null)
     {
         throw new NotSupportedException("Atomic native event-owner publication is not implemented by this service.");

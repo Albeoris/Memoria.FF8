@@ -154,7 +154,7 @@ public sealed record NativeEconomy
     public NativeEconomy CopyGilToEventBank()
     {
         Validate();
-        return this with { EventBankGil72 = Gil, EventBankPastGil76 = PastGil };
+        return EventBankGil72 == Gil && EventBankPastGil76 == PastGil ? this : this with { EventBankGil72 = Gil, EventBankPastGil76 = PastGil };
     }
 
     public int ReadEventBank(int address, int width)

@@ -420,11 +420,12 @@ public sealed partial class EventEngine
         Action? nativePlayerInput = pendingNativePlayerInput;
         ValidatePendingNativePushContacts();
         ValidatePendingNativeLineCrossings();
-        if (randomSample is not null || movementSample is not null && (movementSample.Memory != EventMemory || movementSample.Vitals != services.CharacterVitals || movementSample.Limits != services.LimitProgress) || salarySample is not null && (salarySample.SeeD != services.SeeD || economySample != services.Economy || salaryEffects!.Presentation != services.SalaryPresentation || salaryEffects.SoundProcess != services.GlobalSoundProcess))
+        bool salaryPaid = salarySample?.Payment is not null;
+        if (salaryPaid || randomSample is not null || movementSample is not null && (movementSample.Memory != EventMemory || movementSample.Vitals != services.CharacterVitals || movementSample.Limits != services.LimitProgress) || salarySample is not null && (salarySample.SeeD != services.SeeD || economySample != services.Economy || salaryEffects!.Presentation != services.SalaryPresentation || salaryEffects.SoundProcess != services.GlobalSoundProcess))
         {
             if (movementSample is not null)
             {
-                services.SetNativeMovementOwners(movementSample, services.WorldControls!, seeD: salarySample?.SeeD, economy: economySample, salaryPresentation: salaryEffects?.Presentation, globalSoundProcess: salaryEffects?.SoundProcess, eventRandom: randomSample);
+                services.CommitNativeFieldCallbackOwners(movementSample, services.WorldControls!, salaryPaid, seeD: salarySample?.SeeD, economy: economySample, salaryPresentation: salaryEffects?.Presentation, globalSoundProcess: salaryEffects?.SoundProcess, eventRandom: randomSample);
             }
             else
             {
@@ -437,7 +438,7 @@ public sealed partial class EventEngine
         }
         if (salaryEffects is not null)
         {
-            if (salarySample?.Payment is not null)
+            if (movementSample is null && salaryPaid)
             {
                 services.RecordOriginalSalaryPayment();
             }

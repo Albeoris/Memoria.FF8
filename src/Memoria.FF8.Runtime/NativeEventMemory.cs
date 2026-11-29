@@ -34,12 +34,17 @@ public sealed class NativeEventMemory
 
     public static NativeEventMemory Empty { get; } = new(CurrentVersion, new Dictionary<int, NativeMemoryValue>());
 
-    public NativeEventMemory(int version, IReadOnlyDictionary<int, NativeMemoryValue> cells)
+    public NativeEventMemory(int version, IReadOnlyDictionary<int, NativeMemoryValue> cells) : this(version, cells, owned: false)
+    {
+    }
+
+    private NativeEventMemory(int version, IReadOnlyDictionary<int, NativeMemoryValue> cells, bool owned)
     {
         ArgumentNullException.ThrowIfNull(cells);
         Version = version;
         ValidateCells(version, cells);
-        this.cells = CopyCells(cells);
+        // A write owns its dictionary and carries forward cells that were already detached.
+        this.cells = owned ? cells : CopyCells(cells);
         knownValues = new ReadOnlyDictionary<int, int>(this.cells.Where(pair => pair.Value.Value.IsExact).ToDictionary(pair => pair.Key, pair => pair.Value.Value.Values[0]));
     }
 
@@ -117,12 +122,33 @@ public sealed class NativeEventMemory
         ValidateAccess(address, width);
         ArgumentNullException.ThrowIfNull(value);
         NativeScalarValue projected = CopyValue(value).ToWidth(width);
-        KeyValuePair<int, NativeMemoryValue>[] overlaps = cells.Where(pair => Overlaps(pair.Key, pair.Value.Width, address, width)).ToArray();
+        Dictionary<int, NativeMemoryValue> next = cells.ToDictionary();
+        ApplyWrite(next, address, width, projected);
+        return new NativeEventMemory(CurrentVersion, next, owned: true);
+    }
+
+    internal NativeEventMemory WriteDWords(ReadOnlySpan<(int Address, uint Value)> writes)
+    {
+        if (writes.IsEmpty)
+        {
+            return this;
+        }
+        Dictionary<int, NativeMemoryValue> next = cells.ToDictionary();
+        foreach ((int address, uint value) in writes)
+        {
+            ValidateAccess(address, 4);
+            ApplyWrite(next, address, 4, NativeScalarValue.Exact(unchecked((int)value)));
+        }
+        return new NativeEventMemory(CurrentVersion, next, owned: true);
+    }
+
+    private static void ApplyWrite(Dictionary<int, NativeMemoryValue> next, int address, int width, NativeScalarValue projected)
+    {
+        KeyValuePair<int, NativeMemoryValue>[] overlaps = next.Where(pair => Overlaps(pair.Key, pair.Value.Width, address, width)).ToArray();
         if (overlaps.Any(pair => !pair.Value.Value.IsExact && (pair.Key != address || pair.Value.Width != width)))
         {
             throw new NotSupportedException("A native event memory write cannot partially overwrite or combine uncertain cells.");
         }
-        Dictionary<int, NativeMemoryValue> next = cells.ToDictionary();
         Dictionary<int, byte> retained = [];
         foreach ((int start, NativeMemoryValue entry) in overlaps)
         {
@@ -150,7 +176,6 @@ public sealed class NativeEventMemory
             next.Add(address, new NativeMemoryValue(width, projected));
         }
         AddExactBytes(next, retained);
-        return new NativeEventMemory(CurrentVersion, next);
     }
 
     public NativeEventMemory Clear(int first, int endExclusive)

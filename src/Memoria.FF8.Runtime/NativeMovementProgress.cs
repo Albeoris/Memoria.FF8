@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-
 namespace Memoria.FF8.Runtime;
 
 public sealed record NativeMovementProgressResult(NativeEventMemory Memory, NativeCharacterVitals? Vitals, NativeLimitProgress? Limits, bool LearnedAngelo);
@@ -9,22 +7,16 @@ public static class NativeMovementProgress
     public static NativeMovementProgressResult Sample(NativeEventMemory memory, NativeCharacterVitals? vitals, NativeLimitProgress? limits, IReadOnlyList<byte>? fieldParty, NativeSavedBattleFlags? savedFlags, uint units, bool? combineInParty = null)
     {
         uint Read(int address) => unchecked((uint)memory.Read(address, 4).RequireExact());
-        NativeEventMemory Write(NativeEventMemory current, int address, uint before, uint after)
-        {
-            return before == after ? current : current.Write(address, 4, NativeScalarValue.Exact(unchecked((int)after)));
-        }
         uint beforeTotal = Read(4);
         uint beforeRecovery = Read(12);
         uint beforeAngelo = Read(244);
         uint recovery = unchecked(beforeRecovery + units);
         uint angelo = unchecked(beforeAngelo + units);
-        NativeEventMemory nextMemory = Write(memory, 4, beforeTotal, unchecked(beforeTotal + units));
         if (recovery >= 8)
         {
             recovery = 0;
             vitals = Recover(vitals ?? throw new NotSupportedException("Native movement HP recovery requires current saved characters and GFs."));
         }
-        nextMemory = Write(nextMemory, 12, beforeRecovery, recovery);
         bool learned = false;
         if (angelo >= 0x250)
         {
@@ -66,8 +58,21 @@ public static class NativeMovementProgress
                 }
             }
         }
-        nextMemory = Write(nextMemory, 244, beforeAngelo, angelo);
-        return new(nextMemory, vitals, limits, learned);
+        Span<(int Address, uint Value)> writes = stackalloc (int, uint)[3];
+        int count = 0;
+        if (units != 0)
+        {
+            writes[count++] = (4, unchecked(beforeTotal + units));
+        }
+        if (beforeRecovery != recovery)
+        {
+            writes[count++] = (12, recovery);
+        }
+        if (beforeAngelo != angelo)
+        {
+            writes[count++] = (244, angelo);
+        }
+        return new(memory.WriteDWords(writes[..count]), vitals, limits, learned);
     }
 
     private static NativeCharacterVitals Recover(NativeCharacterVitals vitals)

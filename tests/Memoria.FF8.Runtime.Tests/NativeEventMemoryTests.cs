@@ -165,6 +165,23 @@ public sealed class NativeEventMemoryTests
     }
 
     [Fact]
+    public void BatchedWritesRetainDetachedUncertaintyAndRefusePartialOverwrites()
+    {
+        NativeEventMemory before = NativeEventMemory.Empty.Write(13, 2, TimerValue(599, 600));
+        string previous = JsonSerializer.Serialize(before);
+
+        Assert.Throws<NotSupportedException>(() => before.WriteDWords([(4, 3), (12, 7)]));
+        Assert.Equal(previous, JsonSerializer.Serialize(before));
+
+        NativeEventMemory after = before.WriteDWords([(4, 3), (244, 3)]);
+        NativeScalarValue exported = after.Cells[13].Value;
+        exported.Values[0] = -1;
+        exported.Origin!.Timer.Alternatives[0] = new NativeTimerAlternative(0, 0, -2);
+        Assert.Equal(new[] { 599, 600 }, after.Read(13, 2).Values);
+        Assert.Equal(previous, JsonSerializer.Serialize(before));
+    }
+
+    [Fact]
     public void JsonRoundTripRetainsTypedCellsAndProvenance()
     {
         NativeEventMemory memory = NativeEventMemory.Empty.Write(201, 1, 1).Write(204, 2, TimerValue(599, 600));
