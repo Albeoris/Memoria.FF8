@@ -45,13 +45,27 @@ public sealed partial class EventEngine
         return (catalog, rebuilt, eligible);
     }
 
-    private int? FindAvailableDrawPointReceiver(int magicId, NativeCharacterVitals vitals, byte eligible)
+    public int? FindDrawPointChoiceWithNativeBody()
+    {
+        if (Scene.DrawPointInteraction is not { Message: 4, SharedSelection: false, Selection: null } current ||
+            CurrentDialogue is not { Channel: 6, MessageId: -1, CanConfirm: true, FirstChoice: 1, LastChoice: int last, CancelChoice: 1 } dialogue ||
+            (dialogue.ObjectId, dialogue.ScriptId, dialogue.Operation) != (current.ObjectId, current.ScriptId, current.Operation) ||
+            services.CharacterVitals is not { } vitals)
+        {
+            return null;
+        }
+        int? row = FindAvailableDrawPointReceiver(current.PointByte & 63, vitals, current.EligibleCombatSlots, requireBody: true);
+        return row is int selection && selection + 2 <= last ? selection + 2 : dialogue.CancelChoice;
+    }
+
+    private int? FindAvailableDrawPointReceiver(int magicId, NativeCharacterVitals vitals, byte eligible, bool requireBody = false)
     {
         IReadOnlyList<int> party = NativeDrawPointCatalog.GetSelectionParty(Scene.Party, vitals);
         for (int selection = 0; selection < party.Count && party[selection] != 255; selection++)
         {
             int combat = vitals.FindCombatSlot(party[selection]);
-            if (combat >= 0 && (eligible & (1 << combat)) != 0 && vitals.GetMagicCapacity(vitals.CombatParty[combat], magicId) == 0)
+            if (combat >= 0 && (eligible & (1 << combat)) != 0 && vitals.GetMagicCapacity(vitals.CombatParty[combat], magicId) == 0 &&
+                (!requireBody || Scene.Party.Contains(party[selection]) && ResolveDrawPointBody(party[selection]) is not null))
             {
                 // Point quantity is sampled once and does not depend on character stats.
                 return selection;

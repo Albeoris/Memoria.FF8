@@ -2125,6 +2125,13 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
+        if (StrategicCombatEnabled && session.State.Scene == SceneKind.Field && getWorld().Events.FindDrawPointChoiceWithNativeBody() is int drawSelection)
+        {
+            run.DialogueSelections[key] = drawSelection;
+            run.ActiveSelections?.Add(new(key, drawSelection));
+            ApplyDialogueSelection(drawSelection);
+            return;
+        }
         if (StrategicCombatEnabled && session.State.FieldId == 129 && dialogue is { ObjectId: 11, ScriptId: 66 } &&
             AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(getWorld().ReadAutoPlayFieldProgramHash(129), dialogue) is int examSelection)
         {
