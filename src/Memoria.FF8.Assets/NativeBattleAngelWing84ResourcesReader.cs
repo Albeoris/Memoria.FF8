@@ -12,7 +12,7 @@ public sealed partial class GameAssets
     {
         if (nativeAngelWing84 is null)
         {
-            NativeExecutableMemory memory = new(GameDataResources.ReadNativeExecutable(resources));
+            IGameNativeMemorySource memory = ReadNativeMemory();
             uint address = 0x17243F8;
             int first = BinaryPrimitives.ReadInt32LittleEndian(memory.Read(address + 8, 4));
             int second = BinaryPrimitives.ReadInt32LittleEndian(memory.Read(checked(address + 8 + (uint)first), 4));

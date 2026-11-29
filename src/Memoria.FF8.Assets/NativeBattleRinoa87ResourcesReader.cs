@@ -10,7 +10,11 @@ public static class NativeBattleRinoa87ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         return Enumerable.Range(407, 3).Select(index =>
         {
             uint name = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)index * 4), 4));
@@ -26,9 +30,13 @@ public static class NativeBattleRinoa87ResourcesReader
 
     public static NativeBattleRinoa87Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleRinoa87Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         ImmutableArray<byte> script = Read(0x155B190, 80);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 3 || U16(script, 0) != 0 || U16(script, 64) != 255)
         {
             throw new InvalidDataException("Native Rinoa87 requires its actual wait/data/TIM/TIM/end sequence.");
@@ -77,7 +85,7 @@ public static class NativeBattleRinoa87ResourcesReader
         NativeBattleEffectHeapAllocation sceneTim = new("native-limit87-scene-texture", Read(tim, checked(8 + first + second)));
         NativeBattleRinoa87NodeResources nodes = new(Read(NativeBattleRinoa87NodeResources.Address, NativeBattleRinoa87NodeResources.Length));
         nodes.Validate();
-        NativeBattleRinoa87Resources result = new(new(new("FF8_EN:155B190", script), files), model, BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB8B9A8, 4)), new("FF8_EN:1560550", actor), sceneTim, NativeBattleRinoa87CameraResourcesReader.Read(executable), nodes, new(0x16FD248, Read(0x16FD248, 0xD30)))
+        NativeBattleRinoa87Resources result = new(new(new("FF8_EN:155B190", script), files), model, BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB8B9A8, 4)), new("FF8_EN:1560550", actor), sceneTim, NativeBattleRinoa87CameraResourcesReader.Read(memory), nodes, new(0x16FD248, Read(0x16FD248, 0xD30)))
         {
             Sprite = NativeBattleEffectStaticResourcesReader.ReadProjectedSprite(memory, 0x1557D34),
             Meshes = new uint[] { 0x1557FBC, 0x155AA5C, 0x155ADF4, 0x155B12C }.ToImmutableDictionary(address => address, address => NativeBattleEffectStaticResourcesReader.ReadMesh(memory, address).Bytes),
@@ -107,10 +115,10 @@ public sealed partial class GameAssets
     {
         if (nativeRinoa87 is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa87ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeRinoa87 = NativeBattleRinoa87ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa87ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeRinoa87 = NativeBattleRinoa87ResourcesReader.Read(memory, files);
         }
         return nativeRinoa87;
     }

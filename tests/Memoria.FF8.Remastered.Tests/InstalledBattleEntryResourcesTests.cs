@@ -55,6 +55,31 @@ public sealed class InstalledBattleEntryResourcesTests
         Equal(classic.ReadNativeEffectCatalog(), remastered.ReadNativeEffectCatalog());
     }
 
+    [Fact]
+    public void InstalledLimitAndDevourEffectsMaterializeFromBothEditions()
+    {
+        string? remasteredDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
+        string? classicDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(remasteredDirectory) && Directory.Exists(classicDirectory), "Select both installed editions with MEMORIA_FF8_REMASTERED_DIR and MEMORIA_FF8_GAME_DIR.");
+        using GameAssets classic = new(classicDirectory!);
+        using GameAssets remastered = new(remasteredDirectory!);
+        using BattleAssets actions = new(remasteredDirectory!);
+        ushort[] effects = actions.NativeActions
+            .Where(action => action.Command == 7 || action.KernelSection is 5 or 18 or 19 or 21 or 22 or 25)
+            .Select(action => action.MagicId)
+            .Distinct()
+            .ToArray();
+        foreach (ushort effect in effects)
+        {
+            NativeBattleEffectBinding original = classic.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+            NativeBattleEffectBinding selected = remastered.ReadNativeEffectCatalogForEffects([effect])[effect - 1];
+            Assert.Equal(original.Entry, selected.Entry);
+            Assert.Equal(original.Initializer, selected.Initializer);
+            Assert.Equal(original.Effect, selected.Effect);
+        }
+        Equal(classic.ReadNativeDevour62Resources(), remastered.ReadNativeDevour62Resources());
+    }
+
     private static void Equal<T>(T classic, T remastered)
     {
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(classic), JsonSerializer.SerializeToElement(remastered)));

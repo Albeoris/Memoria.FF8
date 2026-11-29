@@ -9,7 +9,11 @@ public static class NativeBattleMicroMissiles299ResourcesReader
 {
     public static NativeBattleMicroMissiles299Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleMicroMissiles299Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x104E320, 15)) != "mag283-298.tim\0")
         {
             throw new InvalidDataException("Micro Missiles requires its original initializer resource name.");
@@ -106,5 +110,5 @@ public static class NativeBattleMicroMissiles299ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMicroMissiles299Resources? nativeMicroMissiles299Resources;
-    public NativeBattleMicroMissiles299Resources ReadNativeMicroMissiles299Resources() => nativeMicroMissiles299Resources ??= NativeBattleMicroMissiles299ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMicroMissiles299Resources ReadNativeMicroMissiles299Resources() => nativeMicroMissiles299Resources ??= NativeBattleMicroMissiles299ResourcesReader.Read(ReadNativeMemory());
 }

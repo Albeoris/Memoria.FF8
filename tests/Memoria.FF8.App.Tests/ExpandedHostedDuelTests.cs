@@ -118,7 +118,9 @@ public sealed class ExpandedHostedDuelTests
         BattleModelOwner owner = battle.ReadPresentationModelOwner(ZellId);
         Assert.False(process.ActionPackets.ModelAliases.TryEncodeExact(owner, out _));
         Assert.Equal(4, battle.Combatants.Count(actor => actor.IsPlayer));
-        Assert.Equal(5, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
+        int originalEnemies = world.BattleResources.LoadEncounter(ExpandedBattleInstalledEntry.Formation).Slots.Count(placement => placement.Enabled);
+        int addedEnemies = new GameplayPreferences { AdditionalEnemies = 4 }.GetEffectiveAdditionalEnemies(4);
+        Assert.Equal(originalEnemies + addedEnemies, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
         BattleCombatant target = battle.Combatants.Where(IsAvailableEnemy).MaxBy(actor => actor.CurrentHp)!;
         zell.Atb = BattleSession.AtbMaximum;
         Assert.NotEqual((byte)0, battle.RefreshNativeLimit(ZellId));

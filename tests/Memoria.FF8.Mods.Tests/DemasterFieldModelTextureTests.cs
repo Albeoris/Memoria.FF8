@@ -9,6 +9,20 @@ public sealed class DemasterFieldModelTextureTests
     private static readonly ResourceSourceDescriptor Source = new("synthetic", GameDataEdition.Classic, ["native-field-model-sheet"]);
 
     [Fact]
+    public void NativeEyeChangesReuseBothPlanesOfTheSamePreparedSheet()
+    {
+        DemasterTextureResolver resolver = Resolver(Image(Path("p123", 4), 768));
+        TextureBuildContext open = Context("p123", 4);
+        TextureBuildContext closed = new(open.Key, Source, 2, open.Layout, open.LogicalWidth, open.LogicalHeight, () => new(128, 128)) { NativeSheet = open.NativeSheet, RequestedVariant = "eyes-closed" };
+        TextureReplacement first = Assert.IsType<TextureReplacement>(resolver.Resolve(open));
+        TextureReplacement second = Assert.IsType<TextureReplacement>(resolver.Resolve(closed));
+
+        Assert.Same(first.Image, second.Image);
+        Assert.Same(first.Variants!["eyes-closed"], second.Variants!["eyes-closed"]);
+        Assert.NotSame(first.Image, first.Variants["eyes-closed"]);
+    }
+
+    [Fact]
     public void LibraryMaterialsRetainTheirActualEncodedOwnerWithoutAFieldPlacement()
     {
         TextureBuildContext placed = Context("d123", 4);

@@ -550,7 +550,8 @@ public sealed partial class ExpandedBattleEffectMatrixTests(ITestOutputHelper ou
 
     internal static GameState PrepareField(string directory, NativeBattleRetainedMemory? suppliedColdMemory = null)
     {
-        GameSession initial = GameSession.CreateColdProcess(suppliedColdMemory);
+        using GameAssets assets = new(directory);
+        GameSession initial = GameSession.CreateColdProcess(suppliedColdMemory ?? assets.ReadColdProcessNativeBattleMemory());
         initial.StartNewGame();
         using GameWorld bootstrap = new(initial, directory);
         bootstrap.EnsureField();
@@ -566,9 +567,9 @@ public sealed partial class ExpandedBattleEffectMatrixTests(ITestOutputHelper ou
         };
     }
 
-    internal static GameWorld StartBattle(string directory, GameState field, ushort formation, BattleActionDefinition? action = null, bool requireMaximumParty = true, BattleNativeAction? limit = null, BattleNativeAction? equipped = null, byte nativeSeed = 0, Action<GameSession>? captureSession = null, bool prepareHigherBand = false, Action<NativeCharacterVital[]>? prepareParty = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareVitals = null, int examSeconds = 600, int additionalEnemies = 10)
+    internal static GameWorld StartBattle(string directory, GameState field, ushort formation, BattleActionDefinition? action = null, bool requireMaximumParty = true, BattleNativeAction? limit = null, BattleNativeAction? equipped = null, byte nativeSeed = 0, Action<GameSession>? captureSession = null, bool prepareHigherBand = false, Action<NativeCharacterVital[]>? prepareParty = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareVitals = null, int examSeconds = 600, int additionalEnemies = 10, int allies = 11)
     {
-        GameSession session = new(field);
+        GameSession session = new(field with { NativeBattleMemory = NativeBattleStorageSnapshots.Fork(field.NativeBattleMemory!) });
         session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
         GameWorld world = new(session, directory);
         try
@@ -633,10 +634,10 @@ public sealed partial class ExpandedBattleEffectMatrixTests(ITestOutputHelper ou
                 }
             }
             prepareParty?.Invoke(records);
-            byte[] selectedRows = Enumerable.Range(0, NativeCharacterVitals.ExtendedRecordCount).Select(row => (byte)row).ToArray();
-            vitals = (vitals with { Records = records }).WithBattleParty(selectedRows, NativeCharacterVitals.ExtendedRecordCount);
+            byte[] selectedRows = Enumerable.Range(0, allies).Select(row => (byte)row).ToArray();
+            vitals = (vitals with { Records = records }).WithBattleParty(selectedRows, allies);
             session.SetCharacterVitals(prepareVitals?.Invoke(vitals) ?? vitals);
-            world.ConfigureGameplayPreferences(session.State.GameplayPreferences with { BattleAllyCount = 11, AdditionalEnemies = additionalEnemies });
+            world.ConfigureGameplayPreferences(session.State.GameplayPreferences with { BattleAllyCount = allies, AdditionalEnemies = additionalEnemies });
             string source = world.Events.Capture().GetProperty("ProgramHash").GetString()!;
             if (examSeconds != 600)
             {

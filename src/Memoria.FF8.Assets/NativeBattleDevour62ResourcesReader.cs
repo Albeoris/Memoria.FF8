@@ -9,7 +9,11 @@ public static class NativeBattleDevour62ResourcesReader
 {
     public static NativeBattleDevour62Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleDevour62Resources Read(IGameNativeMemorySource memory)
+    {
         uint[] addresses = [0x1596A88, 0x1596A98, 0x1596AA8, 0x1596AB8, 0x1596AC8];
         string[] names = ["mag061_0us.tim", "mag061_1.tim", "mag061_2.tim", "mag061_3.tim", "mag061.tim"];
         for (int index = 0; index < addresses.Length; index++)
@@ -35,6 +39,6 @@ public sealed partial class GameAssets
 
     public NativeBattleDevour62Resources ReadNativeDevour62Resources()
     {
-        return nativeDevour62Resources ??= NativeBattleDevour62ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeDevour62Resources ??= NativeBattleDevour62ResourcesReader.Read(ReadNativeMemory());
     }
 }

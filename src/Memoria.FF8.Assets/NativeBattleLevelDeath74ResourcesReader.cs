@@ -9,7 +9,11 @@ public static class NativeBattleLevelDeath74ResourcesReader
 {
     public static NativeBattleLevelDeath74Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleLevelDeath74Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1587F34, 19)) != "mag013-073-344.tim\0")
         {
             throw new InvalidDataException("LV?Death requires its original initializer texture name.");
@@ -36,7 +40,7 @@ public static class NativeBattleLevelDeath74ResourcesReader
         return resources;
     }
 
-    private static void ValidateNodes(NativeExecutableMemory memory, NativeBattleCuragaExecutableSource source, int[] expectedCounts)
+    private static void ValidateNodes(IGameNativeMemorySource memory, NativeBattleCuragaExecutableSource source, int[] expectedCounts)
     {
         ImmutableArray<byte> data = source.Data;
         int[][] directories = Enumerable.Range(0, 4).Select(table => Enumerable.Range(0, 16).Select(index => Read(data, 4 + table * 64 + index * 4)).ToArray()).ToArray();
@@ -173,7 +177,7 @@ public static class NativeBattleLevelDeath74ResourcesReader
         return vertices;
     }
 
-    private static NativeBattleEffectHeapAllocation Tim(NativeExecutableMemory memory, uint address)
+    private static NativeBattleEffectHeapAllocation Tim(IGameNativeMemorySource memory, uint address)
     {
         if (U32(memory, address) != 16)
         {
@@ -192,7 +196,7 @@ public static class NativeBattleLevelDeath74ResourcesReader
         return new($"FF8_EN:{address:X}", memory.Read(address, length).ToImmutableArray());
     }
 
-    private static uint U32(NativeExecutableMemory memory, uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
+    private static uint U32(IGameNativeMemorySource memory, uint address) => BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(address, 4));
     private static int Read(ImmutableArray<byte> bytes, int offset)
     {
         Require(bytes, offset, 4);
@@ -213,6 +217,6 @@ public sealed partial class GameAssets
 
     public NativeBattleLevelDeath74Resources ReadNativeLevelDeath74Resources()
     {
-        return nativeLevelDeath74Resources ??= NativeBattleLevelDeath74ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeLevelDeath74Resources ??= NativeBattleLevelDeath74ResourcesReader.Read(ReadNativeMemory());
     }
 }

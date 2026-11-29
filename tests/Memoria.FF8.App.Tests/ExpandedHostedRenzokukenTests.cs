@@ -289,6 +289,7 @@ public sealed class ExpandedHostedRenzokukenTests
     [InlineData(false, -1, true)]
     [InlineData(true, 0, false)]
     [InlineData(false, 1, false)]
+    [InlineData(false, 2, false)]
     [InlineData(true, 3, false)]
     public void Installed_Renzokuken_uses_its_attached_widget_and_retires_every_trigger_once(bool automatic, int finisherIndex, bool verifyApproachAndPoison)
     {
@@ -300,7 +301,11 @@ public sealed class ExpandedHostedRenzokukenTests
             if (verifyApproachAndPoison)
             {
                 BattleCombatant attackTarget = battle.Combatants.Where(enemy => IsAvailableEnemy(enemy) && enemy != target).MaxBy(enemy => enemy.CurrentHp)!;
+                int crisisHp = caster.CurrentHp;
+                caster.CurrentHp = caster.MaximumHp;
                 VerifyApproachingAttack(world, battle, process, caster, attackTarget);
+                Assert.True(caster.IsAlive);
+                caster.CurrentHp = crisisHp;
                 caster.NativeStatus0 |= 2;
             }
 
@@ -571,7 +576,7 @@ public sealed class ExpandedHostedRenzokukenTests
         BattleNativeAction native = Assert.Single(battle.ReadDefinition().NativeActions, action => action.Command == 249 && action.ActionId == index);
         Assert.Equal(native.MagicId, header.Effect);
         bool group = (native.TargetFlags!.Value & 0x10) == 0;
-        Assert.Equal(index == 1, group);
+        Assert.Equal(index is 1 or 2, group);
         NativeBattleContactPacket[] expected = process.ActionPackets.ReadHeaderContacts(formula.Header).ToArray();
         Assert.Equal(native.HitCount * (group ? livingEnemies.Count : 1), expected.Length);
         Assert.True(expected.Select(packet => packet.Primary.Recipient).ToHashSet().SetEquals(group ? livingEnemies : [target]));
@@ -606,7 +611,7 @@ public sealed class ExpandedHostedRenzokukenTests
                 Assert.True(approaching && distance < before, "The physical Attack must approach its selected target at impact.");
                 reached = true;
             }
-            if (battle.Events.Skip(begin).Any(entry => entry is { Kind: "ActionComplete", ActorId: Squall }) && !HasDisplacement(model) && distance == before)
+            if (battle.Events.Skip(begin).Any(entry => entry is { Kind: "ActionComplete", ActorId: Squall }) && IsIdle(battle, process) && !caster.IsBusy && !HasDisplacement(model) && distance == before)
             {
                 Assert.True(reached);
                 Assert.Same(process, battle.Presentation);

@@ -67,13 +67,10 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
                 {
                     continue;
                 }
-                for (int index = entry.Value.StoredLength - 1; index >= 0 && (ulong)entry.Key + (uint)index + 1 > last; index--)
+                int end = entry.Value.StoredKnownEnd;
+                if (end != 0)
                 {
-                    if (entry.Value.IsKnown(index, 1))
-                    {
-                        last = (ulong)entry.Key + (uint)index + 1;
-                        break;
-                    }
+                    last = Math.Max(last, (ulong)entry.Key + (uint)end);
                 }
             }
             return last;
@@ -126,6 +123,10 @@ internal sealed partial class NativeBattleFileStagingWorkingOwner
         if (address > BaseAddress)
         {
             throw new ArgumentOutOfRangeException(nameof(address));
+        }
+        if (address == BaseAddress)
+        {
+            return;
         }
         foreach (var entry in pages)
         {

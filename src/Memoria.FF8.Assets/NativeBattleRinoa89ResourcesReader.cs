@@ -10,7 +10,11 @@ public static class NativeBattleRinoa89ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         return new short[] { 758, 759, 760, 761, 762, 763, 764, 360, 361, 362 }.Select(id =>
         {
             uint name = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)id * 4), 4));
@@ -26,8 +30,12 @@ public static class NativeBattleRinoa89ResourcesReader
 
     public static NativeBattleRinoa89Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleRinoa89Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         int[] sizes = [33312, 33312, 30848, 33312, 33824, 33824, 26176, 33824, 33824, 33824];
         if (files.IsDefault || files.Length != sizes.Length)
         {
@@ -96,10 +104,10 @@ public sealed partial class GameAssets
     {
         if (nativeRinoa89 is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa89ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeRinoa89 = NativeBattleRinoa89ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa89ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeRinoa89 = NativeBattleRinoa89ResourcesReader.Read(memory, files);
         }
         return nativeRinoa89;
     }

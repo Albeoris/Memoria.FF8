@@ -10,6 +10,7 @@ public sealed partial class RemasteredGameDataSource
 {
     private sealed record ImageBinding(string Path, bool EyeVariants);
     private readonly Dictionary<TextureKey, ImageBinding> imageBindings = [];
+    private readonly FieldModelSheetCache<(ImageBinding Binding, int Width, int Height, long Revision)> fieldModelSheets = new();
     private string[]? fieldNames;
     private Dictionary<uint, double>? modelVertexDivisors;
 
@@ -163,24 +164,34 @@ public sealed partial class RemasteredGameDataSource
         {
             return null;
         }
-        using Stream stream = Open(binding.Path);
+        ExternalFile file = FindExternalFile(binding.Path) ?? throw new FileNotFoundException($"Mounted resource '{binding.Path}' is unavailable.");
+        TextureReplacement Prepare() => ReadModelSheet(binding, file, context.LogicalWidth, context.LogicalHeight);
+        TextureReplacement replacement = context.Layout == "classic-field-model"
+            ? fieldModelSheets.Read((binding, context.LogicalWidth, context.LogicalHeight, file.Revision), Prepare)
+            : Prepare();
+        return replacement with { Provenance = $"{Descriptor.Id}:{context.Key}" };
+    }
+
+    private TextureReplacement ReadModelSheet(ImageBinding binding, ExternalFile file, int logicalWidth, int logicalHeight)
+    {
+        using Stream stream = file.OpenRead();
         DecodedTextureImage decoded = TextureImageDecoder.Decode(Read(stream), binding.Path);
         PixelImage image = decoded.Image;
         IReadOnlyDictionary<string, PixelImage>? variants = null;
         const int nativeScale = 3;
         const int nativeRowWidth = 384;
-        int width = checked(context.LogicalWidth * nativeScale);
-        int height = checked(context.LogicalHeight * nativeScale);
+        int width = checked(logicalWidth * nativeScale);
+        int height = checked(logicalHeight * nativeScale);
         if (width != nativeRowWidth || image.Width is not (nativeRowWidth or nativeRowWidth * 2) || image.Height > nativeRowWidth)
         {
-            throw new NotSupportedException($"The selected model image {binding.Path} ({image.Width}x{image.Height}) does not fit the native texture row {context.LogicalWidth}x{context.LogicalHeight} at scale {nativeScale}.");
+            throw new NotSupportedException($"The selected model image {binding.Path} ({image.Width}x{image.Height}) does not fit the native texture row {logicalWidth}x{logicalHeight} at scale {nativeScale}.");
         }
         if (binding.EyeVariants && image.Width == nativeRowWidth * 2)
         {
             variants = new Dictionary<string, PixelImage> { ["eyes-closed"] = RowPlane(image, nativeRowWidth, width, height) };
         }
         image = RowPlane(image, 0, width, height);
-        return new TextureReplacement(image, $"{Descriptor.Id}:{context.Key}", context.LogicalWidth, context.LogicalHeight, [image], variants);
+        return new TextureReplacement(image, file.Origin, logicalWidth, logicalHeight, [image], variants);
     }
 
     private static PixelImage RowPlane(PixelImage source, int x, int width, int height)

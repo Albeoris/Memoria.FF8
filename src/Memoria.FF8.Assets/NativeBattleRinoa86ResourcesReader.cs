@@ -10,7 +10,11 @@ public static class NativeBattleRinoa86ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         return Enumerable.Range(405, 2).Select(index =>
         {
             uint name = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(checked(0xB84CCCu + (uint)index * 4), 4));
@@ -26,14 +30,18 @@ public static class NativeBattleRinoa86ResourcesReader
 
     public static NativeBattleRinoa86Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleRinoa86Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         ImmutableArray<byte> animation = Read(0x1565C90, 0x220);
         if (U16(animation, 0) != 2 || U16(animation, 6) != animation.Length)
         {
             throw new InvalidDataException("Native77F250 requires its complete original5099A0 registration.");
         }
         ImmutableArray<byte> script = Read(0x1565EB0, 64);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != 2 || U16(script, 0) != 0 || U16(script, 48) != 255)
         {
             throw new InvalidDataException("Native Rinoa86 requires its actual wait/TIM/TIM/end sequence.");
@@ -100,10 +108,10 @@ public sealed partial class GameAssets
     {
         if (nativeRinoa86 is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa86ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeRinoa86 = NativeBattleRinoa86ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleRinoa86ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeRinoa86 = NativeBattleRinoa86ResourcesReader.Read(memory, files);
         }
         return nativeRinoa86;
     }

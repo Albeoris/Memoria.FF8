@@ -29,6 +29,13 @@ internal sealed partial class NativeBattleFileStagingOverlay(NativeBattleFileSta
     {
         get
         {
+            if (bytes.Count == 0 && unknown.Count == 0 && resources.Count == 0)
+            {
+                RequireLayerActive();
+                ulong inheritedEnd = parent?.KnownExtentEnd ?? source.KnownExtentEnd;
+                uint inheritedBase = parent?.BaseAddress ?? source.BaseAddress;
+                return inheritedEnd == inheritedBase ? BaseAddress : inheritedEnd;
+            }
             ulong last = BaseAddress;
             var pages = source.EnumeratePages();
             while (pages.MoveNext())
@@ -61,6 +68,10 @@ internal sealed partial class NativeBattleFileStagingOverlay(NativeBattleFileSta
         if (address > BaseAddress)
         {
             throw new ArgumentOutOfRangeException(nameof(address));
+        }
+        if (address == BaseAddress)
+        {
+            return;
         }
         source.ValidateRebase(Math.Min(address, source.BaseAddress));
         foreach (uint stored in bytes.Keys)
@@ -100,6 +111,10 @@ internal sealed partial class NativeBattleFileStagingOverlay(NativeBattleFileSta
     public void ReadWithKnownness(uint address, Span<byte> data, Span<bool> known)
     {
         ReadBaseline(address, data, known);
+        if (bytes.Count == 0 && resources.Count == 0 && unknown.Count == 0 && forgottenZeros.Count == 0)
+        {
+            return;
+        }
         for (int index = 0; index < data.Length; index++)
         {
             uint current = checked(address + (uint)index);

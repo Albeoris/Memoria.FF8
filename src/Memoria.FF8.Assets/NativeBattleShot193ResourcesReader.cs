@@ -8,7 +8,11 @@ public static class NativeBattleShot193ResourcesReader
 {
     public static NativeBattleShot193Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleShot193Resources Read(IGameNativeMemorySource memory)
+    {
         const uint directory = 0xD12EC0;
         byte[] header = memory.Read(directory, 20);
         if (U32(header, 0) != 3)
@@ -34,5 +38,5 @@ public static class NativeBattleShot193ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleShot193Resources? nativeShot193Resources;
-    public NativeBattleShot193Resources ReadNativeShot193Resources() => nativeShot193Resources ??= NativeBattleShot193ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleShot193Resources ReadNativeShot193Resources() => nativeShot193Resources ??= NativeBattleShot193ResourcesReader.Read(ReadNativeMemory());
 }

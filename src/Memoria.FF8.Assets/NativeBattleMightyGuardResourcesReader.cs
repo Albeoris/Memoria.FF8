@@ -8,7 +8,11 @@ public static class NativeBattleMightyGuardResourcesReader
 {
     public static NativeBattleMightyGuardResources Read(byte[] executable, ushort effect)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    internal static NativeBattleMightyGuardResources Read(IGameNativeMemorySource memory, ushort effect)
+    {
         NativeBattleMightyGuardProfile profile = NativeBattleMightyGuardProfile.ForEffect(effect);
         byte[] name = memory.Read(profile.FilenameAddress, 32);
         int terminator = Array.IndexOf(name, (byte)0);
@@ -30,7 +34,7 @@ public sealed partial class GameAssets
     {
         if (!nativeMightyGuardResources.TryGetValue(effect, out NativeBattleMightyGuardResources? result))
         {
-            result = NativeBattleMightyGuardResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), effect);
+            result = NativeBattleMightyGuardResourcesReader.Read(ReadNativeMemory(), effect);
             nativeMightyGuardResources.Add(effect, result);
         }
         return result;

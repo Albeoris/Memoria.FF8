@@ -35,17 +35,9 @@ public sealed partial class GameAssets
     private readonly Dictionary<int, NativeBattleScriptedInitializationDirectories> nativeCinematicInitializationDirectories = [];
     private readonly Dictionary<int, NativeBattleCinematicResources> nativeCinematicResources = [];
     private readonly Dictionary<int, NativeBattleCinematicModelOperands> nativeCinematicModelOperands = [];
-    private NativeExecutableMemory? nativeCinematicImage;
-
-    private NativeExecutableMemory NativeCinematicImage => nativeCinematicImage ??= new(GameDataResources.ReadNativeExecutable(resources));
-
-    private IGameNativeImageSource ReadNativeCinematicImage(int effect)
+    private IGameNativeImageSource ReadNativeCinematicImage()
     {
-        if (effect is 18 or 201 or 239)
-        {
-            return ReadNativeMemory() as IGameNativeImageSource ?? throw new NotSupportedException("Native cinematic initialization requires authenticated guest image section permissions.");
-        }
-        return NativeCinematicImage;
+        return ReadNativeMemory() as IGameNativeImageSource ?? throw new NotSupportedException("Native cinematic initialization requires authenticated guest image section permissions.");
     }
 
     public NativeBattleCinematicModelOperands ReadNativeCinematicModelOperands(NativeBattleEffectBinding binding)
@@ -63,7 +55,7 @@ public sealed partial class GameAssets
         if (!nativeCinematicModelOperands.TryGetValue(profile.Effect, out NativeBattleCinematicModelOperands? operands))
         {
             using var magic = OpenArchive("magic");
-            IGameNativeMemorySource image = ReadNativeCinematicImage(profile.Effect);
+            IGameNativeMemorySource image = ReadNativeCinematicImage();
             byte[] instructionTable = image.Read(profile.InstructionTable, 0x200 * sizeof(uint));
             operands = NativeBattleCinematicOperandReader.Read(Read(magic, files[0].Name).ToImmutableArray(), profile, opcode => BinaryPrimitives.ReadUInt32LittleEndian(instructionTable.AsSpan(opcode * sizeof(uint))));
             nativeCinematicModelOperands.Add(profile.Effect, operands);
@@ -85,7 +77,7 @@ public sealed partial class GameAssets
     {
         if (!nativeCinematicInitializationDirectories.TryGetValue(effect, out NativeBattleScriptedInitializationDirectories? directories))
         {
-            directories = NativeBattleIfritResourcesReader.Read(ReadNativeCinematicImage(effect), NativeBattleCinematicProfile.ForEffect(effect));
+            directories = NativeBattleIfritResourcesReader.Read(ReadNativeCinematicImage(), NativeBattleCinematicProfile.ForEffect(effect));
             nativeCinematicInitializationDirectories.Add(effect, directories);
         }
         return directories;
@@ -97,7 +89,7 @@ public sealed partial class GameAssets
         {
             using var magic = OpenArchive("magic");
             using var battle = OpenArchive("battle");
-            IGameNativeMemorySource image = ReadNativeCinematicImage(effect);
+            IGameNativeMemorySource image = ReadNativeCinematicImage();
             NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForEffect(effect);
             cinematic = NativeBattleCinematicResourcesReader.Read(image, Read(magic, profile.InitialFile).ToImmutableArray(), profile) with { Files = NativeBattleCinematicFilesReader.Read(image, profile, name => Read(battle, name).ToImmutableArray()) };
             nativeCinematicResources.Add(effect, cinematic);

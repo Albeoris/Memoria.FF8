@@ -9,7 +9,11 @@ public static class NativeBattleUltraWaves184ResourcesReader
 {
     public static NativeBattleUltraWaves184Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleUltraWaves184Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0xD348B8, 11)) != "mag153.tim\0")
         {
             throw new InvalidDataException("Ultra Waves requires its original initializer texture name.");
@@ -73,5 +77,5 @@ public static class NativeBattleUltraWaves184ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleUltraWaves184Resources? nativeUltraWaves184Resources;
-    public NativeBattleUltraWaves184Resources ReadNativeUltraWaves184Resources() => nativeUltraWaves184Resources ??= NativeBattleUltraWaves184ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleUltraWaves184Resources ReadNativeUltraWaves184Resources() => nativeUltraWaves184Resources ??= NativeBattleUltraWaves184ResourcesReader.Read(ReadNativeMemory());
 }

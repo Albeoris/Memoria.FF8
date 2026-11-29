@@ -342,7 +342,7 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
     private void ReadKnown(uint address, Span<byte> data)
     {
         int index = Index(address, data.Length);
-        Span<bool> observed = stackalloc bool[PageLength];
+        Span<bool> observed = stackalloc bool[Math.Min(PageLength, data.Length)];
         for (int offset = 0; offset < data.Length;)
         {
             int position = index + offset;
@@ -669,17 +669,23 @@ internal sealed class NativeFieldRegistrationMemory : IDisposable
     private void CopyImmutable(int index, NativeBattleStagingPage resource, int sourceOffset, int length)
     {
         InvalidateProducedPointers(index, length);
+        Span<byte> data = stackalloc byte[64];
+        Span<bool> known = stackalloc bool[data.Length];
         for (int offset = 0; offset < length;)
         {
             int position = index + offset;
             Page page = GetPage(position);
             int local = position % PageLength;
             int count = Math.Min(length - offset, page.Length - local);
-            if (local != 0 || count != page.Length)
+            if (page.Content.Working is { } working && count <= data.Length)
             {
-                page.Content = page.Content.Freeze();
+                resource.ReadWithKnownness(sourceOffset + offset, data[..count], known[..count]);
+                working.WriteWithKnownness(local, data[..count], known[..count]);
             }
-            page.Content = NativeBattleStagingPage.Copy(page.Content, local, resource, sourceOffset + offset, count);
+            else
+            {
+                page.Content = NativeBattleStagingPage.Copy(page.Content, local, resource, sourceOffset + offset, count);
+            }
             Mark(page, local, count, true);
             offset += count;
         }

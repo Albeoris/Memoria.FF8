@@ -8,7 +8,11 @@ public static class NativeBattleAngelWing84BodyResourcesReader
 {
     public static NativeBattleAngelWing84BodyResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleAngelWing84BodyResources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> bytes = NativeBattleEffectStaticResourcesReader.Read(memory, 0x1572BB0, 0x3230);
         int[] sections = [0x18, 0x448, 0x2268, 0x3230, 0x3230];
         if (BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan()) != 4)
@@ -50,5 +54,5 @@ public static class NativeBattleAngelWing84BodyResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleAngelWing84BodyResources? nativeAngelWing84BodyResources;
-    public NativeBattleAngelWing84BodyResources ReadNativeAngelWing84BodyResources() => nativeAngelWing84BodyResources ??= NativeBattleAngelWing84BodyResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleAngelWing84BodyResources ReadNativeAngelWing84BodyResources() => nativeAngelWing84BodyResources ??= NativeBattleAngelWing84BodyResourcesReader.Read(ReadNativeMemory());
 }

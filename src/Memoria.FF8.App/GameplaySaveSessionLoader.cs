@@ -1,4 +1,5 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -7,13 +8,13 @@ namespace Memoria.FF8;
 /// <summary>Loads an explicitly selected semantic gameplay document into an isolated normal-load process.</summary>
 internal static class GameplaySaveSessionLoader
 {
-    internal static GameState Load(string path, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, Action<string>? reportWarning = null)
+    internal static GameState Load(string path, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, Action<string>? reportWarning = null, Func<FieldSceneMods>? readSceneMods = null)
     {
         using FileStream source = File.OpenRead(path);
-        return Restore(GameplaySaveCodec.Read(source), gameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions, reportWarning: reportWarning);
+        return Restore(GameplaySaveCodec.Read(source), gameDirectory, sharedAssets, resources, modelOverrides, readGameplayPolicy, prepareCharacterDefinitions, reportWarning: reportWarning, readSceneMods: readSceneMods);
     }
 
-    internal static GameState Restore(GameplaySaveComponentDocument document, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, NativeBattleEffectMemory? executionEnvironment = null, NativeMusicPlaybackState? musicProcessHistory = null, Action<string>? reportWarning = null)
+    internal static GameState Restore(GameplaySaveComponentDocument document, string gameDirectory, GameAssets? sharedAssets = null, ResourceService? resources = null, IModelOverrideSource? modelOverrides = null, Func<GameplayTuningPolicy>? readGameplayPolicy = null, Func<NativeCharacterVitals, NativeCharacterVitals>? prepareCharacterDefinitions = null, NativeBattleEffectMemory? executionEnvironment = null, NativeMusicPlaybackState? musicProcessHistory = null, Action<string>? reportWarning = null, Func<FieldSceneMods>? readSceneMods = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         document.Validate();
@@ -99,7 +100,7 @@ internal static class GameplaySaveSessionLoader
         }
         GameSession candidateSession = new(restored);
         using MovieClock clock = new(candidateSession, gameDirectory);
-        using GameWorld candidate = new(candidateSession, gameDirectory, clock, selectedResources, sharedAssets: assets, modelOverrides: modelOverrides, readGameplayPolicy: selectedPolicy, gameplaySaveFacts: facts);
+        using GameWorld candidate = new(candidateSession, gameDirectory, clock, selectedResources, sharedAssets: assets, modelOverrides: modelOverrides, readGameplayPolicy: selectedPolicy, gameplaySaveFacts: facts, readSceneMods: readSceneMods);
         candidate.EnsureField();
         if (document.Resume.Kind == GameplaySaveResumeKind.Field)
         {

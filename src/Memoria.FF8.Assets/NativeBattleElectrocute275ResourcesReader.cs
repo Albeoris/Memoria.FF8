@@ -9,7 +9,11 @@ public static class NativeBattleElectrocute275ResourcesReader
 {
     public static NativeBattleElectrocute275Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleElectrocute275Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x10E298C, 11)) != "mag125.tim\0")
         {
             throw new InvalidDataException("Electrocute requires its original initializer texture name.");
@@ -97,5 +101,5 @@ public static class NativeBattleElectrocute275ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleElectrocute275Resources? nativeElectrocute275Resources;
-    public NativeBattleElectrocute275Resources ReadNativeElectrocute275Resources() => nativeElectrocute275Resources ??= NativeBattleElectrocute275ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleElectrocute275Resources ReadNativeElectrocute275Resources() => nativeElectrocute275Resources ??= NativeBattleElectrocute275ResourcesReader.Read(ReadNativeMemory());
 }

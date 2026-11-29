@@ -12,6 +12,8 @@ public sealed partial class DemasterTextureResolver
     private static readonly Regex fieldModelSheetOwner = new(@"\Afield/model/(?:main|second)_chr/(?<name>[dcnop][0-9]{3})\z", RegexOptions.CultureInvariant);
     private static readonly Regex fieldModelSheetTarget = new(@"\Atextures/field\.fs/field_hd(?:_new)?/(?<name>[dnop][0-9]{3})_(?<row>0|[1-9][0-9]*)(?<variant>_alpha)?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    private readonly FieldModelSheetCache<(ModFile File, TextureSourceAddress Address)> fieldModelSheets = new();
+
     private TextureReplacement? ResolveFieldModelSheet(TextureBuildContext context)
     {
         if (!TryFieldModelSheetAddress(context, out string name, out int row, out string variant, out TextureSourceAddress address))
@@ -23,6 +25,11 @@ public sealed partial class DemasterTextureResolver
         {
             return null;
         }
+        return fieldModelSheets.Read((file, address), () => ReadFieldModelSheet(file, name, variant, address));
+    }
+
+    private TextureReplacement ReadFieldModelSheet(ModFile file, string name, string variant, TextureSourceAddress address)
+    {
         DecodedModImage decoded = ModImageDecoder.Decode(file);
         int planeWidth = CompleteFieldModelPlaneWidth(decoded.Image);
         if (planeWidth == 0)
@@ -68,7 +75,7 @@ public sealed partial class DemasterTextureResolver
         int planes = decoded.Image.Width > planeWidth ? 2 : 1;
         List<PixelImage> levels = CropAnchoredPlane(decoded.MipLevels, address, planeWidth, 0);
         IReadOnlyDictionary<string, PixelImage>? variants = planes == 2 ? new Dictionary<string, PixelImage> { ["eyes-closed"] = CropAnchoredPlane([decoded.Image], address, planeWidth, 1)[0] } : null;
-        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", context.LogicalWidth, context.LogicalHeight, levels.AsReadOnly(), variants);
+        return new(levels[0], $"{file.PackageId}/{file.RelativePath}@{file.Revision}", address.Width, address.Height, levels.AsReadOnly(), variants);
     }
 
     private ModFile? FieldModelSheetFile(string name, int row, string variant)

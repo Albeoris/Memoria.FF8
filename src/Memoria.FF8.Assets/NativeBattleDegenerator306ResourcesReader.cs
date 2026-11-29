@@ -9,7 +9,11 @@ public static class NativeBattleDegenerator306ResourcesReader
 {
     public static NativeBattleDegenerator306Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleDegenerator306Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0xCEB2D0, 11)) != "mag173.tim\0")
         {
             throw new InvalidDataException("Degenerator requires its original initializer texture name.");
@@ -77,5 +81,5 @@ public static class NativeBattleDegenerator306ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleDegenerator306Resources? nativeDegenerator306Resources;
-    public NativeBattleDegenerator306Resources ReadNativeDegenerator306Resources() => nativeDegenerator306Resources ??= NativeBattleDegenerator306ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleDegenerator306Resources ReadNativeDegenerator306Resources() => nativeDegenerator306Resources ??= NativeBattleDegenerator306ResourcesReader.Read(ReadNativeMemory());
 }

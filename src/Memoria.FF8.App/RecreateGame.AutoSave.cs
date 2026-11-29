@@ -38,6 +38,7 @@ internal sealed partial class RecreateGame
     private void WriteAutoSave(AutoSaveKind kind)
     {
         PreparePlayerSlotSave();
-        playerSaves.SaveAuto(kind, uiPreferences.AutoSaveCount, session, ValidatePlayerState, WritePlayerGameplaySave);
+        // The gameplay writer already restores and validates this document with the selected field resources and scene mods.
+        playerSaves.SaveAuto(kind, uiPreferences.AutoSaveCount, session, crossover is null ? null : ValidatePlayerState, WritePlayerGameplaySave);
     }
 }

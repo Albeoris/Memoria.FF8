@@ -9,7 +9,11 @@ public static class NativeBattleWhiteWind297ResourcesReader
 {
     public static NativeBattleWhiteWind297Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleWhiteWind297Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x105BA98, 11)) != "mag296.tim\0")
         {
             throw new InvalidDataException("Blue Magic White Wind requires its original texture resource name.");
@@ -113,5 +117,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleWhiteWind297Resources? nativeWhiteWind297Resources;
 
-    public NativeBattleWhiteWind297Resources ReadNativeWhiteWind297Resources() => nativeWhiteWind297Resources ??= NativeBattleWhiteWind297ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleWhiteWind297Resources ReadNativeWhiteWind297Resources() => nativeWhiteWind297Resources ??= NativeBattleWhiteWind297ResourcesReader.Read(ReadNativeMemory());
 }

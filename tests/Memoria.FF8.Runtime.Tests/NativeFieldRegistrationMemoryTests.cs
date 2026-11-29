@@ -30,6 +30,27 @@ public sealed class NativeFieldRegistrationMemoryTests
     private const uint Address = 0x1900000;
 
     [Fact]
+    public void Registration_extent_tracks_known_bytes_across_rebase_unknown_tail_and_overlay()
+    {
+        NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Rebase(Address);
+        using (NativeBattleFileStagingTransaction empty = new(source))
+        {
+            empty.View.Rebase(Address - 8);
+            Assert.Equal((ulong)Address - 8, empty.View.KnownExtentEnd);
+        }
+
+        source.BindResource(Address, [1, 2, 3]).WriteByte(Address + 4097, 0xAA).MarkUnknown(Address + 4097, 1);
+        using NativeBattleFileStagingTransaction populated = new(source);
+        Assert.Equal((ulong)Address + 3, populated.View.KnownExtentEnd);
+        populated.View.MarkUnknown(Address + 1, 2);
+        Assert.Equal((ulong)Address + 1, populated.View.KnownExtentEnd);
+        populated.View.WriteByte(Address + 4097, 0xBB);
+        Assert.Equal((ulong)Address + 4098, populated.View.KnownExtentEnd);
+        populated.Freeze(populated.View);
+        Assert.Equal((ulong)Address + 4098, source.KnownExtentEnd);
+    }
+
+    [Fact]
     public void Abandoned_registration_does_not_rebase_or_publish_prepared_bytes()
     {
         NativeBattleFileStaging source = NativeBattleFileStaging.Unknown().Rebase(Address).Write(Address + 16, [1, 2, 3, 4]);

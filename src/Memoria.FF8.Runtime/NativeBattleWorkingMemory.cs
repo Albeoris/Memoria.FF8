@@ -132,6 +132,19 @@ internal sealed partial class NativeBattleWorkingMemory : IDisposable
         ReadKnownness(offset, destinationKnown);
     }
 
+    internal int StoredKnownEnd
+    {
+        get
+        {
+            int end = StoredLength;
+            if (end > known.Length && initialKnownZero)
+            {
+                return end;
+            }
+            return known.AsSpan(0, Math.Min(end, known.Length)).LastIndexOf(true) + 1;
+        }
+    }
+
     public bool IsKnown(int offset, int length)
     {
         RequireRange(offset, length);

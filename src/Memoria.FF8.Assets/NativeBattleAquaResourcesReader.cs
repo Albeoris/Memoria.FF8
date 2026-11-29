@@ -8,7 +8,11 @@ public static class NativeBattleAquaResourcesReader
 {
     public static NativeBattleAquaResources Read(byte[] executable, ushort effect)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    internal static NativeBattleAquaResources Read(IGameNativeMemorySource memory, ushort effect)
+    {
         NativeBattleAquaProfile profile = NativeBattleAquaProfile.ForEffect(effect);
         ImmutableDictionary<uint, ImmutableArray<byte>>.Builder sprites = ImmutableDictionary.CreateBuilder<uint, ImmutableArray<byte>>();
         foreach (uint canonical in new uint[] { 0x15A38DC, 0x15A3A3C, 0x15A3B9C, 0x15A3CFC, 0x15A3E5C, 0x15A4008 })
@@ -30,7 +34,7 @@ public sealed partial class GameAssets
     {
         if (!nativeAquaResources.TryGetValue(effect, out NativeBattleAquaResources? selected))
         {
-            selected = NativeBattleAquaResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), effect);
+            selected = NativeBattleAquaResourcesReader.Read(ReadNativeMemory(), effect);
             nativeAquaResources.Add(effect, selected);
         }
         return selected;

@@ -152,8 +152,7 @@ public sealed partial class BattleSession
         {
             BattleNativeAction action = candidate.FindInstalledNativeAction(249, selected);
             ValidateExpandedRenzokukenFinisher(action);
-            BattleTargetRequest automatic = candidate.CreateAutomaticTargetRequest(action.TargetFlags!.Value);
-            BattleTargetRequest request = (action.TargetFlags.Value & 0x30) is 0 or 0x20 ? automatic : targets;
+            BattleTargetRequest request = (action.TargetFlags!.Value & 0x30) == 0 ? candidate.CreateAutomaticTargetRequest(action.TargetFlags.Value) : targets;
             candidate.StageExpandedHostedControl(new HostedDispatchControl.RenzokukenFinisher(owner));
             BattleNativeAction preliminary = action with { Command = 250, ActionId = ushort.MaxValue, SupplementalKernelIndex = selected };
             candidate.StageExpandedHostedRenzokukenPreliminary(source, mirror with { TargetRequest = request }, preliminary, sequence: 0);

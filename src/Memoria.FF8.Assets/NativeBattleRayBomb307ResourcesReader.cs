@@ -9,7 +9,11 @@ public static class NativeBattleRayBomb307ResourcesReader
 {
     public static NativeBattleRayBomb307Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleRayBomb307Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0xCE4158, 11)) != "mag009.tim\0")
         {
             throw new InvalidDataException("Ray-Bomb requires its original initializer texture name.");
@@ -81,5 +85,5 @@ public static class NativeBattleRayBomb307ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleRayBomb307Resources? nativeRayBomb307Resources;
-    public NativeBattleRayBomb307Resources ReadNativeRayBomb307Resources() => nativeRayBomb307Resources ??= NativeBattleRayBomb307ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleRayBomb307Resources ReadNativeRayBomb307Resources() => nativeRayBomb307Resources ??= NativeBattleRayBomb307ResourcesReader.Read(ReadNativeMemory());
 }

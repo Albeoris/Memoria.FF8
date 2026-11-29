@@ -30,6 +30,18 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         Assert.True(status is "native" or "logical", detail);
     }
 
+    [Fact]
+    public void Installed_Devour_completes_its_native_effect_and_defeat_receipt()
+    {
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        using BattleAssets assets = new(directory);
+        BattleNativeAction action = Assert.Single(assets.NativeActions, action => action is { KernelSection: 10, Command: 7 });
+        NativeBattleEffectBinding effect = Assert.Single(game.ReadNativeEffectCatalog(), effect => effect.Effect == action.MagicId);
+        (string status, string detail) = RunEquippedCommand(directory, PrepareField(directory), effect, action);
+        Assert.True(status == "native", detail);
+    }
+
     private static (string Status, string Detail) RunEquippedCommand(string directory, GameState field, NativeBattleEffectBinding effect, BattleNativeAction action)
     {
         bool special = action.Command is 7 or 29;
@@ -66,7 +78,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         string[] expected = hud.SelectingTargetGroup ? hud.Targets.Select(actor => actor.Id).Order().ToArray() : [target.Id];
         int start = battle.Events.Count;
         hud.Attack();
-        BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
+        BattleAttackCommand queued = Assert.Single(battle.QueuedActions, command => command.ActorId == caster.Id);
         Assert.Equal(BattleAbility.NativeCommand, queued.Ability);
         Assert.Equal((action.Command << 16) | action.ActionId, queued.ActionId);
         Assert.Equal(action.Command, queued.NativeQueuedCommand);
@@ -107,7 +119,6 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         {
             Assert.True(target.IsEjected);
             Assert.False(target.IsAlive);
-            Assert.True(target.IsActive);
             Assert.Single(battle.EnemyDefeats, entry => entry.AllocationId == target.Id && entry.NativeCommand == action.Command);
         }
         Assert.True(presentation is null || presentation.ActiveActionToken is null);

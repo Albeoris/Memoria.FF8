@@ -6,7 +6,12 @@ public static class NativeBattleAngelWing84NodeResourcesReader
 {
     public static NativeBattleAngelWing84NodeResources Read(byte[] executable)
     {
-        NativeBattleAngelWing84NodeResources resources = new(NativeBattleEffectStaticResourcesReader.Read(new NativeExecutableMemory(executable), NativeBattleAngelWing84NodeResources.Address, NativeBattleAngelWing84NodeResources.Length));
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleAngelWing84NodeResources Read(IGameNativeMemorySource memory)
+    {
+        NativeBattleAngelWing84NodeResources resources = new(NativeBattleEffectStaticResourcesReader.Read(memory, NativeBattleAngelWing84NodeResources.Address, NativeBattleAngelWing84NodeResources.Length));
         resources.Validate();
         return resources;
     }
@@ -15,5 +20,5 @@ public static class NativeBattleAngelWing84NodeResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleAngelWing84NodeResources? nativeAngelWing84NodeResources;
-    public NativeBattleAngelWing84NodeResources ReadNativeAngelWing84NodeResources() => nativeAngelWing84NodeResources ??= NativeBattleAngelWing84NodeResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleAngelWing84NodeResources ReadNativeAngelWing84NodeResources() => nativeAngelWing84NodeResources ??= NativeBattleAngelWing84NodeResourcesReader.Read(ReadNativeMemory());
 }

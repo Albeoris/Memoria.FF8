@@ -8,11 +8,17 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleShockwavePulsar260ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, [360, 361]);
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, [360, 361]);
 
     public static NativeBattleShockwavePulsar260Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    internal static NativeBattleShockwavePulsar260Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x112D1A4, 15)) != "mag069-259.tim\0")
         {
             throw new InvalidDataException("Shockwave Pulsar requires its original initializer texture name.");
@@ -160,10 +166,10 @@ public sealed partial class GameAssets
     {
         if (nativeShockwavePulsar260Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleShockwavePulsar260ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeShockwavePulsar260Resources = NativeBattleShockwavePulsar260ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleShockwavePulsar260ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeShockwavePulsar260Resources = NativeBattleShockwavePulsar260ResourcesReader.Read(memory, files);
         }
         return nativeShockwavePulsar260Resources;
     }

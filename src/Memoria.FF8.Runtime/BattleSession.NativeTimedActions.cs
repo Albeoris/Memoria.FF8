@@ -10,11 +10,14 @@ public sealed partial class BattleSession
     private NativeBattleTimedAction? nativeTimedAction;
     private bool suppressNativeImmediateCounter;
 
-    private static void ValidateExpandedRenzokukenFinisher(BattleNativeAction finisher)
+    internal static void ValidateExpandedRenzokukenFinisher(BattleNativeAction finisher)
     {
-        if (finisher is not { Command: 249, KernelSection: 5, ActionId: < 4, AttackType: 9, TargetFlags: 0x48 or 0x58, HitCount: > 0 })
+        // Command 250 uses the original selected enemy for a single target and the native enemy mask for a group.
+        if (finisher is not { Command: 249, KernelSection: 5, ActionId: < 4, TargetFlags: byte flags } ||
+            (flags & 0x73) is not (0x40 or 0x50) || finisher.ActionId == 3 && (flags & 0x30) != 0x10 ||
+            !(finisher.UsesPhysicalDamageFormula || finisher.UsesMagicDamageFormula || finisher.UsesFixedDamageFormula) || !ExpandedBattleActionRules.SupportsContacts(finisher))
         {
-            throw new NotSupportedException("Expanded Renzokuken requires the installed hostile finisher formula and target mode.");
+            throw new NotSupportedException($"Renzokuken finisher {finisher.Name ?? finisher.ActionId.ToString()} has an unsupported installed record (attack type {finisher.AttackType}, target flags 0x{finisher.TargetFlags:X2}, hits {finisher.HitCount}).");
         }
     }
 

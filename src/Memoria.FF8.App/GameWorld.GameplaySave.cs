@@ -23,7 +23,7 @@ internal sealed partial class GameWorld
         {
             prepareDefinitions = profile is null ? null : initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, profile.AppliedLayers);
         }
-        return GameplaySaveSessionWriter.Write(path, document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, validateContinuation, savedAtUtc, prepareDefinitions);
+        return GameplaySaveSessionWriter.Write(path, document, assets.GameDirectory, assets, resources, modelOverrides, readGameplayPolicy, validateContinuation, savedAtUtc, prepareDefinitions, readSceneMods);
     }
 
     internal bool CanCaptureGameplaySave => !Events.HasAbilityShop && battle is null && !session.HasActiveBattle && (session.State.Scene switch

@@ -9,7 +9,11 @@ public static class NativeBattleBadBreath300ResourcesReader
 {
     public static NativeBattleBadBreath300Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleBadBreath300Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1047110, 15)) != "mag130-299.tim\0")
         {
             throw new InvalidDataException("Bad Breath requires its original initializer texture resource name.");
@@ -105,5 +109,5 @@ public static class NativeBattleBadBreath300ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBadBreath300Resources? nativeBadBreath300Resources;
-    public NativeBattleBadBreath300Resources ReadNativeBadBreath300Resources() => nativeBadBreath300Resources ??= NativeBattleBadBreath300ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBadBreath300Resources ReadNativeBadBreath300Resources() => nativeBadBreath300Resources ??= NativeBattleBadBreath300ResourcesReader.Read(ReadNativeMemory());
 }

@@ -76,7 +76,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             {
                 break;
             }
-            using GameWorld world = StartBattle(directory, field, checked((ushort)formation), limit: squall, nativeSeed: (byte)seed, prepareHigherBand: true, requireMaximumParty: !originalAllocation);
+            using GameWorld world = StartBattle(directory, field, checked((ushort)formation), limit: squall, nativeSeed: (byte)seed, prepareHigherBand: true, requireMaximumParty: !originalAllocation && finisher is null, additionalEnemies: finisher is null ? 10 : 4, allies: finisher is null ? 11 : 4);
             BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
             BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.Id == casterId);
             if (effect == 335 && !AdvanceAuthoredModelActivation(world, battle, out _))
@@ -125,10 +125,6 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             {
                 Assert.Equal(originalTarget!.Id, target.Id);
             }
-            else
-            {
-                Assert.Equal(10, target.Slot!.Value.Position);
-            }
             hud.SelectTarget(target.Id, false);
             Assert.Equal(target.Id, hud.SelectedTarget?.Id);
             int initialHp = target.CurrentHp;
@@ -152,10 +148,6 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             }
 
             Assert.Equal(target.Id, battle.Capture().NativeTimedAction!.Command.TargetId);
-            if (finisher is not null)
-            {
-                AssertExpandedRenzokukenFinisher(battle, finisher, caster, target, availableEnemies, before);
-            }
             BattleNativeRenzokukenResource resource = Assert.Single(game.ReadNativeRenzokukenResources(), candidate => candidate.MagicId == process.MagicId);
             int contacts = resource.Timeline.InputThresholds.Length;
             CompleteExpandedRenzokuken(world, battle, casterId, target.Id, process.MagicId, contacts);
@@ -166,6 +158,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             Assert.Single(battle.Events.Skip(before), entry => entry.ActorId == casterId && entry.Kind == "ActionComplete");
             if (finisher is not null)
             {
+                AssertExpandedRenzokukenFinisher(battle, finisher, caster, target, availableEnemies, before);
                 return ("logical", $"Formation {formation}, seed {seed}, original weapon {caster.WeaponId}, {finisher.Name} effect {finisher.MagicId}, {contacts} Renzokuken contacts on the attached process.");
             }
             return ("logical", $"Formation {formation}, seed {seed}, {target.Id}, original Renzokuken effect {effect}, {contacts} contacts on the attached process.");

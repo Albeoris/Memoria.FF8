@@ -12,6 +12,27 @@ internal sealed class NativeBattleStagingPage : INativeBattleReadWindowSource
     internal NativeBattleWorkingMemory? Working { get; }
     internal int StoredLength => Working?.StoredLength ?? (regions.IsEmpty ? 0 : regions[^1].Offset + regions[^1].Length);
 
+    internal int StoredKnownEnd
+    {
+        get
+        {
+            if (Working is { } working)
+            {
+                return working.StoredKnownEnd;
+            }
+            for (int index = regions.Length - 1; index >= 0; index--)
+            {
+                Region region = regions[index];
+                int end = region.Known.IsDefaultOrEmpty ? region.Length : region.Known.AsSpan().LastIndexOf(true) + 1;
+                if (end != 0)
+                {
+                    return region.Offset + end;
+                }
+            }
+            return 0;
+        }
+    }
+
     internal NativeBattleStagingPage(NativeBattleWorkingMemory working)
     {
         Working = working;
@@ -155,13 +176,10 @@ internal sealed class NativeBattleStagingPage : INativeBattleReadWindowSource
                 }
                 uint target = checked(address + (uint)(cursor - offset));
                 int source = region.SourceOffset + local;
-                if (known)
+                destination.BindResource(target, region.Source, source, next - cursor);
+                if (!known)
                 {
-                    destination.BindResource(target, region.Source, source, next - cursor);
-                }
-                else
-                {
-                    destination.WriteWithKnownness(target, region.Source.AsSpan(source, next - cursor), region.Known.AsSpan(local, next - cursor));
+                    destination.MarkUnknown(target, next - cursor);
                 }
                 cursor = next;
             }

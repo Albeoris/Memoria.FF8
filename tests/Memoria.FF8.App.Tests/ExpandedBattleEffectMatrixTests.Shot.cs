@@ -34,7 +34,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         items[existing >= 0 ? existing : Array.FindIndex(items, stock => stock.ItemId == 0)] = new(checked((byte)ammoId), InitialStock);
         field = field with { Economy = economy with { Items = items } };
         BattleNativeAction selection = Assert.Single(assets.NativeActions, action => action.Command == 14 && action.ActionId == shot.ActionId);
-        using GameWorld world = StartBattle(directory, field, 89, limit: selection with { CharacterId = irvine });
+        using GameWorld world = StartBattle(directory, field, 89, limit: selection with { CharacterId = irvine }, requireMaximumParty: false, additionalEnemies: 4, allies: 4);
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
         BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == irvine);
         for (int turn = 0; turn < 24 && (!caster.IsReady || battle.ActiveAction is not null); turn++)
@@ -62,7 +62,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         string[] expected = singleTarget ? [target.Id] : battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsAlive && actor.IsActive && !actor.Untargetable).Select(actor => actor.Id).Order().ToArray();
         Assert.True(battle.TriggerNativeShot(caster.Id));
         Assert.False(battle.TriggerNativeShot(caster.Id));
-        Until(() => battle.GetNativeShot(caster.Id)?.Phase is BattleNativeShotPhase.Ready or null);
+        Until(() => Stock() == InitialStock - 1 && battle.GetNativeShot(caster.Id)?.Phase is BattleNativeShotPhase.Ready or null);
         Assert.Equal(InitialStock - 1, Stock());
         Assert.Equal(expected, battle.Events.Skip(firstEvent).Where(entry => entry.Kind == "EffectContact" && entry.ActorId == caster.Id && entry.Ability == BattleAbility.LimitBreak).Select(entry => entry.TargetId).Order());
         battle.EndNativeShot(caster.Id);
