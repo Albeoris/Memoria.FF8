@@ -12,15 +12,22 @@ public sealed class NativeBattleResonance49ResourcesTests
     public void Original_programmes_keep_all_shapes_materials_camera_and_sound_fronts()
     {
         using GameAssets game = Open();
-        NativeBattleResonance49Resources resources = game.ReadNativeResonance49Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([49])[48];
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag048.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        NativeBattleResonance49Resources resources = Assert.IsType<NativeBattleResonance49Resources>(binding.Resonance49Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativeResonance49Resources());
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
         Assert.Equal(ProgrammeALength, resources.ProgrammeA.Data.Length);
         Assert.Equal(ProgrammeBLength, resources.ProgrammeB.Data.Length);
         Assert.Equal(CameraLength, resources.Camera.Data.Length);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
         Assert.Equal(0x61B5Cu, resources.Sound);
         foreach (NativeBattleGfAnimationSource source in new[] { resources.ProgrammeA, resources.ProgrammeB })
         {
+            Assert.Equal(memory.Read(source.Address, source.Data.Length), source.Data.ToArray());
             Assert.Same(source, resources.ReadProgramme(source.Address));
             for (int index = 0; index < 4; index++)
             {

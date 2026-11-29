@@ -10,7 +10,11 @@ public static class NativeBattleMagmaBreath48ResourcesReader
 {
     public static NativeBattleMagmaBreath48Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleMagmaBreath48Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag047.tim\0")
         {
             throw new InvalidDataException("Magma Breath requires its original initializer texture name.");
@@ -31,5 +35,5 @@ public static class NativeBattleMagmaBreath48ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMagmaBreath48Resources? nativeMagmaBreath48Resources;
-    public NativeBattleMagmaBreath48Resources ReadNativeMagmaBreath48Resources() => nativeMagmaBreath48Resources ??= NativeBattleMagmaBreath48ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMagmaBreath48Resources ReadNativeMagmaBreath48Resources() => nativeMagmaBreath48Resources ??= NativeBattleMagmaBreath48ResourcesReader.Read(ReadNativeMemory());
 }

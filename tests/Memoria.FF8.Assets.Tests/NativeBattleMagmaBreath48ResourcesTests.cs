@@ -12,15 +12,22 @@ public sealed class NativeBattleMagmaBreath48ResourcesTests
     public void Original_absolute_source_retains_typed_directories_shapes_and_immutable_curves()
     {
         using GameAssets game = Open();
-        var resources = game.ReadNativeMagmaBreath48Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([48])[47];
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag047.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        NativeBattleMagmaBreath48Resources resources = Assert.IsType<NativeBattleMagmaBreath48Resources>(binding.MagmaBreath48Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativeMagmaBreath48Resources());
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(SourceAddress, SourceLength), resources.Executable.Data.ToArray());
         Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(resources.Executable.Data.AsSpan()));
         Assert.Equal(new[] { 7, 6, 2, 10 }, Enumerable.Range(0, 4).Select(table => Enumerable.Range(0, 16).Count(index => BinaryPrimitives.ReadUInt32LittleEndian(resources.Executable.Data.AsSpan().Slice(4 + table * 64 + index * 4)) != 0)).ToArray());
         Assert.Equal(5, resources.Sprites.Length);
         Assert.Equal(10, resources.Shapes.Length);
         Assert.All(resources.MeshSeeds, mesh => Assert.Equal(MeshLength, mesh.Bytes.Length));
         Assert.Equal(CameraLength, resources.Camera.Data.Length);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
         Assert.Equal(0x641B8u, resources.Sound);
         Assert.Equal(64, resources.ReadStatic(ColorScriptAddress, 64).Length);
         Assert.Equal(110, resources.ReadStatic(0x15B64AC, 110).Length);

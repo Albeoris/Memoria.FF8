@@ -132,7 +132,7 @@ public sealed class NativeBattleMagmaBreath48ControllerTests
     {
         var frame = Frame(1, 0x825170, 2);
         uint address = Pools[1].Bank;
-        frame = Write(frame, address, Read(frame, address).WriteWord(0x24, age).WriteByte(0x2B, 1));
+        frame = Write(frame, address, Read(frame, address).WriteWord(0x24, age).WriteTraversalPosition(0x2B, 1));
         List<NativeBattleMagmaBreath48Operation> operations = [];
         var packets = Packets(unknownCount: true).RestartContactPublication();
         var actual = AdvanceTask(frame, address, Resources(), Inputs(operations) with { Packets = packets });

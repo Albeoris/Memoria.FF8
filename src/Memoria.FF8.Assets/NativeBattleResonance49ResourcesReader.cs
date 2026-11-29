@@ -10,7 +10,11 @@ public static class NativeBattleResonance49ResourcesReader
 {
     public static NativeBattleResonance49Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleResonance49Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag048.tim\0" || BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(EffectObjectPointer, 4)) != EffectObjectAddress || BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(ScreenObjectPointer, 4)) != ScreenObjectAddress)
         {
             throw new InvalidDataException("Resonance requires its original initializer and actual pointed mutable-object identities.");
@@ -24,5 +28,5 @@ public static class NativeBattleResonance49ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleResonance49Resources? nativeResonance49Resources;
-    public NativeBattleResonance49Resources ReadNativeResonance49Resources() => nativeResonance49Resources ??= NativeBattleResonance49ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleResonance49Resources ReadNativeResonance49Resources() => nativeResonance49Resources ??= NativeBattleResonance49ResourcesReader.Read(ReadNativeMemory());
 }
