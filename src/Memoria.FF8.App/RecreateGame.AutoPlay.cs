@@ -34,7 +34,10 @@ internal sealed partial class RecreateGame
 
     private void ApplyAutoPlayCommand(string command)
     {
-        autoPlay ??= new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay"), createColdProcess: () => GameWorld.CreateColdProcess(options.GameDirectory));
+        autoPlay ??= new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay"), createColdProcess: () => GameWorld.CreateColdProcess(options.GameDirectory))
+        {
+            ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue
+        };
         try
         {
             switch (command)

@@ -16,6 +16,8 @@ internal sealed partial class AutoPlayRunState
     public bool? FullBattlePlaythroughOverride { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicCombat { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ForwardOnlyDialogue { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleAtbMode? StrategicBattleAtbMode { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -115,6 +117,8 @@ internal sealed partial class AutoPlayController
     private bool advancing;
     internal static readonly TimeSpan MaximumIdleTime = TimeSpan.FromSeconds(10);
     internal bool PlayMovies { get; init; }
+    internal bool ForwardOnlyDialogue { get; init; }
+    private const string ForwardDialogueCompleted = "A successful dialogue already returned native control.";
 
     public AutoPlayController(GameSession session, Func<GameWorld> getWorld, Action<GameState> restore, string outputDirectory, TimeProvider? time = null, TimeProvider? deadlineTime = null, Func<GameSession>? createColdProcess = null, bool? fullBattlePlaythroughOverride = null)
     {
@@ -195,6 +199,7 @@ internal sealed partial class AutoPlayController
     public string? ReproductionPath { get; private set; }
     public string? ResumeCommand => ReproductionPath is null ? null : $"--auto-play --resume \"{ReproductionPath}\"" +
         (StrategicCombatEnabled ? " --strategic-combat" : string.Empty) +
+        (run.ForwardOnlyDialogue ? " --autoplay-forward-only-dialogue" : string.Empty) +
         (CaptureBudgetMiB == DefaultCaptureBudgetMiB ? string.Empty : $" --capture-budget-mib {CaptureBudgetMiB}");
     internal AutoPlayRunState State => run;
     internal string? LatestCheckpoint => latestBundleManifest;
@@ -222,7 +227,7 @@ internal sealed partial class AutoPlayController
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
         bool? policy = StrategicCombat ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
-        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat };
+        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat, ForwardOnlyDialogue = ForwardOnlyDialogue };
         ConfigureStrategicBattlePacing(run);
         if (policy is bool fullCombat)
         {
@@ -355,6 +360,7 @@ internal sealed partial class AutoPlayController
             throw new InvalidDataException("Unsupported automatic play manifest or seed.");
         }
         saved.StrategicCombat |= StrategicCombat;
+        saved.ForwardOnlyDialogue |= ForwardOnlyDialogue;
         ConfigureStrategicBattlePacing(saved);
         foreach (AutoPlayChoiceCoverage choice in saved.Coverage.Choices.Where(choice => choice.SupersededInputDomain is not null))
         {
@@ -2180,6 +2186,14 @@ internal sealed partial class AutoPlayController
             ApplyDialogueSelection(recorded);
             return;
         }
+        if (run.ForwardOnlyDialogue && coverage.ReplayDeferredReason == ForwardDialogueCompleted && coverage.CompletedOptions.Count != 0)
+        {
+            int accepted = coverage.CompletedOptions.Min();
+            run.DialogueSelections[key] = accepted;
+            run.ActiveSelections?.Add(new(key, accepted));
+            ApplyDialogueSelection(accepted);
+            return;
+        }
         if (coverage.ActiveOption is not null || coverage.Finished)
         {
             int previous = run.DialogueSelections.GetValueOrDefault(key, coverage.ActiveOption ?? first);
@@ -2236,9 +2250,18 @@ internal sealed partial class AutoPlayController
             return;
         }
         string receipt = $"{visit}:{closed.ObjectId}:{closed.ScriptId}:{closed.Operation}:{closed.MessageId}";
+        int limit = 2;
+        if (run.InputSearch is { Closed: false, ActiveFrameId: string frameId } search &&
+            search.Frames.SingleOrDefault(frame => frame.Id == frameId) is { Dialogue: not null, ActiveTrial: int active } owner &&
+            owner.FieldId == closed.FieldId && owner.Context.Visit == visit &&
+            owner.Trials[active] is { Sampled: true, Outcome: AutoPlayInputTrialOutcome.Pending } trial)
+        {
+            // A new proved choice can lead through the same authored briefing again.
+            receipt = $"{receipt}:trial:{frameId}:{trial.Selection}";
+            limit = 1;
+        }
         int occurrences = run.ConfirmedCutsceneMessages.GetValueOrDefault(receipt);
-        // One branch replay can legitimately revisit the same native scene.
-        if (occurrences < 2)
+        if (occurrences < limit)
         {
             run.ConfirmedCutsceneMessages[receipt] = occurrences + 1;
             ResetIdleDeadline();
@@ -2308,6 +2331,10 @@ internal sealed partial class AutoPlayController
             }
             run.SceneChoices.Clear();
         }
+        if (KeepCurrentChoiceContinuation())
+        {
+            return false;
+        }
         if (run.PrimaryContinuation is null)
         {
             return false;
@@ -2373,7 +2400,7 @@ internal sealed partial class AutoPlayController
 
     private GameState RecoverAdvancedContinuation(GameState saved)
     {
-        if (run.PrimaryContinuation is not string checkpoint)
+        if (run.ForwardOnlyDialogue || run.PrimaryContinuation is not string checkpoint)
         {
             return saved;
         }
@@ -2401,6 +2428,33 @@ internal sealed partial class AutoPlayController
         }
         ClearPrimaryContinuation(primary);
         return primary;
+    }
+
+    internal bool KeepCurrentChoiceContinuation()
+    {
+        if (!run.ForwardOnlyDialogue)
+        {
+            return false;
+        }
+        if (run.PrimaryContinuation is null)
+        {
+            return true;
+        }
+        foreach (AutoPlayChoiceCoverage choice in run.Coverage.Choices.Where(item => !item.Finished && !item.PolicyExhausted && item.ReplayDeferredReason is null && item.ActiveOption is null && item.CompletedOptions.Count > 0 && !item.Key.StartsWith("input:", StringComparison.Ordinal)))
+        {
+            if (choice.CompletedOptions.Count == choice.OptionCount)
+            {
+                choice.Finished = true;
+                choice.BeforeContext = null;
+            }
+            else
+            {
+                DeferChoiceReplay(choice, ForwardDialogueCompleted);
+            }
+        }
+        run.PrimaryContinuation = null;
+        run.PrimaryConditionsChanged = false;
+        return true;
     }
 
     private static string? EarlierProgressReason(GameState before, GameState continuation)

@@ -184,6 +184,32 @@ public sealed class AutoPlayControllerTests
     }
 
     [Fact]
+    public void ForwardDialoguePolicyKeepsOneSuccessfulOptionAndLeavesAnUnsolvedChoiceAvailable()
+    {
+        using TestRun run = new();
+        AutoPlayController controller = new(run.Session, () => throw new InvalidOperationException(), run.Session.Restore, run.Directory);
+        AutoPlayPlanner planner = new(controller.State.Coverage);
+        planner.ObserveChoice("briefing", 2, 2);
+        planner.RegisterChoiceCheckpoint("briefing", "original.json");
+        planner.BeginChoiceOption("briefing", 2);
+        planner.CompleteChoiceAtControlReturn("briefing", "returned.json");
+        planner.ObserveChoice("blocked", 2, 2);
+        planner.RegisterChoiceCheckpoint("blocked", "blocked-before.json");
+        controller.State.PrimaryContinuation = "returned.json";
+
+        Assert.False(controller.KeepCurrentChoiceContinuation());
+        Assert.Equal(AutoPlayChoiceStepKind.Replay, planner.PlanChoice("briefing").Kind);
+        Assert.Equal("returned.json", controller.State.PrimaryContinuation);
+
+        controller.State.ForwardOnlyDialogue = true;
+        Assert.True(controller.KeepCurrentChoiceContinuation());
+        Assert.Equal(AutoPlayChoiceStepKind.Complete, planner.PlanChoice("briefing").Kind);
+        Assert.Equal(AutoPlayChoiceStepKind.Select, planner.PlanChoice("blocked").Kind);
+        Assert.Equal(2, Assert.Single(controller.State.Coverage.Choices.Single(choice => choice.Key == "briefing").CompletedOptions));
+        Assert.Null(controller.State.PrimaryContinuation);
+    }
+
+    [Fact]
     public void EndingRequiresTheVerifiedSharedCompletionReceipt()
     {
         GameState ending = new() { Scene = SceneKind.Field, FieldId = 76, MovieSource = new NativeMovieSource(3, 5), MoviePlayback = new MoviePlaybackState(100, 100, false, true, false) };
