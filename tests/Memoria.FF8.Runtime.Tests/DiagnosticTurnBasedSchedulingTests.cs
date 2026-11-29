@@ -68,9 +68,10 @@ public sealed class DiagnosticTurnBasedSchedulingTests
 
     private static BattleSession Create()
     {
-        return new(new BattleDefinition
+        return NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
-            Combatants = [new() { Id = "selected", Name = "Selected", IsPlayer = true, Speed = 100, InitialAtb = 0 }, new() { Id = "other", Name = "Other", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Enemy", Speed = 1, InitialAtb = 0 }]
+            NativeInputButtonMap = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            Combatants = [new() { Id = "selected", Name = "Selected", IsPlayer = true, Speed = 100, InitialAtb = 0 }, new() { Id = "other", Name = "Other", IsPlayer = true, ModelId = 1, InitialAtb = BattleSession.AtbMaximum }, new() { Id = "enemy", Name = "Enemy", Speed = 1, InitialAtb = 0 }]
         }, BattleAtbMode.TurnBased);
     }
 }

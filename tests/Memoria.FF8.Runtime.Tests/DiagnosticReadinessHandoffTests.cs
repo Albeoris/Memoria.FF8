@@ -105,13 +105,14 @@ public sealed class DiagnosticReadinessHandoffTests
     {
         NativeBattleEnemyLevel level = new(400, 10, 10, 10, 10, 10, new int[8], [], [], 0);
         NativeBattleAiDefinition ai = new([initialization ?? [0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
-        BattleSession battle = new(new BattleDefinition
+        BattleSession battle = NativeBattleLogicalHostFixture.CreateHosted(new BattleDefinition
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeInputButtonMap = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             Combatants =
             [
                 new() { Id = "party", Name = "Party", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum },
-                new() { Id = "other", Name = "Other", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum },
+                new() { Id = "other", Name = "Other", IsPlayer = true, ModelId = 1, InitialAtb = BattleSession.AtbMaximum },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 1, SceneSlot = 0, Level = 1, MaximumHp = 400, CurrentHp = 400, NativeCombatantFlags = 1, InitialAtb = 0, NativeTemplate = new(1, Enumerable.Repeat(level, 101).ToArray()), NativeAi = ai }
             ]
         }, mode);
