@@ -21,6 +21,7 @@ internal static class BattleHudTestActions
             (_, BattleActionEffect.Damage) => 2,
             (_, BattleActionEffect.Heal) => 3,
             (_, BattleActionEffect.Revive) => 5,
+            (BattleAbility.Magic, BattleActionEffect.Scan) => 12,
             _ => throw new ArgumentOutOfRangeException(nameof(action))
         };
         BattleNativeAction native = new((byte)command, (ushort)nativeId, section, action.Id)

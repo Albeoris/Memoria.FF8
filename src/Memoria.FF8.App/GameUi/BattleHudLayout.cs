@@ -174,13 +174,13 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
 
     public UiRect PartyRowBounds(BattleHudPartyRow row) => Rect(PartyLeft, row.Top, PartyWidth, row.Height);
 
-    public (UiRect Panel, float ColumnWidth, float RowHeight, float ContentOffset) MeasureTargets(IUiCanvas canvas, UiTheme theme, IEnumerable<string> names, int columns, float textScale)
+    public (UiRect Panel, float ColumnWidth, float RowHeight, float ContentOffset) MeasureTargets(IUiCanvas canvas, UiTheme theme, IEnumerable<string> names, int columns, float textScale, float leadingWidth = 0)
     {
         float scale = Scale;
         float fontSize = 24 * scale * textScale;
         float nameWidth = names.Select(name => canvas.MeasureText(name, fontSize, 4096 * scale).Width / scale).DefaultIfEmpty(0).Max();
         float captionSize = UiTheme.DefaultCaptionFontSize * scale * textScale;
-        float columnWidth = Math.Min(Math.Max(324, 6 * MathF.Floor((nameWidth + 54) / 6)), 442f / columns);
+        float columnWidth = Math.Min(Math.Max(324, 6 * MathF.Floor((nameWidth + 54 + leadingWidth) / 6)), 442f / columns);
         float rowHeight = Math.Max(39, canvas.MeasureText("Mg", fontSize, float.PositiveInfinity).Height / scale + 6);
         float contentOffset = Math.Max(27, Math.Max(theme.CaptionContentHeight(captionSize), captionSize * 0.75f) / scale);
         float height = 4 * rowHeight + contentOffset + 12;
@@ -188,16 +188,16 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         return (new UiRect(54, y, columnWidth * columns, height), columnWidth, rowHeight, contentOffset);
     }
 
-    public BattleHudTargetList MeasureTargetList(IUiCanvas canvas, UiTheme theme, string[] names, float textScale, float helpSpace, float maximumWidth, int previousRow, int selectedIndex, BattleTargetResistanceRow[]? hintRows = null)
+    public BattleHudTargetList MeasureTargetList(IUiCanvas canvas, UiTheme theme, string[] names, float textScale, float helpSpace, float maximumWidth, int previousRow, int selectedIndex, BattleTargetResistanceRow[]? hintRows = null, float leadingWidth = 0)
     {
         BattleDrawLayout grid = BattleDrawLayout.Calculate(names.Length);
         float scale = Scale;
         float fontSize = 24 * scale * textScale;
         if (names.Length <= 4)
         {
-            var (panel, width, rowHeight, offset) = MeasureTargets(canvas, theme, names, 1, textScale);
+            var (panel, width, rowHeight, offset) = MeasureTargets(canvas, theme, names, 1, textScale, leadingWidth);
             float fitted = Math.Min(width, maximumWidth);
-            ArrangeHints(fitted - 42, CompactTargetStatusOffset);
+            ArrangeHints(fitted - 42 - leadingWidth, CompactTargetStatusOffset);
             return new(panel with { Width = fitted }, grid, fitted, rowHeight, offset, 0, 0, grid.Rows);
         }
 
@@ -206,10 +206,10 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         const float footerHeight = 34;
         float captionSize = UiTheme.DefaultCaptionFontSize * scale * textScale;
         float naturalWidth = names.Max(name => canvas.MeasureText(name, fontSize, float.PositiveInfinity).Width / scale);
-        float columnWidth = Math.Min(Math.Max(158, naturalWidth + 42), maximumWidth / grid.Columns);
+        float columnWidth = Math.Min(Math.Max(158, naturalWidth + 42 + leadingWidth), maximumWidth / grid.Columns);
         float contentOffset = Math.Max(27, Math.Max(theme.CaptionContentHeight(captionSize), captionSize * 0.75f) / scale);
         float statusHeight = Math.Max(12, canvas.MeasureText("Mg", 11 * scale * textScale, float.PositiveInfinity).Height / scale);
-        float textWidth = columnWidth - 42;
+        float textWidth = columnWidth - 42 - leadingWidth;
         float available = bottom - top - helpSpace - contentOffset;
         float contentHeight = Math.Max(canvas.MeasureText("Mg", fontSize, float.PositiveInfinity).Height, names.Max(name => canvas.MeasureText(name, fontSize, textWidth * scale).Height)) / scale;
         float expandedRowHeight = Math.Max(39, contentHeight + statusHeight + 4);

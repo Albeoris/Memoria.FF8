@@ -789,6 +789,7 @@ public sealed class BattleUiTests
         public List<(string Text, UiRect Bounds, UiColor Color)> TextDraws { get; } = [];
         public List<UiRect> Pointers { get; } = [];
         public List<(UiRect Bounds, UiColor Color)> Fills { get; } = [];
+        public List<(float X1, float Y1, float X2, float Y2, UiColor Color)> Lines { get; } = [];
         public List<UiRect> Clips { get; } = [];
         public bool WrapMeasuredText { get; init; }
         public int ClipDepth { get; private set; }
@@ -826,6 +827,7 @@ public sealed class BattleUiTests
 
         public void Line(float x1, float y1, float x2, float y2, UiColor color, float thickness)
         {
+            Lines.Add((x1, y1, x2, y2, color));
         }
 
         public void PushClip(UiRect bounds)

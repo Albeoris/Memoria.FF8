@@ -17,7 +17,7 @@ internal sealed partial class BattleHudElement : UiElement
     private float CommandPanelHeight { get; set; } = 132;
     private BattleHudTargetList targetList;
     private string[] drawnTargetIds = [];
-    private (UiRect Bounds, float TextScale, BattleScanHintMode HintMode) drawnTargetLayout;
+    private (UiRect Bounds, float TextScale, BattleScanHintMode HintMode, bool SelectingScanTarget) drawnTargetLayout;
     private int? requestedTargetListStart;
     private string? lastDrawnTargetId;
     private UiRect targetHelpBounds;
@@ -478,14 +478,18 @@ internal sealed partial class BattleHudElement : UiElement
         string[] ids = targets.Select(actor => actor.Id).ToArray();
         string[] names = targets.Select(controller.CombatantDisplayName).ToArray();
         BattleTargetResistanceRow[]? hintRows = MeasureResistanceRows(canvas, targets);
+        bool selectingScanTarget = controller.SelectingScanTarget;
+        bool showScanStatus = selectingScanTarget && targets.Any(actor => !actor.IsPlayer);
+        float scanMarkerSize = Math.Min(16 * controller.TextScale, 24);
+        float scanMarkerWidth = showScanStatus ? scanMarkerSize + 4 : 0;
         bool sameTargets = drawnTargetIds.SequenceEqual(ids);
         int previousStart = sameTargets ? requestedTargetListStart ?? targetList.StartRow : 0;
         bool revealSelection = !group || !sameTargets || requestedTargetListStart is null && lastDrawnTargetId != selectedTargetId;
-        targetList = Layout.MeasureTargetList(canvas, theme, names, controller.TextScale, helpPanelHeight + helpGap, maximumWidth, previousStart, revealSelection ? Array.IndexOf(ids, selectedTargetId) : -1, hintRows);
+        targetList = Layout.MeasureTargetList(canvas, theme, names, controller.TextScale, helpPanelHeight + helpGap, maximumWidth, previousStart, revealSelection ? Array.IndexOf(ids, selectedTargetId) : -1, hintRows, scanMarkerWidth);
         requestedTargetListStart = null;
         lastDrawnTargetId = selectedTargetId;
         drawnTargetIds = ids;
-        drawnTargetLayout = (Bounds, controller.TextScale, controller.ScanHintMode);
+        drawnTargetLayout = (Bounds, controller.TextScale, controller.ScanHintMode, selectingScanTarget);
         UiRect panel = targetList.Panel;
         float captionSize = UiTheme.DefaultCaptionFontSize * Scale * controller.TextScale;
         string caption = controller.CanChangeTargetSide ? controller.SelectedTarget?.IsPlayer == true ? controller.SystemText("battle.hud.target-allies", "TARGET  < ALLIES >") : controller.SystemText("battle.hud.target-enemies", "TARGET  < ENEMIES >") : controller.SystemText("battle.hud.target", "TARGET");
@@ -497,8 +501,9 @@ internal sealed partial class BattleHudElement : UiElement
             bool measured = targetList.Expanded;
             float statusOffset = measured ? row.Height - targetList.StatusHeight : BattleHudLayout.CompactTargetStatusOffset;
             BattleTargetResistanceRow hints = hintRows?[index] ?? default;
-            float textWidth = hints.BadgeX > 0 ? hints.BadgeX - BattleTargetResistanceRow.Gap : row.Width - 42;
-            UiRect text = Rect(row.X + 30, row.Y, textWidth, measured ? statusOffset : row.Height);
+            float nameX = row.X + 30 + scanMarkerWidth;
+            float textWidth = hints.BadgeX > 0 ? hints.BadgeX - BattleTargetResistanceRow.Gap : row.Width - 42 - scanMarkerWidth;
+            UiRect text = Rect(nameX, row.Y, textWidth, measured ? statusOffset : row.Height);
             if (group || selectedTargetId == actor.Id)
             {
                 if (targetList.Expanded)
@@ -509,6 +514,10 @@ internal sealed partial class BattleHudElement : UiElement
                 {
                     theme.Pointer(canvas, Left + (row.X - 48) * Scale, Top + (row.Y + 5) * Scale, 24 * Scale);
                 }
+            }
+            if (showScanStatus && !actor.IsPlayer)
+            {
+                DrawScanMarker(canvas, actor, Rect(row.X + 30, row.Y, scanMarkerSize, Math.Min(statusOffset, 24 * controller.TextScale)), scanMarkerSize * Scale);
             }
             canvas.PushClip(text);
             try
@@ -529,7 +538,7 @@ internal sealed partial class BattleHudElement : UiElement
             }
             if (hints.BadgeX > 0 && hints.Badges is { Count: > 0 } badges)
             {
-                DrawResistanceBadges(canvas, theme, Scale, hints.Grid, badges, Rect(row.X + 30 + hints.BadgeX, row.Y, hints.Grid.Width, hints.Grid.Height));
+                DrawResistanceBadges(canvas, theme, Scale, hints.Grid, badges, Rect(nameX + hints.BadgeX, row.Y, hints.Grid.Width, hints.Grid.Height));
             }
             if (measured)
             {
@@ -677,7 +686,7 @@ internal sealed partial class BattleHudElement : UiElement
 
     private bool TargetListIsCurrent()
     {
-        return drawnTargetLayout == (Bounds, controller.TextScale, controller.ScanHintMode) && drawnTargetIds.SequenceEqual(controller.VisibleTargets.Select(target => target.Id));
+        return drawnTargetLayout == (Bounds, controller.TextScale, controller.ScanHintMode, controller.SelectingScanTarget) && drawnTargetIds.SequenceEqual(controller.VisibleTargets.Select(target => target.Id));
     }
 
     private void ScrollTargetPage(int direction)

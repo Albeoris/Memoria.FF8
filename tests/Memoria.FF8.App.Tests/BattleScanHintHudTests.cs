@@ -8,6 +8,73 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BattleScanHintHudTests
 {
     [Theory]
+    [InlineData(2, 1f, false, true)]
+    [InlineData(6, 1.65f, false, true)]
+    [InlineData(2, 1f, true, true)]
+    [InlineData(2, 1f, true, false)]
+    public void Scan_target_rows_mark_party_scan_history_without_changing_name_colors(int count, float textScale, bool drawCast, bool knownSpell)
+    {
+        const byte scanId = 6;
+        BattleActionDefinition scan = BattleHudTestActions.WithNativeRecord(new(BattleAbility.Magic, scanId, "Scan", BattleActionEffect.Scan, 0, false));
+        NativeScannedModels history = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]);
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeScannedModels = history.Add(16),
+            NativeKnownMagic = knownSpell ? BattleHudTestActions.KnownMagic : new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
+            ActionDefinitions = [scan],
+            Combatants =
+            [
+                new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Magic = 20, Abilities = [drawCast ? BattleAbility.Draw : BattleAbility.Magic], MagicStocks = drawCast ? [] : [new(scanId, 7)] },
+                Enemy("first", 16, 800) with { NativeDrawSlots = [new(scanId, 0), new(0, 0), new(0, 0), new(0, 0)] },
+                .. Enumerable.Range(1, count - 1).Select(index => Enemy($"unscanned enemy {index}", 17, 800))
+            ]
+        }, BattleAtbMode.TurnBased);
+        BattleHudController hud = new(session, session.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible)
+        {
+            ScanHintMode = BattleScanHintMode.Off,
+            TextScale = textScale
+        };
+        UiTheme theme = new();
+        UiColor amber = new(255, 200, 87);
+        UiColor gray = new(190, 200, 212);
+        hud.Choose(hud.Commands.ToList().IndexOf(drawCast ? BattleAbility.Draw : BattleAbility.Magic));
+        if (drawCast)
+        {
+            hud.Navigate(MenuInput.Right);
+            Assert.True(hud.DrawCast);
+            Assert.Equal(knownSpell ? "Scan" : "????", Assert.Single(hud.ChoiceLabels));
+        }
+        BattleUiTests.TestCanvas spellList = Draw(hud, theme);
+        Assert.DoesNotContain(spellList.TextDraws, draw => draw.Text == "?" && draw.Color == amber);
+        Assert.DoesNotContain(spellList.Lines, line => line.Color == gray);
+        hud.Choose(0);
+        Assert.True(hud.SelectingTarget);
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        BattleUiTests.TestCanvas canvas = new() { WrapMeasuredText = true };
+        view.Draw(canvas, theme);
+
+        var first = Assert.Single(canvas.TextDraws, draw => draw.Text == "first");
+        Assert.Equal(theme.Foreground, first.Color);
+        var unknownNames = canvas.TextDraws.Where(draw => draw.Text.StartsWith("unscanned enemy ", StringComparison.Ordinal)).ToArray();
+        Assert.NotEmpty(unknownNames);
+        var questionMarks = canvas.TextDraws.Where(draw => draw.Text == "?" && draw.Color == amber).ToArray();
+        var checkmark = canvas.Lines.Where(line => line.Color == gray).ToArray();
+        Assert.Equal(knownSpell ? unknownNames.Length : 0, questionMarks.Length);
+        Assert.Equal(knownSpell ? 2 : 0, checkmark.Length);
+        Assert.All(unknownNames, name => Assert.Equal(theme.Foreground, name.Color));
+        Assert.All(questionMarks, mark => Assert.Contains(unknownNames, name => mark.Bounds.Y >= name.Bounds.Y && mark.Bounds.Bottom <= name.Bounds.Bottom && mark.Bounds.Right < name.Bounds.X && name.Bounds.X - mark.Bounds.X < 30));
+        Assert.All(checkmark, line =>
+        {
+            Assert.InRange(line.X1, first.Bounds.X - 30, first.Bounds.X);
+            Assert.InRange(line.X2, first.Bounds.X - 30, first.Bounds.X);
+            Assert.InRange(line.Y1, first.Bounds.Y, first.Bounds.Bottom);
+            Assert.InRange(line.Y2, first.Bounds.Y, first.Bounds.Bottom);
+        });
+        Assert.Equal(0, canvas.ClipDepth);
+    }
+
+    [Theory]
     [InlineData(BattleScanHintMode.Off)]
     [InlineData(BattleScanHintMode.Targets)]
     [InlineData(BattleScanHintMode.Full)]
@@ -164,7 +231,7 @@ public sealed class BattleScanHintHudTests
     }
 
     [Fact]
-    public void Render_magic_hover_and_multiple_guardian_force_statuses_when_output_is_requested()
+    public void Render_magic_hover_guardian_force_statuses_and_scan_targets_when_output_is_requested()
     {
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_TARGET_LIST_PREVIEW_OUTPUT");
         Assert.SkipUnless(!string.IsNullOrEmpty(output), "Select an output directory for battle HUD previews.");
@@ -172,8 +239,10 @@ public sealed class BattleScanHintHudTests
         using BattleAssets assets = new(TestResources.GameDirectory);
         var fire = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == 1);
         var doomtrain = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.GuardianForce && action.Id == 11);
+        var scan = assets.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Effect == BattleActionEffect.Scan);
         Render(fire, "fire", targets: false);
         Render(doomtrain, "doomtrain", targets: true);
+        Render(scan, "scan", targets: true);
 
         void Render(BattleActionDefinition action, string name, bool targets)
         {
@@ -183,7 +252,8 @@ public sealed class BattleScanHintHudTests
             if (targets)
             {
                 hud.Choose(0);
-                Assert.True(hud.SelectingTargetGroup);
+                Assert.True(hud.SelectingTarget);
+                Assert.Equal(action.AllTargets, hud.SelectingTargetGroup);
             }
             UiView view = hud.BuildView();
             using SkiaSharp.SKBitmap bitmap = new(960, 672);

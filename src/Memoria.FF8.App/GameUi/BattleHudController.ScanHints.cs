@@ -14,6 +14,9 @@ public sealed partial class BattleHudController
 
     public BattleScanHintMode ScanHintMode { get; set; } = BattleScanHintMode.Targets;
 
+    internal bool SelectingScanTarget => SelectingTarget && SelectedCommand != BattleAbility.Attack && SelectedAction is { Effect: BattleActionEffect.Scan } action &&
+        (SelectedCommand != BattleAbility.Draw || session.KnownMagic?.Contains(action.Id) != false);
+
     internal BattleResistanceTone MagicHintTone(BattleCombatant caster, BattleActionDefinition action)
     {
         if (ScanHintMode != BattleScanHintMode.Full)

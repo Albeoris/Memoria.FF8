@@ -113,6 +113,24 @@ internal sealed partial class BattleHudElement
     private BattleTargetResistanceRow[] resistanceRows = [];
     private readonly List<UiRect> modelHintBounds = [];
 
+    private void DrawScanMarker(IUiCanvas canvas, BattleCombatant actor, UiRect bounds, float size)
+    {
+        if (!controller.Session.IsPartyScanKnown(actor))
+        {
+            float inset = Math.Max(0, (bounds.Height - size) / 2);
+            canvas.AlignedText("?", size, bounds with { Y = bounds.Y + inset, Height = bounds.Height - inset }, new UiColor(255, 200, 87), UiAlignment.Center);
+            return;
+        }
+
+        // The checkmark also needs to render with the original game font.
+        UiColor color = new(190, 200, 212);
+        float x = bounds.X + bounds.Width / 2;
+        float y = bounds.Y + bounds.Height / 2;
+        float thickness = Math.Max(1, size * 0.12f);
+        canvas.Line(x - size * 0.28f, y, x - size * 0.08f, y + size * 0.2f, color, thickness);
+        canvas.Line(x - size * 0.08f, y + size * 0.2f, x + size * 0.29f, y - size * 0.24f, color, thickness);
+    }
+
     private BattleTargetResistanceRow[]? MeasureResistanceRows(IUiCanvas canvas, IReadOnlyList<BattleCombatant> targets)
     {
         if (controller.ScanHintMode == BattleScanHintMode.Off)
