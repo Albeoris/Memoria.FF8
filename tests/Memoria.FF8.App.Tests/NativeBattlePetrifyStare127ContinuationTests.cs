@@ -10,7 +10,18 @@ public sealed class NativeBattlePetrifyStare127ContinuationTests
     [Fact]
     public void SelectedWinhillEncounterRetiresPetrifyStare()
     {
-        string manifest = TestResources.FixturePath("App.Tests.NativeBattlePetrifyStare127ContinuationTests.1");
+        VerifyEffectCompletion("App.Tests.NativeBattlePetrifyStare127ContinuationTests.1", 127, 3, 29, 14);
+    }
+
+    [Fact]
+    public void SelectedWinhillEncounterRetiresElectricDischarge()
+    {
+        VerifyEffectCompletion("App.Tests.NativeBattlePetrifyStare127ContinuationTests.2", 126, 2, 28, 15, submitNativeRow: true);
+    }
+
+    private static void VerifyEffectCompletion(string fixture, ushort effect, int abilitySlot, ushort actionId, byte sequence, bool submitNativeRow = false)
+    {
+        string manifest = TestResources.FixturePath(fixture);
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(manifest), AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
         AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
@@ -20,7 +31,7 @@ public sealed class NativeBattlePetrifyStare127ContinuationTests
         Assert.Equal((byte)2, original.DiscProcess!.SavedDisc204);
         Assert.Null(original.Battle);
         string directory = TestResources.GameDirectory;
-        string output = TestResources.ArtifactFile("petrify-stare-continuation");
+        string output = TestResources.ArtifactFile($"winhill-effect-{effect}-continuation");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
@@ -60,20 +71,39 @@ public sealed class NativeBattlePetrifyStare127ContinuationTests
             Assert.Equal(1016, battle.EncounterId);
             BattleCombatant enemy = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.SceneSlot == 2 && actor.IsActive);
             NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(enemy.NativeAi);
-            NativeBattleAiAbility row = ai.Abilities[16 * ai.LevelBand + 3];
-            Assert.Equal((16, (byte)8, (ushort)29, (byte)14), (enemy.ModelId, row.Command, row.Id, row.Sequence));
+            NativeBattleAiAbility row = ai.Abilities[16 * ai.LevelBand + abilitySlot];
+            Assert.Equal((16, (byte)8, actionId, sequence), (enemy.ModelId, row.Command, row.Id, row.Sequence));
+            BattleDiagnosticEnemyAbility? selectedRow = null;
+            if (submitNativeRow)
+            {
+                selectedRow = new(enemy.ModelId, 2, ai.LevelBand, abilitySlot, row.Command, row.Id, row.Sequence, TargetSelector: 204);
+                battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: enemy.Id);
+            }
+
+            void AdvancePresentation(BattleSession active)
+            {
+                active.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value);
+                world!.SynchronizeBattlePresentation();
+            }
 
             long? launch = null;
             long? retirement = null;
             for (int step = 0; step < 2_000 && ReferenceEquals(world?.Battle, battle); step++)
             {
-                controller.Advance(1, active =>
+                if (selectedRow is null)
                 {
-                    active.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value);
-                    world!.SynchronizeBattlePresentation();
-                });
-                Assert.True(controller.Error is null, controller.Error);
-                if (battle.Presentation?.Graphics is { OriginalEffect: { Binding.Effect: 127, ReturnedDescriptor: > 0 } } graphics)
+                    controller.Advance(1, AdvancePresentation);
+                    Assert.True(controller.Error is null, controller.Error);
+                }
+                else
+                {
+                    if (battle.LastDiagnosticEnemySubmission is null && battle.CanSubmitDiagnosticEnemyAbility(enemy.Id, selectedRow))
+                    {
+                        battle.SubmitDiagnosticEnemyAbility(enemy.Id, selectedRow, effect);
+                    }
+                    AdvancePresentation(battle);
+                }
+                if (battle.Presentation?.Graphics is { OriginalEffect: { ReturnedDescriptor: > 0 } originalEffect } graphics && originalEffect.Binding.Effect == effect)
                 {
                     launch ??= graphics.Callback;
                 }
@@ -84,9 +114,9 @@ public sealed class NativeBattlePetrifyStare127ContinuationTests
                 }
             }
 
-            Assert.True(launch is not null && retirement is not null, "Petrify Stare did not acquire and retire its native descriptor.");
+            Assert.True(launch is not null && retirement is not null, $"Native effect {effect} did not acquire and retire its descriptor.");
             Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
-            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native Petrify Stare started at callback {launch} and retired by callback {retirement}.");
+            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native effect {effect} started at callback {launch} and retired by callback {retirement}.");
         }
         finally
         {

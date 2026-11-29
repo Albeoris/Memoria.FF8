@@ -9,7 +9,11 @@ public static class NativeBattleElectricDischarge126ResourcesReader
 {
     public static NativeBattleElectricDischarge126Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleElectricDischarge126Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x10E298C, 11)) != "mag125.tim\0")
         {
             throw new InvalidDataException("Electric Discharge requires its original initializer texture name.");
@@ -91,5 +95,5 @@ public static class NativeBattleElectricDischarge126ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleElectricDischarge126Resources? nativeElectricDischarge126Resources;
-    public NativeBattleElectricDischarge126Resources ReadNativeElectricDischarge126Resources() => nativeElectricDischarge126Resources ??= NativeBattleElectricDischarge126ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleElectricDischarge126Resources ReadNativeElectricDischarge126Resources() => nativeElectricDischarge126Resources ??= NativeBattleElectricDischarge126ResourcesReader.Read(ReadNativeMemory());
 }
