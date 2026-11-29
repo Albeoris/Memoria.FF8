@@ -120,6 +120,17 @@ internal static partial class DialogueTextFormatter
             boundary = nextBoundary;
         }
 
+        DialogueDocument FinishDocument()
+        {
+            FinishPage(DialoguePageBoundary.Initial);
+            if (originalCompatible)
+            {
+                return Bind(new DialogueDocument(pages));
+            }
+            IReadOnlyList<DialoguePage> sourcePages = fieldSource is null || fieldSource == encoded ? [] : ReadFieldSourcePages(fieldSource);
+            return Bind(Decorate(pages, sourcePages));
+        }
+
         foreach (Match match in InlineTag().Matches(expanded))
         {
             Append(LocalizationTextComposition.Slice(expanded, cursor, match.Index - cursor));
@@ -144,8 +155,7 @@ internal static partial class DialogueTextFormatter
                     }
                     if (speed == 0)
                     {
-                        FinishPage(DialoguePageBoundary.Initial);
-                        return Bind(originalCompatible ? new DialogueDocument(pages) : Decorate(pages, fieldSource == encoded ? null : fieldSource));
+                        return FinishDocument();
                     }
                     break;
                 case "End":
@@ -202,8 +212,7 @@ internal static partial class DialogueTextFormatter
             cursor = match.Index + match.Length;
         }
         Append(LocalizationTextComposition.Slice(expanded, cursor, expanded.Length - cursor));
-        FinishPage(DialoguePageBoundary.Initial);
-        return Bind(originalCompatible ? new DialogueDocument(pages) : Decorate(pages, fieldSource == encoded ? null : fieldSource));
+        return FinishDocument();
     }
 
     private static T ParseEnum<T>(string value, string tag) where T : struct, Enum
@@ -316,9 +325,8 @@ internal static partial class DialogueTextFormatter
         };
     }
 
-    private static DialogueDocument Decorate(List<DialoguePage> pages, string? fieldSource)
+    private static DialogueDocument Decorate(List<DialoguePage> pages, IReadOnlyList<DialoguePage> sourcePages)
     {
-        string[] sourcePages = fieldSource?.Split(["{Next}", "{Page}"], StringSplitOptions.None) ?? [];
         List<DialoguePage> result = [];
         string? speaker = null;
         string openingQuote = "";
@@ -335,13 +343,30 @@ internal static partial class DialogueTextFormatter
             bool quotedDialogue = openingQuote.Length == 0 && thoughtDepth == 0 && quoteLineIndex >= 0 && IsQuotedDialogue(pages, pageIndex, quoteLineIndex);
             bool namedThought = openingQuote.Length == 0 && thoughtDepth == 0 && next >= 0 && StartsThought(lines[next].Text) && !IsBlockStart(lines[first].Text);
             // The first page stays aligned even when the translator repaginates the message.
-            bool sourceHeading = first == 0 && next > 0 && sourcePages.Length > 0 && (pageIndex == 0 || sourcePages.Length == pages.Count)
+            DialoguePage? sourcePage = sourcePages.Count > 0 && (pageIndex == 0 || sourcePages.Count == pages.Count) ? sourcePages[pageIndex] : null;
+            bool sourceHeading = first == 0 && next > 0 && sourcePage is not null
                 && openingQuote.Length == 0 && thoughtDepth == 0 && !IsBlockStart(lines[first].Text) && !TryOpeningQuote(lines[next].Text.TrimStart(), out _, out _)
-                && HasEncodedSpeechHeading(sourcePages[pageIndex]);
+                && HasSpeechHeading(sourcePage.Lines);
             if (first >= 0 && (lines[first].IsSpeaker || (hasSpeechHeading && quotedDialogue) || namedThought || sourceHeading))
             {
                 lines[first] = lines[first] with { IsSpeaker = true };
                 speaker = lines[first].Text.Trim();
+            }
+            int indentStart = sourceHeading ? next : first;
+            // A single source utterance can occupy several translated pages.
+            DialoguePage? speechPage = sourcePage ?? (sourcePages.Count == 1 ? sourcePages[0] : null);
+            string sourceIndent = "";
+            int indentEnd = lines.Length;
+            if (speechPage is not null && speaker is not null && indentStart >= 0 && !quotedDialogue && openingQuote.Length == 0
+                && !TryOpeningQuote(lines[indentStart].Text.TrimStart(), out _, out _))
+            {
+                DialogueLine? body = speechPage.Lines.FirstOrDefault(line => !line.IsSpeaker);
+                int trailingLines = speechPage.Lines.Reverse().TakeWhile(line => line.HangingIndent.Length == 0).Count();
+                if (sourcePage is not null || trailingLines == 0)
+                {
+                    sourceIndent = body?.HangingIndent ?? "";
+                    indentEnd -= trailingLines;
+                }
             }
             for (int index = 0; index < lines.Length; index++)
             {
@@ -359,13 +384,14 @@ internal static partial class DialogueTextFormatter
                     openingQuote = opening;
                     closingQuotes = closing;
                 }
-                line = line with { HangingIndent = openingQuote, IsQuoteStart = quoteStart };
+                bool startsThought = thoughtDepth == 0 && StartsThought(trimmed);
+                string indent = sourceIndent.Length > 0 && index >= indentStart && index < indentEnd && thoughtDepth == 0 && !startsThought ? sourceIndent : openingQuote;
+                line = line with { HangingIndent = indent, IsQuoteStart = quoteStart };
                 if (openingQuote.Length > 0 && trimmed.Length > (quoteStart ? openingQuote.Length : 0) && EndsQuotedDialogue(trimmed, closingQuotes))
                 {
                     openingQuote = "";
                     closingQuotes = "";
                 }
-                bool startsThought = thoughtDepth == 0 && trimmed.Length > 0 && trimmed[0] is '(' or '（';
                 if (thoughtDepth > 0 || startsThought)
                 {
                     List<DialogueRun> thoughtRuns = [];
@@ -422,20 +448,16 @@ internal static partial class DialogueTextFormatter
         return lines.Count >= 2 && HasSpeechHeading(lines[0].Text, lines[1].Text);
     }
 
-    private static bool HasEncodedSpeechHeading(string sourcePage)
+    private static IReadOnlyList<DialoguePage> ReadFieldSourcePages(string encoded)
     {
-        string[] lines = sourcePage.Split(["{Line}", "\r\n", "\r", "\n"], 3, StringSplitOptions.None);
-        if (lines.Length < 2)
+        // Retain speech and page boundaries without resolving the original names, terms or input bindings.
+        string structure = InlineTag().Replace(encoded, match => match.Groups[1].Value switch
         {
-            return false;
-        }
-        // Inspect structure without resolving names, variables or input bindings from the source.
-        string VisibleText(string line) => InlineTag().Replace(line, match => match.Groups[1].Value switch
-        {
-            "Color" or "Pause" or "Speaker" or "End" or "Speed" => "",
+            "Line" or "Page" or "Next" or "Speaker" or "Speed" => match.Value,
+            "Color" or "Pause" or "End" => "",
             _ => "\uFFFC"
         });
-        return HasSpeechHeading(VisibleText(lines[0]), VisibleText(lines[1]));
+        return Parse(structure).Pages;
     }
 
     private static bool HasSpeechHeading(string firstLine, string secondLine)

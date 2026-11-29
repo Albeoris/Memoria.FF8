@@ -66,6 +66,43 @@ public sealed class DialogueLayoutTests
         Assert.Equal(10 + DialogueLayout.SpeakerGap + pages[0].Lines.Count * 10, pages[0].Height);
     }
 
+    [Fact]
+    public void Unquoted_translation_aligns_the_first_letter_of_each_line_at_the_source_quote_width()
+    {
+        const string source = "Quistis{Line}”Is the system{Line} ready?“{End}";
+        const string target = "{Char Quistis}{Line}Пулемёты и главная{Line} пушка готовы?{End}";
+        DialogueDocument document = DialogueTextFormatter.Parse(target, new Dictionary<int, string> { [GameNames.CharacterSubject(3)] = "Квистис" }, fieldSource: source);
+        float Measure(string value) => value == "”" ? 7 : Width(value);
+        DialogueVisualPage page = Assert.Single(DialogueLayout.Create(document, new(0, 0, target, 0, 0), null, 10, Measure));
+        Assert.Equal("Квистис", page.Speaker);
+        Assert.Equal(new[] { "Пулемёты и главная", "пушка готовы?" }, page.Lines.Select(line => Assert.Single(line.Runs).Run.Text));
+        Assert.All(page.Lines, line => Assert.Equal(7, line.Runs[0].X));
+        Assert.Equal(7 + Width("Пулемёты и главная"), page.Width);
+    }
+
+    [Theory]
+    [InlineData("Guide{Line}«First{Next} last»")]
+    [InlineData("Guide{Line}«First»{Next}«Last»")]
+    [InlineData("Guide{Line}«First and last»")]
+    public void Unquoted_speech_keeps_its_indent_across_pages_and_wrapped_lines(string source)
+    {
+        string target = "Гид{Line}Первая{Next}  " + new string('я', 80);
+        var pages = DialogueLayout.Create(DialogueTextFormatter.Parse(target, fieldSource: source), new(0, 0, target, 0, 0), null, 10, Width);
+        Assert.True(pages[1].Lines.Count > 1);
+        Assert.All(pages.SelectMany(page => page.Lines), line => Assert.Equal(Width("«"), line.Runs[0].X));
+        Assert.StartsWith(" я", pages[1].Lines[0].Runs[0].Run.Text);
+    }
+
+    [Fact]
+    public void Plain_source_page_after_translated_speech_keeps_its_own_spacing()
+    {
+        const string target = "Гид{Line}Готово.{Next} Далее";
+        var pages = DialogueLayout.Create(DialogueTextFormatter.Parse(target, fieldSource: "Guide{Line}«Done.»{Next} Continue"), new(0, 0, target, 0, 0), null, 10, Width);
+        DialoguePlacedRun run = Assert.Single(Assert.Single(pages[1].Lines).Runs);
+        Assert.Equal(0, run.X);
+        Assert.Equal(" Далее", run.Run.Text);
+    }
+
     [Theory]
     [InlineData("{Next}")]
     [InlineData("{Page}")]

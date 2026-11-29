@@ -238,8 +238,9 @@ public sealed class DialogueRichTextTests
         {
             Assert.True(page.Lines[0].IsSpeaker);
             Assert.False(page.Lines[1].IsQuoteStart);
-            Assert.Empty(page.Lines[1].HangingIndent);
         });
+        Assert.Equal("”", document.Pages[0].Lines[1].HangingIndent);
+        Assert.Empty(document.Pages[1].Lines[1].HangingIndent);
         Assert.All(DialogueTextFormatter.Parse(target, originalCompatible: true, fieldSource: source).Pages, page => Assert.Null(page.Speaker));
     }
 
