@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
@@ -26,6 +27,7 @@ internal sealed partial class BattleScenePresentation
     private NativeBattlePcUiFrame? renderedPcUiFrame;
     private NativeBattleEffectTextureState? renderedTextures;
     private NativeBattlePcTextureWindowCache? renderedTextureWindows;
+    private ImmutableArray<NativeBattleConcurrentEffectVisual> renderedConcurrentEffects;
     private byte[]? renderedPixels;
     private SceneColorGrade renderedColorGrade;
     public SceneColorGrade ColorGrade { get; set; }
@@ -208,7 +210,7 @@ internal sealed partial class BattleScenePresentation
         {
             replacements = NativeModelReplacements(prepared);
         }
-        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && pilotNext is null && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == assets.EffectTextureSource.Generation;
+        bool unchanged = renderedColorGrade == ColorGrade && renderedSun == SceneSun && renderedFighterSunShare == FighterSunShare && pilotNext is null && ReferenceEquals(renderedPrimitiveFrame, frame) && renderedPrimitiveCapabilities == primitiveCapabilities && ReferenceEquals(renderedPcRenderTail, frame.LastPcRenderTail) && ReferenceEquals(renderedPcUiFrame, uiFrame) && ReferenceEquals(renderedTextures, textures) && ReferenceEquals(renderedTextureWindows, windows) && renderedConcurrentEffects == prepared.ConcurrentEffects && renderedCamera == selectedCamera && (ReferenceEquals(renderedModelReplacements, replacements) || renderedModelReplacements is not null && renderedModelReplacements.SequenceEqual(replacements)) && renderedEffectTextureGeneration == assets.EffectTextureSource.Generation;
         if (triangleRenderer is null && renderedPixels is not null && unchanged)
         {
             RecordPath(BattleRenderTracePath.Reused);
@@ -232,6 +234,7 @@ internal sealed partial class BattleScenePresentation
             renderedPcUiFrame = uiFrame;
             renderedTextures = textures;
             renderedTextureWindows = windows;
+            renderedConcurrentEffects = prepared.ConcurrentEffects;
             renderedModelReplacements = replacements;
             renderedEffectTextureGeneration = assets.EffectTextureSource.Generation;
             renderedCamera = selectedCamera;
@@ -250,6 +253,7 @@ internal sealed partial class BattleScenePresentation
         renderedPcUiFrame = uiFrame;
         renderedTextures = textures;
         renderedTextureWindows = windows;
+        renderedConcurrentEffects = prepared.ConcurrentEffects;
         renderedModelReplacements = replacements;
         renderedEffectTextureGeneration = assets.EffectTextureSource.Generation;
         renderedCamera = selectedCamera;
@@ -260,7 +264,7 @@ internal sealed partial class BattleScenePresentation
             RecordPath(pilotNext is null ? BattleRenderTracePath.Replay : BattleRenderTracePath.Interpolated);
             using BattleRenderTraceTiming.Scope timing = trace?.Measure(BattleRenderTracePhase.Replay) ?? default;
             return pilotNext is null
-                ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, uiFrame is null ? null : assets.ReadNativePcUiIcons().Resolve, assets.EffectTextureSource)
+                ? renderer.RenderNativePrimitiveFrame(frame, textures, selectedCamera, primitiveCapabilities, windows, replacements.Count == 0 ? null : replacements, uiFrame, uiFrame is null ? null : assets.ReadNativePcUiIcons().Resolve, assets.EffectTextureSource, concurrentEffects: prepared.ConcurrentEffects)
                 : renderer.RenderNativePilotPrimitiveFrame(prepared, pilotNext, pilotAlpha, selectedCamera, primitiveCapabilities, replacements.Count == 0 ? null : replacements, uiFrame is null ? null : assets.ReadNativePcUiIcons().Resolve, assets.EffectTextureSource);
         }
 

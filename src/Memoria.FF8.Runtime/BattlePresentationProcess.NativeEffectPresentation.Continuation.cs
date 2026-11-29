@@ -71,10 +71,10 @@ internal sealed record BattleExternalEffectContinuation(
 
 public sealed partial class BattlePresentationProcess
 {
-    private BattleExternalEffectContinuation CaptureExternalEffectContinuation()
+    private BattleExternalEffectContinuation CaptureExternalEffectContinuation(bool concurrentChild = false)
     {
         if (presentationForeignActors is null || NativeGraphics is not { } graphics ||
-            graphics.ActorModels.Owners.Any(owner => !graphics.NativeBindings.TryEncodeExactActor(owner, graphics.ActorModels, out _)))
+            !concurrentChild && graphics.ActorModels.Owners.Any(owner => !graphics.NativeBindings.TryEncodeExactActor(owner, graphics.ActorModels, out _)))
         {
             throw new InvalidOperationException("An external effect continuation requires its retained host actors and model bindings.");
         }

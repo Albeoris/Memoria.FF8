@@ -41,7 +41,7 @@ public sealed partial class BattleSession
                     firstUnpublished = i;
                 }
                 headers.Add(new(invocation.Header, invocation.Contacts.Select(contact => contact.Packet).ToImmutableArray(), checked((byte)(invocation.FollowingCasts.Length + 1))));
-                foreach (ExpandedHostedInvocation cast in invocation.FollowingCasts)
+                foreach (ExpandedHostedInvocation cast in invocation.AdditionalCasts)
                 {
                     headers.Add(new(cast.Header, cast.Contacts.Select(contact => contact.Packet).ToImmutableArray()));
                 }
@@ -84,7 +84,8 @@ public sealed partial class BattleSession
         }
         HostedDispatchControls? controls = acknowledgeOnly ? null : new(before.ToImmutable(), after.ToImmutable());
         PreparedHostedDispatch dispatch = process.PrepareDispatch(headers.ToImmutable(), headerReference: reference, dispatchAppended: dispatchAppended,
-            acknowledgment: acknowledgment, controls: controls, publishEventHeaders: true, allocations: allocations, duelSelection: duelSelection, renzokukenFinisher: renzokukenFinisher, guardianForm: guardianForm);
+            acknowledgment: acknowledgment, controls: controls, publishEventHeaders: true, allocations: allocations, duelSelection: duelSelection, renzokukenFinisher: renzokukenFinisher, guardianForm: guardianForm,
+            concurrentCasts: current is int actionIndex ? ((ExpandedHostedInvocation)expandedOperationCursor.Operations[actionIndex]).ConcurrentCasts.Length : 0);
         ImmutableArray<ExpandedHostedOperation> operations = expandedOperationCursor.Operations;
         int appended = 0;
         for (int i = 0; i < expandedOperationCursor.Operations.Length; i++)
@@ -92,7 +93,7 @@ public sealed partial class BattleSession
             if (expandedOperationCursor.Operations[i] is ExpandedHostedInvocation { HeaderReference: null } invocation)
             {
                 BattleActionHeaderReference header = dispatch.AppendedHeaders[appended];
-                appended += 1 + invocation.FollowingCasts.Length;
+                appended += 1 + invocation.FollowingCasts.Length + invocation.ConcurrentCasts.Length;
                 operations = operations.SetItem(i, invocation with
                 {
                     HeaderReference = header,

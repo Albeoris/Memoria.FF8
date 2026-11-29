@@ -295,6 +295,7 @@ internal sealed partial class GameWorld
             NativeBattleItemOrder = entryEconomy.ItemOrder is { } itemOrder ? [.. itemOrder] : default,
             Tuning = session.State.GameplayPreferences.Tuning,
             StatusStatModifiers = restoredDefinition?.StatusStatModifiers ?? GameplayPolicy.StatusStatModifiers,
+            AngelWingPolicy = restoredDefinition is null ? GameplayPolicy.AngelWingPolicy : restoredDefinition.AngelWingPolicy,
             ChocoboWorldMode = session.State.GameplayPreferences.ChocoboWorldMode,
             ChocoboRewards = session.State.ChocoboRewards,
             LimitOncePerTurn = session.State.GameplayPreferences.LimitOncePerTurn,

@@ -806,7 +806,8 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         string? details = job.Details ?? job.Message;
         if (state?.Plan is { } plan)
         {
-            details = $"Version {plan.Version} · {plan.PackageId}. New packages can be installed during play. Replacing an existing package waits until its directory is free. {(mods.AutoEnableNewMods ? "New installations will be enabled." : "New installations will remain disabled.")} Existing choices are preserved. Integrity: {(job.Entry.Official is null ? "local SHA-256" : "verified publisher SHA-256")}.";
+            bool enableByDefault = mods.AutoEnableNewMods && plan.Entry.Official?.RequiresExplicitEnable != true;
+            details = $"Version {plan.Version} · {plan.PackageId}. New packages can be installed during play. Replacing an existing package waits until its directory is free. {(enableByDefault ? "New installations will be enabled." : "New installations will remain disabled.")} Existing choices are preserved. Integrity: {(job.Entry.Official is null ? "local SHA-256" : "verified publisher SHA-256")}.";
         }
         if (installedCache)
         {

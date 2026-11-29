@@ -136,6 +136,14 @@ public sealed partial class ModRuntime
                     return TextureImportApplyResult.Failed;
                 }
                 candidate.PreparedGuardianForceRules = rules;
+                if (!AngelWingMods.TryPrepare(candidate, out AngelWingMods angelWingMods, out IReadOnlyList<ModDiagnostic> angelWingErrors))
+                {
+                    diagnostics = Array.AsReadOnly(angelWingErrors.Append(new ModDiagnostic("texture-import-failed", "Angel Wing rule preparation failed; destination and live generation remain unchanged.", candidatePackage.Id)).ToArray());
+                    active.Preparation?.Discard?.Invoke();
+                    explicitTextureImport = null;
+                    return TextureImportApplyResult.Failed;
+                }
+                candidate.PreparedAngelWingMods = angelWingMods;
                 result = prepare(candidate);
                 active.Preparation = result;
             }
@@ -179,7 +187,8 @@ public sealed partial class ModRuntime
                 Hardcore = candidate.Hardcore,
                 StatusPreferences = candidate.StatusPreferences,
                 PreparedStatusMods = candidate.PreparedStatusMods,
-                PreparedGuardianForceRules = candidate.PreparedGuardianForceRules
+                PreparedGuardianForceRules = candidate.PreparedGuardianForceRules,
+                PreparedAngelWingMods = candidate.PreparedAngelWingMods
             };
             installedPackages = catalog.Packages;
             memoriaSettingsViews.Clear();

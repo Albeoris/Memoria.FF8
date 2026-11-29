@@ -96,7 +96,7 @@ public sealed partial class ModRuntime
         {
             throw new InvalidDataException("A native mod descriptor conflicts with a bundled component.");
         }
-        if (official is not null && (!OfficialModCatalog.HasDescriptorIdentity(official) || official.Id != descriptor.Id))
+        if (official is not null && (!OfficialModCatalog.HasDescriptorIdentity(official) || official.Id != descriptor.Id || official.RequiresExplicitEnable != descriptor.RequiresExplicitEnable))
         {
             throw new InvalidDataException("The native mod descriptor does not match its installation receipt.");
         }

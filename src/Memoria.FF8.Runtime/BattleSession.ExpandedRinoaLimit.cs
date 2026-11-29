@@ -13,7 +13,7 @@ public sealed partial class BattleSession
     {
         return actor.NativeLimit is { Command: 19, InvocationChoices.Length: 2 } &&
             (definition.NativeSavedBattleFlagsKnownMask & 0x20) != 0 && (CurrentNativeSavedBattleFlags() & 0x20) != 0 &&
-            IsExpandedAngelWingLimit(FindInstalledNativeAction(19, 4)) && CanCastExpandedAngelWingStock(actor);
+            IsExpandedAngelWingLimit(FindInstalledNativeAction(19, 4)) && (definition.AngelWingPolicy is not null || CanCastExpandedAngelWingStock(actor));
     }
 
     private bool CanCastExpandedAngelWingStock(BattleCombatant actor)
@@ -45,7 +45,7 @@ public sealed partial class BattleSession
     {
         BattleNativeAction native = action.NativeAction!;
         byte flags = native.TargetFlags!.Value;
-        bool requiresInvincibilityRecipient = LimitsInvincibility && GrantsInvincibility(native);
+        bool requiresInvincibilityRecipient = RestrictsInvincibilityRecipients && GrantsInvincibility(native);
         BattleSide side = (flags & 0x40) == 0 ? BattleSide.Allies : BattleSide.Enemies;
         BattleCombatant[] candidates = Roster(side).Where(candidate => !candidate.Untargetable && HasValidTargetLifeState(action, candidate) && (!requiresInvincibilityRecipient || CanReceiveInvincibility(candidate, native))).ToArray();
         if (candidates.Length == 0)
@@ -62,6 +62,11 @@ public sealed partial class BattleSession
             BattleCombatant[] enemies = Roster(BattleSide.Enemies).Where(IsExpandedAiTarget).ToArray();
             if (enemies.Length == 0)
             {
+                continue;
+            }
+            if (definition.AngelWingPolicy is { } policy)
+            {
+                DispatchAngelWingTactics(actor, enemies, policy);
                 continue;
             }
             byte? spell = SelectNativeAngelWingSpell(actor);
@@ -101,5 +106,17 @@ public sealed partial class BattleSession
     {
         return action is { Command: 2, KernelSection: 1, TargetFlags: byte flags } && (flags & 0x40) != 0 &&
             ExpandedBattleActionRules.SupportsPlayerAction(BattleAbility.Magic, action);
+    }
+
+    private static bool SupportsExpandedAngelWingTacticSpell(BattleNativeAction? action)
+    {
+        return action is { Command: 2, KernelSection: 1, TargetFlags: byte flags } && (flags & 0x30) != 0x30 &&
+            (ExpandedBattleActionRules.SupportsPlayerAction(BattleAbility.Magic, action) || action.AttackType is 3 or 32 && ExpandedBattleActionRules.SupportsContacts(action));
+    }
+
+    private bool BlocksAngelWingStatus(BattleCombatant target, uint incoming, bool battle)
+    {
+        return definition.AngelWingPolicy is { } policy && HasNativeAngelWing(target) &&
+            (incoming & (battle ? policy.BlockedBattleStatusMask : policy.BlockedSavedStatusMask)) != 0;
     }
 }

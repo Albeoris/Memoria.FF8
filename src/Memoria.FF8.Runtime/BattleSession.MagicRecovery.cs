@@ -60,7 +60,7 @@ public sealed partial class BattleSession
         return new(chosen.Action.Id, chosen.Target.Id, chosen.Healing!.ExpectedDamage, chosen.Healing.KillProbability);
     }
 
-    private BattleDamageForecast? ForecastRecoveryMagic(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action)
+    private BattleDamageForecast? ForecastRecoveryMagic(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, bool angelWingTactics = false)
     {
         if (action.NativeAction is not { } native)
         {
@@ -109,7 +109,7 @@ public sealed partial class BattleSession
             {
                 damage >>= 1;
             }
-            if (native.Command == 2 && (NativeBattleStatusBits(actor) & 0x2000000) != 0)
+            if (native.Command == 2 && HasNativeAngelWing(actor) && !angelWingTactics)
             {
                 damage *= 5;
             }

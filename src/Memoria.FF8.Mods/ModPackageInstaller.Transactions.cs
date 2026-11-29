@@ -99,11 +99,12 @@ public sealed partial class ModPackageInstaller
                 string payloadName = Path.GetRelativePath(item.Root, item.Payload);
                 Directory.Move(item.Root, stage);
                 prepared[plan.Token] = item with { Root = stage, Payload = Path.Combine(stage, payloadName) };
+                bool enable = enableOnAcceptance && next.Official is { RequiresExplicitEnable: false };
                 Journal journal = new(1, plan.Token, next, previousPayloadExists ? previous : null, payloadName, SettingsHash(settingsPath), settings, "PendingRestart")
                 {
                     MissingPrevious = previousPayloadExists ? null : previous,
-                    Enable = enableOnAcceptance && next.Official is not null,
-                    PreviousPreference = enableOnAcceptance && next.Official is not null ? ReadCentralPreference(next.Official.SettingsKey) : null,
+                    Enable = enable,
+                    PreviousPreference = enable ? ReadCentralPreference(next.Official!.SettingsKey) : null,
                     RepairSourceHash = repairSourceHash,
                     RelocateTo = relocationRoot
                 };

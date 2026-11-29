@@ -22,6 +22,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
 {
     internal BattleExternalEffectContinuation? ExternalEffect { get; init; }
     internal HostedPresentationInvocation? Invocation { get; init; }
+    internal ImmutableArray<ConcurrentEffectSnapshot> ConcurrentEffects { get; init; } = [];
     internal HostedContactFreeRetirement? ContactFreeRetirement { get; init; }
     internal NativeBattlePhysicalPartyStatuses? PhysicalPartyBattleStatuses { get; init; }
     internal HostedCompletionInvocation? Completion { get; init; }
@@ -66,7 +67,7 @@ internal sealed record BattlePresentationSnapshot(BattlePresentationResources Re
 
 public sealed partial class BattlePresentationProcess
 {
-    internal BattlePresentationSnapshot CaptureSnapshot()
+    internal BattlePresentationSnapshot CaptureSnapshot(bool concurrentChild = false)
     {
         RequireIdle();
         if (hostedFrameServices is not null || nativePreRootStack is not null ||
@@ -77,8 +78,9 @@ public sealed partial class BattlePresentationProcess
         BattlePresentationEntry? entry = HasBattleEntry ? new(hostedEntryRoster!, hostedEntryAliases!, hostedEntryFacts, NativeEntryAdvantage, ResolvedNativeFlags) : null;
         BattlePresentationSnapshot snapshot = new(resources, entry, ReadNativeState(), ObserveSharedState(), hostedEntryDescriptors?.ToImmutableArray() ?? [], hostedModelPackets?.Capture())
         {
-            ExternalEffect = entry is null ? CaptureExternalEffectContinuation() : null,
+            ExternalEffect = entry is null ? CaptureExternalEffectContinuation(concurrentChild) : null,
             Invocation = hostedPresentationInvocation,
+            ConcurrentEffects = CaptureConcurrentEffects(),
             ContactFreeRetirement = hostedContactFreeRetirement,
             Completion = hostedCompletionInvocation,
             ControlPackets = hostedControlPackets,
@@ -166,6 +168,7 @@ public sealed partial class BattlePresentationProcess
         nativeGlobalRandom = snapshot.Shared.GlobalRandom;
         ImportSharedState(snapshot.Shared);
         hostedPresentationInvocation = snapshot.Invocation;
+        RestoreConcurrentEffects(snapshot.ConcurrentEffects);
         hostedContactFreeRetirement = snapshot.ContactFreeRetirement;
         hostedCompletionInvocation = snapshot.Completion;
         hostedControlPackets = snapshot.ControlPackets;

@@ -93,8 +93,8 @@ public sealed partial class MenuController
             string state = CatalogStatus(entry);
             if (job is { CanInstall: true } && installation is not { Pending: true })
             {
-                action = "enable";
-                state = SystemText("mods.official.install-enable", "Install & enable");
+                action = component.RequiresExplicitEnable ? "install" : "enable";
+                state = component.RequiresExplicitEnable ? SystemText("mods.official.install", "Install") : SystemText("mods.official.install-enable", "Install & enable");
             }
             else if (job is { CanPause: true } or { CanResume: true } or { CanRetry: true } or { CanCancel: true })
             {
@@ -111,10 +111,11 @@ public sealed partial class MenuController
             }
             else if (CanDownload(entry))
             {
-                action = hasToggle || installation is not null ? "download" : "enable";
+                action = component.RequiresExplicitEnable || hasToggle || installation is not null ? "download" : "enable";
                 state = installation is { Available: false } or { Version.Length: 0 }
                     ? SystemText("mods.official.download-repair", "Download & check repair")
-                    : action == "download" ? SystemText("mods.official.download-update", "Download update") : SystemText("mods.official.download-enable", "Download & enable");
+                    : hasToggle || installation is not null ? SystemText("mods.official.download-update", "Download update")
+                    : component.RequiresExplicitEnable ? SystemText("mods.official.download", "Download") : SystemText("mods.official.download-enable", "Download & enable");
                 state += " · " + FormatOfficialSize(entry.Official!.Latest!.Artifact.Size);
             }
             rows.Add(new(new("official-" + component.Id, label + " · " + state, description + "\n" + (entry.CompatibilityError ?? CatalogStatus(entry)), Action: new("official-setting", CatalogIdentity(entry), Value: action), Enabled: action.Length > 0)));
@@ -212,6 +213,10 @@ public sealed partial class MenuController
         else if (action.Value == "download" && CanDownload(selected))
         {
             modLibrary.Queue(selected);
+        }
+        else if (action.Value == "install" && EntryJob(selected) is { CanInstall: true } installJob)
+        {
+            modLibrary.Install(installJob.Id);
         }
         else if (action.Value == "transfer" && EntryJob(selected) is { } job)
         {

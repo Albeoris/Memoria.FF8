@@ -18,16 +18,18 @@ public sealed partial class BattleSession
     {
         internal ExpandedAiInvocationReservation? Reservation { get; init; }
         internal ImmutableArray<ExpandedHostedInvocation> FollowingCasts { get; init; } = [];
+        internal ImmutableArray<ExpandedHostedInvocation> ConcurrentCasts { get; init; } = [];
         internal bool PendingGunblade { get; init; }
         internal bool PendingGuardian { get; init; }
         internal BattleActionHeaderReference? HeaderReference { get; init; }
         internal BattleContactCursor FirstContact { get; init; }
         internal ImmutableArray<NativeBattleContactPacket> RoutedGraphicsContacts { get; init; } = [];
-        internal int ContactCount => Contacts.Length + FollowingCasts.Sum(cast => cast.Contacts.Length);
+        internal IEnumerable<ExpandedHostedInvocation> AdditionalCasts => FollowingCasts.Concat(ConcurrentCasts);
+        internal int ContactCount => Contacts.Length + AdditionalCasts.Sum(cast => cast.Contacts.Length);
         internal int RequiredContactCount => ContactDisposition == ExpandedHostedContactDisposition.RequiredImpacts
-            ? Contacts.Length + FollowingCasts.Where(cast => cast.ContactDisposition == ExpandedHostedContactDisposition.RequiredImpacts).Sum(cast => cast.Contacts.Length)
+            ? Contacts.Length + AdditionalCasts.Where(cast => cast.ContactDisposition == ExpandedHostedContactDisposition.RequiredImpacts).Sum(cast => cast.Contacts.Length)
             : 0;
-        internal IEnumerable<ExpandedBattleContact> AllContacts => Contacts.Concat(FollowingCasts.SelectMany(cast => cast.Contacts));
+        internal IEnumerable<ExpandedBattleContact> AllContacts => Contacts.Concat(AdditionalCasts.SelectMany(cast => cast.Contacts));
     }
 
     internal sealed record ExpandedHostedEvent(BattleActionPresentation Command, BattleActionPresentation ActivePresentation, uint Callback, long? CompletionToken, bool LogicallyComplete = false, BattleModelOwner? CompletionOwner = null)
@@ -41,6 +43,19 @@ public sealed partial class BattleSession
     {
         internal BattleActionPresentation Command => invocation.Command;
         internal int ExpectedContacts { get; } = invocation.RequiredContactCount;
+        internal BattleActionPresentation ContactCommand(int ordinal)
+        {
+            int contact = ordinal - invocation.Contacts.Length;
+            foreach (ExpandedHostedInvocation cast in invocation.ConcurrentCasts)
+            {
+                if (contact >= 0 && contact < cast.Contacts.Length)
+                {
+                    return cast.Command;
+                }
+                contact -= cast.Contacts.Length;
+            }
+            return Command;
+        }
         internal BattleModelRoster Roster { get; } = roster;
         internal NativeBattleEffectContactBridge<string>? Bridge { get; set; } = bridge;
         internal HashSet<int> Occurrences { get; } = [];
@@ -155,7 +170,7 @@ public sealed partial class BattleSession
 
     private bool IsStagedExpandedAiInvocation(ExpandedAiInvocationReservation reservation)
     {
-        return expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => Matches(invocation) || invocation.FollowingCasts.Any(Matches));
+        return expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => Matches(invocation) || invocation.AdditionalCasts.Any(Matches));
 
         bool Matches(ExpandedHostedInvocation invocation)
         {
@@ -319,7 +334,7 @@ public sealed partial class BattleSession
         foreach (ExpandedHostedInvocation invocation in expandedOperationCursor.Operations.Skip(expandedOperationCursor.Current ?? expandedOperationCursor.Next).OfType<ExpandedHostedInvocation>())
         {
             ValidateCast(invocation);
-            foreach (ExpandedHostedInvocation cast in invocation.FollowingCasts)
+            foreach (ExpandedHostedInvocation cast in invocation.AdditionalCasts)
             {
                 ValidateCast(cast);
             }
@@ -408,14 +423,14 @@ public sealed partial class BattleSession
                         }
                         break;
                     }
-                    BattleActionPresentation command = progress.Command;
-                    NativeBattleContactHalf? secondary = ReadExpandedSecondaryContact(command, contact.Packet);
                     (int impact, string recipient) = contactBridge.ResolveOccurrence(contact.Packet);
                     if (impact >= progress.ExpectedContacts)
                     {
                         throw new InvalidDataException("Hosted graphics published a contact outside its action header traversal.");
                     }
-                    PublishExpandedEffectContact(progress, impact, recipient, contact.Packet.Primary);
+                    BattleActionPresentation command = progress.ContactCommand(impact);
+                    NativeBattleContactHalf? secondary = ReadExpandedSecondaryContact(command, contact.Packet);
+                    PublishExpandedEffectContact(progress, command, impact, recipient, contact.Packet.Primary);
                     PublishExpandedReadyContact(progress.Roster, contact.Packet.Primary, command.ActorId);
                     if (secondary is not null)
                     {

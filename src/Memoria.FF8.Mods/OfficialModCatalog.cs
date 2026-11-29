@@ -22,6 +22,8 @@ public sealed record OfficialModComponent(string Id, string GroupId, string Runt
     public IReadOnlyList<LanguageOfferMetadata>? LanguageOffers { get; init; }
     public IReadOnlyList<LanguageNativeVariant>? NativeVariants { get; init; }
     public IReadOnlyList<LanguageDependencyPin>? Dependencies { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequiresExplicitEnable { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsLanguageDependency => NativeVariants is { Count: > 0 } && LanguageOffers is null;
 
@@ -200,7 +202,7 @@ public static class OfficialModCatalog
         {
             if (component is null || !NativeModDescriptor.IsId(component.Id) || !ids.Add(component.Id) || !componentIds.Add(component.CatalogId)
                 || !IsRuntimeId(component.RuntimePackageId) || !runtimeIds.Add(component.RuntimePackageId) || component.GroupId != "Memoria" || component.Format != "memoria-native" || component.Delivery != "download"
-                || (languageIndex ? component.DefaultEnabled : !component.DefaultEnabled || component.LanguageOffers is not null || component.NativeVariants is not null || component.Dependencies is not null)
+                || (languageIndex ? component.DefaultEnabled || component.RequiresExplicitEnable : !component.DefaultEnabled || component.LanguageOffers is not null || component.NativeVariants is not null || component.Dependencies is not null)
                 || string.IsNullOrWhiteSpace(component.Name) || string.IsNullOrWhiteSpace(component.Description) || string.IsNullOrWhiteSpace(component.Category) || string.IsNullOrWhiteSpace(component.SettingsKey) || !settingsKeys.Add(component.SettingsKey))
             {
                 throw new InvalidDataException("Invalid or duplicate official component identity or descriptor.");

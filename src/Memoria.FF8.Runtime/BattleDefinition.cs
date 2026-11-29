@@ -249,6 +249,7 @@ public sealed record BattleDefinition
     public NativeBattleRandomState? InitialRandom { get; init; }
     public GameplayTuning Tuning { get; init; } = new();
     public ImmutableArray<StatusStatModifier> StatusStatModifiers { get; init; } = [];
+    public AngelWingPolicy? AngelWingPolicy { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }
@@ -268,6 +269,7 @@ internal sealed record BattleExpandedAiCallbackRequest(BattleActorReference Acto
 
 public sealed record BattleAttackCommand(string ActorId, string TargetId, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
+    internal ImmutableArray<AngelWingTacticCast> AngelWingCasts { get; init; } = [];
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -309,6 +311,7 @@ public sealed record BattleAttackCommand(string ActorId, string TargetId, [prope
 }
 public sealed record BattleActionPresentation(string ActorId, string TargetId, BattleActionPhase Phase, [property: JsonIgnore] BattleTargetRequest TargetRequest, BattleAbility Ability = BattleAbility.Attack, int ActionId = 0, bool DrawCast = false)
 {
+    internal ImmutableArray<AngelWingTacticCast> AngelWingCasts { get; init; } = [];
     [JsonIgnore]
     internal bool StrategicPhoenix { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

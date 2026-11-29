@@ -98,12 +98,18 @@ public sealed record NativeBattlePreparedScan(NativeBattleScanTextFrame Text, Na
     }
 }
 
+public sealed record NativeBattleConcurrentEffectVisual(int EffectId, NativeBattlePreparedPrimitiveFrame Primitives, NativeBattleEffectTextureState Textures)
+{
+    public NativeBattlePcTextureWindowCache? TextureWindows { get; init; }
+}
+
 /// <summary>One completed host presentation, composed from stable immutable components after immediate UI publication.</summary>
 public sealed record NativeBattlePreparedPresentation(long Version, long Callback, long Frame, bool GuardianAnimationSkipPending, NativeBattlePreparedPrimitiveFrame Primitives, NativeBattleEffectTextureState? Textures, NativeBattlePcTextureWindowCache? TextureWindows, NativeBattlePcUiFrame? UiFrame, NativeBattleCameraPose? Camera, ImmutableArray<NativeBattleDamageTextDraw> DamageText, int? StageResourceId, long? StageTextureAnimationStartCallback, ImmutableArray<NativeBattlePreparedActor> Actors, NativeBattlePreparedScan? Scan)
 {
     public NativeBattlePrimitiveCapabilities? PrimitiveCapabilities { get; init; }
     public bool SceneMotion { get; init; }
-    public bool CanInterpolateMotion => SceneMotion || NativeBattleSmoothPresentation.Supports(PilotEffect);
+    public ImmutableArray<NativeBattleConcurrentEffectVisual> ConcurrentEffects { get; init; } = [];
+    public bool CanInterpolateMotion => ConcurrentEffects.IsDefaultOrEmpty && (SceneMotion || NativeBattleSmoothPresentation.Supports(PilotEffect));
     public ushort? PilotEffect { get; init; }
     public long PilotGeneration { get; init; }
     public NativeBattleCameraProjection? PilotProjection { get; init; }

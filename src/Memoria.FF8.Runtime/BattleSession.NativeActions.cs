@@ -479,7 +479,7 @@ public sealed partial class BattleSession
         {
             damage *= 3;
         }
-        if (native.Command == 2 && (NativeBattleStatusBits(actor) & 0x2000000) != 0)
+        if (native.Command == 2 && HasNativeAngelWing(actor) && (definition.AngelWingPolicy is null || !curative))
         {
             damage *= 5;
         }

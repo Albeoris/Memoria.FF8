@@ -106,6 +106,10 @@ public sealed partial class BattlePresentationProcess
                 }
                 return (graphics, phase, false);
             }
+            if (HasRunningConcurrentEffects)
+            {
+                return (graphics, phase, false);
+            }
             graphics = CompleteNativeHeaderGraphics(graphics);
             if ((parameters.Flags79 & 2) == 0)
             {

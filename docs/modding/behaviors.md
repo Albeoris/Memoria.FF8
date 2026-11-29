@@ -28,6 +28,8 @@ Meltdown/
 
 Use a globally unique lowercase slug for `id`. Keep it when changing the display name, settings group or folder. The loader discovers `statuses/**/*.json` recursively. Each document's `id` identifies the native status, so moving or renaming its file preserves the corresponding settings. Bundled and downloaded mods use the same descriptor and payload format.
 
+Starting with Memoria 0.9.29, an ordinary native descriptor can set `"requiresExplicitEnable": true`. The package stays disabled after installation until the player enables it in Mods. Updates preserve the player's recorded choice.
+
 ```json
 {
   "id": "Vit0",

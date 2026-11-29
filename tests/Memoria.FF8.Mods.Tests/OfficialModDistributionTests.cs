@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods.Tests;
 
@@ -14,6 +15,103 @@ public sealed class OfficialModDistributionTests : IDisposable
     private ModPackageInstaller Installer(string profile = "Classic/fr/fixture") => new(ModPackageInstaller.StateDirectoryFor(Mods), Mods, profile, junctionSupported: false);
     private static string Range => $"[{EngineBuildMetadata.CompatibilityVersion},)";
     private static CancellationToken Token => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task OptInBattlePolicyInstallsDisabledAndRetainsExplicitEnableOnUpdate()
+    {
+        OfficialModTarget target = new("FFVIII", ["Classic"], ["*"]);
+        OfficialModComponent component = new("fixture-tactics", "Memoria", "Memoria/fixture-tactics", "fixture-tactics", "Tactics fixture", "Test spell selection", "Memoria", "memoria-native", "download", true, target, null)
+        {
+            RequiresExplicitEnable = true
+        };
+        Dictionary<string, byte[]> files = new() { [AngelWingMods.PayloadPath] = Encoding.UTF8.GetBytes(AngelWingDocument) };
+        (string archive, RemoteModEntry initial) = Package("1.0.0", extraFiles: files, component: component);
+        OfficialModComponent catalogEntry = Assert.Single(OfficialModCatalog.Parse(Catalog(1, initial.Official!)).Components, candidate => candidate.Id == component.Id);
+        Assert.True(catalogEntry.RequiresExplicitEnable);
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(archive, Entry(catalogEntry), Token);
+        Assert.False((await installer.RequestInstallAsync(plan, enableOnAcceptance: true, cancellationToken: Token)).PendingEnable);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+        using (ModRuntime runtime = new(root, watch: false, modsDirectory: Mods))
+        {
+            Assert.True(runtime.PreparePending(force: true));
+            Assert.True(runtime.CommitPending());
+            Assert.True(runtime.AutoEnableNewMods);
+            Assert.Equal(ModEffectiveStatus.Disabled, Assert.Single(runtime.InstalledPackages, package => package.Id == plan.PackageId).Status);
+            Assert.True(AngelWingMods.TryPrepare(runtime.Catalog, out AngelWingMods disabled, out _));
+            Assert.Null(disabled.Policy);
+            Assert.True(runtime.SetEnabled(plan.PackageId, true).Success);
+            Assert.True(runtime.PreparePending(force: true));
+            Assert.True(runtime.CommitPending());
+            Assert.True(AngelWingMods.TryPrepare(runtime.Catalog, out AngelWingMods enabled, out _));
+            Assert.Equal(plan.PackageId, enabled.PackageId);
+            Assert.Equal(AngelWingElement.Wind, Assert.Single(enabled.Policy!.Elements));
+            Assert.Equal(40, enabled.Policy.AllyMissingHpAbovePercent);
+            Assert.Equal(1u << 6, enabled.Policy.BlockedBattleStatusMask);
+            Assert.True(enabled.Policy.Sequences.Single(sequence => sequence.RequiredStatuses.Contains(NativeStatusId.Haste)).FillMissingUtility);
+        }
+
+        files[AngelWingMods.PayloadPath] = Encoding.UTF8.GetBytes(AngelWingDocument.Replace("\"allyMissingHpAbovePercent\": 40", "\"allyMissingHpAbovePercent\": 101", StringComparison.Ordinal));
+        var (invalidArchive, invalid) = Package("1.1.0", extraFiles: files, component: component);
+        InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() => installer.InspectAsync(invalidArchive, invalid, Token));
+        Assert.Contains(AngelWingMods.PayloadPath, error.Message);
+        Assert.Equal("1.0.0", installer.GetStatus(initial)!.Version);
+
+        files[AngelWingMods.PayloadPath] = Encoding.UTF8.GetBytes(AngelWingDocument.Replace("\"allyMissingHpAbovePercent\": 40", "\"allyMissingHpAbovePercent\": 35", StringComparison.Ordinal));
+        var (updateArchive, update) = Package("1.2.0", extraFiles: files, component: component);
+        ModPackageInstallPlan updatePlan = await installer.InspectAsync(updateArchive, update, Token);
+        await installer.RequestInstallAsync(updatePlan, cancellationToken: Token);
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        using ModRuntime updated = new(root, watch: false, modsDirectory: Mods);
+        Assert.True(updated.PreparePending(force: true));
+        Assert.True(updated.CommitPending());
+        Assert.Equal(ModEffectiveStatus.Active, Assert.Single(updated.InstalledPackages, package => package.Id == updatePlan.PackageId).Status);
+        Assert.True(AngelWingMods.TryPrepare(updated.Catalog, out AngelWingMods refreshed, out _));
+        Assert.Equal(35, refreshed.Policy!.AllyMissingHpAbovePercent);
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([updatePlan.PackageId])).Installed);
+    }
+
+    [Fact]
+    public void AngelWingPolicyRejectsOverlappingOwnersAndKeepsPublishedGeneration()
+    {
+        void WritePackage(string id)
+        {
+            string package = Path.Combine(Mods, "Memoria", id);
+            Directory.CreateDirectory(Path.Combine(package, "gameplay"));
+            File.WriteAllText(Path.Combine(package, "mod.json"), JsonSerializer.Serialize(new { id, name = id, package = "Memoria", description = new { en = "Fixture." } }));
+            File.WriteAllText(Path.Combine(package, AngelWingMods.PayloadPath), AngelWingDocument);
+        }
+
+        WritePackage("first");
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: Mods);
+        Assert.True(runtime.PreparePending(force: true));
+        Assert.True(runtime.CommitPending());
+        ModCatalogSnapshot previous = runtime.Catalog;
+        WritePackage("second");
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.False(runtime.CommitPending());
+        Assert.Same(previous, runtime.Catalog);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.Code == "Memoria.ConflictingAngelWingRules" && diagnostic.Message.Contains("Memoria/first") && diagnostic.Message.Contains("Memoria/second"));
+    }
+
+    private const string AngelWingDocument = """
+        {
+          "schemaVersion": 1,
+          "policy": {
+            "sequences": [
+              { "requiredStatuses": [], "slots": ["Attack"] },
+              { "requiredStatuses": ["Haste"], "slots": ["AllyUtility", "Attack"], "fillMissingUtility": true }
+            ],
+            "elements": ["Wind"],
+            "enemyStatusResistanceBelowPercent": 30,
+            "allyMissingHpAbovePercent": 40,
+            "preferDifferentEnemies": false,
+            "blockedIncomingStatuses": ["Shell"]
+          }
+        }
+        """;
 
     [Fact]
     public async Task StageEnableAndRollbackUseIndependentNativeReceiptAndKeepPreferences()
@@ -540,7 +638,8 @@ public sealed class OfficialModDistributionTests : IDisposable
             id = component.Id,
             name = component.Name,
             package = component.GroupId,
-            description = new { en = component.Description }
+            description = new { en = component.Description },
+            requiresExplicitEnable = component.RequiresExplicitEnable
         });
         List<OfficialModFile> files = [new("asset.txt", payload.Length, Hash(payload), false), new("mod.json", nativeDescriptor.Length, Hash(nativeDescriptor), false)];
         if (settingsPath is not null)
