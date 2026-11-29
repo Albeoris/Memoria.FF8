@@ -70,7 +70,7 @@ internal sealed class NativeBattleHostedModelPackets
         }
         int bank = ProcessBank(process);
         int start = cursors[bank];
-        ValidateProxyCapacity(ordering, primitives.Count);
+        ordering.RequireHostedProxySpace(primitives.Count);
         int end = start;
         int largestPacket = 0;
         bool prepareKnownWrites = primitives.UsesRawRows;
@@ -222,7 +222,7 @@ internal sealed class NativeBattleHostedModelPackets
         {
             throw new InvalidDataException("Hosted packet batch accepted extent differs from its final cursor.");
         }
-        ValidateProxyCapacity(ordering, acceptedCount);
+        ordering.RequireHostedProxySpace(acceptedCount);
 
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
         ImmutableArray<NativeBattleCommonPacketStore>.Builder stores = ImmutableArray.CreateBuilder<NativeBattleCommonPacketStore>();
@@ -355,16 +355,6 @@ internal sealed class NativeBattleHostedModelPackets
             end++;
         }
         return end;
-    }
-
-    private static void ValidateProxyCapacity(NativeBattleLogicalOrdering ordering, int count)
-    {
-        int allocated = ordering.ProxyCursor ?? throw new InvalidDataException("Hosted model packets require an initialized ordering proxy cursor.");
-        // The native render pass itself refuses a cursor at the physical ceiling.
-        if (count > 0 && count >= NativeBattlePrimitiveOrdering.ProxyCapacity - allocated)
-        {
-            throw new InvalidOperationException("Hosted model packet append exceeds the renderable native proxy capacity.");
-        }
     }
 
     private static void ValidateRange(int offset, int count)

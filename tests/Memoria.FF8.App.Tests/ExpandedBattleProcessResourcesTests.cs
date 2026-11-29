@@ -3,12 +3,75 @@ using System.Reflection;
 using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class ExpandedBattleProcessResourcesTests
+public sealed class ExpandedBattleProcessResourcesTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData((ushort)71)]
+    [InlineData((ushort)92)]
+    public void Installed_maximum_roster_draws_through_entry_and_a_physical_attack(ushort formation)
+    {
+        string directory = TestResources.GameDirectory;
+        using GameAssets game = new(directory);
+        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, ExpandedBattleEffectMatrixTests.PrepareField(directory), formation, additionalEnemies: GameplayPreferences.MaximumAdditionalEnemies, allies: ExpandedBattleFormation.MaximumAllies);
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        Assert.Equal(ExpandedBattleFormation.MaximumAllies, battle.Combatants.Count(actor => actor.IsPlayer && actor.IsActive));
+        Assert.Equal(ExpandedBattleFormation.MaximumAddedEnemies, battle.ReadDefinition().AddedEnemySources!.Count);
+        if (formation == 92)
+        {
+            Assert.Equal(ExpandedBattleFormation.MaximumEnemies, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
+        }
+
+        int peakHostedRows = 0;
+        for (int callback = 0; callback < 1200 && !battle.NativeEntryReady; callback++)
+        {
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+            peakHostedRows = Math.Max(peakHostedRows, process.Graphics.PrimitiveFrame?.Pending.HostedProxies.Length ?? 0);
+        }
+        Assert.True(battle.NativeEntryReady, $"Entry stopped at lifecycle {process.Graphics.EntryLifecycle}, callback {process.Graphics.Callback}.");
+        NativeBattleResolvedCommandList commands = Assert.IsType<NativeBattlePreparedPresentation>(process.PreparedPresentation).Primitives.LastCommands;
+        int drawnHostedPackets = commands.Select(command => command.Command.Packet).Where(NativeBattleHostedModelPackets.IsHostedReference).Distinct().Count();
+        GameDataEdition edition = game.Resources.Source.Edition;
+        output.WriteLine($"{edition} formation {formation} reached {peakHostedRows} hosted rows at entry and drew {drawnHostedPackets} hosted packets at readiness.");
+        if (edition == GameDataEdition.Remastered)
+        {
+            Assert.True(drawnHostedPackets > NativeBattlePrimitiveOrdering.ProxyCapacity, $"The ready frame drew only {drawnHostedPackets} hosted packets.");
+        }
+        Assert.Contains(commands.Select(command => command.Command.TextureSourceOwner).Distinct(), owner => owner?.StartsWith("battle/a0stg", StringComparison.Ordinal) == true);
+        string?[] drawnActors = commands.Select(command => command.Command.PresentationActorId).Distinct().ToArray();
+        Assert.Contains(drawnActors, actor => actor?.StartsWith("party-", StringComparison.Ordinal) == true);
+        Assert.Contains(drawnActors, actor => actor?.StartsWith("enemy-", StringComparison.Ordinal) == true);
+
+        BattleCombatant attacker = battle.Combatants.Last(actor => actor.IsPlayer && actor.IsActive);
+        BattleCombatant target = battle.Combatants.Last(actor => !actor.IsPlayer && actor.IsActive && !actor.Untargetable);
+        attacker.Atb = BattleSession.AtbMaximum;
+        int firstEvent = battle.Events.Count;
+        world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: attacker.Id, TargetId: target.Id));
+        Assert.True(attacker.IsBusy);
+
+        BattleSession restored = InstalledBattlePresentation.Restore(battle.CaptureForContinuation(), game, world.BattleResources);
+        long readyCallback = process.Graphics.Callback;
+        battle.Tick();
+        restored.Tick();
+        BattlePresentationProcess restoredProcess = Assert.IsType<BattlePresentationProcess>(restored.Presentation);
+        Assert.True(process.Graphics.Callback > readyCallback);
+        Assert.Equal(process.Graphics.Callback, restoredProcess.Graphics.Callback);
+        Assert.Equal(process.PreparedPresentation!.Primitives.LastCommands.Select(command => command.Command.Packet), restoredProcess.PreparedPresentation!.Primitives.LastCommands.Select(command => command.Command.Packet));
+
+        for (int callback = 0; callback < 1200 && attacker.IsBusy; callback++)
+        {
+            world.ApplyBattleInput(new(BattleInputKind.Tick));
+        }
+        Assert.False(attacker.IsBusy);
+        Assert.Contains(battle.Events.Skip(firstEvent), entry => entry.Kind == "EffectContact" && entry.ActorId == attacker.Id && entry.TargetId == target.Id);
+        Assert.NotEmpty(process.PreparedPresentation!.Primitives.LastCommands);
+    }
+
     [Fact]
     public void Installed_battle_entry_rebinds_material_owners_across_roster_changes()
     {

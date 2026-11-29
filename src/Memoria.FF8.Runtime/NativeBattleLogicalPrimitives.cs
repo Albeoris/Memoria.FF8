@@ -107,6 +107,11 @@ public readonly record struct NativeBattleLogicalResolvedCommand(NativeBattleLog
 [JsonConverter(typeof(NativeBattleLogicalOrderingJsonConverter))]
 public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageNode
 {
+    // Hosted rows share the OT chains. Their TAG links use a private prefix outside the native address space.
+    private const int HostedProxyStart = NativeBattlePrimitiveOrdering.ProxyCapacity;
+    private const uint HostedLinkPrefix = 0xFE000000u;
+    private const int HostedProxyCapacity = 0xFFFFFF; // The all-ones low TAG is the terminator.
+
     private readonly Owner? owner;
     private readonly NativeBattleLogicalOrderingData? snapshot;
     private readonly NativeBattleLogicalOrderingTransaction? transaction;
@@ -168,6 +173,38 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         }
         init => RejectInitializer();
     }
+    internal NativeBattleOrderingList<NativeBattleLogicalProxy> HostedProxies
+    {
+        get
+        {
+            RequireReadAccess();
+            return owner is null ? NativeBattleOrderingList<NativeBattleLogicalProxy>.FromSnapshot(snapshot!.HostedProxies ?? []) : owner.HostedProxyView(transaction?.Validation);
+        }
+    }
+    internal int HostedProxyCursor
+    {
+        get
+        {
+            RequireReadAccess();
+            return owner?.hostedProxyCursor ?? snapshot?.HostedProxyCursor ?? 0;
+        }
+    }
+
+    internal NativeBattleLogicalOrdering WithPackets(ImmutableArray<NativeBattleLogicalPacket> packets)
+    {
+        Owner copy = new(new(Table.ToImmutableArray(), Proxies.ToImmutableArray(), packets, ProxyCursor, TableBuffer, OtherTable?.ToImmutableArray(), HostedProxies.ToImmutableArray(), HostedProxyCursor));
+        return new(copy);
+    }
+
+    internal void RequireHostedProxySpace(int count)
+    {
+        Owner storage = RequireOwner();
+        storage.RequireOperational();
+        if ((uint)count > (uint)(HostedProxyCapacity - storage.hostedProxyCursor))
+        {
+            throw new InvalidOperationException("Hosted model packet append exceeds the representable hosted OT links.");
+        }
+    }
     public NativeBattleOrderingList<NativeBattleLogicalPacket> Packets
     {
         get
@@ -220,7 +257,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         Owner storage = RequireOwner();
         storage.RequireOperational();
         int index = (int)Math.Min((long)storage.proxyCursor!.Value + ordinal, NativeBattlePrimitiveOrdering.ProxyCapacity);
-        return index < storage.ProxyRowCount ? storage.ReadProxy(index).VertexPayload4.ToImmutableArray() : [];
+        return index < NativeBattlePrimitiveOrdering.ProxyCapacity && index < storage.ProxyRowCount ? storage.ReadProxy(index).VertexPayload4.ToImmutableArray() : [];
     }
 
     public NativeBattleLogicalOrdering ResetAfterDraw45D080()
@@ -264,6 +301,15 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         if (link.Index < 0)
         {
             return uint.MaxValue;
+        }
+        if (link.Proxy && link.Index >= HostedProxyStart)
+        {
+            int ordinal = link.Index - HostedProxyStart;
+            if (ordinal >= HostedProxyCapacity)
+            {
+                throw new InvalidDataException("Hosted ordering link exceeds its TAG index range.");
+            }
+            return HostedLinkPrefix | (uint)ordinal;
         }
         return checked((link.Proxy ? 0x1C48828u : 0x1D8E058u + 17544u * buffer) + (link.Proxy ? 24u : 4u) * (uint)link.Index);
     }
@@ -481,8 +527,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         internal PacketBank Bank = null!;
         internal long DrawGeneration;
         internal int ProxyCount;
+        internal int HostedProxyCount;
         internal int PacketCount;
         internal int? Cursor;
+        internal int HostedCursor;
         internal byte? Buffer;
         internal int Maximum;
         internal uint Header;
@@ -499,7 +547,9 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         internal NativeBattleLogicalOrdering Root = null!;
         private List<NativeBattlePrimitiveLink> table;
         private readonly OrderingPages<ProxySlot> proxies = new();
+        private readonly OrderingPages<ProxySlot> hostedProxies = new();
         private readonly ProjectedRows<NativeBattleLogicalProxy> proxyRecords;
+        private readonly ProjectedRows<NativeBattleLogicalProxy> hostedProxyRecords;
         private readonly ProjectedRows<NativeBattleLogicalPacket> packetRecords;
         private PacketBank bank = new();
         private PacketBank? spareBank;
@@ -509,6 +559,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         internal byte? tableBuffer;
         private List<NativeBattlePrimitiveLink>? otherTable;
         internal int? proxyCursor;
+        internal int hostedProxyCursor;
         internal uint lastHeaderLink;
         internal long version;
         private bool tableDefault;
@@ -521,7 +572,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         private long collectionGeneration;
         private readonly List<Checkpoint> marks = [];
         private readonly List<(List<NativeBattlePrimitiveLink> Rows, int Index, NativeBattlePrimitiveLink Value)> tableUndo = [];
-        private readonly OrderingPages<(int Index, ProxySlot Value)> proxyUndo = new();
+        private readonly OrderingPages<(OrderingPages<ProxySlot> Rows, int Index, ProxySlot Value)> proxyUndo = new();
         private readonly OrderingPages<(OrderingPages<PacketSlot> Rows, int Index, PacketSlot Value)> packetUndo = new();
         private readonly OrderingPages<(PacketRangeIndex Ranges, (int Offset, int Index) Value)> rangeUndo = new();
         private readonly OrderingPages<(Dictionary<NativeBattlePrimitiveReference, int> Indices, NativeBattlePrimitiveReference Key)> indexUndo = new();
@@ -536,7 +587,8 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             proxyDefault = source.Proxies.IsDefault;
             packetDefault = source.Packets.IsDefault;
             table = tableDefault ? [] : source.Table.ToList();
-            proxyRecords = new(() => proxies.Count, ObserveProxy);
+            proxyRecords = new(() => proxies.Count, index => ObserveProxy(proxies, index));
+            hostedProxyRecords = new(() => hostedProxies.Count, index => ObserveProxy(hostedProxies, index));
             packetRecords = new(() => Packets.Count, ObservePacket);
             if (!proxyDefault)
             {
@@ -549,6 +601,14 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             otherTableDefault = source.OtherTable is { } savedOther && savedOther.IsDefault;
             otherTable = source.OtherTable is { } other ? other.IsDefault ? [] : other.ToList() : null;
             proxyCursor = source.ProxyCursor;
+            if (source.HostedProxies is { IsDefault: false } hosted)
+            {
+                foreach (NativeBattleLogicalProxy proxy in hosted)
+                {
+                    hostedProxies.Add(new(proxy));
+                }
+            }
+            hostedProxyCursor = source.HostedProxyCursor;
             tableBuffer = source.TableBuffer;
             if (!packetDefault)
             {
@@ -574,9 +634,14 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             {
                 throw new InvalidDataException("Native proxy cursor exceeds its retained physical cells.");
             }
+            if ((uint)hostedProxyCursor > (uint)hostedProxies.Count || hostedProxies.Count > HostedProxyCapacity)
+            {
+                throw new InvalidDataException("Hosted proxy cursor exceeds its retained cells.");
+            }
         }
         internal NativeBattleOrderingList<NativeBattlePrimitiveLink> TableView(Action? validation) => tableDefault ? default : new(table, validation, this, collectionGeneration);
         internal NativeBattleOrderingList<NativeBattleLogicalProxy> ProxyView(Action? validation) => proxyDefault ? default : new(proxyRecords, validation, this, collectionGeneration);
+        internal NativeBattleOrderingList<NativeBattleLogicalProxy> HostedProxyView(Action? validation) => new(hostedProxyRecords, validation, this, collectionGeneration);
         internal NativeBattleOrderingList<NativeBattleLogicalPacket> PacketView(Action? validation) => packetDefault ? default : new(packetRecords, validation, this, collectionGeneration);
         internal NativeBattleOrderingList<NativeBattlePrimitiveLink>? OtherView(Action? validation) => !otherTablePresent ? null : otherTableDefault ? default(NativeBattleOrderingList<NativeBattlePrimitiveLink>) : new(otherTable!, validation, this, collectionGeneration);
         public void ValidateBorrow(long generation)
@@ -587,14 +652,15 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             }
         }
         internal int ProxyRowCount => proxies.Count;
+        internal int HostedProxyRowCount => hostedProxies.Count;
         internal long DrawGeneration => drawGeneration;
 
-        internal ref readonly ProxySlot ReadProxy(int index) => ref proxies.Slot(index);
+        internal ref readonly ProxySlot ReadProxy(int index) => ref (index >= HostedProxyStart ? ref hostedProxies.Slot(index - HostedProxyStart) : ref proxies.Slot(index));
         internal ref readonly PacketSlot ReadPacket(int index) => ref Packets.Slot(index);
 
-        private NativeBattleLogicalProxy ObserveProxy(int index)
+        private static NativeBattleLogicalProxy ObserveProxy(OrderingPages<ProxySlot> rows, int index)
         {
-            ref ProxySlot slot = ref proxies.Slot(index);
+            ref ProxySlot slot = ref rows.Slot(index);
             if (slot.Observation is not { } observation)
             {
                 observation = slot.Capture();
@@ -780,16 +846,21 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             (List<NativeBattlePrimitiveLink> roots, int rootIndex, byte rootBuffer) = ResolveInsertionRoot(bucket);
             ValidateInsertion(roots.Count, rootIndex, reference, words, vertexPayload4);
-            if (ProxyCount >= NativeBattlePrimitiveOrdering.ProxyCapacity)
+            bool hosted = NativeBattleHostedModelPackets.IsHostedReference(reference);
+            if (!hosted && ProxyCount >= NativeBattlePrimitiveOrdering.ProxyCapacity)
             {
                 return;
             }
-            int index = ProxyCount;
+            if (hosted && hostedProxyCursor >= HostedProxyCapacity)
+            {
+                throw new InvalidOperationException("Hosted model packet append exceeds the representable hosted OT links.");
+            }
+            int index = hosted ? HostedProxyStart + hostedProxyCursor : ProxyCount;
             if (rootBuffer != tableBuffer)
             {
                 placement = null;
             }
-            AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow);
+            AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, roots[rootIndex], rootBuffer, LinkAddress(roots[rootIndex], rootBuffer), false, projectedCoordinates, textureSourceOwner, pilotGeometry, presentationActorId, screenCoverage, sceneCapture, modelTextureOwner, placement: placement, placementRow: placementRow, hosted: hosted);
             if (HasMarks)
             {
                 tableUndo.Add((roots, rootIndex, roots[rootIndex]));
@@ -825,7 +896,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             AppendProxy(reference, words, flags20, vertexPayload4, moduleDraw, new(false, -1), 0, previousAddress, !retainAuthoredPayload, pilotGeometry: pilotGeometry, screenCoverage: screenCoverage, sceneCapture: sceneCapture, projectedCoordinates: projectedCoordinates, modelTextureOwner: modelTextureOwner, addressedNextAddress: retainAuthoredPayload ? previousAddress : null);
         }
 
-        private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0)
+        private void AppendProxy(NativeBattlePrimitiveReference reference, NativeBattleImmutableSlice<uint> words, ushort flags20, NativeBattleImmutableSlice<int> vertexPayload4, int? moduleDraw, NativeBattlePrimitiveLink next, byte nextBuffer, uint previousAddress, bool physicalRead, NativeBattleImmutableSlice<BattleSceneScreenPoint>? projectedCoordinates = null, string? textureSourceOwner = null, NativeBattlePilotGeometryReference pilotGeometry = default, string? presentationActorId = null, NativeBattleScreenCoverage? screenCoverage = null, NativeBattleSceneCapture? sceneCapture = null, NativeBattleModelTextureOwner? modelTextureOwner = null, uint? addressedNextAddress = null, NativeBattlePlacedModelPrimitives? placement = null, int placementRow = 0, bool hosted = false)
         {
             InvalidatePacketRange(reference, words.Length * 4);
             lastHeaderLink = previousAddress;
@@ -869,19 +940,28 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             packet.Observation = null;
             RegisterPacketRange(in packet, index);
             ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow };
-            if (ProxyCount < proxies.Count)
+            OrderingPages<ProxySlot> rows = hosted ? hostedProxies : proxies;
+            int row = hosted ? hostedProxyCursor : ProxyCount;
+            if (row < rows.Count)
             {
                 if (HasMarks)
                 {
-                    proxyUndo.Add((ProxyCount, proxies[ProxyCount]));
+                    proxyUndo.Add((rows, row, rows[row]));
                 }
-                proxies[ProxyCount] = proxy;
+                rows[row] = proxy;
             }
             else
             {
-                proxies.Add(proxy);
+                rows.Add(proxy);
             }
-            proxyCursor++;
+            if (hosted)
+            {
+                hostedProxyCursor++;
+            }
+            else
+            {
+                proxyCursor++;
+            }
         }
 
 
@@ -892,6 +972,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 bool discardPackets = clearRoots && OtherTableHasNoPackets();
                 drawGeneration++;
                 proxyCursor = 0;
+                hostedProxyCursor = 0;
                 if (clearRoots)
                 {
                     ClearRootsCore(discardPackets);
@@ -934,6 +1015,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             tableDefault = false;
             if (discardPackets)
             {
+                hostedProxyCursor = 0;
                 collectionGeneration++;
                 //A real native clear may discard these unreachable packet identities. Keep rollback containers private.
                 if (HasMarks)
@@ -1030,8 +1112,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             mark.Bank = bank;
             mark.DrawGeneration = drawGeneration;
             mark.ProxyCount = proxies.Count;
+            mark.HostedProxyCount = hostedProxies.Count;
             mark.PacketCount = Packets.Count;
             mark.Cursor = proxyCursor;
+            mark.HostedCursor = hostedProxyCursor;
             mark.Buffer = tableBuffer;
             mark.Maximum = maximumPacketBytes;
             mark.Header = lastHeaderLink;
@@ -1110,7 +1194,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             RequireTop(mark);
             PacketBank prior = bank;
-            bool changed = tableUndo.Count != mark.Tables || proxyUndo.Count != mark.ProxiesUndo || packetUndo.Count != mark.PacketsUndo || indexUndo.Count != mark.Indices || rangeUndo.Count != mark.Ranges || edits.Count != mark.Edits || !ReferenceEquals(table, mark.Table) || !ReferenceEquals(bank, mark.Bank) || !ReferenceEquals(otherTable, mark.Other) || proxies.Count != mark.ProxyCount || Packets.Count != mark.PacketCount || drawGeneration != mark.DrawGeneration || proxyCursor != mark.Cursor || tableBuffer != mark.Buffer || maximumPacketBytes != mark.Maximum || lastHeaderLink != mark.Header;
+            bool changed = !RepresentsCurrentPrefix(mark);
             for (int index = indexUndo.Count - 1; index >= mark.Indices; index--)
             {
                 var entry = indexUndo[index];
@@ -1129,7 +1213,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             for (int index = proxyUndo.Count - 1; index >= mark.ProxiesUndo; index--)
             {
                 var entry = proxyUndo[index];
-                proxies[entry.Index] = entry.Value;
+                entry.Rows[entry.Index] = entry.Value;
             }
             for (int index = tableUndo.Count - 1; index >= mark.Tables; index--)
             {
@@ -1151,8 +1235,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             bank = mark.Bank;
             drawGeneration = mark.DrawGeneration;
             proxies.Trim(mark.ProxyCount);
+            hostedProxies.Trim(mark.HostedProxyCount);
             Packets.Trim(mark.PacketCount);
             proxyCursor = mark.Cursor;
+            hostedProxyCursor = mark.HostedCursor;
             tableBuffer = mark.Buffer;
             maximumPacketBytes = mark.Maximum;
             lastHeaderLink = mark.Header;
@@ -1213,19 +1299,15 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             {
                 throw new InvalidOperationException("Native ordering capture requires its committed producer boundary.");
             }
-            return new(tableDefault ? default : table.ToImmutableArray(), CaptureProxies(), CapturePackets(), proxyCursor, tableBuffer, !otherTablePresent ? null : otherTableDefault ? default(ImmutableArray<NativeBattlePrimitiveLink>) : otherTable!.ToImmutableArray());
+            return new(tableDefault ? default : table.ToImmutableArray(), proxyDefault ? default : CaptureProxies(proxies), CapturePackets(), proxyCursor, tableBuffer, !otherTablePresent ? null : otherTableDefault ? default(ImmutableArray<NativeBattlePrimitiveLink>) : otherTable!.ToImmutableArray(), hostedProxies.Count == 0 ? null : CaptureProxies(hostedProxies), hostedProxyCursor);
         }
 
-        private ImmutableArray<NativeBattleLogicalProxy> CaptureProxies()
+        private static ImmutableArray<NativeBattleLogicalProxy> CaptureProxies(OrderingPages<ProxySlot> rows)
         {
-            if (proxyDefault)
+            ImmutableArray<NativeBattleLogicalProxy>.Builder result = ImmutableArray.CreateBuilder<NativeBattleLogicalProxy>(rows.Count);
+            for (int index = 0; index < rows.Count; index++)
             {
-                return default;
-            }
-            ImmutableArray<NativeBattleLogicalProxy>.Builder result = ImmutableArray.CreateBuilder<NativeBattleLogicalProxy>(proxies.Count);
-            for (int index = 0; index < proxies.Count; index++)
-            {
-                ProxySlot proxy = proxies[index];
+                ProxySlot proxy = rows[index];
                 result.Add(proxy.Observation ?? proxy.Capture());
             }
             return result.MoveToImmutable();
@@ -1269,7 +1351,9 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         RequireReadAccess();
         int proxyCount = ReadProxyCount();
         int allocated = ProxyCursor ?? proxyCount;
-        if ((uint)allocated > (uint)proxyCount)
+        int hostedCount = ReadHostedProxyCount();
+        int hostedAllocated = HostedProxyCursor;
+        if ((uint)allocated > (uint)proxyCount || (uint)hostedAllocated > (uint)hostedCount)
         {
             throw new InvalidDataException("Scene replay references require a bounded ordering proxy cursor.");
         }
@@ -1290,6 +1374,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         for (int index = 0; index < allocated; index++)
         {
             Enqueue(new(true, index));
+        }
+        for (int index = 0; index < hostedAllocated; index++)
+        {
+            Enqueue(new(true, HostedProxyStart + index));
         }
         while (pending.TryDequeue(out int index))
         {
@@ -1321,7 +1409,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             {
                 return;
             }
-            if ((uint)link.Index >= (uint)proxyCount)
+            if (!HasProxy(link.Index, proxyCount, hostedCount))
             {
                 throw new InvalidDataException("Scene replay references reached a missing ordering proxy.");
             }
@@ -1337,9 +1425,23 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         return owner?.ProxyRowCount ?? (snapshot!.Proxies.IsDefault ? 0 : snapshot.Proxies.Length);
     }
 
+    private int ReadHostedProxyCount()
+    {
+        return owner?.HostedProxyRowCount ?? (snapshot!.HostedProxies is { IsDefault: false } rows ? rows.Length : 0);
+    }
+
+    private static bool HasProxy(int index, int nativeCount, int hostedCount)
+    {
+        return index >= HostedProxyStart ? index - HostedProxyStart < hostedCount : (uint)index < (uint)nativeCount;
+    }
+
     private ProxySlot ReadProxy(int index)
     {
-        return owner is not null ? owner.ReadProxy(index) : new(snapshot!.Proxies[index]);
+        if (owner is not null)
+        {
+            return owner.ReadProxy(index);
+        }
+        return index >= HostedProxyStart ? new(snapshot!.HostedProxies!.Value[index - HostedProxyStart]) : new(snapshot!.Proxies[index]);
     }
 
     private bool TryReadPacketIndex(NativeBattlePrimitiveReference reference, out int index)
@@ -1412,10 +1514,12 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         }
         ValidatePacketIdentityIndex();
         int proxyCount = ReadProxyCount();
+        int hostedCount = ReadHostedProxyCount();
         long generation = owner?.DrawGeneration ?? 0;
-        // Native OT banks and proxy links have bounded identities; addressed roots retain their full keys.
+        // Track common frame sizes without allocations, and keep unusually large chains off the stack.
         const int rootVisits = 2 * NativeBattlePrimitiveOrdering.BattleTableLength;
-        const int boundedVisits = rootVisits + NativeBattlePrimitiveOrdering.ProxyCapacity;
+        int boundedProxyVisits = HostedProxyStart + Math.Min(hostedCount, 2 * NativeBattlePrimitiveOrdering.ProxyCapacity);
+        int boundedVisits = rootVisits + boundedProxyVisits;
         Span<ulong> visited = stackalloc ulong[(boundedVisits + 63) / 64];
         visited.Clear();
         HashSet<(byte Bank, bool Proxy, int Index)>? otherVisited = null;
@@ -1439,7 +1543,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 continue;
             }
             int visit = -1;
-            if (cursor.Proxy && (uint)cursor.Index < NativeBattlePrimitiveOrdering.ProxyCapacity)
+            if (cursor.Proxy && (uint)cursor.Index < (uint)boundedProxyVisits)
             {
                 visit = rootVisits + cursor.Index;
             }
@@ -1473,7 +1577,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 cursor = roots[cursor.Index];
                 continue;
             }
-            if (cursor.Index >= proxyCount)
+            if (!HasProxy(cursor.Index, proxyCount, hostedCount))
             {
                 throw new InvalidDataException("Native logical OT has a missing proxy row.");
             }
@@ -1556,6 +1660,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             else if (nextAddress >= 0x1C48828u && nextAddress < 0x1CA8828u && (nextAddress - 0x1C48828u) % 24 == 0)
             {
                 cursor = new(true, (int)((nextAddress - 0x1C48828u) / 24));
+            }
+            else if ((nextAddress & 0xFF000000u) == HostedLinkPrefix)
+            {
+                cursor = new(true, HostedProxyStart + (int)(nextAddress & 0xFFFFFFu));
             }
             else if (nextAddress >= 0x1D8E058u && nextAddress < 0x1D96968u && (nextAddress - 0x1D8E058u) % 4 == 0)
             {

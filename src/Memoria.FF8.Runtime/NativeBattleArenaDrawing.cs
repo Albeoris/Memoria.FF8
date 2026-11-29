@@ -10,7 +10,7 @@ public static class NativeBattleArenaDrawing
     {
         material.Validate();
         ImmutableArray<NativeBattleLogicalPacket> packets = ordering.Packets.Select(packet => !packet.Pilot.IsEmpty && SamplesCapture(packet.Words, material) ? packet with { PilotGeometry = BindCapture(packet.PilotGeometry!, packet.Words, material) } : packet).ToImmutableArray();
-        return new(ordering.Table.ToImmutableArray(), ordering.Proxies.ToImmutableArray(), packets, ordering.ProxyCursor, ordering.TableBuffer, ordering.OtherTable?.ToImmutableArray());
+        return ordering.WithPackets(packets);
     }
 
     public static NativeBattleGfGeometryBatch BindCapture(NativeBattleGfGeometryBatch batch, NativeBattleArenaCaptureMaterial material)

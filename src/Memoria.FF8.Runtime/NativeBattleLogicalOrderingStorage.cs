@@ -80,7 +80,7 @@ public readonly struct NativeBattleOrderingList<T> : IReadOnlyList<T>
     }
 }
 
-internal sealed record NativeBattleLogicalOrderingData([property: JsonRequired] ImmutableArray<NativeBattlePrimitiveLink> Table, [property: JsonRequired] ImmutableArray<NativeBattleLogicalProxy> Proxies, [property: JsonRequired] ImmutableArray<NativeBattleLogicalPacket> Packets, int? ProxyCursor, byte? TableBuffer, ImmutableArray<NativeBattlePrimitiveLink>? OtherTable);
+internal sealed record NativeBattleLogicalOrderingData([property: JsonRequired] ImmutableArray<NativeBattlePrimitiveLink> Table, [property: JsonRequired] ImmutableArray<NativeBattleLogicalProxy> Proxies, [property: JsonRequired] ImmutableArray<NativeBattleLogicalPacket> Packets, int? ProxyCursor, byte? TableBuffer, ImmutableArray<NativeBattlePrimitiveLink>? OtherTable, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ImmutableArray<NativeBattleLogicalProxy>? HostedProxies = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int HostedProxyCursor = 0);
 
 internal sealed class NativeBattleLogicalOrderingJsonConverter : JsonConverter<NativeBattleLogicalOrdering>
 {

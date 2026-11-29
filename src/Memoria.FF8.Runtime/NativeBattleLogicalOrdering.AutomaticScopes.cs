@@ -110,7 +110,7 @@ public sealed partial record NativeBattleLogicalOrdering
         {
             return mark.Tables == tableUndo.Count && mark.ProxiesUndo == proxyUndo.Count && mark.PacketsUndo == packetUndo.Count && mark.Ranges == rangeUndo.Count && mark.Indices == indexUndo.Count && mark.Edits == edits.Count
                 && ReferenceEquals(mark.Table, table) && ReferenceEquals(mark.Other, otherTable) && ReferenceEquals(mark.Bank, bank)
-                && mark.ProxyCount == proxies.Count && mark.PacketCount == Packets.Count && mark.DrawGeneration == drawGeneration && mark.Cursor == proxyCursor && mark.Buffer == tableBuffer && mark.Maximum == maximumPacketBytes && mark.Header == lastHeaderLink
+                && mark.ProxyCount == proxies.Count && mark.HostedProxyCount == hostedProxies.Count && mark.PacketCount == Packets.Count && mark.DrawGeneration == drawGeneration && mark.Cursor == proxyCursor && mark.HostedCursor == hostedProxyCursor && mark.Buffer == tableBuffer && mark.Maximum == maximumPacketBytes && mark.Header == lastHeaderLink
                 && mark.TableDefault == tableDefault && mark.OtherDefault == otherTableDefault && mark.OtherPresent == otherTablePresent && mark.ProxyDefault == proxyDefault && mark.PacketDefault == packetDefault && mark.Duplicate == duplicateIdentity;
         }
     }

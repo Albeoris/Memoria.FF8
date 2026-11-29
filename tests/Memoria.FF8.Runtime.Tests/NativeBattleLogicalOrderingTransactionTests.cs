@@ -234,5 +234,5 @@ public sealed class NativeBattleLogicalOrderingTransactionTests
         Assert.Equal(Receipt(expected), Receipt(transaction.Freeze()));
     }
 
-    private static string Receipt(NativeBattleLogicalOrdering value) => JsonSerializer.Serialize(new { Table = value.Table.ToArray(), Proxies = value.Proxies.ToArray(), Packets = value.Packets.ToArray(), value.ProxyCursor, value.TableBuffer, OtherTable = value.OtherTable?.ToArray() });
+    private static string Receipt(NativeBattleLogicalOrdering value) => JsonSerializer.Serialize(new { Table = value.Table.ToArray(), Proxies = value.Proxies.ToArray(), HostedProxies = value.HostedProxies.ToArray(), Packets = value.Packets.ToArray(), value.ProxyCursor, value.HostedProxyCursor, value.TableBuffer, OtherTable = value.OtherTable?.ToArray() });
 }

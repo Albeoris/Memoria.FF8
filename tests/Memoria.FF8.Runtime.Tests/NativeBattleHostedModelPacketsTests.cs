@@ -48,8 +48,8 @@ public sealed class NativeBattleHostedModelPacketsTests
         NativeBattleLogicalOrdering ordering = packets.Append(process, NativeBattleLogicalOrdering.Clear(), Repeat(triangle, count), 19, "replacement");
 
         Assert.Equal(count * byteLength, packets.GetCursor(process));
-        Assert.Equal(count, ordering.ProxyCursor);
-        Assert.True(ordering.ProxyCursor < NativeBattlePrimitiveOrdering.ProxyCapacity);
+        Assert.Equal(count, ordering.HostedProxyCursor);
+        Assert.Equal(0, ordering.ProxyCursor);
         Assert.Equal(0, process.ByteCursor);
         Assert.Null(process.CommonPacketMemory);
         ImmutableArray<NativeBattleLogicalCommand> commands = ordering.Traverse(Lengths(), (_, _) => throw new InvalidOperationException("Current authored packets should not read their physical padding."));
@@ -136,7 +136,7 @@ public sealed class NativeBattleHostedModelPacketsTests
         NativeBattlePrimitiveReference tail = first with { ByteOffset = 16 };
         Assert.Equal(8, batch.Attempts.Count(attempt => attempt.Primitive is null));
         Assert.Equal(16, packets.GetCursor(process));
-        Assert.Equal(new[] { first, second }, ordering.Proxies.Select(proxy => proxy.Packet));
+        Assert.Equal(new[] { first, second }, ordering.HostedProxies.Select(proxy => proxy.Packet));
         Assert.Equal(native.Process.ReadCommonPacket(16, 20), packets.Read(tail, 20));
         Assert.Throws<NotSupportedException>(() => packets.Read(tail with { ByteOffset = 36 }, 1));
 
@@ -192,9 +192,9 @@ public sealed class NativeBattleHostedModelPacketsTests
             for (int index = 0; index < processes.Length; index++)
             {
                 Assert.Equal(0, packets.GetCursor(processes[index]));
-                int proxy = ordering.ProxyCursor!.Value;
+                int proxy = ordering.HostedProxyCursor;
                 ordering = packets.Append(processes[index], ordering, batches[index]);
-                Assert.Equal(starts[index], ordering.Proxies[proxy].Packet);
+                Assert.Equal(starts[index], ordering.HostedProxies[proxy].Packet);
             }
             for (int index = 0; index < processes.Length; index++)
             {
@@ -260,7 +260,7 @@ public sealed class NativeBattleHostedModelPacketsTests
         NativeBattleGeometryPrimitive badMask = valid with { PhysicalWriteMask = valid.PhysicalWriteMask!.Value.SetItem(4, (NativeBattleGfPacketByteState)255) };
         NativeBattleGfGeometryBatch badRange = batch with { Attempts = batch.Attempts.SetItem(batch.Attempts.Length - 1, batch.Attempts[^1] with { ByteOffsetRelative = int.MaxValue & ~3 }) };
         NativeBattleLogicalPacket[] originalPackets = ordering.Packets.ToArray();
-        NativeBattleLogicalProxy[] originalProxies = ordering.Proxies.ToArray();
+        NativeBattleLogicalProxy[] originalProxies = ordering.HostedProxies.ToArray();
         NativeBattlePrimitiveLink[] originalRoots = ordering.Table.ToArray();
         long allocated = packets.AllocatedBytes;
         long stored = packets.StoredBytes;
@@ -280,9 +280,9 @@ public sealed class NativeBattleHostedModelPacketsTests
             Assert.Equal(allocated, packets.AllocatedBytes);
             Assert.Equal(stored, packets.StoredBytes);
             Assert.Equal(original, packets.Read(reference, original.Length));
-            Assert.Equal(2, ordering.ProxyCursor);
+            Assert.Equal(2, ordering.HostedProxyCursor);
             Assert.Equal(originalPackets, ordering.Packets.ToArray());
-            Assert.Equal(originalProxies, ordering.Proxies.ToArray());
+            Assert.Equal(originalProxies, ordering.HostedProxies.ToArray());
             Assert.Equal(originalRoots, ordering.Table.ToArray());
         }
     }
@@ -294,9 +294,11 @@ public sealed class NativeBattleHostedModelPacketsTests
         NativeBattlePrimitiveProcess process = Process();
         NativeBattleGeometryPrimitive original = Triangle(0x80);
         NativeBattleGeometryPrimitive changed = Triangle(0x81);
-        packets.Append(process, NativeBattleLogicalOrdering.Clear(), Raw(original, original));
+        NativeBattleLogicalOrdering ordering = packets.Append(process, NativeBattleLogicalOrdering.Clear(), Raw(original, original));
         packets.ResetFrame();
-        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        ordering.ClearRoots45D550();
+        Assert.Equal(0, ordering.HostedProxyCursor);
+        Assert.Equal(2, ordering.HostedProxies.Length);
         string originalOrdering = JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(ordering));
         NativeBattleHostedModelPackets.Snapshot before = packets.Capture();
         string originalPackets = JsonSerializer.Serialize(before);
@@ -312,7 +314,7 @@ public sealed class NativeBattleHostedModelPacketsTests
         Assert.Throws<NotSupportedException>(() => packets.Read(body with { ByteOffset = 30 }, 2));
 
         NativeBattleLogicalOrdering repair = packets.Append(process, ordering, Raw(changed, changed));
-        Assert.Equal(2, repair.ProxyCursor);
+        Assert.Equal(2, repair.HostedProxyCursor);
         Assert.False(bytes.AsSpan().SequenceEqual(packets.Read(body, 30)));
         Assert.Throws<NotSupportedException>(() => packets.Read(body with { ByteOffset = 30 }, 2));
         NativeBattleHostedModelPackets fork = NativeBattleHostedModelPackets.Restore(packets.Capture());
@@ -335,31 +337,81 @@ public sealed class NativeBattleHostedModelPacketsTests
     }
 
     [Fact]
-    public void Append_rejects_reaching_the_native_proxy_ceiling_before_writing_any_packet()
+    public void Hosted_packets_draw_past_the_native_proxy_ceiling_in_order_with_native_packets()
     {
         NativeBattleHostedModelPackets packets = new();
         NativeBattlePrimitiveProcess process = Process();
         NativeBattleGeometryPrimitive triangle = Triangle(0x80);
-        int finalRenderableProxyCount = NativeBattlePrimitiveOrdering.ProxyCapacity - 1;
-        NativeBattleLogicalOrdering ordering = packets.Append(process, NativeBattleLogicalOrdering.Clear(), Repeat(triangle, finalRenderableProxyCount));
-        NativeBattlePrimitiveReference last = ordering.Proxies[^1].Packet;
-        int cursor = packets.GetCursor(process);
-        byte[] original = packets.Read(last, 30);
-        NativeBattlePrimitiveLink root = ordering.Table[triangle.Bucket];
-        long allocated = packets.AllocatedBytes;
-        long stored = packets.StoredBytes;
+        int hostedCount = NativeBattlePrimitiveOrdering.ProxyCapacity + 1;
+        NativeBattlePrimitiveReference nativeBefore = new("native", 0, 0);
+        NativeBattlePrimitiveReference nativeAfter = new("native", 0, 32);
+        NativeBattlePrimitiveReference privatePacket = new("native-private", 0, 0);
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();
+        ordering.Prepend(triangle.Bucket, nativeBefore, triangle.Words, 0, triangle.VertexPayload4);
+        packets.Append(process, ordering, Repeat(triangle, hostedCount - 1));
+        packets.Append(process, ordering, [triangle]);
+        ordering.Prepend(triangle.Bucket, nativeAfter, triangle.Words, 0, triangle.VertexPayload4);
+        (_, uint? privateAddress) = ordering.PrependAddressed(uint.MaxValue, privatePacket, triangle.Words, 0, triangle.VertexPayload4, retainAuthoredPayload: true);
 
-        Assert.Throws<InvalidOperationException>(() => packets.Append(process, ordering, [triangle]));
+        Assert.Equal(0x1C48828u + 2 * 24u, privateAddress);
+        Assert.Equal(3, ordering.ProxyCursor);
+        Assert.Equal(hostedCount, ordering.HostedProxyCursor);
+        Assert.Equal(hostedCount * triangle.Words.Length * sizeof(uint), packets.GetCursor(process));
+        NativeBattleLogicalOrdering fork = NativeBattleStorageSnapshots.Fork(ordering);
+        NativeBattleResolvedCommandList commands = NativeBattleLogicalPasses.Execute(fork, PassTables(0x24), new(0), 0).Commands;
+        Assert.Equal(hostedCount + 2, commands.Length);
+        Assert.Equal(nativeAfter, commands[0].Command.Packet);
+        Assert.Equal(nativeBefore, commands[^1].Command.Packet);
+        for (int index = 0; index < hostedCount; index++)
+        {
+            Assert.Equal(fork.HostedProxies[hostedCount - 1 - index].Packet, commands[index + 1].Command.Packet);
+        }
+        NativeBattleLogicalCommand addressed = Assert.Single(fork.Traverse(Lengths(), initialOrderingAddress: 0x2000000, readAddressedRoot: _ => new(privateAddress!.Value, triangle.Bucket)));
+        Assert.Equal(privatePacket, addressed.Packet);
+    }
 
-        Assert.Equal(cursor, packets.GetCursor(process));
-        Assert.Equal(allocated, packets.AllocatedBytes);
-        Assert.Equal(stored, packets.StoredBytes);
-        Assert.Equal(original, packets.Read(last, original.Length));
-        Assert.Throws<NotSupportedException>(() => packets.Read(last with { ByteOffset = cursor }, 1));
-        Assert.Equal(finalRenderableProxyCount, ordering.ProxyCursor);
-        Assert.Equal(finalRenderableProxyCount, ordering.Proxies.Length);
-        Assert.Equal(finalRenderableProxyCount, ordering.Packets.Length);
-        Assert.Equal(root, ordering.Table[triangle.Bucket]);
+    [Fact]
+    public void Retained_native_and_hosted_packet_bytes_link_across_the_two_proxy_banks()
+    {
+        NativeBattleHostedModelPackets packets = new();
+        NativeBattlePrimitiveProcess process = Process();
+        NativeBattleGeometryPrimitive triangle = Triangle(0x80);
+        triangle = triangle with { PhysicalWriteMask = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, triangle.Words.Length * sizeof(uint)).ToImmutableArray() };
+        NativeBattlePrimitiveReference before = new("native", 0, 0);
+        NativeBattlePrimitiveReference after = new("native", 0, 32);
+        Dictionary<NativeBattlePrimitiveReference, byte[]> native = [];
+        NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear(1);
+        AppendNative(before);
+        packets.Append(process, ordering, [triangle]);
+        AppendNative(after);
+        NativeBattlePrimitiveReference hosted = Assert.Single(ordering.HostedProxies).Packet;
+
+        ordering.ResetAfterDraw45D080().SelectTable(0);
+        packets.ResetFrame();
+        Assert.Equal(0, ordering.HostedProxyCursor);
+        Assert.Empty(ordering.Traverse(Lengths(), Read));
+        NativeBattleLogicalOrdering fork = NativeBattleStorageSnapshots.Fork(ordering);
+        fork.SelectTable(1);
+        Assert.Equal(new[] { after, hosted, before }, fork.Traverse(Lengths(), Read).Select(command => command.Packet));
+
+        void AppendNative(NativeBattlePrimitiveReference reference)
+        {
+            using NativeBattleLogicalOrdering.Builder links = new(ordering);
+            links.Prepend(triangle.Bucket, reference, triangle.Words, 0, triangle.VertexPayload4);
+            byte[] bytes = new byte[triangle.Words.Length * sizeof(uint)];
+            for (int index = 0; index < triangle.Words.Length; index++)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(index * sizeof(uint)), triangle.Words[index]);
+            }
+            NativeBattleLogicalOrdering.LinkBytes(links.LastHeaderLink).CopyTo(bytes, 0);
+            native.Add(reference, bytes);
+            links.ToImmutable();
+        }
+
+        byte[] Read(NativeBattlePrimitiveReference reference, int count)
+        {
+            return native.TryGetValue(reference, out byte[]? bytes) ? bytes[..count] : packets.Read(reference, count);
+        }
     }
 
     private static ImmutableArray<NativeBattleGeometryPrimitive> Repeat(NativeBattleGeometryPrimitive primitive, int count)
