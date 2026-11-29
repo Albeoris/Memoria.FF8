@@ -92,7 +92,7 @@ internal sealed partial class AutoPlayController
         }
         AutoPlayInputSearchFrame? parent = search.Frames.SingleOrDefault(frame => frame.Id == search.ActiveFrameId);
         string key = input is null ? dialogueKey! : $"input:{session.State.FieldId}:{input.Fingerprint}";
-        string checkpoint = $"input-search-{run.Steps:D10}-{search.Frames.Count:D5}.json";
+        string checkpoint = NewCaptureName($"input-search-{run.Steps:D10}-{search.Frames.Count:D5}.json");
         GameState native = preparedCheckpoint ?? CaptureState();
         if (native.FieldId != session.State.FieldId || native.EventState?.GetProperty("Frame").GetInt64() != getWorld().Events.Frame || preparedCheckpoint is not null && !HasNeutralScriptedInput(native.FieldButtonInput, native.FieldId, getWorld().Events.Frame))
         {

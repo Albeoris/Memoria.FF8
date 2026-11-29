@@ -570,7 +570,7 @@ internal static class AutoPlayCheckpointStore
         return bytes;
     }
 
-    public static void Collect(string directory, IEnumerable<string> retainedCheckpoints)
+    public static void Collect(string directory, IEnumerable<string> retainedCheckpoints, Action? beforeRemovingBlocks = null)
     {
         directory = Path.GetFullPath(directory);
         HashSet<string> retained = new(StringComparer.Ordinal);
@@ -603,11 +603,15 @@ internal static class AutoPlayCheckpointStore
             }
         }
         string blocksDirectory = Path.Combine(directory, BlockDirectoryName);
+        if (Directory.Exists(blocksDirectory))
+        {
+            CheckManagedPath(blocksDirectory);
+        }
+        beforeRemovingBlocks?.Invoke();
         if (!Directory.Exists(blocksDirectory))
         {
             return;
         }
-        CheckManagedPath(blocksDirectory);
         foreach (string block in Directory.EnumerateFiles(blocksDirectory, "*.br"))
         {
             string name = Path.GetFileNameWithoutExtension(block);

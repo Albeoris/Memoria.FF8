@@ -1,0 +1,269 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed class AutoPlayCampaignStore : IDisposable
+{
+    private const string OwnerMarker = ".autoplay-campaign-v1";
+    private const string WriterLock = ".autoplay-writer";
+    private static readonly Regex OwnedName = new(@"^s[0-9a-f]{32}-(?:latest\.run\.json|[0-9]{10}-[a-z0-9-]+\.(?:json|run\.json|txt))$", RegexOptions.CultureInvariant);
+    private static readonly Regex StagingName = new(@"^\.(?:bundle|failure|checkpoint-write)-[0-9a-f]{32}$", RegexOptions.CultureInvariant);
+    private static readonly Regex BlockTemporary = new(@"^[0-9a-f]{64}\.br(?:\.import-[0-9a-f]{32})?\.tmp$", RegexOptions.CultureInvariant);
+    private readonly FileStream writer;
+    private readonly string session = "s" + Guid.NewGuid().ToString("N");
+    private int sequence;
+
+    private AutoPlayCampaignStore(string directory, FileStream writer)
+    {
+        Directory = directory;
+        this.writer = writer;
+    }
+
+    internal string Directory { get; }
+    internal string Alias => session + "-latest.run.json";
+    internal bool HasHistory => System.IO.Directory.EnumerateFiles(Directory, "*-latest.run.json").Any(path => OwnedName.IsMatch(Path.GetFileName(path)));
+    internal string NextName(string name) => $"{session}-{checked(++sequence):D10}-{name}";
+
+    public void Dispose()
+    {
+        writer.Dispose();
+    }
+
+    internal static AutoPlayCampaignStore Open(string path, string ownerRoot)
+    {
+        if (!Path.IsPathFullyQualified(path))
+        {
+            throw new IOException("The campaign checkpoint directory must be an absolute path.");
+        }
+        string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        ownerRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownerRoot));
+        string relative = Path.GetRelativePath(ownerRoot, directory);
+        if (relative is "." or ".." || Path.IsPathRooted(relative) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new IOException("The campaign checkpoint directory must be inside its granted owner root.");
+        }
+        for (DirectoryInfo? ancestor = new(directory); ancestor is not null; ancestor = ancestor.Parent)
+        {
+            if (ancestor.Exists && (ancestor.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("The campaign checkpoint directory cannot use a redirected path.");
+            }
+        }
+
+        bool create = !System.IO.Directory.Exists(directory);
+        string marker = Path.Combine(directory, OwnerMarker);
+        if (create)
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            CheckLocalFile(marker);
+        }
+        string lockPath = Path.Combine(directory, WriterLock);
+        if (File.Exists(lockPath))
+        {
+            CheckLocalFile(lockPath);
+        }
+        FileStream writer = new(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        try
+        {
+            if (create)
+            {
+                if (System.IO.Directory.EnumerateFileSystemEntries(directory).Any(entry => Path.GetFileName(entry) != WriterLock))
+                {
+                    throw new IOException("A new campaign checkpoint directory must be empty.");
+                }
+                using FileStream markerFile = new(marker, FileMode.CreateNew, FileAccess.Write);
+                markerFile.Flush(true);
+            }
+            return new(directory, writer);
+        }
+        catch
+        {
+            writer.Dispose();
+            throw;
+        }
+    }
+
+    internal bool Contains(string file)
+    {
+        return string.Equals(Path.GetDirectoryName(Path.GetFullPath(file)), Directory, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal string RequireLocalName(string name)
+    {
+        if (name != Path.GetFileName(name) || !OwnedName.IsMatch(name))
+        {
+            throw new InvalidDataException("Campaign checkpoint names require their original owned basename.");
+        }
+        CheckLocalFile(Path.Combine(Directory, name));
+        return name;
+    }
+
+    internal void Pin(string manifest)
+    {
+        string name = RequireLocalName(manifest);
+        if (!name.EndsWith(".run.json", StringComparison.Ordinal) || name.EndsWith("-latest.run.json", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Campaign pins require an immutable named run manifest.");
+        }
+        string path = Path.Combine(Directory, name + ".pin");
+        if (File.Exists(path))
+        {
+            CheckLocalFile(path);
+            return;
+        }
+        using FileStream file = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        file.Flush(true);
+    }
+
+    internal void Collect(HashSet<string> retained, HashSet<string> manifests, string? source, bool hasPublished)
+    {
+        string[] names = System.IO.Directory.EnumerateFiles(Directory).Select(Path.GetFileName).OfType<string>().ToArray();
+        HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
+        void Keep(string manifest)
+        {
+            RequireLocalName(manifest);
+            if (!visited.Add(manifest))
+            {
+                return;
+            }
+            using FileStream file = File.OpenRead(Path.Combine(Directory, manifest));
+            using JsonDocument document = JsonDocument.Parse(file);
+            AutoPlayRunState state = document.RootElement.Deserialize<AutoPlayRunState>(AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty campaign run manifest.");
+            if (document.RootElement.GetProperty("Version").GetInt32() != 1 || document.RootElement.GetProperty("Seed").GetInt32() != 1 ||
+                !document.RootElement.TryGetProperty("Coverage", out _) || state.Snapshot is not { } snapshot || !snapshot.EndsWith(".json", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Invalid campaign run manifest.");
+            }
+            manifests.Add(manifest);
+            CheckPayload(RequireLocalName(snapshot), standalone: true);
+            retained.UnionWith(AutoPlayController.CaptureDependencies(state).Select(RequireLocalName));
+            if (state.InterruptedFieldCallbackEntry is { } fallback)
+            {
+                Keep(fallback);
+            }
+            string named = snapshot[..^5] + ".run.json";
+            if (named != manifest)
+            {
+                Keep(named);
+            }
+        }
+        foreach (string name in names)
+        {
+            if (name.EndsWith(".pin", StringComparison.Ordinal))
+            {
+                CheckLocalFile(Path.Combine(Directory, name));
+                Keep(name[..^4]);
+            }
+            if (OwnedName.IsMatch(name) && (name.Contains("-failure-", StringComparison.Ordinal) || name.Contains("-ending-", StringComparison.Ordinal)) && name.EndsWith(".run.json", StringComparison.Ordinal))
+            {
+                Keep(name);
+            }
+            if (OwnedName.IsMatch(name) && name.EndsWith("-latest.run.json", StringComparison.Ordinal) && (!hasPublished || name == Alias || name == source))
+            {
+                Keep(name);
+            }
+        }
+        if (source is not null)
+        {
+            Keep(source);
+        }
+        foreach (string manifest in manifests.ToArray())
+        {
+            Keep(manifest);
+        }
+
+        foreach (string name in retained)
+        {
+            CheckPayload(RequireLocalName(name), standalone: false);
+        }
+        // Unlink obsolete graph roots before their payloads so interruption leaves no dangling alias.
+        AutoPlayCheckpointStore.Collect(Directory, retained, () =>
+        {
+            foreach (string name in names.Where(name => OwnedName.IsMatch(name) && !retained.Contains(name) && !manifests.Contains(name)).OrderBy(name => !name.EndsWith(".run.json", StringComparison.Ordinal)))
+            {
+                string file = Path.Combine(Directory, name);
+                CheckLocalFile(file);
+                File.Delete(file);
+            }
+            CutInterruptedStaging(names);
+        });
+    }
+
+    private void CheckPayload(string name, bool standalone)
+    {
+        string path = Path.Combine(Directory, name);
+        if (!standalone && AutoPlayCheckpointStore.IsStored(path))
+        {
+            return;
+        }
+        if (GameSession.ReadSummary(path) is null)
+        {
+            throw new InvalidDataException("A campaign dependency requires a verified local index or compact standalone save.");
+        }
+    }
+
+    private void CutInterruptedStaging(string[] names)
+    {
+        foreach (string path in System.IO.Directory.EnumerateDirectories(Directory).Where(path => StagingName.IsMatch(Path.GetFileName(path))))
+        {
+            DeleteStaging(path);
+        }
+        foreach (string name in names.Where(IsOwnedTemporary))
+        {
+            string path = Path.Combine(Directory, name);
+            CheckLocalFile(path);
+            File.Delete(path);
+        }
+        string blocks = Path.Combine(Directory, AutoPlayCheckpointStore.BlockDirectoryName);
+        if (System.IO.Directory.Exists(blocks))
+        {
+            foreach (string path in System.IO.Directory.EnumerateFiles(blocks, "*.tmp").Where(path => BlockTemporary.IsMatch(Path.GetFileName(path))))
+            {
+                CheckLocalFile(path);
+                File.Delete(path);
+            }
+        }
+    }
+
+    private static bool IsOwnedTemporary(string name)
+    {
+        if (!name.EndsWith(".tmp", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        int indexSuffix = name.LastIndexOf(".index-", StringComparison.Ordinal);
+        return OwnedName.IsMatch(indexSuffix >= 0 ? name[..indexSuffix] : name[..^4]);
+    }
+
+    private static void DeleteStaging(string path)
+    {
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new IOException("Campaign checkpoint staging cannot use a redirected directory.");
+        }
+        foreach (string file in System.IO.Directory.EnumerateFiles(path))
+        {
+            CheckLocalFile(file);
+            File.Delete(file);
+        }
+        foreach (string directory in System.IO.Directory.EnumerateDirectories(path))
+        {
+            DeleteStaging(directory);
+        }
+        System.IO.Directory.Delete(path);
+    }
+
+    private static void CheckLocalFile(string path)
+    {
+        FileAttributes attributes = File.GetAttributes(path);
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+        {
+            throw new IOException("Campaign checkpoints require regular files beneath their owned directory.");
+        }
+    }
+}

@@ -33,7 +33,62 @@ internal sealed partial class AutoPlayController
     private string? fireCavernHighWaterManifest;
     private int fireCavernHighWaterRank;
     private (string Name, GameState State)? stagedAttempt;
-    private readonly record struct OwnedCaptureConfiguration(long Ceiling, string Root);
+    private readonly record struct OwnedCaptureConfiguration(long Ceiling, string Root, string Grant);
+    private AutoPlayCampaignStore? campaignStore;
+    private string? campaignSource;
+    private string CaptureAlias => campaignStore?.Alias ?? "latest.run.json";
+
+    private string NewCaptureName(string name) => campaignStore?.NextName(name) ?? name;
+
+    public void Dispose()
+    {
+        campaignStore?.Dispose();
+        campaignStore = null;
+    }
+
+    private void BeginCaptureSession(string defaultName, string? source = null)
+    {
+        Dispose();
+        campaignSource = null;
+        string? shared = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_STORE");
+        if (shared is null)
+        {
+            runDirectory = Path.Combine(outputDirectory, defaultName);
+            Directory.CreateDirectory(runDirectory);
+            return;
+        }
+        OwnedCaptureConfiguration owned = ReadOwnedCaptureConfiguration() ?? throw new IOException("Campaign checkpoint reuse requires a bounded owner grant.");
+        AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(shared, owned.Root);
+        try
+        {
+            if (source is not null && store.Contains(source))
+            {
+                campaignSource = store.RequireLocalName(Path.GetFileName(source));
+            }
+            else if (store.HasHistory)
+            {
+                throw new IOException("An existing campaign store must resume from one of its local manifests.");
+            }
+            string? pin = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_PIN");
+            HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase);
+            if (pin is not null)
+            {
+                manifests.Add(pin);
+            }
+            store.Collect(new(StringComparer.OrdinalIgnoreCase), manifests, campaignSource, hasPublished: false);
+            if (pin is not null)
+            {
+                store.Pin(pin);
+            }
+        }
+        catch
+        {
+            store.Dispose();
+            throw;
+        }
+        campaignStore = store;
+        runDirectory = store.Directory;
+    }
 
     internal static long? ReadOwnedCaptureCeiling(string? ceiling, string? ownerRoot, string? grantedBytes)
     {
@@ -55,20 +110,22 @@ internal sealed partial class AutoPlayController
         string? ceiling = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_BUDGET_BYTES");
         string? owner = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_OWNER_ROOT");
         string? grant = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES");
-        return ReadOwnedCaptureCeiling(ceiling, owner, grant) is long bytes ? new(bytes, owner!) : null;
+        return ReadOwnedCaptureCeiling(ceiling, owner, grant) is long bytes ? new(bytes, owner!, grant!) : null;
     }
 
-    private static CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration)
+    private CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration)
     {
-        // Charge every owned file against the explicitly smaller ceiling, including observer output.
-        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, configuration.Ceiling, configuration.Root, configuration.Ceiling.ToString(CultureInfo.InvariantCulture)));
+        // A reusable store's local ceiling is independent of the aggregate owner grant.
+        long local = campaignStore is null ? configuration.Ceiling : RemainingCaptureBytes(directory, configuration.Ceiling);
+        string grant = campaignStore is null ? configuration.Ceiling.ToString(CultureInfo.InvariantCulture) : configuration.Grant;
+        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, local, configuration.Root, grant));
     }
 
     internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
     {
         string stage = Path.Combine(directory, ".bundle-" + Guid.NewGuid().ToString("N"));
         string statePath = Path.Combine(directory, snapshot);
-        string latestName = "latest.run.json";
+        string latestName = CaptureAlias;
         bool statePublished = false;
         bool manifestPublished = false;
         string? previousSnapshot = run.Snapshot;
@@ -244,6 +301,7 @@ internal sealed partial class AutoPlayController
         // still references its source keeps it through the regular dependencies.
         run.ActiveBeforeCheckpoint = null;
         MaterializeAttempt();
+        name = NewCaptureName(name);
         stagedAttempt = (name, state);
         return name;
     }
@@ -308,7 +366,7 @@ internal sealed partial class AutoPlayController
             budget ??= ReadFailureCaptureBudget(directory);
             if (Encoding.UTF8.GetByteCount(details) <= budget.Remaining)
             {
-                AtomicWrite(Path.Combine(directory, "failure.txt"), details);
+                AtomicWrite(Path.Combine(directory, NewCaptureName("failure.txt")), details);
             }
         }
         catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -393,7 +451,7 @@ internal sealed partial class AutoPlayController
 
         GameState failure = CaptureFailureState(exception);
         bool interrupted = HasInterruptedFieldCallback(failure.EventState) || HasInterruptedFieldCallback(failure.DepartingFieldState);
-        string snapshot = $"failure-{run.Steps:D10}.json";
+        string snapshot = NewCaptureName($"failure-{run.Steps:D10}.json");
         string manifest = Path.ChangeExtension(snapshot, ".run.json");
         string? previousSnapshot = run.Snapshot;
         string staging = Path.Combine(directory, ".failure-" + Guid.NewGuid().ToString("N"));
@@ -444,7 +502,7 @@ internal sealed partial class AutoPlayController
             run.Snapshot = snapshot;
             if (interrupted)
             {
-                run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? "latest.run.json";
+                run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? CaptureAlias;
             }
             StageFile(snapshot, stream => new GameSession(failure).SaveCompactSnapshot(stream));
             StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
@@ -581,7 +639,7 @@ internal sealed partial class AutoPlayController
             standalone.Add(run.Snapshot);
         }
         KeepStandalone(bundleCaptureRoots);
-        HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { "latest.run.json" };
+        HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { CaptureAlias };
         foreach ((string manifest, CaptureRootSet roots) in preparationCaptureRoots)
         {
             manifests.Add(manifest);
@@ -602,7 +660,7 @@ internal sealed partial class AutoPlayController
                 throw new InvalidDataException("Automatic exploration checkpoint dependency is missing or outside its run directory.");
             }
         }
-        foreach (string reference in retained.Except(standalone, StringComparer.OrdinalIgnoreCase))
+        foreach (string reference in campaignStore is null ? retained.Except(standalone, StringComparer.OrdinalIgnoreCase) : Enumerable.Empty<string>())
         {
             string path = Path.Combine(runDirectory, reference);
             if (!AutoPlayCheckpointStore.IsStored(path))
@@ -619,13 +677,20 @@ internal sealed partial class AutoPlayController
                 }
             }
         }
-        AutoPlayCheckpointStore.Collect(runDirectory, retained);
-        foreach (string path in Directory.EnumerateFiles(runDirectory, "*.json"))
+        if (campaignStore is { } store)
         {
-            string name = Path.GetFileName(path);
-            if (!manifests.Contains(name) && !retained.Contains(name))
+            store.Collect(retained, manifests, campaignSource, hasPublished: true);
+        }
+        else
+        {
+            AutoPlayCheckpointStore.Collect(runDirectory, retained);
+            foreach (string path in Directory.EnumerateFiles(runDirectory, "*.json"))
             {
-                File.Delete(path);
+                string name = Path.GetFileName(path);
+                if (!manifests.Contains(name) && !retained.Contains(name))
+                {
+                    File.Delete(path);
+                }
             }
         }
         long ceiling = ReadOwnedCaptureConfiguration()?.Ceiling ?? CaptureBudgetMiB * 1024L * 1024L;

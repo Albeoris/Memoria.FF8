@@ -110,7 +110,7 @@ internal static class AutoPlayCommand
             world = null;
             session.Restore(state);
         }
-        AutoPlayController controller = new(session, GetWorld, Restore, output, createColdProcess: () => GameWorld.CreateColdProcess(options.GameDirectory), fullBattlePlaythroughOverride: battlePolicy)
+        using AutoPlayController controller = new(session, GetWorld, Restore, output, createColdProcess: () => GameWorld.CreateColdProcess(options.GameDirectory), fullBattlePlaythroughOverride: battlePolicy)
         {
             StopBeforeBattle = stopBeforeBattle,
             PlayMovies = playMovies,

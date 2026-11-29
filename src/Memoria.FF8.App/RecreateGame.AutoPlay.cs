@@ -15,6 +15,7 @@ internal sealed partial class RecreateGame
     private void StopAutoPlayForPlayerSession()
     {
         autoPlay?.Stop();
+        autoPlay?.Dispose();
         autoPlay = null;
         autoPlayAdvancedThisFrame = false;
         autoPlayFailureHeld = false;

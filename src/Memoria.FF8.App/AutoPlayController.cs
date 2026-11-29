@@ -98,7 +98,7 @@ internal sealed partial class AutoPlayRunState
 }
 
 /// <summary>The graphics host and command line drive this same autonomous, deterministic controller.</summary>
-internal sealed partial class AutoPlayController
+internal sealed partial class AutoPlayController : IDisposable
 {
     internal static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
     private static readonly JsonSerializerOptions BeforeSnapshotJsonOptions = new(JsonOptions) { WriteIndented = false };
@@ -243,8 +243,7 @@ internal sealed partial class AutoPlayController
             initial = initial with { RandomEncounters = encounters };
         }
         planner = new(run.Coverage, (visit, item) => AutoPlayTraversalPolicy.PhaseOrder(visit.Region, item.Order), ProgressionEntryOrder);
-        runDirectory = Path.Combine(outputDirectory, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"));
-        Directory.CreateDirectory(runDirectory);
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"));
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
@@ -378,14 +377,15 @@ internal sealed partial class AutoPlayController
             }
         }
         string directory = Path.GetDirectoryName(manifest)!;
-        runDirectory = Path.Combine(outputDirectory, time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume");
-        Directory.CreateDirectory(runDirectory);
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest);
+        if (campaignSource is not null && File.ReadAllText(manifest) != json)
+        {
+            throw new IOException("The campaign source manifest changed before its writer lease was acquired.");
+        }
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
-        AutoPlayCheckpointStore.Importer checkpointImporter = ReadOwnedCaptureConfiguration() is { } owned
-            ? new(runDirectory, owned.Ceiling, ReadOwnedCaptureBudget(runDirectory, owned))
-            : new(runDirectory);
+        AutoPlayCheckpointStore.Importer? checkpointImporter = null;
         Dictionary<string, string> imported = new(StringComparer.OrdinalIgnoreCase);
         string? ImportCheckpoint(string? checkpoint)
         {
@@ -393,13 +393,20 @@ internal sealed partial class AutoPlayController
             {
                 return null;
             }
+            if (campaignStore is { } store && campaignSource is not null)
+            {
+                return store.RequireLocalName(checkpoint);
+            }
             string source = Path.GetFullPath(checkpoint, directory);
             if (imported.TryGetValue(source, out string? existing))
             {
                 return existing;
             }
-            string filename = "import-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant() + ".json";
+            string filename = NewCaptureName("import-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant() + ".json");
             string destination = Path.Combine(runDirectory!, filename);
+            checkpointImporter ??= ReadOwnedCaptureConfiguration() is { } owned
+                ? new(runDirectory!, owned.Ceiling, ReadOwnedCaptureBudget(runDirectory!, owned))
+                : new(runDirectory!);
             checkpointImporter.Import(source, destination);
             imported.Add(source, filename);
             return filename;
@@ -713,7 +720,7 @@ internal sealed partial class AutoPlayController
         }
         if (trainField && !world.Events.IsUserControlEnabled && direct.TrainRetryCheckpoint is null && world.Events.EventMemory.Read(1038, 1).RequireExact() < trainCodeCount)
         {
-            direct.TrainRetryCheckpoint = $"direct-train-before-{run.Steps:D10}.json";
+            direct.TrainRetryCheckpoint = NewCaptureName($"direct-train-before-{run.Steps:D10}.json");
             direct.TrainRetryContext = CaptureInputSearchContext();
             direct.TrainRetrySelections = run.ActiveSelections?.ToList();
             SaveGame(Path.Combine(runDirectory!, direct.TrainRetryCheckpoint), CaptureState());
@@ -1867,7 +1874,7 @@ internal sealed partial class AutoPlayController
     {
         AutoPlayChoiceCoverage choice = run.Coverage.Choices.Single(item => item.Key == key);
         string identity = choice.PolicyScope is null ? key : JsonSerializer.Serialize(new { key, choice.PolicyScope });
-        string name = "choice-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16].ToLowerInvariant() + ".json";
+        string name = NewCaptureName("choice-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)))[..16].ToLowerInvariant() + ".json");
         SaveGame(Path.Combine(runDirectory!, name), CaptureState());
         planner.RegisterChoiceCheckpoint(key, name);
         choice.BeforeSelections = run.ActiveSelections?.ToList();
@@ -2367,7 +2374,7 @@ internal sealed partial class AutoPlayController
             {
                 RecordActiveControlReturn();
             }
-            string continuation = $"continuation-{run.Steps:D10}.json";
+            string continuation = NewCaptureName($"continuation-{run.Steps:D10}.json");
             SaveGame(Path.Combine(runDirectory!, continuation), CaptureState());
             int story = session.State.Variables.GetValueOrDefault(256);
             int frontier = ContinuationFrontier();
@@ -2880,8 +2887,9 @@ internal sealed partial class AutoPlayController
     {
         using IDisposable suspended = idleDeadline.Suspend();
         MaterializeAttempt();
-        string snapshot = name + ".json";
-        string manifest = Path.Combine(runDirectory!, name + ".run.json");
+        string stem = NewCaptureName(name);
+        string snapshot = stem + ".json";
+        string manifest = Path.Combine(runDirectory!, stem + ".run.json");
         if (ReadOwnedCaptureConfiguration() is { } owned)
         {
             RequireDurableAutoPlayState(state, checkCurrentBattle: false);
