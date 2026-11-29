@@ -37,6 +37,7 @@ public sealed class ErrorReportTests : IDisposable
         Assert.Equal(report.Description, reportText.ReadToEnd());
         Assert.Contains("field 123", report.Description);
         Assert.Contains("Backend: Vulkan", report.Description);
+        Assert.Contains("battle_gpu_source_frame", report.Description);
         Assert.DoesNotContain("confidential@example.com", report.Description);
         Assert.DoesNotContain("Vulkan", Uri.UnescapeDataString(report.IssueUrl));
         Assert.Contains(Path.GetFileName(report.ArchivePath), Uri.UnescapeDataString(report.IssueUrl));

@@ -134,7 +134,7 @@ public sealed class GpuTriangleTextureCacheTests
     }
 
     [Fact]
-    public void QueuedMaterialKeepsItsImageAliveThroughSubmissionAndReleasesItAfterEnd()
+    public void QueuedMaterialKeepsItsImageAliveThroughPublicationAndReleasesItAfterTheNextFrame()
     {
         using GpuTestDevice device = new();
         using GpuTriangleRenderer renderer = new(device.Device);
@@ -145,6 +145,8 @@ public sealed class GpuTriangleTextureCacheTests
         renderer.End();
         Assert.Equal(1, renderer.FrameTextureUploads);
         Assert.All(GpuTestDevice.Read(renderer.Target), pixel => Assert.Equal(Color.Red, pixel));
+        Assert.True(IsAlive(image));
+        Frame(renderer);
         CollectImages();
         Assert.False(IsAlive(image));
     }
@@ -272,6 +274,8 @@ public sealed class GpuTriangleTextureCacheTests
         PixelImage image = new(width, height, Enumerable.Repeat(new Rgba32(255, 0, 0, 255), width * height).ToArray());
         Frame(renderer, new TriangleMaterial(image) { DynamicTexture = true });
         Texture2D texture = LastTexture(renderer);
+        // The texture inspector owns the last frame's displayed images until the next frame begins.
+        Frame(renderer);
         GC.KeepAlive(image);
         return (new(image), texture);
     }

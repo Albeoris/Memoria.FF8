@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
@@ -41,6 +42,7 @@ public readonly record struct NativeBattleRawTextureContentSummary(long RenderOr
 
 public sealed partial class BattleRenderer
 {
+    public BattleTextureTrace? TextureTrace { get; set; }
     private readonly record struct PrimitiveVertex(float X, float Y, float Z, float ReciprocalW, Vector2 Uv, Vector3 Color, float Alpha);
     private readonly record struct NativeTextureKey(ushort Page, ushort Clut, byte? AlternateShift, int X, int Y, int Width, int Height, NativeBattlePcTextureWindowPixels? Pixels, string? TextureSourceOwner, int SampleKey, int PrefixWidth = 0, int PrefixHeight = 0, string? ModelTextureActorId = null);
     private Dictionary<NativeTextureKey, PixelImage> nativeTexturePages = [];
@@ -606,6 +608,8 @@ public sealed partial class BattleRenderer
                 if (!TryReuseNativeRawTexture(rawKey, retainedPixels, textureState, out texture))
                 {
                     NativeBattlePcPaletteReceipt? palette = null;
+                    BattleTextureTrace? trace = TextureTrace;
+                    long started = trace is null ? 0 : Stopwatch.GetTimestamp();
                     texture = retainedPixels is null
                         ? NativeBattleEffectTextureReader.DecodePcRegion(textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, alternateShift, capabilities?.DirectTextureFormat)
                         : NativeBattleEffectTextureReader.DecodePcRegion(textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, out palette, alternateShift, capabilities?.DirectTextureFormat, retainedPixels);
@@ -621,16 +625,41 @@ public sealed partial class BattleRenderer
                         }
                     }
                     RetainNativeRawTexture(rawKey, texture, retainedPixels, palette);
+                    if (trace is not null)
+                    {
+                        trace.DecodeTicks += Stopwatch.GetTimestamp() - started;
+                        trace.Decodes++;
+                        trace.DecodedPixels += texture.Pixels.Length;
+                    }
                 }
                 PixelImage? decodedNative = alternateShift is null ? texture : null;
                 if (replacements is not null && alternateShift is null)
                 {
+                    BattleTextureTrace? trace = TextureTrace;
+                    PixelImage original = texture;
+                    long started = trace is null ? 0 : Stopwatch.GetTimestamp();
                     texture = NativeBattleEffectTextureReader.ApplyModelReplacements(texture, textures!, page, clut, window.X, window.Y, retainedPixels, replacements, command.TextureSourceOwner);
+                    if (trace is not null)
+                    {
+                        trace.ModelReplacementTicks += Stopwatch.GetTimestamp() - started;
+                        trace.ModelReplacementCalls++;
+                        if (!ReferenceEquals(texture, original))
+                        {
+                            trace.ModelReplacementImages++;
+                            trace.ModelReplacementPixels += texture.Pixels.Length;
+                        }
+                    }
                 }
                 if (nativeEffectTextureSource is not null && !prefix)
                 {
+                    BattleTextureTrace? trace = TextureTrace;
+                    long started = trace is null ? 0 : Stopwatch.GetTimestamp();
                     texture = nativeEffectTextureSource.ApplyDecoded(texture, decodedNative, textures!, page, clut, window.X, window.Y, window.Width, window.Height, retainedPixels, alternateShift, capabilities?.DirectTextureFormat, primitiveSample);
                     effectTextureGeneration = nativeEffectTextureSource.Generation;
+                    if (trace is not null)
+                    {
+                        trace.EffectReplacementTicks += Stopwatch.GetTimestamp() - started;
+                    }
                 }
                 nativeEffectTextureSource?.ObservePresented(texture, textureState, page, clut, window.X, window.Y, decodeWidth, decodeHeight, retainedPixels);
             }

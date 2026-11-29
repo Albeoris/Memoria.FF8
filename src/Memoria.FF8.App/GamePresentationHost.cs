@@ -29,6 +29,7 @@ internal abstract class GamePresentationHost : Game
     protected readonly PresentationPacer presentationPacer = new();
     protected readonly PcmAudioOutput audioOutput = new();
     protected int? appliedFrameLimit;
+    protected (string Device, int VendorId, int DeviceId) RenderAdapter => readiness?.RenderAdapter ?? (GraphicsDevice.Adapter.Description, GraphicsDevice.Adapter.VendorId, GraphicsDevice.Adapter.DeviceId);
 
     protected void ConfigurePresentation(UiPreferences preferences, LaunchOptions? options, Func<UiPreferences> currentPreferences, string title, bool maximize, WindowTransferState? transfer = null, bool pace = true)
     {

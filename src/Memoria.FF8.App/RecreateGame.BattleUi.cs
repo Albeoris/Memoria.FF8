@@ -628,6 +628,7 @@ internal sealed partial class RecreateGame
     private void PrepareBattleTexture(Rectangle bounds)
     {
         using DiagnosticHostPhaseTiming.Scope sceneTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.BattleSceneRender);
+        BattleRenderTraceTiming? trace = performanceTrace.IsRecording ? performanceTrace.BattleRender : null;
         BattleSession active = ActiveBattle!;
         EnsureBattleHud(active);
         PixelBounds size = ViewportLayout.WorldRenderTarget(bounds.Width, bounds.Height, options.WorldRenderLimit, false);
@@ -637,17 +638,53 @@ internal sealed partial class RecreateGame
             battleTexture = new Texture2D(GraphicsDevice, size.Width, size.Height);
         }
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        GpuTriangleRenderer? tracedGpu = trace is not null ? battleGpu : null;
+        BattleGpuTiming? gpuTiming = tracedGpu is not null && performanceTrace.NextFrameNumber > 0 ? battleGpuTiming : null;
+        bool observeBatches = tracedGpu?.ObserveTriangleBatches ?? false;
+        GpuTriangleBatchMetrics initialBatches = tracedGpu?.TriangleBatchMetrics ?? default;
+        if (tracedGpu is not null)
+        {
+            tracedGpu.ObserveTriangleBatches = true;
+            tracedGpu.BattleTrace = trace;
+        }
         byte[] pixels;
         try
         {
-            float renderPhase = ReadBattleRenderPhase(active, battleScene!);
-            battleScene!.PilotDiagnosticsEnabled = diagnosticTelemetry?.VisualChangesEnabled == true;
-            string gradePlace = active.EntryStageId is int stage ? FormattableString.Invariant($"battle/a0stg{stage:000}") : "battle";
-            SceneLightingState? lighting = world?.ReadSceneLighting();
-            battleScene.ColorGrade = (resourceHost?.SceneColorGrades ?? Memoria.FF8.Mods.SceneColorGradeMods.Empty).Resolve(gradePlace, lighting) with { LinearTint = lighting?.Look is null ? null : lighting.Tint };
-            battleScene.SceneSun = SceneDirectionalLighting.Resolve(lighting);
-            battleScene.FighterSunShare = lighting?.Look?.FighterSun ?? 0;
-            pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase);
+            float renderPhase;
+            using (trace?.Measure(BattleRenderTracePhase.Preparation) ?? default)
+            {
+                renderPhase = ReadBattleRenderPhase(active, battleScene!);
+                battleScene!.PilotDiagnosticsEnabled = diagnosticTelemetry?.VisualChangesEnabled == true;
+                string gradePlace = active.EntryStageId is int stage ? FormattableString.Invariant($"battle/a0stg{stage:000}") : "battle";
+                SceneLightingState? lighting = world?.ReadSceneLighting();
+                battleScene.ColorGrade = (resourceHost?.SceneColorGrades ?? Memoria.FF8.Mods.SceneColorGradeMods.Empty).Resolve(gradePlace, lighting) with { LinearTint = lighting?.Look is null ? null : lighting.Tint };
+                battleScene.SceneSun = SceneDirectionalLighting.Resolve(lighting);
+                battleScene.FighterSunShare = lighting?.Look?.FighterSun ?? 0;
+            }
+            gpuTiming?.Begin(performanceTrace.NextFrameNumber);
+            try
+            {
+                uint thread = 0;
+                ulong cycles = 0;
+                bool readThreadCycles = trace is not null && DiagnosticThreadCycleCounter.TryRead(out thread, out cycles);
+                pixels = battleScene.Render(active, size.Width, size.Height, battleGpu, renderPhase, trace);
+                if (readThreadCycles && DiagnosticThreadCycleCounter.TryRead(out uint endThread, out ulong endCycles) && endThread == thread && endCycles >= cycles)
+                {
+                    trace!.Frame.RenderThreadCycles = endCycles - cycles;
+                }
+            }
+            finally
+            {
+                gpuTiming?.End();
+            }
+            if (trace is not null)
+            {
+                trace.Frame.Width = size.Width;
+                trace.Frame.Height = size.Height;
+                trace.Frame.Samples = tracedGpu?.Target.MultiSampleCount ?? 0;
+                trace.Frame.TextureCacheBytes = tracedGpu?.CachedTextureBytes ?? 0;
+                trace.Frame.TextureCacheBudget = tracedGpu?.TextureCacheBudget ?? 0;
+            }
             InvalidateTexturePresentation();
             texturePresentedBattle = active;
             if (diagnosticTelemetry?.VisualChangesEnabled == true && battleGpu is not null)
@@ -663,11 +700,26 @@ internal sealed partial class RecreateGame
             battleGpu?.Abort();
             throw;
         }
+        finally
+        {
+            if (tracedGpu is not null)
+            {
+                tracedGpu.BattleTrace = null;
+                tracedGpu.ObserveTriangleBatches = observeBatches;
+                trace!.Frame.Batches = tracedGpu.TriangleBatchMetrics.Since(initialBatches);
+            }
+        }
         double renderMilliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (battleGpu is null)
         {
+            using BattleRenderTraceTiming.Scope uploadTiming = trace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
             battleTexture!.SetData(pixels);
+            if (trace is not null)
+            {
+                trace.Frame.TextureUploadCount++;
+                trace.Frame.TextureUploadBytes += pixels.Length;
+            }
         }
         metrics.Render(renderMilliseconds, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }

@@ -73,6 +73,15 @@ public static class ErrorReport
         {
             description += "\n## Environment\n" + ReportPrivacy.Text(context) + "\n";
         }
+        description += """
+
+            ## Reading the CSV
+            Each row is one interval between displayed frames. Host timings are wall clock milliseconds. Scene render is included in draw. Battle replay includes texture processing and raster work. Raster submission includes texture uploads and can also occur inside raster end. These columns overlap.
+
+            Battle rows identify the rendered arena and target size, whether the image was reused, and report draw, upload and framebuffer readback counts and sizes. Texture cache bytes and budget refer to retained GPU textures. Texture timings isolate native decoding, model texture replacement and effect texture replacement. Render-thread cycles, where available, measure CPU work during the battle renderer call.
+
+            On Direct3D 11, battle GPU timestamps can arrive after the frame they measured. Join `battle_gpu_source_frame` to `frame`. The elapsed GPU command interval can include wait time between commands. An empty GPU sample means no result was ready for that row. The status and discarded count identify unavailable measurements or a full queue. Ending the recording never waits for pending GPU queries.
+            """;
         Directory.CreateDirectory(directory);
         try
         {

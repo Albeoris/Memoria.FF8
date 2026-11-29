@@ -11,6 +11,8 @@ internal sealed partial class RecreateGame
 {
     private readonly DiagnosticHostPhaseTiming diagnosticHostPhaseTiming = new(Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_PACING") == "1", Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_NATIVE_CPU_CYCLES") == "1");
     private readonly PerformanceTrace performanceTrace = new();
+    private BattleGpuTiming? battleGpuTiming;
+    private string? traceStartContext;
     private VisualFrameRate? visualFrameRate;
     private readonly long presentationClockStarted = Stopwatch.GetTimestamp();
     private TimeSpan nextFpsLabelUpdate;
@@ -42,7 +44,8 @@ internal sealed partial class RecreateGame
             BattleSession? battle = InFf7 ? null : ActiveBattle;
             string scene = PerformanceTraceScene();
             int? fieldId = scene == "Field" ? session.State.FieldId : null;
-            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases);
+            BattleGpuTimingSample? gpuSample = battleGpuTiming?.TryRead(out BattleGpuTimingSample sample) == true ? sample : null;
+            performanceTrace.Presented(scene, fieldId, battle?.EncounterId, presentBegin, presentEnd, pacer, framePhases, gpuSample, battleGpuTiming?.Status ?? "unavailable", battleGpuTiming?.SkippedSamples ?? 0);
         }
         PresentedFrameObserver?.Invoke(presentBegin, presentEnd, pacer, phases);
         if (observePacing)
@@ -117,21 +120,56 @@ internal sealed partial class RecreateGame
         var assembly = typeof(RecreateGame).Assembly;
         var presentation = GraphicsDevice.PresentationParameters;
         string? build = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? assembly.GetName().Version?.ToString();
-        string activeMods = string.Join(", ", resourceHost?.Mods.Catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).Select(package => package.Id) ?? []);
+        string activeMods = string.Join(", ", resourceHost?.Mods.Catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).Select(package => FormattableString.Invariant($"{package.Id} ({package.Format}, priority {package.Priority})")) ?? []);
+        var adapter = RenderAdapter;
         return $"""
             Build: {build}
             Runtime: .NET {Environment.Version} ({System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture})
             Operating system: {System.Runtime.InteropServices.RuntimeInformation.OSDescription}
             Logical processors available: {Environment.ProcessorCount}
+            Server garbage collection: {System.Runtime.GCSettings.IsServerGC}
+            Game edition: {resourceHost?.Resources.Source.Edition}
+            Resource language: {resourceHost?.Resources.ResourceLanguage}
             Active mods: {activeMods}
             Graphics backend: {GraphicsHostReadiness.Backend}
-            Graphics adapter: {GraphicsDevice.Adapter.Description}
+            Graphics adapter: {adapter.Device} ({adapter.VendorId:X4}:{adapter.DeviceId:X4})
+            Graphics profile: {GraphicsDevice.GraphicsProfile}
             FFVIII scene renderer: {(options.SoftwareRenderer ? "software" : "GPU")}
+            Show FPS: {uiPreferences.ShowFps}
             Viewport: {GraphicsDevice.Viewport.Width} x {GraphicsDevice.Viewport.Height}
-            Back buffer: {presentation.BackBufferWidth} x {presentation.BackBufferHeight}, MSAA samples: {presentation.MultiSampleCount}
+            Back buffer: {presentation.BackBufferWidth} x {presentation.BackBufferHeight}, format: {presentation.BackBufferFormat}, MSAA samples: {presentation.MultiSampleCount}
+            Configured scene MSAA samples: {uiPreferences.Graphics.MsaaSamples}
             VSync: {uiPreferences.VSync}, present interval: {presentation.PresentationInterval}
             Configured frame limits (FPS): field {uiPreferences.FieldFps}, world {uiPreferences.WorldFps}, battle {uiPreferences.BattleFps}, menu {uiPreferences.MenuFps}
             """;
+    }
+
+    private void StartPerformanceTraceDiagnostics()
+    {
+        traceStartContext = PerformanceTraceContext();
+        battleGpuTiming = new BattleGpuTiming(GraphicsDevice);
+    }
+
+    private string FinishPerformanceTraceDiagnostics()
+    {
+        BattleGpuTiming? gpu = battleGpuTiming;
+        StopBattleGpuTiming();
+        string endContext = PerformanceTraceContext();
+        string context = traceStartContext is { } start && start != endContext
+            ? $"Recording start:\n{start}\n\nRecording end:\n{endContext}"
+            : endContext;
+        traceStartContext = null;
+        return FormattableString.Invariant($"""
+            {context}
+            Battle GPU timestamps: {gpu?.Status ?? "unavailable"}
+            Battle GPU samples discarded: {gpu?.SkippedSamples ?? 0}
+            """);
+    }
+
+    private void StopBattleGpuTiming()
+    {
+        battleGpuTiming?.Dispose();
+        battleGpuTiming = null;
     }
 
     private void DrawFps(Rectangle bounds)

@@ -31,7 +31,11 @@ internal sealed partial class RecreateGame
         }
         traceStarted = performanceTrace.Start(Path.Combine(ApplicationPaths.Current.Reports, "Performance"));
         nextTraceLabelUpdate = 0;
-        if (!traceStarted && performanceTrace.Error is { } failure)
+        if (traceStarted)
+        {
+            StartPerformanceTraceDiagnostics();
+        }
+        else if (performanceTrace.Error is { } failure)
         {
             ShowTraceFailure(failure);
         }
@@ -69,11 +73,12 @@ internal sealed partial class RecreateGame
     {
         traceStarted = false;
         performanceTrace.Stop();
+        string context = FinishPerformanceTraceDiagnostics();
         if (performanceTrace.FilePath is { } path)
         {
             traceReportTitle = performanceTrace.Error is { } failure ? "FPS trace interrupted: " + failure : "FPS trace recorded";
             traceReport = new ErrorReportPresenter(authoringClipboard.Copy);
-            traceReport.ShowPerformanceReport(path, PerformanceTraceScene(), CloseTraceReport, PerformanceTraceContext());
+            traceReport.ShowPerformanceReport(path, PerformanceTraceScene(), CloseTraceReport, context);
             SetTraceModalPause();
         }
     }

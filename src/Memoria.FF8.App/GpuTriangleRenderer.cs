@@ -73,9 +73,15 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private int height;
     private const int MaximumCachedTextures = 512;
     private const long MaximumCachedTextureBytes = 256L * 1024 * 1024;
+    private const long MaximumBattleCachedTextureBytes = 512L * 1024 * 1024;
 
     public GpuTriangleRenderer(GraphicsDevice device) : this(device, MaximumCachedTextures, MaximumCachedTextureBytes)
     {
+    }
+
+    internal static GpuTriangleRenderer CreateBattleRenderer(GraphicsDevice device)
+    {
+        return new GpuTriangleRenderer(device, MaximumCachedTextures, MaximumBattleCachedTextureBytes);
     }
 
     internal GpuTriangleRenderer(GraphicsDevice device, int maximumCachedTextures, long maximumCachedTextureBytes)
@@ -104,6 +110,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal int FrameTextureUploads { get; private set; }
     internal bool ObserveTriangleBatches { get; set; }
     internal GpuTriangleBatchMetrics TriangleBatchMetrics { get; private set; }
+    internal BattleRenderTraceTiming? BattleTrace { get; set; }
+    internal long CachedTextureBytes => cachedTextureBytes;
+    internal long TextureCacheBudget => maximumCachedTextureBytes;
 
     internal void InvalidatePresentation()
     {
@@ -112,6 +121,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     public void Begin(int width, int height, Vector4N clearColor, float clearDepth = 1)
     {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.RasterBegin) ?? default;
         DrainDiscardedPublicationTextures();
         if (active)
         {
@@ -193,6 +203,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             throw new InvalidOperationException("Active framebuffer capture requires a current triangle scene.");
         }
         Flush(FlushReason.Capture);
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
         int pixelCount = checked(width * height);
         if (captureColors.Length != pixelCount)
         {
@@ -205,7 +216,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             // Unbinding resolves multisampled color before readback. PreserveContents keeps the scene available for subsequent draws.
             device.SetRenderTarget(null);
             workingTarget.GetData(colors);
-            NativeBattleTelemetry.Record(2003, NativeBattleTrafficKind.GpuReadback, checked((long)colors.Length * 4));
+            RecordReadback(colors.Length);
         }
         catch (InvalidOperationException)
         {
@@ -233,6 +244,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             throw new InvalidDataException("Framebuffer centre capture dimensions must identify the active raster target.");
         }
         Flush(FlushReason.Capture);
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.Readback) ?? default;
         UnbindTerrain();
         PrepareCentreCapture(destinationWidth, destinationHeight);
         int pixelCount = checked(destinationWidth * destinationHeight);
@@ -278,7 +290,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             centreCaptureEffect.Parameters["CurrentTexture"].SetValue((Texture2D?)null);
             device.SetRenderTarget(null);
             centreCaptureTarget!.GetData(colors);
-            NativeBattleTelemetry.Record(2003, NativeBattleTrafficKind.GpuReadback, checked((long)colors.Length * 4));
+            RecordReadback(colors.Length);
         }
         catch (InvalidOperationException)
         {
@@ -411,12 +423,18 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             return;
         }
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.RasterSubmit) ?? default;
         try
         {
             UnbindTerrain();
             streamBuffer ??= new(device, vertices[0].VertexDeclaration, vertices.Length, BufferUsage.WriteOnly);
             streamBuffer.SetData(vertices, 0, vertexCount, SetDataOptions.Discard);
-            NativeBattleTelemetry.Record(2001, NativeBattleTrafficKind.GpuUpload, checked((long)vertexCount * vertices[0].VertexDeclaration.VertexStride));
+            long bytes = checked((long)vertexCount * vertices[0].VertexDeclaration.VertexStride);
+            NativeBattleTelemetry.Record(2001, NativeBattleTrafficKind.GpuUpload, bytes);
+            if (BattleTrace is { } trace)
+            {
+                trace.Frame.VertexUploadBytes += bytes;
+            }
             if (ObserveTriangleBatches)
             {
                 TriangleBatchMetrics = TriangleBatchMetrics with { VertexUploads = TriangleBatchMetrics.VertexUploads + 1 };
@@ -587,6 +605,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     public void End()
     {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.RasterEnd) ?? default;
         if (!active)
         {
             throw new InvalidOperationException("No triangle scene is active.");
@@ -654,9 +673,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             recentTextures.AddLast(node);
             if (refresh)
             {
-                node.Value.Texture.SetData(image.Pixels);
-                NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, checked((long)image.Pixels.Length * 4));
-                FrameTextureUploads++;
+                UploadTexture(node.Value.Texture, image);
             }
             return node.Value.Texture;
         }
@@ -669,9 +686,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             {
                 WeakReference<PixelImage> owner = new(image);
                 UnbindTexture(retained);
-                retained.SetData(image.Pixels);
-                NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, bytes);
-                FrameTextureUploads++;
+                UploadTexture(retained, image);
                 textures.Add(image, reusable);
                 reusable.Value = new(owner, retained, bytes);
                 recentTextures.Remove(reusable);
@@ -693,15 +708,13 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         Texture2D texture = new(device, image.Width, image.Height, false, SurfaceFormat.Color);
         try
         {
-            texture.SetData(image.Pixels);
+            UploadTexture(texture, image);
         }
         catch
         {
             texture.Dispose();
             throw;
         }
-        NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, checked((long)image.Pixels.Length * 4));
-        FrameTextureUploads++;
         if (cacheable)
         {
             textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes)));
@@ -713,6 +726,31 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             transientTexture = texture;
         }
         return texture;
+    }
+
+    private void UploadTexture(Texture2D texture, PixelImage image)
+    {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
+        texture.SetData(image.Pixels);
+        long bytes = checked((long)image.Pixels.Length * 4);
+        NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, bytes);
+        FrameTextureUploads++;
+        if (BattleTrace is { } trace)
+        {
+            trace.Frame.TextureUploadCount++;
+            trace.Frame.TextureUploadBytes += bytes;
+        }
+    }
+
+    private void RecordReadback(int pixelCount)
+    {
+        long bytes = checked((long)pixelCount * 4);
+        NativeBattleTelemetry.Record(2003, NativeBattleTrafficKind.GpuReadback, bytes);
+        if (BattleTrace is { } trace)
+        {
+            trace.Frame.ReadbackCount++;
+            trace.Frame.ReadbackBytes += bytes;
+        }
     }
 
     private LinkedListNode<CachedTexture>? FindOrphanedTexture(int? width = null, int? height = null)

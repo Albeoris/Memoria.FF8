@@ -35,6 +35,8 @@ The game writes the CSV while recording. If it closes before the report opens, l
 
 The CSV has one row per interval between presented frames. Compare `interval_ms` with the target frame duration (16.7 ms at 60 FPS). Use the scene and field or encounter ID to locate the slowdown. Update and draw timings include their respective subphases. Present time includes time waiting for the graphics backend. Pacing wait measures time the host spends waiting for its frame limit, and GC pause measures the change in process-wide garbage collection pause time. The ZIP also records the graphics adapter, renderer, resolution, VSync and configured frame limits.
 
+Battle rows include the arena, actual render target and MSAA, scene reuse, and the time spent preparing and replaying the scene. They also include texture decoding and replacements, raster submission, GPU uploads and framebuffer readbacks. Direct3D 11 records GPU command intervals asynchronously. Match `battle_gpu_source_frame` to `frame` to find the measured frame. The report explains which timings overlap and how to read missing GPU samples.
+
 ## Gameplay rules
 
 One editor contains three pages: **Rewards & Draw**, **Magic & damage**, and **Rare Item & Scan**. Numeric fields open a keypad and also accept keyboard input. Previous/Next keeps the draft; Apply commits it and Cancel discards it. Save the game to retain applied values. An active battle keeps its captured rules until it ends.

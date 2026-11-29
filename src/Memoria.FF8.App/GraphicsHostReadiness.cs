@@ -17,6 +17,7 @@ internal sealed class GraphicsHostReadiness
     private readonly GraphicsHostCapabilities capabilities;
     private readonly GraphicsDevice device;
     internal bool FirstFramePresented { get; private set; }
+    internal (string Device, int VendorId, int DeviceId) RenderAdapter => (capabilities.Device, capabilities.VendorId, capabilities.DeviceId);
 
     internal static T Initialize<T>(Func<T> initialize)
     {

@@ -140,7 +140,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (!options.SoftwareRenderer)
         {
             fieldGpu = GraphicsHostReadiness.Initialize(() => new GpuTriangleRenderer(GraphicsDevice));
-            battleGpu = GraphicsHostReadiness.Initialize(() => new GpuTriangleRenderer(GraphicsDevice));
+            battleGpu = GraphicsHostReadiness.Initialize(() => GpuTriangleRenderer.CreateBattleRenderer(GraphicsDevice));
         }
         resourceHost.PrepareTexturePublication = PrepareTexturePublication;
         if (options.BattleTestPath is not null)
@@ -1992,6 +1992,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (disposing)
         {
             performanceTrace.Stop();
+            StopBattleGpuTiming();
             tracePrompt.Dispose();
             traceReport?.Dispose();
             ff7Scene?.Dispose();
