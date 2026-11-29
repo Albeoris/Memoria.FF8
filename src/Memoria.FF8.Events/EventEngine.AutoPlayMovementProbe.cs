@@ -8,6 +8,7 @@ public sealed partial class EventEngine
 {
     public bool AutoPlayFastMovement { get; set; }
     private float autoPlayMovementDistance;
+    private bool observingAutoPlayMovement;
 
     public bool HasAutoPlayHeldContact(int objectId)
     {
@@ -179,8 +180,13 @@ public sealed partial class EventEngine
             return 0;
         }
         int fast = (int)Math.Min(7929 * PlayerMovementSpeed.AutoPlayTranslationMultiplier, Math.Min(speed * PlayerMovementSpeed.AutoPlayTranslationMultiplier, targetDistance * 256));
+        return CanCombineNativePlayerStrides(player, position, fast) ? fast : 0;
+    }
+
+    private bool CanCombineNativePlayerStrides(ActorState player, FieldFixedPosition position, int totalSpeed)
+    {
         Vector2 current = new(position.X / 4096f, position.Y / 4096f);
-        float translation = fast / 256f;
+        float translation = totalSpeed / 256f;
         float contactReach = translation + player.PushRadius + 2;
         bool NearLine(Vector3 start, Vector3 end)
         {
@@ -195,13 +201,13 @@ public sealed partial class EventEngine
         }
         if (InfGateways.Any(gate => gate.Destination.FieldId != 0x7FFF && NearLine(gate.Start, gate.End)) || InfAreaTriggers.Any(area => area.AreaIndex != 0xFF && NearArea(area)))
         {
-            return 0;
+            return false;
         }
         foreach (ActorState actor in actors)
         {
             if (actor.LineEnabled && (actor.LineContact || actor.LineStart is not Vector3 start || actor.LineEnd is not Vector3 end || NearLine(start, end)))
             {
-                return 0;
+                return false;
             }
         }
         foreach (int objectId in Scene.NativeActorObjectIds)
@@ -214,10 +220,10 @@ public sealed partial class EventEngine
             float reach = contactReach + (player.PushRadius + peer.PushRadius) / 2f;
             if (!(Vector2.DistanceSquared(current, new(peer.X, peer.Y)) > reach * reach))
             {
-                return 0;
+                return false;
             }
         }
-        return fast;
+        return true;
     }
 
     private int AutoPlayMovementProbeSpeed
@@ -228,8 +234,7 @@ public sealed partial class EventEngine
             // pulses, rather than retaining a preceding Cancel's sampled walk bit.
             var input = ButtonInput ?? throw new NotSupportedException("Autoplay walking requires the native input sampler.");
             ushort held = services.InputConfiguration?.Map((ushort)(input.PhysicalHeld | input.PendingPulse)) ?? throw new NotSupportedException("Autoplay walking requires the native input configuration.");
-            int speed = GetNativePlayerMovementSpeed(!Scene.RunEnabled || (held & 0x10) != 0);
-            return services.IsMoviePlaying ? speed : Memoria.FF8.Runtime.PlayerMovementSpeed.Scale(speed, EffectivePlayerMovementSpeedPercent);
+            return GetNativePlayerMovementSpeed(!Scene.RunEnabled || (held & 0x10) != 0);
         }
     }
 
@@ -335,7 +340,9 @@ public sealed partial class EventEngine
         bool? accepted = null;
         int? gateway = null;
         float previousDistance = autoPlayMovementDistance;
+        bool previousObservation = observingAutoPlayMovement;
         autoPlayMovementDistance = targetDistance;
+        observingAutoPlayMovement = true;
         NativePlayerMovementProcessed = value =>
         {
             accepted = value;
@@ -356,6 +363,7 @@ public sealed partial class EventEngine
             NativePlayerMovementProcessed = previousMovement;
             observeInfGatewayAdmission = previousGateway;
             autoPlayMovementDistance = previousDistance;
+            observingAutoPlayMovement = previousObservation;
         }
     }
 }

@@ -23,10 +23,22 @@ public static class NativePlayerMovementAdapter
             return query.HasActorCollision?.Invoke(new NativePlayerGroundProbe(probe.FixedX, probe.FixedY, probe.NativeHeight!.Value)) == true;
         }
         FieldNativeMovementResult result = FieldNativeMovementProbe.Resolve(field.Walkmesh, request, scene.LockedTriangles, HasCollision);
+        // Each extra stride starts at the original fixed-point endpoint.
+        // Leave steering, triangle changes and blocked probes to their own callback.
+        for (int stride = 1; stride < query.StrideCount && IsStraightInteriorStep(result, request); stride++)
+        {
+            FieldNativeMovementRequest next = request with { FixedX = result.FixedX, FixedY = result.FixedY, FixedZ = result.FixedZ, EarlyRetryState = 0 };
+            FieldNativeMovementResult candidate = FieldNativeMovementProbe.Resolve(field.Walkmesh, next, scene.LockedTriangles, HasCollision);
+            if (!IsStraightInteriorStep(candidate, next))
+            {
+                break;
+            }
+            result = candidate;
+        }
         // A triangle is convex. If the first ordinary step and the accelerated
         // endpoint have the same clear center and fans in this triangle, the
         // intermediate movement stays inside it without crossing an edge.
-        if (scene.MovieActors?.Active != true && query.FastSpeed > query.Speed && query.FastSpeed <= 7929 * PlayerMovementSpeed.AutoPlayTranslationMultiplier && IsStraightInteriorStep(result, request))
+        if (query.StrideCount == 1 && scene.MovieActors?.Active != true && query.FastSpeed > query.Speed && query.FastSpeed <= 7929 * PlayerMovementSpeed.AutoPlayTranslationMultiplier && IsStraightInteriorStep(result, request))
         {
             FieldNativeMovementResult fast = FieldNativeMovementProbe.Resolve(field.Walkmesh, request with { Speed = query.FastSpeed }, scene.LockedTriangles, HasCollision);
             if (IsStraightInteriorStep(fast, request))
@@ -61,7 +73,12 @@ public static class NativePlayerMovementAdapter
         {
             return false;
         }
-        // Movie callbacks already compensate for cadence and do not scale player translation.
-        return scene.MovieActors?.Active == true ? query.Speed is 5392 or 15859 : query.Speed == PlayerMovementSpeed.Scale(2696, query.SpeedPercent) || query.Speed == PlayerMovementSpeed.Scale(7929, query.SpeedPercent);
+        // Movie callbacks already compensate for their own cadence.
+        if (scene.MovieActors?.Active == true)
+        {
+            return query.StrideCount == 1 && query.Speed is 5392 or 15859;
+        }
+        int maximumStrides = (query.SpeedPercent + 99) / 100;
+        return query.StrideCount >= 1 && query.StrideCount <= maximumStrides && query.Speed is 2696 or 7929;
     }
 }

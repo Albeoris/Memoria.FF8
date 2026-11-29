@@ -74,7 +74,7 @@ public sealed class PlayerControlledFieldMovementSpeedTests
             var scriptedEnd = (restoredPlayer.X, restoredPlayer.Y);
             Assert.NotNull(world.Events.FieldFade);
             Assert.NotEqual(4, world.Events.FieldFade.Physical.Mode);
-            Assert.True(world.Apply(new(PlayerActionKind.Move, Horizontal: 1)).Accepted);
+            Assert.True(world.Apply(new(PlayerActionKind.Move, Horizontal: 1, Frames: 2)).Accepted);
             Assert.Null(world.Events.LastFault);
             Assert.NotEqual(scriptedEnd, (restoredPlayer.X, restoredPlayer.Y));
         }

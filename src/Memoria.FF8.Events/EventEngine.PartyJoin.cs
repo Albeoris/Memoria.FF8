@@ -484,16 +484,15 @@ public sealed partial class EventEngine
 
     private int GetNativePlayerMovementSpeed(bool walking) => unchecked((short)((walking ? 69020 : 203000) * (services.IsMoviePlaying ? 2 : 1) * 20 >> 9));
 
-    private (WalkmeshPosition Position, FieldFixedPosition FixedPosition, int Direction, int[] PushContacts, bool NativeMovement, FieldFixedPosition? TriggerPosition, bool MovementSucceeded) ResolveNativePartyPlayerStep(ActorState player, Vector2 axes)
+    private (WalkmeshPosition Position, FieldFixedPosition FixedPosition, int Direction, int[] PushContacts, bool NativeMovement, FieldFixedPosition? TriggerPosition, bool MovementSucceeded) ResolveNativePartyPlayerStep(ActorState player, Vector2 axes, int strideCount)
     {
         FieldFixedPosition current = ReadNativePartyPlayerPosition(player);
         int direction = (byte)(NativePartyDirection(0, 0, (int)(axes.X * 4096), (int)(axes.Y * 4096)) + InputAxisDirection + PlayerInputDirectionOffset);
-        int speed = services.IsMoviePlaying ? NativePlayerMovementSpeed : Memoria.FF8.Runtime.PlayerMovementSpeed.Scale(NativePlayerMovementSpeed, EffectivePlayerMovementSpeedPercent);
         if (ResolveNativePlayerMovement is null || CanUseNativePlayerMovement?.Invoke(player) != true)
         {
             throw new NotSupportedException("Native party player movement requires the certified native adapter; flat fallback is unsupported.");
         }
-        return ResolveCertifiedNativePlayerStep(player, current, direction, speed);
+        return ResolveCertifiedNativePlayerStep(player, current, direction, NativePlayerMovementSpeed, strideCount);
     }
 
     private FieldFixedPosition ReadNativePartyPlayerPosition(ActorState player)

@@ -21,12 +21,12 @@ public sealed class NativePlayerMovementSpeedTests
     [MemberData(nameof(ConfiguredSpeeds))]
     public void EveryConfiguredWalkAndRunSpeedUsesTheRealNativeAdapter(int percent, int nativeSpeed)
     {
-        short speed = checked((short)(nativeSpeed * percent / 100));
-        NativePlayerMovementResult? result = NativePlayerMovementAdapter.Resolve(Field(), Scene(), Query(speed, percent));
+        int strideCount = (percent + 99) / 100;
+        NativePlayerMovementResult? result = NativePlayerMovementAdapter.Resolve(Field(), Scene(), Query((short)nativeSpeed, percent) with { StrideCount = strideCount });
 
         Assert.NotNull(result);
         Assert.True(result.Accepted);
-        Assert.Equal(250 * 4096 + 16 * speed, result.FixedX);
+        Assert.Equal(250 * 4096 + 16 * nativeSpeed * strideCount, result.FixedX);
         Assert.Equal(250 * 4096, result.FixedY);
         Assert.Equal(40 * 4096, result.FixedZ);
         Assert.Equal(0, result.Triangle);
@@ -49,8 +49,8 @@ public sealed class NativePlayerMovementSpeedTests
     }
 
     [Theory]
-    [InlineData(150, 2696)]
-    [InlineData(150, 7929)]
+    [InlineData(150, 4044)]
+    [InlineData(150, 11893)]
     [InlineData(150, 4043)]
     [InlineData(150, 4045)]
     [InlineData(150, 11892)]
@@ -99,6 +99,23 @@ public sealed class NativePlayerMovementSpeedTests
         Assert.Equal(query.FixedY, result.FixedY);
         Assert.Equal(query.Triangle, result.Triangle);
         Assert.Single(result.Proposals);
+    }
+
+    [Fact]
+    public void EnhancedMovementStopsCombiningBeforeTheNextNativeCollision()
+    {
+        NativePlayerMovementQuery query = Query(7929, 300) with
+        {
+            StrideCount = 3,
+            HasActorCollision = probe => probe.FixedX >= 345 * 4096
+        };
+        NativePlayerMovementResult first = Assert.IsType<NativePlayerMovementResult>(NativePlayerMovementAdapter.Resolve(Field(), Scene(), query));
+        Assert.True(first.Accepted);
+        Assert.Equal(query.FixedX + 16 * query.Speed, first.FixedX);
+        NativePlayerMovementResult next = Assert.IsType<NativePlayerMovementResult>(NativePlayerMovementAdapter.Resolve(Field(), Scene(), query with { FixedX = first.FixedX }));
+        Assert.False(next.Accepted);
+        Assert.Equal(first.FixedX, next.FixedX);
+        Assert.Contains(Assert.Single(next.ProposalGroundProbes!), probe => probe.ActorCollision);
     }
 
     private static NativePlayerMovementQuery Query(short speed, int percent)

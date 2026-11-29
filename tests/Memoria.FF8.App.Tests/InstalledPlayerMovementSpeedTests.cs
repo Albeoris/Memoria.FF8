@@ -47,11 +47,21 @@ public sealed class InstalledPlayerMovementSpeedTests
         PlayerAction move = new(PlayerActionKind.Move, Horizontal: -1);
         FieldFixedPosition before = world.Events.Scene.NativePlayerPosition!;
         Assert.True(world.Apply(move).Accepted);
-        Assert.NotNull(actual);
-        Assert.Equal(percent, actual.SpeedPercent);
-        int speed = PlayerMovementSpeed.Scale(walking ? 2696 : 7929, percent);
-        Assert.Equal(speed, actual.Speed);
-        Assert.Equal(percent == 300 && !walking ? before : new FieldFixedPosition(before.X + 16 * speed, before.Y, before.Z), world.Events.Scene.NativePlayerPosition);
+        if (percent == 50)
+        {
+            Assert.Null(actual);
+            Assert.Equal(before, world.Events.Scene.NativePlayerPosition);
+        }
+        else
+        {
+            Assert.NotNull(actual);
+            Assert.Equal(percent, actual.SpeedPercent);
+            Assert.Equal(walking ? 2696 : 7929, actual.Speed);
+            int delta = world.Events.Scene.NativePlayerPosition!.X - before.X;
+            int strideLength = 16 * actual.Speed;
+            Assert.InRange(delta, strideLength, strideLength * actual.StrideCount);
+            Assert.Equal(0, delta % strideLength);
+        }
         Assert.Equal(1181, world.Events.Frame);
         Assert.Null(world.Events.LastFault);
 
