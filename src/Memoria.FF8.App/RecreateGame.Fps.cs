@@ -11,6 +11,7 @@ internal sealed partial class RecreateGame
 {
     private readonly DiagnosticHostPhaseTiming diagnosticHostPhaseTiming = new(Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_PACING") == "1", Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_NATIVE_CPU_CYCLES") == "1");
     private readonly PerformanceTrace performanceTrace = new();
+    private readonly FrameCostSummary? frameCosts = FrameCostSummary.FromEnvironment();
     private BattleGpuTiming? battleGpuTiming;
     private string? traceStartContext;
     private VisualFrameRate? visualFrameRate;
@@ -39,6 +40,11 @@ internal sealed partial class RecreateGame
         using DiagnosticHostPhaseTiming.Scope postPresentTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.PostPresent);
         long visualTimestamp = diagnosticTelemetry?.VisualChangesEnabled == true ? Stopwatch.GetTimestamp() : 0;
         PresentationPacerObservation pacer = observePacing ? presentationPacer.TimingObservation : default;
+        if (frameCosts is not null && phases is { } costs)
+        {
+            SceneKind scene = session.State.Scene;
+            frameCosts.Presented(presentEnd, costs, scene, scene == SceneKind.Field ? session.State.FieldId : null, InFf7 ? null : ActiveBattle);
+        }
         if (performanceTrace.IsRecording && phases is { } framePhases)
         {
             BattleSession? battle = InFf7 ? null : ActiveBattle;

@@ -162,7 +162,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void Update(GameTime gameTime)
     {
-        diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording;
+        diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
         physicalInput.BeginFrame();
