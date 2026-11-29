@@ -7,7 +7,7 @@ internal static class OriginalSaveLocation
     public static IReadOnlyList<string> FindCandidates(string? documentsDirectory = null, string? gameDirectory = null)
     {
         string documents = documentsDirectory ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
-        if (string.IsNullOrWhiteSpace(documents))
+        if (string.IsNullOrWhiteSpace(documents) || gameDirectory is not null && string.IsNullOrWhiteSpace(gameDirectory))
         {
             return [];
         }

@@ -26,6 +26,8 @@ public sealed class OriginalSaveEditionTests : IDisposable
         Directory.CreateDirectory(Path.Combine(remasteredRoot, "Steam", "unrelated", "game_data", "user", "saves"));
         Directory.CreateDirectory(Path.Combine(remasteredRoot, "Steam", "222"));
         Assert.Equal(new[] { classic }, OriginalSaveLocation.FindCandidates(documents));
+        Assert.Empty(OriginalSaveLocation.FindCandidates(documents, ""));
+        Assert.Empty(OriginalSaveLocation.FindCandidates(documents, " "));
         Assert.Equal(new[] { classic }, OriginalSaveLocation.FindCandidates(documents, Installation(false)));
         Assert.Equal(new[] { gog, steam }, OriginalSaveLocation.FindCandidates(documents, Installation(true)));
         Assert.False(Directory.Exists(Path.Combine(remasteredRoot, "Steam", "222", "game_data")));

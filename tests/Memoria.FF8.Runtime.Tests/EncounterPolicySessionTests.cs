@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -13,7 +14,7 @@ public sealed class EncounterPolicySessionTests
         BattleSession battle = Create(doubleActive);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(1ul, battle.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
         Assert.Equal(expectedCasts, battle.Events.Count(entry => entry.Kind == "Scan" && entry.ActorId == "enemy"));
@@ -32,10 +33,9 @@ public sealed class EncounterPolicySessionTests
         BattleSession battle = Create(true);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
-        BattleSnapshot snapshot = battle.Capture();
-        BattleSession restored = BattleSession.Restore(snapshot);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(battle.ReadDefinition().EncounterMod!.GenerationIdentity, restored.ReadDefinition().EncounterMod!.GenerationIdentity);
         Assert.Equal(1ul, restored.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
         Assert.Equal(2ul, restored.EncounterPolicies.Cursors["enemy"].NextOwnTurn);
@@ -48,25 +48,63 @@ public sealed class EncounterPolicySessionTests
     public void EnemyPolicyReflectionPreservesCasterMainTurnAndRepeatCountAcrossSnapshot(bool doubleActive, int casts)
     {
         BattleSession battle = Create(doubleActive, true);
+        NativeBattleRandomState initialRandom = battle.Capture().Random!;
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "Reflect"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(casts, battle.Events.Count(entry => entry.Kind == "Reflect"));
         Assert.Equal(casts, battle.Events.Count(entry => entry.Kind == "Damage" && entry.ActorId == "enemy" && entry.TargetId == "enemy"));
         Assert.Equal(1000, battle.Combatants.Single(actor => actor.Id == "party").CurrentHp);
-        Assert.Equal(casts * 2, battle.Presentation!.NativeActionPackets.ActionCount);
+        NativeBattleActionPacketsState packets = battle.Presentation!.NativeActionPackets;
+        Assert.Equal(casts * 2, packets.ActionCount);
+        NativeBattleActionHeaderSlot[] headers = packets.PublishedHeaders().Select(entry => entry.Slot).ToArray();
+        Assert.Equal(Enumerable.Repeat((byte)2, casts).Concat(Enumerable.Repeat((byte)247, casts)), headers.Select(header => header.Command));
         if (doubleActive)
         {
-            Assert.Equal((byte)1, battle.Presentation!.NativeActionPackets.ExportRetained().Headers[0].ReadOriginalByte(17));
+            Assert.Equal((byte)1, headers[0].ReadRepeatModeMinusOne());
+            Assert.Equal((byte)1, headers[casts].ReadRepeatModeMinusOne());
+            var caster = new BattleEnemyActorModel(new("enemy"));
+            var reflector = new BattlePartyActorModel(new("party"));
+            Assert.All(headers.Skip(casts), header =>
+            {
+                Assert.Equal(caster, header.Caster);
+                Assert.Equal(reflector, header.Source);
+            });
+
+            NativeBattleRandomState expected = initialRandom.Draw(out _).Draw(out _);
+            for (int cast = 0; cast < casts; cast++)
+            {
+                byte roll;
+                do
+                {
+                    expected = expected.Draw(out roll);
+                }
+                while (roll % NativeBattleSlots.EnemyCount != 0);
+            }
+            BattleCombatant enemy = battle.Combatants.Single(actor => actor.Id == "enemy");
+            int[] damage = new int[casts];
+            for (int cast = 0; cast < casts; cast++)
+            {
+                expected = expected.Draw(out byte roll);
+                damage[cast] = NativeBattleDamage.Magic(enemy.Magic, enemy.Spirit, 10, roll, true, battle.Difficulty);
+            }
+            Assert.Equal(damage, battle.Events.Where(entry => entry.Kind == "Damage").Select(entry => entry.Amount));
+            Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(battle.Capture().Random));
         }
-        BattleSnapshot snapshot = battle.Capture();
-        BattleSession restored = BattleSession.Restore(snapshot);
+        int priorEvents = battle.Events.Count;
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(battle.Combatants.Single(actor => actor.Id == "enemy").CurrentHp, restored.Combatants.Single(actor => actor.Id == "enemy").CurrentHp);
         Assert.Equal(1ul, restored.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
         Assert.Empty(restored.Combatants.Single(actor => actor.Id == "enemy").MagicStocks);
-        restored.Tick();
+        for (int callback = 0; callback < 20 && restored.ActiveAction is not null; callback++)
+        {
+            StepHosted(restored);
+        }
+        Assert.Null(restored.ActiveAction);
         Assert.Equal(casts, restored.Events.Count(entry => entry.Kind == "Reflect"));
+        Assert.Equal(Enumerable.Repeat("party", casts).Concat(Enumerable.Repeat("enemy", casts)), restored.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy").Select(entry => entry.TargetId));
+        Assert.Single(restored.Events.Skip(priorEvents), entry => entry.Kind == "ActionComplete" && entry.ActorId == "enemy");
     }
 
     [Fact]
@@ -78,44 +116,45 @@ public sealed class EncounterPolicySessionTests
             EncounterMod = null,
             Combatants = source.Combatants.Select(actor => actor.Id == "enemy" ? actor with { NativeAi = null, Abilities = [BattleAbility.Magic], MagicStocks = [new(1, 1)] } : actor).ToArray()
         };
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal);
         battle.QueueAction("enemy", "party", BattleAbility.Magic, 1);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "Reflect"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Single(battle.Events, entry => entry.Kind == "Reflect");
-        Assert.True(battle.QueuedActions.Any(command => command.NativeQueuedCommand == 247 && command.FreeNativeMagic) || battle.ActiveAction is { NativeQueuedCommand: 247, FreeNativeMagic: true });
-        BattleSnapshot snapshot = battle.Capture();
-        BattleSession restored = BattleSession.Restore(snapshot);
+        AssertReflectedInvocation(battle);
+        BattleSession restored = battle.ForkForContinuation();
+        AssertReflectedInvocation(restored);
         Assert.Single(restored.Events, entry => entry.Kind == "Damage" && entry.ActorId == "enemy" && entry.TargetId == "enemy");
-        restored.Tick();
+        StepHosted(restored);
         Assert.Single(restored.Events, entry => entry.Kind == "Reflect");
     }
     [Fact]
     public void EnemyOrdinaryMagicCannotClaimThePlayerFreeMagicSnapshotFlag()
     {
-        BattleSession battle = Create(false);
-        for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
+        BattleDefinition source = Create(false).ReadDefinition();
+        BattleDefinition definition = source with
         {
-            battle.Tick();
-        }
-        BattleSnapshot snapshot = battle.Capture();
-        Assert.True(snapshot.QueuedActions.Any(command => command.NativeQueuedCommand == 2) || snapshot.ActiveAction?.NativeQueuedCommand == 2);
-        BattleSnapshot invalid = snapshot with
-        {
-            QueuedActions = snapshot.QueuedActions.Select(command => command.NativeQueuedCommand == 2 ? command with { FreeNativeMagic = true } : command).ToArray(),
-            ActiveAction = snapshot.ActiveAction?.NativeQueuedCommand == 2 ? snapshot.ActiveAction with { FreeNativeMagic = true } : snapshot.ActiveAction
+            EncounterMod = null,
+            Combatants = source.Combatants.Select(actor => actor.Id == "enemy" ? actor with { NativeAi = null, Abilities = [BattleAbility.Magic], MagicStocks = [new(50, 1)] } : actor).ToArray()
         };
-        Assert.Contains("free magic", Assert.Throws<InvalidDataException>(() => BattleSession.Restore(invalid)).Message);
+        BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal);
+        battle.QueueAction("enemy", "party", BattleAbility.Magic, 50);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        BattleAttackCommand command = Assert.Single(snapshot.QueuedActions);
+        Assert.Equal((byte)2, command.NativeQueuedCommand);
+        BattleSnapshot invalid = snapshot with { QueuedActions = [command with { FreeNativeMagic = true }] };
+        Assert.Contains("free magic", Assert.Throws<InvalidDataException>(() => RestoreHosted(invalid)).Message);
     }
+
     [Theory]
     [InlineData("Protect", 0x20u)]
     [InlineData("Shell", 0x40u)]
     [InlineData("Regen", 0x10u)]
     [InlineData("Reflect", 0x80u)]
     [InlineData("Haste", 2u)]
-    public void NamedFamilyStatusesExcludeUnrelatedFourthActor(string spellName, uint status)
+    public void NamedFamilyStatusesExcludeUnrelatedFourthActorAndHasteSelectsAnAlly(string spellName, uint status)
     {
         BattleDefinition source = Create(false).ReadDefinition();
         BattleNativeAction spell = source.NativeActions[0] with { AttackType = 2, StatusAttack = 255, Statuses1 = status, TargetFlags = 16, MagicId = 0 };
@@ -129,10 +168,10 @@ public sealed class EncounterPolicySessionTests
             NativeBattleRandomState.Initialize(value).Draw(out byte draw);
             return draw % 4 == 2;
         });
-        BattleSession battle = new(source with { NativeStatusRules = new(0, Enumerable.Repeat((byte)30, 14).ToImmutableArray()), NativeSeed = seed, Combatants = actors, NativeActions = [spell], ActionDefinitions = [new(BattleAbility.Magic, spell.ActionId, spellName, BattleActionEffect.Native, 0, true) { NativeAction = spell }], EncounterMod = mod with { Policies = mod.Policies.SetItem(policy.Id, policy), Groups = mod.Groups.SetItem("family", ["original", "support", "assault"]) } }, BattleAtbMode.Normal);
+        BattleSession battle = CreateHosted(source with { NativeStatusRules = new(0, Enumerable.Repeat((byte)30, 14).ToImmutableArray()), NativeSeed = seed, Combatants = actors, NativeActions = [spell], ActionDefinitions = [new(BattleAbility.Magic, spell.ActionId, spellName, BattleActionEffect.Native, 0, true) { NativeAction = spell }], EncounterMod = mod with { Policies = mod.Policies.SetItem(policy.Id, policy), Groups = mod.Groups.SetItem("family", ["original", "scene-1", "scene-2"]) } }, BattleAtbMode.Normal);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(1ul, battle.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
         if (spellName == "Haste")
@@ -151,7 +190,7 @@ public sealed class EncounterPolicySessionTests
     }
 
     [Fact]
-    public void AcceptedSummonControlRestoresWindupAndFactualHeaderThenCompletesBoundedly()
+    public void AcceptedSummonControlSurvivesPrivateForkAndAdmitsItsModelLoad()
     {
         BattleDefinition source = Create(false).ReadDefinition();
         NativeBattleEnemyLevel level = new(1000, 10, 10, 10, 10, 10, Enumerable.Repeat(800, 8).ToArray(), [], [], 0);
@@ -159,31 +198,45 @@ public sealed class EncounterPolicySessionTests
         EncounterCompiledDefinition mod = source.EncounterMod!;
         EncounterCompiledAction action = new(EncounterCompiledActionKind.SummonGroup, [], EncounterCompiledTargetKind.Self, null, false, false, null, [new("support", "anchor")]);
         EncounterCompiledPolicy policy = new(mod.NormalActionPolicies["original"], [new("summon", 1, ulong.MaxValue, 0, action)]);
-        BattleSession battle = new(source with
+        BattleDefinition definition = source with
         {
             Combatants = source.Combatants.Select(actor => actor.Id == "enemy" ? actor with { NativeTemplate = template, Level = 1, Speed = 10, Attack = 10, Magic = 10, Defense = 10, Spirit = 10, SceneSlot = 0 } : actor).ToArray(),
             EncounterMod = mod with { Policies = mod.Policies.SetItem(policy.Id, policy), Templates = mod.Templates.SetItem("support", new("support", "original", "family", policy.Id, "arrival")) }
-        }, BattleAtbMode.Normal);
-        bool sawControl = false;
-        bool sawHeader = false;
-        for (int frame = 0; frame < 100 && battle.EncounterAllocation is null; frame++)
+        };
+        NativeBattleGraphicsResource model = new([0, 0]) { AnimationFrames = [1], ModelLoadSources = [new(0, false, 0, 1, "body", [])] };
+        BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal, (_, owner, _) => new(Assert.IsType<BattleEnemyActorModel>(owner).Actor.ActorId, 104, model) { InitialPosition = new(0, 0, 0) });
+        for (int frame = 0; frame < 40 && battle.EncounterPolicies?.PendingSummon is null; frame++)
         {
-            battle.Tick();
-            if (battle.ActiveAction?.NativeAction?.PresentationOnly == true || battle.QueuedActions.Any(command => command.NativeAction?.PresentationOnly == true))
-            {
-                sawControl = true;
-                sawHeader |= battle.Presentation?.NativeActionPackets.ActiveHeader is not null;
-                BattleSnapshot snapshot = battle.Capture();
-                battle = BattleSession.Restore(snapshot);
-                Assert.Equal(1ul, battle.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
-                Assert.Throws<InvalidDataException>(() => BattleSession.Restore(snapshot with { EncounterPolicies = snapshot.EncounterPolicies! with { PendingSummon = null } }));
-            }
+            StepHosted(battle);
         }
-        Assert.True(sawControl);
-        Assert.True(sawHeader);
-        Assert.Equal(BattleEncounterAllocationPhase.Ready, battle.EncounterAllocation!.Phase);
-        Assert.DoesNotContain(battle.Events, entry => entry.Kind == "Damage" || entry.Kind == "DamageText");
-        Assert.Equal(1000, battle.Combatants.Single(actor => actor.Id == "enemy").CurrentHp);
+        Assert.NotNull(battle.EncounterPolicies?.PendingSummon);
+        Assert.Equal(1ul, battle.EncounterPolicies!.Cursors["enemy"].CommittedTurns);
+        Assert.Null(battle.EncounterAllocation);
+
+        BattleSnapshot pending = battle.CaptureForContinuation();
+        var summon = Assert.Single(pending.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>(), invocation => invocation.Command.NativeAction?.PresentationOnly == true);
+        Assert.Equal((byte)0, summon.Header.Command);
+        Assert.Equal(mod.CastingSequence, summon.Header.Sequence);
+        Assert.Equal((ushort)9, summon.Header.Action);
+        Assert.Equal((ushort)0, summon.Header.Effect);
+        Assert.Equal(summon.HeaderReference, battle.Presentation!.NativeActionPackets.ActiveHeader);
+
+        BattleSession restored = battle.ForkForContinuation();
+        StepHosted(battle);
+        StepHosted(restored);
+        Assert.Equal(BattleEncounterAllocationPhase.Loading, restored.EncounterAllocation!.Phase);
+        Assert.Equal(battle.EncounterAllocation!.ActorIds.ToArray(), restored.EncounterAllocation.ActorIds.ToArray());
+        Assert.Equal(battle.EncounterAllocation.BatchId, restored.EncounterAllocation.BatchId);
+        Assert.Equal("support", Assert.Single(restored.EncounterAllocation.Roles));
+        Assert.DoesNotContain(restored.Events, entry => entry.Kind is "Damage" or "DamageText");
+        Assert.Equal(1000, restored.Combatants.Single(actor => actor.Id == "enemy").CurrentHp);
+
+        BattleSnapshot loading = restored.CaptureForContinuation();
+        var load = Assert.Single(loading.LogicalContinuation!.EncounterLoadAdmissions);
+        Assert.Equal(new BattleEnemyActorModel(new(Assert.Single(restored.EncounterAllocation.ActorIds))), load.Load.ModelOwner);
+        Assert.Equal((byte)104, load.Binding.ModelId);
+        Assert.NotNull(loading.PresentationContinuation!.LoadCheckpoint);
+        Assert.Throws<InvalidDataException>(() => RestoreHosted(loading with { LogicalContinuation = loading.LogicalContinuation with { EncounterLoadAdmissions = [] } }));
     }
 
     [Theory]
@@ -206,20 +259,20 @@ public sealed class EncounterPolicySessionTests
             EncounterMod = mod with
             {
                 NormalActionPolicies = mod.NormalActionPolicies.Remove("original"),
-                Templates = mod.Templates.SetItem("mirror", new("mirror", "original", "family", "mod/policy", "arrival"))
+                Templates = mod.Templates.SetItem("scene-1", new("scene-1", "original", "family", "mod/policy", "arrival"))
             }
         };
         definition = definition with { Combatants = definition.Combatants.Where(actor => opponents == 3 || actor.Id != "party-c" && (opponents == 2 || actor.Id != "party-b")).ToArray() };
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(casts, battle.Events.Count(entry => entry.Kind == "Scan" && entry.ActorId == "mirror"));
         Assert.Equal(Math.Min(casts, opponents), battle.ScanKnowledge.Observations.Length);
         Assert.Equal(casts, battle.Presentation!.NativeActionPackets.ActionCount);
         Assert.Equal(Math.Min(casts, opponents), battle.EncounterPolicies!.Cursors["mirror"].LastTargetIds.Length);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(battle.EncounterPolicies.Cursors["mirror"].LastTargetIds.ToArray(), restored.EncounterPolicies!.Cursors["mirror"].LastTargetIds.ToArray());
     }
 
@@ -236,20 +289,20 @@ public sealed class EncounterPolicySessionTests
         EncounterCompiledPolicy policy = mod.Policies["mod/policy"];
         EncounterCompiledRule rule = policy.Rules[0];
         rule = rule with { Action = rule.Action with { Target = EncounterCompiledTargetKind.GroupAllLiving, Group = "family" } };
-        BattleSession battle = new(source with
+        BattleSession battle = CreateHosted(source with
         {
             Combatants = [source.Combatants[0], original with { NativeStatus1 = originalStatus, InitialAtb = 0, NativeAi = null, SceneSlot = 0 }, original with { Id = "mirror", SceneSlot = 1 }, original with { Id = "other", InitialAtb = 0, NativeAi = null, SceneSlot = 2 }],
             EncounterMod = mod with
             {
                 NormalActionPolicies = mod.NormalActionPolicies.Remove("original"),
                 Policies = mod.Policies.SetItem(policy.Id, policy with { Rules = [rule] }),
-                Templates = mod.Templates.SetItem("mirror", new("mirror", "original", "family", policy.Id, "arrival")),
-                Groups = mod.Groups.SetItem("family", allies == 3 ? ["original", "mirror", "other"] : ["original", "mirror"])
+                Templates = mod.Templates.SetItem("scene-1", new("scene-1", "original", "family", policy.Id, "arrival")),
+                Groups = mod.Groups.SetItem("family", allies == 3 ? ["original", "scene-1", "scene-2"] : ["original", "scene-1"])
             }
         }, BattleAtbMode.Normal);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(casts, battle.Events.Count(entry => entry.Kind == "Scan"));
         Assert.Equal(Math.Min(casts, allies), battle.ScanKnowledge.Observations.Length);
@@ -268,12 +321,12 @@ public sealed class EncounterPolicySessionTests
     public void WaterDamagesItsSelectedSideEvenWhenTripleRepeatsOneRecipient(EncounterCompiledTargetKind targetKind, string recipientId)
     {
         BattleDefinition source = Create(false, true).ReadDefinition();
-        BattleNativeAction water = source.NativeActions[0] with { ActionId = 10, KernelIndex = 10, Name = "Water", Element = 64 };
+        BattleNativeAction water = source.NativeActions[0] with { ActionId = 10, KernelIndex = 10, Name = "Water", Element = 64, TargetFlags = 0x54 };
         EncounterCompiledDefinition mod = source.EncounterMod!;
         EncounterCompiledPolicy policy = mod.Policies["mod/policy"];
         EncounterCompiledRule rule = policy.Rules[0];
         rule = rule with { Action = rule.Action with { Spells = [new("Water", water, 6, true, false)], Target = targetKind } };
-        BattleSession battle = new(source with
+        BattleSession battle = CreateHosted(source with
         {
             Combatants = source.Combatants.Select(actor => actor with { NativeStatus1 = actor.IsPlayer ? 0 : 0x40000u }).ToArray(),
             NativeActions = [water],
@@ -282,7 +335,7 @@ public sealed class EncounterPolicySessionTests
         }, BattleAtbMode.Normal);
         for (int frame = 0; frame < 40 && !battle.Events.Any(entry => entry.Kind == "EncounterPolicy"); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Equal(3, battle.Events.Count(entry => entry.Kind == "Damage" && entry.ActorId == "enemy" && entry.TargetId == recipientId && entry.Amount > 0));
         Assert.DoesNotContain(battle.Events, entry => entry.Kind == "Miss" || entry.Kind == "Reflect");
@@ -303,6 +356,14 @@ public sealed class EncounterPolicySessionTests
         }
     }
 
+    private static void AssertReflectedInvocation(BattleSession battle)
+    {
+        BattleSnapshot continuation = battle.CaptureForContinuation();
+        var invocation = Assert.Single(continuation.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>(), invocation => invocation.Header.Command == 247);
+        Assert.True(invocation.Command.FreeNativeMagic);
+        Assert.Equal("enemy", invocation.Command.ActorId);
+    }
+
     private static BattleSession Create(bool doubleActive, bool reflect = false)
     {
         BattleNativeAction scan = new(2, 50, 1, 50)
@@ -311,7 +372,7 @@ public sealed class EncounterPolicySessionTests
             AttackType = 12,
             Power = 0,
             HitCount = 1,
-            TargetFlags = 0x50,
+            TargetFlags = 0x54,
             AttackFlags = 1,
             DamagePresentation = 0,
             Element = 0,
@@ -352,6 +413,6 @@ public sealed class EncounterPolicySessionTests
         string payload = reflect ? json.Replace("\"Scan\"", "\"Fire\"", StringComparison.Ordinal) : json;
         EncounterPatchComposition composition = EncounterPatchComposer.Compose(new("fixture.encounter", "Classic", ["original"]), [new("package", "gameplay/encounters/test.json", EncounterPatchDocument.Parse(payload))]);
         EncounterCompiledDefinition compiled = EncounterPolicyRuntime.Compile(composition, definition, new("fixture.encounter", "enemy", 11, 11, [8, 9, 10], true));
-        return new(definition with { EncounterMod = compiled }, BattleAtbMode.Normal);
+        return CreateHosted(definition with { EncounterMod = compiled }, BattleAtbMode.Normal);
     }
 }

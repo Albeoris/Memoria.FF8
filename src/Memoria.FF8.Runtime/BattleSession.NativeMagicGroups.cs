@@ -204,7 +204,8 @@ public sealed partial class BattleSession
         BattleActionDefinition action = slots ? ExpandedLimitDefinition(actor, command.NativeAction!) : FindAction(BattleAbility.Magic, command.ActionId);
         bool producedContacts = false;
         int firstOperation = expandedOperationCursor.Operations.Length;
-        List<NativeMagicReflectionReceipt>? reflections = actor.IsPlayer ? [] : null;
+        bool groupCasts = actor.IsPlayer || HasEncounterPolicy(actor);
+        List<NativeMagicReflectionReceipt>? reflections = groupCasts ? [] : null;
 
         //485610 produces the whole group before484180 post-action status work or pending reactions.
         if (!producingExpandedAiCallback)
@@ -257,7 +258,7 @@ public sealed partial class BattleSession
                 producedContacts |= hasContacts;
                 return completed;
             });
-            if (producedContacts && (actor.IsPlayer || HasEncounterPolicy(actor)) && !TryGroupNativeMagicCasts(firstOperation, action.NativeAction!, command: slots ? (byte)16 : (byte)2))
+            if (producedContacts && groupCasts && !TryGroupNativeMagicCasts(firstOperation, action.NativeAction!, command: slots ? (byte)16 : (byte)2))
             {
                 throw new InvalidDataException("The repeated native spell requires contiguous action headers.");
             }
