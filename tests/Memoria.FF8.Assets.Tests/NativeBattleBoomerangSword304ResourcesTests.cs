@@ -12,12 +12,19 @@ public sealed class NativeBattleBoomerangSword304ResourcesTests
     public void Original_programme_direct_meshes_sprite_and_materials_have_exact_fronts()
     {
         using GameAssets game = Open();
-        var resources = game.ReadNativeBoomerangSword304Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([304])[303];
+        NativeBattleBoomerangSword304Resources resources = Assert.IsType<NativeBattleBoomerangSword304Resources>(binding.BoomerangSword304Resources);
         resources.Validate();
         Assert.Same(resources, game.ReadNativeBoomerangSword304Resources());
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag303.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
         Assert.Equal(0x641ACu, resources.Sound);
         var source = resources.Programme;
         Assert.Equal(ProgrammeLength, source.Data.Length);
+        Assert.Equal(memory.Read(ProgrammeAddress, ProgrammeLength), source.Data.ToArray());
         Assert.Equal(4u, Dword(source.Data, 0));
         int table = checked((int)Dword(source.Data, 4));
         Assert.Equal(6u, Dword(source.Data, table));

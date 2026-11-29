@@ -10,7 +10,11 @@ public static class NativeBattleBoomerangSword304ResourcesReader
 {
     public static NativeBattleBoomerangSword304Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBoomerangSword304Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag303.tim\0")
         {
             throw new InvalidDataException("Boomerang Sword requires its original initializer texture identity.");
@@ -24,5 +28,5 @@ public static class NativeBattleBoomerangSword304ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBoomerangSword304Resources? nativeBoomerangSword304Resources;
-    public NativeBattleBoomerangSword304Resources ReadNativeBoomerangSword304Resources() => nativeBoomerangSword304Resources ??= NativeBattleBoomerangSword304ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBoomerangSword304Resources ReadNativeBoomerangSword304Resources() => nativeBoomerangSword304Resources ??= NativeBattleBoomerangSword304ResourcesReader.Read(ReadNativeMemory());
 }

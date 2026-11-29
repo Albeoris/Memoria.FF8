@@ -17,7 +17,11 @@ public sealed class NativeBattleEffect107ResourcesTests
         Assert.Equal(0x6D1320u, binding.Initializer);
         Assert.Equal(new NativeBattleEffectInitializerResource("mag106.tim", 0x2521B30), binding.InitializerResource);
         Assert.Equal("mag106.tim", binding.InitializerAsset!.Name);
-        NativeBattleEffect107Resources resources = binding.Effect107Resources!;
+        NativeBattleEffect107Resources resources = Assert.IsType<NativeBattleEffect107Resources>(binding.Effect107Resources);
+        Assert.Same(resources, assets.ReadNativeEffect107Resources());
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(assets.Resources);
+        Assert.Equal(memory.Read(NativeBattleEffect107Resources.Address, NativeBattleEffect107Resources.Length), resources.ExecutableBank.ToArray());
+        Assert.Equal(memory.Read(0x12F3068, 0x90C), resources.Animation.Data.ToArray());
         Assert.Equal(0x49421u, resources.Sound);
         Assert.Equal(0x90C, resources.Animation.Data.Length);
         Assert.Equal(new[] { 6, 8, 11, 13, 13, 9 }, resources.Sprites.Select(sprite => sprite.Bytes[8] | sprite.Bytes[9] << 8));
