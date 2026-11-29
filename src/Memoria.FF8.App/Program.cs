@@ -64,6 +64,15 @@ internal static partial class Program
             {
                 return SaveTransferCommand.Run(args[1..], import: args[0] == "--import-save");
             }
+            if (args is ["--export-autoplay-snapshot", ..])
+            {
+                if (args is not [_, var sourceManifest, var destination, var maximum] || !long.TryParse(maximum, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long maxBytes) || maxBytes <= 0)
+                {
+                    throw new ArgumentException("Usage: --export-autoplay-snapshot <manifest> <output> <max-bytes>");
+                }
+                AutoPlayCheckpointStore.ExportIndexedSnapshot(sourceManifest, destination, maxBytes);
+                return 0;
+            }
             SystemFontCatalog.PrepareAsync().GetAwaiter().GetResult();
             if (args.Length > 0 && args[0] == "--auto-play")
             {

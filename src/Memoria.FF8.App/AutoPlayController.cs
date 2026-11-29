@@ -64,6 +64,8 @@ internal sealed partial class AutoPlayRunState
     public bool PrimaryConditionsChanged { get; set; }
     public List<AutoPlayChoiceSelection>? PrimarySelections { get; set; }
     public string? Snapshot { get; set; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? SnapshotIndexSha256 { get; set; }
     public string? Error { get; set; }
     public bool ReachedEnding { get; set; }
     public AutoPlayDirectCodeEntryState DirectCodeEntry { get; set; } = new();
@@ -389,6 +391,11 @@ internal sealed partial class AutoPlayController : IDisposable
             }
         }
         string directory = Path.GetDirectoryName(manifest)!;
+        if (saved.SnapshotIndexSha256 is not null && saved.Snapshot != Path.GetFileName(saved.Snapshot))
+        {
+            throw new InvalidDataException("A named checkpoint index must be local to its run manifest.");
+        }
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(Path.Combine(directory, saved.Snapshot), saved.SnapshotIndexSha256);
         BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff") + "-resume", manifest, json);
         latestBundleManifest = null;
         captureDirty = false;
@@ -2921,6 +2928,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             SaveGame(Path.Combine(runDirectory!, snapshot), state, standalone: true);
             run.Snapshot = snapshot;
+            run.SnapshotIndexSha256 = null;
             RetireClosedSearchSnapshots(run);
             string content = JsonSerializer.Serialize(run, BeforeSnapshotJsonOptions);
             AtomicWrite(manifest, content);

@@ -155,6 +155,102 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(fixture.Store), path => Path.GetFileName(path).Contains(".checkpoint-read-", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void ANewGenerationFitsWhereASecondCompactSnapshotWouldExceedTheGrant()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        Random random = new(1399);
+        byte[] identifier = new byte[16];
+        string[] results = new string[12_000];
+        for (int i = 0; i < results.Length; i++)
+        {
+            random.NextBytes(identifier);
+            results[i] = new Guid(identifier).ToString("N");
+        }
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130, X = 17, AppliedBattleResultIds = results };
+        string source;
+        long originalBytes;
+        using (AutoPlayController controller = fixture.Controller(state))
+        {
+            controller.StartFromCurrentState();
+            source = controller.LatestCheckpoint!;
+            originalBytes = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+        }
+
+        string compact = Path.Combine(fixture.Root, "portable-legacy.json");
+        new GameSession(state).Save(compact, compact: true);
+        const int additionalBytes = 96_000;
+        Assert.True(new FileInfo(compact).Length > additionalBytes);
+        fixture.Pin(Path.GetFileName(source));
+        fixture.Grant(originalBytes + additionalBytes, originalBytes + additionalBytes + new FileInfo(compact).Length);
+        string next;
+        using (AutoPlayController controller = fixture.Controller())
+        {
+            controller.ResumeFrom(source);
+            next = controller.SaveBundle("battle-return-0000000001", state with { X = 18 });
+            controller.MaintainCapture();
+        }
+
+        AutoPlayRunState bundle = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(next), AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(fixture.Store, bundle.Snapshot!);
+        Assert.Equal(AutoPlayCheckpointStore.IndexSha256(snapshot), bundle.SnapshotIndexSha256);
+        Assert.True(AutoPlayCheckpointStore.IsStored(snapshot));
+        Assert.Equal(18f, AutoPlayCheckpointStore.Load(snapshot).X);
+        Assert.Equal(results, AutoPlayCheckpointStore.Load(snapshot).AppliedBattleResultIds);
+        Assert.True(File.Exists(source));
+        Assert.True(Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length) <= originalBytes + additionalBytes);
+
+        using JsonDocument index = JsonDocument.Parse(File.ReadAllBytes(snapshot));
+        long decodedBytes = index.RootElement.GetProperty("Length").GetInt64();
+        string exported = Path.Combine(fixture.Root, "exported.json");
+        Assert.Throws<IOException>(() => AutoPlayCheckpointStore.ExportIndexedSnapshot(next, exported, decodedBytes - 1));
+        Assert.False(File.Exists(exported));
+        AutoPlayCheckpointStore.ExportIndexedSnapshot(next, exported, decodedBytes);
+        Assert.False(AutoPlayCheckpointStore.IsStored(exported));
+        Assert.Equal(decodedBytes, new FileInfo(exported).Length);
+        GameState portable = GameSession.Load(exported);
+        Assert.Equal(18f, portable.X);
+        Assert.Equal(results, portable.AppliedBattleResultIds);
+        Assert.Throws<IOException>(() => AutoPlayCheckpointStore.ExportIndexedSnapshot(next, exported, decodedBytes));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnUnboundNamedIndexCannotCollectThePreviouslyUsableAlias(bool checksumSupplied)
+    {
+        using CaptureFixture fixture = new();
+        string fallback;
+        using (AutoPlayCampaignStore previous = fixture.Open())
+        {
+            string prior = Publish(fixture, previous, "entry");
+            fallback = Path.Combine(fixture.Store, previous.Alias);
+            File.Copy(Path.Combine(fixture.Store, prior), fallback);
+        }
+
+        using AutoPlayCampaignStore store = fixture.Open();
+        string active = Publish(fixture, store, "resume-start", indexed: true);
+        string activePath = Path.Combine(fixture.Store, active);
+        AutoPlayRunState state = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(activePath), AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(fixture.Store, state.Snapshot!);
+        if (checksumSupplied)
+        {
+            // This is still a structurally valid index with all of its original blocks.
+            File.AppendAllText(snapshot, " ");
+        }
+        else
+        {
+            state.SnapshotIndexSha256 = null;
+            WriteManifest(activePath, state);
+        }
+        File.Copy(activePath, Path.Combine(fixture.Store, store.Alias));
+
+        Assert.Throws<InvalidDataException>(() => store.Collect([], [], null, hasPublished: true));
+        Assert.True(File.Exists(fallback));
+        Assert.NotEmpty(Directory.GetFiles(fixture.Blocks));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -205,29 +301,31 @@ public sealed class AutoPlayCampaignStoreTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AFailureManifestKeepsItsExactRecoverySourceAfterAnotherSessionPublishes(bool combatLoss)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void AFailureManifestKeepsItsExactRecoverySourceAfterAnotherSessionPublishes(bool combatLoss, bool indexed)
     {
         using CaptureFixture fixture = new();
         string location;
         string oldAlias;
         using (AutoPlayCampaignStore previous = fixture.Open())
         {
-            location = Publish(fixture, previous, "entry-0001");
+            location = Publish(fixture, previous, "entry-0001", indexed: indexed);
             oldAlias = previous.Alias;
             File.Copy(Path.Combine(fixture.Store, location), Path.Combine(fixture.Store, oldAlias));
             if (combatLoss)
             {
-                Publish(fixture, previous, "failure-battle-loss-0002", battleRecovery: location);
+                Publish(fixture, previous, "failure-battle-loss-0002", battleRecovery: location, indexed: indexed);
             }
             else
             {
-                Publish(fixture, previous, "failure-0002", fallback: location);
+                Publish(fixture, previous, "failure-0002", fallback: location, indexed: indexed);
             }
         }
         using AutoPlayCampaignStore current = fixture.Open();
-        string active = Publish(fixture, current, "resume-start");
+        string active = Publish(fixture, current, "resume-start", indexed: indexed);
         File.Copy(Path.Combine(fixture.Store, active), Path.Combine(fixture.Store, current.Alias));
 
         current.Collect([], [active], null, hasPublished: true);
@@ -238,13 +336,26 @@ public sealed class AutoPlayCampaignStoreTests
 
     }
 
-    private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null, string? battleRecovery = null)
+    private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null, string? battleRecovery = null, bool indexed = false)
     {
         string stem = store.NextName(name);
         string snapshot = stem + ".json";
-        GameSession.CreateColdProcess().Save(Path.Combine(fixture.Store, snapshot), compact: true);
+        string path = Path.Combine(fixture.Store, snapshot);
+        string? checksum = null;
+        if (indexed)
+        {
+            string compact = Path.Combine(fixture.Root, "seed-" + Guid.NewGuid().ToString("N") + ".json");
+            GameSession.CreateColdProcess().Save(compact, compact: true);
+            AutoPlayCheckpointStore.Write(compact, path);
+            checksum = AutoPlayCheckpointStore.IndexSha256(path);
+            File.Delete(compact);
+        }
+        else
+        {
+            GameSession.CreateColdProcess().Save(path, compact: true);
+        }
         string manifest = stem + ".run.json";
-        WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, InterruptedFieldCallbackEntry = fallback, BattleLossRecoveryManifest = battleRecovery });
+        WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, SnapshotIndexSha256 = checksum, InterruptedFieldCallbackEntry = fallback, BattleLossRecoveryManifest = battleRecovery });
         return manifest;
     }
 

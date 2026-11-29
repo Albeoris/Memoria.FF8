@@ -152,7 +152,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
     {
         string[] names = System.IO.Directory.EnumerateFiles(Directory).Select(Path.GetFileName).OfType<string>().ToArray();
         HashSet<string> visited = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> compactRoots = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> verifiedSnapshots = new(StringComparer.OrdinalIgnoreCase);
         void Keep(string manifest)
         {
             RequireLocalName(manifest);
@@ -169,7 +169,10 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 throw new InvalidDataException("Invalid campaign run manifest.");
             }
             manifests.Add(manifest);
-            compactRoots.Add(RequireLocalName(snapshot));
+            string snapshotPath = Path.Combine(Directory, RequireLocalName(snapshot));
+            AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshotPath, state.SnapshotIndexSha256, requireCompact: true);
+            verifiedSnapshots.Add(snapshot);
+            retained.Add(snapshot);
             retained.UnionWith(AutoPlayController.CaptureDependencies(state).Select(RequireLocalName));
             if (state.InterruptedFieldCallbackEntry is { } fallback)
             {
@@ -213,7 +216,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         foreach (string name in retained)
         {
             string path = Path.Combine(Directory, RequireLocalName(name));
-            if (compactRoots.Contains(name) || !AutoPlayCheckpointStore.IsStored(path))
+            if (!verifiedSnapshots.Contains(name) && !AutoPlayCheckpointStore.IsStored(path))
             {
                 AutoPlayCheckpointStore.VerifyCompactSnapshot(path);
             }

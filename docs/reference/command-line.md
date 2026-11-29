@@ -121,6 +121,8 @@ Malformed data or unsupported gameplay continuation fails with exit code 1 and l
 
 `--state FILE` starts fresh exploration coverage from a standalone game snapshot, preserving its game state and combat settings. `--resume` preserves existing exploration coverage and cannot be combined with `--state`. With neither option, a new run starts from a cold process. Exploration can stop at unsupported contracts; its availability does not imply a complete playthrough. Presentation, screenshot and graphical timing options do not turn this mode into a windowed host. See [automatic exploration](../players/automatic-exploration.md) for the workflow and output layout.
 
+`--export-autoplay-snapshot MANIFEST OUTPUT MAX_BYTES` exports the verified indexed snapshot from an opted-in shared campaign bundle as an independent JSON save. Supply an unused output path outside the checkpoint directory and a positive maximum decoded byte count. The export checks the manifest checksum and every content block and validates the ordinary snapshot before publication.
+
 ## Headless actions and control
 
 `--headless-play` applies ordinary player actions or a movement guide to a standalone Field, WorldMap or Movie snapshot. It accepts general launch options and requires `--state`, `--output` pointing to a **new directory**, and exactly one input source:

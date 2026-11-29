@@ -231,19 +231,7 @@ internal static class AutoPlayCheckpointStore
             {
                 Stage(compactSource, stagedIndex, directory, budget, maxBlockBytes);
             }
-            string stagedBlocks = Path.Combine(staging, BlockDirectoryName);
-            if (Directory.Exists(stagedBlocks))
-            {
-                string retainedBlocks = Path.Combine(directory, BlockDirectoryName);
-                Directory.CreateDirectory(retainedBlocks);
-                CheckManagedPath(retainedBlocks);
-                foreach (string block in Directory.EnumerateFiles(stagedBlocks))
-                {
-                    string target = Path.Combine(retainedBlocks, Path.GetFileName(block));
-                    File.Move(block, target);
-                    published.Add(target);
-                }
-            }
+            PublishStagedBlocks(staging, directory, published);
             AutoPlayController.CommitCheckpointFile(stagedIndex, destination);
         }
         catch
@@ -267,7 +255,38 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
+    internal static void PublishStagedBlocks(string staging, string directory, List<string> published)
+    {
+        string staged = Path.Combine(staging, BlockDirectoryName);
+        if (!Directory.Exists(staged))
+        {
+            return;
+        }
+        string retained = Path.Combine(directory, BlockDirectoryName);
+        Directory.CreateDirectory(retained);
+        CheckManagedPath(retained);
+        foreach (string block in Directory.EnumerateFiles(staged))
+        {
+            string destination = Path.Combine(retained, Path.GetFileName(block));
+            File.Move(block, destination);
+            published.Add(destination);
+        }
+    }
+
     internal static void Stage(Stream compactSource, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes = MaxBlockBytes)
+    {
+        using Stream payload = OpenPayload(compactSource);
+        StagePayload(payload.CopyTo, destination, retainedDirectory, budget, maxBlockBytes);
+    }
+
+    internal static void StageState(GameState state, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes)
+    {
+        StagePayload(new GameSession(state).WriteSnapshotPayload, destination, retainedDirectory, budget, maxBlockBytes);
+        using IndexedPayload payload = new(destination, ReadIndex(destination), retainedDirectory);
+        _ = GameSession.Load(payload);
+    }
+
+    private static void StagePayload(Action<Stream> write, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes)
     {
         string retainedBlocks = Path.Combine(retainedDirectory, BlockDirectoryName);
         long remainingBlockBytes = maxBlockBytes;
@@ -278,8 +297,7 @@ internal static class AutoPlayCheckpointStore
         }
         string stagingBlocks = Path.Combine(Path.GetDirectoryName(destination)!, BlockDirectoryName);
         using MemoryStream compressedBytes = new();
-        using Stream payload = OpenPayload(compactSource);
-        Index index = CreateIndex(payload, StoreBlock);
+        Index index = CreateIndex(write, StoreBlock);
         using FileStream indexFile = new(destination, FileMode.CreateNew, FileAccess.Write);
         using Stream boundedIndex = budget.Limit(indexFile);
         JsonSerializer.Serialize(boundedIndex, index);
@@ -319,48 +337,73 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
-    private static Index CreateIndex(Stream payload, Action<Block, byte[]> store)
+    private static Index CreateIndex(Stream payload, Action<Block, byte[]> store) => CreateIndex(payload.CopyTo, store);
+
+    private static Index CreateIndex(Action<Stream> write, Action<Block, byte[]> store)
     {
-        byte[] buffer = new byte[BlockSize];
-        List<Block> blocks = [];
-        long length = 0;
-        void StoreBlock(int count)
+        using IndexWriter writer = new(store);
+        write(writer);
+        return writer.Complete();
+    }
+
+    private sealed class IndexWriter(Action<Block, byte[]> store) : Stream
+    {
+        private readonly byte[] buffer = new byte[BlockSize];
+        private readonly List<Block> blocks = [];
+        private long length;
+        private int count;
+        private ulong rolling;
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush()
         {
-            string hash = Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, count))).ToLowerInvariant();
-            Block block = new(hash, count);
-            store(block, buffer);
-            blocks.Add(block);
-            length = checked(length + count);
         }
 
-        byte[] input = new byte[65536];
-        int count = 0;
-        ulong rolling = 0;
-        int read;
-        while ((read = payload.Read(input)) != 0)
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> bytes)
         {
-            for (int i = 0; i < read; i++)
+            foreach (byte value in bytes)
             {
-                byte value = input[i];
                 buffer[count++] = value;
                 rolling = unchecked((rolling << 1) + Gear[value]);
                 if (count >= MinimumBlockSize && ((rolling & 32767) == 0 || count == BlockSize))
                 {
-                    StoreBlock(count);
-                    count = 0;
-                    rolling = 0;
+                    CutBlock();
                 }
             }
         }
-        if (count > 0)
+
+        internal Index Complete()
         {
-            StoreBlock(count);
+            if (count > 0)
+            {
+                CutBlock();
+            }
+            if (length == 0)
+            {
+                throw new InvalidDataException("A checkpoint payload cannot be empty.");
+            }
+            return new(1, length, blocks);
         }
-        if (length == 0)
+
+        private void CutBlock()
         {
-            throw new InvalidDataException("A checkpoint payload cannot be empty.");
+            Block block = new(Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, count))), count);
+            store(block, buffer);
+            blocks.Add(block);
+            length = checked(length + count);
+            count = 0;
+            rolling = 0;
         }
-        return new Index(1, length, blocks);
     }
 
     private static Stream OpenPayload(Stream source)
@@ -402,7 +445,88 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
+    internal static string IndexSha256(string path)
+    {
+        using FileStream stream = File.OpenRead(path);
+        return Convert.ToHexStringLower(SHA256.HashData(stream));
+    }
+
+    internal static void VerifyBundleSnapshot(string path, string? indexSha256, bool requireCompact = false)
+    {
+        bool indexed = IsStored(path);
+        if (indexed)
+        {
+            if (!string.Equals(indexSha256, IndexSha256(path), StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The named checkpoint index does not match its manifest checksum.");
+            }
+        }
+        else if (indexSha256 is not null)
+        {
+            throw new InvalidDataException("The run manifest requires a named checkpoint index.");
+        }
+        else if (requireCompact)
+        {
+            VerifyCompactSnapshot(path);
+        }
+    }
+
+    internal static void ExportIndexedSnapshot(string manifest, string destination, long maxBytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxBytes);
+        manifest = Path.GetFullPath(manifest);
+        destination = Path.GetFullPath(destination);
+        string sourceDirectory = Path.GetDirectoryName(manifest)!;
+        string relative = Path.GetRelativePath(sourceDirectory, destination);
+        if (relative == ".." || !Path.IsPathRooted(relative) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Export the portable snapshot outside its indexed checkpoint directory.", nameof(destination));
+        }
+        for (DirectoryInfo? parent = new(Path.GetDirectoryName(destination)!); parent is not null; parent = parent.Parent)
+        {
+            CheckManagedPath(parent.FullName);
+        }
+        if (File.Exists(destination) || Directory.Exists(destination))
+        {
+            throw new IOException("Portable export requires a new destination file.");
+        }
+        CheckManagedPath(manifest);
+        using FileStream manifestStream = File.OpenRead(manifest);
+        AutoPlayRunState run = JsonSerializer.Deserialize<AutoPlayRunState>(manifestStream, AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty checkpoint manifest.");
+        if (run is not { Version: 1, Seed: 1, Snapshot: { } snapshot, SnapshotIndexSha256: not null } || snapshot != Path.GetFileName(snapshot))
+        {
+            throw new InvalidDataException("Portable export expects a manifest with a local indexed snapshot.");
+        }
+        string path = Path.Combine(sourceDirectory, snapshot);
+        CheckManagedPath(path);
+        VerifyBundleSnapshot(path, run.SnapshotIndexSha256);
+        Index index = ReadIndex(path);
+        if (index.Length > maxBytes)
+        {
+            throw new IOException("The decoded snapshot exceeds the requested portable export byte budget.");
+        }
+        string staging = destination + ".export-" + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (FileStream output = new(staging, FileMode.CreateNew, FileAccess.Write))
+            using (IndexedPayload payload = new(path, index))
+            {
+                payload.CopyTo(output);
+                output.Flush(true);
+            }
+            _ = GameSession.Load(staging);
+            File.Move(staging, destination);
+        }
+        finally
+        {
+            File.Delete(staging);
+        }
+    }
+
     public static GameState Load(string path) => ReadStream(path, GameSession.Load);
+
+    public static GameState Load(string path, Func<NativeLimitProgress> initializeLegacyAngelo) =>
+        ReadStream(path, stream => GameSession.Load(stream, initializeLegacyAngelo));
 
     public static T ReadProjection<T>(string path) where T : class => ReadStream(path, GameSession.ReadSnapshotProjection<T>);
 
@@ -425,7 +549,7 @@ internal static class AutoPlayCheckpointStore
     }
 
     // SnapshotStorage probes the compact header and rewinds for plain JSON backups.
-    private sealed class IndexedPayload(string path, Index index) : Stream
+    private sealed class IndexedPayload(string path, Index index, string? retainedDirectory = null) : Stream
     {
         private int blockIndex;
         private ReadOnlyMemory<byte> block;
@@ -454,7 +578,7 @@ internal static class AutoPlayCheckpointStore
                     return 0;
                 }
                 Block next = index.Blocks[blockIndex++];
-                block = ReadBlock(BlockPath(path, next), next);
+                block = ReadIndexedBlock(path, next, retainedDirectory);
             }
             int count = Math.Min(buffer.Length, block.Length);
             block.Span[..count].CopyTo(buffer);
@@ -529,6 +653,19 @@ internal static class AutoPlayCheckpointStore
             throw new InvalidDataException("Checkpoint length does not match its blocks.");
         }
         return index;
+    }
+
+    private static byte[] ReadIndexedBlock(string path, Block block, string? retainedDirectory)
+    {
+        if (retainedDirectory is not null)
+        {
+            string staged = Path.Combine(Path.GetDirectoryName(path)!, BlockDirectoryName, block.Hash + ".br");
+            if (!File.Exists(staged))
+            {
+                return ReadBlock(BlockPath(Path.Combine(retainedDirectory, Path.GetFileName(path)), block), block);
+            }
+        }
+        return ReadBlock(BlockPath(path, block), block);
     }
 
     private static string BlockPath(string path, Block block)

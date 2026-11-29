@@ -133,25 +133,36 @@ internal sealed partial class AutoPlayController
         string latestName = CaptureAlias;
         bool statePublished = false;
         bool manifestPublished = false;
+        List<string> publishedBlocks = [];
         string? previousSnapshot = run.Snapshot;
+        string? previousIndexSha256 = run.SnapshotIndexSha256;
         Directory.CreateDirectory(stage);
         try
         {
             run.Snapshot = snapshot;
             RetireClosedSearchSnapshots(run);
-            byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
-            budget.Reserve(2L * content.Length);
-            using (FileStream file = new(Path.Combine(stage, snapshot), FileMode.CreateNew, FileAccess.ReadWrite))
-            using (Stream bounded = budget.Limit(file))
+            run.SnapshotIndexSha256 = null;
+            string stagedSnapshot = Path.Combine(stage, snapshot);
+            if (campaignStore is not null)
             {
+                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ReadOwnedCaptureConfiguration()!.Value.Ceiling);
+                run.SnapshotIndexSha256 = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
+            }
+            else
+            {
+                using FileStream file = new(stagedSnapshot, FileMode.CreateNew, FileAccess.ReadWrite);
+                using Stream bounded = budget.Limit(file);
                 new GameSession(state).SaveCompactSnapshot(bounded);
                 file.Flush(true);
             }
+            byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
+            budget.Reserve(2L * content.Length);
             string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));
             string stagedLatest = Path.Combine(stage, latestName);
-            File.WriteAllBytes(stagedManifest, content);
-            File.WriteAllBytes(stagedLatest, content);
-            File.Move(Path.Combine(stage, snapshot), statePath);
+            WriteStagedManifest(stagedManifest, content);
+            WriteStagedManifest(stagedLatest, content);
+            AutoPlayCheckpointStore.PublishStagedBlocks(stage, directory, publishedBlocks);
+            File.Move(stagedSnapshot, statePath);
             statePublished = true;
             File.Move(stagedManifest, manifest);
             manifestPublished = true;
@@ -160,6 +171,7 @@ internal sealed partial class AutoPlayController
         catch
         {
             run.Snapshot = previousSnapshot;
+            run.SnapshotIndexSha256 = previousIndexSha256;
             if (manifestPublished)
             {
                 File.Delete(manifest);
@@ -167,6 +179,10 @@ internal sealed partial class AutoPlayController
             if (statePublished)
             {
                 File.Delete(statePath);
+            }
+            foreach (string block in publishedBlocks)
+            {
+                File.Delete(block);
             }
             throw;
         }
@@ -181,6 +197,13 @@ internal sealed partial class AutoPlayController
                 // A staging cleanup failure cannot invalidate a published manifest.
             }
         }
+    }
+
+    private static void WriteStagedManifest(string path, ReadOnlySpan<byte> content)
+    {
+        using FileStream stream = new(path, FileMode.CreateNew, FileAccess.Write);
+        stream.Write(content);
+        stream.Flush(true);
     }
 
     private static CaptureRootSet FreezeCaptureRoots(AutoPlayRunState state) => new(CaptureDependencies(state).ToArray(), state.Snapshot);
@@ -547,8 +570,10 @@ internal sealed partial class AutoPlayController
         string snapshot = NewCaptureName(name + ".json");
         string manifest = Path.ChangeExtension(snapshot, ".run.json");
         string? previousSnapshot = run.Snapshot;
+        string? previousIndexSha256 = run.SnapshotIndexSha256;
         string staging = Path.Combine(directory, ".failure-" + Guid.NewGuid().ToString("N"));
         List<string> files = [];
+        List<string> publishedBlocks = [];
         int published = 0;
         void StageFile(string filename, Action<Stream> write)
         {
@@ -577,48 +602,53 @@ internal sealed partial class AutoPlayController
                 {
                     throw new InvalidDataException($"Automatic exploration checkpoint dependency '{reference}' is missing");
                 }
-                // Keep the temporary compact source off disk. New immutable blocks are charged once,
-                // and existing blocks remain in place until the published failure manifest can own them.
-                using MemoryStream compact = new();
                 long? ownedCeiling = ReadOwnedCaptureConfiguration()?.Ceiling;
-                using Stream bounded = new CaptureWriteBudget(ownedCeiling ?? CaptureBudgetMiB * 1024L * 1024L).Limit(compact);
-                new GameSession(staged.State).SaveCompactSnapshot(bounded);
-                AutoPlayCheckpointStore.Stage(compact, Path.Combine(staging, reference), directory, budget, ownedCeiling ?? AutoPlayCheckpointStore.MaxBlockBytes);
-                string stagedBlocks = Path.Combine(staging, AutoPlayCheckpointStore.BlockDirectoryName);
-                if (Directory.Exists(stagedBlocks))
-                {
-                    files.AddRange(Directory.EnumerateFiles(stagedBlocks).Select(path => Path.GetRelativePath(staging, path)));
-                }
+                AutoPlayCheckpointStore.StageState(staged.State, Path.Combine(staging, reference), directory, budget, ownedCeiling ?? AutoPlayCheckpointStore.MaxBlockBytes);
                 files.Add(reference);
             }
 
             run.Snapshot = snapshot;
+            run.SnapshotIndexSha256 = null;
             if (interrupted)
             {
                 run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? CaptureAlias;
             }
-            StageFile(snapshot, stream => new GameSession(state).SaveCompactSnapshot(stream));
+            if (campaignStore is not null)
+            {
+                string stagedSnapshot = Path.Combine(staging, snapshot);
+                AutoPlayCheckpointStore.StageState(state, stagedSnapshot, directory, budget, ReadOwnedCaptureConfiguration()!.Value.Ceiling);
+                run.SnapshotIndexSha256 = AutoPlayCheckpointStore.IndexSha256(stagedSnapshot);
+                files.Add(snapshot);
+            }
+            else
+            {
+                StageFile(snapshot, stream => new GameSession(state).SaveCompactSnapshot(stream));
+            }
             StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
+            AutoPlayCheckpointStore.PublishStagedBlocks(staging, directory, publishedBlocks);
             foreach (string file in files)
             {
-                string destination = Path.Combine(directory, file);
-                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-                File.Move(Path.Combine(staging, file), destination);
+                File.Move(Path.Combine(staging, file), Path.Combine(directory, file));
                 published++;
             }
             return Path.Combine(directory, manifest);
         }
         catch
         {
-            foreach (string file in files.Take(published))
+            foreach (string file in files.Take(published).Reverse())
             {
                 File.Delete(Path.Combine(directory, file));
+            }
+            foreach (string block in publishedBlocks)
+            {
+                File.Delete(block);
             }
             throw;
         }
         finally
         {
             run.Snapshot = previousSnapshot;
+            run.SnapshotIndexSha256 = previousIndexSha256;
             run.InterruptedFieldCallbackEntry = null;
             try
             {

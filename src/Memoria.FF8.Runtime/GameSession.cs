@@ -560,6 +560,9 @@ public sealed partial class GameSession : IEventServices
         stream.Position = 0;
     }
 
+    /// <summary>Writes the exact current snapshot payload without a compact file header.</summary>
+    public void WriteSnapshotPayload(Stream stream) => JsonSerializer.Serialize(stream, CaptureSaveState(), CompactJsonOptions);
+
     private GameState CaptureSaveState()
     {
         if (State.RequiresLegacyLimitInitialization)
@@ -671,6 +674,13 @@ public sealed partial class GameSession : IEventServices
     {
         ArgumentNullException.ThrowIfNull(initializeLegacyAngelo);
         return LoadCore(path, initializeLegacyAngelo);
+    }
+
+    /// <summary>Reads a snapshot stream using the selected initial template for historical Limit features when needed.</summary>
+    public static GameState Load(Stream stream, Func<NativeLimitProgress> initializeLegacyAngelo)
+    {
+        ArgumentNullException.ThrowIfNull(initializeLegacyAngelo);
+        return LoadCore(stream, initializeLegacyAngelo);
     }
 
     private static GameState LoadCore(string path, Func<NativeLimitProgress>? initializeLegacyAngelo)

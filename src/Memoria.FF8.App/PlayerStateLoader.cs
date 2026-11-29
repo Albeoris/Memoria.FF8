@@ -107,7 +107,7 @@ internal static partial class PlayerStateLoader
         GameAssets? ownedAssets = null;
         try
         {
-            GameState loaded = GameSession.Load(path, () =>
+            GameState loaded = AutoPlayCheckpointStore.Load(path, () =>
             {
                 GameAssets assets = sharedAssets ?? (ownedAssets ??= openAssets?.Invoke() ?? new GameAssets(gameDirectory ?? LaunchOptions.ConfiguredGameDirectory, resources: resources));
                 return assets.ReadNewGameLimitProgress();
