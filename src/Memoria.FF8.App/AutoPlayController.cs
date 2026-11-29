@@ -383,6 +383,7 @@ internal sealed partial class AutoPlayController
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
+        AutoPlayCheckpointStore.Importer checkpointImporter = new(runDirectory);
         Dictionary<string, string> imported = new(StringComparer.OrdinalIgnoreCase);
         string? ImportCheckpoint(string? checkpoint)
         {
@@ -397,7 +398,7 @@ internal sealed partial class AutoPlayController
             }
             string filename = "import-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source))).ToLowerInvariant() + ".json";
             string destination = Path.Combine(runDirectory!, filename);
-            AutoPlayCheckpointStore.Write(source, destination);
+            checkpointImporter.Import(source, destination);
             imported.Add(source, filename);
             return filename;
         }

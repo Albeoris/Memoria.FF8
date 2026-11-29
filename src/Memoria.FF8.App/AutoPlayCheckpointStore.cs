@@ -16,6 +16,112 @@ internal static class AutoPlayCheckpointStore
     private sealed record Block(string Hash, int Length);
     private sealed record Index(int AutoPlayCheckpoint, long Length, List<Block> Blocks);
 
+    internal sealed class Importer(string directory, long maxBlockBytes = MaxBlockBytes)
+    {
+        // One restore owns the destination and imports immutable source blocks across its dependencies.
+        private readonly string blocksDirectory = Path.Combine(Path.GetFullPath(directory), BlockDirectoryName);
+        private readonly Dictionary<string, int> verifiedSources = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> verifiedDestinations = new(StringComparer.Ordinal);
+        private readonly string temporarySuffix = ".import-" + Guid.NewGuid().ToString("N") + ".tmp";
+        private long? storedBytes;
+
+        internal void Import(string source, string destination)
+        {
+            if (Path.GetDirectoryName(Path.GetFullPath(destination)) != Path.GetDirectoryName(blocksDirectory))
+            {
+                throw new ArgumentException("The imported checkpoint must be local to its destination store.", nameof(destination));
+            }
+            if (!IsStored(source))
+            {
+                Write(source, destination, maxBlockBytes);
+                storedBytes = null;
+                return;
+            }
+
+            Index index = ReadIndex(source);
+            string sourceBlocks = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(source))!, BlockDirectoryName);
+            CheckManagedPath(sourceBlocks);
+            Directory.CreateDirectory(blocksDirectory);
+            CheckManagedPath(blocksDirectory);
+            long bytes = storedBytes ?? Directory.EnumerateFiles(blocksDirectory).Sum(path => new FileInfo(path).Length);
+            List<Block> added = [];
+            try
+            {
+                foreach (Block block in index.Blocks)
+                {
+                    string name = block.Hash + ".br";
+                    string original = Path.Combine(sourceBlocks, name);
+                    string target = Path.Combine(blocksDirectory, name);
+                    if (!verifiedDestinations.ContainsKey(block.Hash) && !File.Exists(target))
+                    {
+                        bytes += CopyBlock(original, target, block, maxBlockBytes - bytes);
+                        added.Add(block);
+                        verifiedSources[original] = block.Length;
+                        verifiedDestinations[block.Hash] = block.Length;
+                        continue;
+                    }
+                    VerifyBlockOnce(verifiedSources, original, original, block);
+                    VerifyBlockOnce(verifiedDestinations, block.Hash, target, block);
+                }
+                WriteIndex(index, destination);
+                storedBytes = bytes;
+            }
+            catch
+            {
+                foreach (Block block in added)
+                {
+                    File.Delete(Path.Combine(blocksDirectory, block.Hash + ".br"));
+                    verifiedDestinations.Remove(block.Hash);
+                }
+                throw;
+            }
+        }
+
+        private static void VerifyBlockOnce(Dictionary<string, int> verified, string key, string path, Block block)
+        {
+            if (verified.TryGetValue(key, out int length))
+            {
+                if (length != block.Length)
+                {
+                    throw new InvalidDataException("Shared checkpoint block has conflicting lengths.");
+                }
+                return;
+            }
+            ReadBlock(path, block);
+            verified.Add(key, block.Length);
+        }
+
+        private long CopyBlock(string original, string target, Block block, long remainingBytes)
+        {
+            CheckManagedPath(original);
+            using FileStream source = File.OpenRead(original);
+            long length = source.Length;
+            if (length > remainingBytes)
+            {
+                throw new IOException("Automatic exploration checkpoint capture budget exceeded; retain a standalone checkpoint and collect unreferenced blocks before continuing.");
+            }
+            byte[] encoded = new byte[checked((int)length)];
+            source.ReadExactly(encoded);
+            using MemoryStream encodedSource = new(encoded, writable: false);
+            ReadBlock(encodedSource, block);
+
+            string temporary = target + temporarySuffix;
+            try
+            {
+                using (FileStream output = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    output.Write(encoded);
+                }
+                File.Move(temporary, target);
+                return length;
+            }
+            finally
+            {
+                File.Delete(temporary);
+            }
+        }
+    }
+
     public static bool IsStored(string path)
     {
         using FileStream stream = File.OpenRead(path);
@@ -44,16 +150,7 @@ internal static class AutoPlayCheckpointStore
         Index index = CreateIndex(payload, StoreBlock);
         payload.Dispose();
         source.Dispose();
-        string temporary = destination + ".index-" + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(index));
-            AutoPlayController.CommitCheckpointFile(temporary, destination);
-        }
-        finally
-        {
-            File.Delete(temporary);
-        }
+        WriteIndex(index, destination);
 
         void StoreBlock(Block block, byte[] buffer)
         {
@@ -85,6 +182,20 @@ internal static class AutoPlayCheckpointStore
                     File.Delete(temporaryBlock);
                 }
             }
+        }
+    }
+
+    private static void WriteIndex(Index index, string destination)
+    {
+        string temporary = destination + ".index-" + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, JsonSerializer.Serialize(index));
+            AutoPlayController.CommitCheckpointFile(temporary, destination);
+        }
+        finally
+        {
+            File.Delete(temporary);
         }
     }
 
@@ -306,7 +417,12 @@ internal static class AutoPlayCheckpointStore
     {
         CheckManagedPath(path);
         using FileStream source = File.OpenRead(path);
-        using BrotliStream compressed = new(source, CompressionMode.Decompress);
+        return ReadBlock(source, block);
+    }
+
+    private static byte[] ReadBlock(Stream source, Block block)
+    {
+        using BrotliStream compressed = new(source, CompressionMode.Decompress, leaveOpen: true);
         byte[] bytes = new byte[block.Length];
         compressed.ReadExactly(bytes);
         if (compressed.ReadByte() != -1 || !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(block.Hash), SHA256.HashData(bytes)))

@@ -80,6 +80,77 @@ public sealed class AutoPlayCheckpointStoreTests
     }
 
     [Fact]
+    public void IndexedImportPreservesTheIndexAndCopiesSharedBlocksOnlyOnce()
+    {
+        using TestDirectory sourceFiles = new();
+        using TestDirectory destinationFiles = new();
+        string payload = sourceFiles.PathFor("source.json");
+        string first = sourceFiles.PathFor("first.json");
+        string second = sourceFiles.PathFor("second.json");
+        File.WriteAllText(payload, JsonSerializer.Serialize(new { FieldId = 42, Padding = new string('a', 150000) }));
+        AutoPlayCheckpointStore.Write(payload, first);
+        AutoPlayCheckpointStore.Write(payload, second);
+        long blockBytes = Directory.GetFiles(sourceFiles.Blocks).Sum(path => new FileInfo(path).Length);
+
+        AutoPlayCheckpointStore.Importer importer = new(destinationFiles.Directory, blockBytes);
+        string importedFirst = destinationFiles.PathFor("first.json");
+        string importedSecond = destinationFiles.PathFor("second.json");
+        importer.Import(first, importedFirst);
+        importer.Import(second, importedSecond);
+
+        Assert.Equal(File.ReadAllBytes(first), File.ReadAllBytes(importedFirst));
+        Assert.Equal(File.ReadAllBytes(second), File.ReadAllBytes(importedSecond));
+        Assert.Equal(blockBytes, Directory.GetFiles(destinationFiles.Blocks).Sum(path => new FileInfo(path).Length));
+        Assert.Equal(42, AutoPlayCheckpointStore.ReadProjection<Projection>(importedSecond).FieldId);
+        Assert.Empty(Directory.GetFiles(sourceFiles.Directory, ".checkpoint-read-*.tmp"));
+    }
+
+    [Theory]
+    [InlineData("budget")]
+    [InlineData("corrupt")]
+    [InlineData("missing")]
+    public void RejectedIndexedImportPreservesThePreviousIndexAndRemovesPartialCopies(string reason)
+    {
+        using TestDirectory sourceFiles = new();
+        using TestDirectory destinationFiles = new();
+        string payload = sourceFiles.PathFor("source.json");
+        string indexed = sourceFiles.PathFor("index.json");
+        File.WriteAllText(payload, JsonSerializer.Serialize(new { FieldId = 42, Padding = new string('a', 150000) }));
+        AutoPlayCheckpointStore.Write(payload, indexed);
+        string[] hashes = ReadHashes(indexed);
+        Assert.NotEqual(hashes[0], hashes[^1]);
+        long firstBlockBytes = new FileInfo(Path.Combine(sourceFiles.Blocks, hashes[0] + ".br")).Length;
+        string lastBlock = Path.Combine(sourceFiles.Blocks, hashes[^1] + ".br");
+        if (reason == "corrupt")
+        {
+            File.Copy(Path.Combine(sourceFiles.Blocks, hashes[0] + ".br"), lastBlock, overwrite: true);
+        }
+        else if (reason == "missing")
+        {
+            File.Delete(lastBlock);
+        }
+        string destination = destinationFiles.PathFor("checkpoint.json");
+        File.WriteAllText(destination, "{\"FieldId\":7}");
+        AutoPlayCheckpointStore.Importer importer = new(destinationFiles.Directory, reason == "budget" ? firstBlockBytes : AutoPlayCheckpointStore.MaxBlockBytes);
+
+        switch (reason)
+        {
+            case "corrupt":
+                Assert.Throws<InvalidDataException>(() => importer.Import(indexed, destination));
+                break;
+            case "missing":
+                Assert.Throws<FileNotFoundException>(() => importer.Import(indexed, destination));
+                break;
+            default:
+                Assert.Throws<IOException>(() => importer.Import(indexed, destination));
+                break;
+        }
+        Assert.Equal(7, AutoPlayCheckpointStore.ReadProjection<Projection>(destination).FieldId);
+        Assert.Empty(Directory.GetFiles(destinationFiles.Blocks));
+        Assert.Empty(Directory.GetFiles(destinationFiles.Directory, "*.tmp"));
+    }
+
+    [Fact]
     public void FailureIndexFitsInAnIndexSizedBudgetWhenAllBlocksAreAlreadyRetained()
     {
         using TestDirectory retained = new();
