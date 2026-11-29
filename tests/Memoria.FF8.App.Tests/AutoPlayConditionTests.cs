@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text.Json;
 using Albeoris.Games.FF8.Jsm;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -137,6 +138,68 @@ public sealed class AutoPlayConditionTests
         JsmProgram program = JsmProgram.Read(bytes);
         int[] reads = GameWorld.DiscoverAutoPlayConditionReads(program, "600:talk:0", 0);
         Assert.Equal(1300, program.Operations[Assert.Single(reads)].Parameter);
+    }
+
+    [Fact]
+    public void OriginalPubPlacementGuardReopensItsBlockedGatewayAfterTheDrifterMoves()
+    {
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-pub-guard-");
+        try
+        {
+            string isolated = temporary.FullName;
+            using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
+            using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+            byte[] bytes = assets.ReadFieldProgram(912);
+            JsmProgram program = JsmProgram.Read(bytes);
+            const string gateway = "912:gateway:0";
+            const string visit = "912:270";
+            int[] reads = GameWorld.DiscoverAutoPlayConditionReads(program, gateway, -1);
+            JsmOperation read = program.Operations[Assert.Single(reads)];
+            Assert.Equal(Jsm.Opcode.PSHM_W, read.Opcode);
+            Assert.Equal(528, read.Parameter);
+            EventEngine occupied = Open(182);
+            EventEngine clear = Open(184);
+            Assert.Equal(182, Assert.Single(occupied.ReadPredicateState(reads).Values).Value);
+            Assert.Equal(184, Assert.Single(clear.ReadPredicateState(reads).Values).Value);
+            Assert.Equal(occupied.ReadPredicateState([]).Fingerprint, clear.ReadPredicateState([]).Fingerprint);
+
+            string before = occupied.ReadPredicateState(reads).Fingerprint;
+            string after = clear.ReadPredicateState(reads).Fingerprint;
+            Assert.NotEqual(before, after);
+            foreach (string savedCondition in new[] { before, occupied.ReadPredicateState([]).Fingerprint })
+            {
+                AutoPlayPlanner planner = new();
+                ObserveGateway(planner, savedCondition);
+                planner.Block(visit, gateway, "The original drifter blocked the approach.", AutoPlayBlockKind.Walking);
+                ObserveGateway(planner, savedCondition);
+                Assert.Null(planner.Plan(visit));
+
+                ObserveGateway(planner, after);
+                Assert.Equal(gateway, planner.Plan(visit)?.Event.Id);
+                AutoPlayEventCoverage coverage = Assert.Single(Assert.Single(planner.State.Visits).Events);
+                Assert.Null(coverage.BlockKind);
+                Assert.Contains(savedCondition, coverage.Conditions!.ConsumedEntries);
+                Assert.DoesNotContain(after, coverage.Conditions.ConsumedEntries);
+            }
+
+            EventEngine Open(int phase)
+            {
+                NativeEventMemory memory = NativeEventMemory.Empty.Write(528, 2, NativeScalarValue.Exact(phase));
+                EventEngine engine = new(GameSession.CreateColdProcess(), memory);
+                engine.LoadField(912, bytes, []);
+                return engine;
+            }
+
+            static void ObserveGateway(AutoPlayPlanner planner, string signature)
+            {
+                planner.Observe(new(visit, "ti"), [new(gateway, AutoPlayEventKind.Transition, ConditionSignature: signature)]);
+            }
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
     }
 
     private static void Observe(AutoPlayPlanner planner, string signature)

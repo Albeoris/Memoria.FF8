@@ -96,9 +96,10 @@ internal sealed partial class GameWorld
     internal static int[] DiscoverAutoPlayConditionReads(JsmProgram program, string eventId, int objectId)
     {
         // NG-126: The drifter's initial placement determines whether the pub exit is reachable.
-        if (eventId == "912:gateway:0" && program.Objects.Count > 11 && program.Objects[11].Scripts[0] is { Id: 74 } drifter && drifter.ContainsOperation(1001) && program.Operations[1001] is { Opcode: Jsm.Opcode.PSHM_W, Parameter: 528 })
+        if (eventId == "912:gateway:0" && program.Objects.Count > 11 && program.Objects[11].Scripts.FirstOrDefault() is { Id: 74 } drifter &&
+            FindAutoPlayPlacementRead(program, drifter, 528) is int placement)
         {
-            return [1001];
+            return [placement];
         }
         List<EventScript> roots = [];
         if ((uint)objectId < program.Objects.Count)
@@ -119,6 +120,28 @@ internal sealed partial class GameWorld
             }
         }
         return DiscoverAutoPlayConditionReads(program, roots);
+    }
+
+    private static int? FindAutoPlayPlacementRead(JsmProgram program, EventScript initializer, int address)
+    {
+        int[] matches = initializer.ReachableOperations.Where(IsPlacementRead).Take(2).ToArray();
+        return matches is [int read] ? read : null;
+
+        bool IsPlacementRead(int index)
+        {
+            if (!Enumerable.Range(index, 4).All(initializer.ContainsOperation) ||
+                program.Operations[index] is not { Opcode: Jsm.Opcode.PSHM_W } operand || operand.Parameter != address ||
+                program.Operations[index + 1].Opcode != Jsm.Opcode.PSHN_L ||
+                program.Operations[index + 2] is not { Opcode: Jsm.Opcode.CAL, Parameter: 9 } ||
+                program.Operations[index + 3] is not { Opcode: Jsm.Opcode.JPF } branch)
+            {
+                return false;
+            }
+            int inactive = JsmProgram.JumpTarget(index + 3, branch.Parameter);
+            int first = index + 4;
+            return inactive > first && initializer.ContainsOperation(inactive) && program.Operations[inactive].Opcode == Jsm.Opcode.UNUSE &&
+                Enumerable.Range(first, inactive - first).Any(operation => initializer.ContainsOperation(operation) && program.Operations[operation].Opcode == Jsm.Opcode.SET3);
+        }
     }
 
     private static int[] DiscoverAutoPlayInitializationConditionReads(JsmProgram program)
