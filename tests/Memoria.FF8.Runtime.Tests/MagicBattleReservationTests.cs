@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Memoria.FF8.Runtime;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -14,10 +14,12 @@ public sealed class MagicBattleReservationTests
     {
         BattleSession battle = Create(infinite: infinite, stock: stock, transient: 0x40000, enemyHp: 60000);
         Assert.Contains(3, battle.GetNativeMagicCastCounts("caster", 1));
-        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: available == 2 ? ["enemy", "enemy"] : ["enemy", "enemy", "enemy"]);
+        Assert.Equal(available, battle.GetPlayerMagicCastCounts("caster", 1).Max());
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]));
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", available).ToArray());
         BattleSnapshot saved = battle.Capture();
         Assert.Equal(available, Assert.Single(saved.MagicVitals!.MagicSystem.Reservations).Count);
-        BattleSession restored = BattleSession.Restore(System.Text.Json.JsonSerializer.Deserialize<BattleSnapshot>(System.Text.Json.JsonSerializer.Serialize(saved))!);
+        BattleSession restored = battle.ForkForContinuation();
         Advance(battle);
         Advance(restored);
         Assert.Equal(available, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -87,7 +89,9 @@ public sealed class MagicBattleReservationTests
     public void Triple_command_cannot_restore_with_only_one_reserved_ticket(int stock)
     {
         BattleSession battle = Create(stock: stock, transient: 0x40000);
-        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
+        int available = battle.GetPlayerMagicCastCounts("caster", 1).Max();
+        Assert.True(available > 1);
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", available).ToArray());
         BattleSnapshot saved = battle.Capture();
         NativeCharacterVitals owner = saved.MagicVitals!.DeepCopy();
         owner = owner with { MagicSystem = owner.MagicSystem with { Reservations = owner.MagicSystem.Reservations.Select(reservation => reservation with { Count = 1, TicketMask = 1 }).ToArray() } };
@@ -108,9 +112,8 @@ public sealed class MagicBattleReservationTests
     {
         BattleSession battle = Create();
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
-        BattleSnapshot saved = battle.Capture();
-        BattleCombatantSnapshot[] actors = saved.Combatants.Select(actor => actor.Id == "caster" ? actor with { NativeStatus = actor.NativeStatus! with { Saved = (ushort)(actor.NativeStatus!.Saved | 0x10) } } : actor).ToArray();
-        BattleSession restored = BattleSession.Restore(saved with { Combatants = actors });
+        battle.Combatants.Single(actor => actor.Id == "caster").NativeStatus0 |= 0x10;
+        BattleSession restored = battle.ForkForContinuation();
         Advance(restored);
         Assert.Equal(100, restored.MagicVitals!.GetMagicCount(4, 1));
         Assert.Equal(0, restored.MagicVitals.MagicSystem.SharedBattleMasks[1]);
@@ -151,7 +154,7 @@ public sealed class MagicBattleReservationTests
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
         BattleSnapshot saved = battle.Capture();
         Assert.Equal(3, Assert.Single(saved.MagicVitals!.MagicSystem.Reservations).Count);
-        BattleSession restored = BattleSession.Restore(saved);
+        BattleSession restored = battle.ForkForContinuation();
         Advance(restored);
         Assert.Equal(1, restored.MagicVitals!.GetMagicCount(4, 1));
         Assert.Equal(1, restored.MagicVitals.Records[4].Junction.MagicJunctions[0]);
@@ -166,8 +169,10 @@ public sealed class MagicBattleReservationTests
     {
         for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
     }
 
     private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false)
@@ -186,7 +191,7 @@ public sealed class MagicBattleReservationTests
         BattleNativePlayerStatRules rules = new(4, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), vitals.Records[4].Junction.MagicJunctions.ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = 0 };
         BattleNativeCharacterGrowth growth = new(0, new byte[6].ToImmutableArray());
         int maximumHp = rules.Project(vitals.GetMagicInventory(4), growth).MaximumHp;
-        return new(new BattleDefinition
+        return CreateHosted(new BattleDefinition
         {
             MagicVitals = vitals,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
@@ -198,6 +203,6 @@ public sealed class MagicBattleReservationTests
                 new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
             ]
-        }, BattleAtbMode.TurnBased);
+        });
     }
 }

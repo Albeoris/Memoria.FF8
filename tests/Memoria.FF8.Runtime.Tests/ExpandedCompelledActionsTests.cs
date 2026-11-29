@@ -37,20 +37,22 @@ public sealed class ExpandedCompelledActionsTests
         Assert.Equal("ally-9", Assert.Single(battle.ReadyPlayerCommandOrder).Id);
         Assert.Throws<InvalidOperationException>(() => battle.QueueAttack(caster, "enemy-0"));
 
-        battle.Tick();
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
         BattleActionPresentation action = Assert.IsType<BattleActionPresentation>(battle.ActiveAction);
         Assert.Equal((caster, targetId), (action.ActorId, action.TargetId));
         Assert.Equal(BattleTargetEligibility.CompelledAction, action.TargetRequest.Eligibility);
         Assert.Null(action.TargetRequest.OriginalProjection);
 
         BattleSession restored = BattleSession.Restore(battle.Capture());
-        for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
-        {
-            battle.Tick();
-            restored.Tick();
-        }
-        Assert.Contains(battle.Events, entry => entry.Kind == "Damage" && entry.ActorId == caster && entry.TargetId == targetId && entry.Amount > 0);
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        BattleSession restoredCandidate = DetachedExpandedAiFixture.PrepareActiveAction(restored);
+        BattleSession.ExpandedHostedInvocation invocation = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate);
+        ExpandedBattleContact contact = Assert.Single(invocation.Contacts);
+        Assert.Equal(targetId, contact.RecipientId);
+        Assert.True(contact.Contact.PresentedAmount > 0);
+        Assert.Equal(contact, Assert.Single(DetachedExpandedAiFixture.ReadPreparedInvocation(restoredCandidate).Contacts));
+        Assert.Equal(JsonSerializer.Serialize(candidate.Capture()), JsonSerializer.Serialize(restoredCandidate.Capture()));
     }
 
     [Fact]
@@ -71,7 +73,7 @@ public sealed class ExpandedCompelledActionsTests
         queued.Combatants[0] = queued.Combatants[0] with { NativeStatus = queued.Combatants[0].NativeStatus! with { Saved = 0x20 } };
         battle = BattleSession.Restore(queued);
 
-        battle.Tick();
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
 
         BattleActionPresentation action = Assert.IsType<BattleActionPresentation>(battle.ActiveAction);
         Assert.Equal((BattleAbility.Attack, "enemy"), (action.Ability, action.TargetId));
@@ -107,16 +109,25 @@ public sealed class ExpandedCompelledActionsTests
         queued.Combatants[0] = queued.Combatants[0] with { NativeStatus = queued.Combatants[0].NativeStatus! with { Saved = silenced ? (ushort)0x10 : (ushort)0, Battle = 0x4000 } };
         battle = BattleSession.Restore(queued);
 
-        battle.Tick();
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
         Assert.Equal(BattleAbility.Magic, battle.ActiveAction!.Ability);
         Assert.Equal("enemy", battle.ActiveAction.TargetId);
-        for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        var operations = DetachedExpandedAiFixture.ReadPreparedOperations(candidate);
+        var messages = operations.Select(operation => operation.GetType().GetProperty("Control")?.GetValue(operation)).OfType<BattlePresentationProcess.HostedDispatchControl.Message>();
+        Assert.Equal(silenced, messages.Any(control => control.Event.Message == "Message100"));
+        var contacts = operations.OfType<BattleSession.ExpandedHostedInvocation>().SelectMany(invocation => invocation.Contacts);
+        if (silenced)
         {
-            battle.Tick();
+            Assert.Empty(contacts);
         }
-        Assert.Equal(silenced ? 2 : 1, Assert.Single(battle.Combatants[0].MagicStocks).Count);
-        Assert.Equal(silenced, battle.Events.Any(entry => entry.Kind == "NativeText" && entry.Message == "Message100"));
-        Assert.Equal(!silenced, battle.Events.Any(entry => entry.Kind == "Damage" && entry.TargetId == "enemy"));
+        else
+        {
+            ExpandedBattleContact contact = Assert.Single(contacts);
+            Assert.Equal("enemy", contact.RecipientId);
+            Assert.True(contact.Contact.PresentedAmount > 0);
+        }
+        Assert.Equal(silenced ? 2 : 1, Assert.Single(candidate.Combatants[0].MagicStocks).Count);
     }
 
     [Fact]
@@ -138,7 +149,7 @@ public sealed class ExpandedCompelledActionsTests
         queued.Combatants[0] = queued.Combatants[0] with { NativeStatus = queued.Combatants[0].NativeStatus! with { Battle = 0x4000 } };
         battle = BattleSession.Restore(queued);
 
-        Assert.Throws<NotSupportedException>(battle.Tick);
+        Assert.Throws<NotSupportedException>(() => DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction"));
 
         Assert.Equal(Assert.Single(queued.QueuedActions), Assert.Single(battle.QueuedActions));
         Assert.Equal(queued.NativeItemInventory, battle.Capture().NativeItemInventory);

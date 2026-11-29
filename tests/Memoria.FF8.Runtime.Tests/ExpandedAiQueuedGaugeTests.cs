@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Reflection;
 using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -28,8 +27,8 @@ public sealed class ExpandedAiQueuedGaugeTests
 
         BattleSession restored = RestoreAndVerify(queued);
         Assert.Equal(gauge, Enemy(restored.Capture()).Atb);
-        live.Tick();
-        restored.Tick();
+        DetachedExpandedAiFixture.InvokeBattle(live, "DispatchAction");
+        DetachedExpandedAiFixture.InvokeBattle(restored, "DispatchAction");
         BattleSnapshot windup = live.Capture();
         Assert.Equal(BattleActionPhase.Windup, windup.ActiveAction?.Phase);
         Assert.Equal(stage, windup.ActiveAction?.NativeAiCallbackStage);
@@ -37,14 +36,14 @@ public sealed class ExpandedAiQueuedGaugeTests
         Assert.Equal(JsonSerializer.Serialize(windup), JsonSerializer.Serialize(restored.Capture()));
 
         restored = RestoreAndVerify(windup);
-        for (int frame = 0; frame < 1200 && !(live.ActiveAction is null); frame++)
-        {
-            live.Tick();
-            restored.Tick();
-        }
-        Assert.Null(live.ActiveAction);
-        Assert.Single(live.Events, item => item.Kind == "ActionComplete" && item.ActorId == "enemy");
-        Assert.Equal(JsonSerializer.Serialize(live.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        BattleSession liveCandidate = DetachedExpandedAiFixture.PrepareActiveAction(live);
+        BattleSession restoredCandidate = DetachedExpandedAiFixture.PrepareActiveAction(restored);
+        BattleSession.ExpandedHostedInvocation planned = DetachedExpandedAiFixture.ReadPreparedInvocation(liveCandidate);
+        BattleSession.ExpandedHostedInvocation restoredPlan = DetachedExpandedAiFixture.ReadPreparedInvocation(restoredCandidate);
+        Assert.Equal(stage, planned.Command.NativeAiCallbackStage);
+        Assert.Equal(planned.Header, restoredPlan.Header);
+        Assert.Equal(planned.Contacts.ToArray(), restoredPlan.Contacts.ToArray());
+        Assert.Equal(JsonSerializer.Serialize(liveCandidate.Capture()), JsonSerializer.Serialize(restoredCandidate.Capture()));
     }
 
     [Fact]
@@ -66,7 +65,8 @@ public sealed class ExpandedAiQueuedGaugeTests
         BattleSession battle = Create(compelled: compelled);
         if (compelled)
         {
-            battle.Tick();
+            DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+            DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
             Assert.Equal(BattleTargetEligibility.CompelledAction, battle.ActiveAction?.TargetRequest.Eligibility);
         }
         else
@@ -82,23 +82,19 @@ public sealed class ExpandedAiQueuedGaugeTests
     private static BattleSession StartAi(byte stage)
     {
         BattleSession battle = Create(ai: true);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         BattleCombatant enemy = Assert.Single(battle.Combatants, actor => !actor.IsPlayer);
         if (stage == 3)
         {
             enemy.CurrentHp = 0;
             enemy.NativeStatus0 |= 1;
-            Invoke("RunExpandedEnemyDeathAi", enemy);
+            DetachedExpandedAiFixture.InvokeBattle(battle, "RunExpandedEnemyDeathAi", enemy);
         }
         else
         {
-            Invoke("RunExpandedNativeAi", enemy, (int)stage);
+            DetachedExpandedAiFixture.InterpretScalarCallback(battle, enemy.Id, stage);
         }
         return battle;
-
-        void Invoke(string method, params object[] arguments)
-        {
-            typeof(BattleSession).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(battle, arguments);
-        }
     }
 
     private static BattleSession Create(bool ai = false, bool compelled = false)
@@ -107,7 +103,7 @@ public sealed class ExpandedAiQueuedGaugeTests
         {
             Name = "Zero contact", MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3,
             DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0,
-            Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+            Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[20]], SupplementalRecord = []
         };
         BattleNativeAction attack = zeroContact with { Command = 1, ActionId = 0, AttackType = 1, Hit = 255, TargetFlags = 0x50 };
         byte[] queueAndRefill = [4, 0, 12, 0, 36, 0];

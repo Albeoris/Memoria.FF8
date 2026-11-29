@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -12,19 +13,20 @@ public sealed class SmartAttackDrawTests
     {
         BattleDefinition native = Create([Spell(1, 80)], [], drawOnly: true).ReadDefinition();
         BattleDefinition definition = native with { Combatants = [native.Combatants[0], .. Enumerable.Range(0, 5).Select(index => native.Combatants[1] with { Id = $"extra-{index}" }), native.Combatants[1], native.Combatants[2]] };
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition);
         BattleSmartAttackPreview preview = battle.PreviewSmartAttack("party", "enemy");
         Assert.Equal(BattleAbility.Draw, preview.Ability);
         Assert.Equal(BattleRosterSlot.Enemy(5), preview.TargetSlot);
         Assert.Equal(BattleRosterSlot.Enemy(6), preview.DrawSourceSlot);
+        Assert.Null(preview.DrawSourceIndex);
         battle.QueueSmartAttack(preview);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(preview, Assert.Single(restored.QueuedActions).SmartAttack);
         if (invalidateSource)
         {
             restored.Combatants.Single(actor => actor.Id == "source").Untargetable = true;
         }
-        restored.Tick();
+        StepDraw(restored);
         Assert.Equal(invalidateSource ? BattleAbility.Attack : BattleAbility.Draw, restored.ActiveAction!.Ability);
         Assert.Equal(invalidateSource ? "enemy" : "source", restored.ActiveAction.TargetId);
         Assert.Equal(invalidateSource ? null : "enemy", restored.ActiveAction.DrawCastTargetId);
@@ -39,7 +41,8 @@ public sealed class SmartAttackDrawTests
         Assert.Equal(1, preview.CastCount);
         Assert.Equal("enemy", preview.TargetId);
         Assert.Equal("source", preview.DrawSourceId);
-        Assert.Equal(battle.Combatants.Single(actor => actor.Id == "source").RequireNativeActorIndex(), preview.DrawSourceIndex);
+        Assert.Equal(BattleRosterSlot.Enemy(1), preview.DrawSourceSlot);
+        Assert.Null(preview.DrawSourceIndex);
         battle.QueueSmartAttack(preview);
         BattleAttackCommand queued = Assert.Single(battle.QueuedActions);
         Assert.Equal(BattleAbility.Draw, queued.Ability);
@@ -234,9 +237,9 @@ public sealed class SmartAttackDrawTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(2)]
-    public void QueuedDrawFallsBackToPhysicalWhenSourceDiesLosesSpellOrChangesNativeIndex(int mutation)
+    public void QueuedDrawFallsBackToPhysicalWhenSourceDiesLosesSpellOrChangesLogicalSlot(int mutation)
     {
-        BattleSession battle = Create([Spell(1, 40)], []);
+        BattleSession battle = Create([Spell(1, 40)], [], hosted: true);
         battle.QueueSmartAttack("party", "enemy");
         BattleCombatant source = battle.Combatants.Single(actor => actor.Id == "source");
         if (mutation == 0)
@@ -250,9 +253,9 @@ public sealed class SmartAttackDrawTests
         }
         else
         {
-            source.BindRosterSlot(BattleRosterSlot.Enemy(2));
+            source.BindRosterSlot(BattleRosterSlot.Enemy(2), bindNative: false);
         }
-        battle.Tick();
+        StepDraw(battle);
         Assert.Equal(BattleAbility.Attack, battle.ActiveAction!.Ability);
         Assert.Equal("enemy", battle.ActiveAction.TargetId);
         Assert.Null(battle.ActiveAction.NativeDraw);
@@ -261,14 +264,15 @@ public sealed class SmartAttackDrawTests
     }
 
     [Fact]
-    public void ChangedSourceNativeIndexRejectsPreviouslyDisplayedPreview()
+    public void ChangedSourceLogicalSlotRejectsPreviouslyDisplayedPreview()
     {
         BattleSession battle = Create([Spell(1, 40)], []);
         BattleSmartAttackPreview original = battle.PreviewSmartAttack("party", "enemy");
-        battle.Combatants.Single(actor => actor.Id == "source").BindRosterSlot(BattleRosterSlot.Enemy(2));
+        battle.Combatants.Single(actor => actor.Id == "source").BindRosterSlot(BattleRosterSlot.Enemy(2), bindNative: false);
         BattleSmartAttackPreview changed = battle.PreviewSmartAttack("party", "enemy");
         Assert.Equal(BattleAbility.Draw, changed.Ability);
-        Assert.Equal(5, changed.DrawSourceIndex);
+        Assert.Equal(BattleRosterSlot.Enemy(2), changed.DrawSourceSlot);
+        Assert.Null(changed.DrawSourceIndex);
         Assert.NotEqual(original.Revision, changed.Revision);
         Assert.Throws<InvalidOperationException>(() => battle.QueueSmartAttack(original));
         Assert.Empty(battle.QueuedActions);
@@ -291,18 +295,18 @@ public sealed class SmartAttackDrawTests
     [Fact]
     public void SuccessfulDrawInvalidatesPreviewAndPreventsDepletedSpellFromReturning()
     {
-        BattleSession battle = Create([Spell(1, 40)], []);
+        BattleSession battle = Create([Spell(1, 40)], [], hosted: true);
         BattleSmartAttackPreview original = battle.PreviewSmartAttack("party", "enemy");
         Assert.Equal(BattleAbility.Draw, original.Ability);
         battle.QueueAction("party", "source", BattleAbility.Draw, 1);
-        battle.Tick();
+        StepDraw(battle);
         BattleCombatant source = battle.Combatants.Single(actor => actor.Id == "source");
         Assert.Equal(new byte[] { 1 }, source.DrawnMagicIds);
         source.RestoreDrawSlots([new(1, 0), new(0, 0), new(0, 0), new(0, 0)]);
         Assert.DoesNotContain(source.NativeDrawSlots, slot => slot.Id == 1);
         for (int frame = 0; frame < 30; frame++)
         {
-            battle.Tick();
+            StepDraw(battle);
         }
         battle.Combatants[0].Atb = BattleSession.AtbMaximum;
         BattleSmartAttackPreview changed = battle.PreviewSmartAttack("party", "enemy");
@@ -318,15 +322,15 @@ public sealed class SmartAttackDrawTests
     {
         BattleDefinition definition = Create([Spell(1, 40)], []).Capture().Definition;
         BattleCombatantDefinition contender = definition.Combatants[0] with { Id = "contender", Name = "Contender", ModelId = 4, MagicRecordId = 2 };
-        BattleSession battle = new(definition with { Combatants = [.. definition.Combatants, contender] }, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition with { Combatants = [.. definition.Combatants, contender] });
         battle.QueueAction("contender", "source", BattleAbility.Draw, 1);
         battle.QueueSmartAttack("party", "enemy");
-        battle.Tick();
+        StepDraw(battle);
         Assert.Equal("contender", battle.ActiveAction!.ActorId);
         Assert.False(battle.ActiveAction.NativeDraw!.Failed);
         for (int frame = 0; frame < 60 && battle.ActiveAction?.ActorId != "party"; frame++)
         {
-            battle.Tick();
+            StepDraw(battle);
         }
         Assert.Equal("party", battle.ActiveAction!.ActorId);
         Assert.Equal(BattleAbility.Attack, battle.ActiveAction.Ability);
@@ -342,23 +346,23 @@ public sealed class SmartAttackDrawTests
     [InlineData(true)]
     public void QueuedAndActivePrivateRestoreContinueWithoutConsumingStocksOrMagicTickets(bool active)
     {
-        BattleSession battle = Create([Spell(1, 80), Spell(2, 10)], [new(2, 100)], infinite: true);
+        BattleSession battle = Create([Spell(1, 80), Spell(2, 10)], [new(2, 100)], infinite: true, hosted: true);
         string vitalsBefore = JsonSerializer.Serialize(battle.MagicVitals);
         battle.QueueSmartAttack("party", "enemy");
         if (active)
         {
-            battle.Tick();
+            StepDraw(battle);
             Assert.NotNull(battle.ActiveAction!.NativeDraw);
         }
         else
         {
             Assert.Single(battle.QueuedActions);
         }
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         for (int frame = 0; frame < 30; frame++)
         {
-            battle.Tick();
-            restored.Tick();
+            StepDraw(battle);
+            StepDraw(restored);
         }
         Assert.True(battle.Combatants.Single(actor => actor.Id == "enemy").CurrentHp < 60_000);
         Assert.Equal(60_000, battle.Combatants.Single(actor => actor.Id == "source").CurrentHp);
@@ -367,7 +371,7 @@ public sealed class SmartAttackDrawTests
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
-    private static BattleSession Create(BattleNativeAction[] spells, BattleStock[] stocks, int enemyHp = 60_000, bool infinite = false, bool drawOnly = false, bool equippedDraw = true, int[]? known = null, bool knownBank = true, NativeBattleDrawSlot[]? sourceSlots = null, int enemySpirit = 5, int[]? defenses = null)
+    private static BattleSession Create(BattleNativeAction[] spells, BattleStock[] stocks, int enemyHp = 60_000, bool infinite = false, bool drawOnly = false, bool equippedDraw = true, int[]? known = null, bool knownBank = true, NativeBattleDrawSlot[]? sourceSlots = null, int enemySpirit = 5, int[]? defenses = null, bool hosted = false)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Create();
         foreach (BattleStock stock in stocks)
@@ -392,7 +396,7 @@ public sealed class SmartAttackDrawTests
             abilities.Add(BattleAbility.Draw);
         }
         BattleNativeAction attack = Spell(0, 1) with { Command = 1, AttackType = 1, Hit = 255, Critical = 0, Name = "Attack" };
-        return new(new BattleDefinition
+        BattleDefinition definition = new()
         {
             MagicVitals = vitals,
             DrawOncePerSpell = true,
@@ -407,7 +411,8 @@ public sealed class SmartAttackDrawTests
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, Spirit = enemySpirit, ElementDefenses = defenses ?? [800, 800, 800, 800, 800, 800, 800, 800] },
                 new() { Id = "source", Name = "Source", ModelId = 3, MaximumHp = 60_000, CurrentHp = 60_000, NativeDrawSlots = sourceSlots ?? [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ]
-        }, BattleAtbMode.TurnBased);
+        };
+        return hosted ? CreateHosted(definition) : new BattleSession(definition, BattleAtbMode.TurnBased);
     }
 
     private static BattleNativeAction Spell(ushort id, byte power) => new(2, id, 1, id)

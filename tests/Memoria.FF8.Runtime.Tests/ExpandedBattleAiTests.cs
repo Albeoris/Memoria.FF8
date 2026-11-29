@@ -1,4 +1,7 @@
 
+using System.Reflection;
+using System.Text.Json;
+
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class ExpandedBattleAiTests
@@ -6,10 +9,10 @@ public sealed class ExpandedBattleAiTests
     [Theory]
     [InlineData(4, 6, 201, 2, "ally-3")]
     [InlineData(4, 6, 202, 5, "enemy-5")]
-    [InlineData(4, 6, 207, 6, "enemy-5")]
+    [InlineData(4, 6, 207, 15, "enemy-5")]
     [InlineData(11, 8, 201, 5, "ally-10")]
     [InlineData(11, 8, 202, 59, "enemy-7")]
-    [InlineData(11, 8, 207, 7, "enemy-7")]
+    [InlineData(11, 8, 207, 59, "enemy-7")]
     public void RandomSelectorsReachTheLastRosterSlots(int allyCount, int enemyCount, byte selector, byte seed, string target)
     {
         BattleSession battle = Start([4, selector, 7, 1, 6, 0], allyCount, enemyCount, seed);
@@ -26,17 +29,10 @@ public sealed class ExpandedBattleAiTests
         Assert.Equal(BattleSide.Allies, selection.Side);
         string[] targets = battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => actor.Id).ToArray();
         Assert.Equal(11, targets.Length);
-        BattleSession restored = DetachedExpandedAiFixture.Restore(before);
-        for (int tick = 0; tick < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); tick++)
-        {
-            battle.Tick();
-            restored.Tick();
-        }
-        string?[] contacts = battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4").Select(entry => entry.TargetId).ToArray();
-        Assert.Equal(10, contacts.Length);
+        IReadOnlyList<string> contacts = AssertRestoredContactPlan(battle, before);
+        Assert.Equal(10, contacts.Count);
         Assert.All(contacts, target => Assert.Contains(target, targets));
         Assert.True(contacts.Distinct().Count() > 1);
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
     }
 
     [Theory]
@@ -53,14 +49,7 @@ public sealed class ExpandedBattleAiTests
         string[] targets = battle.Combatants.Where(actor => selector == 206 || actor.IsPlayer == (selector == 204)).Select(actor => actor.Id).ToArray();
         BattleTargetSelection.SideGroup selection = Assert.IsType<BattleTargetSelection.SideGroup>(battle.ActiveAction!.TargetRequest.Selection);
         Assert.Equal(selector == 204 ? BattleTargetSide.Allies : selector == 205 ? BattleTargetSide.Enemies : BattleTargetSide.Both, selection.Side);
-        BattleSession restored = DetachedExpandedAiFixture.Restore(snapshot);
-        for (int i = 0; i < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); i++)
-        {
-            battle.Tick();
-            restored.Tick();
-        }
-        Assert.Equal(targets, battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4").Select(entry => entry.TargetId));
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
+        Assert.Equal(targets, AssertRestoredContactPlan(battle, snapshot));
     }
 
     [Theory]
@@ -127,7 +116,7 @@ public sealed class ExpandedBattleAiTests
         Assert.Empty(Collect(drawn, [spell with { MagicId = 0 }, unused]));
 
         NativeBattleAiDefinition direct = Ai([30, (byte)reached, 0]);
-        Assert.Equal(reached, Assert.Single(Collect(direct, [unused])));
+        Assert.Equal(reached, Assert.Single(Collect(direct, [Physical, unused])));
 
         static HashSet<ushort> Collect(NativeBattleAiDefinition program, BattleNativeAction[] actions, bool originalEnemySlots = false)
         {
@@ -195,18 +184,37 @@ public sealed class ExpandedBattleAiTests
         BattleNativeAction action = Physical with { Power = 0, AttackFlags = 0x83, StatusAttack = ejection ? (byte)255 : (byte)0, Statuses1 = ejection ? 0x10000u : 0u };
         byte[] turn = [4, 3, 7, 1, 6, 0];
         Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(Ai(turn), [action], 0));
-        BattleSession battle = Start(turn, 4, 6, native: action);
+        BattleSession battle = Start(turn, 4, 6, native: action, magicVitals: MagicSystemFixture.Create());
         Assert.Equal("ally-3", battle.ActiveAction!.TargetId);
         BattleCombatant target = Assert.Single(battle.Combatants, actor => actor.Id == "ally-3");
         target.NativeDeathCount = 0;
         target.CurrentHp = 0;
         target.NativeStatus0 |= 1;
-        for (int tick = 0; tick < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); tick++)
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        BattleSession.ExpandedHostedInvocation invocation = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate);
+        ExpandedBattleContact contact = Assert.Single(invocation.Contacts);
+        Assert.Equal(target.Id, contact.RecipientId);
+        Assert.Equal(ejection, (contact.Packet.Primary.BattleStatuses8 & 0x10000u) != 0);
+        var (roster, aliases) = candidate.ReadBattlePresentationPacketBindings();
+        NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, aliases, _ => new(0)) with { UiServices = NativeBattleUiServices.Initialize() };
+        NativeBattleHostedTestFixture.BindProcess(candidate, graphics);
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "InitializeExpandedPartyPresentation");
+        DeliverPreparedContact(candidate, target.Id);
+        BattleCombatant committed = Assert.Single(candidate.Combatants, actor => actor.Id == target.Id);
+        Assert.Equal(!ejection, committed.IsActive);
+        if (ejection)
         {
-            battle.Tick();
+            BattlePartyOccupancyChange change = Assert.Single(candidate.PartyOccupancyChanges);
+            Assert.Equal(target.Slot, change.Slot);
+            Assert.Equal((byte)3, change.OutgoingRow);
+            Assert.Null(committed.Slot);
         }
-        Assert.Equal(ejection, target.IsEjected);
-        Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4" && entry.TargetId == target.Id);
+        else
+        {
+            Assert.Empty(candidate.PartyOccupancyChanges);
+            Assert.Equal(target.Slot, committed.Slot);
+        }
+        Assert.Single(candidate.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4" && entry.TargetId == target.Id);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
     }
 
@@ -228,14 +236,37 @@ public sealed class ExpandedBattleAiTests
         Assert.Equal(ExpandedAiAdmission.RequiresOriginalSlots, NativeBattleExpandedAi.Evaluate(Ai([29, 0, 0]), [Physical], 0));
         BattleSession battle = Start(script, 11, 11);
         BattleCombatant removed = Assert.Single(battle.Combatants, actor => actor.Id == "enemy-4");
-        Assert.False(removed.IsActive);
-        Assert.True(removed.Untargetable);
-        Assert.Empty(battle.EnemyDefeats);
         BattleSession restored = DetachedExpandedAiFixture.Restore(battle.Capture());
-        BattleCombatant restoredActor = Assert.Single(restored.Combatants, actor => actor.Id == removed.Id);
-        Assert.Equal(removed.Slot, restoredActor.Slot);
-        Assert.False(restoredActor.IsActive);
-        Assert.All(restored.Combatants.Where(actor => actor.Id != removed.Id), actor => Assert.True(actor.IsActive));
+        BattleEnemyActorReference self = new(removed.Id);
+        BattleRosterSlot? slot = removed.Slot;
+        foreach (BattleSession owner in new[] { battle, restored })
+        {
+            BattleRosterMutation.Operation.Remove pending = Assert.IsType<BattleRosterMutation.Operation.Remove>(Assert.Single(owner.QueuedActions).RosterOperation);
+            Assert.Equal(self, pending.Source);
+            Assert.Equal(new BattlePreviousTarget.Actor(self), pending.Target);
+            BattleSession candidate = Assert.IsType<BattleSession>(DetachedExpandedAiFixture.InvokeBattle(owner, "CreatePreparedHostedActionCandidate", owner.Capture(), null, null));
+            object?[] queued = [null];
+            Assert.Equal(true, DetachedExpandedAiFixture.InvokeBattle(candidate, "TryTakeQueuedCommand", queued));
+            Assert.Equal(pending, Assert.IsType<BattleAttackCommand>(queued[0]).RosterOperation);
+            BattleCombatant participant = Assert.Single(candidate.Combatants, actor => actor.Id == removed.Id);
+            Assert.True(participant.IsActive);
+            DetachedExpandedAiFixture.InvokeBattle(candidate, "StageRosterOperation", participant, pending);
+            BattleSession.ExpandedHostedOperation operation = Assert.Single(DetachedExpandedAiFixture.ReadPreparedOperations(candidate));
+            BattlePresentationProcess.HostedDispatchControl.Model control = Assert.IsType<BattlePresentationProcess.HostedDispatchControl.Model>(operation.GetType().GetProperty("Control")!.GetValue(operation));
+            Assert.Equal((ushort)105, control.Command);
+            BattleModelRoster roster = candidate.ReadBattlePresentationRoster();
+            Assert.Equal(candidate.ReadPresentationModelOwner(participant.Id), control.Owner);
+            NativeBattleModelParticipantReleased receipt = new(control.Owner, participant.Id);
+            DetachedExpandedAiFixture.InvokeBattle(candidate, "AcknowledgeExpandedModelRelease", roster, receipt);
+            Assert.False(participant.IsActive);
+            Assert.True(participant.Untargetable);
+            Assert.Empty(candidate.EnemyDefeats);
+            BattleSession after = DetachedExpandedAiFixture.Restore(candidate.Capture());
+            BattleCombatant restoredActor = Assert.Single(after.Combatants, actor => actor.Id == removed.Id);
+            Assert.Equal(slot, restoredActor.Slot);
+            Assert.False(restoredActor.IsActive);
+            Assert.All(after.Combatants.Where(actor => actor.Id != removed.Id), actor => Assert.True(actor.IsActive));
+        }
     }
 
     [Theory]
@@ -246,11 +277,8 @@ public sealed class ExpandedBattleAiTests
         BattleNativeAction native = Physical with { AttackType = 27, Power = 1, Hit = 99, HitCount = hitCount };
         Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(Ai([4, 204, 7, 1, 6, 0]), [native], 0));
         BattleSession battle = Start([4, 204, 7, 1, 6, 0], 11, 11, native: native);
-        for (int tick = 0; tick < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); tick++)
-        {
-            battle.Tick();
-        }
-        string?[] contacts = battle.Events.Where(entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-4").Select(entry => entry.TargetId).ToArray();
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        string[] contacts = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate).Contacts.Select(contact => contact.RecipientId).ToArray();
         Assert.Equal(contactCount, contacts.Length);
         Assert.Equal(Enumerable.Range(0, hitCount).SelectMany(_ => Enumerable.Range(0, 11).Select(slot => $"ally-{slot}")), contacts);
     }
@@ -276,21 +304,40 @@ public sealed class ExpandedBattleAiTests
             Id = $"enemy-{i}", Name = $"Enemy {i}", ModelId = 28, Level = 10, CurrentHp = 1000, MaximumHp = 1000, Speed = 1, Attack = 30,
             NativeAi = i == 10 ? counter : null
         }).ToArray();
-        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], NativeActions = [Physical], NativeSeed = 0 }, BattleAtbMode.Normal);
-        DetachedExpandedAiFixture.DispatchCallback(battle, "enemy-10", 0);
+        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], NativeActions = [Physical], NativeCommandSequences = NativeBattleCommandSequenceFixture.Values, NativeSeed = 0 }, BattleAtbMode.Normal);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         battle.QueueAttack("ally-10", "enemy-10");
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.QueuedActions.Any(command => command.ExpandedAiCallback is { Stage: 2 }), "The native hit must publish its enemy callback.");
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
+        battle = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "InitializeExpandedPartyPresentation");
+        DeliverPreparedContact(battle, "enemy-10");
+        Assert.Empty(battle.QueuedActions);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "FlushExpandedEnemyReactions");
         BattleExpandedAiCallbackRequest callback = Assert.IsType<BattleExpandedAiCallbackRequest>(Assert.Single(battle.QueuedActions).ExpandedAiCallback);
         Assert.Equal(new BattleEnemyActorReference("enemy-10"), callback.Actor);
+        Assert.Equal((byte)2, callback.Stage);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "CompleteActionPresentation", battle.ActiveAction, "Expanded action completed.", true);
         BattleSnapshot snapshot = battle.Capture();
         BattleSession restored = DetachedExpandedAiFixture.Restore(snapshot);
-        foreach (BattleSession owner in new[] { battle, restored })
+        DetachedExpandedAiFixture.InvokeBattle(restored, "InitializeExpandedPartyPresentation");
+        BattleSession[] candidates = new[] { battle, restored };
+        for (int index = 0; index < candidates.Length; index++)
         {
-            DetachedExpandedAiFixture.AdvanceTo(owner, () => owner.ActiveAction is null, "The original hit must finish before its queued callback runs.");
-            DetachedExpandedAiFixture.DispatchCallback(owner, "enemy-10", 2);
+            BattleSession owner = candidates[index];
+            Assert.Null(owner.ActiveAction);
+            BattleAttackCommand packet = Assert.Single(owner.QueuedActions);
+            BattleCombatant enemy = Assert.Single(owner.Combatants, actor => actor.Id == "enemy-10");
+            Assert.Equal(callback, packet.ExpandedAiCallback);
+            DetachedExpandedAiFixture.InvokeBattle(owner, "InterpretExpandedAiCallback", packet, callback, enemy);
             BattleAttackCommand queued = Assert.Single(owner.QueuedActions);
             Assert.Equal((byte)2, queued.NativeAiCallbackStage);
             Assert.Equal("ally-10", Assert.Single(ExplicitActors(queued.TargetRequest)));
+            DetachedExpandedAiFixture.InvokeBattle(owner, "DispatchAction");
+            BattleSession counterCandidate = DetachedExpandedAiFixture.PrepareActiveAction(owner);
+            DeliverPreparedContact(counterCandidate, "ally-10");
+            DetachedExpandedAiFixture.InvokeBattle(counterCandidate, "FlushExpandedEnemyReactions");
+            DetachedExpandedAiFixture.InvokeBattle(counterCandidate, "CompleteActionPresentation", counterCandidate.ActiveAction, "Expanded action completed.", true);
+            candidates[index] = counterCandidate;
         }
         NativeBattleParticipantSnapshot saved = Assert.IsType<NativeBattleParticipantSnapshot>(Assert.Single(snapshot.Combatants, actor => actor.Id == "enemy-10").NativeParticipant);
         if (retainAttacker)
@@ -303,30 +350,30 @@ public sealed class ExpandedBattleAiTests
         {
             Assert.Null(saved.ActorReferences);
         }
-        DetachedExpandedAiFixture.AdvanceTo(battle, CounterFinished, "The exact enemy hit callback must complete its counter.");
-        DetachedExpandedAiFixture.AdvanceTo(restored, () => restored.Events.Any(entry => entry is { Kind: "ActionComplete", ActorId: "enemy-10" }), "The copied hit callback must complete its counter.");
-        Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-10" && entry.TargetId == "ally-10");
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
-
-        bool CounterFinished() => battle.Events.Any(entry => entry is { Kind: "ActionComplete", ActorId: "enemy-10" });
+        Assert.Single(candidates[0].Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy-10" && entry.TargetId == "ally-10");
+        Assert.Equal(JsonSerializer.Serialize(candidates[0].Capture()), JsonSerializer.Serialize(candidates[1].Capture()));
+        Assert.Equal(candidates[0].ReadBattlePresentationRoster().Owners, candidates[1].ReadBattlePresentationRoster().Owners);
     }
 
-    private static BattleSession Start(byte[] turn, int allyCount, int enemyCount, byte seed = 0, BattleNativeAction? native = null)
+    private static BattleSession Start(byte[] turn, int allyCount, int enemyCount, byte seed = 0, BattleNativeAction? native = null, NativeCharacterVitals? magicVitals = null)
     {
-        BattleCombatantDefinition[] allies = Enumerable.Range(0, allyCount).Select(i => new BattleCombatantDefinition { Id = $"ally-{i}", Name = $"Ally {i}", IsPlayer = true, ModelId = i, CurrentHp = 100 + i, MaximumHp = 100 + i, Speed = 1 }).ToArray();
+        BattleCombatantDefinition[] allies = Enumerable.Range(0, allyCount).Select(i => new BattleCombatantDefinition { Id = $"ally-{i}", Name = $"Ally {i}", IsPlayer = true, ModelId = i, MagicRecordId = magicVitals is null ? null : i, CurrentHp = 100 + i, MaximumHp = 100 + i, Speed = 1 }).ToArray();
         BattleCombatantDefinition[] enemies = Enumerable.Range(0, enemyCount).Select(i => new BattleCombatantDefinition
         {
             Id = $"enemy-{i}", Name = $"Enemy {i}", ModelId = 28, Level = 10, CurrentHp = 100, MaximumHp = 100, Speed = 1, Attack = 30,
             InitialAtb = i == 4 ? BattleSession.AtbMaximum : 0, NativeAi = i == 4 ? Ai(turn) : null,
             ExpandedEnemyBaseStatistics = turn[0] == 40 ? [-20, 0, 0, 0, 1, 0] : null
         }).ToArray();
-        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], NativeActions = [native ?? Physical], NativeSeed = seed }, BattleAtbMode.Normal);
-        DetachedExpandedAiFixture.DispatchCallback(battle, "enemy-4", 0);
+        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], NativeActions = [native ?? Physical], MagicVitals = magicVitals, NativeSeed = seed }, BattleAtbMode.Normal);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         BattleCombatant callbackOwner = Assert.Single(battle.Combatants, actor => actor.Id == "enemy-4");
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => callbackOwner.AiTurnCount == 1, "The ready enemy must interpret its typed turn callback.");
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, callbackOwner.Id, 1);
+        Assert.Equal(1, callbackOwner.AiTurnCount);
         if (battle.QueuedActions.FirstOrDefault() is { ActorId: "enemy-4", NativeAiCallbackStage: 1 })
         {
-            DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.ActiveAction is { ActorId: "enemy-4", Phase: BattleActionPhase.Windup }, "The turn's produced command must reach its windup.");
+            DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
+            Assert.Equal(callbackOwner.Id, battle.ActiveAction?.ActorId);
+            Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction?.Phase);
         }
         return battle;
     }
@@ -339,8 +386,40 @@ public sealed class ExpandedBattleAiTests
     private static BattleNativeAction Physical => new(8, 1, 3, 0)
     {
         Name = "Physical", MagicId = 0, AttackType = 1, Power = 10, HitCount = 1, TargetFlags = null, AttackFlags = 0, DamagePresentation = 4, Element = 0, ElementPercent = null,
-        StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[20]], SupplementalRecord = []
     };
+
+    private static IReadOnlyList<string> AssertRestoredContactPlan(BattleSession battle, BattleSnapshot snapshot)
+    {
+        BattleSession candidate = DetachedExpandedAiFixture.PrepareActiveAction(battle);
+        BattleSession restored = DetachedExpandedAiFixture.PrepareActiveAction(DetachedExpandedAiFixture.Restore(snapshot));
+        BattleSession.ExpandedHostedInvocation expected = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate);
+        BattleSession.ExpandedHostedInvocation actual = DetachedExpandedAiFixture.ReadPreparedInvocation(restored);
+        Assert.Equal(expected.Header, actual.Header);
+        Assert.Equal(expected.Contacts.ToArray(), actual.Contacts.ToArray());
+        DetachedExpandedAiFixture.AssertSameRandom(candidate.Capture().Random, restored.Capture().Random);
+        return expected.Contacts.Select(contact => contact.RecipientId).ToArray();
+    }
+
+    private static void DeliverPreparedContact(BattleSession candidate, string recipient)
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        const long token = 1;
+        BattleSession.ExpandedHostedInvocation invocation = DetachedExpandedAiFixture.ReadPreparedInvocation(candidate);
+        ExpandedBattleContact contact = Assert.Single(invocation.Contacts);
+        Assert.Equal(recipient, contact.RecipientId);
+        FieldInfo cursorField = typeof(BattleSession).GetField("expandedOperationCursor", fields)!;
+        BattleSession.ExpandedOperationCursor cursor = Assert.IsType<BattleSession.ExpandedOperationCursor>(cursorField.GetValue(candidate));
+        cursorField.SetValue(candidate, cursor with { Current = cursor.Operations.IndexOf(invocation) });
+        typeof(BattleSession).GetField("expandedHostedActionToken", fields)!.SetValue(candidate, token);
+        BattleModelRoster roster = candidate.ReadBattlePresentationRoster();
+        object? bridge = DetachedExpandedAiFixture.InvokeBattle(candidate, "PrepareExpandedHostedContactBridge", invocation, roster);
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "BindExpandedHostedContactTracking", invocation, roster, bridge);
+        NativeBattleModelLifecycleServices services = candidate.CaptureModelLifecycleServices(roster);
+        services.EmitContact(contact.Packet with { Occurrence = new BattleContactOccurrence(0) });
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "ApplyExpandedHostedFrameReceipts", services, token);
+        DetachedExpandedAiFixture.InvokeBattle(candidate, "ValidateExpandedEffectContactCompletion");
+    }
     private static IEnumerable<string> ExplicitActors(BattleTargetRequest request)
     {
         return Assert.IsType<BattleTargetSelection.Explicit>(request.Selection).Actors.Select(actor => actor.ActorId);

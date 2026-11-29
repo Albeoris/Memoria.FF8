@@ -5,13 +5,10 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeGlobalRandomTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Graphicsless_stage_camera_selection_belongs_to_legacy_nonexpanded_sessions(bool expanded)
+    [Fact]
+    public void Stage_camera_selection_waits_for_the_presentation_owner()
     {
         NativeGlobalRandomState before = new(3);
-        NativeGlobalRandomState selected = before.Draw(out ushort roll);
         BattleSession battle = new(new BattleDefinition
         {
             NativeGlobalRandom = before,
@@ -23,21 +20,12 @@ public sealed class NativeGlobalRandomTests
             Combatants = [new() { Id = "player", Name = "Player", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
         }, BattleAtbMode.Normal);
 
-        Assert.Null(battle.Presentation?.Graphics);
+        Assert.Null(battle.Presentation);
         Assert.Equal((byte)0, battle.NativeEntryAdvantage);
-        NativeBattleCameraState camera = Assert.IsType<NativeBattleCameraState>(battle.Presentation?.Camera);
-        if (expanded)
-        {
-            Assert.Equal(new NativeGlobalRandomChange(before, before, 0), battle.NativeGlobalRandomChange);
-            Assert.Null(camera.ControlCursor);
-            Assert.Equal(0, camera.Variables[0]);
-        }
-        else
-        {
-            Assert.Equal(new NativeGlobalRandomChange(before, selected, 1), battle.NativeGlobalRandomChange);
-            Assert.Equal(0, camera.ControlCursor);
-            Assert.Equal(6 + (roll & 1), camera.Variables[0]);
-        }
+        Assert.Equal(new NativeGlobalRandomChange(before, before, 0), battle.NativeGlobalRandomChange);
+        BattleSession restored = BattleSession.Restore(battle.Capture());
+        Assert.Null(restored.Presentation);
+        Assert.Equal(battle.NativeGlobalRandomChange, restored.NativeGlobalRandomChange);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 
@@ -69,6 +70,25 @@ internal static class DetachedExpandedAiFixture
         InvokeBattle(candidate, "CommitExpandedAction", action with { Phase = BattleActionPhase.Recovery });
         BattleSession.ExpandedOperationCursor cursor = Assert.IsType<BattleSession.ExpandedOperationCursor>(typeof(BattleSession).GetField("expandedOperationCursor", PrivateMethods)!.GetValue(candidate));
         return (candidate, Assert.Single(cursor.Operations.OfType<BattleSession.ExpandedHostedInvocation>()));
+    }
+
+    internal static BattleSession PrepareActiveAction(BattleSession battle)
+    {
+        BattleSession candidate = Assert.IsType<BattleSession>(InvokeBattle(battle, "CreatePreparedHostedActionCandidate", battle.Capture(), null, null));
+        BattleActionPresentation action = Assert.IsType<BattleActionPresentation>(candidate.ActiveAction);
+        InvokeBattle(candidate, "CommitExpandedAction", action);
+        return candidate;
+    }
+
+    internal static ImmutableArray<BattleSession.ExpandedHostedOperation> ReadPreparedOperations(BattleSession candidate)
+    {
+        BattleSession.ExpandedOperationCursor cursor = Assert.IsType<BattleSession.ExpandedOperationCursor>(typeof(BattleSession).GetField("expandedOperationCursor", PrivateMethods)!.GetValue(candidate));
+        return cursor.Operations;
+    }
+
+    internal static BattleSession.ExpandedHostedInvocation ReadPreparedInvocation(BattleSession candidate)
+    {
+        return Assert.Single(ReadPreparedOperations(candidate).OfType<BattleSession.ExpandedHostedInvocation>());
     }
 
     internal static object? InvokeBattle(BattleSession battle, string method, params object?[] arguments)

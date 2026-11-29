@@ -1,21 +1,17 @@
-using System.Reflection;
 using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class ExpandedPresentationRosterTests
 {
-    private static readonly MethodInfo AdvanceAction = typeof(BattleSession).GetMethod("AdvanceExpandedAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
-
     [Theory]
-    [InlineData(3, 4, false)]
-    [InlineData(4, 5, true)]
-    [InlineData(11, 14, true)]
-    public void Presentation_owners_preserve_original_slot_order_then_extended_side_order(int allies, int enemies, bool expanded)
+    [InlineData(3, 4)]
+    [InlineData(4, 5)]
+    [InlineData(11, 14)]
+    public void Presentation_owners_preserve_original_slot_order_then_extended_side_order(int allies, int enemies)
     {
-        BattleSession battle = Create(allies, enemies, expanded: expanded);
-        BattleSnapshot captured = battle.Capture();
-        string before = JsonSerializer.Serialize(captured);
+        BattleSession battle = Create(allies, enemies);
+        string before = Snapshot(battle);
         BattleModelRoster roster = battle.ReadBattlePresentationRoster();
         BattlePartyActorModel[] party = Enumerable.Range(0, allies).Select(position => new BattlePartyActorModel(new($"ally-{position}"))).ToArray();
         BattleEnemyActorModel[] opponents = Enumerable.Range(0, enemies).Select(position => new BattleEnemyActorModel(new($"enemy-{position}"))).ToArray();
@@ -42,15 +38,16 @@ public sealed class ExpandedPresentationRosterTests
             }
         }
         Assert.Equal(before, Snapshot(battle));
-        BattleSession restored = BattleSession.Restore(captured);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(expected, restored.ReadBattlePresentationRoster().Owners);
         Assert.Equal(expected, restored.Presentation!.NativeActionPackets.Roster.Owners);
     }
 
     [Fact]
-    public void Constructor_without_retained_memory_starts_with_unknown_rows_and_known_zero_counts()
+    public void Fresh_presentation_preserves_unknown_rows_and_knows_the_zero_counts()
     {
-        BattleSession battle = Create(3, 4, expanded: false);
+        NativeBattleRetainedMemory memory = NativeBattleRetainedMemory.FromColdProcess();
+        BattleSession battle = Create(3, 4, memory with { ActionPackets = NativeBattleRetainedActionPackets.Fresh() });
         NativeBattleRetainedActionPackets raw = battle.Presentation!.NativeActionPackets.ExportRetained();
 
         Assert.Equal((byte)0, raw.ActionCount);
@@ -86,7 +83,6 @@ public sealed class ExpandedPresentationRosterTests
         NativeBattleActionPacketsState packets = battle.Presentation!.NativeActionPackets;
         NativeBattleRetainedActionPackets raw = packets.ExportRetained();
 
-        Assert.Null(battle.Presentation?.Graphics);
         Assert.Equal((byte)0, raw.ActionCount);
         Assert.Equal(0, raw.ContactCount);
         Assert.Equal((byte)0, raw.UnknownCountMask);
@@ -138,19 +134,23 @@ public sealed class ExpandedPresentationRosterTests
     }
 
     [Fact]
-    public void Original_graphics_alias_does_not_require_or_publish_an_ai_alias()
+    public void Original_space_without_a_bound_native_alias_retains_only_the_typed_owner()
     {
         BattleSession battle = Create(4, 5);
         BattleCombatant original = battle.Combatants.Single(actor => actor.Id == "enemy-0");
         BattleCombatant extra = battle.Combatants.Single(actor => actor.Id == "enemy-4");
+        BattleModelOwner owner = battle.ReadPresentationModelOwner(original.Id);
+        NativeBattleModelAliases initialAliases = battle.ReadBattlePresentationPacketBindings().Aliases;
+        Assert.True(initialAliases.TryEncodeExact(owner, out byte originalOperand));
+        Assert.Equal((byte)3, originalOperand);
+        Assert.Equal(owner, initialAliases.DecodeLiteral(originalOperand));
+
         original.BindRosterSlot(BattleRosterSlot.Enemy(0), bindNative: false);
         var (roster, aliases) = battle.ReadBattlePresentationPacketBindings();
-        BattleModelOwner owner = battle.ReadPresentationModelOwner(original.Id);
-
         Assert.Equal(battle.ReadBattlePresentationRoster().Owners, roster.Owners);
-        Assert.True(aliases.TryEncodeExact(owner, out byte originalOperand));
-        Assert.Equal((byte)3, originalOperand);
-        Assert.Equal(owner, aliases.DecodeLiteral(originalOperand));
+        Assert.Contains(owner, roster.Owners);
+        Assert.False(aliases.TryEncodeExact(owner, out _));
+        Assert.Throws<InvalidDataException>(() => aliases.DecodeLiteral(originalOperand));
         Assert.Null(original.NativeActorIndex);
         Assert.False(aliases.TryEncodeExact(battle.ReadPresentationModelOwner(extra.Id), out _));
     }
@@ -186,27 +186,21 @@ public sealed class ExpandedPresentationRosterTests
         Assert.Throws<InvalidDataException>(() => battle.ReadPresentationModelOwner(actor.Id));
     }
 
-    private static BattleSession Create(int allies, int enemies, BattleNativeAction? native = null, bool expanded = true, NativeBattleRetainedMemory? retained = null)
+    private static BattleSession Create(int allies, int enemies, NativeBattleRetainedMemory? retained = null)
     {
         BattleCombatantDefinition[] party = Enumerable.Range(0, allies).Select(position => new BattleCombatantDefinition
         {
             Id = $"ally-{position}", Name = $"Ally {position}", ModelId = position, IsPlayer = true, CurrentHp = 5000, MaximumHp = 10000, Speed = 1
         }).ToArray();
-        if (native is not null)
-        {
-            party[^1] = party[^1] with { InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], Magic = 100, MagicStocks = [new(1, 2)] };
-        }
         BattleCombatantDefinition[] opponents = Enumerable.Range(0, enemies).Select(position => new BattleCombatantDefinition
         {
-            Id = $"enemy-{position}", Name = $"Enemy {position}", CurrentHp = 60000, MaximumHp = 60000, Speed = 1, NativeStatusResistances = new byte[40]
+            Id = $"enemy-{position}", Name = $"Enemy {position}", ModelId = position, CurrentHp = 60000, MaximumHp = 60000, Speed = 1, NativeStatusResistances = new byte[40]
         }).ToArray();
-        return new(new()
+        return NativeBattleLogicalHostFixture.CreateHosted(new()
         {
             NativeRetainedMemory = retained,
-            Combatants = [.. party, .. opponents],
-            NativeActions = native is null ? [] : [native],
-            ActionDefinitions = native is null ? [] : [new(BattleAbility.Magic, 1, "Synthetic Drain", BattleActionEffect.Native, native.Power, false, true) { NativeAction = native }]
-        }, BattleAtbMode.TurnBased);
+            Combatants = [.. party, .. opponents]
+        });
     }
 
     private static string Snapshot(BattleSession battle)

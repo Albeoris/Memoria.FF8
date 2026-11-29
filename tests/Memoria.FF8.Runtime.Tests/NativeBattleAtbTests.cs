@@ -14,7 +14,7 @@ public sealed class NativeBattleAtbTests
     [InlineData(false, 2u, 75)]
     [InlineData(false, 4u, 25)]
     [InlineData(false, 8u, 0)]
-    public void TimeStatusesControlPlayerAndEnemyGaugeOnEveryTickAndAfterJsonRestore(bool player, uint status, int gain)
+    public void TimeStatusesControlPlayerAndEnemyGaugeOnEveryUiPollAndAfterJsonRestore(bool player, uint status, int gain)
     {
         BattleDefinition definition = new()
         {
@@ -28,11 +28,13 @@ public sealed class NativeBattleAtbTests
             ]
         };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
+        battle.ActivateExpandedHostedClock();
         BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        NativeBattleUiServices ui = NativeBattleUiServices.Initialize();
         for (int tick = 1; tick <= 12; tick++)
         {
-            battle.Tick();
-            restored.Tick();
+            battle.AdvanceExpandedUiAtbService(ui);
+            restored.AdvanceExpandedUiAtbService(ui);
             Assert.Equal(tick * gain, battle.Combatants.Single(actor => actor.IsPlayer == player).NativeAtb!.Current);
             Assert.Equal(tick * 50, battle.Combatants.Single(actor => actor.IsPlayer != player).NativeAtb!.Current);
             Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
@@ -91,13 +93,15 @@ public sealed class NativeBattleAtbTests
             ]
         };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
-        battle.Tick();
+        battle.ActivateExpandedHostedClock();
+        NativeBattleUiServices ui = NativeBattleUiServices.Initialize();
+        battle.AdvanceExpandedUiAtbService(ui);
         BattleSnapshot saved = battle.Capture();
         Assert.Equal(new(12000, 31), saved.Combatants[0].NativeAtb);
         Assert.Equal(25, saved.Combatants[0].Atb);
         BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(saved))!);
-        battle.Tick();
-        restored.Tick();
+        battle.AdvanceExpandedUiAtbService(ui);
+        restored.AdvanceExpandedUiAtbService(ui);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         BattleCombatantSnapshot[] missing = saved.Combatants.ToArray();
         missing[0] = missing[0] with { NativeAtb = null };

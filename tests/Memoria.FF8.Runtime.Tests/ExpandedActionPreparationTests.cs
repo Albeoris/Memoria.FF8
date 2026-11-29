@@ -147,6 +147,7 @@ public sealed class ExpandedActionPreparationTests
         BattleModelRoster roster = candidate.ReadBattlePresentationRoster();
         object? bridge = typeof(BattleSession).GetMethod("PrepareExpandedHostedContactBridge", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [invocation, roster]);
         Assert.Null(bridge);
+        SetHostedOperationIndex(candidate, privateInstance, 0);
         typeof(BattleSession).GetMethod("BindExpandedHostedContactTracking", privateInstance)!.Invoke(candidate, [invocation, roster, bridge]);
         typeof(BattleSession).GetMethod("ValidateExpandedEffectContactCompletion", privateInstance)!.Invoke(candidate, []);
         typeof(BattleSession).GetField("expandedHostedActionToken", privateInstance)!.SetValue(candidate, 1L);
@@ -279,7 +280,7 @@ public sealed class ExpandedActionPreparationTests
         const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
         BattleSession owner = Create(gunblade: true, enemyWithMagicStock: true);
         Assert.Equal((byte)0, Assert.Single(owner.QueuedActions).ExpandedAiCallback!.Stage);
-        owner.Tick();
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(owner);
         Assert.Empty(owner.QueuedActions);
         typeof(BattleSession).GetMethod("InitializeExpandedPartyPresentation", privateInstance)!.Invoke(owner, []);
         FieldInfo pending = typeof(BattleSession).GetField("pendingEnemyDraw", privateInstance)!;
@@ -327,7 +328,7 @@ public sealed class ExpandedActionPreparationTests
         typeof(BattleSession).GetField("expandedPresentationProcess", privateInstance)!.SetValue(owner, process);
         MethodInfo recompute = typeof(BattleSession).GetMethod("DispatchExpandedGunbladeTrigger", privateInstance)!;
         string before = Snapshot(owner);
-        Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => recompute.Invoke(owner, [process])).InnerException);
+        Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => recompute.Invoke(owner, [process, receipt])).InnerException);
         Assert.Equal(before, Snapshot(owner));
         Assert.Same(invocation, ReadHostedInvocation(owner));
         Assert.Same(held, ReadBoundDraw());
@@ -342,7 +343,7 @@ public sealed class ExpandedActionPreparationTests
         typeof(BattlePresentationProcess).GetField("nativeActionPackets", privateInstance)!.SetValue(process, corrected.WritePlayerRepeatMode(reference, 1));
         BattleCombatant target = Assert.Single(owner.Combatants, actor => actor.Id == "enemy");
         Assert.Equal(5, target.MagicStocks.Single(stock => stock.Id == 1).Count);
-        recompute.Invoke(owner, [process]);
+        recompute.Invoke(owner, [process, receipt]);
         Assert.Null(process.PendingTrigger);
         Assert.Null(pending.GetValue(owner));
         Assert.Same(newer ?? held, ReadBoundDraw());
@@ -413,7 +414,7 @@ public sealed class ExpandedActionPreparationTests
 
     private static void ReachCommit(BattleSession battle)
     {
-        battle.Tick();
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchAction");
         Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction?.Phase);
     }
 
