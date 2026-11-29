@@ -2755,7 +2755,8 @@ internal sealed partial class AutoPlayController
         string destination = session.State.Scene == SceneKind.WorldMap ? "world:" + session.State.Variables.GetValueOrDefault(256) : VisitKey();
         bool changedDestination = run.ActiveTravelRoute is { } route && route.DestinationVisitKey != destination;
         bool forwarded = run.ActiveTravelForwarded || ForwardedWorldGateway(run, session.State);
-        if (changedDestination && !forwarded && !CanCorrectNativeGatewayDestination() && !CanCorrectNativeStoryArrival())
+        AutoPlayNativeStoryArrival storyArrival = changedDestination && !forwarded ? ReadNativeStoryArrival() : AutoPlayNativeStoryArrival.Unproved;
+        if (changedDestination && !forwarded && storyArrival == AutoPlayNativeStoryArrival.Unproved && !CanCorrectNativeGatewayDestination())
         {
             throw new NotSupportedException("The executed native choices returned to a different destination than the recorded travel route.");
         }
@@ -2767,7 +2768,7 @@ internal sealed partial class AutoPlayController
         string destinationNavigation = CurrentNavigationKey(world, destination);
         if (changedDestination)
         {
-            if (!forwarded)
+            if (!forwarded && storyArrival != AutoPlayNativeStoryArrival.ProgressedFromLocalReturn)
             {
                 planner.RetireObservedGatewayDestination(run.ActiveNavigationKey!, eventId, run.ActiveTravelRoute!, destinationNavigation);
             }

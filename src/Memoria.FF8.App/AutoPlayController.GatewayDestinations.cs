@@ -3,6 +3,13 @@ using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
+internal enum AutoPlayNativeStoryArrival
+{
+    Unproved,
+    RecordedField,
+    ProgressedFromLocalReturn
+}
+
 internal sealed partial class AutoPlayController
 {
     private void ObserveTravelForwarding(GameWorld world)
@@ -74,7 +81,7 @@ internal sealed partial class AutoPlayController
         return HasNativeGatewayDestinationContext(run, session.State, out int gateway) && getWorld().IsAutoPlayNavigationResourceCurrent(run.NavigationReceipts[run.ActiveNavigationKey!]) && getWorld().VerifyAutoPlayGatewayDestination(run.ActiveField, gateway, session.State.FieldId);
     }
 
-    internal static bool HasNativeStoryArrivalContext(AutoPlayRunState state, GameState actual)
+    internal static AutoPlayNativeStoryArrival ClassifyNativeStoryArrival(AutoPlayRunState state, GameState actual)
     {
         if (actual.Scene != SceneKind.Field || !state.ObservedControlLoss || actual.PreviousFieldId != state.ActiveField || actual.FieldLoadContext is not { Origin: NativeFieldLoadOrigin.FieldRequest } load ||
             load.FieldId != actual.FieldId || actual.FieldArrival?.FieldId != actual.FieldId || state.ActiveStory is not int entryStory ||
@@ -82,16 +89,35 @@ internal sealed partial class AutoPlayController
             state.ActiveNavigationKey is not string navigation || !state.NavigationReceipts.TryGetValue(navigation, out AutoPlayNavigationReceipt? receipt) || receipt.FieldId != state.ActiveField ||
             state.ActiveVisit is not string visit || receipt.Key(visit) != navigation)
         {
-            return false;
+            return AutoPlayNativeStoryArrival.Unproved;
         }
         int separator = route.DestinationVisitKey.IndexOf(':');
         int actualStory = ReadStoryWord(actual);
-        return separator > 0 && int.TryParse(route.DestinationVisitKey.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out int field) && field == actual.FieldId &&
-            int.TryParse(route.DestinationVisitKey.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int expectedStory) && actualStory > expectedStory && actualStory > entryStory;
+        if (separator <= 0 || !int.TryParse(route.DestinationVisitKey.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out int field) ||
+            !int.TryParse(route.DestinationVisitKey.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int expectedStory) || actualStory <= expectedStory || actualStory <= entryStory)
+        {
+            return AutoPlayNativeStoryArrival.Unproved;
+        }
+        if (field == actual.FieldId)
+        {
+            return AutoPlayNativeStoryArrival.RecordedField;
+        }
+        // A previously local return can move the story on its next native execution. Its local edge remains valid from the original component.
+        if (field == state.ActiveField && expectedStory == entryStory && route.DestinationVisitKey == visit && route.ObservedStoryChanged == false &&
+            state.ActiveTravelArrivalVisit == $"{actual.FieldId}:{actualStory}" && actual.FieldRequestPacket is { Kind: 0 } packet && packet.FieldId == actual.FieldId &&
+            state.ActiveEvent is string eventId && state.ActiveNavigationSource == new AutoPlayNavigationEventSource(navigation, eventId, route.ConditionSignature, route.TargetId) &&
+            state.Coverage.NavigationVisits.SingleOrDefault(item => item.Key == navigation)?.Events.Any(item => item.Id == eventId && item.ChangesStory) == true)
+        {
+            return AutoPlayNativeStoryArrival.ProgressedFromLocalReturn;
+        }
+        return AutoPlayNativeStoryArrival.Unproved;
     }
 
-    private bool CanCorrectNativeStoryArrival()
+    private AutoPlayNativeStoryArrival ReadNativeStoryArrival()
     {
-        return HasNativeStoryArrivalContext(run, session.State) && getWorld().IsAutoPlayNavigationResourceCurrent(run.NavigationReceipts[run.ActiveNavigationKey!]);
+        AutoPlayNativeStoryArrival arrival = ClassifyNativeStoryArrival(run, session.State);
+        return arrival != AutoPlayNativeStoryArrival.Unproved && getWorld().IsAutoPlayNavigationResourceCurrent(run.NavigationReceipts[run.ActiveNavigationKey!])
+            ? arrival
+            : AutoPlayNativeStoryArrival.Unproved;
     }
 }

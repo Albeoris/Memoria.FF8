@@ -72,42 +72,36 @@ public sealed class AutoPlayChoiceRouteTests
     }
 
     [Fact]
-    public void NativeTravelCompletesThroughTheObservedLogicalArrival()
+    public void RecordedLocalReturnCanResumeItsExactNativeStoryArrival()
     {
         VerifyInstalledTravel("App.Tests.AutoPlayChoiceRouteTests.3", (controller, session, source) =>
         {
-            Assert.Equal("762:384", controller.State.ActiveTravelArrivalVisit);
-            long limit = source.Steps + 300;
-            while (controller.Running && controller.State.Steps < limit && session.State.FieldId != 745)
+            string eventId = Assert.IsType<string>(source.ActiveEvent);
+            AutoPlayEventRoute localReturn = Assert.IsType<AutoPlayEventRoute>(source.ActiveTravelRoute);
+            Assert.Equal("762:line:10", eventId);
+            Assert.Equal("762:384", localReturn.DestinationVisitKey);
+            Assert.Equal("745:385", controller.State.ActiveTravelArrivalVisit);
+            Assert.Equal(745, session.State.FieldId);
+            Assert.Equal(762, session.State.PreviousFieldId);
+            Assert.Equal((ushort?)385, session.State.WorldEntryMemory?.StoryWord);
+            AutoPlayNavigationRoute previous = Assert.Single(source.Coverage.NavigationRoutes, edge => edge.EventId == eventId && edge.Route.DestinationVisitKey == "762:384");
+            for (int step = 0; step < 8 && controller.State.ActiveEvent == eventId; step++)
             {
                 controller.Advance(1);
+                Assert.True(controller.Error is null, controller.Error);
             }
             AutoPlayRunState current = controller.State;
-            AutoPlayEventCoverage recordedPassage = current.Coverage.Visits.Single(visit => visit.Visit.Key == "764:384").Events.Single(item => item.Event.Id == "764:line:10");
-            Assert.Null(controller.Error);
-            Assert.Equal(745, session.State.FieldId);
-            Assert.Equal((ushort?)385, session.State.WorldEntryMemory?.StoryWord);
-            Assert.Equal(762, session.State.PreviousFieldId);
-            Assert.Contains(recordedPassage.Routes, route => route.DestinationVisitKey == "762:384");
-        }, source =>
-        {
-            // The retained field entry has already dropped the active attempt. Reattach its observed source route without changing the native field payload.
-            AutoPlayNavigationRoute edge = Assert.Single(source.Coverage.NavigationRoutes, edge => edge.EventId == "764:line:10" && edge.Route.DestinationVisitKey == "762:384");
-            source.ActiveVisit = "764:384";
-            source.ActiveNavigationKey = edge.SourceKey;
-            source.ActiveEvent = edge.EventId;
-            source.ActiveField = 764;
-            source.ActiveStory = 384;
-            source.ActiveTargetId = Assert.IsType<string>(edge.Route.TargetId);
-            source.ActiveConditionSignature = edge.Route.ConditionSignature;
-            source.ActiveNavigationSource = new(edge.SourceKey, edge.EventId, edge.Route.ConditionSignature, source.ActiveTargetId);
-            source.ActiveSelections = edge.Route.Selections!.ToList();
-            source.ActiveTravelRoute = edge.Route;
-            source.ObservedControlLoss = true;
+            Assert.True(current.Steps > source.Steps);
+            Assert.NotEqual(eventId, current.ActiveEvent);
+            AutoPlayEventCoverage passage = current.Coverage.Visits.Single(visit => visit.Visit.Key == source.ActiveVisit).Events.Single(item => item.Event.Id == eventId);
+            Assert.Contains(passage.Routes, route => route.DestinationVisitKey == "762:384");
+            Assert.Contains(Assert.IsType<string>(localReturn.ConditionSignature), passage.Conditions!.ConsumedEntries);
+            Assert.Contains(current.Coverage.NavigationRoutes, edge => edge.SourceKey == previous.SourceKey && edge.DestinationKey == previous.DestinationKey && edge.EventId == previous.EventId);
+            Assert.Contains(current.Coverage.NavigationRoutes, edge => edge.SourceKey == source.ActiveNavigationKey && edge.EventId == eventId && edge.Route.DestinationVisitKey == "745:385" && edge.Route.TargetId == localReturn.TargetId && edge.Route.ObservedStoryChanged == true);
         });
     }
 
-    private static void VerifyInstalledTravel(string fixture, Action<AutoPlayController, GameSession, AutoPlayRunState> advance, Action<AutoPlayRunState>? prepareCoverage = null)
+    private static void VerifyInstalledTravel(string fixture, Action<AutoPlayController, GameSession, AutoPlayRunState> advance)
     {
         string manifest = TestResources.FixturePath(fixture);
         byte[] originalManifest = File.ReadAllBytes(manifest);
@@ -120,15 +114,6 @@ public sealed class AutoPlayChoiceRouteTests
         string directory = TestResources.GameDirectory;
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        string resume = manifest;
-        if (prepareCoverage is not null)
-        {
-            prepareCoverage(source);
-            JsonNode document = JsonSerializer.SerializeToNode(source, AutoPlayController.JsonOptions)!;
-            ResolveFixtureReferences(document, AutoPlayController.CaptureDependencies(source).ToHashSet(StringComparer.OrdinalIgnoreCase), Path.GetDirectoryName(manifest)!);
-            resume = Path.Combine(output, "source-with-travel.run.json");
-            File.WriteAllText(resume, document.ToJsonString());
-        }
         using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
         GameWorld? world = null;
         GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
@@ -142,7 +127,7 @@ public sealed class AutoPlayChoiceRouteTests
         try
         {
             AutoPlayController controller = new(session, OpenWorld, Restore, output);
-            controller.ResumeFrom(resume);
+            controller.ResumeFrom(manifest);
             Assert.True(JsonElement.DeepEquals(initial.EventState!.Value, session.State.EventState!.Value));
             Assert.Equal(initial.RandomEncounters, session.State.RandomEncounters);
             advance(controller, session, source);
@@ -154,25 +139,6 @@ public sealed class AutoPlayChoiceRouteTests
         finally
         {
             world?.Dispose();
-        }
-    }
-
-    private static void ResolveFixtureReferences(JsonNode? node, IReadOnlySet<string> references, string sourceDirectory)
-    {
-        if (node is JsonValue value && value.TryGetValue(out string? reference) && reference is not null && references.Contains(reference))
-        {
-            node.ReplaceWith(Path.GetFullPath(reference, sourceDirectory));
-            return;
-        }
-        JsonNode?[] children = node switch
-        {
-            JsonObject properties => properties.Select(property => property.Value).ToArray(),
-            JsonArray array => array.ToArray(),
-            _ => []
-        };
-        foreach (JsonNode? child in children)
-        {
-            ResolveFixtureReferences(child, references, sourceDirectory);
         }
     }
 

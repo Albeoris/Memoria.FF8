@@ -115,7 +115,62 @@ public sealed class AutoPlayGatewayReconciliationTests
             FieldArrival = new(field, 0, 0, 0, 0),
             WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, story)
         };
-        Assert.Equal(expected, AutoPlayController.HasNativeStoryArrivalContext(state, actual));
+        Assert.Equal(expected ? AutoPlayNativeStoryArrival.RecordedField : AutoPlayNativeStoryArrival.Unproved, AutoPlayController.ClassifyNativeStoryArrival(state, actual));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("arrival", false)]
+    [InlineData("owner", false)]
+    [InlineData("ordinary-travel", false)]
+    [InlineData("packet", false)]
+    [InlineData("same-story", false)]
+    [InlineData("remote-return", false)]
+    [InlineData("already-progressed", false)]
+    public void OnlyAnOwnedNativeProgressionCanSupersedeARecordedLocalReturn(string? defect, bool accepted)
+    {
+        AutoPlayRunState state = CreateContext();
+        state.ActiveStory = 5;
+        state.ActiveEvent = "10:line:2";
+        state.ActiveTargetId = "10:line:2:0:0";
+        state.ActiveTravelRoute = new("10:5", "entry", false, [], state.ActiveTargetId);
+        state.ObservedControlLoss = true;
+        state.ActiveTravelArrivalVisit = "30:6";
+        state.ActiveNavigationSource = new(state.ActiveNavigationKey!, state.ActiveEvent, "entry", state.ActiveTargetId);
+        state.Coverage.NavigationVisits.Add(new(state.ActiveNavigationKey!, state.ActiveVisit!, [new(state.ActiveEvent, AutoPlayEventKind.Transition, ChangesStory: defect != "ordinary-travel")]));
+        GameState actual = new()
+        {
+            Scene = SceneKind.Field,
+            FieldId = 30,
+            PreviousFieldId = 10,
+            FieldLoadContext = NativeFieldLoadContext.FromFieldRequest(30),
+            FieldArrival = new(30, 0, 0, 0, 0),
+            FieldRequestPacket = new() { Kind = 0, FieldId = 30 },
+            WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame().WriteBytes(256, 2, 6)
+        };
+        switch (defect)
+        {
+            case "arrival":
+                state.ActiveTravelArrivalVisit = "31:6";
+                break;
+            case "owner":
+                state.ActiveNavigationSource = state.ActiveNavigationSource with { TargetId = "10:line:2:1:0" };
+                break;
+            case "packet":
+                actual = actual with { FieldRequestPacket = actual.FieldRequestPacket! with { FieldId = 31 } };
+                break;
+            case "same-story":
+                actual = actual with { WorldEntryMemory = actual.WorldEntryMemory!.WriteBytes(256, 2, 5) };
+                state.ActiveTravelArrivalVisit = "30:5";
+                break;
+            case "remote-return":
+                state.ActiveTravelRoute = state.ActiveTravelRoute with { DestinationVisitKey = "20:5" };
+                break;
+            case "already-progressed":
+                state.ActiveTravelRoute = state.ActiveTravelRoute with { ObservedStoryChanged = true };
+                break;
+        }
+        Assert.Equal(accepted ? AutoPlayNativeStoryArrival.ProgressedFromLocalReturn : AutoPlayNativeStoryArrival.Unproved, AutoPlayController.ClassifyNativeStoryArrival(state, actual));
     }
 
     [Theory]
