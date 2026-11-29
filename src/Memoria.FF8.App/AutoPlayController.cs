@@ -1095,7 +1095,8 @@ internal sealed partial class AutoPlayController
         {
             string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null;
             var storyGoalPreference = CreateStoryGoalPreference(world, visit, navigation, targets, skippedWalkVariant, ReadVisitFingerprint);
-            next = PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference);
+            next = PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference) ??
+                PlanDeclinedDeparture(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint);
         }
         if (resumedWalk is null && session.State.WorldEntryMemory?.StoryWord == 894)
         {
@@ -2162,6 +2163,10 @@ internal sealed partial class AutoPlayController
         {
             GameWorld world = getWorld();
             authoredSelection ??= AutoPlayTraversalPolicy.ForwardStoryChoice(VisitKey(), world.ReadAutoPlayFieldProgramHash(session.State.FieldId), ReadForwardTrainPhase(world), dialogue);
+        }
+        if (run.ForwardOnlyDialogue && run.ActiveTravelRoute is null && session.State.Scene == SceneKind.Field)
+        {
+            authoredSelection ??= getWorld().ReadAutoPlayDepartureChoice(dialogue)?.Depart;
         }
         if (key == "555:1740:0:4:104:3:1:4")
         {

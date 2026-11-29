@@ -9,6 +9,17 @@ public sealed partial class GameAssets
     private readonly Dictionary<int, string> fieldWalkmeshHashes = [];
     private long fieldResourceHashGeneration = -1;
 
+    public byte[] ReadFieldProgram(int fieldId)
+    {
+        string name = RequireFieldResourceName(fieldId);
+        if (overrides is null)
+        {
+            return ReadResource(new Memoria.FF8.Resources.ResourceKey($"field/{name}/{name}.jsm"));
+        }
+        using IFlArchive nested = OpenNested(name);
+        return Read(nested, name + ".jsm");
+    }
+
     public string ReadFieldProgramHash(int fieldId)
     {
         return ReadFieldResourceHash(fieldId, ".jsm", fieldProgramHashes);
@@ -32,11 +43,7 @@ public sealed partial class GameAssets
         {
             return cached;
         }
-        if ((uint)fieldId >= fieldNames.Length || string.IsNullOrWhiteSpace(fieldNames[fieldId]))
-        {
-            throw new ArgumentOutOfRangeException(nameof(fieldId));
-        }
-        string name = fieldNames[fieldId];
+        string name = RequireFieldResourceName(fieldId);
         string hash;
         if (overrides is null)
         {
@@ -53,5 +60,14 @@ public sealed partial class GameAssets
             hashes[fieldId] = hash;
         }
         return hash;
+    }
+
+    private string RequireFieldResourceName(int fieldId)
+    {
+        if ((uint)fieldId >= fieldNames.Length || string.IsNullOrWhiteSpace(fieldNames[fieldId]))
+        {
+            throw new ArgumentOutOfRangeException(nameof(fieldId));
+        }
+        return fieldNames[fieldId];
     }
 }
