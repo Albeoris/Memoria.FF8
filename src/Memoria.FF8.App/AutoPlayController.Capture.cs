@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -185,6 +186,7 @@ internal sealed partial class AutoPlayController
         }
 
         using IDisposable suspended = idleDeadline.Suspend();
+        CaptureWriteBudget? budget = null;
         if (duringBattle)
         {
             Status += ReproductionPath is null ? " No durable checkpoint is available." : " Resume from the last saved checkpoint before the battle.";
@@ -193,7 +195,8 @@ internal sealed partial class AutoPlayController
         {
             try
             {
-                (string manifest, bool interruptedCallback) = SaveFailureBundle(directory, exception);
+                budget = ReadFailureCaptureBudget(directory);
+                (string manifest, bool interruptedCallback) = SaveFailureBundle(directory, exception, budget);
                 if (interruptedCallback)
                 {
                     DiagnosticFailurePath = manifest;
@@ -215,23 +218,86 @@ internal sealed partial class AutoPlayController
             const int maximumDiagnosticText = 8192;
             string text = Status + Environment.NewLine + Error;
             string details = string.Join(Environment.NewLine, text[..Math.Min(text.Length, maximumDiagnosticText)], JsonSerializer.Serialize((exception as EventScriptException)?.FaultContext, BeforeSnapshotJsonOptions), JsonSerializer.Serialize(run.RecentActions, BeforeSnapshotJsonOptions));
-            if (Encoding.UTF8.GetByteCount(details) <= RemainingCaptureBytes(directory))
+            budget ??= ReadFailureCaptureBudget(directory);
+            if (Encoding.UTF8.GetByteCount(details) <= budget.Remaining)
             {
                 AtomicWrite(Path.Combine(directory, "failure.txt"), details);
             }
         }
-        catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException)
+        catch (Exception saveError) when (saveError is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             // The reproduction path still points to the last successfully published bundle.
         }
     }
 
-    private (string Manifest, bool InterruptedCallback) SaveFailureBundle(string directory, Exception exception)
+    private CaptureWriteBudget ReadFailureCaptureBudget(string directory)
     {
-        long remainingBytes = RemainingCaptureBytes(directory);
-        if (remainingBytes <= 0)
+        long remaining = RemainingCaptureBytes(directory);
+        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, remaining,
+            Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_OWNER_ROOT"),
+            Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES")));
+    }
+
+    internal static long LimitFailureCaptureBytes(string directory, long localRemaining, string? ownerRoot, string? grantedBytes)
+    {
+        if (ownerRoot is null && grantedBytes is null)
         {
-            throw new IOException($"Automatic exploration capture reached its {CaptureBudgetMiB} MiB storage budget");
+            return Math.Max(0, localRemaining);
+        }
+        if (ownerRoot is null || !Path.IsPathFullyQualified(ownerRoot) ||
+            !long.TryParse(grantedBytes, NumberStyles.None, CultureInfo.InvariantCulture, out long allowance))
+        {
+            throw new IOException("Invalid owner or byte allowance for failure capture.");
+        }
+        ownerRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownerRoot));
+        string relative = Path.GetRelativePath(ownerRoot, directory);
+        if (Path.IsPathRooted(relative) || relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        {
+            throw new IOException("The failure capture is outside its granted owner directory.");
+        }
+        for (DirectoryInfo? current = new(directory); current is not null && current.FullName.Length >= ownerRoot.Length; current = current.Parent)
+        {
+            if ((current.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException("A failure capture owner path cannot follow a redirected directory.");
+            }
+        }
+        long used = 0;
+        Stack<DirectoryInfo> pending = new();
+        pending.Push(new DirectoryInfo(ownerRoot));
+        while (pending.TryPop(out DirectoryInfo? path))
+        {
+            foreach (FileSystemInfo entry in path.EnumerateFileSystemInfos())
+            {
+                try
+                {
+                    if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                    {
+                        throw new IOException("A failure capture owner cannot contain redirected entries.");
+                    }
+                    if (entry is DirectoryInfo child)
+                    {
+                        pending.Push(child);
+                    }
+                    else
+                    {
+                        used = checked(used + ((FileInfo)entry).Length);
+                    }
+                }
+                catch (FileNotFoundException)
+                {
+                    // A consumed control file can disappear while the runner is waiting for the error receipt.
+                }
+            }
+        }
+        return Math.Max(0, Math.Min(localRemaining, allowance - used));
+    }
+
+    private (string Manifest, bool InterruptedCallback) SaveFailureBundle(string directory, Exception exception, CaptureWriteBudget budget)
+    {
+        if (budget.Remaining <= 0)
+        {
+            throw new IOException($"Automatic exploration capture has no remaining failure-save byte allowance under its {CaptureBudgetMiB} MiB run budget and any granted owner allowance.");
         }
 
         GameState failure = CaptureFailureState(exception);
@@ -242,15 +308,13 @@ internal sealed partial class AutoPlayController
         string staging = Path.Combine(directory, ".failure-" + Guid.NewGuid().ToString("N"));
         List<string> files = [];
         int published = 0;
-        void StageFile(string filename, Action<string> write)
+        void StageFile(string filename, Action<Stream> write)
         {
             string temporary = Path.Combine(staging, filename);
-            write(temporary);
-            remainingBytes -= new FileInfo(temporary).Length;
-            if (remainingBytes < 0)
-            {
-                throw new IOException($"The failure bundle exceeds the remaining {CaptureBudgetMiB} MiB capture budget");
-            }
+            using FileStream file = new(temporary, FileMode.CreateNew, FileAccess.ReadWrite);
+            using Stream bounded = budget.Limit(file);
+            write(bounded);
+            file.Flush(true);
             files.Add(filename);
         }
 
@@ -271,7 +335,18 @@ internal sealed partial class AutoPlayController
                 {
                     throw new InvalidDataException($"Automatic exploration checkpoint dependency '{reference}' is missing");
                 }
-                StageFile(reference, path => new GameSession(staged.State).Save(path, compact: true));
+                // Keep the temporary compact source off disk. New immutable blocks are charged once,
+                // and existing blocks remain in place until the published failure manifest can own them.
+                using MemoryStream compact = new();
+                using Stream bounded = new CaptureWriteBudget(CaptureBudgetMiB * 1024L * 1024L).Limit(compact);
+                new GameSession(staged.State).SaveCompactSnapshot(bounded);
+                AutoPlayCheckpointStore.Stage(compact, Path.Combine(staging, reference), directory, budget);
+                string stagedBlocks = Path.Combine(staging, AutoPlayCheckpointStore.BlockDirectoryName);
+                if (Directory.Exists(stagedBlocks))
+                {
+                    files.AddRange(Directory.EnumerateFiles(stagedBlocks).Select(path => Path.GetRelativePath(staging, path)));
+                }
+                files.Add(reference);
             }
 
             run.Snapshot = snapshot;
@@ -279,11 +354,13 @@ internal sealed partial class AutoPlayController
             {
                 run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? "latest.run.json";
             }
-            StageFile(snapshot, path => new GameSession(failure).Save(path, compact: true));
-            StageFile(manifest, path => File.WriteAllText(path, JsonSerializer.Serialize(run, BeforeSnapshotJsonOptions)));
+            StageFile(snapshot, stream => new GameSession(failure).SaveCompactSnapshot(stream));
+            StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
             foreach (string file in files)
             {
-                File.Move(Path.Combine(staging, file), Path.Combine(directory, file));
+                string destination = Path.Combine(directory, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Move(Path.Combine(staging, file), destination);
                 published++;
             }
             return (Path.Combine(directory, manifest), interrupted);

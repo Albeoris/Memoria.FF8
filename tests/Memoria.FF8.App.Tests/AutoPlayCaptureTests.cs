@@ -49,7 +49,9 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
             Assert.Equal("Input 8", failure.RecentActions[0].Action);
             Assert.Equal("Input 39", failure.RecentActions[^1].Action);
             Assert.Equal(staged, failure.ActiveBeforeCheckpoint);
-            Assert.Equal(session.State.FieldId, AutoPlayCheckpointStore.Load(Path.Combine(Path.GetDirectoryName(manifest)!, staged)).FieldId);
+            string stagedPath = Path.Combine(Path.GetDirectoryName(manifest)!, staged);
+            Assert.True(AutoPlayCheckpointStore.IsStored(stagedPath));
+            Assert.Equal(session.State.FieldId, AutoPlayCheckpointStore.Load(stagedPath).FieldId);
             GameState saved = GameSession.Load(Path.Combine(Path.GetDirectoryName(manifest)!, failure.Snapshot!));
             JsonElement savedVm = Assert.IsType<JsonElement>(saved.EventState);
             Assert.Equal(live.Events.FieldId, saved.FieldId);
@@ -66,6 +68,92 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
             {
                 Directory.Delete(directory, true);
             }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RejectedFailurePublicationKeepsThePreviousCheckpointAndItsDependencies(bool lateCollision)
+    {
+        string gameDirectory = TestResources.GameDirectory;
+        string directory = Directory.CreateTempSubdirectory("autoplay-failure-rollback-").FullName;
+        try
+        {
+            GameSession session = GameWorld.CreateColdProcess(gameDirectory);
+            session.StartNewGame();
+            using GameWorld world = new(session, gameDirectory, validateWorldPresentation: false);
+            AutoPlayController controller = new(session, () => world, session.Restore, directory) { CaptureBudgetMiB = 16 };
+            controller.StartFromCurrentState();
+            world.EnsureField();
+            world.Events.Step();
+            string retained = controller.StageAttempt("retained-source.json", session.State);
+            controller.State.ActiveBeforeCheckpoint = retained;
+            string previous = controller.SaveBundle("entry", session.State);
+            controller.MaintainCapture();
+            string runDirectory = Path.GetDirectoryName(previous)!;
+            string source = controller.StageAttempt("active-source.json", session.State with { X = session.State.X + 1 });
+            controller.State.ActiveBeforeCheckpoint = source;
+            controller.State.Steps = 7;
+            if (lateCollision)
+            {
+                File.WriteAllText(Path.Combine(runDirectory, "failure-0000000007.run.json"), "occupied");
+            }
+            else
+            {
+                long used = Directory.EnumerateFiles(runDirectory, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+                using FileStream padding = File.Create(Path.Combine(runDirectory, "budget-padding"));
+                padding.SetLength(16 * 1024L * 1024L - used - 1024);
+            }
+            var before = ReadFiles();
+
+            controller.ReportHostFailure(new InvalidOperationException("Synthetic recoverable failure."));
+
+            Assert.False(controller.Running);
+            Assert.Contains("Exact failure snapshot unavailable", controller.Status);
+            if (!lateCollision)
+            {
+                Assert.Contains("capture byte budget", controller.Status);
+            }
+            Assert.Equal(previous, controller.ReproductionPath);
+            Assert.Equal(before, ReadFiles());
+            Assert.False(File.Exists(Path.Combine(runDirectory, source)));
+            Assert.False(File.Exists(Path.Combine(runDirectory, "failure-0000000007.json")));
+            Assert.Empty(Directory.GetDirectories(runDirectory, ".failure-*"));
+            Assert.Equal("entry.json", ReadManifest(previous).Snapshot);
+            Assert.Equal(retained, ReadManifest(previous).ActiveBeforeCheckpoint);
+            Assert.Equal(session.State.FieldId, GameSession.Load(Path.Combine(runDirectory, "entry.json")).FieldId);
+            Assert.Equal(session.State.X, AutoPlayCheckpointStore.Load(Path.Combine(runDirectory, retained)).X);
+
+            (string Name, long Bytes)[] ReadFiles() => Directory.EnumerateFiles(runDirectory, "*", SearchOption.AllDirectories)
+                .Where(path => Path.GetFileName(path) != "failure.txt").Order().Select(path => (path, new FileInfo(path).Length)).ToArray();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FailureAllowanceUsesTheStricterBudgetAndRejectsAnUnownedDirectory()
+    {
+        string owner = Directory.CreateTempSubdirectory("autoplay-failure-owner-").FullName;
+        try
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(owner, "checkpoints")).FullName;
+            File.WriteAllBytes(Path.Combine(owner, "other-owner-file"), new byte[11]);
+            File.WriteAllBytes(Path.Combine(directory, "snapshot"), new byte[7]);
+            Assert.Equal(12, AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "30"));
+            Assert.Equal(5, AutoPlayController.LimitFailureCaptureBytes(directory, 5, owner, "30"));
+            Assert.Equal(0, AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "0"));
+            Assert.Equal(9, AutoPlayController.LimitFailureCaptureBytes(directory, 9, null, null));
+            Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "-1"));
+            Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, null));
+            Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(owner + "-sibling", 100, owner, "30"));
+        }
+        finally
+        {
+            Directory.Delete(owner, recursive: true);
         }
     }
 

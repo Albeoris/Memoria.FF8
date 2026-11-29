@@ -80,6 +80,55 @@ public sealed class AutoPlayCheckpointStoreTests
     }
 
     [Fact]
+    public void FailureIndexFitsInAnIndexSizedBudgetWhenAllBlocksAreAlreadyRetained()
+    {
+        using TestDirectory retained = new();
+        using TestDirectory staging = new();
+        byte[] random = new byte[150000];
+        new Random(11).NextBytes(random);
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(new { FieldId = 42, Padding = Convert.ToBase64String(random) });
+        string source = retained.PathFor("source.json");
+        string previous = retained.PathFor("previous.json");
+        File.WriteAllBytes(source, payload);
+        AutoPlayCheckpointStore.Write(source, previous);
+        string[] originalBlocks = Directory.GetFiles(retained.Blocks);
+        long indexSize = new FileInfo(previous).Length;
+        Assert.True(indexSize < payload.Length);
+        var budget = new CaptureWriteBudget(indexSize);
+        using MemoryStream input = new(payload);
+
+        string staged = staging.PathFor("failure-source.json");
+        AutoPlayCheckpointStore.Stage(input, staged, retained.Directory, budget);
+
+        Assert.Equal(0, budget.Remaining);
+        Assert.Equal(originalBlocks.Order(), Directory.GetFiles(retained.Blocks).Order());
+        Assert.False(Directory.Exists(staging.Blocks));
+        Assert.Equal(ReadHashes(previous), ReadHashes(staged));
+        string published = retained.PathFor("failure-source.json");
+        File.Move(staged, published);
+        Assert.Equal(42, AutoPlayCheckpointStore.ReadProjection<Projection>(published).FieldId);
+        Assert.Equal(42, AutoPlayCheckpointStore.ReadProjection<Projection>(previous).FieldId);
+    }
+
+    [Fact]
+    public void CompactFailureWriteCannotGrowPastItsLimitAndHeaderRewritesAreFree()
+    {
+        GameSession session = GameSession.CreateColdProcess();
+        using MemoryStream baseline = new();
+        session.SaveCompactSnapshot(baseline);
+        using MemoryStream rejected = new();
+        using Stream tooSmall = new CaptureWriteBudget(baseline.Length - 1).Limit(rejected);
+        Assert.Throws<IOException>(() => session.SaveCompactSnapshot(tooSmall));
+        Assert.InRange(rejected.Length, 0L, baseline.Length - 1);
+        using MemoryStream accepted = new();
+        var exact = new CaptureWriteBudget(baseline.Length);
+        using Stream bounded = exact.Limit(accepted);
+        session.SaveCompactSnapshot(bounded);
+        Assert.Equal(baseline.Length, accepted.Length);
+        Assert.Equal(0, exact.Remaining);
+    }
+
+    [Fact]
     public void ContentBoundariesShareTheSuffixAfterAnEarlierValueChangesLength()
     {
         using TestDirectory files = new();

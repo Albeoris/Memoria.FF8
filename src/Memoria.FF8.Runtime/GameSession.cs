@@ -597,13 +597,32 @@ public sealed partial class GameSession : IEventServices
         SaveCore(path, compact, null, null, savedLocalAt, true);
     }
 
-    private void SaveCore(string path, bool compact, Action<GameState>? validateContinuation, DateTime? savedAtUtc, DateTimeOffset? savedLocalAt, bool preserveSavedLocalAt)
+    /// <summary>Writes and validates a compact save in an empty, readable, writable and seekable stream owned by the caller.</summary>
+    public void SaveCompactSnapshot(Stream stream)
+    {
+        if (!stream.CanRead || !stream.CanWrite || !stream.CanSeek || stream.Length != 0 || stream.Position != 0)
+        {
+            throw new ArgumentException("A compact save requires an empty, readable, writable and seekable stream.", nameof(stream));
+        }
+        SnapshotStorage.Write(stream, CaptureSaveState(), CompactJsonOptions);
+        stream.Flush();
+        stream.Position = 0;
+        _ = LoadCore(stream, null);
+        stream.Position = 0;
+    }
+
+    private GameState CaptureSaveState()
     {
         if (State.RequiresLegacyLimitInitialization)
         {
             throw new InvalidOperationException("This historical save requires loading with the selected game's initial Limit definitions before it can be saved in the current format.");
         }
-        GameState snapshot = SaveAccountPrivacy.Detach(SnapshotOwnership.Prepare(PrepareSnapshot()));
+        return SaveAccountPrivacy.Detach(SnapshotOwnership.Prepare(PrepareSnapshot()));
+    }
+
+    private void SaveCore(string path, bool compact, Action<GameState>? validateContinuation, DateTime? savedAtUtc, DateTimeOffset? savedLocalAt, bool preserveSavedLocalAt)
+    {
+        GameState snapshot = CaptureSaveState();
         string fullPath = Path.GetFullPath(path);
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
         string temporary = fullPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -698,6 +717,11 @@ public sealed partial class GameSession : IEventServices
     private static GameState LoadCore(string path, Func<NativeLimitProgress>? initializeLegacyAngelo)
     {
         using FileStream stream = File.OpenRead(path);
+        return LoadCore(stream, initializeLegacyAngelo);
+    }
+
+    private static GameState LoadCore(Stream stream, Func<NativeLimitProgress>? initializeLegacyAngelo)
+    {
         GameState state = SaveAccountPrivacy.Detach(NormalizeGuardianForceCompatibilityState(SnapshotStorage.Read(stream, CompactJsonOptions, initializeLegacyAngelo)));
         Validate(state);
         JsonElement? currentVm = state.Scene == SceneKind.WorldMap ? state.DepartingFieldState ?? state.EventState : state.EventState;

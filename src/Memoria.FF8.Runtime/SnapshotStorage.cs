@@ -57,7 +57,7 @@ internal static class SnapshotStorage
     private const int HeaderSize = 88;
     private const int MaximumSummarySize = 65536;
 
-    internal static void Write(FileStream stream, GameState state, JsonSerializerOptions options, DateTimeOffset? savedLocalAt = null, bool preserveSavedLocalAt = false)
+    internal static void Write(Stream stream, GameState state, JsonSerializerOptions options, DateTimeOffset? savedLocalAt = null, bool preserveSavedLocalAt = false)
     {
         byte[] summary = JsonSerializer.SerializeToUtf8Bytes(SaveSummary.Capture(state) with { SavedLocalAt = preserveSavedLocalAt ? savedLocalAt : DateTimeOffset.Now }, options);
         if (summary.Length > MaximumSummarySize)
@@ -89,7 +89,7 @@ internal static class SnapshotStorage
         stream.Position = end;
     }
 
-    internal static GameState Read(FileStream stream, JsonSerializerOptions options, Func<NativeLimitProgress>? initializeLegacyAngelo = null)
+    internal static GameState Read(Stream stream, JsonSerializerOptions options, Func<NativeLimitProgress>? initializeLegacyAngelo = null)
     {
         return ReadPayload(stream, options, payload => SnapshotDefaults.Deserialize(payload, options, initializeLegacyAngelo));
     }
@@ -99,7 +99,7 @@ internal static class SnapshotStorage
         return ReadPayload(stream, options, payload => JsonSerializer.Deserialize<T>(payload, options) ?? throw new InvalidDataException("Empty snapshot projection."));
     }
 
-    private static T ReadPayload<T>(FileStream stream, JsonSerializerOptions options, Func<Stream, T> read)
+    private static T ReadPayload<T>(Stream stream, JsonSerializerOptions options, Func<Stream, T> read)
     {
         Header? header = ReadHeader(stream, options);
         if (header is null)
@@ -127,7 +127,7 @@ internal static class SnapshotStorage
         return ReadHeader(stream, options)?.Summary;
     }
 
-    private static Header? ReadHeader(FileStream stream, JsonSerializerOptions options)
+    private static Header? ReadHeader(Stream stream, JsonSerializerOptions options)
     {
         Span<byte> magic = stackalloc byte[8];
         int count = stream.Read(magic);
