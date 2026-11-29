@@ -289,72 +289,21 @@ public sealed partial class GameSession : IEventServices
         Change(candidate);
     }
 
-    public void CommitPreparedWorldFieldEntry(GameState expectedDeparture, WorldState finalWorldState, FieldTransition transition, NativeSavedWorldFootReturn receipt, NativeWorldSalaryState salary, Action<GameState> validatePrepared)
+    public void CommitPreparedWorldFieldEntry(GameState expectedDeparture, WorldState finalWorld, FieldTransition transition, FieldResourceIdentity destination, NativeSavedWorldFootReturn receipt, NativeWorldSalaryState salary, Action<GameState> validatePrepared)
     {
-        ArgumentNullException.ThrowIfNull(expectedDeparture);
-        ArgumentNullException.ThrowIfNull(finalWorldState);
-        ArgumentNullException.ThrowIfNull(transition);
         ArgumentNullException.ThrowIfNull(receipt);
-        ArgumentNullException.ThrowIfNull(validatePrepared);
         receipt.Validate();
-        GameState departure = State;
-        if (!ReferenceEquals(departure, expectedDeparture) || !ReferenceEquals(departure, salary.Departure))
-        {
-            throw new InvalidOperationException("The prepared field entry no longer matches the current world session.");
-        }
-        int entity = finalWorldState.NativeFootRuntime?.EntityType ?? (finalWorldState.NativeChocoboRuntime is not null ? 49 : -1);
-        if (departure.Scene != SceneKind.WorldMap || departure.World is null || departure.WorldArrival is null || entity < 0 || entity != 49 && !NativeWorldEntityTypes.IsSupportedFoot((byte)entity) || departure.SavedWorld is null || departure.WorldControls is null)
+        GameState departure = RequirePreparedWorldFieldDeparture(expectedDeparture, finalWorld, transition, destination, salary, validatePrepared);
+        int entity = finalWorld.NativeFootRuntime?.EntityType ?? (finalWorld.NativeChocoboRuntime is not null ? 49 : -1);
+        if (entity < 0 || entity != 49 && !NativeWorldEntityTypes.IsSupportedFoot((byte)entity))
         {
             throw new NotSupportedException("Native world-to-field entry requires a known normal foot-world departure and saved/control provenance.");
         }
-        Validate(departure with { World = finalWorldState, WorldProcess = PrepareWorldProcess(departure, finalWorldState) });
-        if (transition.FieldId is < 0 or > ushort.MaxValue)
-        {
-            throw new ArgumentOutOfRangeException(nameof(transition), "Native world-to-field destination must fit its unsigned WORD.");
-        }
-        if (receipt.LastFieldId != departure.FieldId || receipt.SourceWorldFrame != finalWorldState.Frame || receipt.Pose0 != new NativeSavedWorldPose(finalWorldState.X, finalWorldState.Z, checked((short)finalWorldState.NativeHeight), checked((ushort)finalWorldState.BodyYaw)) || receipt.CameraYaw96 != finalWorldState.CameraYaw || receipt.StoryWord != departure.Variables.GetValueOrDefault(256) || receipt.EntityType105 != entity)
+        if (receipt.LastFieldId != departure.FieldId || receipt.SourceWorldFrame != finalWorld.Frame || receipt.Pose0 != new NativeSavedWorldPose(finalWorld.X, finalWorld.Z, checked((short)finalWorld.NativeHeight), checked((ushort)finalWorld.BodyYaw)) || receipt.CameraYaw96 != finalWorld.CameraYaw || receipt.StoryWord != departure.Variables.GetValueOrDefault(256) || receipt.EntityType105 != entity)
         {
             throw new InvalidOperationException("The prepared foot save no longer matches the current native world departure.");
         }
-        string name = transition.FieldId switch { 106 => "bcgate_1", 136 => "bdview1", 159 => "bggate_1", _ => $"field_{transition.FieldId}" };
-        GameState candidate = departure with
-        {
-            Scene = SceneKind.Field,
-            FieldId = transition.FieldId,
-            FieldLoadContext = NativeFieldLoadContext.FromWorldReturn(transition.FieldId),
-            PreviousFieldId = receipt.LastFieldId,
-            FieldName = name,
-            EntryPoint = 0,
-            X = transition.X,
-            Y = transition.Y,
-            EventState = null,
-            DepartingFieldState = departure.DepartingFieldState ?? departure.EventState,
-            DialogueDraft = null,
-            FieldArrival = transition,
-            FieldRequestPacket = (departure.FieldRequestPacket ?? new()).WithWorldReturn(transition),
-            WorldArrival = null,
-            World = null,
-            DepartingWorldState = finalWorldState,
-            DebugView = null,
-            SavedWorld = PrepareGardenParkingForFootReturn(departure.SavedWorld, finalWorldState).WithFootReturn(receipt),
-            WorldControls = departure.WorldControls.WithNormalFieldLoad(),
-            WorldConfiguration = NativeWorldConfiguration.FromWorldReturn(finalWorldState, departure.FieldId),
-            ExamTimer = AdvanceWorldTimer(departure, finalWorldState),
-            WorldProcess = PrepareWorldProcess(departure, finalWorldState),
-            SeeD = salary.SeeD
-        };
-        candidate = salary.ApplyTo(candidate, finalWorldState);
-        candidate = candidate with { SavedWorld = PrepareOrdinaryWorldFieldEntry(candidate.SavedWorld!) };
-        candidate = StageOriginalAchievementNativeMutations(candidate, salary.Payments > 0);
-        candidate = AdvanceNativePlaytime(candidate);
-        Validate(candidate);
-        validatePrepared(candidate);
-        if (!ReferenceEquals(State, departure))
-        {
-            throw new InvalidOperationException("The world session changed during prepared field-entry validation.");
-        }
-        Dialog = null;
-        Change(candidate);
+        CommitPreparedWorldFieldArrival(departure, finalWorld, transition, destination, PrepareGardenParkingForFootReturn(departure.SavedWorld!, finalWorld).WithFootReturn(receipt), salary, validatePrepared);
     }
 
     public void SetMoviePlayback(MoviePlaybackState playback)
@@ -840,6 +789,11 @@ public sealed partial class GameSession : IEventServices
             state = AdvanceNativePlaytime(state);
         }
         Validate(state);
+        PublishValidatedState(state);
+    }
+
+    private void PublishValidatedState(GameState state)
+    {
         State = state;
         StateChanged?.Invoke(state);
     }

@@ -95,6 +95,7 @@ internal sealed partial class GameWorld
         }
         WorldEntryVariables inputs = WorldEntryVariables.Read(departure);
         FieldTransition transition = new(selection.Entry.FieldId, selection.Entry.X, selection.Entry.Y, selection.Entry.Triangle, selection.Entry.Direction);
+        FieldResourceIdentity identity = new(destination.Id, destination.Name);
         if (finalWorld.NativeScriptedRuntime is not null)
         {
             NativeSavedWorldScriptedReturn scriptedReceipt = finalWorld.NativeScriptedRuntime.Return ?? throw new NotSupportedException("Boat field entry has no actual endpoint saved globals.");
@@ -102,32 +103,29 @@ internal sealed partial class GameWorld
             {
                 throw new InvalidDataException("Prepared scripted arrival differs from its original terminal row or endpoint map metadata.");
             }
-            return () => session.CommitPreparedScriptedFieldEntry(departure, finalWorld, transition, salary, candidate => ValidatePreparedField(candidate));
+            return () => session.CommitPreparedScriptedFieldEntry(departure, finalWorld, transition, identity, salary, ValidatePreparedField);
         }
         if (finalWorld.NativeCarRuntime is not null)
         {
             NativeSavedWorldCarReturn carReceipt = NativeSavedWorldCarReturn.Create(finalWorld, checked((ushort)departure.FieldId), inputs.StoryWord, mapLocationId);
-            return () => session.CommitPreparedCarFieldEntry(departure, finalWorld, transition, carReceipt, salary, candidate => ValidatePreparedField(candidate));
+            return () => session.CommitPreparedCarFieldEntry(departure, finalWorld, transition, identity, carReceipt, salary, ValidatePreparedField);
         }
         if (finalWorld.NativeRagnarokRuntime is not null && finalWorld.NativeFootRuntime is null)
         {
             NativeSavedWorldRagnarokReturn ragnarokReceipt = NativeSavedWorldRagnarokReturn.Create(finalWorld, checked((ushort)departure.FieldId), inputs.StoryWord, mapLocationId);
-            return () => session.CommitPreparedRagnarokFieldEntry(departure, finalWorld, transition, ragnarokReceipt, salary, candidate => ValidatePreparedField(candidate));
+            return () => session.CommitPreparedRagnarokFieldEntry(departure, finalWorld, transition, identity, ragnarokReceipt, salary, ValidatePreparedField);
         }
         if (finalWorld.NativeGardenRuntime is not null && finalWorld.NativeFootRuntime is null)
         {
             NativeSavedWorldGardenReturn gardenReceipt = NativeSavedWorldGardenReturn.Create(finalWorld, checked((ushort)departure.FieldId), inputs.StoryWord, mapLocationId);
-            return () => session.CommitPreparedGardenFieldEntry(departure, finalWorld, transition, gardenReceipt, salary, candidate => ValidatePreparedField(candidate));
+            return () => session.CommitPreparedGardenFieldEntry(departure, finalWorld, transition, identity, gardenReceipt, salary, ValidatePreparedField);
         }
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordFootDeparture(finalWorld, checked((ushort)departure.FieldId), inputs.StoryWord, mapLocationId);
-        return () => session.CommitPreparedWorldFieldEntry(departure, finalWorld, transition, receipt, salary, candidate =>
-        {
-            ValidatePreparedField(candidate);
-        });
+        return () => session.CommitPreparedWorldFieldEntry(departure, finalWorld, transition, identity, receipt, salary, ValidatePreparedField);
 
         void ValidatePreparedField(GameState candidate)
         {
-            if (candidate.FieldArrival != transition || candidate.PreviousFieldId != departure.FieldId || destination.Id != candidate.FieldId)
+            if (candidate.FieldArrival != transition || candidate.PreviousFieldId != departure.FieldId || identity.Id != candidate.FieldId || identity.Name != candidate.FieldName)
             {
                 throw new InvalidOperationException("Prepared native world field packet changed before publication.");
             }

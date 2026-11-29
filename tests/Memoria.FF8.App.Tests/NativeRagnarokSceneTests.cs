@@ -298,7 +298,7 @@ public sealed class NativeRagnarokSceneTests
             FieldTransition transition = new(selection.Entry.FieldId, selection.Entry.X, selection.Entry.Y, selection.Entry.Triangle, selection.Entry.Direction);
             NativeSavedWorldRagnarokReturn receipt = NativeSavedWorldRagnarokReturn.Create(finalWorld, checked((ushort)session.State.FieldId), session.State.WorldEntryMemory!.StoryWord, location);
             GameState departure = session.State;
-            return () => session.CommitPreparedRagnarokFieldEntry(departure, finalWorld, transition, receipt, salary, candidate => Assert.Equal(transition, candidate.FieldArrival));
+            return () => session.CommitPreparedRagnarokFieldEntry(departure, finalWorld, transition, new(destination.Id, destination.Name), receipt, salary, candidate => Assert.Equal(transition, candidate.FieldArrival));
         };
         Assert.True(world.Apply(new(PlayerActionKind.WorldButtons, 0x40)).Accepted);
         Assert.Equal(SceneKind.Field, session.State.Scene);

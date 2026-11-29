@@ -12,12 +12,20 @@ public sealed class NativeGardenTransactionTests
         Assert.Equal((byte)3, before.SavedWorld!.WorldEventVariable125);
         WorldState final = before.World! with { Frame = 1 };
         NativeSavedWorldGardenReturn receipt = NativeSavedWorldGardenReturn.Create(final, 257, 750, 3);
-        NativeWorldSalaryState batch = NativeWorldSalaryState.Begin(before).ConsumeGardenScriptRequest().WithWorldEventCommand(0xFF2E, 0xC800).WithWorldEventCommand(0xFF2E, 0xFF01).WithWorldEventCommand(0xFF28, 0x0120).Advance(null, null, null, 0, 2);
+        NativeEconomy paid = before.Economy! with { Gil = before.Economy.Gil + 4000 };
+        NativeSalaryResult payment = new(before.SeeD!, paid, new(5, 5, 4000, 4000));
+        NativeWorldSalaryState batch = NativeWorldSalaryState.Begin(before).ConsumeGardenScriptRequest().WithWorldEventCommand(0xFF2E, 0xC800).WithWorldEventCommand(0xFF2E, 0xFF01).WithWorldEventCommand(0xFF28, 0x0120).Advance(payment, null, null, 0, 2);
         Assert.Equal((byte)0x49, before.WorldEntryMemory!.ReplacementFlags264);
         Assert.Equal((byte)9, batch.WorldEntryMemory!.ReplacementFlags264);
         Assert.Same(batch, batch.ConsumeGardenScriptRequest());
         FieldTransition transition = new(106, 1, 2, 0, 0);
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, transition, receipt, batch, candidate =>
+        FieldResourceIdentity destination = new(106, "bcgate_1");
+        NativeExamTimerState timer = before.ExamTimer!;
+        NativePlaytimeState expectedPlaytime = before.Playtime!.AdvanceTo(timer.AdvanceCallbacks(NativeTimerCallbackKind.World, 1).ClockCalls);
+        List<GameState> published = [];
+        session.StateChanged += published.Add;
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, transition, destination with { Id = 107 }, receipt, batch, _ => Assert.Fail("Mismatched resource must refuse before validation.")));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, transition, destination, receipt, batch, candidate =>
         {
             Assert.Same(before, session.State);
             Assert.Equal(receipt, candidate.SavedWorld!.GardenReturn);
@@ -25,12 +33,23 @@ public sealed class NativeGardenTransactionTests
             Assert.Equal((byte)200, candidate.SavedWorld.WorldEventVariable124);
             Assert.True(candidate.SavedWorld.WorldEventFlags116!.Matches(0x0120));
             Assert.Equal((byte)9, candidate.WorldEntryMemory!.ReplacementFlags264);
+            Assert.Equal(expectedPlaytime, candidate.Playtime);
+            Assert.Equal(paid.Gil, candidate.Economy!.Gil);
+            Assert.Equal(OriginalAchievementActionKind.FirstSalary, Assert.Single(candidate.PendingOriginalAchievementActions).Kind);
+            Assert.Empty(published);
             throw new InvalidOperationException("Declared destination refusal.");
         }));
         Assert.Same(before, session.State);
         Assert.Equal((byte)3, session.State.SavedWorld!.WorldEventVariable125);
-        session.CommitPreparedGardenFieldEntry(before, final, transition, receipt, batch, Accept);
+        Assert.Empty(published);
+        session.CommitPreparedGardenFieldEntry(before, final, transition, destination, receipt, batch, Accept);
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, transition, destination, receipt, batch, _ => Assert.Fail("Committed departure must refuse before validation.")));
+        Assert.Same(session.State, Assert.Single(published));
+        Assert.Equal(expectedPlaytime, session.State.Playtime);
+        Assert.Equal(paid.Gil, session.State.Economy!.Gil);
+        Assert.Equal(OriginalAchievementActionKind.FirstSalary, Assert.Single(session.State.PendingOriginalAchievementActions).Kind);
         Assert.Equal(SceneKind.Field, session.State.Scene);
+        Assert.Equal("bcgate_1", session.State.FieldName);
         Assert.Equal(receipt.Pose3, session.State.SavedWorld!.GardenPose3);
         Assert.Equal((byte)48, session.State.WorldConfiguration!.EntityByte);
         Assert.Equal((byte)9, session.State.WorldEntryMemory!.ReplacementFlags264);
@@ -63,7 +82,7 @@ public sealed class NativeGardenTransactionTests
         WorldState final = before.World! with { Frame = 1 };
         NativeSavedWorldGardenReturn receipt = NativeSavedWorldGardenReturn.Create(final, 257, 750, 3) with { CameraYaw96 = 16 };
         NativeWorldSalaryState batch = NativeWorldSalaryState.Begin(before).ConsumeGardenScriptRequest().Advance(null, null, null, 0, 2);
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, new(106, 1, 2, 0, 0), receipt, batch, Accept));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedGardenFieldEntry(before, final, new(106, 1, 2, 0, 0), new(106, "bcgate_1"), receipt, batch, Accept));
         Assert.Same(before, session.State);
         Assert.Equal((byte)0x49, session.State.WorldEntryMemory!.ReplacementFlags264);
     }
@@ -91,10 +110,11 @@ public sealed class NativeGardenTransactionTests
         WorldState final = world with { Frame = 32 };
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordFootDeparture(final, 257, 750, 3);
         NativeWorldSalaryState batch = NativeWorldSalaryState.Begin(before).Advance(null, null, null, 0, 2);
-        session.CommitPreparedWorldFieldEntry(before, final, new(106, 1, 2, 0, 0), receipt, batch, Accept);
+        session.CommitPreparedWorldFieldEntry(before, final, new(106, 1, 2, 0, 0), new(106, "bcgate_1"), receipt, batch, Accept);
         Assert.Equal(new NativeSavedWorldPose(20480, -4600, 14, 0), session.State.SavedWorld!.GardenPose3);
         Assert.Equal(new NativeSavedWorldPose(21180, -4600, 0, 0), session.State.SavedWorld.FootReturn!.Pose0);
         Assert.Null(session.State.SavedWorld.GardenReturn);
+        Assert.Equal("bcgate_1", session.State.FieldName);
         Assert.Equal((byte)0, session.State.WorldConfiguration!.EntityByte);
         Assert.Equal((byte)0, session.State.SavedWorld.WorldEventVariable125);
     }
@@ -108,6 +128,20 @@ public sealed class NativeGardenTransactionTests
             FieldId = 257,
             WorldArrival = new(12, 48, -1),
             World = world,
+            ExamTimer = NativeExamTimerState.FromReachedSet(600),
+            Playtime = NativePlaytimeState.FromColdProcess(),
+            Economy = new()
+            {
+                Version = 1,
+                Rule = NativeEconomy.InitializationRule,
+                InitOutSha256 = new('A', 64),
+                Items = new NativeItemStock[NativeEconomy.ItemSlotCount].Select(_ => new NativeItemStock(0, 0)).ToArray(),
+                Gil = 20,
+                PastGil = 0,
+                EventBankGil72 = 20,
+                EventBankPastGil76 = 0
+            },
+            SeeD = NativeSeeDState.CreateNewGame(),
             SavedWorld = NativeSavedWorldState.CreateNewGame() with { WorldEventVariable125 = 3 },
             WorldControls = NativeWorldControlState.CreateNewGame(),
             WorldProcess = process ?? NativeWorldProcess.FromColdProcess(),

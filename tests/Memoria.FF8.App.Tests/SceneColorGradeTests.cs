@@ -1,5 +1,7 @@
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Assets.Localization;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
@@ -113,6 +115,56 @@ public sealed class SceneColorGradeTests
         Assert.Equal(4, grades.Distinct().Count());
         SceneLightingState lunar = profile.ResolveFieldState(new(SceneTime.Cycle, true), 0, 200) with { LunarGrade = true };
         Assert.NotEqual(original, mods.Resolve("world", lunar).Apply(original));
+    }
+
+    [Fact]
+    public void InstalledBalambGateGradeUsesTheSameResourceNameAfterGameplayRestoreAndLegacyFieldLoad()
+    {
+        string game = TestResources.GameDirectory;
+        string root = Path.Combine(Path.GetTempPath(), "MemoriaFieldGrade-" + Guid.NewGuid().ToString("N"));
+        string mods = Path.Combine(root, "Mods");
+        string package = Path.Combine(mods, "Memoria", "SceneGradeFixture");
+        const string fieldName = "bcgate_1";
+        string lookup = Path.Combine(package, "scene-lighting", "lut", "field", fieldName, "day.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(lookup)!);
+        try
+        {
+            File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nEnabled=1\n");
+            File.WriteAllText(Path.Combine(package, "scene-lighting", "field_time.txt"), "[Rule]\nfield=bcgate_1\ntime=day\n");
+            File.WriteAllBytes(lookup, LocalizationArtworkExporter.EncodePng(MakeStrip(false)));
+            using GameResourceHost host = new(game, applicationBaseDirectory: root, watch: false, modsDirectory: mods);
+            using GameAssets assets = new(game, resources: host.Resources, modelOverrides: host);
+            FieldTransition arrival = new(106, 58, 4327, 197, 0);
+            GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(assets, world: false, fieldArrival: arrival);
+            document = document with { Progression = document.Progression! with { WorldConfiguration = new(33, 262) } };
+            GameState state = GameplaySaveSessionLoader.Restore(document, game, sharedAssets: assets, modelOverrides: host);
+            Assert.Equal(fieldName, state.FieldName);
+            Assert.Single(host.SceneColorGrades.PackageIds);
+
+            byte[] canonical = Render(state, graded: true);
+            byte[] legacy = Render(state with { FieldName = "field_106" }, graded: true);
+            Assert.Equal(canonical, legacy);
+            Assert.False(canonical.AsSpan().SequenceEqual(Render(state, graded: false)));
+
+            byte[] Render(GameState input, bool graded)
+            {
+                GameSession session = new(input);
+                using GameWorld world = new(session, game, resources: host.Resources, sharedAssets: assets, modelOverrides: graded ? host : null);
+                world.EnsureField();
+                Assert.Equal(fieldName, world.Field!.Name);
+                if (graded)
+                {
+                    SceneLightingState lighting = Assert.IsType<SceneLightingState>(world.ReadSceneLighting());
+                    Assert.Equal(SceneTime.Day, lighting.GradeTime);
+                }
+                world.SetRenderSize(320, 224);
+                return world.Render(TimeSpan.Zero);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     private static PixelImage MakeStrip(bool vertical, bool identity = false)

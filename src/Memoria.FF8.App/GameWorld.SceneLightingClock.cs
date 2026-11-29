@@ -29,7 +29,7 @@ internal sealed partial class GameWorld
         return state.Scene switch
         {
             SceneKind.WorldMap => profile.ResolveScene(false, -1, moment, default, true, seconds),
-            SceneKind.Field => profile.ResolveFieldState(profile.ResolveField(state.FieldName, moment), moment, seconds),
+            SceneKind.Field => profile.ResolveFieldState(profile.ResolveField(ReadFieldResourceName(state), moment), moment, seconds),
             _ => null
         };
     }
@@ -61,7 +61,7 @@ internal sealed partial class GameWorld
         {
             sceneLightingEncounter = null;
             sceneLightingBattleField = null;
-            field = state.Scene == SceneKind.WorldMap ? default : profile.ResolveField(state.FieldName, moment);
+            field = state.Scene == SceneKind.WorldMap ? default : profile.ResolveField(ReadFieldResourceName(state), moment);
         }
         clock.Advance(profile.Cycle, elapsed, inBattle, field.Time != SceneTime.Cycle);
     }
@@ -113,11 +113,16 @@ internal sealed partial class GameWorld
         string? encounter = state.PendingBattleEncounter?.OccurrenceId;
         if (sceneLightingBattleField is not { } field || sceneLightingEncounter != encounter)
         {
-            field = profile.ResolveField(state.FieldName, moment);
+            field = profile.ResolveField(ReadFieldResourceName(state), moment);
             sceneLightingEncounter = encounter;
             sceneLightingBattleField = field;
         }
         return field;
+    }
+
+    private string ReadFieldResourceName(GameState state)
+    {
+        return Field is { } field && field.Id == state.FieldId ? field.Name : state.FieldName;
     }
 
     private static bool IsWorldBattle(GameState state) => (state.PendingBattleEncounter?.SourceScene ?? state.Scene) == SceneKind.WorldMap;

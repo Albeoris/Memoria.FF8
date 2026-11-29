@@ -126,6 +126,10 @@ internal static class GameplaySaveSessionLoader
             candidate.RestoreGameplayWorldUi(worldUi);
         }
         GameState snapshot = candidateSession.PrepareSnapshot();
+        if (document.Resume.Kind == GameplaySaveResumeKind.Field)
+        {
+            snapshot = snapshot with { FieldName = candidate.Field!.Name };
+        }
         _ = new GameSession(snapshot);
         return snapshot with { AudioPresentation = document.AudioPresentation };
     }

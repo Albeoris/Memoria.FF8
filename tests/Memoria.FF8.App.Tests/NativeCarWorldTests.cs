@@ -245,13 +245,14 @@ public sealed class NativeCarWorldTests
             FieldTransition transition = new(selection.Entry.FieldId, selection.Entry.X, selection.Entry.Y, selection.Entry.Triangle, selection.Entry.Direction);
             NativeSavedWorldCarReturn prepared = NativeSavedWorldCarReturn.Create(final, checked((ushort)session.State.FieldId), session.State.WorldEntryMemory!.StoryWord, location);
             GameState departure = session.State;
-            Assert.Throws<InvalidOperationException>(() => session.CommitPreparedCarFieldEntry(departure, final, transition, prepared, salary, _ => throw new InvalidOperationException("Declared destination preparation refusal.")));
+            Assert.Throws<InvalidOperationException>(() => session.CommitPreparedCarFieldEntry(departure, final, transition, new(106, "bcgate_1"), prepared, salary, _ => throw new InvalidOperationException("Declared destination preparation refusal.")));
             Assert.Same(departure, session.State);
-            return () => session.CommitPreparedCarFieldEntry(departure, final, transition, prepared, salary, candidate =>
+            return () => session.CommitPreparedCarFieldEntry(departure, final, transition, new(106, "bcgate_1"), prepared, salary, candidate =>
             {
                 Assert.Same(departure, session.State);
                 Assert.Equal(255, candidate.SavedWorld!.Slot4.ShapeId);
                 Assert.Equal(106, candidate.FieldId);
+                Assert.Equal("bcgate_1", candidate.FieldName);
                 validatedPreparedEntry = true;
             });
         };

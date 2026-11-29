@@ -79,7 +79,7 @@ public sealed class NativeBoatWorldTests
             Assert.Equal(receipt.MapLocationId, location);
             Assert.Equal(0u, salary.MovementUnits);
             GameState current = session.State;
-            return () => session.CommitPreparedScriptedFieldEntry(current, final, receipt.FieldEntry, salary, _ => { });
+            return () => session.CommitPreparedScriptedFieldEntry(current, final, receipt.FieldEntry, new(260, "boat_destination"), salary, _ => { });
         };
         Assert.Equal(229, scene.Apply(new PlayerAction(PlayerActionKind.Wait, Frames: 229)).FramesAdvanced);
         Assert.True(scene.State.NativeScriptedRuntime!.Path.EndpointRequested);
@@ -128,7 +128,7 @@ public sealed class NativeBoatWorldTests
             Assert.Equal(new FieldTransition(123, 881, 937, 25, 180), final.NativeScriptedRuntime!.Return!.FieldEntry);
             Assert.Equal(0u, salary.MovementUnits);
             GameState current = session.State;
-            return () => session.CommitPreparedScriptedFieldEntry(current, final, final.NativeScriptedRuntime.Return.FieldEntry, salary, _ => { });
+            return () => session.CommitPreparedScriptedFieldEntry(current, final, final.NativeScriptedRuntime.Return.FieldEntry, new(123, "boat_destination"), salary, _ => { });
         };
         Assert.Equal(1, returning.Apply(new PlayerAction(PlayerActionKind.Wait)).FramesAdvanced);
         Assert.Equal(returnDeparture.SavedWorld, session.State.SavedWorld);

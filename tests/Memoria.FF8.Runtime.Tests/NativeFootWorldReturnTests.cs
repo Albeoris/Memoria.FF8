@@ -48,14 +48,14 @@ public sealed class NativeFootWorldReturnTests
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.Create(final, 159, 17, 1);
         NativeExamTimerState expected = timer.AdvanceCallbacks(NativeTimerCallbackKind.World, 30);
         FieldTransition transition = new(136, 175, -2269, 12, 128);
-        Assert.Throws<NotSupportedException>(() => session.CommitPreparedWorldFieldEntry(before, final, transition, receipt, SalaryBatch(before, final), candidate =>
+        Assert.Throws<NotSupportedException>(() => session.CommitPreparedWorldFieldEntry(before, final, transition, new(transition.FieldId, "bdview1"), receipt, SalaryBatch(before, final), candidate =>
         {
             Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(candidate.ExamTimer));
             Assert.Same(before, session.State);
             throw new NotSupportedException("Bounded destination refusal.");
         }));
         Assert.Same(before, session.State);
-        session.CommitPreparedWorldFieldEntry(before, final, transition, receipt, SalaryBatch(before, final), Accept);
+        session.CommitPreparedWorldFieldEntry(before, final, transition, new(transition.FieldId, "bdview1"), receipt, SalaryBatch(before, final), Accept);
         Assert.Equal(60, session.ExamTimer!.ClockCalls);
         Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(session.ExamTimer));
         Assert.False(session.ExamTimer.DisplayEnabled);
@@ -129,7 +129,7 @@ public sealed class NativeFootWorldReturnTests
         FieldTransition arrival = new(136, 175, -2269, 12, 128);
         int published = 0;
         session.StateChanged += _ => published++;
-        session.CommitPreparedWorldFieldEntry(before, final, arrival, receipt, SalaryBatch(before, final), candidate =>
+        session.CommitPreparedWorldFieldEntry(before, final, arrival, new(arrival.FieldId, "bdview1"), receipt, SalaryBatch(before, final), candidate =>
         {
             Assert.Same(before, session.State);
             Assert.Equal(0, published);
@@ -166,7 +166,7 @@ public sealed class NativeFootWorldReturnTests
         GameState before = session.State;
         WorldState final = Final(before.World!, 1);
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.Create(final, 159, 17, 1);
-        Assert.Throws<NotSupportedException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), receipt, SalaryBatch(before, final), _ => throw new NotSupportedException("Unsupported destination asset boundary")));
+        Assert.Throws<NotSupportedException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), new(136, "bdview1"), receipt, SalaryBatch(before, final), _ => throw new NotSupportedException("Unsupported destination asset boundary")));
         Assert.Same(before, session.State);
         Assert.Equal("Retained", session.Dialog);
         Assert.Null(session.State.SavedWorld!.FootReturn);
@@ -190,7 +190,7 @@ public sealed class NativeFootWorldReturnTests
         {
             receipt = receipt with { LastFieldId = 160 };
         }
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), receipt, SalaryBatch(before, final), _ => Assert.Fail("Altered preparation must refuse before the callback.")));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), new(136, "bdview1"), receipt, SalaryBatch(before, final), _ => Assert.Fail("Altered preparation must refuse before the callback.")));
         Assert.Same(before, session.State);
     }
 
@@ -202,11 +202,11 @@ public sealed class NativeFootWorldReturnTests
         WorldState final = Final(before.World!, 1);
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.Create(final, 159, 17, 1);
         session.SetMoviePosition(1);
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), receipt, SalaryBatch(before, final), _ => Assert.Fail("Stale source must refuse before validation.")));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), new(136, "bdview1"), receipt, SalaryBatch(before, final), _ => Assert.Fail("Stale source must refuse before validation.")));
         session.Restore(before);
-        Assert.Throws<InvalidDataException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, float.NaN, 0, 12, 128), receipt, SalaryBatch(before, final), _ => Assert.Fail("Malformed arrival must refuse before validation.")));
+        Assert.Throws<InvalidDataException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, float.NaN, 0, 12, 128), new(136, "bdview1"), receipt, SalaryBatch(before, final), _ => Assert.Fail("Malformed arrival must refuse before validation.")));
         Assert.Same(before, session.State);
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), receipt, SalaryBatch(before, final), _ => session.SetMoviePosition(2)));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), new(136, "bdview1"), receipt, SalaryBatch(before, final), _ => session.SetMoviePosition(2)));
         Assert.Equal(SceneKind.WorldMap, session.State.Scene);
         Assert.Null(session.State.SavedWorld!.FootReturn);
     }
@@ -217,7 +217,7 @@ public sealed class NativeFootWorldReturnTests
         var session = Session();
         GameState before = session.State;
         WorldState final = Final(before.World!, 30);
-        session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), NativeSavedWorldFootReturn.Create(final, 159, 17, 1), SalaryBatch(before, final), Accept);
+        session.CommitPreparedWorldFieldEntry(before, final, new FieldTransition(136, 175, -2269, 12, 128), new(136, "bdview1"), NativeSavedWorldFootReturn.Create(final, 159, 17, 1), SalaryBatch(before, final), Accept);
         string path = Path.Combine(Path.GetTempPath(), "ff8-foot-return-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
@@ -245,9 +245,9 @@ public sealed class NativeFootWorldReturnTests
         WorldState final = Final(before.World!, 1);
         NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordFootDeparture(final, 159, 17, 1);
         FieldTransition transition = new(136, 175, -2269, 12, 128);
-        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, transition, receipt with { EntityType105 = 0 }, SalaryBatch(before, final), Accept));
+        Assert.Throws<InvalidOperationException>(() => session.CommitPreparedWorldFieldEntry(before, final, transition, new(transition.FieldId, "bdview1"), receipt with { EntityType105 = 0 }, SalaryBatch(before, final), Accept));
         Assert.Same(before, session.State);
-        session.CommitPreparedWorldFieldEntry(before, final, transition, receipt, SalaryBatch(before, final), Accept);
+        session.CommitPreparedWorldFieldEntry(before, final, transition, new(transition.FieldId, "bdview1"), receipt, SalaryBatch(before, final), Accept);
         Assert.Equal((byte)1, session.State.SavedWorld!.FootReturn!.EntityType105);
         Assert.Equal((byte)1, session.State.DepartingWorldState!.NativeFootRuntime!.EntityType);
         Assert.Equal((byte)1, session.State.WorldConfiguration!.EntityByte);

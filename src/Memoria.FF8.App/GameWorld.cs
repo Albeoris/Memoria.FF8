@@ -568,7 +568,7 @@ internal sealed partial class GameWorld : IDisposable
         fade.Validate();
         renderer!.TriangleRenderer = triangleRenderer;
         renderer.ActiveLighting = ActiveLighting;
-        renderer.ColorGrade = grades.Resolve("field/" + session.State.FieldName, lighting);
+        renderer.ColorGrade = grades.Resolve("field/" + ReadFieldResourceName(session.State), lighting);
         renderer.NativeFieldShadows = nativeFieldShadows;
         renderer.InspectionCamera = inspectionCamera;
         renderer.InspectionBackdropEnabled = previewInspectionBackdrop;

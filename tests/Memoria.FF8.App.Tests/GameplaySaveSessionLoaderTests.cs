@@ -43,6 +43,7 @@ public sealed class GameplaySaveSessionLoaderTests
             else
             {
                 Assert.Equal(NativeFieldLoadOrigin.GameplaySave, restored.FieldLoadContext!.Origin);
+                Assert.Equal(assets.LoadField(restored.FieldId).Name, restored.FieldName);
                 Assert.Null(restored.NativeFieldLocation);
                 Assert.Equal("Semantic", restored.EventState!.Value.GetProperty("Scene").GetProperty("Names").GetProperty("0").GetString());
             }
@@ -134,7 +135,7 @@ public sealed class GameplaySaveSessionLoaderTests
         Assert.NotNull(recaptured.Progression.NativeInteroperability);
     }
 
-    internal static GameplaySaveComponentDocument Document(GameAssets assets, bool world)
+    internal static GameplaySaveComponentDocument Document(GameAssets assets, bool world, FieldTransition? fieldArrival = null)
     {
         GameSession initializer = GameSession.CreateColdProcess(assets.ReadColdProcessNativeBattleMemory());
         initializer.StartNewGame();
@@ -153,12 +154,13 @@ public sealed class GameplaySaveSessionLoaderTests
         original[386] = 0xFF;
         original[387] = 8;
         original[8000] = 231;
+        int fieldId = fieldArrival?.FieldId ?? 165;
         NativeExamTimerState timer = state.ExamTimer!.SetRemaining(321).AdvanceCallbacks(NativeTimerCallbackKind.NormalField, 5) with { Event182Mask4 = false, Event183Mask1 = false, SaveGlobalMask4 = false };
-        JsonElement facts = JsonSerializer.SerializeToElement(new { FieldId = 165, Scene = new { Names = new Dictionary<int, string> { [0] = "Semantic" }, UnlockedTutorials = new[] { 2, 9 }, Party = new[] { 0, 255, 255 }, PartyPower = 3, MenuEnabled = true, RunEnabled = true, MapJumpDisabled = false, PlaceId = 321, NativeSalaryMovementUnits = 3, LoadedMusic = 17, MusicPlaying = true, MusicVolume = 91, NativeBattleFlagWrites = new[] { new { PersistentFlags = 0, ActiveFlags = 0 } } } });
+        JsonElement facts = JsonSerializer.SerializeToElement(new { FieldId = fieldId, Scene = new { Names = new Dictionary<int, string> { [0] = "Semantic" }, UnlockedTutorials = new[] { 2, 9 }, Party = new[] { 0, 255, 255 }, PartyPower = 3, MenuEnabled = true, RunEnabled = true, MapJumpDisabled = false, PlaceId = 321, NativeSalaryMovementUnits = 3, LoadedMusic = 17, MusicPlaying = true, MusicVolume = 91, NativeBattleFlagWrites = new[] { new { PersistentFlags = 0, ActiveFlags = 0 } } } });
         GameState source = state with
         {
             Scene = world ? SceneKind.WorldMap : SceneKind.Field,
-            FieldId = 165,
+            FieldId = fieldId,
             PreviousFieldId = 164,
             FieldLoadContext = null,
             CharacterVitals = characters,
@@ -174,8 +176,13 @@ public sealed class GameplaySaveSessionLoaderTests
             EventState = world ? null : facts,
             WorldEventState = world ? facts : null
         };
-        int triangle = world ? 0 : FieldPartyTraceGeometry.Resolve(assets.LoadField(165).Walkmesh, -700, -8593, 567) ?? throw new InvalidDataException("The selected field has no save-point arrival triangle.");
-        GameplaySaveResumeDescriptor resume = new(1, world ? GameplaySaveResumeKind.World : GameplaySaveResumeKind.Field, 165, 164, world ? null : new(-700, -8593, triangle, 128), world ? new(17151, -28610, 0, 1024, 0) { AnimationVariant = 0, MapDisplayMode = 2 } : null);
+        GameplaySaveFieldPosition? position = null;
+        if (!world)
+        {
+            FieldTransition arrival = fieldArrival ?? new(165, -700, -8593, FieldPartyTraceGeometry.Resolve(assets.LoadField(165).Walkmesh, -700, -8593, 567) ?? throw new InvalidDataException("The selected field has no save-point arrival triangle."), 128);
+            position = new(arrival.X, arrival.Y, arrival.Triangle, checked((byte)arrival.Direction));
+        }
+        GameplaySaveResumeDescriptor resume = new(1, world ? GameplaySaveResumeKind.World : GameplaySaveResumeKind.Field, fieldId, 164, position, world ? new(17151, -28610, 0, 1024, 0) { AnimationVariant = 0, MapDisplayMode = 2 } : null);
         return GameplaySaveComponentDocument.CaptureProgression(source, resume);
     }
 

@@ -227,7 +227,7 @@ public sealed class WorldSaveCompatibilityTests
         NativeSavedWorldCarReturn receipt = NativeSavedWorldCarReturn.Create(world, checked((ushort)departure.FieldId), departure.WorldEntryMemory!.StoryWord, host.WorldScene!.PlaceId);
         // Exercise the native committed-return boundary without replaying earlier travel.
         FieldTransition transition = new(106, 0, 0, 0, 0);
-        session.CommitPreparedCarFieldEntry(departure, world, transition, receipt, NativeWorldSalaryState.Begin(departure), _ => { });
+        session.CommitPreparedCarFieldEntry(departure, world, transition, new(106, "bcgate_1"), receipt, NativeWorldSalaryState.Begin(departure), _ => { });
         Assert.Equal(SceneKind.Field, session.State.Scene);
         Assert.Null(session.State.EventState);
         Assert.Null(session.State.DepartingFieldState);

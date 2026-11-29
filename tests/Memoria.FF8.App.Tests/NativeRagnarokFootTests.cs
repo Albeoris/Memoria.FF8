@@ -180,7 +180,7 @@ public sealed class NativeRagnarokFootTests
                 NativeSavedWorldFootReturn receipt = NativeSavedWorldFootReturn.RecordFootDeparture(finalWorld, checked((ushort)session.State.FieldId), session.State.WorldEntryMemory!.StoryWord, location);
                 FieldTransition transition = new(selection.Entry.FieldId, selection.Entry.X, selection.Entry.Y, selection.Entry.Triangle, selection.Entry.Direction);
                 GameState departure = session.State;
-                return () => session.CommitPreparedWorldFieldEntry(departure, finalWorld, transition, receipt, salary, _ => { });
+                return () => session.CommitPreparedWorldFieldEntry(departure, finalWorld, transition, new(827, "foot_destination"), receipt, salary, _ => { });
             };
             scene.Apply(new(PlayerActionKind.Confirm));
         }
