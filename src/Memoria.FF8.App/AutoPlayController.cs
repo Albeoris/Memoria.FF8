@@ -292,6 +292,10 @@ internal sealed partial class AutoPlayController : IDisposable
 
     public void SaveAndStop(AutoPlayStopBoundary boundary = AutoPlayStopBoundary.AfterCurrentBattle)
     {
+        if (Running && TryStopAtNativeCombatDefeat())
+        {
+            return;
+        }
         if (session.HasActiveBattle)
         {
             if (boundary == AutoPlayStopBoundary.AfterCurrentBattle && Running)
@@ -343,6 +347,14 @@ internal sealed partial class AutoPlayController : IDisposable
         string json = File.ReadAllText(manifest);
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(json, JsonOptions) ?? throw new InvalidDataException("Empty automatic play manifest.");
         RejectDiagnosticFailureManifest(saved, manifest);
+        if (saved.BattleLossRecoveryManifest is { } battleRecoveryManifest)
+        {
+            if (battleRecoveryManifest != Path.GetFileName(battleRecoveryManifest) || !battleRecoveryManifest.EndsWith(".run.json", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The native combat loss recovery manifest must be local to its terminal snapshot.");
+            }
+            throw new NotSupportedException($"This terminal snapshot records a native combat defeat. Resume from the saved pending encounter {battleRecoveryManifest}.");
+        }
         if (saved.ParticipantPolicyDiagnosticOnly)
         {
             throw new NotSupportedException("This participant-policy bundle preserves a diagnostic callback boundary. Resume the separately saved authentic pre-choice or pre-event return bundle.");
@@ -494,6 +506,10 @@ internal sealed partial class AutoPlayController : IDisposable
                 using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Controller.Step");
                 advancing = true;
                 GameState location = session.State;
+                if (TryStopAtNativeCombatDefeat())
+                {
+                    return;
+                }
                 CheckIdleDeadline();
                 Tick(advanceBattlePresentation is null ? null : active =>
                 {
@@ -513,6 +529,15 @@ internal sealed partial class AutoPlayController : IDisposable
                     }
                     waitingForDisplay = true;
                 });
+                if (TryStopAtNativeCombatDefeat())
+                {
+                    run.Steps++;
+                    return;
+                }
+                if (!session.HasActiveBattle && battleRecovery is { } recovery && session.State.AppliedBattleResultIds.Contains(recovery.Occurrence, StringComparer.Ordinal))
+                {
+                    ReleaseCombatRecovery();
+                }
                 if (stopAfterCurrentBattle)
                 {
                     run.Steps++;
@@ -2904,6 +2929,7 @@ internal sealed partial class AutoPlayController : IDisposable
         CaptureRootSet roots = FreezeCaptureRoots(run);
         latestBundleManifest = manifest;
         bundleCaptureRoots = roots;
+        latestBattleSource = state.PendingBattleEncounter is { } encounter ? (encounter.OccurrenceId, run.Steps, ReadBattleRecoveryFrame(state)) : null;
         RetainFireCavernRecovery(name, manifest, state, roots);
         pendingLocationCheckpoint = false;
         captureDirty = true;

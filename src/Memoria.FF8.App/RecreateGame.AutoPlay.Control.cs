@@ -46,6 +46,7 @@ internal sealed partial class RecreateGame
             Error = autoPlayHostError ?? autoPlay?.Error ?? (startupFaulted || fieldRenderFaulted ? error : null),
             Checkpoint = autoPlay?.ReproductionPath,
             LatestCheckpoint = autoPlay?.LatestCheckpoint,
+            CombatLossCheckpoint = autoPlay?.CombatLossCheckpoint,
             Diagnostic = autoPlay?.DiagnosticFailurePath,
             Steps = autoPlay?.State.Steps,
             state.Scene,

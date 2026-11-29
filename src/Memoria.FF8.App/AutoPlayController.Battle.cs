@@ -16,6 +16,9 @@ internal sealed partial class AutoPlayController
 {
     private readonly bool? requestedBattlePolicy;
     private bool stopAfterCurrentBattle;
+    private (string Occurrence, string Path)? battleRecovery;
+
+    internal string? CombatLossCheckpoint { get; private set; }
 
     internal bool WaitingToStopAfterBattle => stopAfterCurrentBattle;
     internal bool StopBeforeBattle { get; init; }
@@ -77,6 +80,10 @@ internal sealed partial class AutoPlayController
                 throw new InvalidOperationException("Strategic combat requires an acquired Guardian Force so the party can equip Magic and Draw. Acquire the starting Guardian Forces through the native field interaction before entering combat.");
             }
             RetainPreparationCheckpoint("before-first-battle", () => CaptureState(world));
+            if (StrategicCombatEnabled && run.InputSearch is { Closed: false } && session.State.PendingBattleEncounter is { } occurrence)
+            {
+                RetainCombatRecovery(world, occurrence);
+            }
             // The exploration seed also makes the submitted encounter seed reproducible.
             world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: EffectiveBattleAtbMode, NativeSeed: checked((byte)run.Seed)));
             ResetIdleDeadline();
@@ -156,6 +163,44 @@ internal sealed partial class AutoPlayController
         return true;
     }
 
+    internal static NativeBattleAbandonment? ReadFreshCombatDefeat(GameState state)
+    {
+        if (state.Scene != SceneKind.Field || state.Battle is not null || state.PendingBattleEncounter is not null ||
+            state.FieldLoadContext is not { Origin: NativeFieldLoadOrigin.BattleDefeat, DefeatBranch: { } branch } load || load.FieldId != state.FieldId ||
+            state.AbandonedNativeBattles is not { Length: > 0 } abandonments || state.LastNativeBattle is not { Result: 1 } last)
+        {
+            return null;
+        }
+
+        NativeBattleAbandonment loss = abandonments[^1];
+        if (loss.Branch != branch || last.OccurrenceId != loss.Encounter.OccurrenceId || last.Formation != loss.Encounter.Formation ||
+            !state.AppliedBattleResultIds.Contains(last.OccurrenceId, StringComparer.Ordinal))
+        {
+            throw new InvalidDataException("The native combat defeat does not match its committed encounter and field allocation.");
+        }
+        loss.Validate();
+        return loss;
+    }
+
+    private bool TryStopAtNativeCombatDefeat()
+    {
+        if ((!StrategicCombatEnabled && !stopAfterCurrentBattle) || session.HasActiveBattle || ReadFreshCombatDefeat(session.State) is not { } loss)
+        {
+            return false;
+        }
+
+        string? source = battleRecovery is { } recovery && recovery.Occurrence == loss.Encounter.OccurrenceId ? recovery.Path : null;
+        string result = $"Native combat ended in defeat at formation {loss.Encounter.Formation} ({loss.Encounter.OccurrenceId}).";
+        StopAtLastDurableCheckpoint(result);
+        ReproductionPath = source ?? ReproductionPath;
+        if (source is not null)
+        {
+            Status = result + " Resume from the saved pending encounter.";
+        }
+        PreserveCombatLoss(source);
+        return true;
+    }
+
     private void TrackBattleProgress(BattleSession battle, bool progressed, bool attemptedPresentation)
     {
         if ((attemptedPresentation || battleCallbackDeadline.Active) && StrategicCombatEnabled && battle.Presentation?.Graphics is { } graphics)
@@ -183,7 +228,7 @@ internal sealed partial class AutoPlayController
         {
             RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
         }
-        if (StrategicCombatEnabled && previousBundle == latestBundleManifest && !session.HasActiveBattle && session.State.NativeGameOver is null &&
+        if (StrategicCombatEnabled && previousBundle == latestBundleManifest && !session.HasActiveBattle && session.State.NativeGameOver is null && ReadFreshCombatDefeat(session.State) is null &&
             session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
             SaveBundle($"battle-return-{run.Steps:D10}", CaptureState(world));

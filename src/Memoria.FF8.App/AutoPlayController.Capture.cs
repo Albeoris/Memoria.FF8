@@ -14,6 +14,8 @@ internal sealed partial class AutoPlayRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? InterruptedFieldCallbackEntry { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BattleLossRecoveryManifest { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HashSet<string>? RetainedPreparationCheckpoints { get; set; }
 }
 
@@ -28,6 +30,8 @@ internal sealed partial class AutoPlayController
     internal bool RetainPreparationCheckpoints { get; init; }
     private sealed record CaptureRootSet(string[] Dependencies, string? Snapshot);
     private CaptureRootSet? bundleCaptureRoots;
+    private CaptureRootSet? combatRecoveryRoots;
+    private (string Occurrence, long Step, long? Frame)? latestBattleSource;
     private readonly Dictionary<string, CaptureRootSet> preparationCaptureRoots = new(StringComparer.OrdinalIgnoreCase);
     private string? fireCavernPreTrialManifest;
     private string? fireCavernHighWaterManifest;
@@ -191,6 +195,85 @@ internal sealed partial class AutoPlayController
         stagedAttempt = null;
         pendingLocationCheckpoint = false;
         DiagnosticFailurePath = null;
+        CombatLossCheckpoint = null;
+        battleRecovery = null;
+        combatRecoveryRoots = null;
+        latestBattleSource = null;
+    }
+
+    private static long? ReadBattleRecoveryFrame(GameState state) => state.Scene == SceneKind.WorldMap ? state.World?.Frame : state.EventState?.GetProperty("Frame").GetInt64();
+
+    private void ReleaseCombatRecovery()
+    {
+        battleRecovery = null;
+        combatRecoveryRoots = null;
+        captureDirty = true;
+    }
+
+    private void RetainCombatRecovery(GameWorld world, BattleEncounterOccurrence occurrence)
+    {
+        if (battleRecovery is { } prior)
+        {
+            if (prior.Occurrence == occurrence.OccurrenceId)
+            {
+                return;
+            }
+            ReleaseCombatRecovery();
+        }
+
+        string directory = runDirectory!;
+        long? frame = session.State.Scene == SceneKind.WorldMap ? session.State.World?.Frame : world.Events.Frame;
+        if (latestBattleSource == (occurrence.OccurrenceId, run.Steps, frame) && latestBundleManifest is { } latest && bundleCaptureRoots is { } roots)
+        {
+            battleRecovery = (occurrence.OccurrenceId, latest);
+            combatRecoveryRoots = roots;
+            return;
+        }
+
+        try
+        {
+            CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
+            RequireNamedBoundaryBudget(budget);
+            GameState before = CaptureState(world);
+            if (before.PendingBattleEncounter != occurrence)
+            {
+                throw new InvalidDataException("The pending battle no longer matches its native recovery checkpoint.");
+            }
+            string manifest = SaveNamedBoundaryBundle(directory, $"before-battle-{run.Steps:D10}", before, budget, interrupted: false);
+            battleRecovery = (occurrence.OccurrenceId, manifest);
+            string snapshot = Path.GetFileName(manifest)[..^".run.json".Length] + ".json";
+            combatRecoveryRoots = new(CaptureDependencies(run).Where(path => path != run.Snapshot).ToArray(), snapshot);
+            captureDirty = true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            RecordRecentAction($"Pending battle checkpoint unavailable: {exception.Message}");
+        }
+    }
+
+    private void PreserveCombatLoss(string? recovery)
+    {
+        string directory = runDirectory!;
+        try
+        {
+            CaptureWriteBudget budget = ReadFailureCaptureBudget(directory);
+            RequireNamedBoundaryBudget(budget);
+            GameState terminal = CaptureFailureState(null);
+            if (ReadFreshCombatDefeat(terminal) is null || HasInterruptedFieldCallback(terminal.EventState) || HasInterruptedFieldCallback(terminal.DepartingFieldState))
+            {
+                throw new InvalidDataException("The tactical snapshot does not contain the completed native combat loss boundary.");
+            }
+            run.BattleLossRecoveryManifest = Path.GetFileName(recovery);
+            CombatLossCheckpoint = SaveNamedBoundaryBundle(directory, $"failure-battle-loss-{run.Steps:D10}", terminal, budget, interrupted: false);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException)
+        {
+            Status += $" The exact loss could not be saved: {exception.Message}";
+        }
+        finally
+        {
+            run.BattleLossRecoveryManifest = null;
+        }
     }
 
     private void RetainFireCavernRecovery(string name, string manifest, GameState state, CaptureRootSet roots)
@@ -445,14 +528,23 @@ internal sealed partial class AutoPlayController
 
     private (string Manifest, bool InterruptedCallback) SaveFailureBundle(string directory, Exception exception, CaptureWriteBudget budget)
     {
+        RequireNamedBoundaryBudget(budget);
+        GameState failure = CaptureFailureState(exception);
+        bool interrupted = HasInterruptedFieldCallback(failure.EventState) || HasInterruptedFieldCallback(failure.DepartingFieldState);
+        return (SaveNamedBoundaryBundle(directory, $"failure-{run.Steps:D10}", failure, budget, interrupted), interrupted);
+    }
+
+    private void RequireNamedBoundaryBudget(CaptureWriteBudget budget)
+    {
         if (budget.Remaining <= 0)
         {
             throw new IOException($"Automatic exploration capture has no remaining failure-save byte allowance under its {CaptureBudgetMiB} MiB run budget and any granted owner allowance.");
         }
+    }
 
-        GameState failure = CaptureFailureState(exception);
-        bool interrupted = HasInterruptedFieldCallback(failure.EventState) || HasInterruptedFieldCallback(failure.DepartingFieldState);
-        string snapshot = NewCaptureName($"failure-{run.Steps:D10}.json");
+    private string SaveNamedBoundaryBundle(string directory, string name, GameState state, CaptureWriteBudget budget, bool interrupted)
+    {
+        string snapshot = NewCaptureName(name + ".json");
         string manifest = Path.ChangeExtension(snapshot, ".run.json");
         string? previousSnapshot = run.Snapshot;
         string staging = Path.Combine(directory, ".failure-" + Guid.NewGuid().ToString("N"));
@@ -505,7 +597,7 @@ internal sealed partial class AutoPlayController
             {
                 run.InterruptedFieldCallbackEntry = Path.GetFileName(latestBundleManifest) ?? CaptureAlias;
             }
-            StageFile(snapshot, stream => new GameSession(failure).SaveCompactSnapshot(stream));
+            StageFile(snapshot, stream => new GameSession(state).SaveCompactSnapshot(stream));
             StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
             foreach (string file in files)
             {
@@ -514,7 +606,7 @@ internal sealed partial class AutoPlayController
                 File.Move(Path.Combine(staging, file), destination);
                 published++;
             }
-            return (Path.Combine(directory, manifest), interrupted);
+            return Path.Combine(directory, manifest);
         }
         catch
         {
@@ -539,7 +631,7 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private GameState CaptureFailureState(Exception exception)
+    private GameState CaptureFailureState(Exception? exception)
     {
         bool wasAdvancing = advancing;
         advancing = false;
@@ -641,6 +733,11 @@ internal sealed partial class AutoPlayController
         }
         KeepStandalone(bundleCaptureRoots);
         HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase) { CaptureAlias };
+        if (battleRecovery is { } recovery)
+        {
+            manifests.Add(Path.GetFileName(recovery.Path));
+            KeepStandalone(combatRecoveryRoots);
+        }
         foreach ((string manifest, CaptureRootSet roots) in preparationCaptureRoots)
         {
             manifests.Add(manifest);

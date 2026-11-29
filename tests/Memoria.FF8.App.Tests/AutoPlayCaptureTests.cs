@@ -7,6 +7,71 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
 {
     [Fact]
+    public void FreshNativeCombatDefeatDoesNotRequireAnInputLossReceipt()
+    {
+        string hash = new('A', 64);
+        ScriptedBattleOwner owner = new(20, 7, 9, 14, 0, hash);
+        BattleEncounterOccurrence occurrence = new("encounter", 101, hash, SceneKind.Field, 20, 30, hash, owner);
+        NativeBattleDefeatReturnBranch branch = new(0);
+        NativeBattleAbandonment loss = new(occurrence, branch, 100, 108, 2)
+        {
+            ScriptWait = new(1, owner.Operation + 1, occurrence.SourceFrame + 1)
+        };
+        GameState field = new()
+        {
+            Scene = SceneKind.Field,
+            FieldId = 75,
+            FieldLoadContext = NativeFieldLoadContext.FromBattleDefeat(branch),
+            AbandonedNativeBattles = [loss],
+            LastNativeBattle = new(occurrence.OccurrenceId, 101, 1),
+            AppliedBattleResultIds = [occurrence.OccurrenceId]
+        };
+
+        Assert.Same(loss, AutoPlayController.ReadFreshCombatDefeat(field));
+        Assert.Null(AutoPlayController.ReadFreshCombatDefeat(field with { FieldLoadContext = NativeFieldLoadContext.FromFieldRequest(75) }));
+        Assert.Null(AutoPlayController.ReadFreshCombatDefeat(field with { FieldId = 20, FieldLoadContext = NativeFieldLoadContext.FromFieldRequest(20), AbandonedNativeBattles = null }));
+        Assert.Throws<InvalidDataException>(() => AutoPlayController.ReadFreshCombatDefeat(field with { LastNativeBattle = new("another", 101, 1) }));
+    }
+
+    [Fact]
+    public void NativeCombatLossPublishesTerminalEvidenceWithoutRestoringInputTrial()
+    {
+        string fixture = TestResources.FixturePath("App.Tests.AutoPlayCaptureTests.2");
+        GameState original = GameSession.Load(fixture);
+        NativeBattleAbandonment loss = Assert.IsType<NativeBattleAbandonment>(AutoPlayController.ReadFreshCombatDefeat(original));
+        Assert.Null(original.NativeGameOver);
+        string gameDirectory = TestResources.GameDirectory;
+        GameSession session = new(original);
+        string directory = Directory.CreateTempSubdirectory("autoplay-terminal-combat-loss-").FullName;
+        try
+        {
+            using GameWorld world = new(session, gameDirectory, validateWorldPresentation: false);
+            using AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("A native combat defeat must not restore input trials."), directory) { StrategicCombat = true, CaptureBudgetMiB = 64 };
+            controller.StartFromCurrentState();
+            string entry = Assert.IsType<string>(controller.LatestCheckpoint);
+            controller.State.InputSearch = new();
+            controller.Advance(1);
+
+            Assert.False(controller.Running);
+            Assert.Null(controller.Error);
+            Assert.False(controller.State.InputSearch.Closed);
+            Assert.Equal(entry, controller.ReproductionPath);
+            Assert.Equal(entry, controller.LatestCheckpoint);
+            string terminal = Assert.IsType<string>(controller.CombatLossCheckpoint);
+            AutoPlayRunState evidence = ReadManifest(terminal);
+            GameState saved = GameSession.Load(Path.Combine(Path.GetDirectoryName(terminal)!, evidence.Snapshot!));
+            Assert.Equal(loss, AutoPlayController.ReadFreshCombatDefeat(saved));
+            Assert.Equal(original.AppliedBattleResultIds, saved.AppliedBattleResultIds);
+            Assert.Equal(original.EventState?.GetProperty("Frame").GetInt64(), saved.EventState?.GetProperty("Frame").GetInt64());
+            Assert.Null(saved.NativeGameOver);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void IdleFailurePreservesCurrentNativeFrameAndEntryCheckpoint()
     {
         string gameDirectory = TestResources.GameDirectory;

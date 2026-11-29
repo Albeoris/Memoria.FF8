@@ -175,6 +175,10 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             {
                 Keep(fallback);
             }
+            if (state.BattleLossRecoveryManifest is { } recovery)
+            {
+                Keep(recovery);
+            }
             string named = snapshot[..^5] + ".run.json";
             if (named != manifest)
             {

@@ -204,8 +204,10 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.True(File.Exists(block));
     }
 
-    [Fact]
-    public void AFailureManifestKeepsItsExactLocationFallbackAfterAnotherSessionPublishes()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFailureManifestKeepsItsExactRecoverySourceAfterAnotherSessionPublishes(bool combatLoss)
     {
         using CaptureFixture fixture = new();
         string location;
@@ -215,7 +217,14 @@ public sealed class AutoPlayCampaignStoreTests
             location = Publish(fixture, previous, "entry-0001");
             oldAlias = previous.Alias;
             File.Copy(Path.Combine(fixture.Store, location), Path.Combine(fixture.Store, oldAlias));
-            Publish(fixture, previous, "failure-0002", location);
+            if (combatLoss)
+            {
+                Publish(fixture, previous, "failure-battle-loss-0002", battleRecovery: location);
+            }
+            else
+            {
+                Publish(fixture, previous, "failure-0002", fallback: location);
+            }
         }
         using AutoPlayCampaignStore current = fixture.Open();
         string active = Publish(fixture, current, "resume-start");
@@ -229,13 +238,13 @@ public sealed class AutoPlayCampaignStoreTests
 
     }
 
-    private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null)
+    private static string Publish(CaptureFixture fixture, AutoPlayCampaignStore store, string name, string? fallback = null, string? battleRecovery = null)
     {
         string stem = store.NextName(name);
         string snapshot = stem + ".json";
         GameSession.CreateColdProcess().Save(Path.Combine(fixture.Store, snapshot), compact: true);
         string manifest = stem + ".run.json";
-        WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, InterruptedFieldCallbackEntry = fallback });
+        WriteManifest(Path.Combine(fixture.Store, manifest), new() { Snapshot = snapshot, InterruptedFieldCallbackEntry = fallback, BattleLossRecoveryManifest = battleRecovery });
         return manifest;
     }
 
