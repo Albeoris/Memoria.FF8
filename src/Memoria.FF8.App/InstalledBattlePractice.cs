@@ -81,6 +81,7 @@ internal static class InstalledBattlePractice
             throw new InvalidDataException("The authored practice formation and selected stage must match.");
         }
         NativeInputConfiguration input = game.ReadNewGameInputConfiguration();
+        byte commandRestrictions = source.NativeFieldBattleRules ?? input.CommandRestrictions;
         byte speed = source.NativeBattleSpeed ?? input.NativeBattleSpeedByte ?? throw new InvalidDataException("Practice requires the installed battle speed default.");
         NativeCharacterVitals playerDefaults = game.ReadNewGameCharacterVitals().WithGuestBattleRecords();
         NativeBattleRetainedMemory retained = game.ReadColdProcessNativeBattleMemory();
@@ -107,6 +108,8 @@ internal static class InstalledBattlePractice
             NativeInputButtonMap = input.ButtonMap,
             NativeMessageSpeed = input.BattleMessageSpeed,
             NativeSavedOptions = input.Options,
+            NativeFieldBattleRules = commandRestrictions,
+            NativeLimitsDisabled = source.NativeLimitsDisabled ?? ((commandRestrictions & (byte)NativeCommandSeal.LimitBreak) != 0),
             LimitProgress = source.LimitProgress ?? game.ReadNewGameLimitProgress(),
             NativeShotAvailability = source.NativeShotAvailability ?? game.ReadNewGameShotAvailability(),
             NativeSavedBattleFlags = source.NativeSavedBattleFlags ?? savedFlags.Value,

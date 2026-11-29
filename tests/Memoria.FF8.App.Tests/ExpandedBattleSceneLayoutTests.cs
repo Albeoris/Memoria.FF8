@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Rendering;
@@ -11,6 +10,10 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ExpandedBattleSceneLayoutTests
 {
+    private const int FramingFormation = 438;
+    // The installed Creeps model fits the native packet budget when repeated across the expanded preview roster.
+    private const int PreviewEnemyFormation = 386;
+
     [Theory]
     [InlineData(3, 4)]
     [InlineData(4, 5)]
@@ -23,14 +26,15 @@ public sealed class ExpandedBattleSceneLayoutTests
         string directory = TestResources.GameDirectory;
         using GameAssets game = new(directory);
         using BattleAssets assets = new(directory);
-        foreach (int formation in new[] { 7, 40, 62 })
+        foreach (int formation in new[] { 40, 62, FramingFormation })
         {
             BattleEncounter encounter = assets.LoadEncounter(formation);
-            BattleDefinition definition = CreateDefinitionForEncounter(assets, partyCount, enemyCount, encounter);
-            BattleSession battle = OpenScene(game, assets, definition);
-            BattleScenePresentation scene = new(assets, battle.ReadDefinition());
+            // Keep the models constant across the arenas to isolate their stage and camera data.
+            BattleDefinition definition = CreateDefinition(assets, partyCount, enemyCount, encounter.StageId, []);
             const int width = 1280;
             const int height = 720;
+            BattleSession battle = OpenScene(game, assets, definition, width, height);
+            BattleScenePresentation scene = new(assets, battle.ReadDefinition());
             UiRect viewport = new(0, 0, width, height);
             BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn());
             hud.AdvancePresentation(TimeSpan.FromSeconds(6.1 / hud.BattleCallbackRate));
@@ -71,7 +75,7 @@ public sealed class ExpandedBattleSceneLayoutTests
             BattleCombatantDefinition actor = definition.Combatants[index];
             definition.Combatants[index] = actor with { Name = $"{actor.Name} with a deliberately long character name", MaximumHp = 99999, CurrentHp = 99999 };
         }
-        BattleSession battle = OpenScene(game, assets, definition);
+        BattleSession battle = OpenScene(game, assets, definition, width, height);
         BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn()) { TextScale = 1.65f };
         hud.SelectParty(definition.Combatants[10].Id);
         hud.AdvancePresentation(TimeSpan.FromSeconds(6.1 / hud.BattleCallbackRate));
@@ -103,7 +107,7 @@ public sealed class ExpandedBattleSceneLayoutTests
         using GameAssets game = new(directory);
         using BattleAssets assets = new(directory);
         BattleDefinition definition = CreateDefinition(assets, partyCount, enemyCount);
-        BattleSession battle = OpenScene(game, assets, definition);
+        BattleSession battle = OpenScene(game, assets, definition, width, height);
         BattleScenePresentation scene = new(assets, battle.ReadDefinition());
         BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => battle.AdvanceTurn());
         hud.AdvancePresentation(TimeSpan.FromSeconds(6.1 / hud.BattleCallbackRate));
@@ -150,10 +154,12 @@ public sealed class ExpandedBattleSceneLayoutTests
         }
     }
 
-    private static BattleSession OpenScene(GameAssets game, BattleAssets assets, BattleDefinition definition)
+    private static BattleSession OpenScene(GameAssets game, BattleAssets assets, BattleDefinition definition, int width, int height)
     {
         BattleSession battle = InstalledBattlePractice.Create(definition, BattleAtbMode.TurnBased, game, assets);
         battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        PixelBounds projection = ViewportLayout.Fit(320, 240, width, height);
+        using IDisposable visibleArea = BattleSceneVisibleArea.Begin(BattleSceneVisibleArea.FromViewport(width, height, projection.X, projection.Y, projection.Width, projection.Height));
         for (int callback = 0; callback < 1200 && !battle.NativeEntryReady; callback++)
         {
             battle.Tick();
@@ -164,21 +170,13 @@ public sealed class ExpandedBattleSceneLayoutTests
 
     private static BattleDefinition CreateDefinition(BattleAssets assets, int partyCount, int enemyCount)
     {
-        BattleEnemyPlacement donor = Assert.Single(assets.LoadEncounter(136).Enemies);
-        HashSet<int> installedModels = assets.EnemyModelIds.ToHashSet();
-        HashSet<int> installedStages = assets.StageIds.ToHashSet();
-        BattleEncounter encounter = Enumerable.Range(0, assets.FormationCount).Select(assets.LoadEncounter)
-            .Where(candidate => candidate.Enemies.Count == 4 && installedStages.Contains(candidate.StageId) &&
-                candidate.Enemies.All(placement => installedModels.Contains(placement.ModelId) && !placement.Hidden && !placement.Untargetable && !placement.InitiallySuspended))
-            .OrderByDescending(candidate => candidate.Enemies.Count(placement => placement.ModelId == donor.ModelId))
-            .First(candidate => assets.LoadStage(candidate.StageId).IntroductionCameras.ContainsKey(candidate.PrimaryCamera & 0xF7));
-        return CreateDefinitionForEncounter(assets, partyCount, enemyCount, encounter);
+        BattleEncounter encounter = assets.LoadEncounter(FramingFormation);
+        return CreateDefinition(assets, partyCount, enemyCount, encounter.StageId, encounter.Enemies);
     }
 
-    internal static BattleDefinition CreateDefinitionForEncounter(BattleAssets assets, int partyCount, int enemyCount, BattleEncounter encounter)
+    private static BattleDefinition CreateDefinition(BattleAssets assets, int partyCount, int enemyCount, int stageId, IReadOnlyList<BattleEnemyPlacement> initialEnemies)
     {
-        const int donorFormation = 136;
-        BattleEnemyPlacement donor = Assert.Single(assets.LoadEncounter(donorFormation).Enemies);
+        BattleEnemyPlacement donor = Assert.Single(assets.LoadEncounter(PreviewEnemyFormation).Enemies);
         BattleCombatantDefinition[] party = Enumerable.Range(0, partyCount).Select(character => new BattleCombatantDefinition
         {
             Id = $"party-{character}",
@@ -190,23 +188,18 @@ public sealed class ExpandedBattleSceneLayoutTests
             CurrentHp = 500,
             InitialAtb = BattleSession.AtbMaximum
         }).ToArray();
-        BattleCombatantDefinition[] authored = encounter.Enemies.Select(placement =>
+        // Practice allocates the preview roster in compact order.
+        BattleCombatantDefinition[] authored = initialEnemies.Select((placement, slot) =>
         {
             byte level = checked((byte)Math.Clamp(placement.Level, 1, 100));
             // This static fixture uses a settled scene with no AI callbacks, as does diagnostic battle preparation.
             NativeBattleEnemyTemplate template = assets.ReadEnemyTemplate(placement.ModelId, level) with { NativeDrawTables = null };
-            return CreateEnemy(placement, placement.Slot, level) with { NativeTemplate = template };
+            return CreateEnemy(placement, slot, level) with { NativeTemplate = template };
         }).ToArray();
-        BattleEnemyRosterSource source = new(donorFormation, donor.Slot, assets.FormationSourceHash(donorFormation));
-        ImmutableSortedDictionary<int, BattleEnemyRosterSource> sources = Enumerable.Range(NativeBattleSlots.FormationSlotCount, enemyCount - authored.Length)
-            .ToImmutableSortedDictionary(slot => slot, _ => source);
         return new()
         {
-            StageId = encounter.StageId,
-            EncounterId = encounter.Id,
-            UsesOriginalEnemySlots = sources.Count > 0,
-            AddedEnemySources = sources.Count > 0 ? sources : null,
-            Combatants = [.. party, .. authored, .. sources.Keys.Select(slot => CreateEnemy(donor, slot, 15))]
+            StageId = stageId,
+            Combatants = [.. party, .. authored, .. Enumerable.Range(authored.Length, enemyCount - authored.Length).Select(slot => CreateEnemy(donor, slot, 15))]
         };
 
         BattleCombatantDefinition CreateEnemy(BattleEnemyPlacement placement, int slot, byte level)
