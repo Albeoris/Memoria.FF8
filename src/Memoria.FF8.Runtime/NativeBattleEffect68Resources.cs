@@ -41,17 +41,7 @@ public sealed record NativeBattleEffect68Resources(NativeBattleEffectInitializer
         return new(category, address, ReadStatic(address, 16).ToImmutableArray());
     }
 
-    public byte[] ReadStatic(uint address, int length)
-    {
-        foreach ((uint start, ImmutableArray<byte> bytes) in StaticFronts)
-        {
-            if (length >= 0 && address >= start && (ulong)address + (uint)length <= (ulong)start + (uint)bytes.Length)
-            {
-                return bytes.AsSpan(checked((int)(address - start)), length).ToArray();
-            }
-        }
-        throw new NotSupportedException($"Effect68 static range 0x{address:X8}/{length} is unsupported.");
-    }
+    public byte[] ReadStatic(uint address, int length) => NativeBattleEffectStaticFronts.Read(StaticFronts, address, length, "Effect68");
 
     public void Validate()
     {

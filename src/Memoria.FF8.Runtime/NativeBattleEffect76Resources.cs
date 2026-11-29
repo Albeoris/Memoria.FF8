@@ -14,17 +14,7 @@ public sealed record NativeBattleEffect76Resources(NativeBattleEffectInitializer
     public NativeBattleStaticMeshResource ReadMesh(uint address) => Meshes.TryGetValue(address, out NativeBattleStaticMeshResource? source) ? source : throw new NotSupportedException($"Effect76 mesh 0x{address:X8} is unsupported.");
     public NativeBattleEffectFileAsset ReadFile(int fileId) => fileId == StageFileId && StageFile38 is { } file ? file : throw new NotSupportedException("Effect76 requires its selected original stage file input.");
 
-    public byte[] ReadStatic(uint address, int length)
-    {
-        foreach ((uint start, ImmutableArray<byte> bytes) in StaticFronts)
-        {
-            if (length >= 0 && address >= start && (ulong)address + (uint)length <= (ulong)start + (uint)bytes.Length)
-            {
-                return bytes.AsSpan(checked((int)(address - start)), length).ToArray();
-            }
-        }
-        throw new NotSupportedException($"Effect76 static range 0x{address:X8}/{length} is unsupported.");
-    }
+    public byte[] ReadStatic(uint address, int length) => NativeBattleEffectStaticFronts.Read(StaticFronts, address, length, "Effect76");
 
     public void Validate()
     {

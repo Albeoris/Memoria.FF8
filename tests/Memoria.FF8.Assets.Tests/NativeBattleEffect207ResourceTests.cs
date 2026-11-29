@@ -8,6 +8,37 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleEffect207ResourceTests
 {
     [Fact]
+    public void Static_read_uses_first_containing_front_and_returns_independent_bytes()
+    {
+        ImmutableDictionary<uint, ImmutableArray<byte>> fronts = ImmutableDictionary<uint, ImmutableArray<byte>>.Empty
+            .Add(0x100, [0x11, 0x11, 0x11])
+            .Add(0x101, [0x22, 0x22, 0x22]);
+        NativeBattleEffect207Resources resources = new(null!, null!, null!, ImmutableDictionary<uint, NativeBattleStaticMeshResource>.Empty, null!, [], [], 0, fronts);
+        byte expected = fronts.First().Value[0];
+
+        byte[] firstCopy = resources.ReadStatic(0x101, 2);
+        Assert.Equal(new byte[] { expected, expected }, firstCopy);
+        firstCopy[0] = 0;
+        Assert.Equal(new byte[] { expected, expected }, resources.ReadStatic(0x101, 2));
+        Assert.Equal(new byte[] { 0x22, 0x22 }, resources.ReadStatic(0x102, 2));
+    }
+
+    [Fact]
+    public void Static_read_allows_empty_at_the_end_but_cannot_cross_adjacent_fronts()
+    {
+        ImmutableDictionary<uint, ImmutableArray<byte>> fronts = ImmutableDictionary<uint, ImmutableArray<byte>>.Empty
+            .Add(0x100, [1, 2])
+            .Add(0x102, [3, 4]);
+        NativeBattleEffect207Resources resources = new(null!, null!, null!, ImmutableDictionary<uint, NativeBattleStaticMeshResource>.Empty, null!, [], [], 0, fronts);
+
+        Assert.Empty(resources.ReadStatic(0x104, 0));
+        Assert.Equal(new byte[] { 3, 4 }, resources.ReadStatic(0x102, 2));
+        Assert.Equal("Effect207 static range 0x00000101/2 is unsupported.", Assert.Throws<NotSupportedException>(() => resources.ReadStatic(0x101, 2)).Message);
+        Assert.Throws<NotSupportedException>(() => resources.ReadStatic(0x105, 0));
+        Assert.Throws<NotSupportedException>(() => resources.ReadStatic(0x100, -1));
+    }
+
+    [Fact]
     public void Original_selected_geometry_and_shaping_tables_are_physically_bounded()
     {
         using GameAssets game = Open();

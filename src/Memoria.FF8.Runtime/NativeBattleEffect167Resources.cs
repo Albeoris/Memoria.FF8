@@ -10,17 +10,7 @@ public sealed record NativeBattleEffect167Resources(NativeBattleEffectInitialize
     public NativeBattleModuleResource Sprite(uint address) => address == SpriteAddress ? ProjectedSprite : throw new NotSupportedException($"Effect167 sprite 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource ReadSprite(uint address) => Sprite(address);
 
-    public byte[] ReadStatic(uint address, int length)
-    {
-        foreach ((uint start, ImmutableArray<byte> bytes) in StaticFronts)
-        {
-            if (length >= 0 && address >= start && (ulong)address + (uint)length <= (ulong)start + (uint)bytes.Length)
-            {
-                return bytes.AsSpan(checked((int)(address - start)), length).ToArray();
-            }
-        }
-        throw new NotSupportedException($"Effect167 static range 0x{address:X8}/{length} is unsupported.");
-    }
+    public byte[] ReadStatic(uint address, int length) => NativeBattleEffectStaticFronts.Read(StaticFronts, address, length, "Effect167");
 
     public void Validate()
     {

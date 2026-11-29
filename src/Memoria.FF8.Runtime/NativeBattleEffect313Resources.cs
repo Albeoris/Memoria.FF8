@@ -20,17 +20,7 @@ public sealed record NativeBattleEffect313Resources(NativeBattleEffectInitialize
     public NativeBattleModuleResource Sprite(uint address) => Sprites.TryGetValue(address, out NativeBattleModuleResource? source) ? source : throw new NotSupportedException($"Effect313 sprite 0x{address:X8} is unsupported.");
     public NativeBattleModuleResource ReadSprite(uint address) => Sprite(address);
 
-    public byte[] ReadStatic(uint address, int length)
-    {
-        foreach ((uint start, ImmutableArray<byte> bytes) in StaticFronts)
-        {
-            if (length >= 0 && address >= start && (ulong)address + (uint)length <= (ulong)start + (uint)bytes.Length)
-            {
-                return bytes.AsSpan(checked((int)(address - start)), length).ToArray();
-            }
-        }
-        throw new NotSupportedException($"Effect313 static range 0x{address:X8}/{length} is unsupported.");
-    }
+    public byte[] ReadStatic(uint address, int length) => NativeBattleEffectStaticFronts.Read(StaticFronts, address, length, "Effect313");
 
     public void Validate()
     {
