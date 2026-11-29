@@ -50,7 +50,7 @@ public sealed class NativeBattleRush91ControllerTests
     }
 
     [Fact]
-    public void OriginalLocalControllersDrainWithIndependentRestoresBeforeSeparateIoCompletion()
+    public void OriginalLocalControllersDrainWithIndependentForksBeforeSeparateIoCompletion()
     {
         using GameAssets game = Installed();
         NativeBattleRush91Resources resources = game.ReadNativeRush91Resources();
@@ -63,7 +63,7 @@ public sealed class NativeBattleRush91ControllerTests
         int nodePrivate = 0;
         int nodeCommon = 0;
         NativeBattleRush91Inputs inputs = Inputs(resources, rules, fixture.Packets, operations.Add, bytes => modelBytes += bytes, bytes => programBytes += bytes, (sprites, meshes) => { nodePrivate += sprites; nodeCommon += meshes; });
-        NativeBattleRush91Inputs coldInputs = Inputs(resources, rules, fixture.Packets);
+        NativeBattleRush91Inputs forkInputs = Inputs(resources, rules, fixture.Packets);
         Assert.Equal(new[] { 2, 4, 3, 1, 1, 80, 40, 2, 10 }, frame.Effect.Pools.Select(pool => pool.Slots.Length));
         Assert.Equal(new ushort[] { 0x64, 0x58, 0x48, 0x158, 0x2A4, 0x90, 0x8C, 0x108, 0x40 }, frame.Effect.Pools.Select(pool => pool.Stride));
         HashSet<byte> phases = [];
@@ -71,10 +71,11 @@ public sealed class NativeBattleRush91ControllerTests
         for (int callback = 0; callback < 300 && operations.All(operation => operation is not NativeBattleRush91CommonTextureLoad); callback++)
         {
             frame = Reset(frame);
-            NativeBattleRush91Frame restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRush91Frame>(SnapshotJson(frame))!);
+            NativeBattleRush91Frame fork = NativeBattleStorageSnapshots.Fork(frame);
             NativeBattleRush91Frame next = NativeBattleRush91Controller.Advance759510(frame, inputs, resources);
-            NativeBattleRush91Frame coldNext = NativeBattleRush91Controller.Advance759510(restored, coldInputs, resources);
-            Assert.Equal(SnapshotJson(next), SnapshotJson(coldNext));
+            NativeBattleRush91Frame forkNext = NativeBattleRush91Controller.Advance759510(fork, forkInputs, resources);
+            Assert.Equal(next.Effect.Parameters, forkNext.Effect.Parameters);
+            Assert.Equal(SnapshotJson(next), SnapshotJson(forkNext));
             restoredCallbacks++;
             if (next.Effect.Pools[3].Head is not null)
             {
@@ -101,14 +102,14 @@ public sealed class NativeBattleRush91ControllerTests
         Assert.Equal(NativeBattleRush91Controller.MainBank + 0x62, load.CompletionAddress);
         for (int callback = 0; callback < 3; callback++)
         {
-            frame = NativeBattleRush91Controller.Advance759510(Reset(frame), coldInputs, resources);
+            frame = NativeBattleRush91Controller.Advance759510(Reset(frame), forkInputs, resources);
             Assert.NotEqual(0u, frame.Effect.ReturnedDescriptor);
         }
         Assert.Throws<NotSupportedException>(() => NativeBattleRush91Controller.WriteCompletionByte(frame.Effect, load.CompletionAddress + 1, 1));
         frame = frame with { Effect = NativeBattleRush91Controller.WriteCompletionByte(frame.Effect, load.CompletionAddress, 1) };
         for (int callback = 0; callback < 3 && frame.Effect.ReturnedDescriptor != 0; callback++)
         {
-            frame = NativeBattleRush91Controller.Advance759510(Reset(frame), coldInputs, resources);
+            frame = NativeBattleRush91Controller.Advance759510(Reset(frame), forkInputs, resources);
         }
         Assert.Equal(0u, frame.Effect.ReturnedDescriptor);
         Assert.All(frame.Effect.Pools, pool => Assert.Null(pool.Head));

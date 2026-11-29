@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
 
@@ -24,7 +25,7 @@ public sealed class NativeBattleRush91ResourcesTests
         Assert.Equal(34, resources.Model.PoseSource.BoneCount);
         Assert.Equal(new byte[] { 6, 2, 2, 4 }, NativeBattlePoseDecoder.ReadFrameCounts(resources.Model.PoseSource.Animations.AsSpan()).ToArray());
         Assert.Equal(302, Assert.Single(resources.Model.Geometry).Vertices.Length);
-        Assert.Equal(game.ReadNativeRecover93Resources().Model.Bytes.AsSpan().Slice(0x688, 0x2CBC).ToArray(), resources.Model.Bytes.AsSpan().Slice(0x688, 0x2CBC).ToArray());
+        Assert.Equal("84CC525B88864FB7C9CEA86625E9AC6D7B919BF5B95913F4E15B4471E36B4239", Convert.ToHexString(SHA256.HashData(resources.Model.Bytes.AsSpan().Slice(0x688, 0x2CBC))));
         Assert.Equal("FF8_EN:16CF8B0", resources.ModelTim.Identity);
         Assert.Equal(0x8420, resources.ModelTim.Data.Length);
         Assert.Equal(0x32808080u, resources.DefaultColor44);

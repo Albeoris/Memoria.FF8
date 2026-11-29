@@ -8,7 +8,11 @@ public static class NativeBattleRush91ResourcesReader
 {
     public static NativeBattleRush91Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleRush91Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> bytes = Read(0x1543880, 0x38B4);
         int[] sections = [0x18, 0x688, 0x3344, 0x38A8, 0x38B4];
         if (U32(bytes, 0) != 4)
@@ -62,7 +66,7 @@ public static class NativeBattleRush91ResourcesReader
         }
         CheckGeometry(0x10, 0x10EC, 180);
         CheckGeometry(0x22EC, 0x96C, 100);
-        return new(Allocation(0x154328C, 0x5F4), model, Allocation(0x16CF8B0, 0x8420), Sound(0xB8B9A8), sprite, particle, new("FF8_EN:16CB3FC", nodes), program, Allocation(0x1547134, 0x10), NativeBattleRushOverlayProgramReader.Read(executable), Sound(0x15430E4));
+        return new(Allocation(0x154328C, 0x5F4), model, Allocation(0x16CF8B0, 0x8420), Sound(0xB8B9A8), sprite, particle, new("FF8_EN:16CB3FC", nodes), program, Allocation(0x1547134, 0x10), NativeBattleRushOverlayProgramReader.Read(memory), Sound(0x15430E4));
 
         ImmutableArray<byte> Read(uint address, int length) => NativeBattleEffectStaticResourcesReader.Read(memory, address, length);
         NativeBattleEffectHeapAllocation Allocation(uint address, int length) => new($"FF8_EN:{address:X}", Read(address, length));
@@ -82,5 +86,5 @@ public static class NativeBattleRush91ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleRush91Resources? nativeRush91Resources;
-    public NativeBattleRush91Resources ReadNativeRush91Resources() => nativeRush91Resources ??= NativeBattleRush91ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleRush91Resources ReadNativeRush91Resources() => nativeRush91Resources ??= NativeBattleRush91ResourcesReader.Read(ReadNativeMemory());
 }
