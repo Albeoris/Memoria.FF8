@@ -10,7 +10,11 @@ public static class NativeBattleEvilEye282ResourcesReader
 {
     public static NativeBattleEvilEye282Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEvilEye282Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag281.tim\0")
         {
             throw new InvalidDataException("Evil-Eye requires its original initializer texture identity.");
@@ -24,5 +28,5 @@ public static class NativeBattleEvilEye282ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEvilEye282Resources? nativeEvilEye282Resources;
-    public NativeBattleEvilEye282Resources ReadNativeEvilEye282Resources() => nativeEvilEye282Resources ??= NativeBattleEvilEye282ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEvilEye282Resources ReadNativeEvilEye282Resources() => nativeEvilEye282Resources ??= NativeBattleEvilEye282ResourcesReader.Read(ReadNativeMemory());
 }

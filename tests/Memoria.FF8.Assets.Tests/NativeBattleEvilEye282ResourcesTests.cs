@@ -15,6 +15,13 @@ public sealed class NativeBattleEvilEye282ResourcesTests
         var resources = game.ReadNativeEvilEye282Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeEvilEye282Resources());
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([282])[281];
+        Assert.Equal((Effect, Entry, Initializer), (binding.Effect, binding.Entry, binding.Initializer));
+        Assert.Same(resources, binding.EvilEye282Resources);
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(SpriteAddress, SpriteLength), resources.Sprite.Bytes.ToArray());
+        Assert.Equal(selected.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(SourcePointAddress, 8), resources.SourcePoint8.ToArray());
         Assert.Equal(0x641AFu, resources.Sound);
         Assert.Equal(new short[] { -418, 0, -1701, 13 }, Enumerable.Range(0, 4).Select(index => BinaryPrimitives.ReadInt16LittleEndian(resources.SourcePoint8.AsSpan().Slice(index * 2))).ToArray());
         int maximum = 0;
@@ -23,6 +30,7 @@ public sealed class NativeBattleEvilEye282ResourcesTests
         {
             bool first = source.Address == ProgrammeAAddress;
             Assert.Equal(first ? ProgrammeALength : ProgrammeBLength, source.Data.Length);
+            Assert.Equal(selected.Read(source.Address, source.Data.Length), source.Data.ToArray());
             int table = checked((int)Dword(source.Data, 4));
             Assert.Equal(first ? 12u : 5u, Dword(source.Data, table));
             Assert.Equal(first ? 21u : 32u, Dword(source.Data, table + 4));
