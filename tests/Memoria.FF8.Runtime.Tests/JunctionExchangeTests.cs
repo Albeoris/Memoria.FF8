@@ -67,6 +67,34 @@ public sealed class JunctionExchangeTests
     }
 
     [Fact]
+    public void PartySwitchKeepsVacantSlotsAndMembersSelectedInBothParties()
+    {
+        NativeCharacterVitals incoming = MagicSystemFixture.Create() with { CombatParty = [3, 2, 255] };
+        incoming.Records[3] = incoming.Records[3] with { Junction = incoming.Records[3].Junction.Reset() };
+        incoming.Records[2] = incoming.Records[2] with { Junction = incoming.Records[2].Junction.Reset() };
+        incoming.Records[6] = incoming.Records[6] with { Junction = incoming.Records[6].Junction.Reset() };
+
+        Assert.Same(incoming, incoming.TransferJunctionsOnPartySwitch([2, 0, 1]));
+        Assert.Same(incoming, incoming.TransferJunctionsOnPartySwitch([6, 255, 1]));
+    }
+
+    [Fact]
+    public void PartySwitchStillExchangesPairsThatCanUseTheMenuOperation()
+    {
+        NativeCharacterVitals incoming = MagicSystemFixture.Create() with { CombatParty = [3, 4, 5], AdditionalCombatParty = [2] };
+        incoming = incoming with { MagicSystem = incoming.MagicSystem with { RecordZeroExtension = [new NativeMagicStock(56, 1)] } };
+        for (int row = 3; row <= 5; row++)
+        {
+            incoming.Records[row] = incoming.Records[row] with { Junction = incoming.Records[row].Junction.Reset() };
+        }
+
+        NativeCharacterVitals result = incoming.TransferJunctionsOnPartySwitch([0, 1, 2]);
+
+        Assert.Equal(incoming.ExchangeJunctions(1, 4).ExchangeJunctions(2, 5).Records, result.Records);
+        Assert.Equal(incoming.AdditionalCombatParty, result.AdditionalCombatParty);
+    }
+
+    [Fact]
     public void InvalidRowsAndPendingCastsFailWithoutMutation()
     {
         NativeCharacterVitals source = MagicSystemFixture.Create();

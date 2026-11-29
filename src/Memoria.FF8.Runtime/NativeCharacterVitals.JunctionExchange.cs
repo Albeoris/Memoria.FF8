@@ -16,7 +16,7 @@ public sealed partial record NativeCharacterVitals
         {
             throw new InvalidOperationException("Junction exchange requires all pending magic casts to finish.");
         }
-        if (!MagicSystem.SharedMagicStock && (sourceRow == 0 || targetRow == 0) && MagicSystem.RecordZeroExtension.Length != 0)
+        if (ExchangesExtendedPersonalMagicBank(sourceRow, targetRow))
         {
             throw new NotSupportedException("Junction exchange cannot move an extended personal magic bank into a thirty-two-slot character record.");
         }
@@ -39,5 +39,41 @@ public sealed partial record NativeCharacterVitals
         }
         next.ValidateMagicSystemConsistency();
         return next;
+    }
+
+    /// <summary>After a party switch, exchanges junctions between outgoing and incoming combat rows at the same slot.</summary>
+    public NativeCharacterVitals TransferJunctionsOnPartySwitch(byte[] outgoingParty)
+    {
+        if (MagicSystem.Reservations.Length != 0)
+        {
+            return this;
+        }
+
+        NativeCharacterVitals next = this;
+        for (int slot = 0; slot < CombatParty.Length; slot++)
+        {
+            byte outgoing = outgoingParty[slot];
+            byte incoming = CombatParty[slot];
+            // A member selected in both parties keeps their own loadout, even if their slot differs.
+            if (outgoing == byte.MaxValue || incoming == byte.MaxValue || CombatParty.Contains(outgoing) || outgoingParty.Contains(incoming) || ExchangesExtendedPersonalMagicBank(outgoing, incoming))
+            {
+                continue;
+            }
+            if (HasJunctionAssignments(next.Records[outgoing].Junction) && !HasJunctionAssignments(next.Records[incoming].Junction))
+            {
+                next = next.ExchangeJunctions(outgoing, incoming);
+            }
+        }
+        return next;
+    }
+
+    private bool ExchangesExtendedPersonalMagicBank(int sourceRow, int targetRow)
+    {
+        return !MagicSystem.SharedMagicStock && (sourceRow == 0 || targetRow == 0) && MagicSystem.RecordZeroExtension.Length != 0;
+    }
+
+    private static bool HasJunctionAssignments(NativeCharacterJunction junction)
+    {
+        return junction.GuardianForces != 0 || junction.Commands != 0 || junction.Abilities != 0 || junction.MagicJunctions.Any(spell => spell != 0);
     }
 }

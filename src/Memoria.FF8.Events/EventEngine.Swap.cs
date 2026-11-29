@@ -41,7 +41,7 @@ public sealed partial class EventEngine
             CombatParty = current.JunctionPartyBackup.Skip(3).ToArray(),
             JunctionPartyBackup = [.. Scene.Party.Select(identity => checked((byte)identity)), .. current.ProjectNativeCombatParty(Scene.Party)]
         }).RebuildParty();
-        return (next, fieldParty);
+        return (next.TransferJunctionsOnPartySwitch(current.CombatParty), fieldParty);
     }
 
     private void ExecuteNativeSwap(Fiber fiber)

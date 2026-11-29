@@ -60,7 +60,8 @@ internal static partial class Program
             byte[] expectedCombat = swaps == 1 ? [4, 2, 3] : [5, 0, 1];
             byte[] expectedBackup = swaps == 1 ? [0, 1, 5, 5, 0, 1] : [2, 3, 4, 4, 2, 3];
             NativeCharacterVitals expected = (before!.DeepCopy() with { CombatParty = expectedCombat, JunctionPartyBackup = expectedBackup }).RebuildParty();
-            Require(live.Scene.Party.SequenceEqual(expectedField.Select(identity => (int)identity)) && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected), JsonSerializer.SerializeToElement(session.CharacterVitals)), "SWAP lost independent field/combat bank order, backup exchange or495EF0 rebuild.");
+            expected = swaps == 1 ? expected.ExchangeJunctions(5, 4).ExchangeJunctions(0, 2) : expected.ExchangeJunctions(4, 5).ExchangeJunctions(2, 0);
+            Require(live.Scene.Party.SequenceEqual(expectedField.Select(identity => (int)identity)) && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected), JsonSerializer.SerializeToElement(session.CharacterVitals)), "SWAP lost independent field/combat order, backup exchange, rebuild or eligible menu junction exchanges.");
             Require(live.Scene.PartyBindingMemory == binding && live.Scene.FieldPartyNativeActorIds.SequenceEqual(nativeBindings!), "SWAP refreshed the independently retained allocated actor bindings.");
             if (swaps == 1)
             {
@@ -73,6 +74,18 @@ internal static partial class Program
             live.Step();
         }
         Require(swaps == 0, "SWAP fixture skipped its before-action checkpoint.");
+        NativeCharacterVitals configured = session.CharacterVitals!.ChangeMagicStock(5, 1, 25, MagicOperationReason.ScriptReward, out _);
+        configured = configured.ChangeMagicStock(4, 2, 12, MagicOperationReason.ScriptReward, out _);
+        for (int row = 0; row < 6; row++)
+        {
+            configured.Records[row] = configured.Records[row] with { Junction = configured.Records[row].Junction.Reset() };
+        }
+        configured.Records[5] = configured.Records[5] with { Junction = configured.Records[5].Junction with { GuardianForces = 1 } };
+        configured.Records[5].Junction.MagicJunctions[1] = 1;
+        configured.Records[0] = configured.Records[0] with { Junction = configured.Records[0].Junction with { Commands = 20 } };
+        configured.Records[1] = configured.Records[1] with { Junction = configured.Records[1].Junction with { Commands = 21 } };
+        configured.Records[3] = configured.Records[3] with { Junction = configured.Records[3].Junction with { Commands = 22 } };
+        session.SetCharacterVitals(configured);
         before = session.CharacterVitals!.DeepCopy();
         binding = live.Scene.PartyBindingMemory;
         nativeBindings = live.Scene.FieldPartyNativeActorIds.ToArray();
@@ -118,6 +131,6 @@ internal static partial class Program
                 Require(fiber.GetProperty("Position").GetInt32() == rejected.LastFault.Operation && fiber.GetProperty("Stack").EnumerateArray().Select(value => value.GetInt32()).SequenceEqual([271828]) && rejected.Scene.Party.SequenceEqual(retainedField!) && JsonElement.DeepEquals(JsonSerializer.SerializeToElement(retained), JsonSerializer.SerializeToElement(rejectedSession.CharacterVitals)), "Rejected SWAP changed PC, stack or either canonical saved owner.");
             }
         }
-        Console.WriteLine("SWAP: original569 branch, independent raw field/combat banks,188..193 exchange,495EF0 rebuild, no operands/R0/binding changes, return2, before/after restore and fail-before-mutation checks PASS.");
+        Console.WriteLine("SWAP: original569 branch, independent raw field/combat banks, same-slot junction exchange and return, unchanged occupied target, same-callback continuation, restore and fail-before-mutation checks PASS.");
     }
 }
