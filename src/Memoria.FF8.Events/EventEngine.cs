@@ -95,11 +95,6 @@ public sealed partial class EventEngine
             (program!.CanReachInputQuery(fiber.Position) || fiber.NativeGlobalJumps.Any(frame => program.CanReachInputQuery(frame.ReturnOperation)));
     }
 
-    public bool RequiresRealTimeFieldInput => IsScriptedInterface ||
-        PlayerActor is { NativeMovementCompletion542: 1 } player &&
-        (userControlEnabled && player.NativeLadder is { Active: true } ||
-         player.NativeLadderMode3 is { Active: true } && IsControlledLadderMode3(player));
-
     public IReadOnlyDictionary<int, int> BackgroundStates => backgroundStates;
     public SceneEventState Scene { get; private set; } = new();
     public Func<int, int, int>? AnimationFrameCount { get; set; }

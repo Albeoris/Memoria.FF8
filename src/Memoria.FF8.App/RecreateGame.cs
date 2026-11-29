@@ -434,7 +434,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             gameplayClock.ToggleSpeed();
         }
-        fieldAudio?.SetSoundSpeed(gameplayClock.EffectiveSpeed(session.State.Scene, events?.RequiresRealTimeFieldInput == true, ActiveBattle is not null));
+        fieldAudio?.SetSoundSpeed(gameplayClock.EffectiveSpeed(session.State.Scene, events?.IsScriptedInterface == true, ActiveBattle is not null));
         // A capture fences the queue until Draw publishes that exact presented frame.
         if (pendingCapture is null)
         {
@@ -528,7 +528,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             TryAutoSave();
         }
-        TimeSpan gameplayElapsed = gameplayClock.Advance(gameTime.ElapsedGameTime, session.State.Scene, events?.RequiresRealTimeFieldInput == true, ActiveBattle is not null);
+        TimeSpan gameplayElapsed = gameplayClock.Advance(gameTime.ElapsedGameTime, session.State.Scene, events?.IsScriptedInterface == true, ActiveBattle is not null);
         world?.AdvanceDebug(gameplayElapsed);
         if (UpdateBattle(gameplayElapsed, input, gameTime.ElapsedGameTime))
         {
@@ -789,7 +789,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 return;
             }
             // Loading or restoring a field can reveal an input owner after the clock was sampled.
-            if (elapsed > realElapsed && events!.RequiresRealTimeFieldInput)
+            if (elapsed > realElapsed && events!.IsScriptedInterface)
             {
                 elapsed = realElapsed;
             }
@@ -852,7 +852,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     fieldSeconds = 0;
                     return;
                 }
-                if (elapsed > realElapsed && events.RequiresRealTimeFieldInput)
+                if (elapsed > realElapsed && events.IsScriptedInterface)
                 {
                     // Let the next host update sample input at real time before advancing this interface.
                     fieldSeconds = 0;

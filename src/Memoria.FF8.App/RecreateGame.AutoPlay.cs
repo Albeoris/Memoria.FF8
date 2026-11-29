@@ -165,7 +165,7 @@ internal sealed partial class RecreateGame
 
     private void AdvanceAutoPlayBattlePresentation(BattleSession active, TimeSpan presentationElapsed)
     {
-        TimeSpan elapsed = gameplayClock.Advance(presentationElapsed, session.State.Scene, events?.RequiresRealTimeFieldInput == true, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
+        TimeSpan elapsed = gameplayClock.Advance(presentationElapsed, session.State.Scene, events?.IsScriptedInterface == true, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
         using IDisposable visibleArea = BeginBattleUpdateVisibleArea();
         AdvanceMeasuredBattlePresentation(active, elapsed);
         battlePresentationUpdated = true;

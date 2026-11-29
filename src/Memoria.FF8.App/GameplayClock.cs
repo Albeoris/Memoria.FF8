@@ -37,7 +37,7 @@ internal sealed class GameplayClock
     public TimeSpan Advance(TimeSpan elapsed, SceneKind scene, bool scriptedInterface = false, bool battle = false, int? battleMultiplier = null)
     {
         // Movie callbacks follow decoded frames and real PCM playback together.
-        // Scripted interfaces and controlled ladder phases sample held buttons at real time.
+        // Real-time input owners sample held buttons without fast-forward.
         double multiplier = EffectiveSpeed(scene, scriptedInterface, battle, battleMultiplier);
         TimeSpan simulationElapsed = elapsed * multiplier;
         Total += simulationElapsed;

@@ -853,7 +853,7 @@ internal sealed partial class RecreateGame
             {
                 if (!hostOnly && events?.PartyMenu is not null)
                 {
-                    UpdatePartyMenu(gameplayClock.Advance(elapsed, session.State.Scene, events?.RequiresRealTimeFieldInput == true), default);
+                    UpdatePartyMenu(gameplayClock.Advance(elapsed, session.State.Scene, events?.IsScriptedInterface == true), default);
                 }
                 return true;
             }
@@ -976,7 +976,7 @@ internal sealed partial class RecreateGame
         }
         else if (!hostOnly && !gameMenus.IsNamePrompt && !gameMenus.IsDemo && !gameMenus.IsDebugRoomOpen && IsNativeGridMenuActive)
         {
-            UpdatePartyMenu(gameplayClock.Advance(elapsed, session.State.Scene, events?.RequiresRealTimeFieldInput == true), default);
+            UpdatePartyMenu(gameplayClock.Advance(elapsed, session.State.Scene, events?.IsScriptedInterface == true), default);
         }
         SynchronizeUiMoviePause();
         return true;
