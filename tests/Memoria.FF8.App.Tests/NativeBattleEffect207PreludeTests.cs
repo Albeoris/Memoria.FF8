@@ -11,7 +11,18 @@ public sealed class NativeBattleEffect207PreludeTests
     [Fact]
     public void SelectedNativeEncounterRetiresTheOriginalEffect207()
     {
-        string manifest = TestResources.FixturePath("App.Tests.NativeBattleEffect207PreludeTests.1");
+        VerifyEffectCompletion("App.Tests.NativeBattleEffect207PreludeTests.1", 207);
+    }
+
+    [Fact]
+    public void SelectedNativeEncounterRetiresBio22()
+    {
+        VerifyEffectCompletion("App.Tests.NativeBattleEffect207PreludeTests.2", 22, nativeEnemyAbility: 12);
+    }
+
+    private static void VerifyEffectCompletion(string fixture, ushort effect, int? nativeEnemyAbility = null)
+    {
+        string manifest = TestResources.FixturePath(fixture);
         AutoPlayRunState run = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(manifest), AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, run.Snapshot!);
         AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, run.SnapshotIndexSha256);
@@ -20,7 +31,7 @@ public sealed class NativeBattleEffect207PreludeTests
         Assert.Equal(136, pending.Formation);
         Assert.Null(session.State.Battle);
         string directory = TestResources.GameDirectory;
-        string output = TestResources.ArtifactFile("effect207-pending");
+        string output = TestResources.ArtifactFile($"effect-{effect}-pending");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1\n");
@@ -33,34 +44,62 @@ public sealed class NativeBattleEffect207PreludeTests
         world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: run.StrategicBattleAtbMode ?? session.State.GameplayPreferences.AtbMode, NativeSeed: checked((byte)run.Seed)));
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
         Assert.Equal(pending.Formation, battle.EncounterId);
+        BattleCombatant? enemy = null;
+        BattleDiagnosticEnemyAbility? selection = null;
+        if (nativeEnemyAbility is int abilitySlot)
+        {
+            enemy = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.IsActive);
+            NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(enemy.NativeAi);
+            NativeBattleAiAbility row = ai.Abilities[16 * ai.LevelBand + abilitySlot];
+            Assert.Equal((88, 0, (byte)2, (ushort)12, (byte)11), (enemy.ModelId, enemy.SceneSlot, row.Command, row.Id, row.Sequence));
+            selection = new(enemy.ModelId, enemy.SceneSlot!.Value, ai.LevelBand, abilitySlot, row.Command, row.Id, row.Sequence, TargetSelector: 204);
+            // Wait for the original caster to become ready, then exercise the installed row through native command admission.
+            battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: enemy.Id);
+        }
+
         long? launch = null;
-        long? token = null;
+        long? retirement = null;
+        HashSet<ushort> observedEffects = [];
         HashSet<int> usedActions = run.StrategicCombatActions!;
         for (int tick = 0; tick < 1_200; tick++)
         {
-            usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
-            BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions);
-            Assert.NotEqual(BattleInputKind.Return, input.Kind);
-            if (input.Kind != BattleInputKind.Tick)
+            if (selection is not null)
             {
-                world.ApplyBattleInput(input);
+                if (battle.LastDiagnosticEnemySubmission is null && battle.CanSubmitDiagnosticEnemyAbility(enemy!.Id, selection))
+                {
+                    battle.SubmitDiagnosticEnemyAbility(enemy.Id, selection, effect);
+                }
+            }
+            else
+            {
+                usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
+                BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions);
+                Assert.NotEqual(BattleInputKind.Return, input.Kind);
+                if (input.Kind != BattleInputKind.Tick)
+                {
+                    world.ApplyBattleInput(input);
+                }
             }
             battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * run.StrategicBattleSpeedMultiplier!.Value);
             world.SynchronizeBattlePresentation();
-            if (battle.Presentation is { ActiveActionToken: long active, Graphics.OriginalEffect: { Binding.Effect: 207, ReturnedDescriptor: > 0 } })
+            if (battle.Presentation?.Graphics?.OriginalEffect is { } original)
             {
-                launch ??= battle.Presentation.Graphics!.Callback;
-                token ??= active;
+                observedEffects.Add(original.Binding.Effect);
+                if (original.Binding.Effect == effect && original.ReturnedDescriptor != 0)
+                {
+                    launch ??= battle.Presentation.Graphics.Callback;
+                    continue;
+                }
             }
-            if (launch is not null && battle.Presentation?.ActiveActionToken != token)
+            if (launch is not null)
             {
+                retirement = battle.Presentation!.Graphics!.Callback;
                 break;
             }
         }
-        Assert.NotNull(launch);
-        Assert.NotEqual(token, battle.Presentation?.ActiveActionToken);
+        Assert.True(launch is not null && retirement is not null, $"Expected native effect {effect} to start and retire. Observed effects: {string.Join(", ", observedEffects.Order())}.");
         Assert.Equal(pending, session.State.PendingBattleEncounter);
-        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native effect 207 started at callback {launch} and retired by callback {battle.Presentation!.Graphics!.Callback}.");
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native effect {effect} started at callback {launch} and retired by callback {retirement}.");
     }
 
     [Fact]

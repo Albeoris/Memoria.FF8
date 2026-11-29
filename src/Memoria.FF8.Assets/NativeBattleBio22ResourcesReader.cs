@@ -8,7 +8,11 @@ public static class NativeBattleBio22ResourcesReader
 {
     public static NativeBattleBio22Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBio22Resources Read(IGameNativeMemorySource memory)
+    {
         if (BinaryPrimitives.ReadUInt16LittleEndian(memory.Read(0x162601A, 2)) != 0x918)
         {
             throw new InvalidDataException("Native Bio animation leaves its authenticated complete program extent.");
@@ -60,5 +64,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleBio22Resources? nativeBio22Resources;
 
-    public NativeBattleBio22Resources ReadNativeBio22Resources() => nativeBio22Resources ??= NativeBattleBio22ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleBio22Resources ReadNativeBio22Resources() => nativeBio22Resources ??= NativeBattleBio22ResourcesReader.Read(ReadNativeMemory());
 }
