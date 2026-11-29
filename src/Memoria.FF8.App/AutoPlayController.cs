@@ -1084,8 +1084,8 @@ internal sealed partial class AutoPlayController
                 openingPassage = AutoPlayTraversalPolicy.FireCavernExamPassage(world.Events.FieldId, ReadStoryWord(session.State), world.Events.ExamTimer, targets, CanApproach);
             }
         }
-        string? juliaPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" ? AutoPlayTraversalPolicy.JuliaInvitationPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), CanApproach) : null;
-        string? departure = openingPassage ?? juliaPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
+        string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproach) : null;
+        string? departure = openingPassage ?? forwardPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
@@ -1987,6 +1987,11 @@ internal sealed partial class AutoPlayController
         return passage is null ? null : new(visit, passage.Event, false);
     }
 
+    private static int? ReadForwardTrainPhase(GameWorld world)
+    {
+        return world.Events.FieldId is 892 or 893 && world.Events.EventMemory.Read(528, 2).Values is [int phase] ? phase : null;
+    }
+
     private void ParkAutoPlayRental(WorldMapScene scene)
     {
         (int X, int Z)? target = null;
@@ -2153,9 +2158,10 @@ internal sealed partial class AutoPlayController
             return;
         }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);
-        if (run.ForwardOnlyDialogue && session.State.FieldId == 717)
+        if (run.ForwardOnlyDialogue && session.State.FieldId is 717 or 892)
         {
-            authoredSelection ??= AutoPlayTraversalPolicy.JuliaInvitationChoice(VisitKey(), getWorld().ReadAutoPlayFieldProgramHash(717), dialogue);
+            GameWorld world = getWorld();
+            authoredSelection ??= AutoPlayTraversalPolicy.ForwardStoryChoice(VisitKey(), world.ReadAutoPlayFieldProgramHash(session.State.FieldId), ReadForwardTrainPhase(world), dialogue);
         }
         if (key == "555:1740:0:4:104:3:1:4")
         {
