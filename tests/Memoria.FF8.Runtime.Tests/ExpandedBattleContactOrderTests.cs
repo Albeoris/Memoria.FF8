@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -29,14 +30,14 @@ public sealed class ExpandedBattleContactOrderTests
         {
             Id = $"enemy-{index}", Name = $"Enemy {index}", MaximumHp = 1000, CurrentHp = 1000, Speed = 1
         }).ToArray();
-        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], ActionDefinitions = [action], NativeActions = [native], Items = [new(actionId, 2)] }, BattleAtbMode.Normal);
+        BattleSession battle = CreateHosted(new() { Combatants = [.. allies, .. enemies], ActionDefinitions = [action], NativeActions = [native], Items = [new(actionId, 2)] }, BattleAtbMode.Normal);
         Assert.True(battle.SupportsExpandedAction(action));
         battle.QueueAction(allies[^1].Id, enemies[^1].Id, ability, actionId);
-        BattleSession restored = BattleSession.Restore(NativeBattleStorageSnapshots.Capture(battle.Capture()));
+        BattleSession restored = battle.ForkForContinuation();
         for (int tick = 0; tick < 1200 && !(battle.Events.Any(item => item.Kind == "ActionComplete")); tick++)
         {
-            battle.Tick();
-            restored.Tick();
+            StepHosted(battle);
+            StepHosted(restored);
         }
         string[] recipients = bothSides ? allies.Concat(enemies).Select(actor => actor.Id).ToArray() : allTargets ? enemies.Select(enemy => enemy.Id).ToArray() : [enemies[^1].Id];
         Assert.Equal(Enumerable.Range(0, hitCount).SelectMany(_ => recipients), battle.Events.Where(entry => entry.Kind == "EffectContact").Select(entry => entry.TargetId));
@@ -59,16 +60,13 @@ public sealed class ExpandedBattleContactOrderTests
         {
             Id = $"enemy-{index}", Name = $"Enemy {index}", MaximumHp = 1000, CurrentHp = 1000, Speed = 1
         }).ToArray();
-        BattleSession battle = new(new() { Combatants = [.. allies, .. enemies], NativeStatusRules = new(0, [.. Enumerable.Repeat((byte)30, 14)]) }, BattleAtbMode.Normal);
-        BattleSnapshot snapshot = battle.Capture();
-        BattleCombatantSnapshot[] combatants = snapshot.Combatants.ToArray();
-        int index = Array.FindIndex(combatants, actor => actor.Id == "ally-10");
-        NativeBattleStatusSnapshot status = combatants[index].NativeStatus!;
-        short[] timers = status.Timers.ToArray();
-        timers[4] = 120;
-        combatants[index] = combatants[index] with { NativeStatus = status with { Timers = [.. timers] } };
-        battle = BattleSession.Restore(snapshot with { Combatants = combatants });
-        battle.Tick();
+        BattleSession battle = CreateHosted(new() { Combatants = [.. allies, .. enemies], NativeStatusRules = new(0, [.. Enumerable.Repeat((byte)30, 14)]) }, BattleAtbMode.Normal);
+        BattleCombatant recipient = Assert.Single(battle.Combatants, actor => actor.Id == "ally-10");
+        recipient.NativeStatusTimers[4] = 120;
+        for (int frame = 0; frame < 12 && recipient.CurrentHp == 500; frame++)
+        {
+            StepHosted(battle);
+        }
         Assert.Equal(550, battle.Combatants.Single(actor => actor.Id == "ally-10").CurrentHp);
         Assert.All(battle.Combatants.Where(actor => actor.IsPlayer && actor.Id != "ally-10"), actor => Assert.Equal(500, actor.CurrentHp));
     }

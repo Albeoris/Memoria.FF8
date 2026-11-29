@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Runtime.CompilerServices;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -11,8 +13,9 @@ public sealed class ExpandedEnemyDeathCallbackTests
     public void LastEnemyDeathActionDrainsBeforeVictoryAndResumesFromBothActionBoundaries(byte selector, string recipient)
     {
         BattleSession battle = CreateBattle([4, selector, 12, 0, 8, 0]);
+        int firstBattleEvent = battle.Events.Count;
         battle.QueueAttack("party-10", "enemy-0");
-        Until(battle, () => battle.QueuedActions.Any(command => command.NativeAiCallbackStage == 3));
+        Until(battle, () => battle.QueuedActions.Any(command => command.ExpandedAiCallback?.Stage == 3));
         BattleCombatant enemy = Assert.Single(battle.Combatants, actor => actor.Id == "enemy-0");
         Assert.False(enemy.IsAlive);
         Assert.True(enemy.IsBusy);
@@ -20,58 +23,70 @@ public sealed class ExpandedEnemyDeathCallbackTests
         Assert.Equal("party-10", enemy.LastAttackerId);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         BattleAttackCommand command = Assert.Single(battle.QueuedActions);
-        BattleActorReference target = Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(command.TargetRequest.Selection).Actors);
-        Assert.Equal(recipient, target.ActorId);
-        Assert.Equal(selector == 200 ? enemy.Id : null, command.TargetRequest.DeathCallbackSelf?.ActorId);
-        Assert.Null(command.TargetRequest.OriginalProjection);
-        Assert.True(battle.Capture().Combatants.Single(actor => actor.Id == enemy.Id).NativeParticipant!.DeathHandled);
+        Assert.Equal(new BattleExpandedAiCallbackRequest(new BattleEnemyActorReference(enemy.Id), 3), command.ExpandedAiCallback);
         BattleSession queuedRestore = RoundTrip(battle);
 
-        battle.Tick();
-        queuedRestore.Tick();
-        Assert.Equal((byte?)3, battle.ActiveAction?.NativeAiCallbackStage);
+        StepHosted(battle);
+        StepHosted(queuedRestore);
+        Assert.Equal((byte?)3, battle.ActiveAction?.ExpandedAiCallback?.Stage);
+        BattleSession.ExpandedHostedInvocation invocation = Assert.IsType<BattleSession.ExpandedHostedInvocation>(ReadInvocation(battle));
+        BattleActorReference target = Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(invocation.Command.TargetRequest.Selection).Actors);
+        Assert.Equal(recipient, target.ActorId);
+        Assert.Equal(selector == 200 ? enemy.Id : null, invocation.Command.TargetRequest.DeathCallbackSelf?.ActorId);
+        Assert.Null(invocation.Command.TargetRequest.OriginalProjection);
+        Assert.True(battle.Capture().Combatants.Single(actor => actor.Id == enemy.Id).NativeParticipant!.DeathHandled);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(queuedRestore.Capture()));
         BattleSession activeRestore = RoundTrip(battle);
         for (int frame = 0; frame < 1200 && !(battle.Outcome != BattleOutcome.Active); frame++)
         {
-            battle.Tick();
-            queuedRestore.Tick();
-            activeRestore.Tick();
+            StepBattle(battle);
+            StepBattle(queuedRestore);
+            StepBattle(activeRestore);
         }
 
         Assert.Equal(BattleOutcome.Victory, battle.Outcome);
         Assert.Single(battle.Events, entry => entry.Kind == "Defeated" && entry.TargetId == enemy.Id);
         Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == enemy.Id && entry.TargetId == recipient);
-        Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == enemy.Id);
+        Assert.Single(battle.Events.Skip(firstBattleEvent), entry => entry.Kind == "ActionComplete" && entry.ActorId == enemy.Id);
         Assert.False(enemy.IsBusy);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(queuedRestore.Capture()));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(activeRestore.Capture()));
     }
 
     [Fact]
-    public void QueuedDeathActionFinishesBeforeScriptedSelfRemovalAndOutcome()
+    public void QueuedDeathActionContactDrainsBeforeScriptedSelfRemovalAndOutcome()
     {
         BattleSession battle = CreateBattle([4, 203, 12, 0, 29, 200, 8, 0]);
+        int firstBattleEvent = battle.Events.Count;
         battle.QueueAttack("party-10", "enemy-0");
-        Until(battle, () => battle.QueuedActions.Any(command => command.NativeAiCallbackStage == 3));
+        Until(battle, () => battle.QueuedActions.Any(command => command.ExpandedAiCallback?.Stage == 3));
         BattleCombatant enemy = battle.Combatants.Single(actor => actor.Id == "enemy-0");
         Assert.True(enemy.IsActive);
         Assert.False(enemy.IsAlive);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         BattleSession queued = RoundTrip(battle);
 
-        battle.Tick();
-        Assert.Equal((byte?)3, battle.ActiveAction?.NativeAiCallbackStage);
+        StepHosted(battle);
+        Assert.Equal((byte?)3, battle.ActiveAction?.ExpandedAiCallback?.Stage);
         BattleSession active = RoundTrip(battle);
+        BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        long actionToken = Assert.IsType<long>(process.ActiveActionToken);
+        Until(battle, () => process.IsActionComplete(actionToken));
+        Assert.Single(battle.Events.Skip(firstBattleEvent), entry => entry.ActorId == enemy.Id && entry.Kind == "EffectContact");
+        Assert.True(enemy.IsActive);
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
+        Until(battle, () => !enemy.IsActive);
+        Assert.DoesNotContain(battle.Events.Skip(firstBattleEvent), entry => entry.ActorId == enemy.Id && entry.Kind == "ActionComplete");
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Until(battle, () => battle.Outcome == BattleOutcome.Victory);
         Until(queued, () => queued.Outcome == BattleOutcome.Victory);
         Until(active, () => active.Outcome == BattleOutcome.Victory);
 
         Assert.False(enemy.IsActive);
         Assert.False(enemy.IsBusy);
-        BattleEvent[] lifecycle = battle.Events.Where(entry => entry.ActorId == enemy.Id && entry.Kind is "EffectContact" or "ActionComplete" or "NativeModelRemoved").ToArray();
-        Assert.Equal(["EffectContact", "ActionComplete", "NativeModelRemoved"], lifecycle.Select(entry => entry.Kind));
+        BattleEvent[] lifecycle = battle.Events.Skip(firstBattleEvent).Where(entry => entry.ActorId == enemy.Id && entry.Kind is "EffectContact" or "ActionComplete").ToArray();
+        Assert.Equal(["EffectContact", "ActionComplete"], lifecycle.Select(entry => entry.Kind));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(queued.Capture()));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(active.Capture()));
     }
@@ -99,11 +114,13 @@ public sealed class ExpandedEnemyDeathCallbackTests
     {
         BattleSession battle = CreateBattle([0], turn: [4, 201, 12, 0, 29, 200, 57, 0], readyEnemy: true);
         BattleCombatant enemy = battle.Combatants.Single(actor => actor.Id == "enemy-0");
-        Until(battle, () => battle.ActiveAction?.NativeAiCallbackStage == 1);
+        Until(battle, () => battle.ActiveAction?.ExpandedAiCallback?.Stage == 1);
         Assert.True(enemy.IsActive);
         Assert.True(battle.NativeScriptState.ScriptedExitRequested);
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         BattleSession restored = RoundTrip(battle);
+        Until(battle, () => !enemy.IsActive);
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Until(battle, () => battle.Outcome == BattleOutcome.ScriptedExit);
         Until(restored, () => restored.Outcome == BattleOutcome.ScriptedExit);
         Assert.Equal((byte)1, battle.NativeResult);
@@ -128,8 +145,8 @@ public sealed class ExpandedEnemyDeathCallbackTests
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.False(battle.Capture().Combatants.Single(actor => actor.Id == enemy.Id).NativeParticipant!.DeathHandled);
         BattleSession restored = RoundTrip(battle);
-        restored.Tick();
-        battle.Tick();
+        StepHosted(restored);
+        StepHosted(battle);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
@@ -174,7 +191,7 @@ public sealed class ExpandedEnemyDeathCallbackTests
     private static BattleSession CreateBattle(byte[] death, bool rewardsAndLevelCommand = false, byte[]? turn = null, byte[]? init = null, bool readyEnemy = false)
     {
         BattleNativeAction attack = Action(1, 0, 1, 70, 0);
-        BattleNativeAction retaliation = Action(8, 1, 0, 0, 3);
+        BattleNativeAction retaliation = Action(8, 1, 0, 0, 3) with { RawRecord = [.. new byte[20]] };
         BattleNativeAction levelUp = Action(34, 0, 16, 16, 0) with { KernelSection = 10, TargetFlags = 0x50, StatusAttack = 255 };
         NativeBattleAiDefinition ai = new([init ?? [0], turn ?? [0], [0], death, [0]], Enumerable.Repeat(new NativeBattleAiAbility(8, 0, 1), 48).ToArray(), 0, []);
         BattleCombatantDefinition[] allies = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
@@ -183,7 +200,7 @@ public sealed class ExpandedEnemyDeathCallbackTests
             Abilities = [BattleAbility.Attack], InitialAtb = index == 10 || rewardsAndLevelCommand && index >= 8 ? BattleSession.AtbMaximum : 0, NativeAttack = attack,
             NativeCommands = rewardsAndLevelCommand && index == 9 ? [new(34, "Level Up", 0x50, 0)] : []
         }).ToArray();
-        BattleCombatantDefinition enemy = new() { Id = "enemy-0", Name = "Enemy", ModelId = 36, CurrentHp = 1, MaximumHp = 100, Speed = 1, NativeAi = ai, NativeCombatantFlags = 0x20, InitialAtb = readyEnemy ? BattleSession.AtbMaximum : 0 };
+        BattleCombatantDefinition enemy = new() { Id = "enemy-0", Name = "Enemy", ModelId = 36, CurrentHp = 1, MaximumHp = 100, Speed = 1, NativeAi = ai, NativeCombatantFlags = 0x30, InitialAtb = readyEnemy ? BattleSession.AtbMaximum : 0 };
         if (rewardsAndLevelCommand)
         {
             BattleEnemyRewardDefinition rewards = new(10, 20, 20, 30, 255, false, 255, [.. Enumerable.Repeat(new BattleStock(1, 1), 12)]);
@@ -199,16 +216,23 @@ public sealed class ExpandedEnemyDeathCallbackTests
         messages[11] = " 0123456789";
         messages[88] = " Level ";
         messages[89] = "raised";
-        BattleSession battle = new(new()
+        BattleSession battle = CreateHosted(new()
         {
             Combatants = [.. allies, enemy, .. otherEnemies], NativeActions = rewardsAndLevelCommand ? [retaliation, levelUp] : [retaliation], NativeSeed = 0,
             ExpandedEnemyLevels = rewardsAndLevelCommand ? ImmutableSortedDictionary<int, ExpandedEnemyLevelProfile>.Empty.Add(36, profile) : null, NativeGlobalMessages = messages, NativeMessageSpeed = 0,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values, NativeFieldBattleMode = 0x200
         }, BattleAtbMode.TurnBased);
-        battle.Tick();
+        BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        BattleModelOwner owner = new BattleEnemyActorModel(new(enemy.Id));
+        NativeBattleGraphicsState graphics = process.Graphics;
+        NativeBattleGraphicsModel model = graphics.ActorModels.Get(owner).WriteLinkedModel(null) with { ModelId4 = 52, Flags0 = 2, Flags2 = 0, Flags8 = 0, ResourceFlags44 = 0, Kind5 = 0, SequenceState = new() };
+        SetNativeGraphics(process, graphics with { ActorModels = graphics.ActorModels.Set(owner, model) });
+        StepHosted(battle);
         if (readyEnemy)
         {
-            battle.Combatants.Single(actor => actor.Id == enemy.Id).Atb = BattleSession.AtbMaximum;
+            BattleCombatant ready = Assert.Single(battle.Combatants, actor => actor.Id == enemy.Id);
+            ready.Atb = BattleSession.AtbMaximum;
+            PublishNativeFullGaugeRegistration(battle, ready);
         }
         return battle;
     }
@@ -224,14 +248,75 @@ public sealed class ExpandedEnemyDeathCallbackTests
 
     private static BattleSession RoundTrip(BattleSession battle)
     {
-        return BattleSession.Restore(battle.Capture());
+        return battle.ForkForContinuation();
     }
+
+    private static void StepBattle(BattleSession battle)
+    {
+        if (AdvanceModelRemoval(battle))
+        {
+            return;
+        }
+        CompleteBattleIfNeeded(battle);
+        if (ReadTerminalOwner(battle) is not { } terminal)
+        {
+            StepHosted(battle);
+            return;
+        }
+        // The logical fixture supplies terminal entry and drain receipts for the admitted outcome.
+        Assert.Null(battle.ActiveAction);
+        BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleModelLifecycleServices services = battle.CaptureModelLifecycleServices(process.Graphics.ActorModels.Roster);
+        services.EmitTerminal(new NativeBattleTerminalEntered(terminal));
+        services.EmitTerminal(new NativeBattleTerminalFinished(terminal));
+        ApplyExpandedHostedFrameReceipts(battle, services, null);
+    }
+
+    private static bool AdvanceModelRemoval(BattleSession battle)
+    {
+        BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        NativeBattleGraphicsState graphics = process.Graphics;
+        BattleModelEntry<BattleEnemyModelOwner>? entry = graphics.ActorModels.Enemies.Entries.SingleOrDefault(entry => entry.State.Kind5 == 5);
+        if (entry is null)
+        {
+            return false;
+        }
+        // Advance the real removal service without running the graphics and audio pipeline.
+        NativeBattleSummonColors colors = new(0, 0, 1, 0);
+        NativeBattleGraphicsRemoval removal = NativeBattleGraphicsModels.AdvanceRemoval(entry.State, false, false, 0, colors);
+        SetNativeGraphics(process, graphics with { ActorModels = graphics.ActorModels.Set(entry.Owner, removal.Model) });
+        if (removal.ReleaseParticipant)
+        {
+            NativeBattleModelLifecycleServices services = battle.CaptureModelLifecycleServices(graphics.ActorModels.Roster);
+            services.Emit(new NativeBattleModelParticipantReleased(entry.Owner, services.Facts[entry.Owner].ActorId));
+            ApplyExpandedHostedFrameReceipts(battle, services, null);
+        }
+        return true;
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void ApplyExpandedHostedFrameReceipts(BattleSession battle, NativeBattleModelLifecycleServices services, long? actionToken);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "set_NativeGraphics")]
+    private static extern void SetNativeGraphics(BattlePresentationProcess process, NativeBattleGraphicsState graphics);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "get_CurrentExpandedHostedInvocation")]
+    private static extern BattleSession.ExpandedHostedInvocation? ReadInvocation(BattleSession battle);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void PublishNativeFullGaugeRegistration(BattleSession battle, BattleCombatant actor);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Method)]
+    private static extern void CompleteBattleIfNeeded(BattleSession battle);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "expandedHostedTerminal")]
+    private static extern ref HostedBattleTerminal? ReadTerminalOwner(BattleSession battle);
 
     private static void Until(BattleSession battle, Func<bool> condition)
     {
         for (int frame = 0; frame < 100 && !condition(); frame++)
         {
-            battle.Tick();
+            StepBattle(battle);
         }
         Assert.True(condition());
     }
