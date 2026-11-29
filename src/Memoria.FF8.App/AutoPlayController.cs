@@ -383,7 +383,9 @@ internal sealed partial class AutoPlayController
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
-        AutoPlayCheckpointStore.Importer checkpointImporter = new(runDirectory);
+        AutoPlayCheckpointStore.Importer checkpointImporter = ReadOwnedCaptureConfiguration() is { } owned
+            ? new(runDirectory, owned.Ceiling, ReadOwnedCaptureBudget(runDirectory, owned))
+            : new(runDirectory);
         Dictionary<string, string> imported = new(StringComparer.OrdinalIgnoreCase);
         string? ImportCheckpoint(string? checkpoint)
         {
@@ -2855,14 +2857,23 @@ internal sealed partial class AutoPlayController
         using IDisposable suspended = idleDeadline.Suspend();
         MaterializeAttempt();
         string snapshot = name + ".json";
-        SaveGame(Path.Combine(runDirectory!, snapshot), state, standalone: true);
-        run.Snapshot = snapshot;
-        RetireClosedSearchSnapshots(run);
         string manifest = Path.Combine(runDirectory!, name + ".run.json");
-        string content = JsonSerializer.Serialize(run, BeforeSnapshotJsonOptions);
+        if (ReadOwnedCaptureConfiguration() is { } owned)
+        {
+            RequireDurableAutoPlayState(state, checkCurrentBattle: false);
+            using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Write");
+            SaveOwnedBundle(runDirectory!, snapshot, manifest, state, ReadOwnedCaptureBudget(runDirectory!, owned));
+        }
+        else
+        {
+            SaveGame(Path.Combine(runDirectory!, snapshot), state, standalone: true);
+            run.Snapshot = snapshot;
+            RetireClosedSearchSnapshots(run);
+            string content = JsonSerializer.Serialize(run, BeforeSnapshotJsonOptions);
+            AtomicWrite(manifest, content);
+            AtomicWrite(Path.Combine(runDirectory!, "latest.run.json"), content);
+        }
         CaptureRootSet roots = FreezeCaptureRoots(run);
-        AtomicWrite(manifest, content);
-        AtomicWrite(Path.Combine(runDirectory!, "latest.run.json"), content);
         latestBundleManifest = manifest;
         bundleCaptureRoots = roots;
         RetainFireCavernRecovery(name, manifest, state, roots);
@@ -2903,6 +2914,15 @@ internal sealed partial class AutoPlayController
         using IDisposable suspended = idleDeadline.Suspend();
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Snapshot.Write");
         captureDirty = true;
+        if (!standalone && ReadOwnedCaptureConfiguration() is { } owned)
+        {
+            CaptureWriteBudget budget = ReadOwnedCaptureBudget(runDirectory!, owned);
+            using MemoryStream compact = new();
+            using Stream bounded = new CaptureWriteBudget(owned.Ceiling).Limit(compact);
+            new GameSession(state).SaveCompactSnapshot(bounded);
+            AutoPlayCheckpointStore.WriteStaged(compact, path, budget, owned.Ceiling);
+            return;
+        }
         string temporary = path + ".tmp";
         try
         {

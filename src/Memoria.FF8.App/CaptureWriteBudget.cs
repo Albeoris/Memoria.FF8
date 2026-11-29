@@ -8,7 +8,7 @@ internal sealed class CaptureWriteBudget(long remaining)
     {
         if (bytes > Remaining)
         {
-            throw new IOException("The failure bundle exceeds the remaining capture byte budget.");
+            throw new IOException("The checkpoint write exceeds the remaining capture byte budget.");
         }
         Remaining -= bytes;
     }

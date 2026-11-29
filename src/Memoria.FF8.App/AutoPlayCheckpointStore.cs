@@ -16,7 +16,7 @@ internal static class AutoPlayCheckpointStore
     private sealed record Block(string Hash, int Length);
     private sealed record Index(int AutoPlayCheckpoint, long Length, List<Block> Blocks);
 
-    internal sealed class Importer(string directory, long maxBlockBytes = MaxBlockBytes)
+    internal sealed class Importer(string directory, long maxBlockBytes = MaxBlockBytes, CaptureWriteBudget? budget = null)
     {
         // One restore owns the destination and imports immutable source blocks across its dependencies.
         private readonly string blocksDirectory = Path.Combine(Path.GetFullPath(directory), BlockDirectoryName);
@@ -33,7 +33,15 @@ internal static class AutoPlayCheckpointStore
             }
             if (!IsStored(source))
             {
-                Write(source, destination, maxBlockBytes);
+                if (budget is null)
+                {
+                    Write(source, destination, maxBlockBytes);
+                }
+                else
+                {
+                    using FileStream compact = File.OpenRead(source);
+                    WriteStaged(compact, destination, budget, maxBlockBytes);
+                }
                 storedBytes = null;
                 return;
             }
@@ -63,7 +71,7 @@ internal static class AutoPlayCheckpointStore
                     VerifyBlockOnce(verifiedSources, original, original, block);
                     VerifyBlockOnce(verifiedDestinations, block.Hash, target, block);
                 }
-                WriteIndex(index, destination);
+                WriteIndex(index, destination, budget);
                 storedBytes = bytes;
             }
             catch
@@ -100,6 +108,7 @@ internal static class AutoPlayCheckpointStore
             {
                 throw new IOException("Automatic exploration checkpoint capture budget exceeded; retain a standalone checkpoint and collect unreferenced blocks before continuing.");
             }
+            budget?.Reserve(length);
             byte[] encoded = new byte[checked((int)length)];
             source.ReadExactly(encoded);
             using MemoryStream encodedSource = new(encoded, writable: false);
@@ -185,12 +194,22 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
-    private static void WriteIndex(Index index, string destination)
+    private static void WriteIndex(Index index, string destination, CaptureWriteBudget? budget = null)
     {
         string temporary = destination + ".index-" + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(index));
+            if (budget is null)
+            {
+                File.WriteAllText(temporary, JsonSerializer.Serialize(index));
+            }
+            else
+            {
+                using FileStream file = new(temporary, FileMode.CreateNew, FileAccess.Write);
+                using Stream bounded = budget.Limit(file);
+                JsonSerializer.Serialize(bounded, index);
+                file.Flush(true);
+            }
             AutoPlayController.CommitCheckpointFile(temporary, destination);
         }
         finally
@@ -199,10 +218,59 @@ internal static class AutoPlayCheckpointStore
         }
     }
 
-    internal static void Stage(Stream compactSource, string destination, string retainedDirectory, CaptureWriteBudget budget)
+    internal static void WriteStaged(Stream compactSource, string destination, CaptureWriteBudget budget, long maxBlockBytes)
+    {
+        string directory = Path.GetDirectoryName(Path.GetFullPath(destination))!;
+        string staging = Path.Combine(directory, ".checkpoint-write-" + Guid.NewGuid().ToString("N"));
+        string stagedIndex = Path.Combine(staging, Path.GetFileName(destination));
+        List<string> published = [];
+        Directory.CreateDirectory(staging);
+        try
+        {
+            using (compactSource)
+            {
+                Stage(compactSource, stagedIndex, directory, budget, maxBlockBytes);
+            }
+            string stagedBlocks = Path.Combine(staging, BlockDirectoryName);
+            if (Directory.Exists(stagedBlocks))
+            {
+                string retainedBlocks = Path.Combine(directory, BlockDirectoryName);
+                Directory.CreateDirectory(retainedBlocks);
+                CheckManagedPath(retainedBlocks);
+                foreach (string block in Directory.EnumerateFiles(stagedBlocks))
+                {
+                    string target = Path.Combine(retainedBlocks, Path.GetFileName(block));
+                    File.Move(block, target);
+                    published.Add(target);
+                }
+            }
+            AutoPlayController.CommitCheckpointFile(stagedIndex, destination);
+        }
+        catch
+        {
+            foreach (string block in published)
+            {
+                File.Delete(block);
+            }
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(staging, recursive: true);
+            }
+            catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
+            {
+                // A staging cleanup failure cannot invalidate a published index.
+            }
+        }
+    }
+
+    internal static void Stage(Stream compactSource, string destination, string retainedDirectory, CaptureWriteBudget budget, long maxBlockBytes = MaxBlockBytes)
     {
         string retainedBlocks = Path.Combine(retainedDirectory, BlockDirectoryName);
-        long remainingBlockBytes = MaxBlockBytes;
+        long remainingBlockBytes = maxBlockBytes;
         if (Directory.Exists(retainedBlocks))
         {
             CheckManagedPath(retainedBlocks);

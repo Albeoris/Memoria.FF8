@@ -182,6 +182,48 @@ public sealed class AutoPlayCheckpointStoreTests
     }
 
     [Fact]
+    public void StagedCheckpointChargesOnlyNovelBlocksAndPreservesExistingClosureOnRejectionAndCollision()
+    {
+        using TestDirectory files = new();
+        using TestDirectory expected = new();
+        byte[] random = new byte[300000];
+        new Random(43).NextBytes(random);
+        string padding = Convert.ToBase64String(random);
+        byte[] oldPayload = JsonSerializer.SerializeToUtf8Bytes(new { FieldId = 11, Padding = padding });
+        byte[] newPayload = JsonSerializer.SerializeToUtf8Bytes(new { FieldId = 29, Padding = padding });
+        string previous = files.PathFor("previous.json");
+        string destination = files.PathFor("current.json");
+        AutoPlayCheckpointStore.WriteStaged(new MemoryStream(oldPayload), previous, new CaptureWriteBudget(1000000), 1000000);
+        var before = Directory.GetFiles(files.Blocks).Select(Path.GetFileName).ToHashSet();
+        string proposed = expected.PathFor("proposed.json");
+        AutoPlayCheckpointStore.WriteStaged(new MemoryStream(newPayload), proposed, new CaptureWriteBudget(1000000), 1000000);
+        long newBytes = Directory.GetFiles(expected.Blocks).Where(path => !before.Contains(Path.GetFileName(path))).Sum(path => new FileInfo(path).Length);
+        long indexBytes = new FileInfo(proposed).Length;
+        long expectedBytes = newBytes + indexBytes;
+        Assert.InRange(newBytes, 1, newPayload.Length - 1);
+        Assert.Contains(Directory.GetFiles(expected.Blocks), path => before.Contains(Path.GetFileName(path)));
+        Assert.Throws<IOException>(() => AutoPlayCheckpointStore.WriteStaged(new MemoryStream(newPayload), destination, new CaptureWriteBudget(expectedBytes - 1), 1000000));
+        Assert.False(File.Exists(destination));
+        Assert.Empty(Directory.GetDirectories(files.Directory, ".checkpoint-write-*"));
+        Assert.Equal(before.Order(), Directory.GetFiles(files.Blocks).Select(Path.GetFileName).Order());
+
+        Directory.CreateDirectory(destination);
+        Exception? collision = Record.Exception(() => AutoPlayCheckpointStore.WriteStaged(new MemoryStream(newPayload), destination, new CaptureWriteBudget(expectedBytes), 1000000));
+        Assert.True(collision is IOException or UnauthorizedAccessException, collision?.ToString());
+        Assert.True(Directory.Exists(destination));
+        Assert.Empty(Directory.GetDirectories(files.Directory, ".checkpoint-write-*"));
+        Assert.Equal(before.Order(), Directory.GetFiles(files.Blocks).Select(Path.GetFileName).Order());
+        Assert.Equal(11, AutoPlayCheckpointStore.ReadProjection<Projection>(previous).FieldId);
+        Directory.Delete(destination);
+
+        CaptureWriteBudget retry = new(expectedBytes);
+        AutoPlayCheckpointStore.WriteStaged(new MemoryStream(newPayload), destination, retry, 1000000);
+        Assert.Equal(0, retry.Remaining);
+        Assert.Equal(29, AutoPlayCheckpointStore.ReadProjection<Projection>(destination).FieldId);
+        Assert.Equal(11, AutoPlayCheckpointStore.ReadProjection<Projection>(previous).FieldId);
+    }
+
+    [Fact]
     public void CompactFailureWriteCannotGrowPastItsLimitAndHeaderRewritesAreFree()
     {
         GameSession session = GameSession.CreateColdProcess();

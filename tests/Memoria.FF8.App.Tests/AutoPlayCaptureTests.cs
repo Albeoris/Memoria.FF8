@@ -143,6 +143,12 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
             string directory = Directory.CreateDirectory(Path.Combine(owner, "checkpoints")).FullName;
             File.WriteAllBytes(Path.Combine(owner, "other-owner-file"), new byte[11]);
             File.WriteAllBytes(Path.Combine(directory, "snapshot"), new byte[7]);
+            Assert.Equal(25, AutoPlayController.ReadOwnedCaptureCeiling("25", owner, "30"));
+            Assert.Null(AutoPlayController.ReadOwnedCaptureCeiling(null, owner, "30"));
+            Assert.Throws<IOException>(() => AutoPlayController.ReadOwnedCaptureCeiling("31", owner, "30"));
+            Assert.Throws<IOException>(() => AutoPlayController.ReadOwnedCaptureCeiling("0", owner, "30"));
+            Assert.Throws<IOException>(() => AutoPlayController.ReadOwnedCaptureCeiling("25", owner, null));
+            Assert.Throws<IOException>(() => AutoPlayController.ReadOwnedCaptureCeiling("25", ".", "30"));
             Assert.Equal(12, AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "30"));
             Assert.Equal(5, AutoPlayController.LimitFailureCaptureBytes(directory, 5, owner, "30"));
             Assert.Equal(0, AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "0"));
@@ -150,6 +156,48 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
             Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, "-1"));
             Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(directory, 100, owner, null));
             Assert.Throws<IOException>(() => AutoPlayController.LimitFailureCaptureBytes(owner + "-sibling", 100, owner, "30"));
+        }
+        finally
+        {
+            Directory.Delete(owner, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void OwnedRollingBundleKeepsThePreviousSnapshotWhenItsPendingOverlapCannotFit()
+    {
+        string owner = Directory.CreateTempSubdirectory("autoplay-rolling-owner-").FullName;
+        try
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(owner, "checkpoints")).FullName;
+            GameSession session = GameSession.CreateColdProcess();
+            AutoPlayController controller = new(session, () => throw new InvalidOperationException(), session.Restore, directory);
+            string previous = Path.Combine(directory, "previous.run.json");
+            string latest = Path.Combine(directory, "latest.run.json");
+            string next = Path.Combine(directory, "next.run.json");
+            string nextSnapshot = Path.Combine(directory, "next.json");
+            controller.SaveOwnedBundle(directory, "previous.json", previous, session.State, new CaptureWriteBudget(8 * 1024 * 1024));
+            byte[] committed = File.ReadAllBytes(latest);
+            File.WriteAllBytes(Path.Combine(owner, "observer"), new byte[32]);
+            long ownedBytes = Directory.EnumerateFiles(owner, "*", SearchOption.AllDirectories).Sum(p => new FileInfo(p).Length);
+            long nextSnapshotBytes = new FileInfo(Path.Combine(directory, "previous.json")).Length;
+            string ceiling = (ownedBytes + nextSnapshotBytes).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            long remaining = AutoPlayController.LimitFailureCaptureBytes(directory, long.MaxValue, owner, ceiling);
+
+            Assert.Throws<IOException>(() => controller.SaveOwnedBundle(directory, "next.json", next, session.State, new CaptureWriteBudget(remaining)));
+            Assert.Equal(committed, File.ReadAllBytes(latest));
+            Assert.True(File.Exists(previous));
+            Assert.False(File.Exists(next));
+            Assert.False(File.Exists(nextSnapshot));
+            Assert.Empty(Directory.GetDirectories(directory));
+            Assert.Equal("previous.json", controller.State.Snapshot);
+            Assert.Equal(session.State.FieldId, GameSession.Load(Path.Combine(directory, "previous.json")).FieldId);
+
+            controller.SaveOwnedBundle(directory, "next.json", next, session.State, new CaptureWriteBudget(remaining + committed.Length * 2L));
+            Assert.Equal("next.json", controller.State.Snapshot);
+            Assert.Equal(File.ReadAllBytes(next), File.ReadAllBytes(latest));
+            Assert.Equal(session.State.FieldId, GameSession.Load(nextSnapshot).FieldId);
+            Assert.True(File.Exists(previous));
         }
         finally
         {

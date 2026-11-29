@@ -33,6 +33,93 @@ internal sealed partial class AutoPlayController
     private string? fireCavernHighWaterManifest;
     private int fireCavernHighWaterRank;
     private (string Name, GameState State)? stagedAttempt;
+    private readonly record struct OwnedCaptureConfiguration(long Ceiling, string Root);
+
+    internal static long? ReadOwnedCaptureCeiling(string? ceiling, string? ownerRoot, string? grantedBytes)
+    {
+        if (ceiling is null)
+        {
+            return null;
+        }
+        if (ownerRoot is null || !Path.IsPathFullyQualified(ownerRoot) ||
+            !long.TryParse(ceiling, NumberStyles.None, CultureInfo.InvariantCulture, out long limit) || limit <= 0 ||
+            !long.TryParse(grantedBytes, NumberStyles.None, CultureInfo.InvariantCulture, out long grant) || limit > grant)
+        {
+            throw new IOException("The automatic exploration capture budget requires a positive byte ceiling within its explicit owner grant.");
+        }
+        return limit;
+    }
+
+    private static OwnedCaptureConfiguration? ReadOwnedCaptureConfiguration()
+    {
+        string? ceiling = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_BUDGET_BYTES");
+        string? owner = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_OWNER_ROOT");
+        string? grant = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES");
+        return ReadOwnedCaptureCeiling(ceiling, owner, grant) is long bytes ? new(bytes, owner!) : null;
+    }
+
+    private static CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration)
+    {
+        // Charge every owned file against the explicitly smaller ceiling, including observer output.
+        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, configuration.Ceiling, configuration.Root, configuration.Ceiling.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
+    {
+        string stage = Path.Combine(directory, ".bundle-" + Guid.NewGuid().ToString("N"));
+        string statePath = Path.Combine(directory, snapshot);
+        string latestName = "latest.run.json";
+        bool statePublished = false;
+        bool manifestPublished = false;
+        string? previousSnapshot = run.Snapshot;
+        Directory.CreateDirectory(stage);
+        try
+        {
+            run.Snapshot = snapshot;
+            RetireClosedSearchSnapshots(run);
+            byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
+            budget.Reserve(2L * content.Length);
+            using (FileStream file = new(Path.Combine(stage, snapshot), FileMode.CreateNew, FileAccess.ReadWrite))
+            using (Stream bounded = budget.Limit(file))
+            {
+                new GameSession(state).SaveCompactSnapshot(bounded);
+                file.Flush(true);
+            }
+            string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));
+            string stagedLatest = Path.Combine(stage, latestName);
+            File.WriteAllBytes(stagedManifest, content);
+            File.WriteAllBytes(stagedLatest, content);
+            File.Move(Path.Combine(stage, snapshot), statePath);
+            statePublished = true;
+            File.Move(stagedManifest, manifest);
+            manifestPublished = true;
+            CommitCheckpointFile(stagedLatest, Path.Combine(directory, latestName));
+        }
+        catch
+        {
+            run.Snapshot = previousSnapshot;
+            if (manifestPublished)
+            {
+                File.Delete(manifest);
+            }
+            if (statePublished)
+            {
+                File.Delete(statePath);
+            }
+            throw;
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(stage, recursive: true);
+            }
+            catch (Exception cleanupError) when (cleanupError is IOException or UnauthorizedAccessException)
+            {
+                // A staging cleanup failure cannot invalidate a published manifest.
+            }
+        }
+    }
 
     private static CaptureRootSet FreezeCaptureRoots(AutoPlayRunState state) => new(CaptureDependencies(state).ToArray(), state.Snapshot);
 
@@ -232,7 +319,11 @@ internal sealed partial class AutoPlayController
 
     private CaptureWriteBudget ReadFailureCaptureBudget(string directory)
     {
-        long remaining = RemainingCaptureBytes(directory);
+        if (ReadOwnedCaptureConfiguration() is { } owned)
+        {
+            return ReadOwnedCaptureBudget(directory, owned);
+        }
+        long remaining = RemainingCaptureBytes(directory, CaptureBudgetMiB * 1024L * 1024L);
         return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, remaining,
             Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_OWNER_ROOT"),
             Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES")));
@@ -338,9 +429,10 @@ internal sealed partial class AutoPlayController
                 // Keep the temporary compact source off disk. New immutable blocks are charged once,
                 // and existing blocks remain in place until the published failure manifest can own them.
                 using MemoryStream compact = new();
-                using Stream bounded = new CaptureWriteBudget(CaptureBudgetMiB * 1024L * 1024L).Limit(compact);
+                long? ownedCeiling = ReadOwnedCaptureConfiguration()?.Ceiling;
+                using Stream bounded = new CaptureWriteBudget(ownedCeiling ?? CaptureBudgetMiB * 1024L * 1024L).Limit(compact);
                 new GameSession(staged.State).SaveCompactSnapshot(bounded);
-                AutoPlayCheckpointStore.Stage(compact, Path.Combine(staging, reference), directory, budget);
+                AutoPlayCheckpointStore.Stage(compact, Path.Combine(staging, reference), directory, budget, ownedCeiling ?? AutoPlayCheckpointStore.MaxBlockBytes);
                 string stagedBlocks = Path.Combine(staging, AutoPlayCheckpointStore.BlockDirectoryName);
                 if (Directory.Exists(stagedBlocks))
                 {
@@ -428,8 +520,8 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private long RemainingCaptureBytes(string directory) =>
-        CaptureBudgetMiB * 1024L * 1024L - Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
+    private static long RemainingCaptureBytes(string directory, long ceiling) =>
+        ceiling - Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
 
     internal static void RetireClosedSearchSnapshots(AutoPlayRunState state)
     {
@@ -515,7 +607,16 @@ internal sealed partial class AutoPlayController
             string path = Path.Combine(runDirectory, reference);
             if (!AutoPlayCheckpointStore.IsStored(path))
             {
-                AutoPlayCheckpointStore.Write(path, path);
+                if (ReadOwnedCaptureConfiguration() is { } owned)
+                {
+                    CaptureWriteBudget budget = ReadOwnedCaptureBudget(runDirectory, owned);
+                    using FileStream compact = File.OpenRead(path);
+                    AutoPlayCheckpointStore.WriteStaged(compact, path, budget, owned.Ceiling);
+                }
+                else
+                {
+                    AutoPlayCheckpointStore.Write(path, path);
+                }
             }
         }
         AutoPlayCheckpointStore.Collect(runDirectory, retained);
@@ -527,9 +628,10 @@ internal sealed partial class AutoPlayController
                 File.Delete(path);
             }
         }
-        if (RemainingCaptureBytes(runDirectory) < 0)
+        long ceiling = ReadOwnedCaptureConfiguration()?.Ceiling ?? CaptureBudgetMiB * 1024L * 1024L;
+        if (RemainingCaptureBytes(runDirectory, ceiling) < 0)
         {
-            throw new IOException($"Automatic exploration capture reached its {CaptureBudgetMiB} MiB storage budget. The last committed checkpoint remains available; stop and inspect the active search before continuing.");
+            throw new IOException($"Automatic exploration capture reached its {ceiling} byte storage budget. The last committed checkpoint remains available; stop and inspect the active search before continuing.");
         }
         captureDirty = false;
     }
