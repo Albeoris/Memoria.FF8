@@ -1,5 +1,6 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
+using System.Text.Json;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -28,7 +29,7 @@ public sealed class StrategicAutoPlayBattleTests
     }
 
     [Fact]
-    public void ScansEachAllocationAndFillsEligibleDrawStockBeforeOffense()
+    public void ScansOneOfTwoIdenticalOpponentsAndKeepsTypeKnowledgeAcrossStandaloneResume()
     {
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")), "Select Remastered resources for the installed strategic encounter check.");
@@ -42,7 +43,8 @@ public sealed class StrategicAutoPlayBattleTests
             NativeCharacterVitals vitals = game.State.CharacterVitals!.AcquireGuardianForce(0).AcquireGuardianForce(1);
             game.SetCharacterVitals(vitals, updateFieldCheckpoints: true);
         }, formation: 89, allies: 3, additionalEnemies: 0);
-        AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("This battle requires no exploration rollback."), TestResources.ArtifactFile("strategic-combat"), deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+        string output = TestResources.ArtifactFile("strategic-combat");
+        AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("This battle requires no exploration rollback."), output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
         {
             StrategicCombat = true
         };
@@ -55,6 +57,9 @@ public sealed class StrategicAutoPlayBattleTests
         BattleCombatant[] opponents = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).ToArray();
         Assert.Equal(2, opponents.Length);
         Assert.Equal(opponents[0].ModelId, opponents[1].ModelId);
+        int discoveredModel = opponents[0].ModelId;
+        int originalScanStock = TotalScanStock(session.State.CharacterVitals!);
+        Assert.False(session.State.ScannedModels!.Contains(discoveredModel));
 
         BattleCombatant[] drawers = battle.Combatants.Where(actor => actor.IsPlayer && actor.Abilities.Contains(BattleAbility.Draw)).ToArray();
         Assert.NotEmpty(drawers);
@@ -68,6 +73,7 @@ public sealed class StrategicAutoPlayBattleTests
         }
 
         bool fighting = false;
+        bool checkedScanStock = false;
         int repeatedQuezacotlPhase = 0;
         ushort? previousQuezacotlPhase = null;
         for (int step = 0; step < 400 && ReferenceEquals(world.Battle, battle); step++)
@@ -75,6 +81,11 @@ public sealed class StrategicAutoPlayBattleTests
             controller.Advance(1);
             Assert.True(controller.Error is null, $"Battle frame {battle.Frame}, Quezacotl phase {battle.StrategicAutoPlayQuezacotlPhase}. {controller.Error}");
             Assert.Null(battle.DebugOutcome);
+            if (!checkedScanStock && battle.ScanKnowledge.Observations.Any(observation => observation.Observer == BattleObserverSide.Party))
+            {
+                Assert.Equal(originalScanStock - 1, TotalScanStock(battle.MagicVitals!));
+                checkedScanStock = true;
+            }
             ushort? quezacotlPhase = battle.StrategicAutoPlayQuezacotlPhase;
             repeatedQuezacotlPhase = quezacotlPhase is not null && quezacotlPhase == previousQuezacotlPhase ? repeatedQuezacotlPhase + 1 : 0;
             previousQuezacotlPhase = quezacotlPhase;
@@ -91,15 +102,59 @@ public sealed class StrategicAutoPlayBattleTests
                 BattleStrategicAutoPlayProgress progress = battle.ReadStrategicAutoPlayProgress();
                 Assert.Equal(0, progress.EligibleUnscanned);
                 Assert.Equal(0, progress.EligibleUnstocked);
-                Assert.Equal(opponents.Select(opponent => opponent.Id).Order(), battle.ScanKnowledge.Observations.Where(observation => observation.Observer == BattleObserverSide.Party).Select(observation => observation.TargetId).Order());
+                BattleScanObservation observation = Assert.Single(battle.ScanKnowledge.Observations, observation => observation.Observer == BattleObserverSide.Party);
+                Assert.Contains(opponents, opponent => opponent.Id == observation.TargetId);
+                Assert.Equal(1, progress.EncounteredScanTypes);
+                Assert.Equal(0, progress.AlreadyKnownScanTypes);
+                Assert.Equal(1, progress.NewlyScannedTypes);
+                Assert.Equal(0, progress.UncoveredScanTypes);
                 Assert.Contains(battle.Events, entry => entry.Kind == "Draw" && entry.Amount > 0);
             }
         }
         Assert.True(fighting);
+        Assert.True(checkedScanStock);
         Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected Victory at frame {battle.Frame}. Outcome {battle.Outcome}, Quezacotl phase {battle.StrategicAutoPlayQuezacotlPhase}, active action {battle.ActiveAction?.Ability}/{battle.ActiveAction?.ActionId}, ready {string.Join(", ", battle.ReadyPlayerCommandOrder.Select(actor => actor.Id))}, actors {string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp} ATB {actor.Atb} busy {actor.IsBusy}"))}, last event {battle.Events.LastOrDefault()?.Kind}.");
         Assert.Null(world.Battle);
         Assert.Equal(appliedBattles + 1, session.State.AppliedBattleResultIds.Length);
         Assert.NotEmpty(controller.State.StrategicCombatActions!);
+        Assert.True(session.State.ScannedModels!.Contains(discoveredModel));
+        int settledScanStock = TotalScanStock(session.State.CharacterVitals!);
+
+        string manifest = Assert.Single(Directory.EnumerateFiles(output, "battle-return-*.run.json", SearchOption.AllDirectories));
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllText(manifest), AutoPlayController.JsonOptions)!;
+        GameSession resumedSession = new(GameSession.Load(Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!)));
+        using GameWorld resumedWorld = new(resumedSession, directory, sharedAssets: assets);
+        AutoPlayController resumed = new(resumedSession, () => resumedWorld, resumedSession.Restore, TestResources.ArtifactFile("strategic-combat-resumed"), deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock());
+        resumed.ResumeFrom(manifest);
+        Assert.True(resumed.State.StrategicScanSeeded);
+        Assert.True(resumedSession.State.ScannedModels!.Contains(discoveredModel));
+        Assert.Equal(settledScanStock, TotalScanStock(resumedSession.State.CharacterVitals!));
+
+        ExpandedBattleInstalledEntry.Prepare(resumedWorld, resumedSession, _ => { }, formation: 90, allies: 3, additionalEnemies: 0);
+        resumed.Advance(1);
+        Assert.True(resumed.Error is null, resumed.Error);
+        BattleSession later = Assert.IsType<BattleSession>(resumedWorld.Battle);
+        BattleCombatant[] laterEnemies = later.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).ToArray();
+        Assert.Equal(2, laterEnemies.Count(enemy => enemy.ModelId == discoveredModel));
+        BattleCombatant newType = Assert.Single(laterEnemies, enemy => enemy.ModelId != discoveredModel);
+        for (int step = 0; step < 100 && !later.ScanKnowledge.Observations.Any(observation => observation.Observer == BattleObserverSide.Party); step++)
+        {
+            resumed.Advance(1);
+            Assert.True(resumed.Error is null, resumed.Error);
+        }
+        BattleScanObservation newObservation = Assert.Single(later.ScanKnowledge.Observations, observation => observation.Observer == BattleObserverSide.Party);
+        Assert.Equal(newType.Id, newObservation.TargetId);
+        Assert.Equal(settledScanStock - 1, TotalScanStock(later.MagicVitals!));
+        BattleStrategicAutoPlayProgress laterProgress = later.ReadStrategicAutoPlayProgress();
+        Assert.Equal(2, laterProgress.EncounteredScanTypes);
+        Assert.Equal(1, laterProgress.AlreadyKnownScanTypes);
+        Assert.Equal(1, laterProgress.NewlyScannedTypes);
+        Assert.Equal(0, laterProgress.UncoveredScanTypes);
+    }
+
+    private static int TotalScanStock(NativeCharacterVitals vitals)
+    {
+        return Enumerable.Range(0, vitals.Records.Length).Sum(row => vitals.GetMagicCount(row, StrategicAutoPlayParty.ScanSpell));
     }
 
     private static string DescribeQuezacotlIo(BattleSession battle)

@@ -6,13 +6,18 @@ public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies
 {
     public int DrawStockCapped { get; init; }
     public int DrawNoSuccessfulRoll { get; init; }
+    public int? EncounteredScanTypes { get; init; }
+    public int? AlreadyKnownScanTypes { get; init; }
+    public int? NewlyScannedTypes { get; init; }
+    public int? UncoveredScanTypes { get; init; }
 }
 public readonly record struct BattleStrategicScanProgress(byte? PrimaryPhase, ushort? PrimaryRemaining, byte? ViewerPhase, ushort? ViewerRemaining, ushort? KnownTargetPage, ushort? KnownTargetRemaining);
 
 public sealed partial class BattleSession
 {
     private readonly HashSet<string> strategicAutoPlayEnemies = new(StringComparer.Ordinal);
-    private readonly HashSet<string> strategicAutoPlayScannable = new(StringComparer.Ordinal);
+    private readonly HashSet<int> strategicAutoPlayEnemyTypes = [];
+    private readonly HashSet<int> strategicAutoPlayScannable = [];
     private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayDrawEntries = [];
     private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayDrawable = [];
     private readonly HashSet<(string Enemy, int Spell)> strategicAutoPlayGathered = [];
@@ -84,15 +89,20 @@ public sealed partial class BattleSession
 
     public BattleStrategicAutoPlayProgress ReadStrategicAutoPlayProgress()
     {
-        HashSet<string> scanned = ScanKnowledge.Observations.Where(observation => observation.Observer == BattleObserverSide.Party).Select(observation => observation.TargetId).ToHashSet(StringComparer.Ordinal);
+        int previouslyKnown = strategicAutoPlayEnemyTypes.Count(model => (uint)model < 160 && definition.NativeScannedModels?.Contains(model) == true);
+        int known = strategicAutoPlayEnemyTypes.Count(IsStrategicScanTypeKnown);
         int missing = strategicAutoPlayDrawable.Count(entry => entry.Spell >= 64
             ? guardianForces.GetValueOrDefault(entry.Spell - 64)?.Acquired != true
             : !strategicAutoPlayGathered.Contains(entry));
-        return new(EncounterId, strategicAutoPlayEnemies.Count, scanned.Count, strategicAutoPlayScannable.Count(enemy => !scanned.Contains(enemy)),
+        return new(EncounterId, strategicAutoPlayEnemies.Count, known - previouslyKnown, strategicAutoPlayScannable.Count(model => !IsStrategicScanTypeKnown(model)),
             strategicAutoPlayDrawEntries.Count, strategicAutoPlayStocked.Count, missing, strategicAutoPlayMagicOwners.Count, strategicAutoPlayDrawOwners.Count)
         {
             DrawStockCapped = strategicAutoPlayStockCapped.Count,
-            DrawNoSuccessfulRoll = strategicAutoPlayDrawResisted.Count(entry => !strategicAutoPlayDrawable.Contains(entry) && !strategicAutoPlayGathered.Contains(entry) && !strategicAutoPlayStockCapped.Contains(entry))
+            DrawNoSuccessfulRoll = strategicAutoPlayDrawResisted.Count(entry => !strategicAutoPlayDrawable.Contains(entry) && !strategicAutoPlayGathered.Contains(entry) && !strategicAutoPlayStockCapped.Contains(entry)),
+            EncounteredScanTypes = strategicAutoPlayEnemyTypes.Count,
+            AlreadyKnownScanTypes = previouslyKnown,
+            NewlyScannedTypes = known - previouslyKnown,
+            UncoveredScanTypes = strategicAutoPlayEnemyTypes.Count - known
         };
     }
 
@@ -137,6 +147,10 @@ public sealed partial class BattleSession
         foreach (BattleCombatant enemy in livingEnemies)
         {
             strategicAutoPlayEnemies.Add(enemy.Id);
+            if (enemy.ModelId >= 0)
+            {
+                strategicAutoPlayEnemyTypes.Add(enemy.ModelId);
+            }
             strategicAutoPlayDrawEntries.UnionWith(enemy.NativeDrawSlots.Where(slot => slot.Id > 0).Select(slot => (enemy.Id, (int)slot.Id)));
         }
         strategicAutoPlayMagicOwners.UnionWith(allies.Where(actor => actor.IsActive && actor.Abilities.Contains(BattleAbility.Magic) && !IsPlayerCommandSealed(actor, 2)).Select(actor => actor.Id));
@@ -146,6 +160,7 @@ public sealed partial class BattleSession
         BattleCombatant[] ready = ReadyPlayerCommandOrder.Where(actor => GetGuardianForm(actor.Id) is null).ToArray();
         List<(string Enemy, int Spell)> cappedDraws = [];
         BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, out bool waitingToDraw);
+        BattleInput? scan = ObserveStrategicScanOptions(targets, available, ready, out bool waitingToScan);
         if (CanQueueNativeScanInput)
         {
             return new(BattleInputKind.ScanInput) { ScanButton = BattleScanButton.Confirm };
@@ -188,7 +203,6 @@ public sealed partial class BattleSession
             return urgent;
         }
 
-        BattleInput? scan = PlanStrategicScan(targets, available, ready, out bool waitingToScan);
         if (scan is not null)
         {
             return scan;
@@ -212,35 +226,46 @@ public sealed partial class BattleSession
         return BestStrategicOption(options) ?? WaitForStrategicTurn();
     }
 
-    private BattleInput? PlanStrategicScan(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, out bool waitingToScan)
+    private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;
+
+    private BattleInput? ObserveStrategicScanOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, out bool waitingToScan)
     {
-        BattleActionDefinition? scan = definition.ActionDefinitions.FirstOrDefault(action => action is { Ability: BattleAbility.Magic, Effect: BattleActionEffect.Scan, Available: true } && SupportsExpandedAction(action));
         waitingToScan = false;
-        if (scan is not null)
+        if (!targets.Any(target => (uint)target.ModelId < 160 && !IsStrategicScanTypeKnown(target.ModelId)))
         {
-            foreach (BattleCombatant target in targets)
+            return null;
+        }
+        BattleActionDefinition? scan = definition.ActionDefinitions.FirstOrDefault(action => action is { Ability: BattleAbility.Magic, Effect: BattleActionEffect.Scan, Available: true } && SupportsExpandedAction(action));
+        if (scan is null)
+        {
+            return null;
+        }
+        BattleInput? next = null;
+        BattleCombatant[] casters = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && GetAvailableMagicCasts(actor.Id, scan.Id) > 0).ToArray();
+        foreach (BattleCombatant target in targets)
+        {
+            int model = target.ModelId;
+            if ((target.NativeCombatantFlags & 0x2000) != 0 || (uint)model >= 160 || IsStrategicScanTypeKnown(model) || NativeActionReflects(target, scan.NativeAction!))
             {
-                if ((target.NativeCombatantFlags & 0x2000) != 0 || target.ModelId is < 0 or >= 160 ||
-                    ScanKnowledge.Observations.Any(observation => observation.Observer == BattleObserverSide.Party && observation.TargetId == target.Id) ||
-                    NativeActionReflects(target, scan.NativeAction!))
-                {
-                    continue;
-                }
-                BattleCombatant[] casters = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) &&
-                    GetAvailableMagicCasts(actor.Id, scan.Id) > 0 && IsValidSelectedActionTarget(actor, scan, target)).ToArray();
-                if (casters.Length != 0)
-                {
-                    strategicAutoPlayScannable.Add(target.Id);
-                }
-                if (casters.FirstOrDefault(ready.Contains) is { } caster)
-                {
-                    return StrategicAction(caster, target, scan.Ability, scan.Id);
-                }
-                waitingToScan |= casters.Length != 0;
+                continue;
+            }
+            bool pending = ActiveAction is { Ability: BattleAbility.Magic } active && IsCurrentScan(active.ActorId, active.TargetId, active.ActionId, model) ||
+                actions.Any(action => action.Ability == BattleAbility.Magic && IsCurrentScan(action.ActorId, action.TargetId, action.ActionId, model));
+            BattleCombatant[] valid = casters.Where(actor => IsValidSelectedActionTarget(actor, scan, target)).ToArray();
+            if (pending || valid.Length != 0)
+            {
+                strategicAutoPlayScannable.Add(model);
+                waitingToScan = true;
+            }
+            if (next is null && !pending && valid.FirstOrDefault(ready.Contains) is { } caster)
+            {
+                next = StrategicAction(caster, target, scan.Ability, scan.Id);
             }
         }
+        return next;
 
-        return null;
+        bool IsCurrentScan(string actor, string target, int action, int model) =>
+            action == scan.Id && byId[actor].IsPlayer && byId[target] is { IsPlayer: false } recipient && recipient.ModelId == model;
     }
 
     private BattleInput? ObserveStrategicDrawOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, List<(string Enemy, int Spell)> cappedDraws, out bool waitingToDraw)
@@ -353,7 +378,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => IsSmartSpell(action) && SupportsExpandedAction(action)))
+        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action.Effect != BattleActionEffect.Scan && IsSmartSpell(action) && SupportsExpandedAction(action)))
         {
             foreach (BattleCombatant source in enemies.Where(enemy => enemy.NativeDrawSlots.Any(slot => slot.Id == spell.Id)))
             {

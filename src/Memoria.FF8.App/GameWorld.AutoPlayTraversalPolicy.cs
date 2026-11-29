@@ -454,6 +454,32 @@ internal static class AutoPlayTraversalPolicy
         return passages.FirstOrDefault(canApproach);
     }
 
+    // NG-137: Continue the original Fire Cavern entrance and qualification after Quistis joins.
+    internal static bool WantsFireCavernEntrance(int story, bool quistisPresent) => quistisPresent && story is >= 17 and < 30;
+
+    internal static string? FireCavernExamPassage(int field, int story, NativeExamTimerState? timer, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> canApproach)
+    {
+        if (story is < 17 or >= 30)
+        {
+            return null;
+        }
+        if (field == 136 && story < 20)
+        {
+            return canApproach("136:line:9") ? "136:line:9" : null;
+        }
+        if (field == 129 && !CanEnterField(129, 131, story, timer))
+        {
+            return new[] { "129:talk:9", "129:talk:10" }.FirstOrDefault(canApproach);
+        }
+        int destination = field switch
+        {
+            136 => 129,
+            129 => 131,
+            _ => -1
+        };
+        return destination < 0 ? null : targets.FirstOrDefault(target => target.DestinationField == destination && canApproach(target.CoverageId))?.CoverageId;
+    }
+
     internal static string? BalambStationPassage(string visitKey)
     {
         // NG-125: Reuse the ordinary exits even when their survey is complete.

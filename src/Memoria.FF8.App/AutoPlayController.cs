@@ -1060,9 +1060,17 @@ internal sealed partial class AutoPlayController
         }
         string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproach);
         string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproach);
-        string? gardenOpening = StrategicCombatEnabled && ReadStoryWord(session.State) == 17
-            ? AutoPlayTraversalPolicy.GardenOpeningPassage(visit, IsQuistisInOpeningParty(), CanApproach) : null;
-        string? departure = gardenOpening ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
+        string? openingPassage = null;
+        if (StrategicCombatEnabled)
+        {
+            bool quistisPresent = IsQuistisInOpeningParty();
+            openingPassage = AutoPlayTraversalPolicy.GardenOpeningPassage(visit, quistisPresent, CanApproach);
+            if (openingPassage is null && AutoPlayTraversalPolicy.WantsFireCavernEntrance(ReadStoryWord(session.State), quistisPresent))
+            {
+                openingPassage = AutoPlayTraversalPolicy.FireCavernExamPassage(world.Events.FieldId, ReadStoryWord(session.State), world.Events.ExamTimer, targets, CanApproach);
+            }
+        }
+        string? departure = openingPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         if ((StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure)) is { } progressionPassage && next?.Event.Id != progressionPassage.Event.Id)
         {
             next = progressionPassage;
@@ -1887,7 +1895,7 @@ internal sealed partial class AutoPlayController
         run.ActiveAvailabilityFingerprint = null;
         run.SceneFrames = 0;
         SaveLocationEntry();
-        AutoPlayPlanStep? cavern = StrategicCombatEnabled && visit == "world:17" && session.State.FieldId == 159 && IsQuistisInOpeningParty()
+        AutoPlayPlanStep? cavern = StrategicCombatEnabled && AutoPlayTraversalPolicy.WantsFireCavernEntrance(ReadStoryWord(session.State), IsQuistisInOpeningParty())
             ? targets.Where(target => target.DestinationField == 136).Select(target => AvailableProgressionPassage(visit, target.Id)).FirstOrDefault(passage => passage is not null) : null;
         AutoPlayPlanStep next = cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");
         UpdateExhaustedSurveyTarget(run, next.RefreshVisitKey);

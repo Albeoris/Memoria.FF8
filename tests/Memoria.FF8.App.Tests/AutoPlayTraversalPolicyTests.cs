@@ -1,3 +1,6 @@
+using Albeoris.Games.FF8.Jsm;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -23,6 +26,37 @@ public sealed class AutoPlayTraversalPolicyTests
     public void GuardFieldRequiresItsOriginalQualificationScene(int story, bool expected)
     {
         Assert.Equal(expected, AutoPlayTraversalPolicy.CanEnterField(136, 129, story, null));
+    }
+
+    [Fact]
+    public void FireCavernExamFollowsInstalledQualificationAndGuardEntrances()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        FieldAssets exterior = game.LoadField(136);
+        FieldAssets guards = game.LoadField(129);
+        Assert.Equal("bdview1", exterior.Name);
+        Assert.Equal("bdenter1", guards.Name);
+        JsmProgram qualification = JsmProgram.Read(exterior.Jsm);
+        Assert.Equal(Jsm.Opcode.SETLINE, qualification.Operations[243].Opcode);
+        Assert.Equal(Jsm.Opcode.SETLINE, qualification.Operations[336].Opcode);
+        AutoPlayTarget outerGateway = Gateway(exterior, 129);
+        AutoPlayTarget innerGateway = Gateway(guards, 131);
+        AutoPlayTarget worldExit = new("136:line:12:0:0", AutoPlayTargetKind.Contact, 0, 0, 0, 0);
+
+        Assert.True(AutoPlayTraversalPolicy.WantsFireCavernEntrance(17, quistisPresent: true));
+        Assert.False(AutoPlayTraversalPolicy.WantsFireCavernEntrance(17, quistisPresent: false));
+        Assert.False(AutoPlayTraversalPolicy.WantsFireCavernEntrance(30, quistisPresent: true));
+        Assert.Equal("136:line:9", AutoPlayTraversalPolicy.FireCavernExamPassage(136, 17, null, [worldExit], _ => true));
+        Assert.Null(AutoPlayTraversalPolicy.FireCavernExamPassage(136, 17, null, [worldExit], id => id == worldExit.CoverageId));
+        Assert.Equal(outerGateway.CoverageId, AutoPlayTraversalPolicy.FireCavernExamPassage(136, 20, null, [worldExit, outerGateway], _ => true));
+        Assert.Equal("129:talk:10", AutoPlayTraversalPolicy.FireCavernExamPassage(129, 20, null, [innerGateway], id => id != "129:talk:9"));
+        Assert.Equal(innerGateway.CoverageId, AutoPlayTraversalPolicy.FireCavernExamPassage(129, 21, NativeExamTimerState.FromReachedSet(2400), [innerGateway], _ => true));
+
+        static AutoPlayTarget Gateway(FieldAssets source, int destination)
+        {
+            int index = source.Information!.Gateways.Select((gateway, index) => (gateway, index)).First(item => item.gateway.Defined && item.gateway.DestinationField == destination).index;
+            return new($"{source.Id}:gateway:{index}:0:0", AutoPlayTargetKind.Gateway, 0, 0, 0, 0, DestinationField: destination);
+        }
     }
 
     [Fact]

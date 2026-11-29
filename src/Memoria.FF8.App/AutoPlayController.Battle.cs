@@ -130,9 +130,9 @@ internal sealed partial class AutoPlayController
             world.ApplyBattleInput(input);
             if (!ReferenceEquals(world.Battle, active))
             {
-                if (input.Kind == BattleInputKind.Return && active.Outcome == BattleOutcome.Victory)
+                if (input.Kind == BattleInputKind.Return)
                 {
-                    RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
+                    SaveBattleReturn(world, active.Outcome);
                 }
                 run.LastProgressStep = run.Steps;
                 ResetIdleDeadline();
@@ -157,6 +157,20 @@ internal sealed partial class AutoPlayController
             }
         }
         return true;
+    }
+
+    private void SaveBattleReturn(GameWorld world, BattleOutcome outcome)
+    {
+        string? previousBundle = latestBundleManifest;
+        if (outcome == BattleOutcome.Victory)
+        {
+            RetainPreparationCheckpoint("after-first-battle", () => CaptureState(world));
+        }
+        if (StrategicCombatEnabled && previousBundle == latestBundleManifest && !session.HasActiveBattle && session.State.NativeGameOver is null &&
+            session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
+        {
+            SaveBundle($"battle-return-{run.Steps:D10}", CaptureState(world));
+        }
     }
 
     internal static BattleInput PlanBattleInput(BattleSession active)
