@@ -399,6 +399,8 @@ internal sealed partial class AutoPlayController
             imported.Add(source, filename);
             return filename;
         }
+        ImportInputSearch(saved, directory, ImportCheckpoint, document.RootElement);
+        RetireExhaustedForwardInputChoices(saved, saved.InputSearch is { } inputSearch ? saved.InputSearchHistory.Append(inputSearch) : saved.InputSearchHistory);
         foreach (AutoPlayChoiceCoverage choice in saved.Coverage.Choices)
         {
             foreach (string scope in choice.PolicyCheckpoints.Keys.ToArray())
@@ -426,7 +428,6 @@ internal sealed partial class AutoPlayController
                 }
             }
         }
-        ImportInputSearch(saved, directory, ImportCheckpoint, document.RootElement);
         saved.PrimaryContinuation = ImportCheckpoint(saved.PrimaryContinuation);
         saved.ActiveBeforeCheckpoint = ImportCheckpoint(saved.ActiveBeforeCheckpoint);
         ReconcileRestoredTravelVariant(saved);
@@ -2322,6 +2323,7 @@ internal sealed partial class AutoPlayController
 
     private bool FinishChoices(bool controlReturnRecorded = false)
     {
+        AutoPlayInputSearch? returningInputSearch = run.InputSearch is { Closed: false } search ? search : null;
         CompleteInputSearchAtControlReturn();
         if (run.SceneChoices.Count != 0)
         {
@@ -2347,6 +2349,10 @@ internal sealed partial class AutoPlayController
                 planner.CompleteChoiceAtControlReturn(key, continuation);
             }
             run.SceneChoices.Clear();
+        }
+        if (returningInputSearch is { Closed: true })
+        {
+            RetireExhaustedForwardInputChoices(run, [returningInputSearch]);
         }
         if (KeepCurrentChoiceContinuation())
         {

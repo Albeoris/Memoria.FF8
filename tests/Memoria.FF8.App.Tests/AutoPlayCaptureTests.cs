@@ -175,14 +175,25 @@ public sealed class AutoPlayCaptureTests(ITestOutputHelper output)
         try
         {
             AutoPlayRunState original = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllText(fixture), AutoPlayController.JsonOptions)!;
-            int expectedField = GameSession.ReadSnapshotProjection<FieldProjection>(Path.GetFullPath(original.Snapshot!, Path.GetDirectoryName(fixture)!)).FieldId;
+            string originalSnapshot = Path.GetFullPath(original.Snapshot!, Path.GetDirectoryName(fixture)!);
+            int expectedField = GameSession.ReadSnapshotProjection<FieldProjection>(originalSnapshot).FieldId;
             GameSession session = GameSession.CreateColdProcess();
             AutoPlayController controller = new(session, () => throw new InvalidOperationException(), session.Restore, directory);
             controller.ResumeFrom(fixture);
             string importedManifest = Assert.Single(Directory.GetFiles(directory, "latest.run.json", SearchOption.AllDirectories));
             AutoPlayRunState imported = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllText(importedManifest), AutoPlayController.JsonOptions)!;
             Assert.Equal(original.Steps, imported.Steps);
-            Assert.Equal(expectedField, GameSession.Load(Path.Combine(Path.GetDirectoryName(importedManifest)!, imported.Snapshot!)).FieldId);
+            GameState restored = GameSession.Load(Path.Combine(Path.GetDirectoryName(importedManifest)!, imported.Snapshot!));
+            Assert.Equal(expectedField, restored.FieldId);
+            if (original.ForwardOnlyDialogue)
+            {
+                GameState source = GameSession.Load(originalSnapshot);
+                Assert.Equal(source.EventState?.GetProperty("Frame").GetInt64(), restored.EventState?.GetProperty("Frame").GetInt64());
+                Assert.Equal(source.GlobalRandom, restored.GlobalRandom);
+                Assert.Equal(source.CrtRandom, restored.CrtRandom);
+                Assert.Equal(source.AppliedBattleResultIds, restored.AppliedBattleResultIds);
+                Assert.Equal(original.InputSearchHistory.Count, imported.InputSearchHistory.Count);
+            }
             long bytes = Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
             output.WriteLine($"Imported capture: {bytes} bytes; {Directory.GetFiles(directory, "*", SearchOption.AllDirectories).Length} files; {imported.InputSearchHistory.Count} closed search ledgers.");
             Assert.True(bytes < 128L * 1024 * 1024);

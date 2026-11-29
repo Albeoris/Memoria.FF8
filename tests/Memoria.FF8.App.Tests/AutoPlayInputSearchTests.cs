@@ -9,6 +9,51 @@ public sealed class AutoPlayInputSearchTests
 {
     private static readonly ScriptedInputQuery Query = new(2, 3, 4, "KEYSCAN2", 3);
 
+    [Theory]
+    [InlineData("complete", true)]
+    [InlineData("exploratory", false)]
+    [InlineData("open", false)]
+    [InlineData("active", false)]
+    [InlineData("incomplete", false)]
+    [InlineData("different-guard", false)]
+    [InlineData("different-actor", false)]
+    [InlineData("different-mask", false)]
+    [InlineData("different-outcome", false)]
+    public void ForwardChoiceRetiresOnlyAfterItsObservedInputDomainReturnedControl(string scenario, bool retired)
+    {
+        AutoPlayInputSearchFrame frame = Frame("root");
+        frame.FieldId = 100;
+        frame.Context.Conditions = "same-guard";
+        frame.Trials.Add(new() { Selection = 0, Mask = 1, Sampled = true, SampledQuery = Query, Outcome = AutoPlayInputTrialOutcome.ControlReturn });
+        frame.Trials.Add(new() { Selection = 1, Mask = 2, Sampled = true, SampledQuery = scenario == "different-actor" ? new(5, 3, 4, "KEYSCAN2", 3) : Query,
+            Outcome = scenario == "different-outcome" ? AutoPlayInputTrialOutcome.Pending : AutoPlayInputTrialOutcome.ControlReturn });
+        var search = new AutoPlayInputSearch { Closed = scenario != "open", Frames = [frame] };
+        var state = new AutoPlayRunState { ForwardOnlyDialogue = scenario != "exploratory", InputSearch = search };
+        state.InputSearchChoiceKeys.Add(frame.Key);
+        state.ScriptedChoiceInputs.Add(frame.Key, scenario == "different-mask" ? new("observed", [1, 3], [Query]) { ObservedQueriesProven = true } : frame.Input!);
+        state.Coverage.Choices.Add(new()
+        {
+            Key = frame.Key,
+            OptionCount = 2,
+            CompletedOptions = scenario == "incomplete" ? [0] : [0, 1],
+            ActiveOption = scenario == "active" ? 1 : null,
+            InputCheckpointPrepared = true,
+            BeforeCheckpoint = "before.json",
+            ContinuationCheckpoint = "continuation.json",
+            BeforeContext = new() { Conditions = scenario == "different-guard" ? "other-guard" : "same-guard", BeforeCheckpoint = "context.json" }
+        });
+
+        AutoPlayController.RetireExhaustedForwardInputChoices(state, [search]);
+
+        var choice = Assert.Single(state.Coverage.Choices);
+        Assert.Equal(retired, choice.Finished);
+        Assert.Equal(retired ? null : "before.json", choice.BeforeCheckpoint);
+        Assert.Equal(retired ? null : "continuation.json", choice.ContinuationCheckpoint);
+        Assert.Equal(retired ? null : "context.json", choice.BeforeContext?.BeforeCheckpoint);
+        Assert.Equal(scenario == "incomplete" ? new[] { 0 } : new[] { 0, 1 }, choice.CompletedOptions);
+        Assert.Equal(2, frame.Trials.Count);
+    }
+
     [Fact]
     public void ConfirmedLossDefersNeutralPromptUntilAncestorPhysicalAlternativesAreExhausted()
     {

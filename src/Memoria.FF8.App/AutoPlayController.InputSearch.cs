@@ -134,6 +134,11 @@ internal sealed partial class AutoPlayController
         AutoPlayChoiceCoverage choice = run.Coverage.Choices.Single(item => item.Key == key);
         if (choice.BeforeCheckpoint is null)
         {
+            if (run.ForwardOnlyDialogue && input is not null)
+            {
+                // An actual new input occurrence still owns its own recovery checkpoint.
+                choice.Finished = false;
+            }
             planner.RegisterChoiceCheckpoint(key, checkpoint);
             choice.InputCheckpointPrepared = frame.Prepared;
             choice.BeforeSelections = frame.BeforeSelections?.ToList();
@@ -538,6 +543,55 @@ internal sealed partial class AutoPlayController
             }
         }
         search.Closed = true;
+    }
+
+    internal static void RetireExhaustedForwardInputChoices(AutoPlayRunState state, IEnumerable<AutoPlayInputSearch> searches)
+    {
+        if (!state.ForwardOnlyDialogue || state.InputSearch is { Closed: false } || state.InputSearchHistory.Any(search => !search.Closed))
+        {
+            return;
+        }
+
+        var frames = searches.Where(search => search.Closed).SelectMany(search => search.Frames).Where(frame => frame.Prepared && frame.Input is { ObservedQueriesProven: true }).ToLookup(frame => frame.Key, StringComparer.Ordinal);
+        foreach (AutoPlayChoiceCoverage choice in state.Coverage.Choices)
+        {
+            if (choice.Finished || choice.ActiveOption is not null || choice.BeforeCheckpoint is null || choice.ContinuationCheckpoint is null ||
+                choice.BeforeContext is not { } context || !choice.InputCheckpointPrepared || choice.SupersededInputDomain is not null ||
+                choice.ReplayDeferredReason is not null || choice.PolicyExhausted || choice.PolicyScope is not null ||
+                choice.PolicyDeferredOptions.Count != 0 || choice.PolicyCheckpoints.Count != 0 || state.SceneChoices.Contains(choice.Key) ||
+                !state.InputSearchChoiceKeys.Contains(choice.Key) || !state.ScriptedChoiceInputs.TryGetValue(choice.Key, out ScriptedInputMetadata? input) ||
+                !input.ObservedQueriesProven || input.Queries.Count == 0 || choice.FirstOption != 0 || choice.OptionCount != input.Masks.Count ||
+                choice.OptionCount <= 0 || !choice.CompletedOptions.ToHashSet().SetEquals(Enumerable.Range(0, choice.OptionCount)))
+            {
+                continue;
+            }
+
+            var credited = frames[choice.Key]
+                .Where(frame => choice.Key == $"input:{frame.FieldId}:{input.Fingerprint}" && frame.Input!.Fingerprint == input.Fingerprint &&
+                    frame.Input.Masks.SequenceEqual(input.Masks) && frame.Input.Queries.SequenceEqual(input.Queries) &&
+                    MatchesInputReplayContext(frame.Context, context) &&
+                    (frame.BeforeSelections ?? []).SequenceEqual(choice.BeforeSelections ?? []))
+                .SelectMany(frame => frame.Trials)
+                .Where(trial => trial.Sampled && trial.Outcome == AutoPlayInputTrialOutcome.ControlReturn && trial.Selection >= 0 &&
+                    trial.Selection < input.Masks.Count && trial.Mask == input.Masks[trial.Selection] &&
+                    trial.SampledQuery is { } query && input.Queries.Contains(query))
+                .Select(trial => trial.Selection).ToHashSet();
+            if (credited.Count == choice.OptionCount)
+            {
+                choice.Finished = true;
+                choice.BeforeCheckpoint = null;
+                choice.ContinuationCheckpoint = null;
+                choice.BeforeContext = null;
+            }
+        }
+    }
+
+    private static bool MatchesInputReplayContext(AutoPlayInputSearchContext first, AutoPlayInputSearchContext second)
+    {
+        return first.Visit == second.Visit && first.Navigation == second.Navigation && first.NavigationSource == second.NavigationSource && first.Event == second.Event &&
+            first.Field == second.Field && first.Story == second.Story && first.ObjectId == second.ObjectId && first.Conditions == second.Conditions &&
+            first.Target == second.Target && first.AbsenceGuard == second.AbsenceGuard && first.Availability == second.Availability &&
+            first.ObservedControlLoss == second.ObservedControlLoss && first.SceneChoices.SequenceEqual(second.SceneChoices);
     }
 
     private static string CheckpointHash(string path)
