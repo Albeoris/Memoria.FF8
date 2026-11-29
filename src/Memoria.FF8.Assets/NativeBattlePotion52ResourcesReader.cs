@@ -6,7 +6,12 @@ public static class NativeBattlePotion52ResourcesReader
 {
     public static NativeBattleCuragaResources Read(byte[] executable)
     {
-        return NativeBattleCuragaResourcesReader.Read(executable, 52);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleCuragaResources Read(IGameNativeMemorySource memory)
+    {
+        return NativeBattleCuragaResourcesReader.Read(memory, 52);
     }
 }
 
@@ -16,6 +21,6 @@ public sealed partial class GameAssets
 
     public NativeBattleCuragaResources ReadNativePotion52Resources()
     {
-        return nativePotion52Resources ??= NativeBattlePotion52ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+        return nativePotion52Resources ??= NativeBattlePotion52ResourcesReader.Read(ReadNativeMemory());
     }
 }
