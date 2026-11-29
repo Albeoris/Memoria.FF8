@@ -33,6 +33,71 @@ public sealed class SegmentPlaybackPositionTests
         Assert.True(energy > 0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TempoLookupPreservesOriginalIntervalArithmeticIncludingNegativeTicks(bool defaultTempo)
+    {
+        SegmentTempo[] changes = defaultTempo
+            ? [new(310, 77.07), new(80, 179.15), new(310, 89.21)]
+            : [new(310, 77.07), new(-144, 139.01), new(80, 179.15), new(310, 89.21), new(-32, 98.3)];
+        MusicSegment music = TempoSegment(false, changes);
+        foreach (int tick in new[] { int.MinValue, -145, -144, -143, -33, -32, -1, 0, 79, 80, 81, 309, 310, 311, 2345, int.MaxValue })
+        {
+            double seconds = 0;
+            int previous = 0;
+            double tempo = 120;
+            foreach (SegmentTempo change in music.Tempos)
+            {
+                if (change.Tick > tick)
+                {
+                    break;
+                }
+                seconds += (change.Tick - previous) * 60d / (tempo * MusicSegment.TicksPerQuarter);
+                previous = change.Tick;
+                tempo = change.BeatsPerMinute;
+            }
+            double expected = seconds + (tick - previous) * 60d / (tempo * MusicSegment.TicksPerQuarter);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(expected), BitConverter.DoubleToInt64Bits(music.SecondsAt(tick)));
+        }
+    }
+
+    [Fact]
+    public void SimultaneousTempoChangesPreserveLayeredNotesThroughLoopAndSeek()
+    {
+        DlsBank bank = AudioFixtures.Bank(regionCount: 2);
+        MusicSegment tied = TempoSegment(true, [new(768, 60), new(0, 120), new(768, 180)], [0, 768, 1000]);
+        MusicSegment effective = TempoSegment(true, noteStarts: [0, 768, 1000]);
+        SegmentSynthesizer live = new(bank);
+        SegmentSynthesizer control = new(bank);
+        Assert.Equal(6, live.InspectInstrumentCoverage(tied).MatchedRegions);
+        live.Play(tied);
+        control.Play(effective);
+        Compare(live, control, 68000);
+        SegmentPlaybackPosition position = live.CapturePosition()!;
+        Assert.Equal(68000, position.Frames);
+        Assert.Equal(control.PositionSeconds, live.PositionSeconds);
+
+        SegmentSynthesizer restored = new(bank);
+        restored.PlayAtPosition(tied, position, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(live.PositionSeconds, restored.PositionSeconds);
+        Compare(live, restored, 1500);
+
+        static void Compare(SegmentSynthesizer first, SegmentSynthesizer second, int frames)
+        {
+            double energy = 0;
+            for (int frame = 0; frame < frames; frame++)
+            {
+                first.RenderFrame(out double left, out double right);
+                second.RenderFrame(out double secondLeft, out double secondRight);
+                Assert.Equal(BitConverter.DoubleToInt64Bits(left), BitConverter.DoubleToInt64Bits(secondLeft));
+                Assert.Equal(BitConverter.DoubleToInt64Bits(right), BitConverter.DoubleToInt64Bits(secondRight));
+                energy += Math.Abs(left) + Math.Abs(right);
+            }
+            Assert.True(energy > 0);
+        }
+    }
+
     [Fact]
     public void Cancelled_preroll_preserves_the_current_live_source()
     {
@@ -146,7 +211,7 @@ public sealed class SegmentPlaybackPositionTests
         }
     }
 
-    private static MusicSegment TempoSegment(bool loop)
+    private static MusicSegment TempoSegment(bool loop, SegmentTempo[]? changes = null, int[]? noteStarts = null)
     {
         byte[] header = Data(writer =>
         {
@@ -160,24 +225,27 @@ public sealed class SegmentPlaybackPositionTests
         byte[] tempos = Data(writer =>
         {
             writer.Write(16);
-            writer.Write(0);
-            writer.Write(0);
-            writer.Write(120d);
-            writer.Write(768);
-            writer.Write(0);
-            writer.Write(180d);
+            foreach (SegmentTempo change in changes ?? [new(0, 120), new(768, 180)])
+            {
+                writer.Write(change.Tick);
+                writer.Write(0);
+                writer.Write(change.BeatsPerMinute);
+            }
         });
         byte[] notes = Data(writer =>
         {
             writer.Write(20);
-            writer.Write(0);
-            writer.Write(3072);
-            writer.Write(0);
-            writer.Write((short)0);
-            writer.Write((byte)0x90);
-            writer.Write((byte)60);
-            writer.Write((byte)127);
-            writer.Write(new byte[3]);
+            foreach (int tick in noteStarts ?? [0])
+            {
+                writer.Write(tick);
+                writer.Write(3072);
+                writer.Write(0);
+                writer.Write((short)0);
+                writer.Write((byte)0x90);
+                writer.Write((byte)60);
+                writer.Write((byte)127);
+                writer.Write(new byte[3]);
+            }
         });
         return new MusicSegment(AudioFixtures.Form("RIFF", "DMSG", AudioFixtures.Chunk("segh", header), AudioFixtures.Form("LIST", "trkl", Track("tetr", 0x85, AudioFixtures.Chunk("tetr", tempos)), Track("seqt", 0x86, AudioFixtures.Chunk("seqt", AudioFixtures.Chunk("evtl", notes))))));
     }

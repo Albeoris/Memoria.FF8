@@ -11,6 +11,8 @@ public sealed record SegmentTimeSignature(int Tick, int BeatsPerMeasure, int Bea
 public sealed class MusicSegment
 {
     public const int TicksPerQuarter = 768;
+    private readonly SegmentTempo[] tempoChanges;
+    private readonly double[] tempoStarts;
     public int Length { get; }
     public int PlayStart { get; }
     public int LoopStart { get; }
@@ -130,7 +132,20 @@ public sealed class MusicSegment
             tempos.Add(new SegmentTempo(0, 120));
         }
         Events = events.OrderBy(e => e.Tick).ThenBy(e => e.Status == 0xc0 ? 0 : e.Status == 0x90 ? 2 : 1).ToArray();
-        Tempos = tempos.OrderBy(t => t.Tick).ToArray();
+        tempoChanges = tempos.OrderBy(t => t.Tick).ToArray();
+        Tempos = Array.AsReadOnly(tempoChanges);
+        tempoStarts = new double[tempoChanges.Length];
+        double seconds = 0;
+        int position = 0;
+        double currentTempo = 120;
+        for (int index = 0; index < tempoChanges.Length; index++)
+        {
+            SegmentTempo change = tempoChanges[index];
+            seconds = AddInterval(seconds, position, change.Tick, currentTempo);
+            tempoStarts[index] = seconds;
+            position = change.Tick;
+            currentTempo = change.BeatsPerMinute;
+        }
         if (timeSignatures.All(signature => signature.Tick > 0))
         {
             timeSignatures.Add(new SegmentTimeSignature(0, 4, 4));
@@ -260,19 +275,49 @@ public sealed class MusicSegment
 
     public double SecondsAt(int tick)
     {
-        double seconds = 0;
-        int position = 0;
-        double tempo = 120;
-        foreach (SegmentTempo change in Tempos)
+        int first = 0;
+        int end = tempoChanges.Length;
+        while (first < end)
         {
-            if (change.Tick > tick)
+            int middle = first + (end - first) / 2;
+            if (tempoChanges[middle].Tick <= tick)
             {
-                break;
+                first = middle + 1;
             }
-            seconds += (change.Tick - position) * 60d / (tempo * TicksPerQuarter);
-            position = change.Tick;
-            tempo = change.BeatsPerMinute;
+            else
+            {
+                end = middle;
+            }
         }
+        return SecondsInInterval(tick, first - 1);
+    }
+
+    internal double[] ReadEventStartSeconds()
+    {
+        double[] starts = new double[Events.Count];
+        int nextTempo = 0;
+        for (int index = 0; index < starts.Length; index++)
+        {
+            int tick = Events[index].Tick;
+            while (nextTempo < tempoChanges.Length && tempoChanges[nextTempo].Tick <= tick)
+            {
+                nextTempo++;
+            }
+            starts[index] = SecondsInInterval(tick, nextTempo - 1);
+        }
+        return starts;
+    }
+
+    private double SecondsInInterval(int tick, int tempoIndex)
+    {
+        return tempoIndex < 0
+            ? AddInterval(0, 0, tick, 120)
+            : AddInterval(tempoStarts[tempoIndex], tempoChanges[tempoIndex].Tick, tick, tempoChanges[tempoIndex].BeatsPerMinute);
+    }
+
+    // Keep the original operation order for sample-clock and PCM parity.
+    private static double AddInterval(double seconds, int position, int tick, double tempo)
+    {
         return seconds + (tick - position) * 60d / (tempo * TicksPerQuarter);
     }
 }

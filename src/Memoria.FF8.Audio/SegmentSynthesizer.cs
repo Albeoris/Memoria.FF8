@@ -83,7 +83,7 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
                 channel.Reset();
             }
             segment = music;
-            eventSeconds = music.Events.Select(e => music.SecondsAt(e.Tick)).ToArray();
+            eventSeconds = music.ReadEventStartSeconds();
             loopEndSeconds = music.SecondsAt(music.LoopEnd);
             loopStartSeconds = music.SecondsAt(music.LoopStart);
             lengthSeconds = music.SecondsAt(music.Length);
@@ -95,10 +95,10 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
             playing = true;
             while (eventIndex < music.Events.Count && music.Events[eventIndex].Tick < startPoint)
             {
-                SegmentEvent item = music.Events[eventIndex++];
-                if (item.Status != 0x90)
+                int index = eventIndex++;
+                if (music.Events[index].Status != 0x90)
                 {
-                    Dispatch(item);
+                    Dispatch(index);
                 }
             }
             ValidateInstruments(music);
@@ -320,7 +320,7 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
                 }
                 while (eventIndex < segment.Events.Count && eventSeconds[eventIndex] <= seconds)
                 {
-                    Dispatch(segment.Events[eventIndex++]);
+                    Dispatch(eventIndex++);
                 }
                 double send = 0;
                 for (int i = notes.Count - 1; i >= 0; i--)
@@ -354,8 +354,10 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
         right = (right + wetRight) * gain * systemGain;
     }
 
-    private void Dispatch(SegmentEvent item)
+    private void Dispatch(int index)
     {
+        MusicSegment music = segment!;
+        SegmentEvent item = music.Events[index];
         if ((uint)item.Channel >= channels.Length)
         {
             throw new NotSupportedException($"Performance channel {item.Channel} exceeds the shared synthesizer channel capacity.");
@@ -428,13 +430,13 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
                         prior.Release();
                     }
                 }
+                double duration = music.SecondsAt(item.Tick + item.Duration) - eventSeconds[index];
                 foreach (DlsRegion region in instrument.Regions.Where(r => key >= r.KeyLow && key <= r.KeyHigh && item.Data2 >= r.VelocityLow && item.Data2 <= r.VelocityHigh))
                 {
                     if (region.KeyGroup != 0)
                     {
                         notes.RemoveAll(n => n.Channel == item.Channel && n.Region.KeyGroup == region.KeyGroup);
                     }
-                    double duration = segment!.SecondsAt(item.Tick + item.Duration) - segment.SecondsAt(item.Tick);
                     notes.Add(new Note(item.Channel, key, item.Data2, duration, region));
                 }
                 break;

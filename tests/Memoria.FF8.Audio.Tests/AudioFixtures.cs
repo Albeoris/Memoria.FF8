@@ -5,12 +5,12 @@ namespace Memoria.FF8.Tests;
 
 internal static class AudioFixtures
 {
-    public static DlsBank Bank(int velocityLow = 1, int velocityHigh = 127, bool duplicateLocale = false, bool drum = false)
+    public static DlsBank Bank(int velocityLow = 1, int velocityHigh = 127, bool duplicateLocale = false, bool drum = false, int regionCount = 1)
     {
-        return new DlsBank(BankBytes(velocityLow, velocityHigh, duplicateLocale, drum));
+        return new DlsBank(BankBytes(velocityLow, velocityHigh, duplicateLocale, drum, regionCount));
     }
 
-    public static byte[] BankBytes(int velocityLow = 1, int velocityHigh = 127, bool duplicateLocale = false, bool drum = false)
+    public static byte[] BankBytes(int velocityLow = 1, int velocityHigh = 127, bool duplicateLocale = false, bool drum = false, int regionCount = 1)
     {
         byte[] format = Data(w =>
         {
@@ -63,10 +63,10 @@ internal static class AudioFixtures
         });
         byte[] instrument = Form("LIST", "ins ", Chunk("insh", Data(w =>
         {
-            w.Write(1);
+            w.Write(regionCount);
             w.Write(drum ? 0x80000000u : 0);
             w.Write(0);
-        })), Form("LIST", "lrgn", region), Form("LIST", "lart", Chunk("art1", art)));
+        })), Form("LIST", "lrgn", Enumerable.Repeat(region, regionCount).ToArray()), Form("LIST", "lart", Chunk("art1", art)));
         byte[] duplicateRegion = Form("LIST", "rgn ", Chunk("rgnh", Data(w =>
         {
             w.Write((ushort)0);
