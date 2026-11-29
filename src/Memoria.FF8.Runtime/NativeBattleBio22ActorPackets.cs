@@ -16,7 +16,7 @@ public static class NativeBattleBio22ActorPackets
         return new(unchecked((short)(vertex.X + dx)), vertex.Y, unchecked((short)(vertex.Z + dz)));
     }
 
-    public static NativeBattleBio22ActorDraw Emit89D780(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix mainCamera, NativeBattleCameraProjection projection, uint color40, short phase, short amplitude, short zsf3, short zsf4, NativeBattleEffectArena currentWork, int workOffset, NativeBattleModelTextureBinding? textureBinding = null, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    public static NativeBattleBio22ActorDraw Emit89D780(NativeBattleRawMesh mesh, IReadOnlyList<NativeBattleActionMatrix> bodyBones, NativeBattleActionMatrix mainCamera, NativeBattleCameraProjection projection, uint color40, short phase, short amplitude, short zsf3, short zsf4, NativeBattleEffectArena currentWork, int workOffset, NativeBattleModelTextureBinding? textureBinding = null, NativeBattlePilotVisualIdentity? pilotIdentity = null, int? retainedWorkLength = null)
     {
         mesh.Validate();
         mainCamera.Validate();
@@ -25,15 +25,38 @@ public static class NativeBattleBio22ActorPackets
         {
             throw new InvalidDataException("Native Bio actor vertex work exceeds its supplied current owner.");
         }
+        int retainedVertices = mesh.Vertices.Length;
+        NativeBattleVector[]? additionalVertices = null;
+        if (retainedWorkLength is int physicalLength)
+        {
+            if (physicalLength < workOffset || physicalLength > currentWork.LogicalLength || mesh.Vertices.Length > 0x1000)
+            {
+                throw new InvalidDataException("Native Bio actor vertex work exceeds its retained or indexed geometry extent.");
+            }
+            currentWork.ValidateExtent(physicalLength);
+            retainedVertices = Math.Min(retainedVertices, (physicalLength - workOffset) / 16);
+            if (retainedVertices < mesh.Vertices.Length)
+            {
+                // Replacement geometry can use all twelve face index bits. Its extra vertices only live during this draw.
+                additionalVertices = new NativeBattleVector[mesh.Vertices.Length - retainedVertices];
+            }
+        }
+        Span<byte> xyz = stackalloc byte[6];
         for (int index = 0; index < mesh.Vertices.Length; index++)
         {
             NativeBattleVector posed = NativeBattleCureActorPackets.TransformBone4607E0(mesh.Vertices[index], bodyBones);
             NativeBattleVector vertex = DeformVertex(posed, phase, amplitude);
-            byte[] xyz = new byte[6];
-            BinaryPrimitives.WriteInt16LittleEndian(xyz, vertex.X);
-            BinaryPrimitives.WriteInt16LittleEndian(xyz.AsSpan(2), vertex.Y);
-            BinaryPrimitives.WriteInt16LittleEndian(xyz.AsSpan(4), vertex.Z);
-            currentWork = currentWork.Write(checked(workOffset + index * 16 + 4), xyz);
+            if (index >= retainedVertices)
+            {
+                additionalVertices![index - retainedVertices] = vertex;
+            }
+            else
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(xyz, vertex.X);
+                BinaryPrimitives.WriteInt16LittleEndian(xyz[2..], vertex.Y);
+                BinaryPrimitives.WriteInt16LittleEndian(xyz[4..], vertex.Z);
+                currentWork = currentWork.Write(checked(workOffset + index * 16 + 4), xyz);
+            }
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocation = 0;
@@ -98,8 +121,12 @@ public static class NativeBattleBio22ActorPackets
                 {
                     throw new InvalidDataException("Native Bio actor face references an absent current work vertex.");
                 }
-                byte[] xyz = currentWork.Read(checked(workOffset + index * 16 + 4), 6);
-                return new(BinaryPrimitives.ReadInt16LittleEndian(xyz), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(xyz.AsSpan(4)));
+                if (index >= retainedVertices)
+                {
+                    return additionalVertices![index - retainedVertices];
+                }
+                byte[] position = currentWork.Read(checked(workOffset + index * 16 + 4), 6);
+                return new(BinaryPrimitives.ReadInt16LittleEndian(position), BinaryPrimitives.ReadInt16LittleEndian(position.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(position.AsSpan(4)));
             }
         }
         return new(currentWork, new(attempts.ToImmutable(), allocation));

@@ -145,7 +145,7 @@ public sealed partial class BattlePresentationProcess
                     {
                         meshIdentity = geometry.AuthoredMesh;
                     }
-                    NativeBattleBio22ActorDraw drawn = NativeBattleBio22ActorPackets.Emit89D780(geometry.Mesh, bones, main, projection, model.Color40 ?? throw new NotSupportedException("Native Bio body requires its actual color."), phase, amplitude, zsf3, zsf4, owner.Projected, 0, geometry.AlreadyRelocated ? null : geometry.Binding, NativeBattlePilotVisualLifetimes.Identity(22, actual.Task, meshIdentity));
+                    NativeBattleBio22ActorDraw drawn = NativeBattleBio22ActorPackets.Emit89D780(geometry.Mesh, bones, main, projection, model.Color40 ?? throw new NotSupportedException("Native Bio body requires its actual color."), phase, amplitude, zsf3, zsf4, owner.Projected, 0, geometry.AlreadyRelocated ? null : geometry.Binding, NativeBattlePilotVisualLifetimes.Identity(22, actual.Task, meshIdentity), retainedWorkLength: NativeBattleBio22ActorMemory.ProjectedLength);
                     owner = owner with { Projected = drawn.Work };
                     owner.Validate();
                     actual = actual with { Memory = actual.Memory with { Bio22ActorMemory = owner } };

@@ -47,6 +47,41 @@ public sealed class NativeBattleBio22ActorPacketTests
         Assert.Equal(new byte[] { 0xA5, 0xA5 }, written.Memory.Arena.Read(70, 2));
     }
 
+    [Theory]
+    [InlineData(1600)]
+    [InlineData(1663)]
+    public void Indexed_replacement_faces_use_callback_local_vertices_beyond_the_native_owner(int vertexCount)
+    {
+        const int retainedLength = NativeBattleBio22ActorMemory.ProjectedLength;
+        const int first = 1597;
+        NativeBattleRawVertex[] vertices = Enumerable.Repeat(new NativeBattleRawVertex(new(0, 0, 0), 0), vertexCount).ToArray();
+        vertices[first + 1] = new(new(64, 0, 0), 0);
+        vertices[^1] = new(new(0, 64, 0), 0);
+        byte[] face = Face(false).Bytes.ToArray();
+        BinaryPrimitives.WriteUInt16LittleEndian(face, first);
+        BinaryPrimitives.WriteUInt16LittleEndian(face.AsSpan(2), first + 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(face.AsSpan(4), checked((ushort)(vertexCount - 1)));
+        NativeBattleRawMesh mesh = new(vertices.ToImmutableArray(), [new(false, face.ToImmutableArray())]);
+        NativeBattleBio22ActorDraw expanded = Draw(NewOwner(), null);
+        NativeBattleBio22ActorDraw bounded = Draw(NewOwner(), retainedLength);
+
+        Assert.Single(bounded.Packets.Attempts);
+        Assert.Equal(NativeBattleTestSnapshots.Json(expanded.Packets), NativeBattleTestSnapshots.Json(bounded.Packets));
+        Assert.Equal(expanded.Work.Read((1600 - 1) * 16 + 4, 6), bounded.Work.Read((1600 - 1) * 16 + 4, 6));
+        (NativeBattleBio22ActorMemory.FromColdProcess() with { Projected = bounded.Work }).Validate();
+        Assert.Equal(retainedLength, bounded.Work.StoredLength);
+
+        static NativeBattleEffectArena NewOwner() => NativeBattleEffectArena.Clear().MarkUnknown(0, retainedLength);
+        NativeBattleBio22ActorDraw Draw(NativeBattleEffectArena work, int? limit) => NativeBattleBio22ActorPackets.Emit89D780(mesh, [Identity], Identity with { Z = 1024 }, Projection, 0xFF102030, 1024, 2048, 256, 256, work, 0, retainedWorkLength: limit);
+    }
+
+    [Fact]
+    public void Callback_local_vertices_cannot_exceed_the_native_face_index_domain()
+    {
+        NativeBattleRawMesh mesh = new(Enumerable.Repeat(new NativeBattleRawVertex(new(0, 0, 0), 0), 4097).ToImmutableArray(), []);
+        Assert.Throws<InvalidDataException>(() => NativeBattleBio22ActorPackets.Emit89D780(mesh, [Identity], Identity, Projection, 0, 0, 0, 256, 256, NativeBattleEffectArena.Clear(), 0, retainedWorkLength: NativeBattleBio22ActorMemory.ProjectedLength));
+    }
+
     [Fact]
     public void Rejected_quad_does_not_read_fourth_selector_or_allocate_any_prefix()
     {
