@@ -9,6 +9,95 @@ public sealed class AutoPlayInputSearchTests
 {
     private static readonly ScriptedInputQuery Query = new(2, 3, 4, "KEYSCAN2", 3);
 
+    [Fact]
+    public void ASpontaneousReturnPreservesOlderOptionReceiptsAndDiscardsOnlyTheUnsampledTail()
+    {
+        AutoPlayInputSearchFrame previous = Frame("previous");
+        AutoPlayInputSearchFrame pending = Frame("pending");
+        previous.Key = "sampled";
+        pending.Key = "unconsumed";
+        previous.Trials.Add(new() { Selection = 0, Mask = 1, Sampled = true, SampledQuery = Query, ChildId = pending.Id, Outcome = AutoPlayInputTrialOutcome.ReachedNewBoundary });
+        previous.ActiveTrial = 0;
+        pending.ParentId = previous.Id;
+        pending.ParentTrial = 0;
+        pending.Trials.Add(new() { Selection = 1, Mask = 2 });
+        pending.ActiveTrial = 0;
+        pending.BeforeSelections = [new(previous.Key, 0)];
+        var search = new AutoPlayInputSearch { Frames = [previous, pending], ActiveFrameId = pending.Id, TrialCount = 2 };
+        var state = new AutoPlayRunState { InputSearch = search, ActiveSelections = [new(previous.Key, 0), new(pending.Key, 1)] };
+        state.Coverage.Choices.Add(new() { Key = previous.Key, OptionCount = 2 });
+        state.Coverage.Choices.Add(new() { Key = pending.Key, OptionCount = 2, CompletedOptions = [0] });
+
+        Assert.Same(pending.Trials[0], AutoPlayController.DiscardUnsampledInputSelectionAtControlReturn(state));
+        AutoPlayController.CompleteInputSearchAtControlReturn(state);
+
+        Assert.True(search.Closed);
+        Assert.Equal(AutoPlayInputTrialOutcome.ControlReturn, previous.Trials[0].Outcome);
+        Assert.Equal(AutoPlayInputTrialOutcome.ControlReturnWithoutInput, pending.Trials[0].Outcome);
+        Assert.False(pending.Trials[0].Sampled);
+        Assert.Equal(pending.BeforeSelections, state.ActiveSelections);
+        Assert.Equal(previous.Key, Assert.Single(state.SceneChoices));
+        Assert.Null(state.Coverage.Choices[1].ActiveOption);
+        Assert.Equal(0, Assert.Single(state.Coverage.Choices[1].CompletedOptions));
+    }
+
+    [Theory]
+    [InlineData("prefix")]
+    [InlineData("trailing")]
+    [InlineData("mask")]
+    [InlineData("query")]
+    public void AnInconsistentPendingInputCannotBeReclassifiedAsASpontaneousReturn(string mismatch)
+    {
+        AutoPlayInputSearchFrame pending = Frame("pending");
+        var trial = new AutoPlayInputSearchTrial { Selection = 0, Mask = mismatch == "mask" ? 2 : 1, SampledQuery = mismatch == "query" ? Query : null };
+        pending.Trials.Add(trial);
+        pending.ActiveTrial = 0;
+        pending.BeforeSelections = [new("executed", 0)];
+        var search = new AutoPlayInputSearch { Frames = [pending], ActiveFrameId = pending.Id, TrialCount = 1 };
+        var state = new AutoPlayRunState { InputSearch = search, ActiveSelections = [new("executed", mismatch == "prefix" ? 1 : 0), new(pending.Key, mismatch == "trailing" ? 1 : 0)] };
+
+        Assert.Throws<InvalidDataException>(() => AutoPlayController.CompleteInputSearchAtControlReturn(state));
+        Assert.False(search.Closed);
+        Assert.Equal(AutoPlayInputTrialOutcome.Pending, trial.Outcome);
+        Assert.Equal(2, state.ActiveSelections.Count);
+    }
+
+    [Fact]
+    public void SelectedNativeControlReturnClosesItsUnsampledTrialInPlace()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.AutoPlayInputSearchTests.UnconsumedControlReturn");
+        AutoPlayRunState state = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(manifest), AutoPlayController.JsonOptions)!;
+        AutoPlayInputSearch search = Assert.IsType<AutoPlayInputSearch>(state.InputSearch);
+        AutoPlayController.ValidateInputSearchLedger(search);
+        AutoPlayInputSearchFrame frame = Assert.Single(search.Frames, candidate => candidate.Id == search.ActiveFrameId);
+        AutoPlayInputSearchTrial trial = frame.Trials[frame.ActiveTrial!.Value];
+        string directory = Path.GetDirectoryName(manifest)!;
+        AutoPlayController.ValidateImportedInputSearchCheckpoint(frame, directory);
+        ControlReturnProjection snapshot = GameSession.ReadSnapshotProjection<ControlReturnProjection>(Path.Combine(directory, state.Snapshot!));
+        Assert.True(snapshot.EventState.UserControlEnabled);
+        Assert.False(snapshot.EventState.TransitionRequested);
+        Assert.Equal(0, snapshot.FieldButtonInput.PhysicalHeld);
+        Assert.Equal(0, snapshot.FieldButtonInput.PendingPulse);
+        AutoPlayChoiceCoverage choice = state.Coverage.Choices.Single(candidate => candidate.Key == frame.Key);
+        int[] previousOptions = choice.CompletedOptions.ToArray();
+
+        AutoPlayController.CompleteInputSearchAtControlReturn(state);
+
+        Assert.True(search.Closed);
+        Assert.Equal(AutoPlayInputTrialOutcome.ControlReturnWithoutInput, trial.Outcome);
+        Assert.False(trial.Sampled);
+        Assert.Null(trial.SampledQuery);
+        Assert.Equal(previousOptions, choice.CompletedOptions);
+        Assert.DoesNotContain(frame.Key, state.SceneChoices);
+        Assert.Equal(frame.BeforeSelections, state.ActiveSelections);
+        AutoPlayController.RetireClosedSearchSnapshots(state);
+        AutoPlayController.ValidateInputSearchLedger(search);
+        Assert.Empty(frame.Checkpoint);
+    }
+
+    private sealed record ControlReturnProjection(NativeFieldButtonInput FieldButtonInput, NativeControlReturnProjection EventState);
+    private sealed record NativeControlReturnProjection(bool UserControlEnabled, bool TransitionRequested);
+
     [Theory]
     [InlineData("complete", true)]
     [InlineData("exploratory", false)]

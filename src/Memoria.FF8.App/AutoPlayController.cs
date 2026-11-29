@@ -2360,7 +2360,7 @@ internal sealed partial class AutoPlayController
     private bool FinishChoices(bool controlReturnRecorded = false)
     {
         AutoPlayInputSearch? returningInputSearch = run.InputSearch is { Closed: false } search ? search : null;
-        CompleteInputSearchAtControlReturn();
+        CompleteInputSearchAtControlReturn(run);
         if (run.SceneChoices.Count != 0)
         {
             if (!controlReturnRecorded)
@@ -2783,6 +2783,7 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
+        DiscardUnsampledInputSelectionAtControlReturn(run);
         string destination = session.State.Scene == SceneKind.WorldMap ? "world:" + session.State.Variables.GetValueOrDefault(256) : VisitKey();
         bool changedDestination = run.ActiveTravelRoute is { } route && route.DestinationVisitKey != destination;
         bool forwarded = run.ActiveTravelForwarded || ForwardedWorldGateway(run, session.State);

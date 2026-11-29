@@ -12,7 +12,8 @@ internal enum AutoPlayInputTrialOutcome
     ReturnedToObservedContext,
     ReachedNewBoundary,
     NativeLoss,
-    ControlReturn
+    ControlReturn,
+    ControlReturnWithoutInput
 }
 
 internal sealed class AutoPlayInputSearchTrial
@@ -505,42 +506,93 @@ internal sealed partial class AutoPlayController
         run.SceneFrames = 0;
     }
 
-    private void CompleteInputSearchAtControlReturn()
+    private static bool IsUnconsumedPhysicalTrial(AutoPlayInputSearchFrame frame, AutoPlayInputSearchTrial trial)
     {
-        if (run.InputSearch is not { Closed: false } search)
+        if (frame is not { Prepared: true, Input: { ObservedQueriesProven: true } input } ||
+            trial is not { Sampled: false, SampledQuery: null, NeutralReceipt: null, Loss: null, ChildId: null })
+        {
+            return false;
+        }
+        return trial.Selection >= 0 && trial.Selection < input.Masks.Count && trial.Mask == input.Masks[trial.Selection] ||
+            frame.IncludeNeutralInput && trial.Selection == input.Masks.Count && trial.Mask == 0;
+    }
+
+    internal static AutoPlayInputSearchTrial? DiscardUnsampledInputSelectionAtControlReturn(AutoPlayRunState state)
+    {
+        if (state.InputSearch is not { Closed: false } search ||
+            search.Frames.SingleOrDefault(candidate => candidate.Id == search.ActiveFrameId) is not { ActiveTrial: int active } frame ||
+            frame.Trials[active] is not { Outcome: AutoPlayInputTrialOutcome.Pending } trial || !IsUnconsumedPhysicalTrial(frame, trial))
+        {
+            return null;
+        }
+
+        IReadOnlyList<AutoPlayChoiceSelection>? prefix = frame.BeforeSelections;
+        List<AutoPlayChoiceSelection>? selections = state.ActiveSelections;
+        if (prefix is null && selections is null)
+        {
+            return trial;
+        }
+        if (prefix is null || selections is null || !prefix.SequenceEqual(selections.Take(prefix.Count)))
+        {
+            throw new InvalidDataException("An unsampled local input trial does not match its original executed selection prefix.");
+        }
+        if (selections.Count == prefix.Count)
+        {
+            return trial;
+        }
+        if (trial.Mask is not > 0 || selections.Count != prefix.Count + 1 ||
+            selections[^1] != new AutoPlayChoiceSelection(frame.Key, trial.Selection))
+        {
+            throw new InvalidDataException("An unsampled local input trial does not match the trailing pending selection.");
+        }
+        selections.RemoveAt(prefix.Count);
+        return trial;
+    }
+
+    internal static void CompleteInputSearchAtControlReturn(AutoPlayRunState state)
+    {
+        if (state.InputSearch is not { Closed: false } search)
         {
             return;
         }
+        AutoPlayInputSearchTrial? unconsumed = DiscardUnsampledInputSelectionAtControlReturn(state);
         AutoPlayInputSearchFrame? frame = search.Frames.SingleOrDefault(candidate => candidate.Id == search.ActiveFrameId);
         List<(AutoPlayInputSearchFrame Frame, AutoPlayInputSearchTrial Trial)> path = [];
         while (frame is not null && frame.ActiveTrial is int active)
         {
             AutoPlayInputSearchTrial trial = frame.Trials[active];
-            if ((!trial.Sampled && !HasNeutralInputSearchReceipt(frame, trial)) || trial.Outcome == AutoPlayInputTrialOutcome.NativeLoss)
+            if (!ReferenceEquals(trial, unconsumed))
             {
-                throw new InvalidDataException("A failed or unsampled local input trial cannot receive control-return coverage.");
+                if ((!trial.Sampled && !HasNeutralInputSearchReceipt(frame, trial)) || trial.Outcome == AutoPlayInputTrialOutcome.NativeLoss)
+                {
+                    throw new InvalidDataException("A failed or unsampled local input trial cannot receive control-return coverage.");
+                }
+                path.Add((frame, trial));
             }
-            trial.Outcome = AutoPlayInputTrialOutcome.ControlReturn;
-            path.Add((frame, trial));
             frame = search.Frames.SingleOrDefault(parent => parent.Id == frame.ParentId);
         }
         HashSet<string> credited = new(StringComparer.Ordinal);
         for (int index = path.Count - 1; index >= 0; index--)
         {
             (AutoPlayInputSearchFrame observed, AutoPlayInputSearchTrial trial) = path[index];
+            trial.Outcome = AutoPlayInputTrialOutcome.ControlReturn;
             if (HasNeutralInputSearchReceipt(observed, trial))
             {
                 continue;
             }
             if (credited.Add(observed.Key))
             {
-                AutoPlayChoiceCoverage choice = run.Coverage.Choices.Single(candidate => candidate.Key == observed.Key);
+                AutoPlayChoiceCoverage choice = state.Coverage.Choices.Single(candidate => candidate.Key == observed.Key);
                 choice.ActiveOption ??= trial.Selection;
-                if (!run.SceneChoices.Contains(observed.Key))
+                if (!state.SceneChoices.Contains(observed.Key))
                 {
-                    run.SceneChoices.Add(observed.Key);
+                    state.SceneChoices.Add(observed.Key);
                 }
             }
+        }
+        if (unconsumed is not null)
+        {
+            unconsumed.Outcome = AutoPlayInputTrialOutcome.ControlReturnWithoutInput;
         }
         search.Closed = true;
     }
@@ -701,6 +753,11 @@ internal sealed partial class AutoPlayController
                 if (trial.ChildId is string childId && (!frames.TryGetValue(childId, out AutoPlayInputSearchFrame? child) || child.ParentId != frame.Id || child.ParentTrial != index))
                 {
                     throw new InvalidDataException("A local input search trial has an invalid retained child edge.");
+                }
+                if (trial.Outcome == AutoPlayInputTrialOutcome.ControlReturnWithoutInput &&
+                    (!search.Closed || frame.Id != search.ActiveFrameId || index != frame.ActiveTrial || !IsUnconsumedPhysicalTrial(frame, trial)))
+                {
+                    throw new InvalidDataException("A control return without input requires its closed, unsampled terminal trial.");
                 }
             }
         }
