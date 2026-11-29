@@ -46,24 +46,44 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
             NativeBattleRetainedMemory original = registration.Memory;
             Assert.All(original.FieldTextureAnimations!.Planes!.Slots, slot => Assert.False(slot.Closed));
             NativeFieldRegisteredResource resource = Assert.Single(registration.State.Resources);
-            uint bank = BinaryPrimitives.ReadUInt32LittleEndian(original.FileStaging!.Read(resource.Address + 20, 4));
-            short destinationX = BinaryPrimitives.ReadInt16LittleEndian(original.FileStaging.Read(bank + 6, 2));
-            short destinationY = BinaryPrimitives.ReadInt16LittleEndian(original.FileStaging.Read(bank + 8, 2));
+            short destinationX;
+            short destinationY;
+            using (NativeFieldRegistrationMemory memory = new(original.FileStaging!, registration.State.MemoryLayout.MemoryStart, registration.State.MemoryLayout.MemoryEnd))
+            {
+                NativeFieldResourceCursor descriptor = resource.Resolve(memory.ReadResourcePointer(checked(0x1DCB0F0u + (uint)resource.Index * 4)));
+                NativeFieldResourceCursor bank = memory.ReadPointer(descriptor + 20);
+                destinationX = memory.ReadSigned16(bank + 6);
+                destinationY = memory.ReadSigned16(bank + 8);
+            }
             using GpuTestDevice device = new();
             using GpuTriangleRenderer gpu = new(device.Device);
+            BattleRenderTraceTiming backgroundTrace = new();
+            using GpuTriangleRenderer backgroundGpu = new(device.Device) { BattleTrace = backgroundTrace };
+            FieldRenderer backdrop = new(field, 960, 720) { TriangleRenderer = backgroundGpu };
+            Dictionary<int, int> backgroundStates = field.Background.Where(tile => tile.AnimationId != 255).GroupBy(tile => tile.AnimationId).ToDictionary(group => group.Key, group => group.First().AnimationState);
             List<object> captures = [];
             var open = Capture(ref original, "open");
+            backdrop.Render(backgroundStates, [], TimeSpan.Zero);
+            Assert.True(backgroundTrace.CompleteFrame().TextureUploadBytes > 0);
+            var expectedBackground = GpuTestDevice.Read(backgroundGpu.Target);
+            var backgroundPages = backgroundGpu.PresentedTextureImages.ToArray();
+            Assert.NotEmpty(backgroundPages);
+            backdrop.Render(backgroundStates, [], TimeSpan.Zero);
+            Assert.Equal(0, backgroundTrace.CompleteFrame().TextureUploadBytes);
+            long backgroundGeneration = host.Resources.Generation;
             NativeBattleRetainedMemory closed = NativeFieldRegistrationMachine.SetEyes532340(registration.State, original, 3, 0x200000, null, null).Memory;
             Assert.Equal((byte)2, closed.FieldTextureAnimations!.Planes!.Get(destinationX, destinationY).Pending);
             Assert.False(closed.FieldTextureAnimations.Planes.IsClosed(destinationX, destinationY));
             FieldModel closedModel = Bind(ref closed);
+            Assert.True(host.Resources.Generation > backgroundGeneration);
+            AssertStableBackground();
             Assert.True(closed.FieldTextureAnimations!.Planes!.IsClosed(destinationX, destinationY));
             ResourceTextureList closedMaterials = Assert.IsType<ResourceTextureList>(closedModel.Textures);
             Assert.Contains(Enumerable.Range(0, closedMaterials.Count), index => closedMaterials.GetTexture(index).Variants?.ContainsKey("eyes-closed") == true && packages.Any(package => closedMaterials.GetTexture(index).Provenance.StartsWith(package + "/", StringComparison.Ordinal)));
             var shut = Capture(ref closed, "closed");
             Assert.NotEqual(open.Cpu, shut.Cpu);
             Assert.NotEqual(open.Gpu, shut.Gpu);
-            NativeBattleRetainedMemory restored = JsonSerializer.Deserialize<NativeBattleRetainedMemory>(JsonSerializer.Serialize(closed))!;
+            NativeBattleRetainedMemory restored = Restore(closed);
             Assert.Equal(shut, Capture(ref restored, "closed-json-restored"));
             Enable(false);
             var disabled = Capture(ref restored, "closed-packages-disabled");
@@ -85,10 +105,11 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
             for (int callback = 0; callback < 40; callback++)
             {
                 byte countdown = live.FileStaging!.Read(instance + 102, 1)[0];
-                NativeBattleRetainedMemory independent = JsonSerializer.Deserialize<NativeBattleRetainedMemory>(JsonSerializer.Serialize(live))!;
+                NativeBattleRetainedMemory independent = Restore(live);
                 NativeBattleFieldResourceReloadResult next = NativeFieldRegistrationMachine.AdvanceEyes530810(registration.State, live, random);
                 NativeBattleFieldResourceReloadResult resumed = NativeFieldRegistrationMachine.AdvanceEyes530810(registration.State, independent, random);
-                Assert.Equal(JsonSerializer.Serialize(next), JsonSerializer.Serialize(resumed));
+                Assert.Equal(DetachedJson(next.Memory), DetachedJson(resumed.Memory));
+                Assert.Equal((next.CrtRandomBefore, next.CrtRandomAfter), (resumed.CrtRandomBefore, resumed.CrtRandomAfter));
                 live = next.Memory;
                 random = next.CrtRandomAfter;
                 if (countdown != 1)
@@ -104,6 +125,7 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
                 if (isClosed && !sawClosed || !isClosed && !sawOpen)
                 {
                     Assert.Equal(isClosed ? shut : open, Capture(ref live, isClosed ? "callback-closed" : "callback-open"));
+                    AssertStableBackground();
                 }
                 sawClosed |= isClosed;
                 sawOpen |= !isClosed;
@@ -114,7 +136,7 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
             if (EvidenceDirectory() is { } directory)
             {
                 File.WriteAllText(Path.Combine(directory, "remastered-eye-plane-rendering.json"), JsonSerializer.Serialize(new { scope = "Actual Remastered ONE/MCH component initialization, native explicit and automatic eye producers, registered resource publication and CPU/GPU field model rendering. No gameplay continuation or checkpoint migration.", field.Id, model = field.Models[3].TextureResourceName, field.NativeRegistration.ExecutableHash, destinationX, destinationY, callbacks, captures }, new JsonSerializerOptions { WriteIndented = true }));
-                File.WriteAllText(Path.Combine(directory, "remastered-eye-plane-component.json"), JsonSerializer.Serialize(new { registration.State, Memory = live, CrtRandom = random }));
+                File.WriteAllText(Path.Combine(directory, "remastered-eye-plane-component.json"), JsonSerializer.Serialize(new { registration.State, Memory = NativeBattleStorageSnapshots.Capture(live), CrtRandom = random }));
             }
 
             FieldModel Bind(ref NativeBattleRetainedMemory memory)
@@ -122,6 +144,15 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
                 NativeFieldTextureBinding binding = assets.BindNativeRegisteredTextureState(field, registration.State, memory.EffectMemory!.Textures!, memory.FieldTextureAnimations, 3);
                 memory = memory with { FieldTextureAnimations = binding.Animations };
                 return binding.Field.Models[3];
+            }
+
+            void AssertStableBackground()
+            {
+                backdrop.Render(backgroundStates, [], TimeSpan.Zero);
+                Assert.Equal(0, backgroundGpu.FrameTextureUploads);
+                Assert.Equal(0, backgroundTrace.CompleteFrame().TextureUploadBytes);
+                Assert.True(backgroundPages.ToHashSet(ReferenceEqualityComparer.Instance).SetEquals(backgroundGpu.PresentedTextureImages));
+                Assert.Equal(expectedBackground, GpuTestDevice.Read(backgroundGpu.Target));
             }
 
             (string Cpu, string Gpu) Capture(ref NativeBattleRetainedMemory memory, string phase)
@@ -165,7 +196,18 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
                 {
                     Assert.True(host.Mods.SetEnabled(package, enabled).Success);
                 }
-                Assert.True(host.Pump(force: true));
+                using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                timeout.CancelAfter(TimeSpan.FromMinutes(1));
+                while (host.Mods.IsReloadPending)
+                {
+                    timeout.Token.ThrowIfCancellationRequested();
+                    host.Pump(force: true);
+                    Assert.True(host.Mods.View.Outcome is ModUpdateOutcome.Updating or ModUpdateOutcome.Idle, string.Join(Environment.NewLine, host.Mods.View.Diagnostics.Select(diagnostic => diagnostic.Message)));
+                    if (host.Mods.IsReloadPending)
+                    {
+                        Thread.Sleep(5);
+                    }
+                }
             }
         }
         finally
@@ -185,6 +227,10 @@ public sealed class DemasterRemasteredEyePlaneInstalledTests
     }
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
+    private static string DetachedJson(NativeBattleRetainedMemory memory) => JsonSerializer.Serialize(NativeBattleStorageSnapshots.Capture(memory));
+
+    private static NativeBattleRetainedMemory Restore(NativeBattleRetainedMemory memory) => NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRetainedMemory>(DetachedJson(memory))!);
 
     private static string? EvidenceDirectory()
     {

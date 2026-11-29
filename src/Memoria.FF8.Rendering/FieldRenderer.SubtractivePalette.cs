@@ -8,8 +8,6 @@ public sealed partial class FieldRenderer
 {
     private readonly Dictionary<ushort, ushort> subtractivePaletteOwners = [];
     private readonly Dictionary<(PixelImage Image, FieldBackgroundIndexedSource? Source, ushort Clut), PixelImage> subtractiveImages = [];
-    private PixelImage[] subtractivePublishedSources = [];
-    private long subtractivePublicationGeneration = -1;
 
     // NG-092: Native field transitions set the retained alpha-palette shift on entry to285 and clear it on departure.
     private byte SubtractivePaletteShift => this.field.Id == 285 ? (byte)1 : (byte)0;
@@ -21,21 +19,6 @@ public sealed partial class FieldRenderer
 
     private void PrepareSubtractivePalettes(IEnumerable<TileRaster> visible)
     {
-        long generation = backgroundPublication?.Generation ?? 0;
-        if (subtractivePublicationGeneration != generation)
-        {
-            for (int index = 0; index < background.Length; index++)
-            {
-                BackgroundTile tile = background[index].Tile;
-                if (index < subtractivePublishedSources.Length && !ReferenceEquals(subtractivePublishedSources[index], tile.ResolvedImage) && tile.IndexedSource is { } source)
-                {
-                    subtractivePaletteOwners.Remove(source.TexturePage);
-                }
-            }
-            subtractivePublishedSources = background.Select(raster => raster.Tile.ResolvedImage).ToArray();
-            subtractiveImages.Clear();
-            subtractivePublicationGeneration = generation;
-        }
         Dictionary<ushort, ushort> selected = [];
         foreach (TileRaster raster in visible)
         {

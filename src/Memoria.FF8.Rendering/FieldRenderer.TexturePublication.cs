@@ -1,3 +1,4 @@
+using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
@@ -6,10 +7,53 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class FieldRenderer
 {
-    /// <summary>Prepare dependent background pages before the shared source generation is published.</summary>
-    public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed, long generation)
+    private PixelImage[] backgroundSources;
+
+    private bool RefreshBackgroundTextures()
     {
-        if (!background.Any(raster => raster.Tile.Texture?.TextureKey is { } key && changed.ContainsKey(key)))
+        long generation = backgroundPublication?.Generation ?? 0;
+        if (generation == backgroundTextureGeneration)
+        {
+            return false;
+        }
+        bool changed = false;
+        bool resized = false;
+        for (int index = 0; index < background.Length; index++)
+        {
+            TileRaster raster = background[index];
+            BackgroundTile tile = raster.Tile;
+            PixelImage image = tile.ResolvedImage;
+            if (!ReferenceEquals(backgroundSources[index], image))
+            {
+                backgroundSources[index] = image;
+                changed = true;
+                if (tile.IndexedSource is { } source)
+                {
+                    subtractivePaletteOwners.Remove(source.TexturePage);
+                }
+            }
+            if (image.Width != raster.SourceWidth || image.Height != raster.SourceHeight)
+            {
+                background[index] = CreateTileRaster(tile, Vector2.Zero, prepareSoftware: true);
+                resized = true;
+            }
+        }
+        if (changed)
+        {
+            backgroundAtlas.Clear();
+            subtractiveImages.Clear();
+        }
+        backgroundTextureGeneration = generation;
+        return resized;
+    }
+
+    /// <summary>Prepare dependent background pages before the shared source generation is published.</summary>
+    public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed, long generation) => PrepareTexturePublication(changed);
+
+    /// <summary>Prepare background pages for the pending replacement images.</summary>
+    public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed)
+    {
+        if (!background.Any(raster => raster.Tile.Texture?.TextureKey is { } key && changed.TryGetValue(key, out TextureValue? replacement) && !ReferenceEquals(raster.Tile.ResolvedImage, replacement.Image)))
         {
             return null;
         }
@@ -40,14 +84,12 @@ public sealed partial class FieldRenderer
         return new PreparedFieldTextures(atlas.Values.Select(region => region.Image).Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray(), backgroundAtlas.Values.Select(region => region.Image).Distinct<PixelImage>(ReferenceEqualityComparer.Instance).ToArray(), () =>
         {
             backgroundAtlas = atlas;
-            backgroundAtlasGeneration = generation;
             subtractiveImages.Clear();
             foreach (var pair in subtractive)
             {
                 subtractiveImages.Add(pair.Key, pair.Value);
             }
-            subtractivePublishedSources = sources;
-            subtractivePublicationGeneration = generation;
+            backgroundSources = sources;
         });
     }
 }

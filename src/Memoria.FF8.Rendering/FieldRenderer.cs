@@ -110,6 +110,7 @@ public sealed partial class FieldRenderer
         background = field.Background.Select(tile => CreateTileRaster(tile, Vector2.Zero, prepareSoftware: true)).ToArray();
         backgroundPublication = field.Background.Select(tile => tile.Texture).FirstOrDefault(texture => texture is not null);
         backgroundTextureGeneration = backgroundPublication?.Generation ?? 0;
+        backgroundSources = background.Select(raster => raster.Tile.ResolvedImage).ToArray();
         backgroundIndex = new(field.Background);
         backgroundFileOrder = Enumerable.Range(0, background.Length).ToArray();
         backgroundLayers = field.Background.Select(tile => tile.Layer).Distinct().ToArray();
@@ -173,20 +174,7 @@ public sealed partial class FieldRenderer
         moduleColors = backgroundModuleShades;
         this.actorScrollOffset = actorScrollOffset + jitter;
         bool layoutChanged = UpdateHorizontalViewport(cameraIndex, actorScrollOffset) || backgroundHardwareLayout != (TriangleRenderer is not null);
-        if (backgroundPublication is not null && backgroundPublication.Generation != backgroundTextureGeneration)
-        {
-            for (int index = 0; index < background.Length; index++)
-            {
-                TileRaster raster = background[index];
-                PixelImage image = raster.Tile.ResolvedImage;
-                if (image.Width != raster.SourceWidth || image.Height != raster.SourceHeight)
-                {
-                    background[index] = CreateTileRaster(raster.Tile, Vector2.Zero, prepareSoftware: true);
-                    layoutChanged = true;
-                }
-            }
-            backgroundTextureGeneration = backgroundPublication.Generation;
-        }
+        layoutChanged |= RefreshBackgroundTextures();
         if (!backgroundLayoutValid || interpolationChanged || layoutChanged || this.backgroundScrollOffsets.Count != nextOffsets.Count || nextOffsets.Any(pair => !this.backgroundScrollOffsets.TryGetValue(pair.Key, out Vector2 previous) || previous != pair.Value) || !SameWrapFrame(backgroundWrapFrame, nativeWrapFrame) || backgroundCameraIndex != cameraIndex || backgroundJitter != jitter || backgroundActorOffset != this.actorScrollOffset)
         {
             PrepareBackgroundRasters(nextOffsets, nativeWrapFrame, jitter, cameraIndex);

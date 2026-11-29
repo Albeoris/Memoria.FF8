@@ -5,5 +5,5 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
-    public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed, long generation) => renderer?.PrepareTexturePublication(changed, generation);
+    public PreparedFieldTextures? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed) => renderer?.PrepareTexturePublication(changed);
 }

@@ -9,7 +9,7 @@ internal sealed partial class RecreateGame
     {
         IReadOnlyDictionary<TextureKey, TextureValue> changed = candidate.TextureValues;
         List<TexturePublication> prepared = [];
-        var background = world?.PrepareTexturePublication(changed, resourceHost!.Resources.Generation + 1);
+        var background = world?.PrepareTexturePublication(changed);
         var previous = resourceHost!.Resources.CaptureTextureValues(changed.Keys);
         try
         {

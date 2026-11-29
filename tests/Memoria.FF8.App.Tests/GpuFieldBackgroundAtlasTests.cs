@@ -247,6 +247,50 @@ public sealed class GpuFieldBackgroundAtlasTests
     }
 
     [Fact]
+    public void Unrelated_texture_publications_keep_subtractive_pages_and_pixels_resident()
+    {
+        using InMemoryResourceSource source = new(new ResourceSourceDescriptor("atlas-validation", GameDataEdition.Classic, []));
+        ResourceService resources = new(source);
+        PixelImage opaque = Solid(2, 2, new(140, 160, 180, 255));
+        PixelImage subtractive = Solid(2, 2, new(100, 80, 60, 128));
+        TextureBuildContext tileContext = new(new(new ResourceKey("field/atlas"), "subtractive"), source.Descriptor, 1, "rgba", 16, 16, () => subtractive);
+        AssetHandle<TextureValue> tile = resources.GetTexture(tileContext);
+        TextureBuildContext actor = new(new(new ResourceKey("field/actor"), "eyes"), source.Descriptor, 1, "rgba", 2, 2, () => opaque);
+        _ = resources.GetTexture(actor);
+        TextureBuildContext ui = new(new(new ResourceKey("ui/menu"), "page"), source.Descriptor, 1, "rgba", 2, 2, () => opaque);
+        _ = resources.GetTexture(ui);
+        FieldRenderer renderer = Renderer(Field([Tile(0, 0, opaque) with { Z = 40 }, Tile(0, 0, subtractive) with { Texture = tile, Blend = true, BlendMode = MapBlendMode.Subtract }]));
+        using GpuTestDevice device = new();
+        BattleRenderTraceTiming trace = new();
+        using GpuTriangleRenderer gpu = new(device.Device) { BattleTrace = trace };
+        renderer.TriangleRenderer = gpu;
+        renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero);
+        Assert.True(trace.CompleteFrame().TextureUploadBytes > 0);
+        PixelImage page = Assert.Single(gpu.PresentedTextureImages);
+        Color[] expected = GpuTestDevice.Read(gpu.Target);
+        Assert.Null(renderer.PrepareTexturePublication(new Dictionary<TextureKey, TextureValue> { [tileContext.Key] = tile.Value with { Provenance = "metadata-only" } }));
+
+        foreach (TextureBuildContext input in new[] { actor, ui })
+        {
+            long generation = tile.Generation;
+            _ = resources.GetTexture(new(input.Key, input.Source, 2, input.Layout, 2, 2, () => Solid(2, 2, new(40, 100, 160, 255))));
+            Assert.True(tile.Generation > generation);
+            renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero);
+            Assert.Same(page, Assert.Single(gpu.PresentedTextureImages));
+            Assert.Equal(0, trace.CompleteFrame().TextureUploadBytes);
+            Assert.Equal(expected, GpuTestDevice.Read(gpu.Target));
+        }
+
+        _ = resources.GetTexture(new(tileContext.Key, source.Descriptor, 2, tileContext.Layout, 16, 16, () => Solid(2, 2, new(220, 200, 180, 128))));
+        renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero);
+        Assert.NotSame(page, Assert.Single(gpu.PresentedTextureImages));
+        Assert.True(trace.CompleteFrame().TextureUploadBytes > 0);
+        Assert.NotEqual(expected, GpuTestDevice.Read(gpu.Target));
+        renderer.TriangleRenderer = null;
+        AssertPixels(renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero), GpuTestDevice.Read(gpu.Target));
+    }
+
+    [Fact]
     public void Shared_publication_refreshes_same_size_and_resized_images_before_zero_scroll_software_switch()
     {
         using InMemoryResourceSource source = new(new ResourceSourceDescriptor("atlas-validation", GameDataEdition.Classic, []));

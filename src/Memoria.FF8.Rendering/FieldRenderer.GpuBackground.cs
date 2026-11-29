@@ -5,16 +5,13 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class FieldRenderer
 {
     private Dictionary<PixelImage, BackgroundAtlasRegion> backgroundAtlas = new(ReferenceEqualityComparer.Instance);
-    private long backgroundAtlasGeneration = -1;
-
     private BackgroundAtlasRegion GpuBackgroundRegion(PixelImage image)
     {
-        long generation = backgroundPublication?.Generation ?? 0;
-        if (backgroundAtlasGeneration != generation || !backgroundAtlas.ContainsKey(image))
+        if (backgroundAtlas.TryGetValue(image, out BackgroundAtlasRegion region))
         {
-            backgroundAtlas = BackgroundTextureAtlas.Build(BackgroundAtlasImages());
-            backgroundAtlasGeneration = generation;
+            return region;
         }
+        backgroundAtlas = BackgroundTextureAtlas.Build(BackgroundAtlasImages());
         return backgroundAtlas[image];
     }
 }
