@@ -10,7 +10,11 @@ public static class NativeBattleSnipeLaser302ResourcesReader
 {
     public static NativeBattleSnipeLaser302Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleSnipeLaser302Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 15)) != "mag276-301.tim\0")
         {
             throw new InvalidDataException("Snipe Laser requires its original initializer texture identity.");
@@ -24,5 +28,8 @@ public static class NativeBattleSnipeLaser302ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSnipeLaser302Resources? nativeSnipeLaser302Resources;
-    public NativeBattleSnipeLaser302Resources ReadNativeSnipeLaser302Resources() => nativeSnipeLaser302Resources ??= NativeBattleSnipeLaser302ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSnipeLaser302Resources ReadNativeSnipeLaser302Resources()
+    {
+        return nativeSnipeLaser302Resources ??= NativeBattleSnipeLaser302ResourcesReader.Read(ReadNativeMemory());
+    }
 }
