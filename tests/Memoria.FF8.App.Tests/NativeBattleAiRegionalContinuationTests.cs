@@ -44,6 +44,62 @@ public sealed class NativeBattleAiRegionalContinuationTests
     }
 
     [Fact]
+    public void OriginalRepeatChaseAcceptsStrategicCombatCommandsAfterTheBridgeWithdrawal()
+    {
+        string directory = TestResources.GameDirectory;
+        string manifest = TestResources.FixturePath("App.Tests.DolletRepeatChase.1");
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("memoria-dollet-chase-");
+        try
+        {
+            string isolated = temporary.FullName;
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameAssets assets = new(directory, resources: host.Resources, modelOverrides: host);
+            GameSession session = host.CreateColdSession();
+            using GameWorld world = new(session, directory, resources: host.Resources, sharedAssets: assets, modelOverrides: host);
+            AutoPlayController controller = new(session, () => world, session.Restore, isolated, fullBattlePlaythroughOverride: true) { StrategicCombat = true };
+            controller.ResumeFrom(manifest);
+            Assert.Equal(328, session.State.FieldId);
+            Assert.Equal((byte?)2, session.State.LastNativeBattle?.Result);
+            Assert.True(session.State.NativeBattleMemory?.AllocationControl?.PauseGate);
+            VerifyRepeatChase(controller, world);
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    private static void VerifyRepeatChase(AutoPlayController controller, GameWorld world)
+    {
+        for (int step = 0; step < 350 && world.Battle is null && controller.Running; step++)
+        {
+            controller.Advance(1);
+        }
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        Assert.Equal(151, world.Events.Frame);
+        Assert.Equal(27, battle.EncounterId);
+        Assert.Equal(BattleAtbMode.TurnBased, battle.Mode);
+        Assert.Equal(new NativeBattleAllocationControl(0, false, false), battle.NativeScriptState.AllocationControl);
+        Assert.Contains(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 92);
+        for (int step = 0; step < 450 && controller.Running; step++)
+        {
+            controller.Advance(1, active =>
+            {
+                active.Tick();
+                world.SynchronizeBattlePresentation();
+            });
+            if (battle.QueuedActions.Any(command => command.Ability == BattleAbility.Draw) || battle.ActiveAction?.Ability == BattleAbility.Draw)
+            {
+                return;
+            }
+        }
+        BattleSnapshot snapshot = battle.Capture();
+        string queued = string.Join(';', battle.QueuedActions.Select(entry => $"{entry.ActorId}:{entry.Ability}/{entry.ActionId}/stage{entry.ExpandedAiCallback?.Stage}"));
+        string tasks = string.Join(';', Enumerable.Range(0, snapshot.NativeScriptState.Tasks.Slots.Length).Where(snapshot.NativeScriptState.Tasks.Allocated).Select(index => $"{snapshot.NativeScriptState.Tasks.Slots[index].ReadDword(0):X}/{snapshot.NativeScriptState.Tasks.Slots[index].ReadWord(8)}"));
+        Assert.Fail($"No player Draw at {world.Events.Frame}/{battle.Frame}: {controller.Error}. Clock {snapshot.NativeClock}, ready mask {battle.Presentation?.Graphics.UiServices?.ReadyMask}, hold {snapshot.NativeScriptState.AllocationControl}, tasks {tasks}. Active {battle.ActiveAction?.ActorId}:{battle.ActiveAction?.Ability}/{battle.ActiveAction?.ActionId}; queued {queued}; events {string.Join(';', battle.Events.TakeLast(5).Select(item => $"{item.Kind}:{item.ActorId}:{item.Message}"))}.");
+    }
+
+    [Fact]
     public void Tower_removes_Wedges_queued_turn_and_continues_with_Elvoret()
     {
         string directory = TestResources.GameDirectory;
