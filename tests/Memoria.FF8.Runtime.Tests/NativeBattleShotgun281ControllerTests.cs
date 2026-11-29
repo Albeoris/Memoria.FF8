@@ -220,7 +220,7 @@ public sealed class NativeBattleShotgun281ControllerTests
     }
 
     [Fact]
-    public void Retirement_ignores_surviving_secondary_and_preserves_its_physical_bank_through_JSON_warm_entry()
+    public void Retirement_ignores_surviving_secondary_and_preserves_its_physical_bank_through_private_fork()
     {
         var frame = MainAt(13);
         (frame, uint impact) = Append(frame, Pools[2].Descriptor, 0x67E6B0);
@@ -230,8 +230,9 @@ public sealed class NativeBattleShotgun281ControllerTests
         Assert.Empty(frame.Effect.Pools);
         Assert.NotNull(frame.State.RootBankStorage);
         Assert.Equal(1, frame.Memory.Arena!.Read(0x1400, 1)[0] & 1);
-        frame = NativeBattleTestSnapshots.RestoreJson<NativeBattleShotgun281Frame>(NativeBattleTestSnapshots.Json(frame))!;
-        frame = Initialize(frame, Resources(), Inputs([]));
+        NativeBattleShotgun281Frame fork = NativeBattleStorageSnapshots.Fork(frame);
+        Assert.Equal(frame.Effect.Parameters, fork.Effect.Parameters);
+        frame = Initialize(fork, Resources(), Inputs([]));
         Assert.Single(frame.Effect.Pools);
         Assert.Equal(1, frame.Memory.Arena!.Read(0x1400, 1)[0] & 1);
     }

@@ -10,7 +10,11 @@ public static class NativeBattleShotgun281ResourcesReader
 {
     public static NativeBattleShotgun281Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleShotgun281Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag280.tim\0")
         {
             throw new InvalidDataException("Shotgun requires its original initializer texture identity.");
@@ -24,5 +28,5 @@ public static class NativeBattleShotgun281ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleShotgun281Resources? nativeShotgun281Resources;
-    public NativeBattleShotgun281Resources ReadNativeShotgun281Resources() => nativeShotgun281Resources ??= NativeBattleShotgun281ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleShotgun281Resources ReadNativeShotgun281Resources() => nativeShotgun281Resources ??= NativeBattleShotgun281ResourcesReader.Read(ReadNativeMemory());
 }

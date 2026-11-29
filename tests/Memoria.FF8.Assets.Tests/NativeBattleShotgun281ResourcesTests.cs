@@ -12,7 +12,14 @@ public sealed class NativeBattleShotgun281ResourcesTests
     public void Original_programmes_have_exact_workspaces_geometry_and_projected_sprites()
     {
         using GameAssets game = Open();
-        var resources = game.ReadNativeShotgun281Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([Effect])[Effect - 1];
+        NativeBattleShotgun281Resources resources = Assert.IsType<NativeBattleShotgun281Resources>(binding.Shotgun281Resources);
+        Assert.Equal(new NativeBattleEffectInitializerResource("mag280.tim", InitializerGlobal), binding.InitializerResource);
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag280.tim", initializer.Name);
+        Assert.Equal(TextureLength, initializer.Data.Length);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
         resources.Validate();
         Assert.Same(resources, game.ReadNativeShotgun281Resources());
         Assert.Equal(0x61B74u, resources.Sound);
