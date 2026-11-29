@@ -128,6 +128,34 @@ public sealed class NativeBattleEffect166ControllerTests
         Assert.Equal(age + 1, Read(step.Frame, RootBank).ReadWord(12));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Access_across_child_bank_end_preserves_bytes_knownness_and_resource_pointer(bool activeBank)
+    {
+        NativeBattleEffect166State state = NativeBattleEffect166State.FromUnknown();
+        NativeBattleEffect166Frame frame = Frame(0) with { State = state };
+        if (!activeBank)
+        {
+            frame = frame with { Effect = frame.Effect with { Pools = [], ReturnedDescriptor = 0 } };
+        }
+        uint address = SavedActorsAddress - 8;
+        Assert.Equal(ChildBank + ChildCount * ChildStride, address + 8);
+
+        NativeBattleResourcePointer pointer = new(null, 0x120000, 16);
+        NativeBattleEffectArena source = NativeBattleEffectArena.Clear().Write(0, [0, 0, 0, 0, 0xA1, 0, 0xA3, 0xA4, 0xB1, 0xB2, 0xB3, 0xB4])
+            .WriteResourcePointer(0, pointer).MarkUnknown(5, 1);
+        frame = WriteBytes(frame, address, source, 12);
+        NativeBattleEffectArena copied = ReadBytes(frame, address, 12);
+
+        Assert.Equal(source.ReadSnapshot(0, 12).Data, copied.ReadSnapshot(0, 12).Data);
+        Assert.Equal(source.ReadSnapshot(0, 12).Known, copied.ReadSnapshot(0, 12).Known);
+        Assert.True(copied.TryGetResourcePointer(0, out NativeBattleResourcePointer? retained));
+        Assert.Equal(pointer, retained);
+        Assert.Equal(new byte[] { 0xB1, 0xB2, 0xB3, 0xB4 }, frame.State.Read(SavedActorsAddress, 4));
+        Assert.Equal(!activeBank, frame.State.ReadBank(1).TryGetResourcePointer(ChildCount * ChildStride - 8, out _));
+    }
+
     private static NativeBattleEffect166Frame Frame(short age)
     {
         NativeBattleEffectTaskPool root = NativeBattleEffectTaskPool.Initialize(RootDescriptor, RootBank, 16, 2);

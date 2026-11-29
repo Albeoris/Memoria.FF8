@@ -134,6 +134,34 @@ public sealed class NativeBattleEffect167ControllerTests
         Assert.Equal(1u, step.Frame.State.ReadDword(MarkerGlobal));
     }
 
+    [Fact]
+    public void Replacing_active_slot_preserves_its_next_callback_and_copies_payload_metadata()
+    {
+        const uint nextCallback = 0x5E38D0;
+        (NativeBattleEffect167Frame frame, uint secondAddress) = Append(Frame(0), ChildDescriptor, nextCallback);
+        Assert.Equal(ChildBank + ChildStride, secondAddress);
+        Assert.Equal(1, Read(frame, ChildBank).Next);
+
+        NativeBattleEffectTaskPool source = NativeBattleEffectTaskPool.Initialize(ChildDescriptor, ChildBank, ChildStride, 2);
+        (source, int firstSlot) = source.Append(MainCallback);
+        NativeBattleResourcePointer pointer = new(null, 0x120000, 16);
+        NativeBattleEffectArena payload = NativeBattleEffectArena.Clear().WriteResourcePointer(0, pointer).MarkUnknown(4, 1).Write(5, [0xA5]);
+        NativeBattleModulePoolTask replacement = CopyTask(source.Slots[firstSlot], 12, payload, 6);
+        Assert.Null(replacement.Next);
+
+        frame = Write(frame, ChildBank, replacement);
+        NativeBattleModulePoolTask first = Read(frame, ChildBank);
+        Assert.Equal(1, first.Next);
+        Assert.Equal(MainCallback, first.Callback);
+        Assert.Equal(nextCallback, Read(frame, secondAddress).Callback);
+        NativeBattleEffectArena copied = TaskView(first, 12, 6);
+        Assert.True(copied.TryGetResourcePointer(0, out NativeBattleResourcePointer? retained));
+        Assert.Equal(pointer, retained);
+        Assert.False(copied.ReadSnapshot(4, 1).Known[0]);
+        Assert.Equal(0xA5, copied.Read(5, 1)[0]);
+        frame.Effect.Pools[1].Validate();
+    }
+
     internal static NativeBattleEffect167Frame Frame(short age, uint callback = MainCallback)
     {
         NativeBattleEffectTaskPool root = NativeBattleEffectTaskPool.Initialize(RootDescriptor, RootBank, 16, 1);
