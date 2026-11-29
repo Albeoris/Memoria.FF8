@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -15,7 +16,7 @@ public sealed class SmartAttackExecutionTests
     [InlineData(0x40000u, 3, false, true)]
     [InlineData(0x40000u, 3, true, false)]
     [InlineData(0x40000u, 3, true, true)]
-    public void Installed_status_spell_enables_repeated_manual_and_smart_magic_after_json_restore(uint status, int casts, bool infinite, bool smart)
+    public void Installed_status_spell_enables_repeated_manual_and_smart_magic_after_fork(uint status, int casts, bool infinite, bool smart)
     {
         BattleSession battle = Create(true, infinite, smart, bound: infinite, stock: 100, statusSpell: status);
         BattleActionDefinition spell = battle.Capture().Definition.ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.NativeAction?.Statuses1 == status);
@@ -26,7 +27,7 @@ public sealed class SmartAttackExecutionTests
         battle.QueueAction("support", "caster", BattleAbility.Magic, spell.Id);
         Complete(battle);
         Assert.Equal(status, battle.Capture().Combatants.Single(actor => actor.Id == "caster").NativeStatus!.Battle & status);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
         if (!restored.Combatants.Single(actor => actor.Id == "caster").IsReady)
         {
             restored.AdvanceTurn();
@@ -44,7 +45,7 @@ public sealed class SmartAttackExecutionTests
         {
             restored.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
         }
-        BattleSession queued = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(restored.Capture()))!);
+        BattleSession queued = restored.ForkForContinuation();
         Complete(restored);
         Complete(queued);
         Assert.Equal(casts, restored.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -67,7 +68,7 @@ public sealed class SmartAttackExecutionTests
     {
         BattleSession battle = Create(shared, infinite, smart);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(infinite ? 10 : 9, battle.MagicVitals!.GetMagicCount(1, 1));
@@ -87,7 +88,7 @@ public sealed class SmartAttackExecutionTests
         BattleSession battle = Create(true, true, false, status, bound: true, stock: 100);
         Assert.Contains(casts, battle.GetNativeMagicCastCounts("caster", 1));
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(casts, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -126,13 +127,13 @@ public sealed class SmartAttackExecutionTests
         using GameAssets game = new(TestResources.GameDirectory);
         BattleCombatantDefinition caster = definition.Combatants[0] with { Abilities = [BattleAbility.Attack, BattleAbility.Draw] };
         BattleCombatantDefinition source = definition.Combatants[1] with { Id = "source", Name = "Source", ModelId = 3, NativeDrawSlots = [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] };
-        BattleSession battle = new(definition with { DrawOncePerSpell = drawOnce, NativeKnownMagic = game.ReadNewGameKnownMagic().Add(1), Combatants = [caster, definition.Combatants[1], source] }, BattleAtbMode.TurnBased);
+        BattleSession battle = CreateHosted(definition with { DrawOncePerSpell = drawOnce, NativeKnownMagic = game.ReadNewGameKnownMagic().Add(1), Combatants = [caster, definition.Combatants[1], source] });
         string before = JsonSerializer.Serialize(battle.MagicVitals);
         BattleSmartAttackPreview preview = battle.PreviewSmartAttack("caster", "enemy");
         Assert.Equal(BattleAbility.Draw, preview.Ability);
         Assert.Equal("source", preview.DrawSourceId);
         battle.QueueSmartAttack(preview);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Single(battle.Events, item => item.Kind == "Damage" && item.TargetId == "enemy" && item.Amount > 0);
@@ -156,11 +157,11 @@ public sealed class SmartAttackExecutionTests
     [InlineData(50, 25)]
     [InlineData(0, 100)]
     [InlineData(100, 0)]
-    public void InstalledMeltdownAppliesBattleOwnedStatusRuleAndContinuesAfterJsonRestore(int vitalityReduction, int spiritReduction)
+    public void InstalledMeltdownAppliesBattleOwnedStatusRuleAndContinuesAfterFork(int vitalityReduction, int spiritReduction)
     {
         BattleDefinition definition = Create(true, false, true, enemyHp: 60_000).Capture().Definition;
         NativeCharacterVitals vitals = definition.MagicVitals!.ChangeMagicStock(0, 49, 10, MagicOperationReason.ScriptReward, out _);
-        BattleSession battle = new(definition with
+        BattleSession battle = CreateHosted(definition with
         {
             MagicVitals = vitals,
             StatusStatModifiers =
@@ -169,9 +170,9 @@ public sealed class SmartAttackExecutionTests
                 new(NativeStatusId.Vit0, BattleStatId.Spirit, StatusStatOperation.ReducePercent, spiritReduction)
             ],
             Combatants = [definition.Combatants[0], definition.Combatants[1] with { Defense = 200, Spirit = 150 }]
-        }, BattleAtbMode.TurnBased);
+        });
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 49);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         NativeBattleStatusSnapshot status = battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!;
@@ -180,7 +181,7 @@ public sealed class SmartAttackExecutionTests
         Assert.Equal(150 * (100 - spiritReduction) / 100, battle.ReadEffectiveStat("enemy", BattleStatId.Spirit));
         Assert.Equal(9, battle.MagicVitals!.GetMagicCount(1, 49));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
-        BattleSession after = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession after = battle.ForkForContinuation();
         after.AdvanceTurn();
         after.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
         Complete(after);
@@ -216,7 +217,7 @@ public sealed class SmartAttackExecutionTests
         vitals.MagicSystem.AttackModes[1] = MagicAttackMode.SmartMagic;
         NativeCharacterVital character = vitals.Records[1];
         BattlePlayerStats stats = assets.ReadPlayerStats(vitals, 1);
-        return new(new BattleDefinition
+        return CreateHosted(new BattleDefinition
         {
             MagicVitals = vitals,
             NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(),
@@ -230,14 +231,14 @@ public sealed class SmartAttackExecutionTests
                 new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 1, InitialAtb = BattleSession.AtbMaximum, MaximumHp = vitals.GetMagicMaximumHitPoints(1), CurrentHp = character.HitPoints.Minimum, Attack = 1, Magic = stats.Magic, NativeStatus1 = status, NativeDeathCount = 0, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativeAttack = assets.ReadPlayerNativeAttackData(vitals, 1), NativePlayerStatRules = assets.ReadPlayerNativeStatRules(vitals, 1) with { NativeStatusPassiveFlags = 0 }, NativeGrowth = new(character.HitPointBonus, character.StatBonuses.ToImmutableArray()), NativeStatusResistances = new byte[40] },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, Speed = 1, NativeStatusResistances = new byte[40] }
             ]
-        }, BattleAtbMode.TurnBased);
+        });
     }
 
     private static void Complete(BattleSession battle)
     {
         for (int frame = 0; frame < 100 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); frame++)
         {
-            battle.Tick();
+            StepDraw(battle);
         }
         Assert.Null(battle.ActiveAction);
         Assert.Empty(battle.QueuedActions);

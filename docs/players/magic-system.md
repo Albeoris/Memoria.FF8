@@ -77,7 +77,7 @@ Double and Triple are included for stocked spells when available and affordable;
 
 Mug takes priority whenever the target still has an available steal item. After that item is unavailable, normal Smart selection applies. Limit selections retain their own commands.
 
-Smart candidates are supported, pure, single-target damage spells, plus Meltdown. Once Vit 0 is present, Meltdown competes by ordinary expected damage; its forecast uses the battle’s captured reduction, including a successful application between Double/Triple casts. Healing, status and protective magic, other mixed damage/status spells, drain, percentage damage, group spells, random multi-hit spells, GF effects, items and Limits remain manual. Reflected or unsafe redirected magic is excluded. Immunity and absorption affect the forecast; nominal spell tier cannot make an ineffective spell a useful candidate.
+Smart candidates are supported single-target damage spells, including Bio and Meltdown. Bio competes by immediate damage, with Poison applied through the normal casting rules. Once Vit 0 is present, Meltdown competes by ordinary expected damage; its forecast uses the battle’s captured reduction, including a successful application between Double/Triple casts. Healing, pure status and protective magic, other mixed damage/status spells, drain, percentage damage, group spells, random multi-hit spells, GF effects, items and Limits remain manual. Reflected or unsafe redirected magic is excluded. Immunity and absorption affect the forecast; nominal spell tier cannot make an ineffective spell a useful candidate.
 
 ## Target preview and physical override
 

@@ -51,6 +51,22 @@ public sealed class SmartAttackDrawTests
         Assert.Equal("enemy", queued.DrawCastTargetId);
     }
 
+    [Theory]
+    [InlineData(false, 80, BattleAbility.Magic, 12)]
+    [InlineData(true, 80, BattleAbility.Draw, 12)]
+    [InlineData(false, 10, BattleAbility.Magic, 1)]
+    public void BioCompetesByImmediateDamageFromStockAndDraw(bool drawBio, byte bioPower, BattleAbility expectedAbility, int expectedSpell)
+    {
+        BattleNativeAction bio = Spell(12, bioPower) with { Name = "Bio", Element = 8, Statuses0 = 2, StatusAttack = 50 };
+        BattleStock[] stocks = drawBio ? [new(1, 100)] : [new(1, 100), new(12, 100)];
+        BattleSession battle = Create([Spell(1, 40), bio], stocks, equippedDraw: drawBio, sourceSlots: [new(12, 0), new(0, 0), new(0, 0), new(0, 0)]);
+        BattleSmartAttackPreview preview = battle.PreviewSmartAttack("party", "enemy");
+
+        Assert.Equal(expectedAbility, preview.Ability);
+        Assert.Equal(expectedSpell, preview.ActionId);
+        Assert.Equal(drawBio ? "source" : null, preview.DrawSourceId);
+    }
+
     [Fact]
     public void RevealedDrawMeltdownTakesPriorityOverStrongerStockWhenNeitherKills()
     {
@@ -408,7 +424,7 @@ public sealed class SmartAttackDrawTests
             Combatants =
             [
                 new() { Id = "party", Name = "Party", IsPlayer = true, ModelId = 1, MagicRecordId = 1, InitialAtb = BattleSession.AtbMaximum, Attack = 1, Magic = 100, Abilities = abilities.ToArray(), NativeAttack = attack, NativeCommandSlots = [1, 6, 2, 0] },
-                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, Spirit = enemySpirit, ElementDefenses = defenses ?? [800, 800, 800, 800, 800, 800, 800, 800] },
+                new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, Spirit = enemySpirit, NativeStatusResistances = new byte[40], ElementDefenses = defenses ?? [800, 800, 800, 800, 800, 800, 800, 800] },
                 new() { Id = "source", Name = "Source", ModelId = 3, MaximumHp = 60_000, CurrentHp = 60_000, NativeDrawSlots = sourceSlots ?? [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] }
             ]
         };

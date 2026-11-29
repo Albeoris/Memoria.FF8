@@ -16,6 +16,7 @@ public sealed record BattleSmartAttackPreview(string ActorId, string TargetId, B
 
 public sealed partial class BattleSession
 {
+    private const ushort SavedPoisonMask = 1 << (int)NativeStatusId.Poison;
     private readonly Dictionary<(string Actor, string Target, bool ForcePhysical), BattleSmartAttackPreview> smartPreviewCache = [];
 
     public BattleSmartAttackPreview PreviewSmartAttack(string actorId, string targetId, bool forcePhysical = false)
@@ -127,7 +128,19 @@ public sealed partial class BattleSession
 
     public static bool IsSmartSpell(BattleActionDefinition action)
     {
-        return action.Ability == BattleAbility.Magic && action.Id is >= 1 and <= 56 && action.Available && !action.Allies && !action.AllTargets && action.Statuses is null or { Length: 0 } && action.NativeAction is { Command: 2, AttackType: 2 or 22, Power: > 0, HitCount: 1, Statuses0: 0, TargetFlags: byte flags } native && (native.Statuses1 is 0 or NativeBattleParameterRules.DefenseReductionStatus) && (flags & 0x30) == 0x10 && (flags & 2) == 0;
+        if (action.Ability != BattleAbility.Magic || action.Id is < 1 or > 56 || !action.Available || action.Allies || action.AllTargets ||
+            action.NativeAction is not { Command: 2, AttackType: 2 or 22, Power: > 0, HitCount: 1, TargetFlags: byte flags } native ||
+            (flags & 0x30) != 0x10 || (flags & 2) != 0)
+        {
+            return false;
+        }
+
+        return native.Statuses0 switch
+        {
+            0 => native.Statuses1 is 0 or NativeBattleParameterRules.DefenseReductionStatus && action.Statuses is null or [],
+            SavedPoisonMask => native.Statuses1 == 0 && action.Statuses is null or [] or [BattleStatusKind.Poison],
+            _ => false
+        };
     }
 
     private bool CanSmartApplyParameterStatus(BattleCombatant actor, BattleCombatant target, BattleNativeAction action)
@@ -161,6 +174,7 @@ public sealed partial class BattleSession
         uint statuses = NativeBattleStatusBits(target);
         ushort saved = NativeSavedStatusBits(target);
         bool immune = NativeMagicContactBlocked(native, saved, statuses);
+        bool canApplyPoison = native.Statuses0 == SavedPoisonMask;
         uint statusMask = native.Statuses1;
         int resistanceIndex = StatusStatRules.TryGetStatusId(false, statusMask, out NativeStatusId status) ? (int)status - 8 : -1;
         int[] powers = new int[casts];
@@ -194,13 +208,19 @@ public sealed partial class BattleSession
                 return 0;
             }
             int total = 0;
+            ushort currentSavedStatuses = saved;
             uint currentStatuses = statuses;
             for (int cast = 0; cast < casts && total < target.CurrentHp; cast++)
             {
-                int spirit = EffectiveStat(target, BattleStatId.Spirit, saved, currentStatuses);
+                int spirit = EffectiveStat(target, BattleStatId.Spirit, currentSavedStatuses, currentStatuses);
                 int damage = NativeBattleDamage.Magic(powers[cast], native.AttackType == 22 ? 0 : spirit, native.Power, draw(), !actor.IsPlayer, Difficulty);
                 damage = NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, currentStatuses);
                 damage = ForecastElement(target, native, damage, false);
+                if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
+                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, native.StatusAttack, draw))
+                {
+                    currentSavedStatuses |= SavedPoisonMask;
+                }
                 if (resistanceIndex >= 0 && (currentStatuses & statusMask) == 0 &&
                     NativeStatusChanceSucceeds(target, resistanceIndex, powers[cast], spirit, native.StatusAttack, draw))
                 {

@@ -23,7 +23,7 @@ public sealed class SmartAttackCatalogTests
     [InlineData("Ultima", false)]
     [InlineData("Apocalypse", false)]
     [InlineData("Meteor", false)]
-    [InlineData("Bio", false)]
+    [InlineData("Bio", true)]
     [InlineData("Meltdown", true)]
     [InlineData("Demi", false)]
     [InlineData("Drain", false)]
