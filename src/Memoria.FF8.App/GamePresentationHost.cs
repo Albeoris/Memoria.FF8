@@ -168,15 +168,18 @@ internal abstract class GamePresentationHost : Game
 
     protected virtual bool CanPresentFrame => true;
 
+    // At high software limits, rendering before the wait lets its variable cost use the current frame budget.
+    private bool PaceAtPresent => appliedSoftwareFrameLimit >= 120 && GraphicsDevice.PresentationParameters.PresentationInterval == PresentInterval.Immediate;
+
     protected sealed override bool BeginDraw()
     {
         if (!CanPresentFrame || !base.BeginDraw())
         {
             return false;
         }
-        if (paceFrames)
+        if (paceFrames && !PaceAtPresent)
         {
-            presentationPacer.WaitBeforeDraw(Stopwatch.GetTimestamp());
+            presentationPacer.WaitForPresentation(Stopwatch.GetTimestamp());
         }
         return true;
     }
@@ -185,6 +188,10 @@ internal abstract class GamePresentationHost : Game
 
     protected sealed override void EndDraw()
     {
+        if (paceFrames && PaceAtPresent)
+        {
+            presentationPacer.WaitForPresentation(Stopwatch.GetTimestamp());
+        }
         bool observeTiming = ObservePresentTiming;
         long presentBegin = observeTiming ? Stopwatch.GetTimestamp() : 0;
         try

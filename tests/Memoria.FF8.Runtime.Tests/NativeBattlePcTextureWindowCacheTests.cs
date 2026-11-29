@@ -10,6 +10,16 @@ public sealed class NativeBattlePcTextureWindowCacheTests
         NativeBattlePcTextureWindowCache prepared = Prepared();
         Assert.Same(prepared, prepared.Preprocess462F90(0, 0));
         Assert.Same(prepared, prepared.Resolve465CE0(0, 0, 0).Cache);
+        Assert.Same(prepared.Resolve465CE0(0, 0, 0).Selection, prepared.Resolve465CE0(0x40, 123, 0).Selection);
+        NativeBattlePcTextureWindowPreparation clean = prepared.Prepare464BD0();
+        Assert.Same(prepared, clean.Cache);
+        Assert.Empty(clean.Uploads);
+
+        NativeBattlePcTextureWindowCache dirty = prepared.Invalidate464850(0, 0, 63, 255, NativeBattleEffectTextureState.FromColdProcess());
+        NativeBattlePcTextureWindowSelection retained = dirty.Resolve465CE0(0, 0, 0).Selection;
+        Assert.True(retained.UsesRetainedPixelWords);
+        Assert.Same(retained, dirty.Resolve465CE0(0x40, 123, 0).Selection);
+        Assert.False(prepared.Resolve465CE0(0, 0, 0).Selection.UsesRetainedPixelWords);
 
         uint window = Window(8, 0, 64, 32);
         NativeBattlePcTextureWindowCache selected = prepared.Resolve465CE0(0x40, 0xFFFF, window).Cache.Preprocess462F90(0x40, 0x7FFF);

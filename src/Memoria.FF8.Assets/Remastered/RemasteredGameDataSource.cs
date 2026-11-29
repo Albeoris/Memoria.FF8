@@ -34,6 +34,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
         this.requireLocalizedArchives = requireLocalizedArchives;
         this.gameDirectory = Path.GetFullPath(gameDirectory);
         this.language = language == "ja" ? "jp" : language;
+        Descriptor = new("remastered", GameDataEdition.Remastered, ["classic-world-texl", "classic-world-road-region", "classic-world-water-region", "demaster-world-wmset-cloud", "demaster-world-static-sheet", "classic-field-tile", "classic-model", "classic-battle", "demaster-card-artwork", RemasteredArtworkPaths.Layout, "native-battle-stage-page", "native-battle-model-sheet", "native-battle-body-sheet", "native-field-model-sheet", "native-field-background-page", "classic-ffnx", "demaster-content-upload", "native-battle-gf-atlas"], this.language);
         main = new ZzzArchive(Path.Combine(this.gameDirectory, "main.zzz"));
         try
         {
@@ -46,7 +47,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IGameArc
         }
     }
 
-    public ResourceSourceDescriptor Descriptor => new("remastered", GameDataEdition.Remastered, ["classic-world-texl", "classic-world-road-region", "classic-world-water-region", "demaster-world-wmset-cloud", "demaster-world-static-sheet", "classic-field-tile", "classic-model", "classic-battle", "demaster-card-artwork", RemasteredArtworkPaths.Layout, "native-battle-stage-page", "native-battle-model-sheet", "native-battle-body-sheet", "native-field-model-sheet", "native-field-background-page", "classic-ffnx", "demaster-content-upload", "native-battle-gf-atlas"], language);
+    public ResourceSourceDescriptor Descriptor { get; }
 
     public IFlArchive OpenArchive(string family)
     {

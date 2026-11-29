@@ -98,7 +98,12 @@ public sealed class NativeBattlePilotCornerSamplerTests
     {
         NativeBattlePilotGeometryReference earlier = Compact(Geometry(1));
         NativeBattlePilotGeometryReference later = Compact(Geometry(12));
-        _ = ReadMany(earlier, later);
+        // Warm the tiered sampling path and the thread's allocation counter before measuring.
+        _ = GC.GetAllocatedBytesForCurrentThread();
+        for (int warmup = 0; warmup < 8; warmup++)
+        {
+            _ = ReadMany(earlier, later);
+        }
 
         long before = GC.GetAllocatedBytesForCurrentThread();
         Vector3 total = ReadMany(earlier, later);

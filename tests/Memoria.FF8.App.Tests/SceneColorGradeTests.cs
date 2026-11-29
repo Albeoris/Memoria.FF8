@@ -35,15 +35,19 @@ public sealed class SceneColorGradeTests
         using GpuTestDevice device = new();
         using GpuTriangleRenderer renderer = new(device.Device);
         SceneColorGrade grade = new(ColorLookupTable.FromStrip(MakeStrip(false)), null, 0.35f, 0.85f) { LinearTint = new(0.9f, 0.5f, 1) };
+        SceneColorGrade secondTint = grade with { LinearTint = new(0.25f, 1, 0.4f) };
         Vector4 input = new(0.2f, 0.58f, 0.95f, 1);
-        renderer.Begin(16, 8, Vector4.Zero);
+        renderer.Begin(24, 8, Vector4.Zero);
         TrianglePrimitives.Quad(renderer, new(0, 0), new(8, 8), 0.5f, input, new TriangleMaterial(null) { ColorGrade = grade }, Vector2.One);
-        TrianglePrimitives.Quad(renderer, new(8, 0), new(8, 8), 0.5f, input, new TriangleMaterial(null), Vector2.One);
+        TrianglePrimitives.Quad(renderer, new(8, 0), new(8, 8), 0.5f, input, new TriangleMaterial(null) { ColorGrade = secondTint }, Vector2.One);
+        TrianglePrimitives.Quad(renderer, new(16, 0), new(8, 8), 0.5f, input, new TriangleMaterial(null), Vector2.One);
         renderer.End();
+        Assert.Equal(2, renderer.FrameDrawCalls);
         Color[] pixels = GpuTestDevice.Read(renderer.Target);
         Vector3 ungraded = new(input.X, input.Y, input.Z);
-        Match(pixels[3 * 16 + 3], grade.Apply(ungraded));
-        Match(pixels[3 * 16 + 11], ungraded);
+        Match(pixels[3 * 24 + 3], grade.Apply(ungraded));
+        Match(pixels[3 * 24 + 11], secondTint.Apply(ungraded));
+        Match(pixels[3 * 24 + 19], ungraded);
 
         static void Match(Color pixel, Vector3 expected)
         {

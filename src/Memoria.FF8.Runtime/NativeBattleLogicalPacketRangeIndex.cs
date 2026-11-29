@@ -19,6 +19,24 @@ public sealed partial record NativeBattleLogicalOrdering
         private readonly OrderingPages<Node> nodes = new();
         private int root = NoSlot;
         private int freeHead = NoSlot;
+        private int rightmost = NoSlot;
+
+        // Retractions can leave a conservative bound until this packet bank is cleared.
+        public long MaximumEnd { get; private set; }
+
+        public void IncludeRange(int offset, int length)
+        {
+            MaximumEnd = Math.Max(MaximumEnd, (long)offset + length);
+        }
+
+        public void Clear()
+        {
+            nodes.Clear();
+            root = NoSlot;
+            rightmost = NoSlot;
+            freeHead = NoSlot;
+            MaximumEnd = 0;
+        }
 
         public (int Offset, int Index) ReadKey(int slot) => nodes.Slot(slot).Key;
 
@@ -73,6 +91,13 @@ public sealed partial record NativeBattleLogicalOrdering
             int current = root;
             int parent = NoSlot;
             int comparison = 0;
+            if (rightmost != NoSlot && key.CompareTo(ReadKey(rightmost)) > 0)
+            {
+                // Model packets normally advance a single bank cursor.
+                parent = rightmost;
+                comparison = 1;
+                current = NoSlot;
+            }
             while (current != NoSlot)
             {
                 ref readonly Node node = ref nodes.Slot(current);
@@ -88,6 +113,7 @@ public sealed partial record NativeBattleLogicalOrdering
             if (parent == NoSlot)
             {
                 root = added;
+                rightmost = added;
             }
             else if (comparison < 0)
             {
@@ -96,6 +122,10 @@ public sealed partial record NativeBattleLogicalOrdering
             else
             {
                 nodes.Slot(parent).Right = added;
+                if (parent == rightmost)
+                {
+                    rightmost = added;
+                }
             }
             BalanceFrom(parent);
             return true;
@@ -117,6 +147,18 @@ public sealed partial record NativeBattleLogicalOrdering
                 node = ref nodes.Slot(current);
             }
             int parent = node.Parent;
+            if (current == rightmost)
+            {
+                rightmost = parent;
+                if (node.Left != NoSlot)
+                {
+                    rightmost = node.Left;
+                    while (nodes.Slot(rightmost).Right != NoSlot)
+                    {
+                        rightmost = nodes.Slot(rightmost).Right;
+                    }
+                }
+            }
             Replace(current, node.Left != NoSlot ? node.Left : node.Right);
             // A released row reuses its parent field for the free list until the next allocation.
             node.Parent = freeHead;
@@ -144,6 +186,7 @@ public sealed partial record NativeBattleLogicalOrdering
         {
             while (current != NoSlot)
             {
+                int previousHeight = nodes.Slot(current).Height;
                 UpdateHeight(current);
                 ref readonly Node node = ref nodes.Slot(current);
                 int balance = Height(node.Left) - Height(node.Right);
@@ -166,6 +209,10 @@ public sealed partial record NativeBattleLogicalOrdering
                         RotateRight(right);
                     }
                     current = RotateLeft(current);
+                }
+                if (nodes.Slot(current).Height == previousHeight)
+                {
+                    return;
                 }
                 current = nodes.Slot(current).Parent;
             }

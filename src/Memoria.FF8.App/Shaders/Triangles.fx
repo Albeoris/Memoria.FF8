@@ -162,8 +162,8 @@ float4 SampleSourceTexture(float slot, float2 uv)
         default: return SAMPLE_TEXTURE(SourceTexture, TextureSampler, uv);
     }
 }
-struct VSInput { float3 WorldPosition : TEXCOORD5; float3 WorldNormal : TEXCOORD6; float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float4 TextureScreenRectangle : TEXCOORD2; float4 TextureTexelRectangle : TEXCOORD3; float TextureSlot : TEXCOORD7; };
-struct VSOutput { float3 WorldPosition : TEXCOORD5; float3 WorldNormal : TEXCOORD6; float4 Position : SV_POSITION; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float Depth : TEXCOORD1; nointerpolation float4 TextureScreenRectangle : TEXCOORD2; nointerpolation float4 TextureTexelRectangle : TEXCOORD3; centroid float3 TextureUv : TEXCOORD4; nointerpolation float TextureSlot : TEXCOORD7; };
+struct VSInput { float3 WorldPosition : TEXCOORD5; float3 WorldNormal : TEXCOORD6; float3 Position : POSITION0; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float4 TextureScreenRectangle : TEXCOORD2; float4 TextureTexelRectangle : TEXCOORD3; float TextureSlot : TEXCOORD7; float4 LinearTint : TEXCOORD8; };
+struct VSOutput { float3 WorldPosition : TEXCOORD5; float3 WorldNormal : TEXCOORD6; float4 Position : SV_POSITION; float4 Color : COLOR0; float3 Uv : TEXCOORD0; float Depth : TEXCOORD1; nointerpolation float4 TextureScreenRectangle : TEXCOORD2; nointerpolation float4 TextureTexelRectangle : TEXCOORD3; centroid float3 TextureUv : TEXCOORD4; nointerpolation float TextureSlot : TEXCOORD7; nointerpolation float4 LinearTint : TEXCOORD8; };
 VSOutput VertexMain(VSInput input)
 {
     VSOutput output = (VSOutput)0;
@@ -177,6 +177,7 @@ VSOutput VertexMain(VSInput input)
     output.TextureScreenRectangle = input.TextureScreenRectangle;
     output.TextureTexelRectangle = input.TextureTexelRectangle;
     output.TextureSlot = input.TextureSlot;
+    output.LinearTint = input.LinearTint;
     return output;
 }
 struct WorldVSInput
@@ -197,6 +198,7 @@ VSOutput Ff7WorldProjection(float3 camera, float2 uv, float4 color)
     ff7.TextureScreenRectangle = 0;
     ff7.TextureTexelRectangle = 0;
     ff7.TextureSlot = 0;
+    ff7.LinearTint = SceneLinearTint;
     return ff7;
 }
 VSOutput WorldVertexMain(WorldVSInput input)
@@ -252,6 +254,7 @@ VSOutput WorldVertexMain(WorldVSInput input)
     output.TextureScreenRectangle = 0;
     output.TextureTexelRectangle = 0;
     output.TextureSlot = 0;
+    output.LinearTint = SceneLinearTint;
     return output;
 }
 struct Ff7UnderwaterVSInput
@@ -630,9 +633,9 @@ PSOutput PixelMainCore(VSOutput input, bool fieldLighting)
         color.rgb = lerp(color.rgb, FogColor, saturate((1 / input.Uv.z - FogParameters.x) / (FogParameters.y - FogParameters.x)));
     }
     color.rgb = saturate(color.rgb);
-    if (SceneLinearTint.w > 0 || SceneSun.w > 0)
+    if (input.LinearTint.w > 0 || SceneSun.w > 0)
     {
-        float3 tint = SceneLinearTint.w > 0 ? SceneLinearTint.rgb : 1;
+        float3 tint = input.LinearTint.w > 0 ? input.LinearTint.rgb : 1;
         float magnitude = dot(input.WorldNormal, input.WorldNormal);
         if (SceneSun.w > 0 && magnitude > 1e-12)
         {

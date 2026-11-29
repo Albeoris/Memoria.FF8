@@ -26,6 +26,7 @@ public sealed class UiPresentationPreferencesTests
     [Theory]
     [InlineData(15)]
     [InlineData(60)]
+    [InlineData(120)]
     public void Battle_fps_applies_during_a_game_and_round_trips(int frameLimit)
     {
         UiPreferences preferences = new UiPreferences().WithInstallationSetting("Battle FPS", frameLimit.ToString(CultureInfo.InvariantCulture), activeGame: true);
@@ -51,7 +52,7 @@ public sealed class UiPresentationPreferencesTests
     [InlineData(30, 60)]
     [InlineData(60, 60)]
     [InlineData(90, 60)]
-    [InlineData(120, 60)]
+    [InlineData(120, 120)]
     [InlineData(144, 60)]
     [InlineData(240, 60)]
     public void Legacy_battle_limits_normalize_and_obsolete_motion_state_is_removed(int storedLimit, int expectedLimit)
@@ -80,10 +81,9 @@ public sealed class UiPresentationPreferencesTests
     [InlineData(30)]
     [InlineData(55)]
     [InlineData(90)]
-    [InlineData(120)]
     [InlineData(144)]
     [InlineData(240)]
-    public void Selecting_and_saving_battle_fps_requires_15_or_60(int frameLimit)
+    public void Unsupported_battle_fps_cannot_be_selected_or_saved(int frameLimit)
     {
         UiPreferences preferences = new();
         Assert.Throws<ArgumentException>(() => preferences.WithSetting("Battle FPS", frameLimit.ToString(CultureInfo.InvariantCulture)));
@@ -121,10 +121,10 @@ public sealed class UiPresentationPreferencesTests
     }
 
     [Fact]
-    public void Battle_presentation_has_one_control_with_only_15_and_60_choices()
+    public void Battle_presentation_rates_share_one_control()
     {
         MenuSetting setting = Assert.Single(MenuSettings.Definitions, setting => setting.Id == "Battle FPS");
-        Assert.Equal(["15", "60"], setting.Values);
+        Assert.Equal(["15", "60", "120"], setting.Values);
         Assert.DoesNotContain(MenuSettings.Definitions, setting => setting.Id == "Battle motion");
         Assert.Single(SettingsPlacement.All, placement => placement.LegacyKey == "Battle FPS");
         Assert.DoesNotContain(SettingsPlacement.All, placement => placement.LegacyKey == "Battle motion");
@@ -144,6 +144,8 @@ public sealed class UiPresentationPreferencesTests
         Assert.Equal(new MenuAction("config", "Battle FPS", Value: "15"), Assert.Single(applied));
         menus.Navigate(MenuInput.Right);
         Assert.Equal(new MenuAction("config", "Battle FPS", Value: "60"), applied[1]);
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal(new MenuAction("config", "Battle FPS", Value: "120"), applied[2]);
         Assert.Equal("config-frame-limits", menus.ScreenId);
         Assert.True(menus.IsOpen);
     }

@@ -33,19 +33,23 @@ public readonly struct NativeBattlePilotCornerSampler
 
     internal bool KeepsEarlierGeometry => selection == Selection.Earlier;
     internal bool KeepsLaterGeometry => selection == Selection.Later;
+    public bool IsPrepared => !first.IsEmpty;
 
-    public Vector3 SampleCorner(int corner)
+    public Vector3 SampleCorner(int corner) => SampleCorner(corner, alpha);
+
+    /// <summary>Sample the same selected endpoints at another interior phase of their interval.</summary>
+    public Vector3 SampleCorner(int corner, float phase)
     {
         if (selection == Selection.Interpolate)
         {
-            return Vector3.Lerp(first.Corner(corner), later.Corner(corner), alpha);
+            return Vector3.Lerp(first.Corner(corner), later.Corner(corner), phase);
         }
         if (selection == Selection.Sprite)
         {
             NativeBattlePilotSpriteGeometry a = earlierSprite!;
             NativeBattlePilotSpriteGeometry b = laterSprite!;
             Vector3 local = a.LocalCorner(corner);
-            return Vector3.Lerp(a.Origin, b.Origin, alpha) + local.X * Vector3.Lerp(a.AxisX, b.AxisX, alpha) + local.Y * Vector3.Lerp(a.AxisY, b.AxisY, alpha) + local.Z * Vector3.Lerp(a.AxisZ, b.AxisZ, alpha);
+            return Vector3.Lerp(a.Origin, b.Origin, phase) + local.X * Vector3.Lerp(a.AxisX, b.AxisX, phase) + local.Y * Vector3.Lerp(a.AxisY, b.AxisY, phase) + local.Z * Vector3.Lerp(a.AxisZ, b.AxisZ, phase);
         }
         return first.Corner(corner);
     }

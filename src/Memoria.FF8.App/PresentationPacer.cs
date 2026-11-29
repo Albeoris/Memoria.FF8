@@ -48,7 +48,7 @@ internal sealed class PresentationPacer : IDisposable
 
     internal void RequestFrameLimit(int frameLimit) => requestedFrameLimit = frameLimit;
 
-    internal void WaitBeforeDraw(long now)
+    internal void WaitForPresentation(long now)
     {
         if (!awaitingPresentation || pacedThisUpdate)
         {

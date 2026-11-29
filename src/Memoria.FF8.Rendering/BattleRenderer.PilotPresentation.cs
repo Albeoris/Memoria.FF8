@@ -98,6 +98,7 @@ public sealed partial class BattleRenderer
     private sealed class NativeBattlePilotInterval(NativeBattlePreparedPresentation earlier, NativeBattlePreparedPresentation later, string? fallbackReason, int fallbackCount)
     {
         private Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? geometry;
+        private NativeBattlePilotCornerSampler[] polygonSamplers = [];
         private bool geometryPrepared;
         internal NativeBattlePreparedPresentation Earlier { get; } = earlier;
         internal NativeBattlePreparedPresentation Later { get; } = later;
@@ -140,6 +141,8 @@ public sealed partial class BattleRenderer
         internal void ReuseLaterGeometryCapacity(NativeBattlePilotInterval retired)
         {
             geometry = retired.ReleaseLaterGeometry();
+            polygonSamplers = retired.polygonSamplers;
+            retired.polygonSamplers = [];
         }
 
         internal Dictionary<NativeBattlePilotVisualIdentity, NativeBattlePilotGeometryReference>? ReleaseLaterGeometry()
@@ -148,10 +151,40 @@ public sealed partial class BattleRenderer
             geometry = null;
             geometryPrepared = false;
             retired?.Clear();
+            Array.Clear(polygonSamplers);
             return retired;
         }
 
         internal bool TryGetLaterGeometry(NativeBattlePilotVisualIdentity identity, out NativeBattlePilotGeometryReference pilot) => geometry!.TryGetValue(identity, out pilot);
+
+        internal NativeBattlePilotCornerSampler PrepareCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha, int commandIndex)
+        {
+            // Every interior display phase reads the same immutable earlier command list and later geometry.
+            // Bound the index independently of the packet count and reuse its storage across intervals.
+            const int maximumCachedCommands = 8192;
+            if (commandIndex >= 0 && commandIndex < maximumCachedCommands)
+            {
+                if (commandIndex >= polygonSamplers.Length)
+                {
+                    int capacity = (Math.Min(maximumCachedCommands, Earlier.Primitives.LastCommands.Length) + 255) & ~255;
+                    Array.Resize(ref polygonSamplers, capacity);
+                }
+                ref NativeBattlePilotCornerSampler cached = ref polygonSamplers[commandIndex];
+                if (!cached.IsPrepared)
+                {
+                    cached = SelectCorners(earlierGeometry, alpha);
+                }
+                return cached;
+            }
+            return SelectCorners(earlierGeometry, alpha);
+        }
+
+        private NativeBattlePilotCornerSampler SelectCorners(NativeBattlePilotGeometryReference earlierGeometry, float alpha)
+        {
+            return earlierGeometry.Continuous && TryGetLaterGeometry(earlierGeometry.Identity, out NativeBattlePilotGeometryReference laterGeometry) && laterGeometry.Continuous && earlierGeometry.CornerCount == laterGeometry.CornerCount
+                ? NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlierGeometry, laterGeometry, alpha)
+                : NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlierGeometry, earlierGeometry, 0);
+        }
     }
 
     private NativeBattlePilotInterval? pilotInterval;
@@ -275,15 +308,13 @@ public sealed partial class BattleRenderer
 
     private readonly record struct NativeBattlePilotPrimitiveSample(bool IsActive, NativeBattlePilotGeometryReference Earlier, NativeBattlePilotCornerSampler Corners, ushort Flags, float? BucketDepth, bool Perspective, float VertexWeight, float BucketMix, float CoordinateScale, bool ScreenSpace, ushort? FocalOverride);
 
-    private NativeBattlePilotPrimitiveSample PreparePilotPrimitiveSample(in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDepthState depthState, bool perspective)
+    private NativeBattlePilotPrimitiveSample PreparePilotPrimitiveSample(in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDepthState depthState, bool perspective, int commandIndex = -1)
     {
         if (activePilotInterval is not { } interval || command.Pilot is not { IsEmpty: false } earlier)
         {
             return default;
         }
-        NativeBattlePilotCornerSampler corners = earlier.Continuous && interval.TryGetLaterGeometry(earlier.Identity, out NativeBattlePilotGeometryReference later) && later.Continuous && earlier.CornerCount == later.CornerCount
-            ? NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlier, later, pilotAlpha)
-            : NativeBattlePilotVisualGeometry.PrepareCornerSampling(earlier, earlier, 0);
+        NativeBattlePilotCornerSampler corners = interval.PrepareCorners(earlier, pilotAlpha, commandIndex);
         float vertexWeight = perspective ? (float)((depthState.RemainingWeight < 0.99999999 ? depthState.RemainingWeight : (double)depthState.RemainingWeight - NativeBattlePrimitiveDepthState.DepthBias) / 65536) : 0;
         ushort flags = command.Flags20;
         float coordinateScale = (flags & 1) != 0 ? 0.125f : 1;
@@ -301,7 +332,7 @@ public sealed partial class BattleRenderer
             return false;
         }
         NativeBattlePilotGeometryReference earlier = sample.Earlier;
-        Vector3 world = sample.Corners.SampleCorner(corner);
+        Vector3 world = sample.Corners.SampleCorner(corner, pilotAlpha);
         Vector3 projected = sample.ScreenSpace ? world : pilotProjector.Project(world, sample.FocalOverride);
         if (earlier.ProjectionScreenBounds is { } bounds)
         {

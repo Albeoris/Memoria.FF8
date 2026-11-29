@@ -726,7 +726,7 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         private bool InvalidatePacketRangeCore(NativeBattlePrimitiveReference reference, int length)
         {
             reference = NativeBattlePrimitiveProcess.NormalizeCommonReference(reference);
-            if (length == 0 || !bank.Ranges.TryGetValue((reference.Bank, reference.Buffer), out PacketRangeIndex? ranges))
+            if (length == 0 || !bank.Ranges.TryGetValue((reference.Bank, reference.Buffer), out PacketRangeIndex? ranges) || reference.ByteOffset >= ranges.MaximumEnd)
             {
                 return false;
             }
@@ -765,9 +765,10 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
             var key = (reference.Bank, reference.Buffer);
             if (!bank.Ranges.TryGetValue(key, out PacketRangeIndex? ranges))
             {
-                ranges = new();
+                ranges = bank.RentRangeIndex();
                 bank.Ranges.Add(key, ranges);
             }
+            ranges.IncludeRange(reference.ByteOffset, checked(packet.Words.Length * 4));
             if (ranges.Add((reference.ByteOffset, index)) && HasMarks)
             {
                 rangeUndo.Add((ranges, (reference.ByteOffset, index)));
@@ -828,16 +829,14 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
         {
             InvalidatePacketRange(reference, words.Length * 4);
             lastHeaderLink = previousAddress;
-            PacketSlot packet = new(reference, words, next, drawGeneration) { NextTableBuffer = nextBuffer, RequiresPhysicalRead = physicalRead, AddressedNextAddress = addressedNextAddress, ProjectedCoordinates = projectedCoordinates, TextureSourceOwner = textureSourceOwner, ModelTextureOwner = modelTextureOwner, Pilot = pilotGeometry, PresentationActorId = presentationActorId, ScreenCoverage = screenCoverage, SceneCapture = sceneCapture, Placement = placement, PlacementRow = placementRow };
             NativeBattlePrimitiveReference identity = NativeBattlePrimitiveProcess.NormalizeCommonReference(reference);
-            if (bank.Indices.TryGetValue(identity, out int existing))
+            bool existing = bank.Indices.TryGetValue(identity, out int index);
+            if (existing)
             {
                 if (HasMarks)
                 {
-                    packetUndo.Add((Packets, existing, Packets[existing]));
+                    packetUndo.Add((Packets, index, Packets.Slot(index)));
                 }
-                Packets[existing] = packet;
-                RegisterPacketRange(in packet, existing);
             }
             else
             {
@@ -845,10 +844,30 @@ public sealed partial record NativeBattleLogicalOrdering : INativeBattleStorageN
                 {
                     indexUndo.Add((bank.Indices, identity));
                 }
-                bank.Indices.Add(identity, Packets.Count);
-                RegisterPacketRange(in packet, Packets.Count);
-                Packets.Add(in packet);
+                index = Packets.Count;
+                bank.Indices.Add(identity, index);
             }
+            ref PacketSlot packet = ref (existing ? ref Packets.Slot(index) : ref Packets.AppendSlot());
+            // Populate the retained row in place. Copying this reference-rich struct into a page
+            // otherwise issues a bulk GC write barrier for every polygon in the model.
+            packet.Reference = reference;
+            packet.Words = words;
+            packet.Next = next;
+            packet.Generation = drawGeneration;
+            packet.NextTableBuffer = nextBuffer;
+            packet.RequiresPhysicalRead = physicalRead;
+            packet.AddressedNextAddress = addressedNextAddress;
+            packet.ProjectedCoordinates = projectedCoordinates;
+            packet.TextureSourceOwner = textureSourceOwner;
+            packet.ModelTextureOwner = modelTextureOwner;
+            packet.Pilot = pilotGeometry;
+            packet.PresentationActorId = presentationActorId;
+            packet.ScreenCoverage = screenCoverage;
+            packet.SceneCapture = sceneCapture;
+            packet.Placement = placement;
+            packet.PlacementRow = placementRow;
+            packet.Observation = null;
+            RegisterPacketRange(in packet, index);
             ProxySlot proxy = new(reference, flags20, vertexPayload4, moduleDraw, (byte)(LastHeaderLink >> 24)) { Placement = placement, PlacementRow = placementRow };
             if (ProxyCount < proxies.Count)
             {

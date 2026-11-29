@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
@@ -6,30 +7,65 @@ namespace Memoria.FF8;
 
 internal sealed partial class BattleScenePresentation
 {
-    private (int StageId, object[] Materials, IReadOnlyList<NativeBattleTextureReplacement> Replacements)? stageReplacementBinding;
+    private (BattleStage Stage, object[] Materials, IReadOnlyList<NativeBattleTextureReplacement> Replacements)? stageReplacementBinding;
+    private BattleStage? boundStage;
+    private ImmutableArray<NativeBattlePreparedActor> boundActors;
+    private long boundTextureGeneration;
+    private NativeBattleTextureReplacement[] boundReplacements = [];
+    private int[] animatedStageSlots = [];
 
-    private IReadOnlyList<NativeBattleTextureReplacement> NativeModelReplacements(NativeBattlePreparedPresentation prepared)
+    internal IReadOnlyList<NativeBattleTextureReplacement> NativeModelReplacements(NativeBattlePreparedPresentation prepared)
+    {
+        // The stage's model override source can change independently of the texture publication.
+        BattleStage? stage = prepared.StageResourceId is int stageId ? assets.LoadStage(stageId) : null;
+        long generation = assets.TextureGeneration;
+        if (boundActors.IsDefault || !ReferenceEquals(boundStage, stage) || boundTextureGeneration != generation || (boundActors != prepared.Actors && !boundActors.AsSpan().SequenceEqual(prepared.Actors.AsSpan())))
+        {
+            BindModelReplacements(stage, prepared.Actors);
+            boundStage = stage;
+            boundTextureGeneration = generation;
+        }
+        boundActors = prepared.Actors;
+        if (animatedStageSlots.Length == 0)
+        {
+            return boundReplacements;
+        }
+        long startCallback = prepared.StageTextureAnimationStartCallback ?? throw new NotSupportedException("Animated stage pages require their retained presentation clock epoch; explicitly migrate this snapshot or load the original stage resource.");
+        TimeSpan clock = BattlePresentationTiming.ElapsedForCallbacks(Math.Max(0, prepared.Callback - startCallback));
+        NativeBattleTextureReplacement[]? changed = null;
+        foreach (int slot in animatedStageSlots)
+        {
+            NativeBattleTextureReplacement replacement = boundReplacements[slot];
+            PixelImage image = replacement.Animation!.At(clock);
+            if (!ReferenceEquals(replacement.Image, image))
+            {
+                changed ??= (NativeBattleTextureReplacement[])boundReplacements.Clone();
+                changed[slot] = replacement with { Image = image };
+            }
+        }
+        if (changed is not null)
+        {
+            boundReplacements = changed;
+        }
+        return boundReplacements;
+    }
+
+    private void BindModelReplacements(BattleStage? stage, ImmutableArray<NativeBattlePreparedActor> actors)
     {
         List<NativeBattleTextureReplacement> result = [];
         // Entry callbacks can publish a frame before the native stage load.
-        if (prepared.StageResourceId is int stageId)
+        if (stage is not null)
         {
-            BattleStage replacementStage = assets.LoadStage(stageId);
-            object[] stageMaterials = [.. Materials(replacementStage.Textures), .. replacementStage.NativePages.Values.Select(handle => (object)handle.Value)];
-            if (stageReplacementBinding is not { } binding || binding.StageId != stageId || !binding.Materials.SequenceEqual(stageMaterials))
+            object[] stageMaterials = [.. Materials(stage.Textures), .. stage.NativePages.Values.Select(handle => (object)handle.Value)];
+            if (stageReplacementBinding is not { } binding || !ReferenceEquals(binding.Stage, stage) || !binding.Materials.SequenceEqual(stageMaterials))
             {
-                binding = (stageId, stageMaterials, NativeBattleTextureReplacements.Bind(replacementStage));
+                binding = (stage, stageMaterials, NativeBattleTextureReplacements.Bind(stage));
                 stageReplacementBinding = binding;
             }
-            if (binding.Replacements.Any(replacement => replacement.Animation is not null) && prepared.StageTextureAnimationStartCallback is null)
-            {
-                throw new NotSupportedException("Animated stage pages require their retained presentation clock epoch; explicitly migrate this snapshot or load the original stage resource.");
-            }
-            long animationCallback = Math.Max(0, prepared.Callback - (prepared.StageTextureAnimationStartCallback ?? prepared.Callback));
-            TimeSpan animationClock = BattlePresentationTiming.ElapsedForCallbacks(animationCallback);
-            result.AddRange(binding.Replacements.Select(replacement => replacement.Animation is { } animation ? replacement with { Image = animation.At(animationClock) } : replacement));
+            result.AddRange(binding.Replacements);
         }
-        foreach (NativeBattlePreparedActor actor in prepared.Actors)
+        int stageSlots = result.Count;
+        foreach (NativeBattlePreparedActor actor in actors)
         {
             string actorId = actor.Id;
             if (!definitions.ContainsKey(actorId))
@@ -43,7 +79,8 @@ internal sealed partial class BattleScenePresentation
                 Add(weapon, weaponBinding, true);
             }
         }
-        return result;
+        animatedStageSlots = Enumerable.Range(0, stageSlots).Where(index => result[index].Animation is not null).ToArray();
+        boundReplacements = result.ToArray();
 
         void Add(BattleModel model, NativeBattleModelTextureBinding binding, bool weapon)
         {

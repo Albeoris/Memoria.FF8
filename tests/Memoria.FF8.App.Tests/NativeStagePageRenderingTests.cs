@@ -50,6 +50,23 @@ public sealed class NativeStagePageRenderingTests
         Assert.True(battle.NativeEntryReady);
         Assert.Equal(stageId, scene.PresentedNativeFrame!.StageResourceId);
         Assert.NotNull(scene.PresentedNativeFrame.StageTextureAnimationStartCallback);
+        NativeBattlePreparedPresentation frame = scene.PresentedNativeFrame;
+        long epoch = frame.StageTextureAnimationStartCallback.Value;
+        var firstPages = scene.NativeModelReplacements(frame with { Callback = epoch });
+        var heldPages = scene.NativeModelReplacements(frame with { Callback = epoch + 1, Actors = [.. frame.Actors.Select(actor => actor with { })] });
+        Assert.Same(firstPages, heldPages);
+        var nextPages = scene.NativeModelReplacements(frame with { Callback = epoch + 2 });
+        if (animated)
+        {
+            Assert.NotSame(firstPages, nextPages);
+            Assert.All(firstPages.Where(page => page.Animation is not null), page => Assert.Same(page.Animation!.Frames[0], page.Image));
+            Assert.All(nextPages.Where(page => page.Animation is not null), page => Assert.Same(page.Animation!.Frames[1], page.Image));
+            Assert.Throws<NotSupportedException>(() => scene.NativeModelReplacements(frame with { StageTextureAnimationStartCallback = null }));
+        }
+        else
+        {
+            Assert.Same(firstPages, nextPages);
+        }
         BattleSession fork = battle.ForkForContinuation();
         battle.Tick();
         fork.Tick();

@@ -191,8 +191,10 @@ public sealed partial class BattleRenderer
         DrawNativePcUi(uiFrame, uiTexture, false);
         // Offscreen source packets have already populated VRAM and do not cover the visible framebuffer.
         Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
+        int commandIndex = -1;
         foreach (ref readonly NativeBattleLogicalResolvedCommand resolved in frame.LastCommands)
         {
+            commandIndex++;
             if (resolved.Pass == 0)
             {
                 continue;
@@ -311,7 +313,7 @@ public sealed partial class BattleRenderer
                     texture = PetrifiedActorTextures.GetValue(texture, CreatePetrifiedActorTexture);
                 }
             }
-            NativeBattlePilotPrimitiveSample pilot = command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, state, perspective);
+            NativeBattlePilotPrimitiveSample pilot = command.SceneCapture?.Kind == NativeBattleSceneCaptureKind.Image ? default : PreparePilotPrimitiveSample(command, state, perspective, commandIndex);
             NativeBattlePrimitiveViewportProjector viewport = default;
             PrimitiveVertex At(in NativeBattleLogicalCommandView command, in NativeBattlePilotPrimitiveSample pilot, int corner, NativeBattlePrimitiveDepthVertex selectedDepth, ReadOnlySpan<uint> words, ReadOnlySpan<BattleSceneScreenPoint> points)
             {

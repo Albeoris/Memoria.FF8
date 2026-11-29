@@ -726,7 +726,7 @@ internal sealed partial class RecreateGame
 
     private float ReadBattleRenderPhase(BattleSession active, BattleScenePresentation scene)
     {
-        scene.SmoothCompatibleMotion = uiPreferences.BattleFps == 60 && !options.ControlStep;
+        scene.SmoothCompatibleMotion = uiPreferences.BattleFps >= 60 && !options.ControlStep;
         return presentationTiming.SamplePresentationPhase(active, active.PreparedPresentation, CanAdvanceBattleRenderPhase, scene.SmoothCompatibleMotion);
     }
 

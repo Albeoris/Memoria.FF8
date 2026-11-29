@@ -13,8 +13,8 @@ public sealed class PresentationPacerTests
         Assert.Equal(0, pacer.TimingObservation.Calls);
 
         long draw = Stopwatch.Frequency / 30;
-        pacer.WaitBeforeDraw(draw);
-        pacer.WaitBeforeDraw(draw);
+        pacer.WaitForPresentation(draw);
+        pacer.WaitForPresentation(draw);
         pacer.CompletePresentedFrame();
         Assert.Equal(1, pacer.TimingObservation.Calls);
         Assert.Equal(0, pacer.TimingObservation.TimerCalls);
@@ -37,14 +37,14 @@ public sealed class PresentationPacerTests
 
         pacer.BeginUpdate(60, 2 * second);
         pacer.RequestFrameLimit(120);
-        pacer.WaitBeforeDraw(2 * second);
+        pacer.WaitForPresentation(2 * second);
         pacer.CompletePresentedFrame();
         Assert.Equal(2, pacer.TimingObservation.Calls);
         Assert.Equal(skippedLimit, pacer.TimingObservation.FrameLimit);
 
         pacer.BeginUpdate(0, 3 * second);
         Assert.Equal(2, pacer.TimingObservation.Calls);
-        pacer.WaitBeforeDraw(3 * second);
+        pacer.WaitForPresentation(3 * second);
         pacer.CompletePresentedFrame();
         Assert.Equal(3, pacer.TimingObservation.Calls);
         Assert.Equal(0, pacer.TimingObservation.FrameLimit);

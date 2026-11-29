@@ -1,25 +1,26 @@
 using System.Collections;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeBattleLogicalOrdering
 {
-    private readonly record struct PacketSlot(NativeBattlePrimitiveReference Reference, NativeBattleImmutableSlice<uint> Words, NativeBattlePrimitiveLink Next, long Generation)
+    private record struct PacketSlot(NativeBattlePrimitiveReference Reference, NativeBattleImmutableSlice<uint> Words, NativeBattlePrimitiveLink Next, long Generation)
     {
-        internal byte? NextTableBuffer { get; init; }
-        internal bool RequiresPhysicalRead { get; init; }
-        internal uint? AddressedNextAddress { get; init; }
-        internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ProjectedCoordinates { get; init; }
-        internal NativeBattlePilotGeometryReference Pilot { get; init; }
-        internal string? PresentationActorId { get; init; }
-        internal string? TextureSourceOwner { get; init; }
-        internal NativeBattleModelTextureOwner? ModelTextureOwner { get; init; }
-        internal NativeBattleScreenCoverage? ScreenCoverage { get; init; }
-        internal NativeBattleSceneCapture? SceneCapture { get; init; }
-        internal PacketObservation? Observation { get; init; }
-        internal NativeBattlePlacedModelPrimitives? Placement { get; init; }
-        internal int PlacementRow { get; init; }
+        internal byte? NextTableBuffer { readonly get; set; }
+        internal bool RequiresPhysicalRead { readonly get; set; }
+        internal uint? AddressedNextAddress { readonly get; set; }
+        internal NativeBattleImmutableSlice<BattleSceneScreenPoint>? ProjectedCoordinates { readonly get; set; }
+        internal NativeBattlePilotGeometryReference Pilot { readonly get; set; }
+        internal string? PresentationActorId { readonly get; set; }
+        internal string? TextureSourceOwner { readonly get; set; }
+        internal NativeBattleModelTextureOwner? ModelTextureOwner { readonly get; set; }
+        internal NativeBattleScreenCoverage? ScreenCoverage { readonly get; set; }
+        internal NativeBattleSceneCapture? SceneCapture { readonly get; set; }
+        internal PacketObservation? Observation { readonly get; set; }
+        internal NativeBattlePlacedModelPrimitives? Placement { readonly get; set; }
+        internal int PlacementRow { readonly get; set; }
 
         internal PacketSlot(NativeBattleLogicalPacket packet) : this(packet.Reference, packet.Words, packet.Next, 0)
         {
@@ -35,12 +36,12 @@ public sealed partial record NativeBattleLogicalOrdering
             SceneCapture = packet.SceneCapture;
         }
 
-        internal bool ReadsPhysicalBytes(long generation)
+        internal readonly bool ReadsPhysicalBytes(long generation)
         {
             return RequiresPhysicalRead || Generation != generation;
         }
 
-        internal NativeBattleLogicalPacket Capture(long generation)
+        internal readonly NativeBattleLogicalPacket Capture(long generation)
         {
             bool reset = !RequiresPhysicalRead && Generation != generation;
             return new(Reference, Words.ToImmutableArray(), Next)
@@ -106,13 +107,19 @@ public sealed partial record NativeBattleLogicalOrdering
 
         internal void Add(in T value)
         {
+            AppendSlot() = value;
+        }
+
+        internal ref T AppendSlot()
+        {
             int page = Count / PageSize;
             if (page == pages.Count)
             {
                 pages.Add(new T[PageSize]);
             }
-            pages[page][Count % PageSize] = value;
+            int offset = Count % PageSize;
             Count++;
+            return ref pages[page][offset];
         }
 
         internal void Trim(int count)
@@ -121,13 +128,16 @@ public sealed partial record NativeBattleLogicalOrdering
             {
                 return;
             }
-            for (int index = count; index < Count;)
+            if (RuntimeHelpers.IsReferenceOrContainsReferences<T>())
             {
-                int page = index / PageSize;
-                int offset = index % PageSize;
-                int length = Math.Min(PageSize - offset, Count - index);
-                Array.Clear(pages[page], offset, length);
-                index += length;
+                for (int index = count; index < Count;)
+                {
+                    int page = index / PageSize;
+                    int offset = index % PageSize;
+                    int length = Math.Min(PageSize - offset, Count - index);
+                    Array.Clear(pages[page], offset, length);
+                    index += length;
+                }
             }
             Count = count;
         }
@@ -157,10 +167,19 @@ public sealed partial record NativeBattleLogicalOrdering
         internal readonly Dictionary<NativeBattlePrimitiveReference, int> Indices = [];
         internal readonly Dictionary<(string Bank, byte Buffer), PacketRangeIndex> Ranges = [];
 
+        private readonly Stack<PacketRangeIndex> reusableRanges = [];
+
+        internal PacketRangeIndex RentRangeIndex() => reusableRanges.TryPop(out PacketRangeIndex? range) ? range : new();
+
         internal void Clear()
         {
             Rows.Clear();
             Indices.Clear();
+            foreach (PacketRangeIndex range in Ranges.Values)
+            {
+                range.Clear();
+                reusableRanges.Push(range);
+            }
             Ranges.Clear();
         }
     }

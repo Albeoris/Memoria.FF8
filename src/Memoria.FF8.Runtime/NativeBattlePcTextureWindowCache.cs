@@ -34,6 +34,11 @@ public sealed partial record NativeBattlePcTextureWindowCache([property: JsonReq
     public uint? SpriteTileCacheControl1CCFD90 { get; init; }
 
     private static readonly ConditionalWeakTable<NativeBattlePcTextureWindowCache, object> validated = new();
+    private static readonly (NativeBattlePcTextureWindowSelection Current, NativeBattlePcTextureWindowSelection Retained)[] fullPageSelections = Enumerable.Range(0, 96).Select(row =>
+    {
+        NativeBattlePcTextureWindowSelection current = new(row, 0, 0, 0, 256, 256, 1f / 256, 1f / 256, false, false) { UsesRetainedPixelWords = false };
+        return (current, current with { UsesRetainedPixelWords = true });
+    }).ToArray();
 
     public static NativeBattlePcTextureWindowCache Reset4647A0(NativeBattlePcTextureWindowCache? prior)
     {
@@ -126,11 +131,15 @@ public sealed partial record NativeBattlePcTextureWindowCache([property: JsonReq
     public NativeBattlePcTextureWindowPreparation Prepare464BD0()
     {
         Validate();
-        ImmutableArray<NativeBattlePcTextureWindowRow>.Builder rows = Rows.ToBuilder();
-        ImmutableArray<NativeBattlePcTextureWindowUpload>.Builder uploads = ImmutableArray.CreateBuilder<NativeBattlePcTextureWindowUpload>();
-        for (int index = 0; index < rows.Count; index++)
+        ImmutableArray<NativeBattlePcTextureWindowRow>.Builder? rows = null;
+        ImmutableArray<NativeBattlePcTextureWindowUpload>.Builder? uploads = null;
+        for (int index = 0; index < Rows.Length; index++)
         {
-            NativeBattlePcTextureWindowRow row = rows[index];
+            NativeBattlePcTextureWindowRow row = Rows[index];
+            if (row.UsedMask == 0)
+            {
+                continue;
+            }
             for (int slot = 0; slot < 8; slot++)
             {
                 uint bit = 1u << slot;
@@ -138,28 +147,33 @@ public sealed partial record NativeBattlePcTextureWindowCache([property: JsonReq
                 {
                     continue;
                 }
+                NativeBattlePcTextureWindowRegion region;
                 if (slot >= row.Count)
                 {
                     if (slot != 0 || row.Count != 0)
                     {
                         throw new NotSupportedException("Native464BD0 requires the original resource allocation for a used non-base window slot.");
                     }
-                    NativeBattlePcTextureWindowRegion region = new(0, new(0, 0, 256, 256), true);
-                    row = row with { Regions = [region] };
-                    uploads.Add(new(index, slot, region.Rectangle));
+                    region = new(0, new(0, 0, 256, 256), true);
+                    row = row with { Regions = [region], DirtyMask = row.DirtyMask & ~bit };
                 }
                 else if ((row.DirtyMask & bit) != 0)
                 {
-                    NativeBattlePcTextureWindowRegion region = row.Regions[slot] with { CurrentPixels = true, RetainedPixels = null };
-                    row = row with { Regions = row.Regions.SetItem(slot, region) };
-                    uploads.Add(new(index, slot, region.Rectangle));
+                    region = row.Regions[slot] with { CurrentPixels = true, RetainedPixels = null };
+                    row = row with { Regions = row.Regions.SetItem(slot, region), DirtyMask = row.DirtyMask & ~bit };
                 }
-                //464BD0 clears this dirty bit only for a used slot, including a newly initialized base.
-                row = row with { DirtyMask = row.DirtyMask & ~bit };
+                else
+                {
+                    continue;
+                }
+                (uploads ??= ImmutableArray.CreateBuilder<NativeBattlePcTextureWindowUpload>()).Add(new(index, slot, region.Rectangle));
             }
-            rows[index] = row;
+            if (!ReferenceEquals(row, Rows[index]))
+            {
+                (rows ??= Rows.ToBuilder())[index] = row;
+            }
         }
-        return new(this with { Rows = rows.ToImmutable() }, uploads.ToImmutable());
+        return new(rows is null ? this : this with { Rows = rows.MoveToImmutable() }, uploads?.ToImmutable() ?? []);
     }
 
     public NativeBattlePcTextureWindowCache Flush465930()
@@ -258,10 +272,15 @@ public sealed partial record NativeBattlePcTextureWindowCache([property: JsonReq
         {
             throw new NotSupportedException("Native465CE0 selected a dirty cached texture region before464BD0 refreshed it; its retained prior pixel bytes are required.");
         }
-        float actualU = windowBits == 0 ? 1f / 256 : scaleU ?? throw new NotSupportedException("Native465CE0 fallback requires its retained1CB603C U scale DWORD.");
-        float actualV = windowBits == 0 ? 1f / 256 : scaleV ?? throw new NotSupportedException("Native465CE0 fallback requires its retained1CB6038 V scale DWORD.");
+        if (windowBits == 0)
+        {
+            // Slot zero is the validated full page. Its scale is fixed and the global window scales are untouched.
+            return (this, selected.CurrentPixels ? fullPageSelections[index].Current : fullPageSelections[index].Retained);
+        }
+        float actualU = scaleU ?? throw new NotSupportedException("Native465CE0 fallback requires its retained1CB603C U scale DWORD.");
+        float actualV = scaleV ?? throw new NotSupportedException("Native465CE0 fallback requires its retained1CB6038 V scale DWORD.");
         NativeBattlePrimitiveTextureWindow result = selected.Rectangle;
-        NativeBattlePcTextureWindowSelection selection = new(index, slot, result.X, result.Y, result.Width, result.Height, actualU, actualV, windowBits != 0, fallback) { UsesRetainedPixelWords = !selected.CurrentPixels };
+        NativeBattlePcTextureWindowSelection selection = new(index, slot, result.X, result.Y, result.Width, result.Height, actualU, actualV, true, fallback) { UsesRetainedPixelWords = !selected.CurrentPixels };
         NativeBattlePcTextureWindowCache cache = ReferenceEquals(Rows[index], row) && ScaleU == scaleU && ScaleV == scaleV ? this : this with { Rows = Rows.SetItem(index, row), ScaleU = scaleU, ScaleV = scaleV };
         return (cache, selection);
     }

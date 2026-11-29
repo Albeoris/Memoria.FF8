@@ -73,7 +73,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private int height;
     private const int MaximumCachedTextures = 512;
     private const long MaximumCachedTextureBytes = 256L * 1024 * 1024;
-    private const long MaximumBattleCachedTextureBytes = 512L * 1024 * 1024;
+    private const long MaximumBattleCachedTextureBytes = 1024L * 1024 * 1024;
 
     public GpuTriangleRenderer(GraphicsDevice device) : this(device, MaximumCachedTextures, MaximumCachedTextureBytes)
     {
@@ -179,10 +179,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             throw new InvalidOperationException("Begin must precede Draw.");
         }
-        int slot = PrepareBatch(PrimitiveType.TriangleList, material, 3);
-        vertices[vertexCount++] = new(a, slot);
-        vertices[vertexCount++] = new(b, slot);
-        vertices[vertexCount++] = new(c, slot);
+        int slot = PrepareBatch(PrimitiveType.TriangleList, material, 3, out Vector4 linearTint);
+        vertices[vertexCount++] = new(a, slot, linearTint);
+        vertices[vertexCount++] = new(b, slot, linearTint);
+        vertices[vertexCount++] = new(c, slot, linearTint);
     }
 
     public void DrawLine(in TriangleVertex a, in TriangleVertex b, in TriangleMaterial material)
@@ -191,9 +191,9 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             throw new InvalidOperationException("Begin must precede DrawLine.");
         }
-        int slot = PrepareBatch(PrimitiveType.LineList, material, 2);
-        vertices[vertexCount++] = new(a, slot);
-        vertices[vertexCount++] = new(b, slot);
+        int slot = PrepareBatch(PrimitiveType.LineList, material, 2, out Vector4 linearTint);
+        vertices[vertexCount++] = new(a, slot, linearTint);
+        vertices[vertexCount++] = new(b, slot, linearTint);
     }
 
     public bool TryCaptureArgb(out uint[] pixels)
@@ -356,8 +356,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         return pixels;
     }
 
-    private int PrepareBatch(PrimitiveType kind, in TriangleMaterial material, int addedVertices)
+    private int PrepareBatch(PrimitiveType kind, in TriangleMaterial source, int addedVertices, out Vector4 linearTint)
     {
+        // The streamed vertex carries the exact flat tint, so adjacent lit faces can share their pipeline state.
+        linearTint = source.ColorGrade.LinearTint is { } tint ? new Vector4(tint.X, tint.Y, tint.Z, 1) : Vector4.Zero;
+        TriangleMaterial material = source with { ColorGrade = source.ColorGrade with { LinearTint = null } };
         bool full = vertexCount + addedVertices > vertices.Length;
         int slot = FindPendingTexture(material.Texture);
         bool dynamicBoundary = pendingMaterial.DynamicTexture || material.DynamicTexture;
@@ -893,7 +896,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
 
     private readonly struct GpuVertex : IVertexType
     {
-        private static readonly VertexDeclaration Declaration = new(new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0), new VertexElement(12, VertexElementFormat.Vector4, VertexElementUsage.Color, 0), new VertexElement(28, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 0), new VertexElement(40, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 2), new VertexElement(56, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 3), new VertexElement(72, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 5), new VertexElement(84, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 6), new VertexElement(96, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 7));
+        private static readonly VertexDeclaration Declaration = new(new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0), new VertexElement(12, VertexElementFormat.Vector4, VertexElementUsage.Color, 0), new VertexElement(28, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 0), new VertexElement(40, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 2), new VertexElement(56, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 3), new VertexElement(72, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 5), new VertexElement(84, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 6), new VertexElement(96, VertexElementFormat.Single, VertexElementUsage.TextureCoordinate, 7), new VertexElement(100, VertexElementFormat.Vector4, VertexElementUsage.TextureCoordinate, 8));
         private readonly Vector3 position;
         private readonly Vector4 color;
         private readonly Vector3 uv;
@@ -902,9 +905,11 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         private readonly Vector3 worldPosition;
         private readonly Vector3 worldNormal;
         private readonly float textureSlot;
+        private readonly Vector4 linearTint;
         public VertexDeclaration VertexDeclaration => Declaration;
-        public GpuVertex(TriangleVertex vertex, int slot)
+        public GpuVertex(in TriangleVertex vertex, int slot, Vector4 linearTint)
         {
+            this.linearTint = linearTint;
             textureSlot = slot;
             position = new Vector3(vertex.Position.X, vertex.Position.Y, vertex.Depth);
             if (vertex.TextureScreenRectangle.Z > 0)
