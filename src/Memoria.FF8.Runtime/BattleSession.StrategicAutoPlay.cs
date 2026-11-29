@@ -207,7 +207,9 @@ public sealed partial class BattleSession
         {
             return new(BattleInputKind.Tick);
         }
-        if (!strategicAutoPlayPrioritizeSurvival && (allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)) ||
+        BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive).ToArray();
+        bool lethalPressure = IsStrategicStockUnderLethalPressure(livingEnemies);
+        if (!strategicAutoPlayPrioritizeSurvival && (lethalPressure || allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)) ||
             IsSoloFighterTakingHostileDamage()))
         {
             // Preserve first discoveries and GF acquisition without spending more turns on covered stock.
@@ -221,7 +223,6 @@ public sealed partial class BattleSession
             }
             strategicAutoPlayGathered.UnionWith(strategicAutoPlayStocked);
         }
-        BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive).ToArray();
         foreach (BattleCombatant enemy in livingEnemies)
         {
             strategicAutoPlayEnemies.Add(enemy.Id);
@@ -239,7 +240,7 @@ public sealed partial class BattleSession
         bool allyBusy = allies.Any(actor => actor.IsBusy);
         HashSet<string> protectedTargets = new(StringComparer.Ordinal);
         List<(string Enemy, int Spell)> cappedDraws = [];
-        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, protectedTargets, allyBusy, out bool waitingToDraw);
+        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, protectedTargets, allyBusy, allowOrdinaryStock: !lethalPressure, out bool waitingToDraw);
         BattleInput? scan = ObserveStrategicScanOptions(targets, available, ready, protectedTargets, out bool waitingToScan);
         if (CanQueueNativeScanInput)
         {
@@ -358,6 +359,16 @@ public sealed partial class BattleSession
 
     private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;
 
+    private bool IsStrategicStockUnderLethalPressure(BattleCombatant[] livingEnemies)
+    {
+        // A living attacker has already shown what an ordinary hostile turn can cost.
+        // With multiple enemies still acting, budget for another such contact before recovery.
+        int hits = Math.Min(livingEnemies.Length, 2);
+        return hits > 0 && allies.Any(ally => ally.IsActive && ally.IsAlive && ally.CurrentHp < ally.MaximumHp &&
+            events.FindLast(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == ally.Id &&
+                livingEnemies.Any(enemy => enemy.Id == entry.ActorId)) is { } damage && ally.CurrentHp <= (long)damage.Amount * hits);
+    }
+
     private bool IsSoloFighterTakingHostileDamage()
     {
         BattleCombatant? fighter = allies.FirstOrDefault(actor => actor.IsActive && actor.IsAlive && actor.CurrentHp < actor.MaximumHp);
@@ -407,7 +418,7 @@ public sealed partial class BattleSession
             action == scan.Id && byId[actor].IsPlayer && byId[target] is { IsPlayer: false } recipient && recipient.ModelId == model;
     }
 
-    private BattleInput? ObserveStrategicDrawOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, List<(string Enemy, int Spell)> cappedDraws, HashSet<string> protectedTargets, bool allyBusy, out bool waitingToDraw)
+    private BattleInput? ObserveStrategicDrawOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, List<(string Enemy, int Spell)> cappedDraws, HashSet<string> protectedTargets, bool allyBusy, bool allowOrdinaryStock, out bool waitingToDraw)
     {
         waitingToDraw = false;
         BattleInput? summon = null;
@@ -443,7 +454,7 @@ public sealed partial class BattleSession
                 bool duplicateInSurvival = source.ModelId >= 0 && survivalStocks?[(source.ModelId, slot.Id)].Any(stockedSource => stockedSource != source.Id) == true;
                 if (HasPendingDraw(source.Id, slot.Id))
                 {
-                    if (!duplicateInSurvival)
+                    if (allowOrdinaryStock && !duplicateInSurvival)
                     {
                         protectedTargets.Add(source.Id);
                         waitingToDraw = true;
@@ -473,9 +484,9 @@ public sealed partial class BattleSession
                     strategicAutoPlayDrawable.Add(entry);
                     strategicAutoPlayStockCapped.Remove(entry);
                     canStock = true;
-                    if (duplicateInSurvival)
+                    if (!allowOrdinaryStock || duplicateInSurvival)
                     {
-                        // Keep the unstocked source visible in the audit without spending another turn on the same reward.
+                        // Keep the unstocked source visible without delaying combat for ordinary stock.
                         continue;
                     }
                     protectedTargets.Add(source.Id);

@@ -173,6 +173,47 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(35, true, true, BattleAbility.Attack)]
+    [InlineData(35, true, false, BattleAbility.Draw)]
+    [InlineData(0, true, true, BattleAbility.Draw)]
+    [InlineData(35, false, true, BattleAbility.Draw)]
+    public void LethalEnemyContactDefersFirstStockUntilAlliesRecover(int damage, bool hostile, bool multipleEnemies, BattleAbility expected)
+    {
+        BattleSession battle = Prepare(scanKnown: true, pendingStock: true, coveredEnemy: multipleEnemies, secondDrawer: false);
+        BattleCombatant recipient = battle.Combatants[0];
+        recipient.CurrentHp = 52;
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            Events = [new(0, "Damage", hostile ? "enemy-0" : "party-1", recipient.Id, damage, "Contact")],
+            StrategicActionUses = battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => new BattleStrategicActionUse(actor.Id, BattleAbility.Magic, 1)).ToImmutableHashSet()
+        });
+        Bind(restored);
+
+        Assert.Equal(expected, restored.PlanStrategicAutoPlayInput(null).Ability);
+        Assert.Equal(1, restored.ReadStrategicAutoPlayProgress().EligibleUnstocked);
+        restored.Combatants[0].CurrentHp = restored.Combatants[0].MaximumHp;
+        Assert.Equal(BattleAbility.Draw, restored.PlanStrategicAutoPlayInput(null).Ability);
+    }
+
+    [Theory]
+    [InlineData(false, false, BattleAbility.Magic, 50)]
+    [InlineData(true, true, BattleAbility.Draw, 70)]
+    public void LethalEnemyContactKeepsFirstScanAndGuardianAcquisition(bool scanKnown, bool sharedGuardian, BattleAbility expectedAbility, int expectedId)
+    {
+        BattleSession battle = Prepare(scanKnown: scanKnown, pendingStock: true, coveredEnemy: true, sharedGuardian: sharedGuardian);
+        BattleCombatant recipient = battle.Combatants[0];
+        recipient.CurrentHp = 52;
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            Events = [new(0, "Damage", "enemy-0", recipient.Id, 35, "Contact")]
+        });
+        Bind(restored);
+
+        BattleInput input = restored.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((expectedAbility, expectedId), (input.Ability, input.ActionId));
+    }
+
+    [Theory]
     [InlineData(true, 16, 1, BattleAbility.Attack)]
     [InlineData(false, 16, 1, BattleAbility.Draw)]
     [InlineData(true, 17, 1, BattleAbility.Draw)]
