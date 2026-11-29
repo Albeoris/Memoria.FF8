@@ -8,7 +8,7 @@ using Memoria.FF8.Resources.Localization;
 namespace Memoria.FF8;
 
 /// <summary>Reads current Unicode presentation values without changing the battle's original native content owners.</summary>
-internal sealed class LocalizationBattlePresentation(ResourceService resources)
+internal sealed class LocalizationBattlePresentation(ResourceService resources, Func<int, string?>? installedCharacterName = null)
 {
     internal long CatalogGeneration => resources.CatalogGeneration;
     internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(resources.Localize, id, original);
@@ -22,6 +22,8 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources)
     internal BoundLocalizationText? BoundMessage(BattleEvent message) => message.NativeTextIdentity is { } identity ? BoundTable(identity.File, identity.Ordinal, message.Message) : null;
 
     public string CombatantName(BattleCombatant actor) => actor.IsPlayer || actor.HasNativeDisplayNameOverride ? actor.Name : Table($"c0m{actor.ModelId:000}_names", 0, actor.Name);
+
+    internal IReadOnlyDictionary<int, string> CharacterNames(string encoded, IReadOnlyDictionary<int, string> names) => DialogueTextFormatter.LocalizedCharacterNames(encoded, names, resources, installedCharacterName);
 
     public string ActionName(BattleActionDefinition action)
     {
@@ -105,12 +107,13 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources)
         }).ToArray();
     }
 
-    public (string Name, string Description) TargetScanText(NativeBattlePreparedScan scan, NativeBattlePreparedScanActor actor, int descriptionIndex)
+    public (string Name, string Description) TargetScanText(NativeBattlePreparedScan scan, NativeBattlePreparedScanActor actor, int descriptionIndex, IReadOnlyDictionary<int, string>? battleNames = null)
     {
         BoundLocalizationText? boundName = ScanName(actor);
         BoundLocalizationText? description = ScanDescription(scan, descriptionIndex);
-        Dictionary<int, string> names = ScanNames(scan);
-        return (Format(boundName) ?? actor.Name, Format(description) ?? "");
+        IReadOnlyDictionary<int, string> names = battleNames ?? ScanNames(scan);
+        string name = actor.IsPlayer ? actor.Name : Format(boundName) ?? FormatText(actor.Name, CharacterNames(actor.Name, names));
+        return (name, Format(description) ?? "");
 
         string? Format(BoundLocalizationText? text)
         {
@@ -118,9 +121,12 @@ internal sealed class LocalizationBattlePresentation(ResourceService resources)
             {
                 return null;
             }
-            string formatted = DialogueTextFormatter.Parse(text.Text, names, originalCompatible: true).Text.Trim();
-            return LocalizationTextTrace.Attach(formatted, text.Binding with { Text = formatted, Arguments = [names] });
+            IReadOnlyDictionary<int, string> textNames = CharacterNames(text.Text, names);
+            string formatted = FormatText(text.Text, textNames);
+            return LocalizationTextTrace.Attach(formatted, text.Binding with { Text = formatted, Arguments = [textNames] });
         }
+
+        static string FormatText(string text, IReadOnlyDictionary<int, string> names) => DialogueTextFormatter.Parse(text, names, originalCompatible: true).Text.Trim();
     }
 
     private BoundLocalizationText? ScanName(NativeBattlePreparedScanActor actor)

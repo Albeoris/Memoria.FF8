@@ -38,7 +38,7 @@ internal sealed class LocalizationBattlePreview : IDisposable
                 }
             },
             input => world.ApplyBattleInput(input), world.PreviewBattleRewards, id => menu.Value.GuardianForceName(id) ?? $"GF {id}", id => menu.Value.ItemName(id) ?? $"Item {id}", id => menu.Value.CardName(id) ?? $"Card {id}", world.Events.Scene.Names);
-        Hud.ConfigureLocalization(new LocalizationBattlePresentation(resources));
+        Hud.ConfigureLocalization(new LocalizationBattlePresentation(resources, id => menu.Value.CharacterName(id)));
         Hud.ConfigureResults(world.BattleResources.ReadNativeGlobalBattleMessages(), id => menu.Value.ItemDescription(id) ?? "", id => menu.Value.AbilityName(id) ?? $"Ability {id}");
         Hud.TargetModelBounds = actor => scene.GetActorBounds(actor, viewport);
         bitmap = new(Width, Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);

@@ -168,7 +168,7 @@ public sealed partial class BattleHudController
             {
                 return true;
             }
-            SetSystemMessage(() => FormatSystemText("battle.ui.confirmguardianformcommand.", "{0}: {1} \u00E2\u2020\u2019 {2}", actor.Name, label, target.Name));
+            SetSystemMessage(() => FormatSystemText("battle.ui.confirmguardianformcommand.", "{0}: {1} \u00E2\u2020\u2019 {2}", actor.Name, label, CombatantDisplayName(target)));
         }
         SelectingGuardianFormAction = false;
         guardianFormMenuActorId = null;

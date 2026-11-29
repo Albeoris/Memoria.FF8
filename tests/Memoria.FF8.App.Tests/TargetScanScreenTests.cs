@@ -10,6 +10,19 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class TargetScanScreenTests
 {
+    [Theory]
+    [InlineData(false, false, "Текущее имя")]
+    [InlineData(false, true, "Текущее имя")]
+    [InlineData(true, false, "{Char Rinoa}")]
+    public void ScanHeadingExpandsResourceNamesAndKeepsPlayerNamesLiteral(bool isPlayer, bool hasOverride, string expected)
+    {
+        using InMemoryResourceSource source = new(new("test", GameDataEdition.Classic, [], "en"));
+        NativeBattlePreparedScanActor actor = new(113, "{Char Rinoa}", isPlayer, hasOverride);
+        NativeBattlePreparedScan scan = new(null!, null!, null!, ImmutableDictionary<int, NativeBattlePreparedScanExtra>.Empty, ImmutableDictionary<byte, ImmutableArray<byte>>.Empty, null, null, actor);
+        var (name, _) = new LocalizationBattlePresentation(new ResourceService(source)).TargetScanText(scan, actor, 129, new Dictionary<int, string> { [1] = "Текущее имя" });
+        Assert.Equal(expected, name);
+    }
+
     [Fact]
     public void Scan_shows_signed_resistance_with_the_same_colors_as_battle_hints()
     {

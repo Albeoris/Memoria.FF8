@@ -297,7 +297,7 @@ internal sealed partial class RecreateGame
             battleHud.ConfigureResults(PresentationBattleResources.ReadNativeGlobalBattleMessages(), id => liveMenuCatalog?.ItemDescription(id) ?? "", id => liveMenuCatalog?.AbilityName(id) ?? $"Ability {id}");
             if (resourceHost is not null)
             {
-                battleHud.ConfigureLocalization(new LocalizationBattlePresentation(resourceHost.Resources));
+                battleHud.ConfigureLocalization(new LocalizationBattlePresentation(resourceHost.Resources, id => liveMenuCatalog?.CharacterName(id)));
                 string occurrenceScope = Guid.NewGuid().ToString("N");
                 battleHud.DialoguePresented += (binding, channel, id, rendered) => ObserveBoundAuthoringDialogue(binding, channel, occurrenceScope + ":" + id, rendered);
             }
@@ -745,8 +745,8 @@ internal sealed partial class RecreateGame
         if (!slotsOwned && presentation?.Scan is { } targetScan && Ff8TargetScan.VisibleActor(targetScan) is { TargetData: { } target } actor)
         {
             var resources = (resourceHost ?? throw new InvalidOperationException("Native scan text requires its resource source.")).Resources;
-            LocalizationBattlePresentation localization = new(resources);
-            var (name, description) = localization.TargetScanText(targetScan, actor, target.DescriptionIndex);
+            LocalizationBattlePresentation localization = new(resources, id => liveMenuCatalog?.CharacterName(id));
+            var (name, description) = localization.TargetScanText(targetScan, actor, target.DescriptionIndex, battleHud!.TextNames());
             TargetScanData data = Ff8TargetScan.Create(targetScan, target, name, description, resources.Source.Language, LocalizeUiText);
             float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
             TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);

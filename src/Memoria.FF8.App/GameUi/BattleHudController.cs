@@ -580,6 +580,7 @@ public sealed partial class BattleHudController
         }
         BattleSmartAttackPreview? smartPreview = SelectedCommand == BattleAbility.Attack ? ConfirmedAttackPreview() : null;
         string name = smartPreview is not null ? SmartAttackDisplayName(smartPreview) : SelectedCommand == BattleAbility.Attack ? CommandLabel(BattleAbility.Attack) : ChoiceLabel(SelectedAction!);
+        string confirmation = $"{CombatantDisplayName(actor)}: {name} → {CombatantDisplayName(target)}";
         CursorSelection cursor = CaptureCursorSelection(actor);
         try
         {
@@ -616,7 +617,7 @@ public sealed partial class BattleHudController
         session.CloseNativeActionMenu();
         selectedMagicTargets.Clear();
         selectedDrawSourceId = null;
-        Message = $"{actor.Name}: {name} → {target.Name}";
+        Message = confirmation;
         selectedActorId = null;
         RestoreCommandCursor(SelectedActor);
         nativeLimitCommandSelected = false;

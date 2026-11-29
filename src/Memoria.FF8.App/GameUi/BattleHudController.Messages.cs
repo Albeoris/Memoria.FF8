@@ -114,7 +114,7 @@ public sealed partial class BattleHudController
         }
     }
 
-    private Dictionary<int, string> TextNames()
+    internal IReadOnlyDictionary<int, string> TextNames()
     {
         Dictionary<int, string> names = battleNames?.ToDictionary(pair => pair.Key, pair => pair.Value) ?? [];
         foreach (BattleCombatant actor in session.Combatants.Where(actor => actor.IsPlayer && actor.ModelId is >= 0 and <= 10))
@@ -136,7 +136,11 @@ public sealed partial class BattleHudController
         return names;
     }
 
-    private string FormatBattleText(string encoded) => DialogueTextFormatter.FormatWithPrompts(encoded, TextNames(), buttonBindingHint: NativeButtonBindingHint);
+    private string FormatBattleText(string encoded)
+    {
+        IReadOnlyDictionary<int, string> names = TextNames();
+        return DialogueTextFormatter.FormatWithPrompts(encoded, battleLocalization?.CharacterNames(encoded, names) ?? names, buttonBindingHint: NativeButtonBindingHint);
+    }
 
     private void ShowCommandError(string message)
     {

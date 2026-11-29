@@ -19,7 +19,7 @@ public sealed class LocalizationDialogueSourceTests
         Dictionary<int, string> saved = new() { [GameNames.CharacterSubject(1)] = "Player name" };
         string Present()
         {
-            IReadOnlyDictionary<int, string> names = DialogueTextFormatter.FieldCharacterNames(dialogue, saved, resources);
+            IReadOnlyDictionary<int, string> names = DialogueTextFormatter.LocalizedCharacterNames(dialogue, saved, resources);
             return DialogueTextFormatter.Format(dialogue, names);
         }
 
@@ -35,7 +35,7 @@ public sealed class LocalizationDialogueSourceTests
 
         resources.PrepareLocalization(LocalizationCatalog.Empty).Commit();
         Assert.Equal("Selphie\nPlayer name\nIrvine\nQuistis", Present());
-        Assert.Same(saved, DialogueTextFormatter.FieldCharacterNames("plain text", saved, resources));
+        Assert.Same(saved, DialogueTextFormatter.LocalizedCharacterNames("plain text", saved, resources));
     }
 
     [Theory]

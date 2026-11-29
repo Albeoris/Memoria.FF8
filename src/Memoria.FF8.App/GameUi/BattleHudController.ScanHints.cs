@@ -11,7 +11,6 @@ public sealed partial class BattleHudController
 
     private readonly Dictionary<string, CachedResistanceRow> resistanceRows = [];
     private HintSelection? drawHintSelection;
-    private LocalizationBattlePresentation? hintLocalization;
 
     public BattleScanHintMode ScanHintMode { get; set; } = BattleScanHintMode.Targets;
 
@@ -92,7 +91,7 @@ public sealed partial class BattleHudController
             percentages[count++] = known ? session.GetKnownStatusResistance(target, status) : null;
         }
         CultureInfo culture = CultureInfo.CurrentCulture;
-        long generation = hintLocalization?.CatalogGeneration ?? 0;
+        long generation = battleLocalization?.CatalogGeneration ?? 0;
         if (resistanceRows.TryGetValue(target.Id, out CachedResistanceRow? cached) && cached.Profile == profile && cached.Culture == culture && cached.CatalogGeneration == generation && percentages.SequenceEqual(cached.Percentages, EqualityComparer<int?>.Default))
         {
             return cached.Badges;

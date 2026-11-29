@@ -14,7 +14,7 @@ internal static partial class DialogueTextFormatter
     private static readonly Color GreyTextColor = new(208, 208, 208);
     private static readonly Func<ushort, string> DefaultButtonBindingHint = new KeyboardInput().NativeButtonBindingHint;
 
-    internal static IReadOnlyDictionary<int, string> FieldCharacterNames(string encoded, IReadOnlyDictionary<int, string> names, ResourceService resources)
+    internal static IReadOnlyDictionary<int, string> LocalizedCharacterNames(string encoded, IReadOnlyDictionary<int, string> names, ResourceService resources, Func<int, string?>? installedName = null)
     {
         if (!encoded.Contains("{Char ", StringComparison.Ordinal) && !encoded.Contains("{Name ", StringComparison.Ordinal))
         {
@@ -31,7 +31,7 @@ internal static partial class DialogueTextFormatter
             }
             string original = GameNames.DefaultName(subject);
             string key = LocalizationSourceExporter.IndexedKey(resources.Source.Language, table, ordinal);
-            string value = resources.Localize(key, original);
+            string value = installedName?.Invoke(ordinal) ?? resources.Localize(key, original);
             if (value.EndsWith("{End}", StringComparison.Ordinal))
             {
                 value = value[..^"{End}".Length];

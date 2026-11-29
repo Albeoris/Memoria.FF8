@@ -6,7 +6,7 @@ namespace Memoria.FF8.GameUi;
 public sealed partial class BattleHudController
 {
     private Func<BattleActionDefinition, string>? localizedActionName;
-    private Func<BattleCombatant, string>? localizedCombatantName;
+    private LocalizationBattlePresentation? battleLocalization;
     private Func<int, string, string>? localizedCommandName;
     private Func<BattleEvent, string>? localizedBattleMessage;
     private Func<BattleEvent, BoundLocalizationText?>? boundBattleMessage;
@@ -20,9 +20,8 @@ public sealed partial class BattleHudController
     internal void ConfigureLocalization(LocalizationBattlePresentation presentation)
     {
         localizedActionName = presentation.ActionName;
-        hintLocalization = presentation;
+        battleLocalization = presentation;
         resistanceRows.Clear();
-        localizedCombatantName = presentation.CombatantName;
         localizedCommandName = presentation.CommandName;
         localizedBattleMessage = presentation.Message;
         boundBattleMessage = presentation.BoundMessage;
@@ -30,5 +29,9 @@ public sealed partial class BattleHudController
         localizeGlobalMessage = presentation.GlobalMessage;
     }
 
-    internal string CombatantDisplayName(BattleCombatant actor) => localizedCombatantName?.Invoke(actor) ?? actor.Name;
+    internal string CombatantDisplayName(BattleCombatant actor)
+    {
+        string name = battleLocalization?.CombatantName(actor) ?? actor.Name;
+        return !actor.IsPlayer && name.Contains('{') ? FormatBattleText(name) : name;
+    }
 }
