@@ -17,7 +17,7 @@ public static class NativeBattleCinematicResourcesReader
         return Read(new NativeExecutableMemory(executable), initialFile0, profile);
     }
 
-    internal static NativeBattleCinematicResources Read(NativeExecutableMemory memory, ImmutableArray<byte> initialFile0, NativeBattleCinematicProfile profile)
+    internal static NativeBattleCinematicResources Read(IGameNativeMemorySource memory, ImmutableArray<byte> initialFile0, NativeBattleCinematicProfile profile)
     {
         if (initialFile0.IsDefault || initialFile0.Length < 0x28)
         {
@@ -108,10 +108,13 @@ public static class NativeBattleCinematicResourcesReader
         }
     }
 
-    private static NativeBattleCinematicResources ReadStatic(NativeExecutableMemory memory, NativeBattleCinematicProfile profile, NativeVibrationBank? vibration)
+    private static NativeBattleCinematicResources ReadStatic(IGameNativeMemorySource memory, NativeBattleCinematicProfile profile, NativeVibrationBank? vibration)
     {
         uint[] descriptor = Enumerable.Range(0, 4).Select(index => checked(profile.InitializationAddress + BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(profile.InitializationAddress + (uint)(index * 4), 4)))).ToArray();
-        NativeBattleCinematicResources result = new(profile.InitializationAddress, new("cinematic-static", memory.Read(profile.InitializationAddress, profile.StaticLength).ToImmutableArray()), new(profile.TextureCount, profile.InitializationAddress, profile.OwnerDirectoryAddress, descriptor[0], descriptor[1], descriptor[2], descriptor[3]), vibration);
+        NativeBattleCinematicResources result = new(profile.InitializationAddress, new("cinematic-static", memory.Read(profile.InitializationAddress, profile.StaticLength).ToImmutableArray()), new(profile.TextureCount, profile.InitializationAddress, profile.OwnerDirectoryAddress, descriptor[0], descriptor[1], descriptor[2], descriptor[3]), vibration)
+        {
+            RemasteredIfritWorkspace = profile.Effect == 201 && memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash
+        };
         uint actorDirectory = profile.Effect switch
         {
             228 => 0x18821A0,

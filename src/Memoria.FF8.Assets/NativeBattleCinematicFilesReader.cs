@@ -18,7 +18,7 @@ public static class NativeBattleCinematicFilesReader
         return Read(new NativeExecutableMemory(executable), profile, readBattleFile);
     }
 
-    internal static ImmutableArray<NativeBattleArchiveFile> Read(NativeExecutableMemory memory, NativeBattleCinematicProfile profile, Func<string, ImmutableArray<byte>> readBattleFile)
+    internal static ImmutableArray<NativeBattleArchiveFile> Read(IGameNativeMemorySource memory, NativeBattleCinematicProfile profile, Func<string, ImmutableArray<byte>> readBattleFile)
     {
         ArgumentNullException.ThrowIfNull(readBattleFile);
         ImmutableArray<NativeBattleArchiveFile>.Builder files = ImmutableArray.CreateBuilder<NativeBattleArchiveFile>();

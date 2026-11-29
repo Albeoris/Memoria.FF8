@@ -8,7 +8,7 @@ public sealed class NativeBattleIfritEntryResourcesTests
     public void Original_Ifrit_directories_supply_its_own_offsets_and_the_five_shared_scripted_core_owners()
     {
         using GameAssets game = new(TestResources.GameDirectory);
-        NativeExecutableMemory original = new(File.ReadAllBytes(Path.Combine(game.GameDirectory, "FF8_EN.exe")));
+        IGameNativeMemorySource original = GameDataResources.ReadNativeMemory(game.Resources);
         NativeBattleScriptedInitializationDirectories directories = new(
             new("FF8_EN:1874894", NativeBattleEffectStaticResourcesReader.Read(original, 0x1874894, 28)),
             new("FF8_EN:1874B58", NativeBattleEffectStaticResourcesReader.Read(original, 0x1874B58, 20)));
@@ -23,6 +23,10 @@ public sealed class NativeBattleIfritEntryResourcesTests
         Assert.Same(loaded, binding.ScriptedInitializationDirectories);
         Assert.Null(binding.Water222Resources);
         Assert.Equal(new[] { "mag200_b.00", "mag200_b.01" }, NativeBattleEffectInitializerPolicy.Assets(binding).Select(asset => asset.Name));
+        NativeBattleCinematicResources cinematic = Assert.IsType<NativeBattleCinematicResources>(binding.CinematicResources);
+        Assert.Same(cinematic, game.ReadNativeIfritCinematicResources());
+        Assert.False(cinematic.Files.IsDefaultOrEmpty);
+        Assert.Equal(original.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash, cinematic.RemasteredIfritWorkspace);
     }
 
     [Fact]

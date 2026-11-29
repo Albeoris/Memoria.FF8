@@ -27,6 +27,9 @@ public sealed record NativeBattleCinematicResources([property: JsonRequired] uin
 
     public ImmutableArray<NativeBattleArchiveFile> Files { get; init; } = [];
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RemasteredIfritWorkspace { get; init; }
+
     int INativeBattleScriptedTextureProfile.TextureCount => TextureProfile.Count;
     int INativeBattleScriptedTextureProfile.BindingEffect => NativeBattleCinematicProfile.ForInitializationAddress(TextureProfile.InitializationAddress).Effect;
     uint INativeBattleScriptedTextureProfile.InitializationAddress => TextureProfile.InitializationAddress;
@@ -52,9 +55,9 @@ public sealed record NativeBattleCinematicResources([property: JsonRequired] uin
             }
         }
         NativeBattleCinematicProfile profile = NativeBattleCinematicProfile.ForInitializationAddress(TextureProfile.InitializationAddress);
-        if (profile.HasVibrationDirectory != (Vibration is not null))
+        if (profile.HasVibrationDirectory != (Vibration is not null) || RemasteredIfritWorkspace && profile.Effect != 201)
         {
-            throw new InvalidDataException("Native cinematic vibration availability differs from its selected original resource profile.");
+            throw new InvalidDataException("Native cinematic vibration or workspace differs from its selected original resource profile.");
         }
         if (AdditionalStaticData is null)
         {

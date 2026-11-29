@@ -7,6 +7,11 @@ public static class NativeBattleWaterWorkCommands
 {
     public static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress = null)
     {
+        return Execute(frame, program, magicTextureBufferAddress, false);
+    }
+
+    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool remasteredIfritWorkspace)
+    {
         ushort instruction = frame.ReadTemporaryWord(0x14A);
         uint pc = NativeBattleWaterExecutionFields.CoreDword(frame, 0x2797450);
         int advance;
@@ -15,7 +20,7 @@ public static class NativeBattleWaterWorkCommands
             case 0x21:
                 int mode = (instruction >> 12) & 7;
                 uint high = Operand(4);
-                uint immediate = (high << 16) | Operand(2);
+                uint immediate = (high << (remasteredIfritWorkspace ? 17 : 16)) | Operand(2);
                 uint baseAddress;
                 if ((instruction & 0x8000) != 0)
                 {

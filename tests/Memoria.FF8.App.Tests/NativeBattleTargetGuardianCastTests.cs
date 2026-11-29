@@ -121,7 +121,15 @@ public sealed partial class NativeBattleTargetGuardianCastTests
                         Assert.Equal(effectId, current.ReadFixturePresentation().NativeEffectMemory!.Cinematic!.Effect);
                         Assert.NotNull(graphics.OriginalEffect!.Binding.ScriptedInitializationDirectories);
                         Assert.Equal(profile.Callback, Assert.Single(Assert.Single(graphics.OriginalEffect.Pools).Slots).Callback);
-                        _ = ForkAt("scripted-opening");
+                        BattleSession restoredOpening = ForkAt("scripted-opening");
+                        if (effectId == 201)
+                        {
+                            battle.Tick();
+                            restoredOpening.Tick();
+                            BattleSnapshot advanced = battle.CaptureForContinuation();
+                            Assert.True(advanced.ReadFixturePresentation().NativeGraphics!.Callback > graphics.Callback);
+                            Assert.Equal(JsonSerializer.Serialize(advanced), JsonSerializer.Serialize(restoredOpening.Capture()));
+                        }
                         File.WriteAllText(Path.Combine(output, "result.json"), JsonSerializer.Serialize(new { Status = "opening-validated", guardian, effectId, current.Frame, NativeCallback = graphics.Callback, Boundary = "Initialized selected original resources and retained cinematic task; full cast remains pending" }));
                         return;
                     }
