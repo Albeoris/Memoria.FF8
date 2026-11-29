@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
@@ -13,9 +14,13 @@ internal sealed partial class LauncherWindow
     private readonly TextBlock maintenanceSidebarTotal = new() { Name = "MaintenanceSidebarTotal", FontSize = 11, Foreground = LauncherMuted, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock maintenanceScanStatus = LauncherDescription("Calculating storage usage…");
     private readonly TextBlock maintenanceActionStatus = LauncherDescription("");
+    private readonly TextBlock maintenanceAvailability = LauncherDescription("");
+    private readonly ProgressBar maintenanceProgress = new() { Name = "MaintenanceProgress", IsVisible = false, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly StackPanel maintenanceLocations = new() { Name = "MaintenanceLocations", Spacing = 10 };
     private readonly Button maintenanceRefresh = new() { Content = "Refresh", HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly Button maintenanceClean = new() { Content = "Clear update downloads…", IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
+    private readonly Dictionary<MaintenanceConsequence, Button> maintenanceActions = [];
+    private readonly Dictionary<MaintenanceConsequence, HashSet<MaintenanceFile>> maintenanceSelection = [];
+    private readonly Dictionary<MaintenanceConsequence, HashSet<string>> maintenanceFolders = [];
     private TabItem? maintenanceTab;
     private MaintenanceReport? maintenanceReport;
     private bool maintenanceStarted;
@@ -28,13 +33,13 @@ internal sealed partial class LauncherWindow
         StackPanel page = LauncherPage("Maintenance", "Storage used by Memoria. Sizes are file sizes in decimal units.");
         WrapPanel actions = new();
         maintenanceRefresh.Margin = new Thickness(0, 0, 10, 8);
-        maintenanceClean.Margin = new Thickness(0, 0, 0, 8);
         actions.Children.Add(maintenanceRefresh);
-        actions.Children.Add(maintenanceClean);
         page.Children.Add(actions);
         page.Children.Add(maintenanceScanStatus);
+        page.Children.Add(maintenanceAvailability);
         maintenanceActionStatus.IsVisible = false;
         page.Children.Add(maintenanceActionStatus);
+        page.Children.Add(maintenanceProgress);
         page.Children.Add(maintenanceLocations);
 
         StackPanel label = new();
@@ -51,7 +56,6 @@ internal sealed partial class LauncherWindow
             maintenanceActionStatus.IsVisible = false;
             QueueMaintenanceRefresh();
         };
-        maintenanceClean.Click += async (_, _) => await CleanMaintenanceDownloadsAsync();
         launcherPages.SelectionChanged += (_, args) =>
         {
             if (ReferenceEquals(args.Source, launcherPages) && ReferenceEquals(launcherPages.SelectedItem, maintenanceTab))
@@ -90,12 +94,7 @@ internal sealed partial class LauncherWindow
             while (maintenanceRefreshPending && !updateLifetime.IsCancellationRequested)
             {
                 maintenanceRefreshPending = false;
-                string[] gameDirectories = installations.Items.OfType<GameInstallation>().Concat(ff7Installations.Items.OfType<GameInstallation>())
-                    .Select(installation => installation.Directory).Distinct(ApplicationInstallation.ModPathComparer).ToArray();
-                MaintenanceReport report = await Task.Run(() => MaintenanceStorage.Scan(
-                    ApplicationPaths.Current, AppContext.BaseDirectory, gameDirectories, GameUpdateSession.SaveRoot, Path.GetTempPath(),
-                    Environment.GetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY"), Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"),
-                    Environment.GetEnvironmentVariable("DOTNET_BUNDLE_EXTRACT_BASE_DIR"), updateLifetime.Token), updateLifetime.Token);
+                MaintenanceReport report = await ScanMaintenanceAsync();
                 if (!maintenanceRefreshPending && !updateLifetime.IsCancellationRequested)
                 {
                     ShowMaintenanceReport(report);
@@ -136,10 +135,15 @@ internal sealed partial class LauncherWindow
             ? $"{MaintenanceStorage.FormatBytes(report.TotalBytes)} measured. Some files could not be measured."
             : $"{MaintenanceStorage.FormatBytes(report.TotalBytes)} used.";
         maintenanceLocations.Children.Clear();
-        foreach (MaintenanceLocation location in report.Locations)
+        maintenanceActions.Clear();
+        maintenanceSelection.Clear();
+        maintenanceFolders.Clear();
+        foreach (MaintenanceConsequence consequence in new[] { MaintenanceConsequence.Disposable, MaintenanceConsequence.Rebuildable, MaintenanceConsequence.Review, MaintenanceConsequence.Delete })
         {
-            maintenanceLocations.Children.Add(CreateMaintenanceLocation(location));
+            maintenanceLocations.Children.Add(CreateMaintenanceGroup(consequence, report.Locations.Where(location => location.Consequence == consequence).ToArray()));
         }
+        maintenanceLocations.Children.Add(CreateMaintenanceModsGroup(report));
+        maintenanceLocations.Children.Add(CreateMaintenanceGroup(MaintenanceConsequence.Protected, report.Locations.Where(location => location.Consequence == MaintenanceConsequence.Protected).ToArray()));
         UpdateMaintenanceControls();
     }
 
@@ -176,7 +180,14 @@ internal sealed partial class LauncherWindow
             open.Click += async (_, _) => await OpenMaintenanceFolderAsync(location.Path);
             actions.Children.Add(open);
         }
-        return new Border { Background = LauncherSurface, BorderBrush = LauncherBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(12), Child = heading };
+        StackPanel row = new() { Spacing = 8 };
+        row.Children.Add(heading);
+        if (location.Files.Count > 0)
+        {
+            row.Children.Add(CreateMaintenancePreview(location.Path, location.Files,
+                location.Consequence == MaintenanceConsequence.Mods ? MaintenanceConsequence.Protected : location.Consequence));
+        }
+        return new Border { Background = LauncherSurface, BorderBrush = LauncherBorder, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(12), Child = row };
     }
 
     private async Task OpenMaintenanceFolderAsync(string path)
@@ -198,52 +209,163 @@ internal sealed partial class LauncherWindow
     private void UpdateMaintenanceControls()
     {
         maintenanceRefresh.IsEnabled = !maintenanceScanning && !maintenanceCleaning;
-        maintenanceClean.IsEnabled = !maintenanceScanning && !maintenanceCleaning && !updating && maintenanceReport is { DistributionRoot: not null, Downloads.Count: > 0 };
+        maintenanceAvailability.IsVisible = runningGame is not null;
+        maintenanceAvailability.Text = "Close the running game before changing storage.";
+        foreach ((MaintenanceConsequence consequence, Button action) in maintenanceActions)
+        {
+            HashSet<MaintenanceFile> selected = maintenanceSelection[consequence];
+            action.IsEnabled = !maintenanceScanning && !maintenanceCleaning && !busy && !updating;
+            action.Content = selected.Count == 0 ? MaintenanceActionName(consequence) :
+                $"{MaintenanceActionName(consequence)} ({MaintenanceStorage.FormatBytes(selected.Sum(file => file.Bytes))})";
+        }
+        UpdateMaintenanceModControls();
     }
 
-    private async Task CleanMaintenanceDownloadsAsync()
+    private Task<MaintenanceReport> ScanMaintenanceAsync()
     {
-        if (!maintenanceClean.IsEnabled || maintenanceReport is not { DistributionRoot: string root, Downloads.Count: > 0 } report)
+        string[] gameDirectories = installations.Items.OfType<GameInstallation>().Concat(ff7Installations.Items.OfType<GameInstallation>())
+            .Select(installation => installation.Directory).Concat(new[] { selectedModelSourceDirectory }.OfType<string>())
+            .Distinct(ApplicationInstallation.ModPathComparer).ToArray();
+        return Task.Run(() => MaintenanceStorage.Scan(
+            ApplicationPaths.Current, AppContext.BaseDirectory, gameDirectories, GameUpdateSession.SaveRoot, Path.GetTempPath(),
+            Environment.GetEnvironmentVariable("MEMORIA_FF8_SETTINGS_DIRECTORY"), Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"),
+            Environment.GetEnvironmentVariable("DOTNET_BUNDLE_EXTRACT_BASE_DIR"), updateLifetime.Token), updateLifetime.Token);
+    }
+
+    private static void CheckMaintenanceIdle()
+    {
+        if (IsAnotherGameRunning())
+        {
+            throw new InvalidOperationException("Close the running Memoria game before changing storage.");
+        }
+        foreach (string name in new[] { "Memoria.Launcher", "Memoria.Launche", "Memoria.FF8", "Memoria.FF7", "FF8_EN", "FFVIII", "FFVIII_EN", "FFVIII_Remastered" })
+        {
+            foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName(name))
+            {
+                using (process)
+                {
+                    if (process.Id != Environment.ProcessId && !process.HasExited)
+                    {
+                        throw new InvalidOperationException("Close other Memoria launchers and games before changing storage.");
+                    }
+                }
+            }
+        }
+    }
+
+    private async Task RunMaintenanceActionAsync(string title, string prompt, Func<Task> perform, bool suspendModLibrary = false, bool keepModRuntime = false, bool destructive = false)
+    {
+        if (maintenanceCleaning || maintenanceScanning || busy || updating)
         {
             return;
         }
 
         maintenanceCleaning = true;
-        UpdateMaintenanceControls();
-        RefreshReleaseSelection();
         bool refresh = false;
+        bool restoreModLibrary = (suspendModLibrary || keepModRuntime) && launcherModLibrary is not null;
+        SetBusy(true);
+        ModRuntime? retained = keepModRuntime ? launcherMods : null;
         try
         {
-            string size = MaintenanceStorage.FormatBytes(report.Downloads.Sum(download => download.Bytes));
-            bool confirmed = await LauncherDialogs.ConfirmAsync(this, "Clear update downloads", $"Remove {size} of completed engine update archives and temporary downloads older than 24 hours? Memoria can download the update again when needed.");
+            await Task.Run(CheckMaintenanceIdle, updateLifetime.Token);
+            bool confirmed = await LauncherDialogs.Create(title, prompt, true, destructive ? "Delete permanently" : "Remove files").ShowDialog<bool>(this);
             if (!confirmed || updateLifetime.IsCancellationRequested)
             {
                 return;
             }
             refresh = true;
-            SetMaintenanceActionStatus("Clearing update downloads…");
-            MaintenanceCleanup result = await Task.Run(() => MaintenanceStorage.RemoveDownloads(root, report.Downloads, updateLifetime.Token), updateLifetime.Token);
-            string removed = $"Removed {MaintenanceStorage.FormatBytes(result.Bytes)} from {result.Removed} {(result.Removed == 1 ? "file" : "files")}.";
-            string message = result.Skipped == 0 ? removed : $"{removed} {result.Skipped} changed or unreadable {(result.Skipped == 1 ? "file was" : "files were")} skipped.";
-            SetMaintenanceActionStatus(message, warning: result.Skipped > 0);
+            SetMaintenanceActionStatus("Checking current files and application activity…");
+            await Task.Run(CheckMaintenanceIdle, updateLifetime.Token);
+            using IDisposable storage = MaintenanceStorageLease.BeginMaintenance();
+            if (restoreModLibrary)
+            {
+                if (launcherModLibrary?.HasActiveWork == true)
+                {
+                    throw new InvalidOperationException("Finish or pause current mod downloads and installations before changing storage.");
+                }
+                await StopLauncherModLibraryAsync(retainRuntime: keepModRuntime);
+            }
+            await perform();
         }
         catch (OperationCanceledException) when (updateLifetime.IsCancellationRequested)
         {
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            SetMaintenanceActionStatus("Could not clear update downloads. " + exception.Message, warning: true);
+            SetMaintenanceActionStatus("Maintenance stopped. " + exception.Message, warning: true);
         }
         finally
         {
+            if (retained is not null && !ReferenceEquals(retained, launcherMods))
+            {
+                retained.Dispose();
+            }
+            maintenanceProgress.IsVisible = false;
             maintenanceCleaning = false;
-            UpdateMaintenanceControls();
-            RefreshReleaseSelection();
+            SetBusy(false);
+            if (restoreModLibrary && launcherModLibrary is null && !updateLifetime.IsCancellationRequested)
+            {
+                await InitializeLauncherModsAsync();
+            }
             if (refresh || maintenanceRefreshPending)
             {
                 QueueMaintenanceRefresh();
             }
         }
+    }
+
+    private async Task CleanMaintenanceFilesAsync(MaintenanceConsequence consequence)
+    {
+        if (!await ReviewMaintenanceFilesAsync(consequence))
+        {
+            return;
+        }
+        MaintenanceFile[] selected = maintenanceSelection[consequence].ToArray();
+        string[] selectedFolders = maintenanceFolders[consequence].ToArray();
+        if (selected.Length == 0)
+        {
+            return;
+        }
+        string size = MaintenanceStorage.FormatBytes(selected.Sum(file => file.Bytes));
+        string warning = consequence switch
+        {
+            MaintenanceConsequence.Delete => "Selected saves will be permanently deleted. Their game progress cannot be recovered through Memoria.",
+            MaintenanceConsequence.Review => "Memoria cannot identify these items. They may contain personal files or resources you need.",
+            MaintenanceConsequence.Rebuildable => "Memoria will rebuild these files when needed. The next launch or preview may take longer.",
+            _ => "Selected files will be removed. Any completed downloads will need to be downloaded again."
+        };
+        await RunMaintenanceActionAsync(MaintenanceActionName(consequence).TrimEnd('…'),
+            $"Permanently remove {selected.Length:N0} selected files ({size})?\n\n{warning}", async () =>
+        {
+            SetMaintenanceProgress(0, selected.Length);
+            MaintenanceReport current = await ScanMaintenanceAsync();
+            Progress<MaintenanceProgress> progress = new(update =>
+            {
+                SetMaintenanceProgress(update.Completed, selected.Length);
+                SetMaintenanceActionStatus(update.Message);
+            });
+            MaintenanceDeletion result = await Task.Run(() => MaintenanceStorage.DeleteFiles(current, selected, CheckMaintenanceIdle, progress, updateLifetime.Token, selectedFolders), updateLifetime.Token);
+            string removed = $"Removed {MaintenanceStorage.FormatBytes(result.Bytes)} from {result.Removed:N0} {(result.Removed == 1 ? "file" : "files")}.";
+            ShowMaintenanceResult(removed, result.Failures);
+        }, suspendModLibrary: selected.Any(file => file.Kind is MaintenanceFileKind.ModDownload or MaintenanceFileKind.RemoteCatalog), destructive: consequence is MaintenanceConsequence.Delete or MaintenanceConsequence.Review);
+    }
+
+    private void SetMaintenanceProgress(int completed, int total)
+    {
+        maintenanceProgress.Maximum = total;
+        maintenanceProgress.Value = completed;
+        maintenanceProgress.IsVisible = true;
+    }
+
+    private void ShowMaintenanceResult(string message, IReadOnlyList<string> failures)
+    {
+        if (failures.Count == 0)
+        {
+            SetMaintenanceActionStatus(message);
+            return;
+        }
+        SetMaintenanceActionStatus($"{message} {failures.Count:N0} issues were reported.\n{string.Join(Environment.NewLine, failures.Take(5))}" +
+            (failures.Count > 5 ? "\nRefresh to review the remaining items." : ""), warning: true);
     }
 
     private void SetMaintenanceActionStatus(string message, bool warning = false)

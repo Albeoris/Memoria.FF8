@@ -81,6 +81,11 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     public ModLibrarySnapshot View => Volatile.Read(ref view);
 
+    /// <summary>Pending commands and active downloads, checks or installs must finish before storage maintenance.</summary>
+    public bool HasActiveWork => !commands.IsEmpty || languageAcquisition.CurrentCount == 0 ||
+        Jobs.Any(job => job.Phase is ModDownloadPhase.Queued or ModDownloadPhase.Resolving or ModDownloadPhase.Downloading or ModDownloadPhase.Verifying or ModDownloadPhase.WaitingToRetry) ||
+        View.Jobs.Concat(View.LanguageJobs).Any(job => job.Phase is "Inspecting package" or "Preparing installation");
+
     public Task<ModPreviewDocument> OpenPreviewAsync(RemoteModEntry? entry, ModPackage? installed, CancellationToken cancellationToken = default)
     {
         ModPackageInstallPlan? plan = entry is null ? null : View.Jobs.LastOrDefault(job => job.CanPreview && job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id && job.Entry.Version == entry.Version)?.PreviewPlan;
@@ -701,6 +706,23 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             catch (Exception)
             {
                 // Durable workers retain their own failed or cancelled outcome.
+            }
+            foreach (Inspection state in inspections.Values)
+            {
+                ModPackageInstallPlan? plan = state.Plan ?? (state.Preparation is { IsCompletedSuccessfully: true } inspected ? inspected.Result : null);
+                if (plan is not null)
+                {
+                    try
+                    {
+                        await plan.Installer.DiscardAsync(plan).ConfigureAwait(false);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        // A failed discard remains available for storage maintenance after its owner releases it.
+                        await plan.Installer.ReleaseAbandonedInspectionAsync(plan).ConfigureAwait(false);
+                    }
+                }
+                state.Cancellation?.Dispose();
             }
             if (officialDownloads is not null)
             {

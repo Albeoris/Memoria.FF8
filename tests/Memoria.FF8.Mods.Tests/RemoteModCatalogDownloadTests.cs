@@ -119,6 +119,27 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task EvictedCompletedArchiveDoesNotReturnAsAPausedDownload()
+    {
+        Guid id = Guid.NewGuid();
+        string directory = Path.Combine(root, id.ToString("N"));
+        Directory.CreateDirectory(directory);
+        DownloadJobSnapshot saved = new(id, Entry(), "profile", false, ModDownloadPhase.ReadyToInstall)
+        {
+            ArchivePath = Path.Combine(directory, "package.download"),
+            CompletedBytes = Package.Length,
+            Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Package)).ToLowerInvariant()
+        };
+        string record = Path.Combine(directory, "job.json");
+        await File.WriteAllTextAsync(record, System.Text.Json.JsonSerializer.Serialize(saved), TestContext.Current.CancellationToken);
+        using HttpClient client = new(new Handler(_ => throw new InvalidOperationException("Recovery must not use the network.")));
+        coordinator = new(root, client);
+        await coordinator.InitializeAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(coordinator.Snapshot);
+        Assert.True(File.Exists(record));
+    }
+
+    [Fact]
     public async Task RecoveredCompleteDownloadValidatesLocallyWithoutNetwork()
     {
         Guid id = Guid.NewGuid();

@@ -132,6 +132,23 @@ public sealed class JunctionPackageConflictTests : IDisposable
     }
 
     [Fact]
+    public void MaintenanceBlocksRemovalWhenADisabledInstalledModRequiresIt()
+    {
+        string dependency = Write("Library", target);
+        string dependent = Write("Dependent", owner, $"<Compatibility><Require ModID='{target}'/></Compatibility>");
+        File.WriteAllText(Path.Combine(dependent, "mod.ini"), "[Mod]\nenabled=0\n");
+        using ModRuntime runtime = new(root, watch: false);
+        Publish(runtime);
+        ModPackage package = runtime.InstalledPackages.Single(item => item.Id == "Junction/Library");
+        Assert.Equal(ModEffectiveStatus.Disabled, runtime.InstalledPackages.Single(item => item.Id == "Junction/Dependent").Status);
+
+        Assert.Contains("Dependent", runtime.InstalledRemovalBlocker(package));
+        InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => runtime.RemoveInstalledPackage(package, _ => throw new InvalidDataException("The payload must remain untouched.")));
+        Assert.Contains("Dependent", error.Message);
+        Assert.True(Directory.Exists(dependency));
+    }
+
+    [Fact]
     public void SelfConflictRejectsItsOwnContributions()
     {
         Write("Owner", owner, Forbid(owner));

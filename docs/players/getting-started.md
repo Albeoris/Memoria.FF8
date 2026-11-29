@@ -9,6 +9,16 @@
 
 The release includes the .NET runtimes it needs. Remastered support is experimental. The English edition has a verified opening route from New Game into the classroom. See [Remastered resources](../developers/remastered-resources.md).
 
+## Manage storage
+
+Open **Maintenance** in the launcher to see how much space Memoria uses. Expand a section to inspect locations, and use **Open folder** to browse them in the file manager. Close the game before clearing files or uninstalling mods.
+
+- **Disposable files** includes old logs, downloaded installers, and unused mod installation files. Clearing downloads removes the offline copies.
+- **Rebuildable caches** includes extracted resources, previews, and the Junction catalog cache. The next launch or catalog refresh may take longer.
+- **Review untracked files** opens a folder tree with no items selected by default. Select files or folders you recognize and want to remove permanently.
+- **Installed mods** and **Delete specific saves** show individual choices and ask for final confirmation. Mods required by other installed mods stay protected until their dependents are removed, even when those dependents are disabled.
+- **Protected storage** includes engine files, preferences, original saves, official catalog records, and files still needed for recovery. Memoria retires mod rollback files after the associated operation finishes.
+
 ## Choose your platform
 
 - [Windows x64](#windows-x64)

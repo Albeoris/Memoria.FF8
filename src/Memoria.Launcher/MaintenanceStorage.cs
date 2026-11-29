@@ -6,29 +6,35 @@ using Memoria.FF8.Platform;
 
 namespace Memoria.Launcher;
 
-internal sealed record MaintenanceLocation(string Name, string? Description, string Path, long Bytes, bool CanOpen, bool Incomplete, bool External = false);
-internal sealed record MaintenanceDownload(string Name, long Bytes, DateTime LastWriteTimeUtc);
-internal sealed record MaintenanceReport(string? DistributionRoot, IReadOnlyList<MaintenanceLocation> Locations, IReadOnlyList<MaintenanceDownload> Downloads, bool Incomplete)
+internal sealed record MaintenanceLocation(string Name, string? Description, string Path, long Bytes, bool CanOpen, bool Incomplete, bool External = false)
+{
+    internal MaintenanceConsequence Consequence { get; init; }
+    internal IReadOnlyList<MaintenanceFile> Files { get; init; } = [];
+}
+internal sealed record MaintenanceReport(IReadOnlyList<MaintenanceLocation> Locations, bool Incomplete)
 {
     internal long TotalBytes => Locations.Sum(location => location.Bytes);
 }
-internal sealed record MaintenanceCleanup(long Bytes, int Removed, int Skipped);
-
-internal sealed class MaintenanceStorage
+internal sealed partial class MaintenanceStorage
 {
     private static readonly TimeSpan MinimumTemporaryDownloadAge = TimeSpan.FromHours(24);
     private static readonly StringComparer PathComparer = ApplicationInstallation.ModPathComparer;
     private static readonly EnumerationOptions Entries = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
-    private static readonly string[] SettingsFiles = ["launcher.json", "ui-settings.json", "controls.json", "model-import-directory.txt", "model-export-directory.txt", "triple-triad-decks.json", "save-banks.json", "ff7-save-banks.json", "texture-tools.json"];
+    private static readonly string[] SettingsFiles = ["launcher.json", "ui-settings.json", "controls.json", "model-import-directory.txt", "model-export-directory.txt", "triple-triad-decks.json", "save-banks.json", "ff7-save-banks.json", "texture-tools.json", "localization-authoring.json", "lighting-authoring.json", "scene-lighting-clock.txt"];
     private static readonly string[] ModFormats = [.. Enum.GetNames<ModFormat>(), "Demastered"];
 
     private readonly DateTime staleDownloadCutoff = DateTime.UtcNow - MinimumTemporaryDownloadAge;
     private readonly CancellationToken cancellation;
     private readonly List<MaintenanceLocation> locations = [];
-    private readonly List<MaintenanceDownload> downloads = [];
     private readonly HashSet<string> measuredFiles = new(PathComparer);
     private readonly HashSet<string> measuredDirectories = new(PathComparer);
     private bool incomplete;
+    private readonly HashSet<string> protectedRoots = new(PathComparer);
+    private readonly HashSet<string> gameRoots = new(PathComparer);
+    private readonly HashSet<string> modStorageRoots = new(PathComparer);
+    private readonly HashSet<string> virtualMachineRoots = new(PathComparer);
+    private bool protectionIncomplete;
+    private bool pendingReportInventoryIncomplete;
 
     private MaintenanceStorage(CancellationToken cancellation)
     {
@@ -42,18 +48,16 @@ internal sealed class MaintenanceStorage
 
     private MaintenanceReport Read(ApplicationPaths paths, string launcherDirectory, IReadOnlyList<string> gameDirectories, string updateSaves, string temporaryDirectory, string? settingsOverride, string? mediaOverride, string? extractionOverride)
     {
+        RegisterProtectedPaths(paths, gameDirectories, updateSaves, settingsOverride, mediaOverride, extractionOverride);
         string? distributionRoot = null;
         try
         {
             distributionRoot = MacBundleUpdate.NormalizeRoot(launcherDirectory);
+            gameRoots.Add(distributionRoot);
             Add("Engine installation", "Files listed in the installed package inventory.", distributionRoot, row => MeasurePackage(row, distributionRoot), showMissing: true);
-            Add("Engine update downloads", "Cached installers and temporary downloads.", UpdatePackageCache.DirectoryFor(distributionRoot), row => Tree(row, row.Path, file =>
-            {
-                if (PathComparer.Equals(file.DirectoryName, row.Path) && IsRemovableDownload(file.Name, file.Length, file.LastWriteTimeUtc, staleDownloadCutoff))
-                {
-                    downloads.Add(new(file.Name, file.Length, file.LastWriteTimeUtc));
-                }
-            }));
+            string downloadCache = UpdatePackageCache.DirectoryFor(distributionRoot);
+            AddDirectory("Engine update downloads", "Completed engine installers and abandoned partial downloads. Updates can be downloaded again.", downloadCache,
+                consequence: MaintenanceConsequence.Disposable, eligible: file => PathComparer.Equals(file.DirectoryName, downloadCache) && IsRemovableDownload(file.Name, file.Length, file.LastWriteTimeUtc, staleDownloadCutoff), kind: MaintenanceFileKind.EngineDownload);
             AddDirectory("Engine update staging and backups", "Used to install or recover an update.", DistributionUpdateBackup.WorkPath(distributionRoot));
         }
         catch (Exception exception) when (IsStorageError(exception))
@@ -61,13 +65,14 @@ internal sealed class MaintenanceStorage
             incomplete = true;
         }
 
-        AddDirectory("Player saves", "Memoria saves, including FFVII saves and autosaves.", paths.Saves, showMissing: true);
-        Add("Standalone checkpoint", null, Path.GetDirectoryName(paths.DefaultCheckpoint)!, row => MeasureFile(row, paths.DefaultCheckpoint));
+        AddDirectory("Player saves", "Select individual Memoria slots, quick saves or autosaves to permanently delete.", paths.Saves, showMissing: true, consequence: MaintenanceConsequence.Delete, eligible: file => IsPlayerSave(paths.Saves, file));
+        Add("Standalone checkpoint", "A saved game session used to resume Memoria.", Path.GetDirectoryName(paths.DefaultCheckpoint)!, row => MeasureFile(row, paths.DefaultCheckpoint), consequence: MaintenanceConsequence.Delete);
         AddDirectory("Automatic update saves", "Game sessions preserved for restart.", updateSaves);
 
         string? configuredSettings = NormalizeOptional(settingsOverride);
         foreach (string directory in new[] { paths.Configuration, configuredSettings }.OfType<string>().Distinct(PathComparer))
         {
+            RegisterConfiguredPaths(directory);
             Add("Settings", "Launcher and game preferences.", directory, row =>
             {
                 foreach (string filename in SettingsFiles)
@@ -75,6 +80,7 @@ internal sealed class MaintenanceStorage
                     MeasureFile(row, Path.Combine(row.Path, filename));
                 }
                 Tree(row, Path.Combine(row.Path, "achievements"));
+                Tree(row, Path.Combine(row.Path, "official-mod-notifications"));
             }, showMissing: PathComparer.Equals(directory, paths.Configuration));
             AddOriginalSaveBank(directory, "save-banks.json", "Original FFVIII saves");
             AddOriginalSaveBank(directory, "ff7-save-banks.json", "Original FFVII saves");
@@ -85,16 +91,17 @@ internal sealed class MaintenanceStorage
             MeasureFile(row, Path.Combine(row.Path, "native-execution-stack.json"));
         });
 
-        AddDirectory("Logs", "Launcher and game process logs, including graphics diagnostics.", paths.Logs, showMissing: true);
-        AddDirectory("Fallback logs", null, Path.Combine(temporaryDirectory, "Memoria.FF8", "logs"));
-        AddDirectory("Performance reports", null, paths.PerformanceReports);
+        RegisterPendingReportFiles(ErrorIncident.PendingRoot(paths.Reports));
+        AddDirectory("Logs", "Launcher and game process logs, including graphics diagnostics.", paths.Logs, showMissing: true, consequence: MaintenanceConsequence.Disposable, eligible: IsLog);
+        AddDirectory("Fallback logs", "Process logs written to temporary storage.", Path.Combine(temporaryDirectory, "Memoria.FF8", "logs"), consequence: MaintenanceConsequence.Disposable, eligible: IsLog);
+        AddDirectory("Performance reports", "Recorded performance measurements.", paths.PerformanceReports, consequence: MaintenanceConsequence.Disposable, eligible: file => file.Extension is ".csv" or ".json");
         AddDirectory("Diagnostic reports", "Saved incident reports and attachments.", paths.Reports);
         AddDirectory("Pending diagnostic reports", "Reports and snapshots awaiting review.", ErrorIncident.PendingRoot(paths.Reports));
         AddDirectory("Update staging cache", null, paths.UpdateStaging);
-        AddDirectory("Mod downloads and catalogs", null, Path.Combine(paths.Cache, "mod-library"));
-        AddDirectory("Mod previews", null, Path.Combine(paths.Cache, "mod-previews"));
-        AddDirectory("Resource extraction cache", "Temporary files used while the game is running.", Path.Combine(temporaryDirectory, "Memoria.FF8.Resources"));
-        AddDirectory("Junction resource cache", "Temporary files used while the game is running.", Path.Combine(temporaryDirectory, "Memoria.FF8.Junction"));
+        AddModLibraryCache(Path.Combine(paths.Cache, "mod-library"));
+        AddDirectory("Mod previews", "Memoria recreates thumbnails and previews when needed.", Path.Combine(paths.Cache, "mod-previews"), consequence: MaintenanceConsequence.Rebuildable);
+        AddDirectory("Resource extraction cache", "Memoria extracts resources again when needed.", Path.Combine(temporaryDirectory, "Memoria.FF8.Resources"), consequence: MaintenanceConsequence.Rebuildable);
+        AddDirectory("Junction resource cache", "Memoria extracts mod resources again when needed.", Path.Combine(temporaryDirectory, "Memoria.FF8.Junction"), consequence: MaintenanceConsequence.Rebuildable);
         AddDirectory("World transfer snapshots", "Temporary data used when changing worlds.", Path.Combine(temporaryDirectory, "Memoria", "world-transfer"));
 
         if (OperatingSystem.IsWindows() || !string.IsNullOrWhiteSpace(extractionOverride))
@@ -112,14 +119,21 @@ internal sealed class MaintenanceStorage
         }
 
         AddMods(paths, launcherDirectory, gameDirectories, configuredSettings, distributionRoot);
-        AddDirectory("Other engine caches", null, paths.Cache, showMissing: true);
+        AddDirectory("Other engine caches", "Review individual items whose purpose Memoria cannot identify.", paths.Cache, showMissing: true, consequence: MaintenanceConsequence.Review);
         foreach (string directory in new[] { paths.Configuration, paths.LegacyState }.Distinct(PathComparer))
         {
-            AddDirectory("Other files in the Memoria data folder", null, directory);
+            foreach (string name in new[] { "wsl", "private-recovery", "replay-journals" })
+            {
+                AddDirectory("System and recovery files", "Virtual machines and saved recovery data.", Path.Combine(directory, name));
+            }
+            AddDirectory("Other files in the Memoria data folder", "Review individual items whose purpose Memoria cannot identify.", directory, consequence: MaintenanceConsequence.Review);
         }
-        MaintenanceLocation[] ordered = locations.OrderByDescending(location => location.Bytes).ThenBy(location => !location.CanOpen)
+        MaintenanceLocation[] ordered = locations.Select(location => location with
+        {
+            Files = location.Files.Select(file => file.CanDelete && IsProtectedFile(file.Path, location.Path, location.Consequence, file.Kind) ? file with { CanDelete = false } : file).ToArray()
+        }).OrderByDescending(location => location.Bytes).ThenBy(location => !location.CanOpen)
             .ThenBy(location => location.External).ThenBy(location => location.Name, StringComparer.CurrentCulture).ThenBy(location => location.Path, PathComparer).ToArray();
-        return new(distributionRoot, ordered, downloads, incomplete || locations.Any(location => location.Incomplete));
+        return new(ordered, incomplete || locations.Any(location => location.Incomplete));
     }
 
     private static bool IsStorageError(Exception exception)
@@ -186,6 +200,7 @@ internal sealed class MaintenanceStorage
             if (stream.Length > 64 * 1024)
             {
                 incomplete = true;
+                protectionIncomplete = true;
                 return;
             }
             using JsonDocument preferences = JsonDocument.Parse(stream);
@@ -193,15 +208,17 @@ internal sealed class MaintenanceStorage
                 && preferences.RootElement.TryGetProperty("OriginalDirectory", out JsonElement value) && value.ValueKind == JsonValueKind.String
                 && NormalizeOptional(value.GetString()) is string directory)
             {
+                protectedRoots.Add(directory);
                 if (ReadAttributes(directory) is { } bank && bank.HasFlag(FileAttributes.Directory))
                 {
                     locations.Add(new(label, "Configured save bank outside the Memoria total.", directory, 0, true, false, External: true));
                 }
             }
         }
-        catch (Exception exception) when (IsStorageError(exception))
+        catch (Exception exception) when (IsStorageError(exception) || exception is InvalidOperationException)
         {
             incomplete = true;
+            protectionIncomplete = true;
         }
     }
 
@@ -240,10 +257,13 @@ internal sealed class MaintenanceStorage
                 MeasureFile(row, Path.Combine(row.Path, "DEMASTER_EXP.ini"));
                 MeasureFile(row, Path.Combine(row.Path, "localization-stack.json"));
                 MeasureFile(row, Path.Combine(row.Path, "Memoria", "memoria-settings.json"));
-            }, showEmpty: true);
+            }, showEmpty: true, consequence: MaintenanceConsequence.Mods, kind: MaintenanceFileKind.InstalledMod);
             string library = ModPackageInstaller.StateDirectoryFor(root);
-            AddDirectory("Mod library downloads", null, Path.Combine(library, "official-downloads"));
+            AddModDownloads(Path.Combine(library, "official-downloads"), "Mod library downloads");
+            AddRetiredStaging(root, library);
             AddDirectory("Mod library manifests and rollbacks", "Install receipts, recovery files and transaction state.", library);
+            modStorageRoots.Add(root);
+            modStorageRoots.Add(library);
         }
     }
 
@@ -346,15 +366,15 @@ internal sealed class MaintenanceStorage
         }
     }
 
-    private void AddDirectory(string name, string? description, string path, bool showMissing = false)
+    private void AddDirectory(string name, string? description, string path, bool showMissing = false, MaintenanceConsequence consequence = MaintenanceConsequence.Protected, Func<FileInfo, bool>? eligible = null, MaintenanceFileKind kind = MaintenanceFileKind.Ordinary, string? owner = null)
     {
-        Add(name, description, path, row => Tree(row, row.Path), showMissing);
+        Add(name, description, path, row => Tree(row, row.Path), showMissing, consequence: consequence, eligible: eligible, kind: kind, owner: owner);
     }
 
-    private void Add(string name, string? description, string path, Action<Location> measure, bool showMissing = false, bool showEmpty = false)
+    private void Add(string name, string? description, string path, Action<Location> measure, bool showMissing = false, bool showEmpty = false, MaintenanceConsequence consequence = MaintenanceConsequence.Protected, Func<FileInfo, bool>? eligible = null, MaintenanceFileKind kind = MaintenanceFileKind.Ordinary, string? owner = null)
     {
         cancellation.ThrowIfCancellationRequested();
-        Location row = new() { Path = path };
+        Location row = new() { Path = path, Consequence = consequence, Eligible = eligible, Kind = kind, Owner = owner };
         bool canOpen = false;
         try
         {
@@ -375,7 +395,7 @@ internal sealed class MaintenanceStorage
         }
         if (showMissing || (showEmpty && canOpen) || row.Bytes > 0 || row.Incomplete)
         {
-            locations.Add(new(name, description, row.Path, row.Bytes, canOpen, row.Incomplete));
+            locations.Add(new(name, description, row.Path, row.Bytes, canOpen, row.Incomplete) { Consequence = consequence, Files = row.Files });
         }
     }
 
@@ -406,10 +426,22 @@ internal sealed class MaintenanceStorage
             long length = file.Length;
             measuredFiles.Add(file.FullName);
             row.Bytes += length;
+            bool eligible = false;
+            try
+            {
+                eligible = row.Consequence != MaintenanceConsequence.Protected
+                    && !IsProtectedFile(file.FullName, row.Path, row.Consequence, row.Kind)
+                    && (row.Eligible?.Invoke(file) ?? true);
+            }
+            catch (Exception exception) when (IsStorageError(exception))
+            {
+                row.Incomplete = true;
+            }
+            row.Files.Add(new(file.FullName, length, file.LastWriteTimeUtc, file.CreationTimeUtc, eligible, row.Consequence, row.Kind, row.Owner));
         }
     }
 
-    private void Tree(Location row, string path, Action<FileInfo>? observeFile = null)
+    private void Tree(Location row, string path)
     {
         Stack<string> pending = new();
         pending.Push(path);
@@ -428,7 +460,6 @@ internal sealed class MaintenanceStorage
                 else if (entry is FileInfo file)
                 {
                     CountFile(row, file);
-                    observeFile?.Invoke(file);
                 }
             });
         }
@@ -488,51 +519,6 @@ internal sealed class MaintenanceStorage
         return UpdatePackageCache.IsCompletedArchive(name, bytes) || (bytes > 0 && lastWriteTimeUtc <= cutoff && UpdatePackageCache.IsTemporaryDownload(name));
     }
 
-    internal static MaintenanceCleanup RemoveDownloads(string root, IReadOnlyList<MaintenanceDownload> confirmed, CancellationToken cancellation = default)
-    {
-        int removed = 0;
-        int skipped = 0;
-        long bytes = 0;
-        string cache = UpdatePackageCache.DirectoryFor(root);
-        DateTime cutoff = DateTime.UtcNow - MinimumTemporaryDownloadAge;
-        foreach (MaintenanceDownload download in confirmed.DistinctBy(item => item.Name, PathComparer))
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (!IsRemovableDownload(download.Name, download.Bytes, download.LastWriteTimeUtc, cutoff))
-            {
-                skipped++;
-                continue;
-            }
-            try
-            {
-                string path = Path.Combine(cache, download.Name);
-                if (ReadAttributes(path) is { } attributes && !attributes.HasFlag(FileAttributes.Directory))
-                {
-                    FileInfo file = new(path);
-                    if (file.Length == download.Bytes && file.LastWriteTimeUtc == download.LastWriteTimeUtc)
-                    {
-                        if (UpdatePackageCache.IsTemporaryDownload(file.Name))
-                        {
-                            // The launcher and installer share a per-installation mutex. Also
-                            // skip old partials that still have a file handle held by a writer.
-                            using FileStream probe = file.Open(FileMode.Open, FileAccess.Read, FileShare.None);
-                        }
-                        file.Delete();
-                        bytes += download.Bytes;
-                        removed++;
-                        continue;
-                    }
-                }
-                skipped++;
-            }
-            catch (Exception exception) when (IsStorageError(exception))
-            {
-                skipped++;
-            }
-        }
-        return new(bytes, removed, skipped);
-    }
-
     internal static string FormatGigabytes(long bytes) => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1_000_000_000m:F2} GB");
 
     internal static string FormatBytes(long bytes)
@@ -551,5 +537,10 @@ internal sealed class MaintenanceStorage
         internal required string Path { get; set; }
         internal long Bytes { get; set; }
         internal bool Incomplete { get; set; }
+        internal MaintenanceConsequence Consequence { get; init; }
+        internal Func<FileInfo, bool>? Eligible { get; init; }
+        internal MaintenanceFileKind Kind { get; init; }
+        internal string? Owner { get; init; }
+        internal List<MaintenanceFile> Files { get; } = [];
     }
 }

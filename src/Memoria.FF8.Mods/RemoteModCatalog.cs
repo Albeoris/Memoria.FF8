@@ -377,6 +377,9 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
     }
 
     private static string Digest(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+    /// <summary>Identifies data the next successful catalog refresh can recreate.</summary>
+    public static bool IsRebuildableCacheFile(string name) => name == "catalog.json" || IsOwnedRaw(name);
+
     private static bool IsOwnedRaw(string name) => name == "catalog.raw" || name.Length == 76 && name.StartsWith("catalog-", StringComparison.Ordinal) && name.EndsWith(".raw", StringComparison.Ordinal) && name.AsSpan(8, 64).ToString().All(Uri.IsHexDigit);
     private static string? RejectionMessage(int rejected, IReadOnlyList<RemoteModEntry> entries) => rejected > 0 ? $"{rejected} invalid catalog entries; {entries.Count(entry => entry.IsStale)} previous records retained as stale." : null;
 

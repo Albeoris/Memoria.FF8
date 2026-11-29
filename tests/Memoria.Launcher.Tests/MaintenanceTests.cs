@@ -121,16 +121,22 @@ public sealed class MaintenanceStorageTests : IDisposable
         Write(nested, 11);
         Write(backup, 16);
         MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
-        Assert.Equal(4, report.Downloads.Count);
-        Assert.Equal(67, Assert.Single(report.Locations, location => location.Name == "Engine update downloads").Bytes);
+        MaintenanceLocation downloads = Assert.Single(report.Locations, location => location.Name == "Engine update downloads");
+        MaintenanceFile[] selected = downloads.Files.Where(file => file.CanDelete).ToArray();
+        Assert.Equal(4, selected.Length);
+        Assert.Equal(67, downloads.Bytes);
 
         Write(changed, 10);
         string newer = Path.Combine(cache, $"download-{Guid.NewGuid():N}.tmp");
         Write(newer, 15);
         using FileStream writer = File.Open(opened, FileMode.Open, FileAccess.Write, FileShare.Read);
-        MaintenanceCleanup cleanup = MaintenanceStorage.RemoveDownloads(launcher, [.. report.Downloads, new("../" + Path.GetFileName(backup), 16, File.GetLastWriteTimeUtc(backup))], TestContext.Current.CancellationToken);
+        MaintenanceReport current = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceFile forged = Assert.Single(current.Locations.Single(location => location.Name == "Engine update staging and backups").Files) with { CanDelete = true };
+        MaintenanceDeletion cleanup = MaintenanceStorage.DeleteFiles(current, [.. selected, forged], () => { }, null, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new MaintenanceCleanup(18, 2, 3), cleanup);
+        Assert.Equal(18, cleanup.Bytes);
+        Assert.Equal(2, cleanup.Removed);
+        Assert.Equal(3, cleanup.Failures.Count);
         Assert.False(File.Exists(complete));
         Assert.False(File.Exists(temp));
         foreach (string path in new[] { changed, active, opened, unrelated, truncated, nested, backup, newer })
@@ -173,10 +179,159 @@ public sealed class MaintenanceStorageTests : IDisposable
         Directory.Move(cache, target);
         LinkDirectory(cache, target);
 
-        MaintenanceCleanup cleanup = MaintenanceStorage.RemoveDownloads(launcher, report.Downloads, TestContext.Current.CancellationToken);
+        MaintenanceFile selected = Assert.Single(report.Locations.SelectMany(location => location.Files), file => file.CanDelete);
+        MaintenanceReport current = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceDeletion cleanup = MaintenanceStorage.DeleteFiles(current, [selected], () => { }, null, TestContext.Current.CancellationToken);
 
-        Assert.Equal(new MaintenanceCleanup(0, 0, 1), cleanup);
+        Assert.Equal(0, cleanup.Removed);
+        Assert.Single(cleanup.Failures);
         Assert.True(File.Exists(Path.Combine(target, filename)));
+    }
+
+    [Fact]
+    public void ReviewKeepsSystemRecoveryAndConfiguredContentAndOnlyDeletesSelectedFiles()
+    {
+        (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();
+        string mixed = Path.Combine(paths.LegacyState, "mixed");
+        string untracked = Path.Combine(mixed, "old-art.bin");
+        string another = Path.Combine(mixed, "keep.bin");
+        string vm = Path.Combine(mixed, "ext4.vhdx");
+        string configured = Path.Combine(mixed, "model-source", "asset");
+        string recovery = Path.Combine(paths.LegacyState, "private-recovery", "archive");
+        string journal = Path.Combine(paths.LegacyState, "replay-journals", "pending.json");
+        string original = Path.Combine(paths.LegacyState, "original-bank", "slot1_save01.ff8");
+        string save = Path.Combine(paths.Saves, "ff7", "slot-01.json");
+        string unknownSave = Path.Combine(paths.Saves, "manual.ffsave");
+        string index = Path.Combine(paths.Cache, "mod-library", "official-catalog", "catalog-v1.json");
+        string log = Path.Combine(paths.Logs, "used.log");
+        string incident = Path.Combine(ErrorIncident.PendingRoot(paths.Reports), "incident", "incident.json");
+        foreach (string path in new[] { untracked, another, vm, configured, recovery, journal, original, save, unknownSave, index, log, incident })
+        {
+            Write(path, 16);
+        }
+        new LauncherSettings { ModelSourceDirectory = Path.GetDirectoryName(configured) }.Save(paths.LauncherSettings);
+        File.WriteAllText(Path.Combine(paths.Configuration, "save-banks.json"), JsonSerializer.Serialize(new { OriginalDirectory = Path.GetDirectoryName(original) }));
+        File.WriteAllText(incident, JsonSerializer.Serialize(new { LogPaths = new[] { log } }));
+
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceFile[] eligible = report.Locations.SelectMany(location => location.Files).Where(file => file.CanDelete).ToArray();
+        Assert.Equal(new[] { another, save, untracked }.Order(), eligible.Select(file => file.Path).Order());
+        Assert.Equal(MaintenanceConsequence.Delete, eligible.Single(file => file.Path == save).Consequence);
+        Assert.Equal(MaintenanceConsequence.Review, eligible.Single(file => file.Path == untracked).Consequence);
+
+        string added = Path.Combine(mixed, "created-since-review");
+        Write(added, 3);
+        MaintenanceReport current = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceDeletion result = MaintenanceStorage.DeleteFiles(current, [eligible.Single(file => file.Path == untracked)], () => { }, null, TestContext.Current.CancellationToken);
+        Assert.Equal(16, result.Bytes);
+        Assert.Equal(1, result.Removed);
+        Assert.Empty(result.Failures);
+        Assert.False(File.Exists(untracked));
+        foreach (string path in new[] { another, vm, configured, recovery, journal, original, save, unknownSave, index, log, incident, added })
+        {
+            Assert.True(File.Exists(path), path);
+        }
+    }
+
+    [Fact]
+    public void CompletedModDownloadsRequireAnIdleQueueAndUnchangedInstallIntent()
+    {
+        (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();
+        string queue = Path.Combine(paths.Cache, "mod-library", "profile", "downloads");
+        RemoteModEntry entry = new("source", Guid.NewGuid(), "A mod", "1");
+        string completed = MakeJob(ModDownloadPhase.ReadyToInstall, install: false);
+        string pending = MakeJob(ModDownloadPhase.ReadyToInstall, install: true);
+        string unfinished = MakeJob(ModDownloadPhase.Paused, install: false);
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceFile selected = Assert.Single(report.Locations.SelectMany(location => location.Files), file => file.CanDelete);
+        Assert.Equal(completed, selected.Path);
+
+        string queueLockPath = Path.Combine(queue, "queue.lock");
+        using (FileStream locked = new(queueLockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            MaintenanceDeletion busy = MaintenanceStorage.DeleteFiles(report, [selected], () => { }, null, TestContext.Current.CancellationToken);
+            Assert.Equal(0, busy.Removed);
+            Assert.Single(busy.Failures);
+        }
+
+        string jobPath = Path.Combine(Path.GetDirectoryName(completed)!, "job.json");
+        DownloadJobSnapshot job = JsonSerializer.Deserialize<DownloadJobSnapshot>(File.ReadAllText(jobPath))!;
+        File.WriteAllText(jobPath, JsonSerializer.Serialize(job with { InstallAfterDownload = true }));
+        MaintenanceDeletion changed = MaintenanceStorage.DeleteFiles(report, [selected], () => { }, null, TestContext.Current.CancellationToken);
+        Assert.Equal(0, changed.Removed);
+        Assert.Single(changed.Failures);
+        Assert.True(File.Exists(completed));
+        Assert.True(File.Exists(pending));
+        Assert.True(File.Exists(unfinished));
+
+        string MakeJob(ModDownloadPhase phase, bool install)
+        {
+            Guid id = Guid.NewGuid();
+            string jobDirectory = Path.Combine(queue, id.ToString("N"));
+            string archive = Path.Combine(jobDirectory, "package.download");
+            Write(archive, 24);
+            File.WriteAllText(Path.Combine(jobDirectory, "job.json"), JsonSerializer.Serialize(new DownloadJobSnapshot(id, entry, "profile", install, phase)
+            {
+                CompletedBytes = 24,
+                ArchivePath = archive
+            }));
+            return archive;
+        }
+    }
+
+    [Fact]
+    public void OwnedOrphanStagingInsideAGameIsEligibleWhileNestedOriginalSavesStayProtected()
+    {
+        (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();
+        string game = Path.Combine(directory, "game");
+        string mods = Path.Combine(game, "Mods");
+        string library = ModPackageInstaller.StateDirectoryFor(mods);
+        string staging = Path.Combine(library, "transactions", Guid.NewGuid().ToString("N"));
+        string unused = Path.Combine(staging, "previous", "mod-asset");
+        string originals = Path.Combine(staging, "original-save-bank");
+        string originalSave = Path.Combine(originals, "slot1_save01.ff8");
+        Write(unused, 9);
+        Write(originalSave, 10);
+        Directory.CreateDirectory(paths.Configuration);
+        File.WriteAllText(Path.Combine(paths.Configuration, "save-banks.json"), JsonSerializer.Serialize(new { OriginalDirectory = originals }));
+
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [game], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        MaintenanceLocation orphan = Assert.Single(report.Locations, location => location.Name == "Unused mod installation files");
+        Assert.Equal(unused, Assert.Single(orphan.Files, file => file.CanDelete).Path);
+        Assert.Contains(orphan.Files, file => file.Path == originalSave && !file.CanDelete);
+        MaintenanceFile selected = Assert.Single(orphan.Files, file => file.CanDelete);
+        MaintenanceDeletion result = MaintenanceStorage.DeleteFiles(report, [selected], () => { }, null, TestContext.Current.CancellationToken);
+        Assert.Equal(1, result.Removed);
+        Assert.False(File.Exists(unused));
+        Assert.True(File.Exists(originalSave));
+    }
+
+    [Fact]
+    public void UnreadableRootMetadataDisablesUntrackedDeletion()
+    {
+        (ApplicationPaths paths, string launcher, string temporary, string updateSaves) = CreateRoots();
+        Write(paths.LauncherSettings, 8);
+        Write(Path.Combine(paths.Configuration, "untracked.bin"), 16);
+        MaintenanceReport report = MaintenanceStorage.Scan(paths, launcher, [], updateSaves, temporary, null, null, null, TestContext.Current.CancellationToken);
+        Assert.True(report.Incomplete);
+        Assert.DoesNotContain(report.Locations.SelectMany(location => location.Files), file => file.Consequence == MaintenanceConsequence.Review && file.CanDelete);
+    }
+
+    [Fact]
+    public void GameReadersAndMaintenanceMutuallyExcludeEachOtherForTheWholeOperation()
+    {
+        using (MaintenanceStorageLease.Open(directory, writer: false))
+        using (MaintenanceStorageLease.Open(directory, writer: false))
+        {
+            Assert.Throws<InvalidOperationException>(() => MaintenanceStorageLease.Open(directory, writer: true));
+        }
+        using (MaintenanceStorageLease.Open(directory, writer: true))
+        {
+            Assert.Throws<InvalidOperationException>(() => MaintenanceStorageLease.Open(directory, writer: false));
+            Assert.Throws<InvalidOperationException>(() => MaintenanceStorageLease.Open(directory, writer: true));
+        }
+        using FileStream reopenedGame = MaintenanceStorageLease.Open(directory, writer: false);
+        Assert.True(reopenedGame.CanRead);
     }
 
     [Fact]
@@ -260,7 +415,7 @@ public sealed class MaintenanceNavigationTests(LauncherHeadlessFixture fixture) 
             Assert.NotSame(maintenance, pages.SelectedItem);
             Assert.StartsWith("Maintenance, Calculating", AutomationProperties.GetName(maintenance));
 
-            window.ShowMaintenanceReport(new(null, [new("Player saves", null, "sample path", 1_234_000_000, true, false)], [], false));
+            window.ShowMaintenanceReport(new([new("Player saves", null, "sample path", 1_234_000_000, true, false)], false));
 
             Assert.Equal($"Maintenance, {MaintenanceStorage.FormatGigabytes(1_234_000_000)}", AutomationProperties.GetName(maintenance));
             Assert.NotSame(maintenance, pages.SelectedItem);

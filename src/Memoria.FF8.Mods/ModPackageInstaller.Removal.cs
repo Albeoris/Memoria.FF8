@@ -34,6 +34,34 @@ public sealed partial class ModPackageInstaller
         }
     }
 
+    internal (string Target, RemoteModEntry? Entry)? FindReceiptForRemoval(ModPackage package)
+    {
+        string directory = StatePath("receipts", "");
+        EnsureNoLinks(directory);
+        if (!Directory.Exists(directory))
+        {
+            return null;
+        }
+        foreach (string path in Directory.EnumerateFiles(directory, "managed-*.json"))
+        {
+            Receipt receipt = Read<Receipt>(path) ?? throw new InvalidDataException("Invalid installation receipt.");
+            if (!ApplicationInstallation.ModPathComparer.Equals(Destination(receipt.SourceId, receipt.DestinationName), package.RootDirectory))
+            {
+                continue;
+            }
+            string key = Path.GetFileNameWithoutExtension(path);
+            ModPackageInstaller owner = new(stateRoot, modsRoot, receipt.Target, preferenceRoot: preferenceRoot);
+            if (!owner.ReceiptMatchesKey(receipt, key) || receipt.Migrated || receipt.Version.Length == 0 ||
+                Exists(JournalPath(key)) || Exists(RemovalPath(key)) || Exists(IncomingRelocationPath(key)))
+            {
+                return (receipt.Target, null);
+            }
+            RemoteModEntry entry = receipt.Official?.ToEntry() ?? new(receipt.SourceId, receipt.ModId, package.Name, receipt.Version);
+            return (receipt.Target, entry);
+        }
+        return null;
+    }
+
     private string RemovalPath(string key) => StatePath("removals", key + ".json");
 
     // The caller holds the installation lock. Pending additions and interrupted moves still own their staging.
@@ -193,7 +221,17 @@ public sealed partial class ModPackageInstaller
         }
     }
 
-    private IReadOnlyList<ModPackageInstallResult> RecoverRemovals()
+    internal void ApplyMaintenanceRemoval(RemoteModEntry entry)
+    {
+        RequestUninstall(entry);
+        ModPackageInstallResult result = RecoverRemovals(ManagedName(entry)).Single();
+        if (result.Error is { } error)
+        {
+            throw new InvalidOperationException(error);
+        }
+    }
+
+    private IReadOnlyList<ModPackageInstallResult> RecoverRemovals(string? selectedKey = null)
     {
         string directory = StatePath("removals", "");
         if (!Directory.Exists(directory))
@@ -206,7 +244,8 @@ public sealed partial class ModPackageInstaller
             using FileStream installLock = AcquireLock();
             EnsureNoLinks(directory);
             List<ModPackageInstallResult> results = [];
-            foreach (string path in Directory.GetFiles(directory, "*.json"))
+            string[] paths = selectedKey is null ? Directory.GetFiles(directory, "*.json") : [RemovalPath(selectedKey)];
+            foreach (string path in paths)
             {
                 Removal? removal = null;
                 try

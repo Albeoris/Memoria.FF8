@@ -70,8 +70,9 @@ public sealed partial class ModPackageInstaller
                 bool previousPayloadExists = Exists(destination);
                 if (previousPayloadExists && previous?.PayloadHash == item.Hash && (repairSourceHash is null || repairSourceHash == item.Hash) && accepted.CompareVersion(previous.Version) == 0)
                 {
-                    prepared.Remove(plan.Token);
                     Directory.Delete(item.Root, true);
+                    prepared.Remove(plan.Token);
+                    ReleaseInspection(plan.Token, item.Owner);
                     return Result(previous, false, true);
                 }
                 string settingsPath = Configuration(destination, Directory.Exists(item.Payload));
@@ -108,6 +109,7 @@ public sealed partial class ModPackageInstaller
                 };
                 WriteAtomic(JournalPath(key), journal);
                 prepared.Remove(plan.Token);
+                ReleaseInspection(plan.Token, item.Owner);
                 return Result(next, true, false) with { PendingEnable = journal.Enable };
             }
             finally
@@ -338,6 +340,7 @@ public sealed partial class ModPackageInstaller
             VerifyFinal(next, destination);
             if (journal.Phase == "Committed")
             {
+                RetirePublishedTransaction(transaction);
                 File.Delete(journalPath);
             }
             return;
@@ -426,6 +429,7 @@ public sealed partial class ModPackageInstaller
         if (liveAddition)
         {
             // The package was verified in staging. Runtime refresh still decides whether it can become active.
+            RetirePublishedTransaction(transaction);
             File.Delete(journalPath);
             return;
         }

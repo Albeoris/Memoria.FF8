@@ -67,7 +67,7 @@ public sealed partial class ModPackageInstaller
     private readonly ModPackageInstallLimits limits;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<Guid, Prepared> prepared = [];
-    private readonly record struct Prepared(string Root, string Payload, string Hash, long Bytes, RemoteModEntry Entry)
+    private readonly record struct Prepared(string Root, string Payload, string Hash, long Bytes, RemoteModEntry Entry, FileStream Owner)
     {
         public IReadOnlyList<OfficialModFile>? NativeFiles { get; init; }
     }
@@ -156,6 +156,7 @@ public sealed partial class ModPackageInstaller
                     Directory.Delete(item.Root, true);
                 }
                 prepared.Remove(plan.Token);
+                ReleaseInspection(plan.Token, item.Owner);
             }
             finally
             {
@@ -180,10 +181,9 @@ public sealed partial class ModPackageInstaller
         }
         Guid token = Guid.NewGuid();
         string root = StatePath("prepared", token.ToString("N"));
-        Directory.CreateDirectory(root);
+        FileStream owner = BeginInspection(token, root);
         try
         {
-            EnsureNoLinks(root);
             string payload;
             using (FileStream input = File.OpenRead(archivePath))
             {
@@ -235,7 +235,7 @@ public sealed partial class ModPackageInstaller
             long bytes = PayloadBytes(stable);
             CheckSpace(bytes);
             string hash = Fingerprint(stable, false, cancellationToken);
-            prepared.Add(token, new(root, stable, hash, bytes, entry));
+            prepared.Add(token, new(root, stable, hash, bytes, entry, owner));
             string name = ManagedName(entry);
             string destination = Path.Combine(modsRoot, "Junction", name + (Directory.Exists(stable) ? "" : ".iroj"));
             return new(this, token, entry, targetProfile, "Junction/" + Path.GetFileName(destination), version, destination, bytes)
@@ -245,7 +245,14 @@ public sealed partial class ModPackageInstaller
         }
         catch
         {
-            Directory.Delete(root, true);
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            finally
+            {
+                ReleaseInspection(token, owner);
+            }
             throw;
         }
     }

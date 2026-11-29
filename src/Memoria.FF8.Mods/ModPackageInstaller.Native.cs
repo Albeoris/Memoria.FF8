@@ -114,10 +114,9 @@ public sealed partial class ModPackageInstaller
         }
         Guid token = Guid.NewGuid();
         string root = StatePath("prepared", token.ToString("N"));
-        Directory.CreateDirectory(root);
+        FileStream owner = BeginInspection(token, root);
         try
         {
-            EnsureNoLinks(root);
             string extracted = Path.Combine(root, "outer");
             Directory.CreateDirectory(extracted);
             ExtractWrapper(archivePath, extracted, cancellationToken, release.Artifact.UnpackedSize);
@@ -151,7 +150,7 @@ public sealed partial class ModPackageInstaller
             long bytes = PayloadBytes(stable);
             CheckSpace(bytes);
             string hash = Fingerprint(stable, false, cancellationToken);
-            prepared.Add(token, new(root, stable, hash, bytes, entry) { NativeFiles = manifest.Files });
+            prepared.Add(token, new(root, stable, hash, bytes, entry, owner) { NativeFiles = manifest.Files });
             string name = component.RuntimePackageId["Memoria/".Length..];
             Receipt? previous = Read<Receipt>(ReceiptPath(ManagedName(entry)));
             if (previous is not null && CanUseInstalledDestination(component, previous) && !IsPayloadMissing(previous))
@@ -163,7 +162,14 @@ public sealed partial class ModPackageInstaller
         }
         catch
         {
-            Directory.Delete(root, true);
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            finally
+            {
+                ReleaseInspection(token, owner);
+            }
             throw;
         }
     }

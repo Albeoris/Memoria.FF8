@@ -70,6 +70,12 @@ public sealed class ModDownloadCoordinator : IDisposable
                     continue;
                 }
                 string finalArchive = Path.Combine(JobDirectory(job.JobId), "package.download");
+                // Maintenance can evict a completed offline archive while retaining its download record.
+                if (job.Phase == ModDownloadPhase.ReadyToInstall && !job.InstallAfterDownload && job.ArchivePath == finalArchive &&
+                    !File.Exists(finalArchive) && !File.Exists(Path.Combine(JobDirectory(job.JobId), "download.part")))
+                {
+                    continue;
+                }
                 bool inspectCached = job.Entry.SourceId == OfficialModCatalog.SourceId && job.Phase == ModDownloadPhase.ReadyToInstall && job.ArchivePath == finalArchive && job.Sha256 is { } hash
                     && File.Exists(finalArchive) && MatchesPublisher(job.Entry, new FileInfo(finalArchive).Length, hash);
                 if (job.Phase == ModDownloadPhase.ReadyToInstall)

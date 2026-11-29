@@ -52,6 +52,7 @@ public sealed partial class ModPackageInstaller
                             continue;
                         }
                         WriteAtomic(path, journal with { Phase = "Committed" });
+                        RetirePublishedTransaction(StatePath("transactions", journal.TransactionId.ToString("N")));
                         File.Delete(path);
                         results.Add(Result(next, false, true));
                         continue;
@@ -136,5 +137,6 @@ public sealed partial class ModPackageInstaller
             }
         }
         File.Delete(path);
+        RetirePublishedTransaction(transaction);
     }
 }

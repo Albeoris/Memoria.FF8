@@ -28,6 +28,46 @@ public sealed partial class ModPackageInstallerTests : IDisposable
     }
 
     [Fact]
+    public async Task MaintenanceDistinguishesLivePreparedAndPendingStagingFromOrphans()
+    {
+        string state = ModPackageInstaller.StateDirectoryFor(Mods);
+        ModPackageInstaller installer = new(state, Mods, "Classic/EN");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        string orphan = Directory.CreateDirectory(Path.Combine(state, "transactions", Guid.NewGuid().ToString("N"), "previous")).Parent!.FullName;
+        string retiredPayload = Path.Combine(orphan, "previous", "obsolete");
+        File.WriteAllText(retiredPayload, "old payload");
+
+        ModPackageInstallPlan plan = await installer.InspectAsync(Zip(("mod.xml", Manifest()), ("a.bin", "asset")), Entry(), cancellation);
+        string preparing = Assert.Single(Directory.GetDirectories(Path.Combine(state, "prepared")));
+        Assert.Equal(orphan, Assert.Single(ModPackageInstaller.InspectRetiredStaging(Mods)));
+        Assert.Throws<InvalidOperationException>(() => ModPackageInstaller.WithRetiredStaging(Mods, preparing, () => throw new InvalidDataException("A live inspection was touched.")));
+
+        await installer.RequestInstallAsync(plan, cancellationToken: cancellation);
+        Assert.Equal(orphan, Assert.Single(ModPackageInstaller.InspectRetiredStaging(Mods)));
+        Assert.True(Assert.Single(installer.RecoverAndApply()).Installed);
+        Assert.Equal(orphan, Assert.Single(ModPackageInstaller.InspectRetiredStaging(Mods)));
+        Assert.True(Assert.Single(installer.CompleteStartupApplications([plan.PackageId])).Installed);
+
+        ModPackageInstaller.WithRetiredStaging(Mods, orphan, () => File.Delete(retiredPayload));
+        Assert.False(File.Exists(retiredPayload));
+        Assert.Equal(orphan, Assert.Single(Directory.GetDirectories(Path.Combine(state, "transactions"))));
+        Assert.True(File.Exists(Path.Combine(plan.Destination, "a.bin")));
+    }
+
+    [Fact]
+    public void MalformedRecoveryOwnershipBlocksRetiredStagingCleanup()
+    {
+        string state = ModPackageInstaller.StateDirectoryFor(Mods);
+        string orphan = Directory.CreateDirectory(Path.Combine(state, "transactions", Guid.NewGuid().ToString("N"))).FullName;
+        string recovery = Directory.CreateDirectory(Path.Combine(state, "journals")).FullName;
+        File.WriteAllText(Path.Combine(recovery, "unknown.json"), "{\"Schema\":1,\"Next\":null}");
+
+        Assert.Throws<InvalidDataException>(() => ModPackageInstaller.InspectRetiredStaging(Mods));
+        Assert.Throws<InvalidDataException>(() => ModPackageInstaller.WithRetiredStaging(Mods, orphan, () => throw new IOException("Removal must never run.")));
+        Assert.True(Directory.Exists(orphan));
+    }
+
+    [Fact]
     public async Task InstallDefersUntilStartupAndKeepsConditionalFolders()
     {
         ModPackageInstaller installer = Installer();

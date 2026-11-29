@@ -460,7 +460,7 @@ internal sealed partial class LauncherWindow
         }, cancellationToken);
     }
 
-    private async Task StopLauncherModLibraryAsync(bool invalidateInitialization = true)
+    private async Task StopLauncherModLibraryAsync(bool invalidateInitialization = true, bool retainRuntime = false)
     {
         if (invalidateInitialization)
         {
@@ -484,7 +484,10 @@ internal sealed partial class LauncherWindow
             launcherModStopping = library.StopAsync();
         }
         await launcherModStopping;
-        mods?.Dispose();
+        if (!retainRuntime)
+        {
+            mods?.Dispose();
+        }
     }
 
     private void PollLauncherMods()

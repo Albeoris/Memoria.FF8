@@ -37,6 +37,7 @@ internal static partial class Program
         Console.SetError(new ConsoleErrorWriter(Console.Error, !Console.IsErrorRedirected));
         try
         {
+            using IDisposable? storage = args is ["--probe-steam-achievements", ..] or ["--version"] ? null : MaintenanceStorageLease.OpenGame();
             if (EngineUpdateStartup.StartRecoveryIfNeeded(ApplicationInstallation.DataDirectory))
             {
                 Console.Error.WriteLine("Recovering the interrupted engine update in the launcher. Start the game again when recovery finishes.");

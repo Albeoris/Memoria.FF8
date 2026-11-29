@@ -209,6 +209,7 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 LauncherWindow window = new();
                 try
                 {
+                    Set(window, "updatingInstallationSelection", true);
                     ComboBox installations = Get<ComboBox>(window, "installations");
                     installations.ItemsSource = new[] { new GameInstallation(root, "Preview fixture") };
                     installations.SelectedIndex = 0;
@@ -266,6 +267,7 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
                 LauncherWindow window = new();
                 try
                 {
+                    Set(window, "updatingInstallationSelection", true);
                     ComboBox installations = Get<ComboBox>(window, "installations");
                     installations.ItemsSource = new[] { new GameInstallation(root, "Preview fixture") };
                     installations.SelectedIndex = 0;

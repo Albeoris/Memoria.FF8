@@ -269,6 +269,7 @@ public sealed partial class ModPackageInstaller
             File.Delete(reservationPath);
         }
         File.Delete(journalPath);
+        RetirePublishedTransaction(Path.GetDirectoryName(retired)!);
     }
 
     private static bool IsRelocationPhase(Journal journal) => journal.Phase is "Relocating" or "Relocated";
