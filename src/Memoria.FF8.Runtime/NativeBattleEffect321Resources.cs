@@ -80,7 +80,7 @@ public sealed record NativeBattleEffect321Resources(NativeBattleEffectInitialize
         for (int index = 0; index < MeshAddresses.Length; index++)
         {
             NativeBattleStaticMeshResource mesh = ReadMesh(MeshAddresses[index]);
-            if (mesh.Address != MeshAddresses[index] || mesh.Bytes.Length != MeshLengths[index] || ValidateMesh(mesh.Bytes) != mesh.Bytes.Length)
+            if (mesh.Address != MeshAddresses[index] || mesh.Bytes.Length != MeshLengths[index] || NativeBattleEffectResourceValidation.ValidateMesh(mesh.Bytes, "Effect321") != mesh.Bytes.Length)
             {
                 throw new InvalidDataException("Effect321 mesh extent or physical vertex indices are invalid.");
             }
@@ -89,44 +89,6 @@ public sealed record NativeBattleEffect321Resources(NativeBattleEffectInitialize
         {
             _ = ReadStatic(address, length);
         }
-    }
-
-    private static int ValidateMesh(ImmutableArray<byte> data)
-    {
-        int vertices = checked((int)Dword(data, 4));
-        int cursor = checked((int)Dword(data, 0));
-        if (vertices <= 0 || cursor != checked(8 + vertices * 8) || cursor > data.Length - 32)
-        {
-            throw new InvalidDataException("Effect321 mesh shape rows leave their source.");
-        }
-        return ValidateGroups(data, cursor, vertices);
-    }
-
-    private static int ValidateGroups(ImmutableArray<byte> data, int cursor, int vertices)
-    {
-        int[] strides = [12, 12, 20, 24, 20, 24, 28, 36];
-        for (int group = 0; group < 8; group++)
-        {
-            int count = checked((int)Dword(data, cursor));
-            cursor += 4;
-            if (count < 0 || count > (data.Length - cursor) / strides[group])
-            {
-                throw new InvalidDataException("Effect321 geometry group leaves its current source.");
-            }
-            for (int face = 0; face < count; face++)
-            {
-                for (int corner = 0; corner < ((group & 1) != 0 ? 4 : 3); corner++)
-                {
-                    int physical = Word(data, cursor + face * strides[group] + 4 + corner * 2) * 4;
-                    if ((physical & 7) != 0 || physical > vertices * 8 - 8)
-                    {
-                        throw new InvalidDataException("Effect321 face index leaves its physical vertex rows.");
-                    }
-                }
-            }
-            cursor += count * strides[group];
-        }
-        return cursor;
     }
 
     private static uint Dword(ImmutableArray<byte> bytes, int offset) => offset < 0 || offset > bytes.Length - 4 ? throw new InvalidDataException("Effect321 DWORD read leaves its source.") : BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4));

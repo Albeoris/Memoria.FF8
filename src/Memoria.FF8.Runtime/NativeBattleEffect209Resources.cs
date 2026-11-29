@@ -33,7 +33,7 @@ public sealed record NativeBattleEffect209Resources(NativeBattleEffectHeapAlloca
         {
             throw new InvalidDataException("Effect209 requires its complete selected original resources.");
         }
-        ValidateTim(EmbeddedTim.Data, 9);
+        NativeBattleEffectResourceValidation.ValidateTim(EmbeddedTim.Data, 9, "Effect209");
         for (int index = 0; index < MeshAddresses.Length; index++)
         {
             NativeBattleStaticMeshResource mesh = ReadMesh(MeshAddresses[index]);
@@ -140,28 +140,6 @@ public sealed record NativeBattleEffect209Resources(NativeBattleEffectHeapAlloca
             cursor += count * strides[group];
         }
         return cursor;
-    }
-
-    private static void ValidateTim(ImmutableArray<byte> data, uint flags)
-    {
-        if (Dword(data, 0) != 16 || Dword(data, 4) != flags)
-        {
-            throw new InvalidDataException("Effect209 texture input has an unexpected TIM header.");
-        }
-        int cursor = 8;
-        for (int block = 0; block < 2; block++)
-        {
-            int length = checked((int)Dword(data, cursor));
-            if (length < 12 || length > data.Length - cursor || length != 12 + Word(data, cursor + 8) * Word(data, cursor + 10) * 2)
-            {
-                throw new InvalidDataException("Effect209 TIM block leaves its input.");
-            }
-            cursor += length;
-        }
-        if (cursor != data.Length)
-        {
-            throw new InvalidDataException("Effect209 TIM input has trailing bytes.");
-        }
     }
 
     private static uint Dword(ImmutableArray<byte> bytes, int offset) => offset < 0 || offset > bytes.Length - 4 ? throw new InvalidDataException("Effect209 DWORD read leaves its source.") : BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4));

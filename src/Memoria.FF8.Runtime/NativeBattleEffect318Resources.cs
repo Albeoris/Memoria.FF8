@@ -53,13 +53,13 @@ public sealed record NativeBattleEffect318Resources(NativeBattleEffectInitialize
         {
             throw new InvalidDataException("Effect318 requires its complete resource inputs.");
         }
-        ValidateTim(MainTim.Data, 9);
+        NativeBattleEffectResourceValidation.ValidateTim(MainTim.Data, 9, "Effect318");
         NativeBattleEffectFileAsset file = ReadFile(360);
         if (file.FileId != 360 || file.Name != "MA8DEF_0.TIM" || file.Data.IsDefault || file.Data.Length != 33824)
         {
             throw new InvalidDataException("Effect318 requires its original completion file input.");
         }
-        ValidateTim(file.Data, 8);
+        NativeBattleEffectResourceValidation.ValidateTim(file.Data, 8, "Effect318");
         for (int index = 0; index < ActAddresses.Length; index++)
         {
             NativeBattleGfAnimationSource source = Act(ActAddresses[index]);
@@ -72,7 +72,7 @@ public sealed record NativeBattleEffect318Resources(NativeBattleEffectInitialize
             for (int geometry = 0; geometry < count; geometry++)
             {
                 NativeBattleStaticMeshResource mesh = ReadGeometry(checked(source.Address + Dword(source.Data, 8 + geometry * 4)));
-                if (ValidateGeometry(mesh.Bytes) != mesh.Bytes.Length)
+                if (NativeBattleEffectResourceValidation.ValidateGeometry(mesh.Bytes, "Effect318") != mesh.Bytes.Length)
                 {
                     throw new InvalidDataException("Effect318 geometry contains trailing bytes.");
                 }
@@ -81,7 +81,7 @@ public sealed record NativeBattleEffect318Resources(NativeBattleEffectInitialize
         for (int index = 0; index < MeshAddresses.Length; index++)
         {
             NativeBattleStaticMeshResource mesh = ReadMesh(MeshAddresses[index]);
-            if (mesh.Address != MeshAddresses[index] || mesh.Bytes.Length != MeshLengths[index] || ValidateMesh(mesh.Bytes) != mesh.Bytes.Length)
+            if (mesh.Address != MeshAddresses[index] || mesh.Bytes.Length != MeshLengths[index] || NativeBattleEffectResourceValidation.ValidateMesh(mesh.Bytes, "Effect318") != mesh.Bytes.Length)
             {
                 throw new InvalidDataException("Effect318 mesh extent is invalid.");
             }
@@ -124,78 +124,6 @@ public sealed record NativeBattleEffect318Resources(NativeBattleEffectInitialize
         foreach ((uint address, int length) in StaticRanges)
         {
             _ = ReadStatic(address, length);
-        }
-    }
-
-    private static int ValidateGeometry(ImmutableArray<byte> data)
-    {
-        int vertices = checked((int)Dword(data, 4));
-        int shapes = checked((int)Dword(data, 8));
-        int cursor = checked((int)Dword(data, 0));
-        if (vertices <= 0 || shapes <= 0 || cursor != checked(12 + vertices * shapes * 8) || cursor > data.Length - 32)
-        {
-            throw new InvalidDataException("Effect318 ACT shape rows leave their source.");
-        }
-        return ValidateGroups(data, cursor, vertices);
-    }
-
-    private static int ValidateMesh(ImmutableArray<byte> data)
-    {
-        int vertices = checked((int)Dword(data, 4));
-        int cursor = checked((int)Dword(data, 0));
-        if (vertices <= 0 || cursor != checked(8 + vertices * 8) || cursor > data.Length - 32)
-        {
-            throw new InvalidDataException("Effect318 mesh shape rows leave their source.");
-        }
-        return ValidateGroups(data, cursor, vertices);
-    }
-
-    private static int ValidateGroups(ImmutableArray<byte> data, int cursor, int vertices)
-    {
-        int[] strides = [12, 12, 20, 24, 20, 24, 28, 36];
-        for (int group = 0; group < 8; group++)
-        {
-            int count = checked((int)Dword(data, cursor));
-            cursor += 4;
-            if (count < 0 || count > (data.Length - cursor) / strides[group])
-            {
-                throw new InvalidDataException("Effect318 geometry group leaves its current source.");
-            }
-            for (int face = 0; face < count; face++)
-            {
-                for (int corner = 0; corner < ((group & 1) != 0 ? 4 : 3); corner++)
-                {
-                    int physical = Word(data, cursor + face * strides[group] + 4 + corner * 2) * 4;
-                    if ((physical & 7) != 0 || physical > vertices * 8 - 8)
-                    {
-                        throw new InvalidDataException("Effect318 face index leaves its physical vertex rows.");
-                    }
-                }
-            }
-            cursor += count * strides[group];
-        }
-        return cursor;
-    }
-
-    private static void ValidateTim(ImmutableArray<byte> data, uint flags)
-    {
-        if (Dword(data, 0) != 16 || Dword(data, 4) != flags)
-        {
-            throw new InvalidDataException("Effect318 texture input has an unexpected TIM header.");
-        }
-        int cursor = 8;
-        for (int block = 0; block < 2; block++)
-        {
-            int length = checked((int)Dword(data, cursor));
-            if (length < 12 || length > data.Length - cursor || length != 12 + Word(data, cursor + 8) * Word(data, cursor + 10) * 2)
-            {
-                throw new InvalidDataException("Effect318 TIM block leaves its input.");
-            }
-            cursor += length;
-        }
-        if (cursor != data.Length)
-        {
-            throw new InvalidDataException("Effect318 TIM input has trailing bytes.");
         }
     }
 
