@@ -148,6 +148,39 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(true, 16, 1, BattleAbility.Attack)]
+    [InlineData(false, 16, 1, BattleAbility.Draw)]
+    [InlineData(true, 17, 1, BattleAbility.Draw)]
+    [InlineData(true, 16, 0, BattleAbility.Draw)]
+    [InlineData(true, 16, -1, BattleAbility.Draw)]
+    public void UrgentSurvivalOffersPressureAfterRealStockOfAnIdenticalMonsterRow(bool threatened, int remainingModel, int priorAmount, BattleAbility expected)
+    {
+        BattleSession battle = Prepare(scanKnown: true, pendingStock: true, coveredEnemy: true, secondModel: remainingModel, secondStocksFire: true);
+        BattleCombatant originalSource = battle.Combatants.Single(actor => actor.Id == "enemy-0");
+        originalSource.CurrentHp = 0;
+        originalSource.NativeStatus0 = 1;
+        if (threatened)
+        {
+            battle.Combatants[0].CurrentHp = 0;
+            battle.Combatants[0].NativeStatus0 = 1;
+            battle.Combatants[0].Atb = 0;
+        }
+        BattleOriginalStockDrawOperation[] history = priorAmount < 0 ? [] : [new(1, "party-0", originalSource.Id, new(1, checked((byte)priorAmount), checked((byte)priorAmount), priorAmount == 0))];
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            OriginalStockDrawOperations = history,
+            StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("party-0", BattleAbility.Magic, 1), new BattleStrategicActionUse("party-1", BattleAbility.Magic, 1))
+        });
+        Bind(restored);
+
+        BattleInput input = restored.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal((BattleInputKind.Action, "enemy-1", expected), (input.Kind, input.TargetId, input.Ability));
+        Assert.Equal(history, restored.Capture().OriginalStockDrawOperations);
+        Assert.Equal(1, restored.ReadStrategicAutoPlayProgress().EligibleUnstocked);
+    }
+
+    [Theory]
     [InlineData(0, 0, 29)]
     [InlineData(1, 0, 30)]
     [InlineData(0, 0x20, 0)]
@@ -178,7 +211,7 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expectedSpell, input.ActionId);
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false)
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
@@ -193,14 +226,14 @@ public sealed class StrategicBattleResourceLimitsTests
         ];
         if (coveredEnemy)
         {
-            combatants.Add(new() { Id = "enemy-1", Name = "Covered", ModelId = 17, Level = 7, NativeDrawSlots = [new(sharedGuardian ? (byte)70 : (byte)0, 0), new(0, 0), new(0, 0), new(0, 0)] });
+            combatants.Add(new() { Id = "enemy-1", Name = "Covered", ModelId = secondModel, Level = 7, NativeDrawSlots = [new(sharedGuardian ? (byte)70 : (byte)0, 0), new(secondStocksFire ? (byte)1 : (byte)0, 0), new(0, 0), new(0, 0)] });
         }
         BattleDefinition definition = new()
         {
             EncounterId = 142,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << 17 : 0), 0, 0, 0, 0]),
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << secondModel : 0), 0, 0, 0, 0]),
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
             GuardianForces = sharedGuardian ? [new(6, 100, 100, false)] : [],
             NativeActions = [cast, scan, attack, cura, protect, shell],

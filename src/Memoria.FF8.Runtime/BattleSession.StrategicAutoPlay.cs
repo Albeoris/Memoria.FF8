@@ -389,6 +389,9 @@ public sealed partial class BattleSession
         BattleInput? summon = null;
         List<(BattleInput Input, double Score)> draws = [];
         BattleCombatant[] drawers = available.Where(actor => CanUseStrategicCommand(actor, BattleAbility.Draw, 6)).ToArray();
+        var survivalStocks = strategicAutoPlayPrioritizeSurvival
+            ? originalStockDrawOperations.Where(operation => operation.Result is { Failed: false, Added: > 0 }).ToLookup(operation => (byId[operation.SourceId].ModelId, operation.Result.Selection), operation => operation.SourceId)
+            : null;
         foreach (BattleCombatant source in targets)
         {
             foreach (NativeBattleDrawSlot slot in source.NativeDrawSlots.Where(slot => slot.Id > 0))
@@ -413,10 +416,14 @@ public sealed partial class BattleSession
                 {
                     continue;
                 }
+                bool duplicateInSurvival = source.ModelId >= 0 && survivalStocks?[(source.ModelId, slot.Id)].Any(stockedSource => stockedSource != source.Id) == true;
                 if (HasPendingDraw(source.Id, slot.Id))
                 {
-                    protectedTargets.Add(source.Id);
-                    waitingToDraw = true;
+                    if (!duplicateInSurvival)
+                    {
+                        protectedTargets.Add(source.Id);
+                        waitingToDraw = true;
+                    }
                     continue;
                 }
                 if (drawers.Length == 0)
@@ -442,6 +449,11 @@ public sealed partial class BattleSession
                     strategicAutoPlayDrawable.Add(entry);
                     strategicAutoPlayStockCapped.Remove(entry);
                     canStock = true;
+                    if (duplicateInSurvival)
+                    {
+                        // Keep the unstocked source visible in the audit without spending another turn on the same reward.
+                        continue;
+                    }
                     protectedTargets.Add(source.Id);
                     waitingToDraw = true;
                     if (ready.Contains(drawer) && (!allyBusy || !strategicAutoPlayStocked.Contains(entry)))
