@@ -1,4 +1,5 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
@@ -12,6 +13,88 @@ internal sealed partial class GameWorld
     private int strategicAutoPlayPreparedUses = -1;
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
+
+    internal bool TryApplyStrategicFieldRecovery()
+    {
+        if (session.State.Scene != SceneKind.Field || !Events.CanOpenFieldMenu || HasPendingBattle ||
+            NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) ||
+            session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy)
+        {
+            return false;
+        }
+        foreach (int row in vitals.GetBattlePartyRows(EffectiveBattleAllyCount))
+        {
+            NativeCharacterVital target = vitals.Records[row];
+            int hp = target.HitPoints.Minimum;
+            if (hp <= 0 || hp != target.HitPoints.Maximum || (target.Status & 0x45) != 0 || hp * 2 > vitals.GetMagicMaximumHitPoints(row))
+            {
+                continue;
+            }
+            int itemId = economy.Items.Where(stock => stock.Count > 0)
+                .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
+                .Where(candidate => candidate.Item is { Type: 0, SupportsCharacterUse: true, Power: > 0, TargetFlags: var flags } && (flags & 8) == 0)
+                .OrderBy(candidate => candidate.Item!.Power)
+                .Select(candidate => (int)candidate.ItemId)
+                .FirstOrDefault();
+            if (itemId != 0 && Apply(new(PlayerActionKind.UseFieldItem, itemId, Quantity: row)).Accepted)
+            {
+                return session.State.CharacterVitals?.Records[row].HitPoints.Minimum > hp;
+            }
+        }
+        return false;
+    }
+
+    internal bool TryTransferStrategicRecoveryMagic()
+    {
+        NativeCommandSeal seals = session.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None;
+        if (session.State.Scene != SceneKind.Field || !Events.CanOpenFieldMenu || HasPendingBattle || (seals & NativeCommandSeal.Magic) != 0 ||
+            session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals)
+        {
+            return false;
+        }
+        int commandIndex = vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(2);
+        if (commandIndex < 0)
+        {
+            return false;
+        }
+        int magicAbility = commandIndex + 20;
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length).Where(row => !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)).ToArray();
+        if (reserves.Length == 0)
+        {
+            return false;
+        }
+        BattleNativeAction[] recovery = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, TargetFlags: byte flags } &&
+            (flags & 0x40) == 0 && (action.AttackType == 3 && action.Power != 0 || action.AttackType is 5 or 6 && (seals & NativeCommandSeal.Resurrection) == 0)).ToArray();
+        foreach (int target in active.Where(row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)))
+        {
+            uint commands = vitals.Records[target].Junction.Commands;
+            if ((byte)commands != magicAbility && (byte)(commands >> 8) != magicAbility && (byte)(commands >> 16) != magicAbility)
+            {
+                continue;
+            }
+            foreach (IGrouping<bool, BattleNativeAction> group in recovery.GroupBy(action => action.AttackType is 5 or 6).OrderByDescending(group => group.Key))
+            {
+                if (group.Any(action => MagicJunctionPolicy.CanAccess(vitals, target, action.ActionId)))
+                {
+                    continue;
+                }
+                foreach (BattleNativeAction spell in group.OrderBy(action => action.Power))
+                {
+                    if (vitals.GetMagicCapacity(target, spell.ActionId) != 0)
+                    {
+                        continue;
+                    }
+                    int donor = reserves.FirstOrDefault(row => vitals.GetMagicCount(row, spell.ActionId) > 1 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], spell.ActionId), -1);
+                    if (donor >= 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell.ActionId}:{target}"))).Accepted)
+                    {
+                        return session.State.CharacterVitals?.GetMagicCount(target, spell.ActionId) > 0;
+                    }
+                }
+            }
+        }
+        return false;
+    }
 
     internal bool PrepareStrategicAutoPlayParty(bool seedScan, IReadOnlySet<int>? usedActions = null)
     {

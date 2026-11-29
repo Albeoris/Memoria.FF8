@@ -276,6 +276,7 @@ public sealed partial class BattleSession
         foreach (BattleCombatant actor in ready)
         {
             AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true);
+            AddStrategicRecoveryDrawOptions(actor, targets, options);
         }
         if (BestStrategicOption(options) is { } urgent)
         {
@@ -499,6 +500,35 @@ public sealed partial class BattleSession
         }
     }
 
+    private void AddStrategicRecoveryDrawOptions(BattleCombatant actor, BattleCombatant[] enemies, List<(BattleInput Input, double Score)> options)
+    {
+        if (!CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
+        {
+            return;
+        }
+        foreach (BattleActionDefinition spell in definition.ActionDefinitions.Where(action => action is { Ability: BattleAbility.Magic, Id: >= 1 and <= 56, Available: true, Allies: true } && SupportsExpandedAction(action)))
+        {
+            if (!CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id))
+            {
+                continue;
+            }
+            BattleCombatant? source = enemies.FirstOrDefault(enemy => enemy.NativeDrawSlots.Any(slot => slot.Id == spell.Id) && PreviewDrawQuantity(actor, enemy, spell.Id, 0) > 0);
+            if (source is null)
+            {
+                continue;
+            }
+            foreach (BattleCombatant target in allies.Where(target => IsValidSelectedActionTarget(actor, spell, target)))
+            {
+                double score = ScoreStrategicSupport(actor, target, spell, spell.NativeAction!, urgentOnly: true);
+                if (score > 0)
+                {
+                    BattleInput choice = new(BattleInputKind.Action, ActorId: actor.Id, TargetId: source.Id, Ability: BattleAbility.Draw, ActionId: spell.Id, DrawCast: true) { DrawCastTargetId = target.Id };
+                    options.Add((choice, score));
+                }
+            }
+        }
+    }
+
     private void AddStrategicLimitOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options)
     {
         if (actor.NativeLimit is not { } limit || IsPlayerCommandSealed(actor, limit.Command) || !SupportsPlayerLimitSelection(actor.Id))
@@ -671,11 +701,17 @@ public sealed partial class BattleSession
         {
             return target.MaximumHp * 0.35;
         }
-        if (!urgentOnly && fresh && native.UsesMagicDamageFormula && native.Power == 0)
+        if (!urgentOnly && native.UsesMagicDamageFormula && native.Power == 0)
         {
             const uint beneficial = 0x60172u;
-            uint useful = native.AppliedBattleStatuses & beneficial;
-            if (action.Ability == BattleAbility.GuardianForce && native.AppliedBattleStatuses == 0x80 && (NativeBattleStatusBits(target) & 0x80) == 0)
+            const uint damageMitigation = 0x60u;
+            uint relevantMitigation = 0;
+            if (target.LastAttackerId is { } attackerId && byId.TryGetValue(attackerId, out BattleCombatant? attacker) && attacker is { IsPlayer: false, IsActive: true, IsAlive: true })
+            {
+                relevantMitigation = target.LastNativeAction?.AttackType switch { 0 => 0x20u, 1 => 0x40u, _ => 0 };
+            }
+            uint useful = native.AppliedBattleStatuses & (relevantMitigation | (fresh ? beneficial & ~damageMitigation : 0));
+            if (fresh && action.Ability == BattleAbility.GuardianForce && native.AppliedBattleStatuses == 0x80 && (NativeBattleStatusBits(target) & 0x80) == 0)
             {
                 useful |= 0x80;
             }

@@ -2,6 +2,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -54,6 +55,59 @@ public sealed class StrategicAutoPlayBattleTests
             }
             string actors = string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp}, ATB {actor.Atb}, busy {actor.IsBusy}, ready {actor.IsReady}"));
             throw new InvalidOperationException($"No strategic healing command became ready at frame {battle.Frame}, entry {battle.NativeEntryReady}, paused {battle.Presentation?.UiState.Paused}. {actors}");
+        }
+    }
+
+    [Fact]
+    public void FieldPreparationUsesNativeStockOnlyWithFieldControl()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.1");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(manifest));
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, document.RootElement.GetProperty("Snapshot").GetString()!);
+        GameState state = GameSession.Load(snapshot);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-field-recovery");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        int originalHp = state.CharacterVitals!.Records[0].HitPoints.Minimum;
+        int originalStock = state.Economy!.Items.Single(stock => stock.ItemId == 1).Count;
+
+        JsonObject unavailableEvent = JsonNode.Parse(state.EventState!.Value.GetRawText())!.AsObject();
+        unavailableEvent["UserControlEnabled"] = false;
+        GameSession unavailable = new(state with { EventState = JsonSerializer.SerializeToElement(unavailableEvent) });
+        using (GameWorld world = new(unavailable, directory, resources: resources.Resources))
+        {
+            world.EnsureField();
+            Assert.False(world.Events.CanOpenFieldMenu);
+            Assert.False(world.TryApplyStrategicFieldRecovery());
+            Assert.False(world.TryTransferStrategicRecoveryMagic());
+            Assert.Equal(originalStock, unavailable.State.Economy!.Items.Single(stock => stock.ItemId == 1).Count);
+        }
+
+        GameSession available = new(state);
+        using (GameWorld world = new(available, directory, resources: resources.Resources))
+        {
+            world.EnsureField();
+            Assert.True(world.Events.CanOpenFieldMenu);
+            Assert.True(world.TryApplyStrategicFieldRecovery());
+            Assert.True(available.State.CharacterVitals!.Records[0].HitPoints.Minimum > originalHp);
+            Assert.Equal(originalStock - 1, available.State.Economy!.Items.Single(stock => stock.ItemId == 1).Count);
+            Assert.True(world.TryTransferStrategicRecoveryMagic());
+            Assert.True(world.TryTransferStrategicRecoveryMagic());
+            Assert.False(world.TryTransferStrategicRecoveryMagic());
+            NativeCharacterVitals after = available.State.CharacterVitals!;
+            Assert.Equal(1, after.GetMagicCount(2, 24));
+            Assert.Equal(1, after.GetMagicCount(2, 21));
+            foreach (int spell in new[] { 24, 21 })
+            {
+                int donor = Assert.Single(Enumerable.Range(0, after.Records.Length), row => row != 2 && after.GetMagicCount(row, spell) != state.CharacterVitals.GetMagicCount(row, spell));
+                Assert.DoesNotContain((byte)donor, state.CharacterVitals.GetBattlePartyRows(3));
+                Assert.Equal(state.CharacterVitals.GetMagicCount(donor, spell) - 1, after.GetMagicCount(donor, spell));
+                Assert.True(after.GetMagicCount(donor, spell) > 0);
+                Assert.Equal(state.CharacterVitals.Records[donor].Junction.MagicJunctions, after.Records[donor].Junction.MagicJunctions);
+            }
+            Assert.Equal(state.AppliedBattleResultIds, available.State.AppliedBattleResultIds);
         }
     }
 

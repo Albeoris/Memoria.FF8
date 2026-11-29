@@ -685,6 +685,11 @@ internal sealed partial class AutoPlayController
         {
             return;
         }
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery() || world.TryTransferStrategicRecoveryMagic()))
+        {
+            ResetIdleDeadline();
+            return;
+        }
         if (TryDeclineCardGame(world))
         {
             return;

@@ -63,28 +63,84 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.False(allSpent.Capture().NativeScannedModels!.Contains(16));
     }
 
-    private static BattleSession Prepare()
+    [Fact]
+    public void AnUrgentHealingDrawCastSharesTheSpellAllowance()
+    {
+        BattleSession battle = Prepare(scanKnown: true, recoveryDraw: true);
+        battle.Combatants[0].CurrentHp = 20;
+        BattleInput recovery = battle.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Draw, 22, true, "enemy-0", "party-0"), (recovery.Ability, recovery.ActionId, recovery.DrawCast, recovery.TargetId, recovery.DrawCastTargetId));
+
+        BattleSnapshot used = battle.Capture() with
+        {
+            StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("party-0", BattleAbility.Magic, 22), new BattleStrategicActionUse("party-1", BattleAbility.Magic, 22))
+        };
+        BattleSession continued = BattleSession.Restore(used);
+        Bind(continued);
+        BattleInput other = continued.PlanStrategicAutoPlayInput(null);
+
+        Assert.False(other.DrawCast && other.ActionId == 22);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 29)]
+    [InlineData(1, 0, 30)]
+    [InlineData(0, 0x20, 0)]
+    [InlineData(3, 0, 0)]
+    public void PriorBattleUseDoesNotDisqualifyRelevantUnspentMitigation(byte attackClass, uint existingStatus, int expectedSpell)
+    {
+        BattleSession battle = Prepare(scanKnown: true, defenseSpells: true);
+        BattleSnapshot snapshot = battle.Capture() with
+        {
+            StrategicActionUses = ImmutableHashSet.Create(new BattleStrategicActionUse("party-0", BattleAbility.Magic, 1), new BattleStrategicActionUse("party-1", BattleAbility.Magic, 1))
+        };
+        BattleSession continued = BattleSession.Restore(snapshot);
+        Bind(continued);
+        BattleCombatant recipient = continued.Combatants[0];
+        recipient.LastAttackerId = "enemy-0";
+        recipient.LastNativeAction = new(attackClass, 16, 8, 2, 0, 3);
+        recipient.NativeStatus1 = existingStatus;
+        HashSet<int> usedEarlier =
+        [
+            BattleSession.StrategicAutoPlayActionKey(BattleAbility.Magic, 29),
+            BattleSession.StrategicAutoPlayActionKey(BattleAbility.Magic, 30)
+        ];
+
+        BattleInput input = continued.PlanStrategicAutoPlayInput(usedEarlier);
+
+        Assert.Equal(BattleInputKind.Action, input.Kind);
+        Assert.Equal(expectedSpell == 0 ? BattleAbility.Attack : BattleAbility.Magic, input.Ability);
+        Assert.Equal(expectedSpell, input.ActionId);
+    }
+
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
         BattleNativeAction attack = NativeAction(1, 0, 5, 0, 0, 20, "Attack");
+        BattleNativeAction cura = NativeAction(2, 22, 1, 25, 3, 36, "Cura") with { TargetFlags = 0x10 };
+        BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20 };
+        BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40 };
         BattleDefinition definition = new()
         {
             EncounterId = 142,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]),
+            NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [scanKnown ? 1u << 16 : 0, 0, 0, 0, 0]),
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
-            NativeActions = [cast, scan, attack],
+            NativeActions = [cast, scan, attack, cura, protect, shell],
             ActionDefinitions =
             [
                 new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Native, 0, false, DrawResist: 0) { NativeAction = cast },
-                new(BattleAbility.Magic, 50, "Scan", BattleActionEffect.Scan, 0, false) { NativeAction = scan }
+                new(BattleAbility.Magic, 50, "Scan", BattleActionEffect.Scan, 0, false) { NativeAction = scan },
+                new(BattleAbility.Magic, 22, "Cura", BattleActionEffect.Native, 0, true) { NativeAction = cura },
+                new(BattleAbility.Magic, 29, "Protect", BattleActionEffect.Native, 0, true) { NativeAction = protect },
+                new(BattleAbility.Magic, 30, "Shell", BattleActionEffect.Native, 0, true) { NativeAction = shell }
             ],
             Combatants =
             [
                 Ally("party-0"), Ally("party-1"),
-                new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(0, 0), new(0, 0), new(0, 0)] }
+                new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
             ]
         };
         BattleSession battle = new(definition, BattleAtbMode.Normal);
@@ -96,7 +152,9 @@ public sealed class StrategicBattleResourceLimitsTests
             return new()
             {
                 Id = id, Name = id, IsPlayer = true, Level = 7, Magic = 12, InitialAtb = BattleSession.AtbMaximum, NativeAttack = attack,
-                Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw], MagicStocks = [new(1, 100), new(50, 3)]
+                MaximumHp = defenseSpells ? 2000 : 100, CurrentHp = defenseSpells ? 2000 : 100,
+                Abilities = [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw],
+                MagicStocks = defenseSpells ? [new(1, 100), new(50, 3), new(29, 1), new(30, 1)] : [new(1, 100), new(50, 3)]
             };
         }
     }
