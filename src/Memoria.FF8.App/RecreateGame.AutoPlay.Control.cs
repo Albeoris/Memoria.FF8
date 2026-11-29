@@ -74,6 +74,7 @@ internal sealed partial class RecreateGame
             QuezacotlPhase = battle?.StrategicAutoPlayQuezacotlPhase,
             PhoenixAge = battle?.StrategicAutoPlayPhoenixAge,
             ScanProgress = battle?.ReadStrategicAutoPlayScanProgress(),
+            HostedBattleProgress = battle?.ReadStrategicAutoPlayHostedProgress(),
             StrategicCombatProgress = options.StrategicCombat ? battle?.ReadStrategicAutoPlayProgress() ?? autoPlay?.State.StrategicCombatLastEncounter : null,
             DistinctTechniques = autoPlay?.State.StrategicCombatActions?.Count ?? 0,
             Renderer = GraphicsHostReadiness.Backend,

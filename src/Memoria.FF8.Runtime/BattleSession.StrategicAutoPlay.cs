@@ -12,6 +12,7 @@ public sealed record BattleStrategicAutoPlayProgress(int? Encounter, int Enemies
     public int? UncoveredScanTypes { get; init; }
 }
 public readonly record struct BattleStrategicScanProgress(byte? PrimaryPhase, ushort? PrimaryRemaining, byte? ViewerPhase, ushort? ViewerRemaining, ushort? KnownTargetPage, ushort? KnownTargetRemaining);
+public readonly record struct BattleStrategicHostedProgress(int? AiStage, uint Handler, int NextOperation, int? CurrentOperation, bool LogicallyComplete, long? CompletionToken, int ContactOccurrences, int RoutedContacts, ushort? SelectedAction, ushort? SelectedEffect);
 
 public sealed partial class BattleSession
 {
@@ -41,6 +42,17 @@ public sealed partial class BattleSession
         effect.Pools.FirstOrDefault(pool => pool.DescriptorAddress == 0x2517AD8) is { Head: int index } main
         ? main.Slots[index].ReadWord(0xC)
         : null;
+
+    public BattleStrategicHostedProgress? ReadStrategicAutoPlayHostedProgress()
+    {
+        if (expandedHostedEvent is not { } hosted)
+        {
+            return null;
+        }
+        BattleNativeAction? selected = CurrentExpandedHostedInvocation?.Command.NativeAction;
+        return new(hosted.Command.ExpandedAiCallback?.Stage, hosted.Callback, expandedOperationCursor.Next, expandedOperationCursor.Current, hosted.LogicallyComplete, hosted.CompletionToken,
+            expandedInvocationProgress?.Occurrences.Count ?? 0, expandedInvocationProgress?.PresentedRoutedContacts ?? 0, selected?.ActionId, selected?.MagicId);
+    }
 
     public BattleStrategicScanProgress? ReadStrategicAutoPlayScanProgress()
     {

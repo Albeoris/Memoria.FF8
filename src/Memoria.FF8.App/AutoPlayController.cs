@@ -105,6 +105,7 @@ internal sealed partial class AutoPlayController
     private readonly string outputDirectory;
     private readonly TimeProvider time;
     private readonly AutoPlayIdleDeadline idleDeadline;
+    private readonly AutoPlayBattleCallbackDeadline battleCallbackDeadline;
     private readonly AutoPlayPerformanceProfile performance = new();
     private string? latestBundleManifest;
     private AutoPlayRunState run = new();
@@ -120,6 +121,7 @@ internal sealed partial class AutoPlayController
         this.session = session;
         requestedBattlePolicy = fullBattlePlaythroughOverride;
         idleDeadline = new(deadlineTime ?? TimeProvider.System, MaximumIdleTime);
+        battleCallbackDeadline = new(idleDeadline, MaximumIdleTime);
         this.createColdProcess = createColdProcess ?? (() => GameSession.CreateColdProcess());
         Func<bool> strategicPartyEnabled = () => Running && StrategicCombatEnabled;
         this.getWorld = () =>
@@ -593,6 +595,12 @@ internal sealed partial class AutoPlayController
 
     internal void CheckIdleDeadline()
     {
+        if (battleCallbackDeadline.Active && session.HasActiveBattle)
+        {
+            battleCallbackDeadline.Check(StrategicBattleSpeedMultiplier ?? 1);
+            return;
+        }
+        battleCallbackDeadline.Clear();
         if (Running && ObserveSceneProgress())
         {
             ResetIdleDeadline();
@@ -2115,6 +2123,14 @@ internal sealed partial class AutoPlayController
         string key = $"{VisitKey()}:{dialogue.ObjectId}:{dialogue.ScriptId}:{dialogue.Operation}:{dialogue.MessageId}:{first}:{last}";
         if (TryChooseStrategicStarterPanelPower(dialogue, key))
         {
+            return;
+        }
+        if (StrategicCombatEnabled && session.State.FieldId == 129 && dialogue is { ObjectId: 11, ScriptId: 66 } &&
+            AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(getWorld().ReadAutoPlayFieldProgramHash(129), dialogue) is int examSelection)
+        {
+            run.DialogueSelections[key] = examSelection;
+            run.ActiveSelections?.Add(new(key, examSelection));
+            Apply(new(PlayerActionKind.Choose, examSelection));
             return;
         }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);

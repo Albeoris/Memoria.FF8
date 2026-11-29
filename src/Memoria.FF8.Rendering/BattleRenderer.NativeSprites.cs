@@ -9,7 +9,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class BattleRenderer
 {
-    private void DrawNativePrimitiveSprite(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, byte pass, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, bool sameReplacements)
+    private void DrawNativePrimitiveSprite(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, byte pass, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse)
     {
         bool semi = (command.Opcode & 2) != 0;
         if (pass == 1 && semi || pass == 2 && !semi)
@@ -25,7 +25,7 @@ public sealed partial class BattleRenderer
         ImmutableArray<NativeBattlePrimitiveDepthVertex> projected = depthState.Project461220(command.OrderingBucket ?? throw new InvalidDataException("Native sprite lacks its original OT bucket."), perspective, command.Flags20, depths);
         int mode = drawMode.BlendMode ?? throw new NotSupportedException("Native sprite diffuse color requires its executed ABR.");
         NativeBattlePrimitiveColor diffuse = colorState.Textured(command.WordSpan[0], semi, mode, false);
-        PixelImage texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, sameReplacements, new TexturePrimitiveSample(corners[0].TextureU, corners[0].TextureV));
+        PixelImage texture = ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, new TexturePrimitiveSample(corners[0].TextureU, corners[0].TextureV));
         NativeBattlePrimitiveViewportProjector viewportProjector = default;
         Submit(command, 0, semi ? mode : -1);
         if (!semi)

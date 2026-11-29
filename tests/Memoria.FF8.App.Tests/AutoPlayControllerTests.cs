@@ -7,6 +7,37 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayControllerTests
 {
     [Fact]
+    public void BattleWatchdogSeparatesSlowNativeWorkFromAStalledCallbackOrAction()
+    {
+        ManualClock clock = new();
+        TimeSpan idleLimit = AutoPlayController.MaximumIdleTime;
+        AutoPlayBattleCallbackDeadline deadline = new(new AutoPlayIdleDeadline(clock, idleLimit), idleLimit);
+        object encounter = new();
+        deadline.Observe(encounter, 5000, progressed: true);
+        for (int index = 1; index <= 4; index++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(5));
+            deadline.Observe(encounter, 5000 + index * 20, progressed: false);
+            deadline.Check(multiplier: 6);
+        }
+
+        deadline.Observe(encounter, 5929, progressed: false);
+        deadline.Check(multiplier: 6);
+        deadline.Observe(encounter, 5930, progressed: false);
+        Assert.Contains("930 native presentation callbacks", Assert.Throws<TimeoutException>(() => deadline.Check(multiplier: 6)).Message);
+
+        deadline.Observe(encounter, 5930, progressed: true);
+        deadline.Check(multiplier: 6);
+        clock.Advance(idleLimit);
+        Assert.Contains("no native callbacks", Assert.Throws<TimeoutException>(() => deadline.Check(multiplier: 6)).Message);
+
+        deadline.Observe(new object(), 0, progressed: false);
+        deadline.Check(multiplier: 6);
+        deadline.Clear();
+        Assert.False(deadline.Active);
+    }
+
+    [Fact]
     public void BattleEntryWatchdogCountsNativeAdmissionButNotRepeatedGraphicsCallbacks()
     {
         NativeBattleGraphicsState graphics = new(new BattleActorModels([]), NativeBattleModelBoundary.FromRetainedMemory(null), 0, 0, NativeBattleEffectsState.Clear(BattleContactTaskStorageContract.ExpandableArena));

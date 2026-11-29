@@ -45,6 +45,14 @@ public sealed partial class BattleRenderer
     public BattleTextureTrace? TextureTrace { get; set; }
     private readonly record struct PrimitiveVertex(float X, float Y, float Z, float ReciprocalW, Vector2 Uv, Vector3 Color, float Alpha);
     private readonly record struct NativeTextureKey(ushort Page, ushort Clut, byte? AlternateShift, int X, int Y, int Width, int Height, NativeBattlePcTextureWindowPixels? Pixels, string? TextureSourceOwner, int SampleKey, int PrefixWidth = 0, int PrefixHeight = 0, string? ModelTextureActorId = null);
+    private readonly record struct TextureReplacementReuse(IReadOnlyList<NativeBattleTextureReplacement>? Previous, bool SameModels, bool SameEffectSource)
+    {
+        internal bool Matches(NativeTextureKey key, int decodeWidth, int decodeHeight, IReadOnlyList<NativeBattleTextureReplacement>? current)
+        {
+            return SameEffectSource && (SameModels || key.AlternateShift is not null ||
+                NativeBattleEffectTextureReader.HasSameModelReplacementCandidates(key.Page, key.Clut, key.X, key.Y, decodeWidth, decodeHeight, Previous, current, key.TextureSourceOwner));
+        }
+    }
     private Dictionary<NativeTextureKey, PixelImage> nativeTexturePages = [];
     private Dictionary<NativeTextureKey, PixelImage> previousNativeTexturePages = [];
     private readonly Dictionary<string, (NativeBattlePresentationTextureBank Current, NativeBattleEffectTextureState? Previous, bool SameOrigins)> nativeActorTextureViews = new(StringComparer.Ordinal);
@@ -176,11 +184,15 @@ public sealed partial class BattleRenderer
         (nativeTexturePages, previousNativeTexturePages) = (previousNativeTexturePages, nativeTexturePages);
         nativeTexturePages.Clear();
         NativeBattleEffectTextureState? previousTextureOwner = nativeTextureOwner;
-        bool sameReplacements = ReferenceEquals(nativeModelReplacements, replacements) || nativeModelReplacements is not null && replacements is not null && nativeModelReplacements.SequenceEqual(replacements);
-        sameReplacements &= ReferenceEquals(nativeEffectTextureSource, effectTextureSource) && effectTextureGeneration == (effectTextureSource?.Generation ?? 0);
+        bool sameModels = ReferenceEquals(nativeModelReplacements, replacements) || nativeModelReplacements is not null && replacements is not null && nativeModelReplacements.SequenceEqual(replacements);
+        bool sameEffectSource = ReferenceEquals(nativeEffectTextureSource, effectTextureSource) && effectTextureGeneration == (effectTextureSource?.Generation ?? 0);
+        TextureReplacementReuse replacementReuse = new(nativeModelReplacements, sameModels, sameEffectSource);
         sameNativeTextureOrigins = SameTextureOrigins(previousTextureOwner, textures);
         nativeEffectTextureSource = effectTextureSource;
-        nativeModelReplacements = replacements?.ToArray();
+        if (!sameModels)
+        {
+            nativeModelReplacements = replacements?.ToArray();
+        }
         if (nativeDirectTextureFormat != capabilities?.DirectTextureFormat)
         {
             previousNativeTexturePages.Clear();
@@ -245,7 +257,7 @@ public sealed partial class BattleRenderer
             }
             if (command.Opcode is 0x64 or 0x66)
             {
-                DrawNativePrimitiveSprite(frame, command, drawMode, resolved.Pass, textures, capabilities, textureWindowCache, replacements, previousTextureOwner, sameReplacements);
+                DrawNativePrimitiveSprite(frame, command, drawMode, resolved.Pass, textures, capabilities, textureWindowCache, replacements, previousTextureOwner, replacementReuse);
                 continue;
             }
             if ((command.Opcode & 0xE0) != 0x20)
@@ -306,7 +318,7 @@ public sealed partial class BattleRenderer
                     affine &= projected[corner].ReciprocalW == 1;
                 }
                 texture = drawMode.SceneCaptureSample is null
-                    ? ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, sameReplacements, quad ? 4 : 3, affine, out prefixUvScale)
+                    ? ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, quad ? 4 : 3, affine, out prefixUvScale)
                     : ResolveSceneCaptureTexture(frame, drawMode, capabilities, colorState);
                 if (drawMode.SceneCaptureSample is null && command.PresentationActorId is { } actorId && frame.PetrifiedEnemyActors?.Contains(actorId) == true)
                 {
@@ -490,10 +502,10 @@ public sealed partial class BattleRenderer
         }
     }
 
-    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, bool sameReplacements, TexturePrimitiveSample? firstSample = null)
-        => ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, sameReplacements, 0, false, out _, firstSample);
+    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, TexturePrimitiveSample? firstSample = null)
+        => ResolveNativePrimitiveTexture(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, 0, false, out _, firstSample);
 
-    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, bool sameReplacements, int prefixCorners, bool affine, out Vector2 prefixUvScale, TexturePrimitiveSample? firstSample = null)
+    private PixelImage ResolveNativePrimitiveTexture(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, int prefixCorners, bool affine, out Vector2 prefixUvScale, TexturePrimitiveSample? firstSample = null)
     {
         string? modelTextureActorId = null;
         bool sameTextureOrigins = sameNativeTextureOrigins;
@@ -514,11 +526,11 @@ public sealed partial class BattleRenderer
             previousTextureOwner = view.Previous;
             sameTextureOrigins = view.SameOrigins;
         }
-        PixelImage image = ResolveNativePrimitiveTextureCore(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, sameReplacements, sameTextureOrigins, modelTextureActorId, prefixCorners, affine, out prefixUvScale, firstSample);
+        PixelImage image = ResolveNativePrimitiveTextureCore(frame, command, drawMode, textures, capabilities, textureWindowCache, replacements, colorState, previousTextureOwner, replacementReuse, sameTextureOrigins, modelTextureActorId, prefixCorners, affine, out prefixUvScale, firstSample);
         return ApplySceneCopyTexture(frame, drawMode, textures, capabilities, colorState, image);
     }
 
-    private PixelImage ResolveNativePrimitiveTextureCore(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, bool sameReplacements, bool sameTextureOrigins, string? modelTextureActorId, int prefixCorners, bool affine, out Vector2 prefixUvScale, TexturePrimitiveSample? firstSample = null)
+    private PixelImage ResolveNativePrimitiveTextureCore(NativeBattlePreparedPrimitiveFrame frame, in NativeBattleLogicalCommandView command, NativeBattlePrimitiveDrawMode drawMode, NativeBattleEffectTextureState? textures, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattlePrimitiveColorState colorState, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse, bool sameTextureOrigins, string? modelTextureActorId, int prefixCorners, bool affine, out Vector2 prefixUvScale, TexturePrimitiveSample? firstSample = null)
     {
         prefixUvScale = Vector2.One;
         PixelImage? texture;
@@ -603,7 +615,9 @@ public sealed partial class BattleRenderer
             // Raw sampling excludes blend bits; replacement selection still uses the complete key above.
             NativeRawTextureKey rawKey = new((ushort)(page & 0x19F), depth == 2 ? (ushort)0 : (ushort)(clut & 0x7FFF), depth == 2 ? null : alternateShift, window.X, window.Y, decodeWidth, decodeHeight, depth == 2 ? capabilities?.DirectTextureFormat : null);
             bool reusableOrigins = sameTextureOrigins || modelTextureActorId is null && retainedPixels is not null;
-            bool reusable = sameReplacements && reusableOrigins && previousNativeTexturePages.TryGetValue(key, out texture) && (ReferenceEquals(previousTextureOwner, textures) || previousTextureOwner is not null && textures is not null && NativeBattleEffectTextureReader.HasSamePcRegionSource(previousTextureOwner, textures, page, clut, window.X, window.Y, window.Width, window.Height, retainedPixels));
+            bool reusable = reusableOrigins && previousNativeTexturePages.TryGetValue(key, out texture) &&
+                replacementReuse.Matches(key, decodeWidth, decodeHeight, replacements) &&
+                (ReferenceEquals(previousTextureOwner, textures) || previousTextureOwner is not null && textures is not null && NativeBattleEffectTextureReader.HasSamePcRegionSource(previousTextureOwner, textures, page, clut, window.X, window.Y, window.Width, window.Height, retainedPixels));
             if (!reusable)
             {
                 NativeBattleEffectTextureState textureState = textures ?? throw new NotSupportedException("Native polygon texture sampling requires its retained VRAM owner.");

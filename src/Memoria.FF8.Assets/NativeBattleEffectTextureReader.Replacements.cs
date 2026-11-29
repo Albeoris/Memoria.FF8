@@ -11,6 +11,38 @@ public static partial class NativeBattleEffectTextureReader
         return replacements.Any(replacement => IsModelReplacementCandidate(replacement, page, clut, u, v, width, height, textureSourceOwner));
     }
 
+    public static bool HasSameModelReplacementCandidates(ushort page, ushort clut, int u, int v, int width, int height, IReadOnlyList<NativeBattleTextureReplacement>? previous, IReadOnlyList<NativeBattleTextureReplacement>? current, string? textureSourceOwner)
+    {
+        int previousIndex = 0;
+        int currentIndex = 0;
+        while (true)
+        {
+            NativeBattleTextureReplacement? before = NextCandidate(previous, ref previousIndex);
+            NativeBattleTextureReplacement? after = NextCandidate(current, ref currentIndex);
+            if (before != after)
+            {
+                return false;
+            }
+            if (before is null)
+            {
+                return true;
+            }
+        }
+
+        NativeBattleTextureReplacement? NextCandidate(IReadOnlyList<NativeBattleTextureReplacement>? items, ref int index)
+        {
+            while (items is not null && index < items.Count)
+            {
+                NativeBattleTextureReplacement replacement = items[index++];
+                if (IsModelReplacementCandidate(replacement, page, clut, u, v, width, height, textureSourceOwner))
+                {
+                    return replacement;
+                }
+            }
+            return null;
+        }
+    }
+
     private static bool IsModelReplacementCandidate(NativeBattleTextureReplacement replacement, ushort page, ushort clut, int u, int v, int width, int height, string? textureSourceOwner)
     {
         return (page & 0x19F) == (replacement.Page & 0x19F)

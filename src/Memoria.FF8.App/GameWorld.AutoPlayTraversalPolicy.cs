@@ -1,3 +1,4 @@
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -456,6 +457,21 @@ internal static class AutoPlayTraversalPolicy
 
     // NG-137: Continue the original Fire Cavern entrance and qualification after Quistis joins.
     internal static bool WantsFireCavernEntrance(int story, bool quistisPresent) => quistisPresent && story is >= 17 and < 30;
+
+    internal static int? StrategicFireCavernDialogueSelection(string? programHash, DialogueState dialogue)
+    {
+        // NG-137: Accept the original qualification and choose its longest offered timer.
+        const string stockProgram = "CBF3122BECCE857482F93D49D96ECAC41B57B8A42776F9426779AC15EEA5D7E6";
+        const string alternateProgram = "BD0038DBACCB4D911689A7251398CE94D5DF0127E1E6AFC27C1E6415900FEC79";
+        return (programHash, dialogue) switch
+        {
+            (stockProgram, { ObjectId: 11, ScriptId: 66, Operation: 523, MessageId: 4, FirstChoice: 0, LastChoice: 1 }) or
+            (alternateProgram, { ObjectId: 11, ScriptId: 66, Operation: 629, MessageId: 4, FirstChoice: 0, LastChoice: 1 }) => 0,
+            (stockProgram, { ObjectId: 11, ScriptId: 66, Operation: 565, MessageId: 9, FirstChoice: 0, LastChoice: 3 }) or
+            (alternateProgram, { ObjectId: 11, ScriptId: 66, Operation: 671, MessageId: 9, FirstChoice: 0, LastChoice: 3 }) => 3,
+            _ => null
+        };
+    }
 
     internal static string? FireCavernExamPassage(int field, int story, NativeExamTimerState? timer, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> canApproach)
     {

@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
@@ -79,6 +81,49 @@ public sealed class NativeBattleModelMaterialRenderingTests
         Assert.Throws<InvalidDataException>(() => renderer.RenderNativePrimitiveFrame(frame, missing, textureWindowCache: cache));
     }
 
+    [Fact]
+    public void AnimatedStagePageOnlyRebuildsItsOwnMaterial()
+    {
+        const string owner = "battle/stage";
+        ushort[] pages = [0x90, 0x92, 0x94];
+        NativeBattleLogicalResolvedCommand[] commands = pages.Select((page, index) => Quad(10 + index * 30, null, FullWindowMode(page))).ToArray();
+        for (int index = 0; index < commands.Length; index++)
+        {
+            NativeBattleLogicalResolvedCommand original = commands[index];
+            commands[index] = original with { Command = original.Command.ToCommand() with { TextureSourceOwner = owner } };
+        }
+        NativeBattlePrimitiveFrame frame = Frame(NativeBattleResolvedCommandList.From(commands));
+        NativeBattleEffectTextureState textures = Texture(0x001F);
+        NativeBattleTextureReplacement first = new(pages[0], Clut, 0, 0, 256, 256, Image(new(255, 0, 0)), 0, [], []) { SourceOwner = owner };
+        NativeBattleTextureReplacement second = first with { Page = pages[1], Image = Image(new(0, 255, 0)) };
+        NativeBattleTextureReplacement animated = first with { Page = pages[2], Image = Image(new(0, 0, 255)) };
+        NativeBattleTextureReplacement advanced = animated with { Image = Image(new(255, 255, 0)) };
+        BattleTextureTrace trace = new();
+        BattleRenderer renderer = new(320, 216) { PilotDiagnosticsEnabled = true, TextureTrace = trace };
+
+        byte[] initial = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, animated]).ToArray();
+        AssertPixel(initial, 20, 255, 0, 0);
+        AssertPixel(initial, 50, 0, 255, 0);
+        AssertPixel(initial, 80, 0, 0, 255);
+        Assert.Equal(3, trace.ModelReplacementImages);
+        trace.Reset();
+
+        byte[] next = renderer.RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, advanced]);
+        byte[] independentlyRendered = new BattleRenderer(320, 216).RenderNativePrimitiveFrame(frame, textures, replacements: [first, second, advanced]);
+        Assert.Equal(independentlyRendered, next);
+        AssertPixel(next, 80, 255, 255, 0);
+        Assert.Equal(2, renderer.TextureDecoding!.Value.FullFinalPreviousHits);
+        Assert.Equal(1, trace.ModelReplacementImages);
+        Assert.Equal(2048L * 2048, trace.ModelReplacementPixels);
+
+        static PixelImage Image(Rgba32 color)
+        {
+            PixelImage image = new(2048, 2048);
+            Array.Fill(image.Pixels, color);
+            return image;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -116,10 +161,10 @@ public sealed class NativeBattleModelMaterialRenderingTests
         };
     }
 
-    private static NativeBattlePrimitiveDrawMode FullWindowMode()
+    private static NativeBattlePrimitiveDrawMode FullWindowMode(ushort page = 0)
     {
-        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(0, Clut).Prepare464BD0().Cache;
-        return new(0) { TextureWindowBits = 0, TextureSelection = cache.Resolve465CE0(0, Clut, 0).Selection };
+        NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null).Preprocess462F90(page, Clut).Prepare464BD0().Cache;
+        return new(page) { TextureWindowBits = 0, TextureSelection = cache.Resolve465CE0(page, Clut, 0).Selection };
     }
 
     private static NativeBattleLogicalResolvedCommand Quad(int x, NativeBattleModelTextureOwner? owner, NativeBattlePrimitiveDrawMode mode)

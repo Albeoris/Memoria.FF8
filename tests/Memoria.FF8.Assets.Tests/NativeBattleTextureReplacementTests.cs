@@ -8,6 +8,31 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleTextureReplacementTests
 {
+    [Fact]
+    public void MaterialCandidateIdentityKeepsOwnerPaletteClipAndOverlapOrder()
+    {
+        const ushort page = 0x90;
+        const ushort clut = 4;
+        const string owner = "stage";
+        NativeBattleTextureReplacement first = new(page, 0, 0, 0, 16, 16, new(32, 32), 0, [], []) { SourceOwner = owner };
+        NativeBattleTextureReplacement overlap = first with { U = 6, Image = new(32, 32) };
+        NativeBattleTextureReplacement otherOwner = first with { SourceOwner = "other" };
+        NativeBattleTextureReplacement otherClut = first with { SourceOwner = null, Clut = clut + 1 };
+        NativeBattleTextureReplacement clipped = first with { U = 8 };
+        NativeBattleTextureReplacement[] previous = [first, overlap, otherOwner, otherClut, clipped];
+
+        Assert.True(Same([first with { }, overlap, otherOwner with { Image = new(32, 32) }, otherClut with { Image = new(32, 32) }, clipped with { Image = new(32, 32) }]));
+        Assert.False(Same([overlap, first, otherOwner, otherClut, clipped]));
+        Assert.False(Same([first, overlap with { Image = new(32, 32) }, otherOwner, otherClut, clipped]));
+        Assert.False(Same([first, overlap, otherOwner, otherClut with { Clut = clut }, clipped]));
+        Assert.False(Same([first, overlap, otherOwner, otherClut, clipped with { U = 7 }]));
+
+        bool Same(NativeBattleTextureReplacement[] current)
+        {
+            return NativeBattleEffectTextureReader.HasSameModelReplacementCandidates(page, clut, 0, 0, 8, 8, previous, current, owner);
+        }
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(2)]

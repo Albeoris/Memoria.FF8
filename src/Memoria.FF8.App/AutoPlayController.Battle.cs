@@ -120,11 +120,7 @@ internal sealed partial class AutoPlayController
             if (input.Kind == BattleInputKind.Tick && advanceBattlePresentation is not null)
             {
                 advanceBattlePresentation(active);
-                if (!ReferenceEquals(world.Battle, active) || before != BattleProgress(active))
-                {
-                    run.LastProgressStep = run.Steps;
-                    ResetIdleDeadline();
-                }
+                TrackBattleProgress(active, !ReferenceEquals(world.Battle, active) || before != BattleProgress(active), rendered: true);
                 return true;
             }
             world.ApplyBattleInput(input);
@@ -143,11 +139,8 @@ internal sealed partial class AutoPlayController
                 advanceBattlePresentation(active);
             }
             bool progressed = !ReferenceEquals(world.Battle, active) || before != BattleProgress(active);
-            if (progressed)
-            {
-                run.LastProgressStep = run.Steps;
-            }
-            if (input.Kind != BattleInputKind.Tick || progressed)
+            TrackBattleProgress(active, progressed, rendered: advanceBattlePresentation is not null);
+            if (input.Kind != BattleInputKind.Tick && !battleCallbackDeadline.Active)
             {
                 ResetIdleDeadline();
             }
@@ -157,6 +150,19 @@ internal sealed partial class AutoPlayController
             }
         }
         return true;
+    }
+
+    private void TrackBattleProgress(BattleSession battle, bool progressed, bool rendered)
+    {
+        if (rendered && StrategicCombatEnabled && battle.Presentation?.Graphics is { } graphics)
+        {
+            battleCallbackDeadline.Observe(battle, graphics.Callback, progressed);
+        }
+        if (progressed)
+        {
+            run.LastProgressStep = run.Steps;
+            ResetIdleDeadline();
+        }
     }
 
     private void SaveBattleReturn(GameWorld world, BattleOutcome outcome)
@@ -207,9 +213,9 @@ internal sealed partial class AutoPlayController
         return new(graphics.EntryLifecycle, graphics.EntryGatePhase, graphics.EntryBarrierCompletion, graphics.ModelLoadCount, graphics.StageResourceIndex98990, queue, tasks);
     }
 
-    private static (bool EntryReady, AutoPlayBattleEntryProgress? Entry, BattleOutcome Outcome, BattleActionPhase? ActionPhase, byte? NativeActionPhase, ushort? QuezacotlPhase, ushort? PhoenixAge, BattleStrategicScanProgress? Scan, int ScanCount, string Actors) BattleProgress(BattleSession active)
+    private static (bool EntryReady, AutoPlayBattleEntryProgress? Entry, BattleOutcome Outcome, BattleActionPhase? ActionPhase, byte? NativeActionPhase, BattleStrategicHostedProgress? Hosted, ushort? QuezacotlPhase, ushort? PhoenixAge, BattleStrategicScanProgress? Scan, int ScanCount, string Actors) BattleProgress(BattleSession active)
     {
         byte? nativeActionPhase = active.Presentation?.Graphics.Descriptors.Tasks.FirstOrDefault(task => task is { Flags: not 0, Kind: NativeBattleDescriptorTaskKind.Action104 })?.Phase;
-        return (active.NativeEntryReady, ReadBattleEntryProgress(active.Presentation?.Graphics), active.Outcome, active.ActiveAction?.Phase, nativeActionPhase, active.StrategicAutoPlayQuezacotlPhase, active.StrategicAutoPlayPhoenixAge, active.ReadStrategicAutoPlayScanProgress(), active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
+        return (active.NativeEntryReady, ReadBattleEntryProgress(active.Presentation?.Graphics), active.Outcome, active.ActiveAction?.Phase, nativeActionPhase, active.ReadStrategicAutoPlayHostedProgress(), active.StrategicAutoPlayQuezacotlPhase, active.StrategicAutoPlayPhoenixAge, active.ReadStrategicAutoPlayScanProgress(), active.ScanKnowledge.Observations.Length, string.Join('|', active.Combatants.Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.CanAct}:{actor.IsAlive}:{actor.NativeCombatantFlags}")));
     }
 }

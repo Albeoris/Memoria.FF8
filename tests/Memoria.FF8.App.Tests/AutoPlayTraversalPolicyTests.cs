@@ -71,6 +71,21 @@ public sealed class AutoPlayTraversalPolicyTests
         Assert.False(AutoPlayTraversalPolicy.CanEnterField(129, 131, 21, ambiguous));
     }
 
+    [Theory]
+    [InlineData("CBF3122BECCE857482F93D49D96ECAC41B57B8A42776F9426779AC15EEA5D7E6", 523, 565)]
+    [InlineData("BD0038DBACCB4D911689A7251398CE94D5DF0127E1E6AFC27C1E6415900FEC79", 629, 671)]
+    public void StrategicFireCavernSelectsTheLastOfferedTimeOnlyForTheGuardDialogue(string program, int acceptOperation, int durationOperation)
+    {
+        DialogueState accept = new(4, 4, "", 0, 0, FirstChoice: 0, LastChoice: 1, InitialChoice: 0, CancelChoice: 1, ObjectId: 11, ScriptId: 66, Operation: acceptOperation);
+        DialogueState duration = new(0, 9, "", 0, 0, FirstChoice: 0, LastChoice: 3, InitialChoice: 0, CancelChoice: 3, ObjectId: 11, ScriptId: 66, Operation: durationOperation);
+
+        Assert.Equal(0, AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(program, accept));
+        Assert.Equal(3, AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(program, duration));
+        Assert.Null(AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(program, duration with { ObjectId = 10 }));
+        Assert.Null(AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(program, duration with { LastChoice = 4 }));
+        Assert.Null(AutoPlayTraversalPolicy.StrategicFireCavernDialogueSelection(null, duration));
+    }
+
     [Fact]
     public void CompletedExamAndUnrelatedEdgesRetainTheirOriginalAvailability()
     {
