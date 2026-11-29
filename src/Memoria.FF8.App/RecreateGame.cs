@@ -2006,6 +2006,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     {
         if (disposing)
         {
+            WriteTerminalRenderedAutoPlayProfile(disposing: true);
             performanceTrace.Stop();
             StopBattleGpuTiming();
             tracePrompt.Dispose();

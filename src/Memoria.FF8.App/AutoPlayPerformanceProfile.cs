@@ -3,11 +3,15 @@ using System.Text.Json;
 
 namespace Memoria.FF8;
 
-internal sealed class AutoPlayPerformanceProfile
+internal sealed class AutoPlayPerformanceProfile(string? destination)
 {
-    private readonly string? destination = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_PROFILE");
     private readonly Dictionary<string, Measurement> measurements = new(StringComparer.Ordinal);
-    private readonly long started = Stopwatch.GetTimestamp();
+    private readonly long started = string.IsNullOrWhiteSpace(destination) ? 0 : Stopwatch.GetTimestamp();
+    private bool terminalPublicationAttempted;
+
+    internal AutoPlayPerformanceProfile() : this(Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_PROFILE"))
+    {
+    }
 
     internal Scope Measure(string name)
     {
@@ -36,7 +40,47 @@ internal sealed class AutoPlayPerformanceProfile
         }
         string path = Path.GetFullPath(destination);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var report = new
+        using FileStream stream = File.Create(path);
+        JsonSerializer.Serialize(stream, CreateReport(), new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    internal void WriteTerminalReport(Func<string, CaptureWriteBudget> readBudget)
+    {
+        if (string.IsNullOrWhiteSpace(destination) || terminalPublicationAttempted)
+        {
+            return;
+        }
+        terminalPublicationAttempted = true;
+        string path = Path.GetFullPath(destination);
+        string directory = Path.GetDirectoryName(path)!;
+        byte[] content = JsonSerializer.SerializeToUtf8Bytes(CreateReport(), new JsonSerializerOptions { WriteIndented = true });
+        readBudget(directory).Reserve(content.LongLength);
+        Directory.CreateDirectory(directory);
+        string staging = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        bool staged = false;
+        try
+        {
+            using (FileStream file = new(staging, FileMode.CreateNew, FileAccess.Write))
+            {
+                staged = true;
+                file.Write(content);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(staging, path);
+            staged = false;
+        }
+        finally
+        {
+            if (staged)
+            {
+                File.Delete(staging);
+            }
+        }
+    }
+
+    private object CreateReport()
+    {
+        return new
         {
             ElapsedMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds,
             MetricsAreInclusiveAndMayOverlap = true,
@@ -48,8 +92,6 @@ internal sealed class AutoPlayPerformanceProfile
                 pair.Value.AllocatedBytes
             })
         };
-        using FileStream stream = File.Create(path);
-        JsonSerializer.Serialize(stream, report, new JsonSerializerOptions { WriteIndented = true });
     }
 
     private sealed class Measurement

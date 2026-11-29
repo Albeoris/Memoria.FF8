@@ -15,6 +15,7 @@ internal sealed partial class RecreateGame
     private void StopAutoPlayForPlayerSession()
     {
         autoPlay?.Stop();
+        WriteTerminalRenderedAutoPlayProfile();
         autoPlay?.Dispose();
         autoPlay = null;
         autoPlayAdvancedThisFrame = false;
@@ -186,12 +187,21 @@ internal sealed partial class RecreateGame
 
     private void ShowAutoPlayFailure()
     {
+        WriteTerminalRenderedAutoPlayProfile();
         if (autoPlay is { Running: false } && (autoPlay.Error is not null || autoPlayHostError is not null))
         {
             autoPlayFailureHeld = true;
             fieldFaulted = true;
             fieldRenderFaulted = true;
             gameMenus!.Open("debug-autoplay", true);
+        }
+    }
+
+    private void WriteTerminalRenderedAutoPlayProfile(bool disposing = false)
+    {
+        if (renderedAutoPlay && autoPlay is { } controller && (disposing || !controller.Running))
+        {
+            controller.WriteRenderedTerminalPerformanceProfile();
         }
     }
 

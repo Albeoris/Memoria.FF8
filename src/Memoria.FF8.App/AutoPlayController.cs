@@ -209,6 +209,18 @@ internal sealed partial class AutoPlayController : IDisposable
     internal string? LatestCheckpoint => latestBundleManifest;
     internal void WritePerformanceProfile() => performance.Write();
 
+    internal void WriteRenderedTerminalPerformanceProfile()
+    {
+        try
+        {
+            performance.WriteTerminalReport(destination => ReadFailureCaptureBudget(runDirectory ?? destination, destination));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Console.Error.WriteLine($"Could not write the rendered autoplay performance profile: {exception.Message}");
+        }
+    }
+
     public void Start()
     {
         GameSession cold = createColdProcess();

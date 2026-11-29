@@ -118,12 +118,12 @@ internal sealed partial class AutoPlayController
         return ReadOwnedCaptureCeiling(ceiling, owner, grant) is long bytes ? new(bytes, owner!, grant!) : null;
     }
 
-    private CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration)
+    private CaptureWriteBudget ReadOwnedCaptureBudget(string directory, OwnedCaptureConfiguration configuration, string? additionalDestination = null)
     {
         // A reusable store's local ceiling is independent of the aggregate owner grant.
         long local = campaignStore is null ? configuration.Ceiling : RemainingCaptureBytes(directory, configuration.Ceiling);
         string grant = campaignStore is null ? configuration.Ceiling.ToString(CultureInfo.InvariantCulture) : configuration.Grant;
-        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, local, configuration.Root, grant));
+        return new CaptureWriteBudget(LimitFailureCaptureBytes(additionalDestination ?? directory, local, configuration.Root, grant, allowOwnerDirectory: additionalDestination is not null));
     }
 
     internal void SaveOwnedBundle(string directory, string snapshot, string manifest, GameState state, CaptureWriteBudget budget)
@@ -483,19 +483,19 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private CaptureWriteBudget ReadFailureCaptureBudget(string directory)
+    private CaptureWriteBudget ReadFailureCaptureBudget(string directory, string? additionalDestination = null)
     {
         if (ReadOwnedCaptureConfiguration() is { } owned)
         {
-            return ReadOwnedCaptureBudget(directory, owned);
+            return ReadOwnedCaptureBudget(directory, owned, additionalDestination);
         }
         long remaining = RemainingCaptureBytes(directory, CaptureBudgetMiB * 1024L * 1024L);
-        return new CaptureWriteBudget(LimitFailureCaptureBytes(directory, remaining,
+        return new CaptureWriteBudget(LimitFailureCaptureBytes(additionalDestination ?? directory, remaining,
             Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAPTURE_OWNER_ROOT"),
-            Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES")));
+            Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_FAILURE_CAPTURE_HEADROOM_BYTES"), allowOwnerDirectory: additionalDestination is not null));
     }
 
-    internal static long LimitFailureCaptureBytes(string directory, long localRemaining, string? ownerRoot, string? grantedBytes)
+    internal static long LimitFailureCaptureBytes(string directory, long localRemaining, string? ownerRoot, string? grantedBytes, bool allowOwnerDirectory = false)
     {
         if (ownerRoot is null && grantedBytes is null)
         {
@@ -508,7 +508,7 @@ internal sealed partial class AutoPlayController
         }
         ownerRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(ownerRoot));
         string relative = Path.GetRelativePath(ownerRoot, directory);
-        if (Path.IsPathRooted(relative) || relative is "." or ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        if (Path.IsPathRooted(relative) || relative == ".." || (relative == "." && !allowOwnerDirectory) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
         {
             throw new IOException("The failure capture is outside its granted owner directory.");
         }

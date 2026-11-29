@@ -24,7 +24,14 @@ internal sealed partial class RecreateGame
             case "stop":
                 if (autoPlay?.Running == true)
                 {
-                    autoPlay.SaveAndStop();
+                    try
+                    {
+                        autoPlay.SaveAndStop();
+                    }
+                    finally
+                    {
+                        WriteTerminalRenderedAutoPlayProfile();
+                    }
                 }
                 break;
             default:
