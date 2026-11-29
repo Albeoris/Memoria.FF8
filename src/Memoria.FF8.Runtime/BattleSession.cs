@@ -50,6 +50,10 @@ public sealed partial class BattleSession
             ownedDefinition.RequireIdentity(definition);
             this.definition = definition;
         }
+        if (ownedDefinition is null)
+        {
+            this.definition.AngelWingPolicy?.Validate();
+        }
         nativeGil = this.definition.NativeGil;
         chocoboRewards = this.definition.ChocoboRewards.ObserveInventory(this.definition.NativeItemInventory ?? []);
         nativeCards = this.definition.NativeCards?.DeepCopy();
@@ -816,7 +820,7 @@ public sealed partial class BattleSession
     {
         ReconcileExpandedShot();
         ReconcileExpandedDuel();
-        if (expandedHostedEvent is null && ActiveAction is { } active && (!CanRetainBattleActionActor(byId[active.ActorId], active.NativePlayerReaction, active.NativeAiCallbackStage, active.TargetRequest) || active.Phase == BattleActionPhase.Windup && active.MagicCasts.IsDefaultOrEmpty && !CanRetainTargets(active.ActorId, active.TargetId, active.Ability, active.ActionId, active.NativeAction, active.TargetRequest, active.NativeGraphic, active.NativeLimitCallback)))
+        if (expandedHostedEvent is null && ActiveAction is { } active && (!CanRetainBattleActionActor(byId[active.ActorId], active.NativePlayerReaction, active.NativeAiCallbackStage, active.TargetRequest) || active.Phase == BattleActionPhase.Windup && active.MagicCasts.IsDefaultOrEmpty && active.AngelWingCasts.IsEmpty && !CanRetainTargets(active.ActorId, active.TargetId, active.Ability, active.ActionId, active.NativeAction, active.TargetRequest, active.NativeGraphic, active.NativeLimitCallback)))
         {
             RefundCancelledNativeItem(active);
             CompleteExpandedHostedActionPause();
@@ -847,7 +851,7 @@ public sealed partial class BattleSession
                 continue;
             }
             BattleCombatant actor = byId[command.ActorId];
-            if (CanRetainBattleActionActor(actor, command.NativePlayerReaction, command.NativeAiCallbackStage, command.TargetRequest) && (!command.MagicCasts.IsDefaultOrEmpty || command.NativeRenzokuken is not null || (command.NativeDuel is not null || command.SmartAttack is not null || RequiresExpandedCompelledReplacement(actor, command)) || CanRetainTargets(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeLimitCallback)))
+            if (CanRetainBattleActionActor(actor, command.NativePlayerReaction, command.NativeAiCallbackStage, command.TargetRequest) && (!command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.NativeRenzokuken is not null || (command.NativeDuel is not null || command.SmartAttack is not null || RequiresExpandedCompelledReplacement(actor, command)) || CanRetainTargets(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeLimitCallback)))
             {
                 actions.Enqueue(command);
             }
@@ -1351,6 +1355,7 @@ public sealed partial class BattleSession
             }
             ValidateGuardianFormCommand(command);
             ValidateNativeAiCommandStage(GetActor(command.ActorId), command.Ability, command.NativeAiCallbackStage);
+            ValidateAngelWingCasts(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.FreeNativeMagic, command.AngelWingCasts);
             ValidateExpandedMagicTargets(command.ActorId, command.TargetId, command.Ability, command.ActionId, command.MagicCasts, command.NativeMagicCastMode, command.NativeAction, command.NativeSlots);
             ValidateNativeDrawPacket(command.Ability, command.ActionId, command.DrawCast, command.DrawCastTargetId, command.NativeDraw, false, command.NativeAction, command.TargetRequest);
             if (command.IndependentGuardian is not null)
@@ -1361,7 +1366,7 @@ public sealed partial class BattleSession
             {
                 throw new InvalidDataException("Queued expanded commands prepare their special action at impact.");
             }
-            ValidateSavedAction(command.ActorId, command.TargetId, busy, command.Ability, command.ActionId, !command.MagicCasts.IsDefaultOrEmpty || command.SmartAttack is not null, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeRenzokuken, command.NativePlayerReaction, duel: command.NativeDuel, slots: command.NativeSlots, nativeQueuedCommand: command.NativeQueuedCommand, aiCallbackStage: command.NativeAiCallbackStage, limitCallback: command.NativeLimitCallback, guardianFormLearnedAbility: command.GuardianFormLearnedAbility, guardianFormAction: command.GuardianFormAction);
+            ValidateSavedAction(command.ActorId, command.TargetId, busy, command.Ability, command.ActionId, !command.MagicCasts.IsDefaultOrEmpty || !command.AngelWingCasts.IsEmpty || command.SmartAttack is not null, command.NativeAction, command.TargetRequest, command.NativeGraphic, command.NativeRenzokuken, command.NativePlayerReaction, duel: command.NativeDuel, slots: command.NativeSlots, nativeQueuedCommand: command.NativeQueuedCommand, aiCallbackStage: command.NativeAiCallbackStage, limitCallback: command.NativeLimitCallback, guardianFormLearnedAbility: command.GuardianFormLearnedAbility, guardianFormAction: command.GuardianFormAction, angelWingTactics: !command.AngelWingCasts.IsEmpty);
             ValidateNativeActionInventory(byId[command.ActorId], command.Ability, command.NativeAction, command.ReservedNativeItemSlot, command.FreeNativeMagic);
             actions.Enqueue(command);
         }
@@ -1373,6 +1378,7 @@ public sealed partial class BattleSession
         {
             ValidateGuardianFormPresentation(action);
             ValidateNativeAiCommandStage(GetActor(action.ActorId), action.Ability, action.NativeAiCallbackStage);
+            ValidateAngelWingCasts(action.ActorId, action.TargetId, action.Ability, action.ActionId, action.FreeNativeMagic, action.AngelWingCasts);
             ValidateExpandedMagicTargets(action.ActorId, action.TargetId, action.Ability, action.ActionId, action.MagicCasts, action.NativeMagicCastMode, action.NativeAction, action.NativeSlots);
             ValidateNativeDrawPacket(action.Ability, action.ActionId, action.DrawCast, action.DrawCastTargetId, action.NativeDraw, action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest);
             ValidateNativeActionInventory(byId[action.ActorId], action.Ability, action.NativeAction, action.ReservedNativeItemSlot, action.FreeNativeMagic);
@@ -1381,7 +1387,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid battle action admission state.");
             }
             bool committedFormReturn = IsRetainedGuardianFormReturn(action);
-            ValidateSavedAction(action.ActorId, action.TargetId, busy, action.Ability, action.ActionId, !action.MagicCasts.IsDefaultOrEmpty || action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest, action.NativeGraphic, action.NativeRenzokuken, reaction: action.NativePlayerReaction, duel: action.NativeDuel, slots: action.NativeSlots, nativeQueuedCommand: action.NativeQueuedCommand, aiCallbackStage: action.NativeAiCallbackStage, limitCallback: action.NativeLimitCallback, guardianFormLearnedAbility: action.GuardianFormLearnedAbility, guardianFormAction: action.GuardianFormAction, committedFormReturn: committedFormReturn);
+            ValidateSavedAction(action.ActorId, action.TargetId, busy, action.Ability, action.ActionId, !action.MagicCasts.IsDefaultOrEmpty || !action.AngelWingCasts.IsEmpty || action.Phase == BattleActionPhase.Recovery, action.NativeAction, action.TargetRequest, action.NativeGraphic, action.NativeRenzokuken, reaction: action.NativePlayerReaction, duel: action.NativeDuel, slots: action.NativeSlots, nativeQueuedCommand: action.NativeQueuedCommand, aiCallbackStage: action.NativeAiCallbackStage, limitCallback: action.NativeLimitCallback, guardianFormLearnedAbility: action.GuardianFormLearnedAbility, guardianFormAction: action.GuardianFormAction, committedFormReturn: committedFormReturn, angelWingTactics: !action.AngelWingCasts.IsEmpty);
             ValidateIndependentGuardianInvocation(byId[action.ActorId], action);
             if (action.NativeSpecial is not null)
             {
@@ -1489,7 +1495,7 @@ public sealed partial class BattleSession
         ValidateOriginalMaximumHitPoints(snapshot);
     }
 
-    private void ValidateSavedAction(string actorId, string targetId, HashSet<string> busy, BattleAbility ability, int actionId, bool allowDefeatedTarget, BattleNativeAction? nativeAction, BattleTargetRequest targetRequest, BattleNativeGraphicCommand? graphic = null, BattleNativeRenzokukenInvocation? renzokuken = null, BattleNativePlayerReaction? reaction = null, BattleNativeDuelInvocation? duel = null, BattleNativeSlotsRoll? slots = null, byte? nativeQueuedCommand = null, byte? aiCallbackStage = null, NativeLimitCallback? limitCallback = null, int? guardianFormLearnedAbility = null, BattleGuardianFormAction? guardianFormAction = null, bool committedFormReturn = false)
+    private void ValidateSavedAction(string actorId, string targetId, HashSet<string> busy, BattleAbility ability, int actionId, bool allowDefeatedTarget, BattleNativeAction? nativeAction, BattleTargetRequest targetRequest, BattleNativeGraphicCommand? graphic = null, BattleNativeRenzokukenInvocation? renzokuken = null, BattleNativePlayerReaction? reaction = null, BattleNativeDuelInvocation? duel = null, BattleNativeSlotsRoll? slots = null, byte? nativeQueuedCommand = null, byte? aiCallbackStage = null, NativeLimitCallback? limitCallback = null, int? guardianFormLearnedAbility = null, BattleGuardianFormAction? guardianFormAction = null, bool committedFormReturn = false, bool angelWingTactics = false)
     {
         BattleCombatant actor = GetActor(actorId);
         BattleCombatant target = GetActor(targetId);
@@ -1565,8 +1571,9 @@ public sealed partial class BattleSession
             throw new InvalidDataException("Saved expanded Limit lacks its installed command or logical recipients.");
         }
         if (ability == BattleAbility.EnemyAbility && actor.IsPlayer && nativeAction?.Command == 2 &&
-            (!HasNativeAngelWing(actor) || !SupportsExpandedAngelWingSpell(nativeAction) || nativeQueuedCommand != 2 || actionId != nativeAction.ActionId ||
-                target.IsPlayer || !allowDefeatedTarget && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
+            (nativeQueuedCommand != 2 || actionId != nativeAction.ActionId ||
+                (angelWingTactics ? !SupportsExpandedAngelWingTacticSpell(nativeAction) : !HasNativeAngelWing(actor) || target.IsPlayer || !SupportsExpandedAngelWingSpell(nativeAction)) ||
+                !allowDefeatedTarget && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
         {
             throw new InvalidDataException("Saved expanded Angel Wing spell lacks its installed command or logical recipient.");
         }

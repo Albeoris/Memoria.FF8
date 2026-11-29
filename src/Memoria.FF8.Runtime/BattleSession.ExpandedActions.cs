@@ -50,7 +50,7 @@ public sealed partial class BattleSession
             return;
         }
         if (!CanExecuteExpandedAction(actor, command.NativeAiCallbackStage, command.TargetRequest) && !CanNativeSupportCommandAct(actor, command.NativePlayerReaction) ||
-            !CanExecuteMagicReservation(actor, command) || command.NativeGraphic is null && command.MagicCasts.IsDefaultOrEmpty && !IsShotCallback(command.NativeLimitCallback) && ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, command.NativeAction).Length == 0)
+            !CanExecuteMagicReservation(actor, command) || command.NativeGraphic is null && command.MagicCasts.IsDefaultOrEmpty && command.AngelWingCasts.IsEmpty && !IsShotCallback(command.NativeLimitCallback) && ResolveExpandedExecutionTargets(actor, command.TargetId, command.Ability, command.ActionId, command.TargetRequest, command.NativeAction).Length == 0)
         {
             RefundCancelledNativeItem(command);
             actor.IsBusy = false;
@@ -87,6 +87,11 @@ public sealed partial class BattleSession
             RequireOrdinaryExpandedHostedCommand(command);
         BattleCombatant actor = GetActor(command.ActorId);
         BattleCombatant target = GetActor(command.TargetId);
+        if (!command.AngelWingCasts.IsEmpty)
+        {
+            ResolveAngelWingTactics(actor, command);
+            return;
+        }
         if (!command.MagicCasts.IsDefaultOrEmpty)
         {
             ResolveExpandedMagicGroup(actor, command);
@@ -492,7 +497,7 @@ public sealed partial class BattleSession
             return InvincibilityItemTargets(request, item);
         }
         BattleCombatant[] recipients = ExpandedActionTargets(actor, targetId, ability, actionId, request, native);
-        if (ability == BattleAbility.LimitBreak && native is { Command: 19 } && LimitsInvincibility && GrantsInvincibility(native))
+        if (ability == BattleAbility.LimitBreak && native is { Command: 19 } && RestrictsInvincibilityRecipients && GrantsInvincibility(native))
         {
             return recipients.Where(target => CanReceiveInvincibility(target, native)).ToArray();
         }
@@ -525,15 +530,15 @@ public sealed partial class BattleSession
         return targets;
     }
 
-    private void PublishExpandedEffectContact(ExpandedInvocationProgress progress, int ordinal, string recipient, NativeBattleContactHalf contact)
+    private void PublishExpandedEffectContact(ExpandedInvocationProgress progress, BattleActionPresentation command, int ordinal, string recipient, NativeBattleContactHalf contact)
     {
         if (!progress.Occurrences.Add(ordinal))
         {
             throw new InvalidDataException("The expanded effect repeated a published contact occurrence.");
         }
         CommitExpandedEnemyDraw(recipient, ref progress.EnemyDraw);
-        ObserveDiagnosticDoomContact(progress.Command, recipient, contact);
-        PublishExpandedImpact(progress.Command, recipient, contact, "EffectContact", deferredImpact: true);
+        ObserveDiagnosticDoomContact(command, recipient, contact);
+        PublishExpandedImpact(command, recipient, contact, "EffectContact", deferredImpact: true);
     }
 
     private void PublishExpandedImpact(BattleActionPresentation command, string recipient, NativeBattleContactHalf contact, string eventKind, bool deferredImpact = false)

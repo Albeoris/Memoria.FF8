@@ -35,11 +35,12 @@ public sealed partial class BattlePresentationProcess
     internal bool EffectPresentationExecutionComplete => presentationSelectedModulePhase is null || presentationSelectedModuleComplete;
 
     /// <summary>The host retains its camera projection. Native control resources may register without acquiring a camera lease; their control programs are not executed here.</summary>
-    private BattlePresentationProcess(NativeBattleEffectPresentationInputs inputs)
+    private BattlePresentationProcess(NativeBattleEffectPresentationInputs inputs, Func<ushort, NativeBattleEffectBinding>? resolveEffect = null)
     {
         ArgumentNullException.ThrowIfNull(inputs.Resources);
         _ = inputs.Resources.RequirePrimitiveExecution();
         resources = inputs.Resources;
+        nativeEffectResourceResolver = resolveEffect;
         presentationArena = inputs.Arena;
         presentationSceneContext = inputs.SceneContext;
         presentationSceneContext?.Validate();
@@ -397,7 +398,7 @@ public sealed partial class BattlePresentationProcess
         return result;
     }
 
-    internal NativeBattlePreparedPrimitiveFrame PrepareEffectOverlay()
+    internal NativeBattlePreparedPrimitiveFrame PrepareEffectOverlay(bool materialAware = false)
     {
         NativeBattleGraphicsState graphics = RequireNativeGraphics();
         if (graphics.PrimitiveFrame is null || NativeEffectMemory?.PrimitiveProcess is not { } process)
@@ -406,12 +407,35 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleLogicalOrdering pending = SubmitNativeModulePackets(graphics).PrimitiveFrame!.Pending;
         NativeBattlePcTextureWindowCache cache = NativeBattlePcTextureWindowCache.Reset4647A0(null) with { ScaleU = 0, ScaleV = 0, SpriteTileCacheControl1CCFD90 = 0 };
-        var executed = NativeBattleLogicalPasses.ExecuteAdmitted(pending, resources.NativeGraphics!.PrimitiveTables!, new(0) { TextureWindowBits = 0 }, 1, cache, null, ReadNativePhysicalPrimitive);
+        NativeBattleGraphicsDefinition installed = resources.NativeGraphics!;
+        NativeBattleSoftwarePrimitiveExecution? material = null;
+        NativeBattlePrimitiveDrawMode initial = new(0) { TextureWindowBits = 0 };
+        if (materialAware)
+        {
+            byte buffer = process.Buffer80 ?? throw new InvalidDataException("Concurrent effect rendering requires the active draw buffer.");
+            NativeBattleSoftwarePrimitiveState software = process.Software ?? throw new InvalidDataException("Concurrent effect rendering requires its initialized draw state.");
+            cache = process.TextureWindowCache ?? throw new InvalidDataException("Concurrent effect rendering requires its current texture-window cache.");
+            material = new(software, NativeEffectMemory.Textures!, installed.SoftwarePrimitiveTable!, installed.PrimitiveCapabilities!.HardwareEnabled!.Value, cache);
+            material.ApplyEnvironment45B660(buffer ^ 1);
+            cache = material.Cache ?? throw new InvalidDataException("Concurrent effect rendering lost its selected texture-window cache.");
+            initial = new(process.TexturePage) { TextureWindowBits = process.TextureWindowBits };
+            pending = pending.SelectTable(buffer);
+        }
+        var executed = NativeBattleLogicalPasses.ExecuteAdmitted(pending, installed.PrimitiveTables!, initial, materialAware ? 0u : 1u, cache, material, ReadNativePhysicalPrimitive);
+        if (material is not null)
+        {
+            NativeEffectMemory = NativeEffectMemory with
+            {
+                Textures = material.Textures,
+                PrimitiveProcess = process with { TexturePage = executed.Final.TexturePage, TextureWindowBits = executed.Final.TextureWindowBits, TextureWindowCache = executed.Cache, Software = material.State }
+            };
+        }
         return new(executed.Commands, [])
         {
             LastDescriptorPerspective = true,
             LastDepthState = process.Depth,
-            LastColorState = process.Color
+            LastColorState = process.Color,
+            LastTextureSnapshots = material?.TextureSnapshots
         };
     }
 

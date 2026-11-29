@@ -61,7 +61,7 @@ public sealed partial class BattlePresentationProcess
         internal bool PublishesPartyReplacement { get; init; }
     }
 
-    internal PreparedHostedDispatch PrepareHostedDispatch(ImmutableArray<HostedDispatchHeader> append, BattleActionHeaderReference? headerReference = null, bool dispatchAppended = false, HostedDispatchCompletion? completion = null, PreparedHostedCompletionAck? acknowledgment = null, bool freshActionPackets = false, HostedDispatchControls? controls = null, bool publishEventHeaders = false, ImmutableArray<HostedModelLoadAdmission> allocations = default, NativeBattleDuelSelectionReached? duelSelection = null, HostedRenzokukenFinisherReplacement? renzokukenFinisher = null, PreparedHostedGuardianFormChange? guardianForm = null, BattlePresentationInvocationProvenance provenance = BattlePresentationInvocationProvenance.Gameplay)
+    internal PreparedHostedDispatch PrepareHostedDispatch(ImmutableArray<HostedDispatchHeader> append, BattleActionHeaderReference? headerReference = null, bool dispatchAppended = false, HostedDispatchCompletion? completion = null, PreparedHostedCompletionAck? acknowledgment = null, bool freshActionPackets = false, HostedDispatchControls? controls = null, bool publishEventHeaders = false, ImmutableArray<HostedModelLoadAdmission> allocations = default, NativeBattleDuelSelectionReached? duelSelection = null, HostedRenzokukenFinisherReplacement? renzokukenFinisher = null, PreparedHostedGuardianFormChange? guardianForm = null, BattlePresentationInvocationProvenance provenance = BattlePresentationInvocationProvenance.Gameplay, int concurrentCasts = 0)
     {
         bool publishesPartyReplacement = controls is { BeforeAction.IsEmpty: false, AfterAction.IsEmpty: true } &&
             controls.BeforeAction.All(operation => operation is HostedDispatchControl.PartyReplacement or HostedDispatchControl.LoadParty);
@@ -149,7 +149,8 @@ public sealed partial class BattlePresentationProcess
         {
             (BattleModelOwner owner, NativeBattleGraphicsResource source) = native.ReadHostedDispatchSource(graphics, packets, selected, registry);
             (descriptors, int slot) = descriptors.EnqueueAction(128, selected);
-            HostedPresentationInvocation invocation = new(checked(lastHostedActionIssued + 1), slot, descriptors.Packets[slot].Serial, selected) { Provenance = provenance };
+            ImmutableArray<BattleActionHeaderReference> concurrent = concurrentCasts == 0 ? [] : PrepareConcurrentEffectHeaders(packets, selected, concurrentCasts);
+            HostedPresentationInvocation invocation = new(checked(lastHostedActionIssued + 1), slot, descriptors.Packets[slot].Serial, selected) { Provenance = provenance, ConcurrentHeaders = concurrent };
             byte? modelId = graphics.ActorModels.TryGet(owner, out NativeBattleGraphicsModel? model) ? model.ModelId4 : FindHostedAllocationBinding(registry, owner)?.ModelId;
             action = new(invocation, owner, source, modelId, owner.Side == BattleSide.Allies, roster.Party.Count());
         }

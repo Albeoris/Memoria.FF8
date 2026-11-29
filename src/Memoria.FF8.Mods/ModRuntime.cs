@@ -501,6 +501,17 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
+                if (!AngelWingMods.TryPrepare(candidate, out AngelWingMods angelWingMods, out IReadOnlyList<ModDiagnostic> angelWingErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(angelWingErrors.Where(diagnostic => diagnostic.Code == AngelWingMods.InvalidDocument).ToArray()), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(angelWingErrors).Append(new ModDiagnostic("reload-failed", "Angel Wing rule preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
+                    return false;
+                }
                 if (!FieldLightingMods.TryPrepare(candidate, out FieldLightingMods candidateLighting, out IReadOnlyList<ModDiagnostic> lightingDiagnostics))
                 {
                     if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(lightingDiagnostics), nextAutoEnable, identity))
@@ -525,6 +536,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 }
                 candidate.PreparedStatusMods = statuses;
                 candidate.PreparedGuardianForceRules = guardianForceRules;
+                candidate.PreparedAngelWingMods = angelWingMods;
                 ModPreparationResult result = prepare(candidate);
                 diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(scenes3DDiagnostics).Concat(result.Diagnostics ?? []).ToArray());
                 if (result.Deferred)
@@ -554,6 +566,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 if (result.UsablePackageIds is not null)
                 {
                     HashSet<string> usable = new(result.UsablePackageIds.Concat(candidateLighting.PackageIds).Concat(candidateScenes3D.PackageIds).Concat(guardianForceRules.PackageIds), StringComparer.OrdinalIgnoreCase);
+                    if (angelWingMods.PackageId is { } angelWingPackageId)
+                    {
+                        usable.Add(angelWingPackageId);
+                    }
                     preparedPackages = preparedPackages.Select(package => package.Status == ModEffectiveStatus.Active && !usable.Contains(package.Id) ? package with { Status = ModEffectiveStatus.NoUsableEntries } : package);
                 }
                 candidate = new(candidate.Generation, preparedPackages, candidate.Files, diagnostics)
@@ -561,7 +577,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     Hardcore = candidate.Hardcore,
                     StatusPreferences = candidate.StatusPreferences,
                     PreparedStatusMods = statuses,
-                    PreparedGuardianForceRules = guardianForceRules
+                    PreparedGuardianForceRules = guardianForceRules,
+                    PreparedAngelWingMods = angelWingMods
                 };
                 autoEnable = nextAutoEnable;
                 installedPackages = candidate.Packages;
@@ -921,7 +938,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 }
                 bool hasLocalization = format == ModFormat.Memoria && File.Exists(Path.Combine(root, "Localization", "localization.manifest.json"));
                 bool optInLanguage = descriptor?.LanguageOffers.Count > 0 || descriptor?.Group == "Localization" && hasLocalization || native?.Official?.LanguageOffers is { Count: > 0 };
-                bool requested = RequiredPackageReason(id) is not null || (explicitEnabled ?? (!optInLanguage && nextAutoEnable));
+                bool requested = RequiredPackageReason(id) is not null || (explicitEnabled ?? (!optInLanguage && descriptor?.RequiresExplicitEnable != true && nextAutoEnable));
                 if (descriptor?.IsLanguageDependency == true || native?.Official?.IsLanguageDependency == true)
                 {
                     requested = requiredLanguageDependencies.Contains(id);

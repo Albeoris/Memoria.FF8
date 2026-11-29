@@ -10,7 +10,7 @@ public sealed class NativeModDescriptor
     public const string FileName = "mod.json";
     private const int MaximumBytes = 64 * 1024;
 
-    private NativeModDescriptor(string id, string name, string group, IReadOnlyDictionary<string, string> descriptions, IReadOnlyList<LanguageOfferMetadata> languageOffers, IReadOnlyList<LanguageNativeVariant> nativeVariants, IReadOnlyList<string> dependencies)
+    private NativeModDescriptor(string id, string name, string group, IReadOnlyDictionary<string, string> descriptions, IReadOnlyList<LanguageOfferMetadata> languageOffers, IReadOnlyList<LanguageNativeVariant> nativeVariants, IReadOnlyList<string> dependencies, bool requiresExplicitEnable)
     {
         Id = id;
         Name = name;
@@ -19,6 +19,7 @@ public sealed class NativeModDescriptor
         LanguageOffers = languageOffers;
         NativeVariants = nativeVariants;
         Dependencies = dependencies;
+        RequiresExplicitEnable = requiresExplicitEnable;
     }
 
     public string Id { get; }
@@ -30,6 +31,7 @@ public sealed class NativeModDescriptor
     public IReadOnlyList<LanguageNativeVariant> NativeVariants { get; }
     public IReadOnlyList<string> Dependencies { get; }
     public bool IsLanguageDependency => NativeVariants.Count > 0;
+    public bool RequiresExplicitEnable { get; }
 
     public string DescriptionForLanguage(string? language)
     {
@@ -79,7 +81,7 @@ public sealed class NativeModDescriptor
         Dictionary<string, JsonElement> properties = new(StringComparer.Ordinal);
         foreach (JsonProperty property in root.EnumerateObject())
         {
-            if (property.Name is not ("id" or "name" or "package" or "description" or "kind" or "languageOffers" or "nativeVariants" or "dependencies") || !properties.TryAdd(property.Name, property.Value))
+            if (property.Name is not ("id" or "name" or "package" or "description" or "kind" or "languageOffers" or "nativeVariants" or "dependencies" or "requiresExplicitEnable") || !properties.TryAdd(property.Name, property.Value))
             {
                 throw new InvalidDataException($"Unknown or duplicate native mod descriptor property '{property.Name}'.");
             }
@@ -91,6 +93,15 @@ public sealed class NativeModDescriptor
         }
         string name = ReadText(properties.GetValueOrDefault("name"), "name");
         string group = ReadText(properties.GetValueOrDefault("package"), "package");
+        bool requiresExplicitEnable = false;
+        if (properties.TryGetValue("requiresExplicitEnable", out JsonElement explicitEnable))
+        {
+            if (explicitEnable.ValueKind is not (JsonValueKind.True or JsonValueKind.False) || properties.ContainsKey("kind"))
+            {
+                throw new InvalidDataException("Native descriptor requiresExplicitEnable must be a boolean on an ordinary package.");
+            }
+            requiresExplicitEnable = explicitEnable.GetBoolean();
+        }
         IReadOnlyList<LanguageOfferMetadata> languageOffers = [];
         IReadOnlyList<LanguageNativeVariant> nativeVariants = [];
         string[] dependencies = [];
@@ -124,7 +135,7 @@ public sealed class NativeModDescriptor
                 }
             }
         }
-        return new(id, name, group, ReadTranslations(properties.GetValueOrDefault("description"), "description", multiline: true), languageOffers, nativeVariants, Array.AsReadOnly(dependencies));
+        return new(id, name, group, ReadTranslations(properties.GetValueOrDefault("description"), "description", multiline: true), languageOffers, nativeVariants, Array.AsReadOnly(dependencies), requiresExplicitEnable);
     }
 
     internal static string TextForLanguage(IReadOnlyDictionary<string, string> translations, string? language)

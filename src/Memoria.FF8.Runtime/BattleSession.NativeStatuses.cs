@@ -29,11 +29,19 @@ public sealed partial class BattleSession
         if (status < 16)
         {
             ushort mask = (ushort)(1u << status);
+            if (value == 1 && BlocksAngelWingStatus(actor, mask, battle: false))
+            {
+                return;
+            }
             actor.NativeStatus0 = value == 1 ? (ushort)(actor.NativeStatus0 | mask) : (ushort)(actor.NativeStatus0 & ~mask);
         }
         else
         {
             uint mask = 1u << (status - 16);
+            if (value == 1 && BlocksAngelWingStatus(actor, mask, battle: true))
+            {
+                return;
+            }
             if (mask == InvincibilityStatus && value == 1 && actor.IsPlayer && (actor.NativeStatus1 & mask) == 0)
             {
                 if (HasUsedInvincibility(actor))

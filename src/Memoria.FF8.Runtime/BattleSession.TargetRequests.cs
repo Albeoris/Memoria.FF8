@@ -163,8 +163,14 @@ public sealed partial class BattleSession
 
     private BattleCombatant? ReadNativeRandomActionTarget(BattleSide side)
     {
+        BattleCombatant[] candidates = ReadNativeRandomActionTargetPopulation(side);
+        return candidates.Length == 0 ? null : SampleNativeTarget(candidates, side);
+    }
+
+    private BattleCombatant[] ReadNativeRandomActionTargetPopulation(BattleSide side)
+    {
         BattleCombatant[] allocated = Roster(side).Where(HasAiRosterSlot).ToArray();
         return allocated.Any(actor => (side != BattleSide.Allies || actor.IsActive) && (NativeSavedStatusBits(actor) & 5) == 0) ?
-            SampleNativeTarget(allocated.Where(actor => (NativeSavedStatusBits(actor) & 1) == 0).ToArray(), side) : null;
+            allocated.Where(actor => (NativeSavedStatusBits(actor) & 1) == 0).ToArray() : [];
     }
 }

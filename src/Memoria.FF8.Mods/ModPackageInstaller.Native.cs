@@ -218,7 +218,8 @@ public sealed partial class ModPackageInstaller
             && (component.NativeVariants ?? []).SequenceEqual(descriptor.NativeVariants)
             && (component.Dependencies ?? []).Select(pin => pin.Id).ToHashSet(StringComparer.Ordinal).SetEquals(descriptor.Dependencies);
         if (descriptor.Id != component.Id || descriptor.RuntimePackageId != component.RuntimePackageId || descriptor.Id != component.SettingsKey
-            || descriptor.Group != (language ? "Localization" : component.GroupId) || descriptor.Name != component.Name || descriptor.DescriptionForLanguage("en") != component.Description || !languageOffersMatch)
+            || descriptor.Group != (language ? "Localization" : component.GroupId) || descriptor.Name != component.Name || descriptor.DescriptionForLanguage("en") != component.Description
+            || descriptor.RequiresExplicitEnable != component.RequiresExplicitEnable || !languageOffersMatch)
         {
             throw new InvalidDataException("The native descriptor does not match the pinned catalog metadata.");
         }
@@ -246,6 +247,10 @@ public sealed partial class ModPackageInstaller
             throw new InvalidDataException(diagnostics[0].Message);
         }
         if (!GuardianForceRules.TryPrepare(catalog, out _, out diagnostics))
+        {
+            throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
+        }
+        if (!AngelWingMods.TryPrepare(catalog, out _, out diagnostics))
         {
             throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
         }

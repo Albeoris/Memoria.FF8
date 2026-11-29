@@ -12,6 +12,7 @@ public sealed partial class BattlePresentationProcess
 {
     internal sealed record HostedPresentationInvocation(long Token, int DescriptorSlot, byte DescriptorSerial, BattleActionHeaderReference Header)
     {
+        internal ImmutableArray<BattleActionHeaderReference> ConcurrentHeaders { get; init; } = [];
         internal BattlePresentationInvocationProvenance Provenance { get; init; }
         internal bool AwaitingRenzokukenWidgetClose { get; init; }
         internal bool RenzokukenWidgetClosed { get; init; }
@@ -65,6 +66,7 @@ public sealed partial class BattlePresentationProcess
             packet.Serial == invocation.DescriptorSerial && packet.Command == 104 && packet.Header == invocation.Header &&
             packet.PriorityState == 255)
         {
+            RetireConcurrentEffects(invocation);
             hostedContactFreeRetirement = ReadHostedContactFreeRetirement(graphics, invocation);
             lastHostedActionCompleted = invocation.Token;
             hostedPresentationInvocation = null;

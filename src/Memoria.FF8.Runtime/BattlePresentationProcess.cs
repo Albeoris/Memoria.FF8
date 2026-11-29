@@ -147,10 +147,10 @@ public sealed partial class BattlePresentationProcess
         return IsHostedActionComplete(token);
     }
 
-    internal BattlePresentationProcess.PreparedHostedDispatch PrepareDispatch(ImmutableArray<BattlePresentationProcess.HostedDispatchHeader> headers, BattleActionHeaderReference? headerReference = null, bool dispatchAppended = false, BattlePresentationProcess.HostedDispatchCompletion? completion = null, BattlePresentationProcess.PreparedHostedCompletionAck? acknowledgment = null, BattlePresentationProcess.HostedDispatchControls? controls = null, bool publishEventHeaders = false, ImmutableArray<BattlePresentationProcess.HostedModelLoadAdmission> allocations = default, NativeBattleDuelSelectionReached? duelSelection = null, BattlePresentationProcess.HostedRenzokukenFinisherReplacement? renzokukenFinisher = null, BattlePresentationProcess.PreparedHostedGuardianFormChange? guardianForm = null)
+    internal BattlePresentationProcess.PreparedHostedDispatch PrepareDispatch(ImmutableArray<BattlePresentationProcess.HostedDispatchHeader> headers, BattleActionHeaderReference? headerReference = null, bool dispatchAppended = false, BattlePresentationProcess.HostedDispatchCompletion? completion = null, BattlePresentationProcess.PreparedHostedCompletionAck? acknowledgment = null, BattlePresentationProcess.HostedDispatchControls? controls = null, bool publishEventHeaders = false, ImmutableArray<BattlePresentationProcess.HostedModelLoadAdmission> allocations = default, NativeBattleDuelSelectionReached? duelSelection = null, BattlePresentationProcess.HostedRenzokukenFinisherReplacement? renzokukenFinisher = null, BattlePresentationProcess.PreparedHostedGuardianFormChange? guardianForm = null, int concurrentCasts = 0)
     {
         RequireAdmissionWindow();
-        return PrepareHostedDispatch(headers, headerReference, dispatchAppended, completion, acknowledgment, controls: controls, publishEventHeaders: publishEventHeaders, allocations: allocations, duelSelection: duelSelection, renzokukenFinisher: renzokukenFinisher, guardianForm: guardianForm);
+        return PrepareHostedDispatch(headers, headerReference, dispatchAppended, completion, acknowledgment, controls: controls, publishEventHeaders: publishEventHeaders, allocations: allocations, duelSelection: duelSelection, renzokukenFinisher: renzokukenFinisher, guardianForm: guardianForm, concurrentCasts: concurrentCasts);
     }
 
     internal BattleModelRoster PlannedModelRoster => HostedPlannedModelRoster;

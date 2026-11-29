@@ -6,13 +6,15 @@ public sealed partial class BattleSession
 
     private bool LimitsInvincibility => definition.InvincibilityOncePerBattle || Difficulty == BattleDifficulty.Hardcore;
 
+    private bool RestrictsInvincibilityRecipients => LimitsInvincibility || allies.Any(target => BlocksAngelWingStatus(target, InvincibilityStatus, battle: true));
+
     private bool HasUsedInvincibility(BattleCombatant target) => LimitsInvincibility && target.ReceivedInvincibility;
 
     public bool CanReceiveInvincibility(BattleCombatant target, BattleNativeAction action)
     {
         uint statuses = NativeBattleStatusBits(target);
         return target is { IsPlayer: true, IsAlive: true, Untargetable: false, IsEjected: false } &&
-            (statuses & InvincibilityStatus) == 0 && !HasUsedInvincibility(target) &&
+            (statuses & InvincibilityStatus) == 0 && !BlocksAngelWingStatus(target, InvincibilityStatus, battle: true) && !HasUsedInvincibility(target) &&
             !NativeMagicContactBlocked(action, NativeSavedStatusBits(target), statuses) && !NativeActionReflects(target, action);
     }
 
@@ -47,6 +49,6 @@ public sealed partial class BattleSession
 
     private bool IsUnavailableInvincibilityFinisher(BattleNativeAction action)
     {
-        return LimitsInvincibility && GrantsInvincibility(action) && !allies.Any(target => CanReceiveInvincibility(target, action));
+        return RestrictsInvincibilityRecipients && GrantsInvincibility(action) && !allies.Any(target => CanReceiveInvincibility(target, action));
     }
 }

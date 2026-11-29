@@ -213,9 +213,7 @@ public sealed partial class BattleSession
             for (int cast = 0; cast < casts && total < target.CurrentHp; cast++)
             {
                 int spirit = EffectiveStat(target, BattleStatId.Spirit, currentSavedStatuses, currentStatuses);
-                int damage = NativeBattleDamage.Magic(powers[cast], native.AttackType == 22 ? 0 : spirit, native.Power, draw(), !actor.IsPlayer, Difficulty);
-                damage = NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, currentStatuses);
-                damage = ForecastElement(target, native, damage, false);
+                int damage = ForecastMagicHit(actor, target, native, powers[cast], spirit, currentStatuses, draw());
                 if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
                     NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, native.StatusAttack, draw))
                 {
@@ -285,6 +283,17 @@ public sealed partial class BattleSession
             int maximum = ((native?.AttackFlags ?? 0) & 8) != 0 ? 60_000 : 9_999;
             return Math.Clamp(damage, -maximum, NativePrimaryDamageLimit(native?.AttackFlags ?? 0));
         }, Math.Max(1, target.CurrentHp));
+    }
+
+    private int ForecastMagicHit(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int magic, int spirit, uint statuses, byte roll)
+    {
+        int damage = NativeBattleDamage.Magic(magic, native.AttackType == 22 ? 0 : spirit, native.Power, roll, !actor.IsPlayer, Difficulty);
+        return ForecastMagicMitigation(target, native, damage, statuses);
+    }
+
+    private static int ForecastMagicMitigation(BattleCombatant target, BattleNativeAction native, int damage, uint statuses)
+    {
+        return ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses), false);
     }
 
     private static int ForecastElement(BattleCombatant target, BattleNativeAction native, int damage, bool physical)

@@ -340,7 +340,7 @@ public sealed partial class BattleSession
             catalog[action.MagicId - 1] is { Entry: not 0 } binding && binding.Effect == action.MagicId;
     }
 
-    private (bool HasContacts, bool Completed) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections)
+    private (bool HasContacts, bool Completed) PublishExpandedMagicGroupInvocation(BattleCombatant actor, BattleActionPresentation cast, BattleActionDefinition action, List<NativeMagicReflectionReceipt>? reflections, (BattleCombatant[] Targets, BattleModelOwner? CoverSource)[]? preparedHits = null)
     {
         BattleNativeAction native = action.NativeAction!;
         if (cast.NativeSlots is not null)
@@ -351,7 +351,7 @@ public sealed partial class BattleSession
                 NativeAction = native
             });
         }
-        var hitPlan = PlanNativeHits(actor, cast, native);
+        var hitPlan = preparedHits ?? PlanNativeHits(actor, cast, native);
         if (hitPlan.Length == 0 || hitPlan[0].Targets.Length == 0)
         {
             return (false, false);

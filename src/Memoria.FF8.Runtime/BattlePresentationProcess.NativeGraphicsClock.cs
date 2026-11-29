@@ -31,6 +31,7 @@ public sealed partial class BattlePresentationProcess
             graphics = AdvanceNativeAuxiliary(graphics);
             graphics = AdvanceNativeModuleEffects(graphics);
             graphics = AdvanceNativeOriginalEffect(graphics);
+            graphics = AdvanceConcurrentEffects(graphics);
             graphics = AdvanceGuardianFormPresentation(graphics, services);
             phaseTiming.Advance(NativeBattleTimedPhase.PacketsContactsAndStatus);
             flags = graphics.Flags;

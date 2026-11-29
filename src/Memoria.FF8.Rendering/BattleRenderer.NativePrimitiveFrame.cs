@@ -55,6 +55,7 @@ public sealed partial class BattleRenderer
     }
     private Dictionary<NativeTextureKey, PixelImage> nativeTexturePages = [];
     private Dictionary<NativeTextureKey, PixelImage> previousNativeTexturePages = [];
+    private readonly Dictionary<NativeTextureKey, PixelImage> concurrentNativeTexturePages = [];
     private readonly Dictionary<string, (NativeBattlePresentationTextureBank Current, NativeBattleEffectTextureState? Previous, bool SameOrigins)> nativeActorTextureViews = new(StringComparer.Ordinal);
     private const int MaximumRawTextureCandidates = 256;
     private const int MaximumRawTextureBytes = 64 * 1024 * 1024;
@@ -127,7 +128,7 @@ public sealed partial class BattleRenderer
     public byte[] RenderNativePrimitiveFrame(NativeBattlePrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, NativeBattlePcTextureWindowCache? textureWindowCache = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, NativeBattlePcUiFrame? uiFrame = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null)
         => RenderNativePrimitiveFrame(NativeBattlePreparedPrimitiveFrame.From(frame), textures, overlayCamera, capabilities, textureWindowCache, replacements, uiFrame, uiTexture, effectTextureSource);
 
-    public byte[] RenderNativePrimitiveFrame(NativeBattlePreparedPrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, NativeBattlePcTextureWindowCache? textureWindowCache = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, NativeBattlePcUiFrame? uiFrame = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null, bool overlay = false)
+    public byte[] RenderNativePrimitiveFrame(NativeBattlePreparedPrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera = null, NativeBattlePrimitiveCapabilities? capabilities = null, NativeBattlePcTextureWindowCache? textureWindowCache = null, IReadOnlyList<NativeBattleTextureReplacement>? replacements = null, NativeBattlePcUiFrame? uiFrame = null, Func<int, int, bool, PixelImage>? uiTexture = null, INativeBattleEffectTextureSource? effectTextureSource = null, bool overlay = false, ImmutableArray<NativeBattleConcurrentEffectVisual> concurrentEffects = default)
     {
         nativeActorTextureViews.Clear();
         //The executed OT already owns projected XY/depth; a native WAIT can legitimately publish coincident eye and target.
@@ -201,6 +202,90 @@ public sealed partial class BattleRenderer
         nativeTextureOwner = textures;
         nativeDirectTextureFormat = capabilities?.DirectTextureFormat;
         DrawNativePcUi(uiFrame, uiTexture, false);
+        SubmitNativePrimitives(frame, textures, overlayCamera, capabilities, textureWindowCache, replacements, previousTextureOwner, replacementReuse);
+        if (!concurrentEffects.IsDefaultOrEmpty)
+        {
+            SubmitConcurrentEffects(concurrentEffects, overlayCamera, capabilities, replacements, effectTextureSource);
+        }
+        nativeActorTextureViews.Clear();
+        if (TriangleRenderer is not null)
+        {
+            DrawNativePcRenderTail(frame.LastPcRenderTail, capabilities);
+            DrawNativePcUi(uiFrame, uiTexture, true, true);
+            TriangleRenderer.End();
+            return pixels;
+        }
+        int stripes = Math.Min(8, Math.Min(Environment.ProcessorCount, Math.Max(1, Height / 90)));
+        if (stripes == 1)
+        {
+            RasterStripe(0);
+        }
+        else
+        {
+            Parallel.For(0, stripes, new ParallelOptions { MaxDegreeOfParallelism = stripes }, RasterStripe);
+        }
+        DrawNativePcRenderTail(frame.LastPcRenderTail, capabilities);
+        DrawNativePcUi(uiFrame, uiTexture, true, true);
+        return pixels;
+
+        void RasterStripe(int stripe)
+        {
+            int top = Height * stripe / stripes;
+            int bottom = Height * (stripe + 1) / stripes - 1;
+            // Every stripe executes the original submission order, with exclusive color/depth rows.
+            foreach (NativeRasterTriangle triangle in nativeTriangles)
+            {
+                if (triangle.Line)
+                {
+                    RasterNativeLine(triangle, top, bottom);
+                }
+                else
+                {
+                    RasterNativePrimitive(triangle, top, bottom);
+                }
+            }
+        }
+    }
+
+    private void SubmitConcurrentEffects(ImmutableArray<NativeBattleConcurrentEffectVisual> layers, BattleCamera? camera, NativeBattlePrimitiveCapabilities? capabilities, IReadOnlyList<NativeBattleTextureReplacement>? replacements, INativeBattleEffectTextureSource? textureSource)
+    {
+        // Each effect owns its VRAM and ordered texture receipts. All layers draw into the same color and depth targets.
+        Dictionary<NativeTextureKey, PixelImage> mainPages = nativeTexturePages;
+        Dictionary<NativeTextureKey, PixelImage> previousMainPages = previousNativeTexturePages;
+        bool mainTextureOrigins = sameNativeTextureOrigins;
+        var mainSceneReplayContext = sceneReplayContext;
+        var mainSceneReplayMemo = sceneReplayMemo;
+        try
+        {
+            nativeTexturePages = concurrentNativeTexturePages;
+            previousNativeTexturePages = [];
+            sameNativeTextureOrigins = false;
+            foreach (NativeBattleConcurrentEffectVisual layer in layers)
+            {
+                nativeTexturePages.Clear();
+                nativeActorTextureViews.Clear();
+                sceneCopyImages.Clear();
+                sceneCopyImageBytes = 0;
+                if (!isSceneReplay)
+                {
+                    BeginSceneReplay(layer.Primitives, capabilities, replacements, textureSource);
+                }
+                SubmitNativePrimitives(layer.Primitives, layer.Textures, camera, capabilities, layer.TextureWindows, replacements, null, default);
+            }
+        }
+        finally
+        {
+            concurrentNativeTexturePages.Clear();
+            nativeTexturePages = mainPages;
+            previousNativeTexturePages = previousMainPages;
+            sameNativeTextureOrigins = mainTextureOrigins;
+            sceneReplayContext = mainSceneReplayContext;
+            sceneReplayMemo = mainSceneReplayMemo;
+        }
+    }
+
+    private void SubmitNativePrimitives(NativeBattlePreparedPrimitiveFrame frame, NativeBattleEffectTextureState? textures, BattleCamera? overlayCamera, NativeBattlePrimitiveCapabilities? capabilities, NativeBattlePcTextureWindowCache? textureWindowCache, IReadOnlyList<NativeBattleTextureReplacement>? replacements, NativeBattleEffectTextureState? previousTextureOwner, TextureReplacementReuse replacementReuse)
+    {
         // Offscreen source packets have already populated VRAM and do not cover the visible framebuffer.
         Span<NativeBattlePrimitiveDepthVertex> projected = stackalloc NativeBattlePrimitiveDepthVertex[4];
         int commandIndex = -1;
@@ -459,44 +544,6 @@ public sealed partial class BattleRenderer
                 if (PilotDiagnosticsEnabled && DrawnTriangles > submitted)
                 {
                     ObservePilotSubmittedTriangle(command, drawMode, resolved.Pass, b, d, c, 1, 3, 2);
-                }
-            }
-        }
-        nativeActorTextureViews.Clear();
-        if (TriangleRenderer is not null)
-        {
-            DrawNativePcRenderTail(frame.LastPcRenderTail, capabilities);
-            DrawNativePcUi(uiFrame, uiTexture, true, true);
-            TriangleRenderer.End();
-            return pixels;
-        }
-        int stripes = Math.Min(8, Math.Min(Environment.ProcessorCount, Math.Max(1, Height / 90)));
-        if (stripes == 1)
-        {
-            RasterStripe(0);
-        }
-        else
-        {
-            Parallel.For(0, stripes, new ParallelOptions { MaxDegreeOfParallelism = stripes }, RasterStripe);
-        }
-        DrawNativePcRenderTail(frame.LastPcRenderTail, capabilities);
-        DrawNativePcUi(uiFrame, uiTexture, true, true);
-        return pixels;
-
-        void RasterStripe(int stripe)
-        {
-            int top = Height * stripe / stripes;
-            int bottom = Height * (stripe + 1) / stripes - 1;
-            // Every stripe executes the original submission order, with exclusive color/depth rows.
-            foreach (NativeRasterTriangle triangle in nativeTriangles)
-            {
-                if (triangle.Line)
-                {
-                    RasterNativeLine(triangle, top, bottom);
-                }
-                else
-                {
-                    RasterNativePrimitive(triangle, top, bottom);
                 }
             }
         }

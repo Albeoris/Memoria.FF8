@@ -39,6 +39,10 @@ public static partial class ModPreviewResources
             {
                 return new(path, "Gameplay", "Guardian Forces", "Ability costs, descriptions and summon limits");
             }
+            if (path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return new(path, "Gameplay", "Angel Wing", "Spell selection and status immunity");
+            }
             if (path.Equals(GuardianFormMods.PayloadPath, StringComparison.OrdinalIgnoreCase))
             {
                 return new(path, "Gameplay", "Guardian Forces", "Transformations");
@@ -103,6 +107,10 @@ public static partial class ModPreviewResources
         {
             return CompareGuardianRules(catalog, profile);
         }
+        if (file.RelativePath.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return CompareAngelWingRules(file);
+        }
         if (file.RelativePath.Equals(GuardianFormMods.PayloadPath, StringComparison.OrdinalIgnoreCase))
         {
             return CompareGuardianForms(file);
@@ -112,6 +120,18 @@ public static partial class ModPreviewResources
             return CompareFf7EnemyChanges(catalog, file, profile, cancellationToken);
         }
         return IsFieldLightingDocument(file.RelativePath) ? CompareFieldLighting(catalog, file) : null;
+    }
+
+    private static ModPreviewComparison CompareAngelWingRules(ModFile file)
+    {
+        AngelWingPolicy policy = AngelWingMods.Read(file);
+        IEnumerable<string> sequences = policy.Sequences.Select(sequence =>
+        {
+            string condition = sequence.RequiredStatuses.IsEmpty ? "Default" : string.Join(" + ", sequence.RequiredStatuses);
+            return condition + " → " + string.Join(", ", sequence.Slots);
+        });
+        string immunity = policy.BlockedIncomingStatuses.IsEmpty ? string.Empty : "\n\nIncoming statuses blocked during Angel Wing\n" + string.Join(", ", policy.BlockedIncomingStatuses);
+        return new(new("Angel Wing selects one spell using the original battle rules."), new(string.Join("\n", sequences) + immunity));
     }
 
     private static ModPreviewComparison CompareGuardianForms(ModFile file)

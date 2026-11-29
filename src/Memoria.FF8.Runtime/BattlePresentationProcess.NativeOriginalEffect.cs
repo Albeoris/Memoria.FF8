@@ -1219,7 +1219,7 @@ public sealed partial class BattlePresentationProcess
         }
         if (phase == 4)
         {
-            if (NativeOriginalEffectBusy(graphics))
+            if (NativeOriginalEffectBusy(graphics) || HasRunningConcurrentEffects)
             {
                 return (graphics, phase, false);
             }
