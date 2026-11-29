@@ -407,7 +407,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
     }
 
     /// <summary>Uses recorded routes for frontiers and optional remote refreshes; returns null when neither is reachable.</summary>
-    public AutoPlayPlanStep? Plan(string currentVisitKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshVisitKey = null, Func<AutoPlayVisit, AutoPlayEvent, int>? frontierPriority = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, bool strongPreferredGoal = false, Func<AutoPlayVisit, AutoPlayEvent, bool>? preferFrontier = null)
+    public AutoPlayPlanStep? Plan(string currentVisitKey, Func<AutoPlayVisit, bool>? needsRefresh = null, string? refreshVisitKey = null, Func<AutoPlayVisit, AutoPlayEvent, int>? frontierPriority = null, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, bool strongPreferredGoal = false, Func<AutoPlayVisit, AutoPlayEvent, bool>? preferFrontier = null, IReadOnlyDictionary<string, string>? localTieOrder = null)
     {
         Dictionary<string, AutoPlayVisitCoverage<TDeferral>> visits = IndexVisits(State.Visits, item => item.Visit.Key);
         if (!visits.TryGetValue(currentVisitKey, out AutoPlayVisitCoverage<TDeferral>? current))
@@ -482,7 +482,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
             .ThenBy(item => item.Coverage.Event.Kind)
             .ThenBy(item => distances[item.Visit.Visit.Key])
             .ThenBy(item => item.Visit.Visit.Key, StringComparer.Ordinal)
-            .ThenBy(item => item.Coverage.Event.Id, StringComparer.Ordinal);
+            .ThenBy(item => item.Visit.Visit.Key == currentVisitKey ? localTieOrder?.GetValueOrDefault(item.Coverage.Event.Id, item.Coverage.Event.Id) ?? item.Coverage.Event.Id : item.Coverage.Event.Id, StringComparer.Ordinal);
         var selected = ordered.FirstOrDefault();
         if (needsRefresh is not null && (selected is null || ProgressionOrder(selected.Visit.Visit, selected.Coverage) >= 0 && !PreferredFrontier(selected)))
         {

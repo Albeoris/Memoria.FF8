@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -12,6 +13,29 @@ internal enum AutoPlayNativeStoryArrival
 
 internal sealed partial class AutoPlayController
 {
+    internal static IReadOnlyDictionary<string, string>? OrderOrdinaryGatewayFrontiers(IReadOnlyList<AutoPlayTarget> targets, IEnumerable<string> observedVisits, int story, Vector3 player)
+    {
+        var gateways = targets.Where(target => target.Kind == AutoPlayTargetKind.Gateway && target.DestinationField is >= 72 and < 0x7FFF)
+            .GroupBy(target => target.CoverageId, StringComparer.Ordinal)
+            .Select(group => new
+            {
+                Id = group.Key,
+                Destination = FormattableString.Invariant($"{group.First().DestinationField}:{story}"),
+                Distance = group.Min(target => Vector3.DistanceSquared(player, new(target.ApproachX ?? target.X, target.ApproachY ?? target.Y, target.ApproachZ ?? target.Z)))
+            }).ToArray();
+        if (gateways.Length < 2)
+        {
+            return null;
+        }
+
+        HashSet<string> observed = observedVisits.ToHashSet(StringComparer.Ordinal);
+        string[] slots = gateways.Select(gateway => gateway.Id).Order(StringComparer.Ordinal).ToArray();
+        // Reuse only the ordinary gateway sort slots. All stronger planner ranks
+        // and goal admission remain ahead of this local tie-break.
+        return gateways.OrderBy(gateway => observed.Contains(gateway.Destination)).ThenBy(gateway => gateway.Distance).ThenBy(gateway => gateway.Id, StringComparer.Ordinal)
+            .Zip(slots).ToDictionary(pair => pair.First.Id, pair => pair.Second, StringComparer.Ordinal);
+    }
+
     private void ObserveTravelForwarding(GameWorld world)
     {
         GameState actual = session.State;

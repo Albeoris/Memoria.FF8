@@ -63,10 +63,10 @@ internal sealed partial class AutoPlayController
         return completed;
     }
 
-    internal static AutoPlayPlanStep? PlanWithExhaustedSurvey(AutoPlayRunState state, AutoPlayPlanner planner, string navigation, Func<AutoPlayVisit, bool>? needsRefresh, Func<AutoPlayNavigationVisit, bool> isCurrent, Func<AutoPlayVisitGuard, string?> readFingerprint, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, Func<AutoPlayNavigationVisit, AutoPlayEvent, bool>? preferFrontier = null)
+    internal static AutoPlayPlanStep? PlanWithExhaustedSurvey(AutoPlayRunState state, AutoPlayPlanner planner, string navigation, Func<AutoPlayVisit, bool>? needsRefresh, Func<AutoPlayNavigationVisit, bool> isCurrent, Func<AutoPlayVisitGuard, string?> readFingerprint, Func<AutoPlayPlanStep, bool>? canTravel = null, AutoPlayTravelGoal? preferredGoal = null, Func<AutoPlayNavigationVisit, AutoPlayEvent, bool>? preferFrontier = null, IReadOnlyDictionary<string, string>? localTieOrder = null)
     {
         UpdateExhaustedSurveyTarget(state, state.RefreshTargetVisit);
-        AutoPlayPlanStep? next = planner.PlanNavigation(navigation, needsRefresh, state.RefreshTargetVisit, isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, preferFrontier: preferFrontier);
+        AutoPlayPlanStep? next = planner.PlanNavigation(navigation, needsRefresh, state.RefreshTargetVisit, isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, preferFrontier: preferFrontier, localTieOrder: localTieOrder);
         if (next is not null)
         {
             UpdateExhaustedSurveyTarget(state, next.RefreshVisitKey);
@@ -117,20 +117,20 @@ internal sealed partial class AutoPlayController
                 {
                     ReleaseWalkingSearchBlock(item);
                 }
-                next = planner.PlanNavigation(navigation, isCurrent: isCurrent, canTravel: canTravel, preferredGoal: preferredGoal);
+                next = planner.PlanNavigation(navigation, isCurrent: isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, localTieOrder: localTieOrder);
                 if (next is not null)
                 {
                     return next;
                 }
             }
         }
-        next = planner.PlanNavigation(navigation, NeedsExactInspection, isCurrent: isCurrent, canTravel: canTravel, preferredGoal: preferredGoal);
+        next = planner.PlanNavigation(navigation, NeedsExactInspection, isCurrent: isCurrent, canTravel: canTravel, preferredGoal: preferredGoal, localTieOrder: localTieOrder);
         if (next?.RefreshVisitKey is string target && candidates.TryGetValue(target, out AutoPlayExhaustedSurveyRequest? requested))
         {
             state.PendingExhaustedSurvey = requested;
         }
         UpdateExhaustedSurveyTarget(state, next?.RefreshVisitKey);
-        return next ?? planner.PlanNavigation(navigation, isCurrent: isCurrent, allowRemoteConditionRoutes: true, canTravel: canTravel, preferredGoal: preferredGoal);
+        return next ?? planner.PlanNavigation(navigation, isCurrent: isCurrent, allowRemoteConditionRoutes: true, canTravel: canTravel, preferredGoal: preferredGoal, localTieOrder: localTieOrder);
     }
 
     private static string FieldDiscoveryInspectionSignature(string navigation, AutoPlayVisitGuard guard)

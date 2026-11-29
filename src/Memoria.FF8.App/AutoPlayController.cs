@@ -1158,8 +1158,9 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null;
             var storyGoalPreference = CreateStoryGoalPreference(world, visit, navigation, targets, skippedWalkVariant, ReadVisitFingerprint);
+            var gatewayOrder = world.Events.PlayerActor is { } walker ? OrderOrdinaryGatewayFrontiers(targets, run.Coverage.Visits.Select(item => item.Visit.Key), ReadStoryWord(session.State), new(walker.X, walker.Y, walker.Z)) : null;
             next = PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: true) ??
-                PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference) ??
+                PlanWithExhaustedSurvey(run, planner, navigation, candidate => NeedsVisitRefresh(world, candidate), vertex => IsNavigationResourceCurrent(world, vertex), ReadVisitFingerprint, canTravel, preferredGoal, storyGoalPreference, gatewayOrder) ??
                 PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: false);
         }
         if (resumedWalk is null && session.State.WorldEntryMemory?.StoryWord == 894)

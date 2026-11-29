@@ -4,6 +4,34 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class AutoPlayNavigationPlannerTests
 {
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void EquallyRankedLocalGatewaysPreferAnUnvisitedDestinationThenTheNearerApproach(bool visitedNearerDestination, int preferred)
+    {
+        const string visit = "100:500";
+        const string navigation = "current-nav";
+        AutoPlayTarget[] targets =
+        [
+            new("100:gateway:0:0:0", AutoPlayTargetKind.Gateway, 80, 0, 0, 1, DestinationField: 101, ApproachX: 12),
+            new("100:gateway:1:0:0", AutoPlayTargetKind.Gateway, 10, 0, 0, 1, DestinationField: 102, ApproachX: 50)
+        ];
+        AutoPlayEvent[] events = targets.Select(target => new AutoPlayEvent(target.CoverageId, AutoPlayEventKind.Transition, ConditionSignature: "known")).ToArray();
+        AutoPlayRunState state = new();
+        AutoPlayPlanner planner = new(state.Coverage);
+        planner.Observe(new(visit, "town"), events);
+        planner.ObserveNavigation(visit, navigation, events);
+        planner.Observe(new(visitedNearerDestination ? "101:500" : "101:499", "town"), []);
+        IReadOnlyDictionary<string, string>? order = AutoPlayController.OrderOrdinaryGatewayFrontiers(targets, state.Coverage.Visits.Select(item => item.Visit.Key), 500, default);
+
+        Assert.Equal(events[0].Id, planner.PlanNavigation(navigation)!.Event.Id);
+        Assert.Equal(events[preferred].Id, AutoPlayController.PlanWithExhaustedSurvey(state, planner, navigation, _ => false, _ => true, _ => null, localTieOrder: order)!.Event.Id);
+        AutoPlayTravelGoal explicitGoal = new(navigation, events[1 - preferred].Id, events[1 - preferred].ConditionSignature);
+        Assert.Equal(explicitGoal.EventId, planner.PlanNavigation(navigation, preferredGoal: explicitGoal, localTieOrder: order)!.Event.Id);
+        Assert.Equal(explicitGoal.EventId, planner.PlanNavigation(navigation, preferFrontier: (_, item) => item.Id == explicitGoal.EventId, localTieOrder: order)!.Event.Id);
+        Assert.Equal(explicitGoal.EventId, planner.PlanNavigation(navigation, avoidFirstEvents: new HashSet<string> { events[preferred].Id }, localTieOrder: order)!.Event.Id);
+    }
+
     [Fact]
     public void CandidateProgressionReceivesDerivedConnectionProbeWithoutChangingAggregateCoverage()
     {
