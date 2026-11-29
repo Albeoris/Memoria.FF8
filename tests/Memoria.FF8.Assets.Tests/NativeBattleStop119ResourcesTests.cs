@@ -15,6 +15,11 @@ public sealed class NativeBattleStop119ResourcesTests
         Assert.Equal(0x92A8, resources.Clock.Data.Length);
         Assert.Equal(0xE30, resources.Camera.Data.Length);
         Assert.Equal(0x49457u, resources.Sound);
+        Assert.Same(resources, game.ReadNativeStop119Resources());
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Equal(selected.Read(0x127DB5C, 0x92A8), resources.Clock.Data.ToArray());
+        Assert.Equal(selected.Read(0x1286E04, 0xE30), resources.Camera.Data.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(selected.Read(0x1287C34, 4)), resources.Sound);
         int table = Read(4);
         Assert.Equal(17, Read(table));
         Assert.Equal(60, Read(table + 4));
