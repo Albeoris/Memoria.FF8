@@ -622,6 +622,8 @@ internal static class AutoPlayTraversalPolicy
             // NG-140: Start the operation through Watts after the original briefing.
             ("893:255", "EB305A3064C5AF9E4D3F2BA80A88F18CBBD3510E9623EFF0C2EDB42253EE2915", 112) => "893:gateway:0",
             ("892:255", TimberTrainProgram, 112) => "892:talk:4",
+            // NG-140: Speak to Zone after the native uncoupling operation succeeds.
+            ("892:255", TimberTrainProgram, 154) => "892:talk:3",
             _ => null
         };
         return target is not null && canApproach(target) ? target : null;
@@ -638,6 +640,7 @@ internal static class AutoPlayTraversalPolicy
             ("717:223", JuliaBarProgram, _, { Channel: 1, ObjectId: 6, FirstChoice: 0, LastChoice: 2, ScriptId: 30, Operation: 130, MessageId: 2 }) => 1,
             ("717:223", JuliaBarProgram, _, { Channel: 1, ObjectId: 6, FirstChoice: 0, LastChoice: 2, ScriptId: 31, Operation: 216, MessageId: 4 }) => 1,
             ("892:255", TimberTrainProgram, 112, { Channel: 0, ObjectId: 4, FirstChoice: 2, LastChoice: 3, ScriptId: 67, Operation: 1224, MessageId: 25 }) => 3,
+            ("892:255", TimberTrainProgram, 154, { Channel: 0, ObjectId: 3, FirstChoice: 2, LastChoice: 3, ScriptId: 56, Operation: 875, MessageId: 47 }) => 3,
             _ => null
         };
     }

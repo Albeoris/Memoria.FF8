@@ -16,13 +16,20 @@ public sealed class AutoPlayTimberTrainReadinessTests
         Assert.Null(AutoPlayTraversalPolicy.ForwardStoryChoice("892:255", program, 112, ready with { Operation = 1277 }));
         Assert.Null(AutoPlayTraversalPolicy.ForwardStoryChoice("892:255", program, 112, ready with { CanConfirm = false }));
         Assert.Null(AutoPlayTraversalPolicy.ForwardStoryPassage("892:255", program, 112, _ => false));
+        DialogueState after = ready with { ObjectId = 3, ScriptId = 56, Operation = 875, MessageId = 47 };
+        Assert.Equal(3, AutoPlayTraversalPolicy.ForwardStoryChoice("892:255", program, 154, after));
+        Assert.Null(AutoPlayTraversalPolicy.ForwardStoryChoice("892:255", program, 112, after));
+        Assert.Null(AutoPlayTraversalPolicy.ForwardStoryChoice("892:255", program, 154, ready));
+        Assert.Equal("892:talk:3", AutoPlayTraversalPolicy.ForwardStoryPassage("892:255", program, 154, target => target == "892:talk:3"));
     }
 
-    [Fact]
-    public void RestoredCrewWalksToWattsAndStartsTheOriginalTrainOperation()
+    [Theory]
+    [InlineData(false, "MEMORIA_FF8_TRAIN_READY_RUN", 893, 3349, 112, 930, 150)]
+    [InlineData(true, "MEMORIA_FF8_TRAIN_COMPLETE_RUN", 892, 3339, 154, 925, 154)]
+    public void RestoredCrewContinuesThroughTheOriginalTrainConversation(bool completed, string fixture, int source, int sourceFrame, int phase, int destination, int destinationPhase)
     {
-        string? manifest = Environment.GetEnvironmentVariable("MEMORIA_FF8_TRAIN_READY_RUN");
-        Assert.SkipUnless(File.Exists(manifest), "Configure the original train readiness run bundle.");
+        string? manifest = Environment.GetEnvironmentVariable(fixture);
+        Assert.SkipUnless(File.Exists(manifest), "Configure the original train conversation run bundle.");
         string directory = TestResources.GameDirectory;
         DirectoryInfo output = Directory.CreateTempSubdirectory("memoria-train-ready-");
         GameSession session = GameSession.CreateColdProcess();
@@ -46,25 +53,27 @@ public sealed class AutoPlayTimberTrainReadinessTests
             controller.ResumeFrom(manifest!);
             ReadWorld().EnsureField();
             Assert.True(controller.State.ForwardOnlyDialogue);
-            Assert.Equal(893, session.State.FieldId);
-            Assert.Equal(3349, world!.Events.Frame);
-            Assert.Equal(112, world.Events.EventMemory.Read(528, 2).RequireExact());
+            Assert.Equal(source, session.State.FieldId);
+            Assert.Equal(sourceFrame, world!.Events.Frame);
+            Assert.Equal(phase, world.Events.EventMemory.Read(528, 2).RequireExact());
             string[] results = session.State.AppliedBattleResultIds;
             Assert.Equal(77, results.Length);
-            const string key = "892:255:4:67:1224:25:2:3";
-            Assert.Equal(2, controller.State.DialogueSelections[key]);
+            string key = completed ? "892:255:3:56:875:47:2:3" : "892:255:4:67:1224:25:2:3";
+            if (!completed)
+            {
+                Assert.Equal(2, controller.State.DialogueSelections[key]);
+            }
+            int sequences = controller.State.DirectCodeEntry.TrainCodeSequencesCompleted;
 
-            bool entered = false;
-            for (int step = 0; step < 400 && session.State.FieldId != 930; step++)
+            for (int step = 0; step < 400 && session.State.FieldId != destination; step++)
             {
                 controller.Advance(1);
                 Assert.True(controller.Error is null, controller.Error);
-                entered |= session.State.FieldId == 892;
             }
-            Assert.True(entered);
-            Assert.Equal(930, session.State.FieldId);
+            Assert.Equal(destination, session.State.FieldId);
             Assert.Equal(3, controller.State.DialogueSelections[key]);
-            Assert.Equal(150, session.State.EventMemory.Read(528, 2).RequireExact());
+            Assert.Equal(destinationPhase, session.State.EventMemory.Read(528, 2).RequireExact());
+            Assert.Equal(sequences, controller.State.DirectCodeEntry.TrainCodeSequencesCompleted);
             Assert.Equal(results, session.State.AppliedBattleResultIds);
         }
         finally
