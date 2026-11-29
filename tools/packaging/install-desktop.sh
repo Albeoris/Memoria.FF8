@@ -32,5 +32,5 @@ destination=$applications/org.memoria.ff8.desktop
     umask 022
     printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Memoria FF8' 'Comment=Play Final Fantasy VIII with Memoria' "Exec=/bin/sh \"$executable\" --launch" "Icon=$icon" 'StartupWMClass=org.memoria.ff8' 'Terminal=false' 'Categories=Game;RolePlaying;'
 ) > "$destination"
-chmod 644 -- "$destination"
+chmod 644 "$destination"
 printf 'Installed %s\n' "$destination"
