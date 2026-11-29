@@ -148,6 +148,31 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(1, 20, 3, BattleAbility.Attack)]
+    [InlineData(1, 20, 0, BattleAbility.Draw)]
+    [InlineData(1, 0, 3, BattleAbility.Draw)]
+    [InlineData(2, 20, 3, BattleAbility.Draw)]
+    public void AThreatenedSoloFighterStopsRepeatingAlreadyCollectedDraws(int members, int hostileDamage, int previousStock, BattleAbility expected)
+    {
+        BattleSession battle = Prepare(scanKnown: true, pendingStock: true, secondDrawer: false, solo: members == 1);
+        BattleCombatant solo = battle.Combatants[0];
+        solo.CurrentHp -= 20;
+        BattleSnapshot saved = battle.Capture() with
+        {
+            Events = [new(0, "Damage", "enemy-0", solo.Id, hostileDamage, "Enemy attack")],
+            OriginalStockDrawOperations = [new(1, solo.Id, "enemy-0", new(1, (byte)previousStock, (byte)previousStock, previousStock == 0))],
+            StrategicActionUses = battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => new BattleStrategicActionUse(actor.Id, BattleAbility.Magic, 1)).ToImmutableHashSet()
+        };
+        BattleSession continued = BattleSession.Restore(saved);
+        Bind(continued);
+
+        BattleInput input = continued.PlanStrategicAutoPlayInput(null);
+
+        Assert.Equal((BattleInputKind.Action, solo.Id, "enemy-0", expected), (input.Kind, input.ActorId, input.TargetId, input.Ability));
+        Assert.Equal(previousStock != 0 && expected == BattleAbility.Attack ? 1 : 0, continued.ReadStrategicAutoPlayProgress().Stocked);
+    }
+
+    [Theory]
     [InlineData(true, 16, 1, BattleAbility.Attack)]
     [InlineData(false, 16, 1, BattleAbility.Draw)]
     [InlineData(true, 17, 1, BattleAbility.Draw)]
@@ -211,7 +236,7 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expectedSpell, input.ActionId);
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false)
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
@@ -224,6 +249,10 @@ public sealed class StrategicBattleResourceLimitsTests
             Ally("party-0"), Ally("party-1"),
             new() { Id = "enemy-0", Name = "Monster", ModelId = 16, Level = 7, NativeDrawSlots = [new(1, 0), new(sharedGuardian ? (byte)70 : (byte)0, 0), new(recoveryDraw ? (byte)22 : (byte)0, 0), new(0, 0)] }
         ];
+        if (solo)
+        {
+            combatants.RemoveAt(1);
+        }
         if (coveredEnemy)
         {
             combatants.Add(new() { Id = "enemy-1", Name = "Covered", ModelId = secondModel, Level = 7, NativeDrawSlots = [new(sharedGuardian ? (byte)70 : (byte)0, 0), new(secondStocksFire ? (byte)1 : (byte)0, 0), new(0, 0), new(0, 0)] });

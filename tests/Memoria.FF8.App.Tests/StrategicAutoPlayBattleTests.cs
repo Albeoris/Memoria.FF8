@@ -182,6 +182,82 @@ public sealed class StrategicAutoPlayBattleTests
     }
 
     [Fact]
+    public void AStockedSoloFighterCanFinishTheNativeEncounter()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.2");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(manifest));
+        JsonElement configuration = document.RootElement;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, configuration.GetProperty("Snapshot").GetString()!);
+        int presentationSpeed = configuration.GetProperty("StrategicBattleSpeedMultiplier").GetInt32();
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-solo");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        GameSession session = new(AutoPlayCheckpointStore.Load(snapshot));
+        using GameAssets selected = new(directory, resources: resources.Resources);
+        Assert.Equal(session.State.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
+        GameWorld? world = null;
+        GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        void Restore(GameState state)
+        {
+            world?.Dispose();
+            world = null;
+            session.Restore(state);
+        }
+
+        try
+        {
+            AutoPlayController controller = new(session, OpenWorld, Restore, output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+            {
+                StrategicCombat = true,
+                ForwardOnlyDialogue = true,
+                RequestedStrategicBattleAtbMode = Enum.Parse<BattleAtbMode>(configuration.GetProperty("StrategicBattleAtbMode").GetString()!),
+                RequestedStrategicBattleSpeedMultiplier = presentationSpeed,
+                CaptureBudgetMiB = 192
+            };
+            controller.StartFromCurrentState();
+            controller.State.StrategicScanSeeded = configuration.GetProperty("StrategicScanSeeded").GetBoolean();
+            controller.State.StrategicCombatActions = configuration.GetProperty("StrategicCombatActions").EnumerateArray().Select(value => value.GetInt32()).ToHashSet();
+            controller.State.DialogueSelections = configuration.GetProperty("DialogueSelections").Deserialize<Dictionary<string, int>>()!;
+            var previousResults = session.State.AppliedBattleResultIds;
+            Assert.Single(session.State.CharacterVitals!.GetBattlePartyRows(3));
+            for (int step = 0; step < 1024 && world?.Battle is null; step++)
+            {
+                controller.Advance(1);
+                Assert.True(controller.Error is null, controller.Error);
+            }
+            BattleSession battle = Assert.IsType<BattleSession>(world?.Battle);
+            Assert.Equal(195, battle.EncounterId);
+            for (int step = 0; step < 12_000 && ReferenceEquals(world?.Battle, battle); step++)
+            {
+                controller.Advance(1, active =>
+                {
+                    active.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * presentationSpeed);
+                    world!.SynchronizeBattlePresentation();
+                });
+                Assert.True(controller.Error is null, controller.Error);
+            }
+
+            string finalActors = string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id} HP {actor.CurrentHp}, status {actor.NativeStatus0:X}/{actor.NativeStatus1:X}"));
+            string actions = string.Join("\n", battle.Events.Where(entry => entry.Kind is "Queued" or "EffectContact" or "Damage" or "Healing" or "Draw").Select(entry => $"{entry.Frame} {entry.Kind} {entry.ActorId}>{entry.TargetId} {entry.Ability} {entry.Amount} {entry.Message}"));
+            Assert.True(battle.Outcome == BattleOutcome.Victory, $"Expected native victory at frame {battle.Frame}, got {battle.Outcome}. {finalActors}. {battle.ReadStrategicAutoPlayProgress()}.\n{actions}");
+            Assert.Equal(previousResults.Length + 1, session.State.AppliedBattleResultIds.Length);
+            Assert.All(previousResults, id => Assert.Contains(id, session.State.AppliedBattleResultIds));
+            Assert.True(session.State.ScannedModels!.Contains(85));
+            BattleOriginalStockDrawOperation[] stocked = battle.Capture().OriginalStockDrawOperations!.Where(operation => operation.Result is { Failed: false, Added: > 0 }).ToArray();
+            // The original case needed only one stock of Fira. Additional turns gathering it exposed the sole fighter to physical attacks.
+            Assert.Single(stocked, operation => operation.Result.Selection == 2);
+            Assert.All(stocked.GroupBy(operation => (operation.SourceId, operation.Result.Selection)), row => Assert.Single(row));
+            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native victory at battle frame {battle.Frame}, HP {battle.Combatants.Single(actor => actor.IsPlayer).CurrentHp}, stocked rows {stocked.Length}.");
+        }
+        finally
+        {
+            world?.Dispose();
+        }
+    }
+
+    [Fact]
     public void APartyWithoutItsStartingGuardianForcesStopsBeforeCombat()
     {
         string directory = TestResources.GameDirectory;

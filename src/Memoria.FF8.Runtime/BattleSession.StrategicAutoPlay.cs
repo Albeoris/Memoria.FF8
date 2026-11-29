@@ -207,10 +207,18 @@ public sealed partial class BattleSession
         {
             return new(BattleInputKind.Tick);
         }
-        if (!strategicAutoPlayPrioritizeSurvival && allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)))
+        if (!strategicAutoPlayPrioritizeSurvival && (allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)) ||
+            IsSoloFighterTakingHostileDamage()))
         {
-            // A serious status has already threatened the party's ability to act. Keep gathering new rows and GFs without repeating covered stock.
+            // Preserve first discoveries and GF acquisition without spending more turns on covered stock.
             strategicAutoPlayPrioritizeSurvival = true;
+            foreach (BattleOriginalStockDrawOperation operation in originalStockDrawOperations)
+            {
+                if (operation.Result is { Failed: false, Added: > 0 } result)
+                {
+                    strategicAutoPlayStocked.Add((operation.SourceId, result.Selection));
+                }
+            }
             strategicAutoPlayGathered.UnionWith(strategicAutoPlayStocked);
         }
         BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive).ToArray();
@@ -341,6 +349,14 @@ public sealed partial class BattleSession
     }
 
     private bool IsStrategicScanTypeKnown(int model) => (uint)model < 160 && nativeScannedModels?.Contains(model) == true;
+
+    private bool IsSoloFighterTakingHostileDamage()
+    {
+        BattleCombatant? fighter = allies.FirstOrDefault(actor => actor.IsActive && actor.IsAlive && actor.CurrentHp < actor.MaximumHp);
+        return fighter is not null && !allies.Any(actor => actor != fighter && actor.IsActive && actor.IsAlive) &&
+            events.Any(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == fighter.Id &&
+                entry.ActorId is { } source && byId.TryGetValue(source, out BattleCombatant? attacker) && !attacker.IsPlayer);
+    }
 
     private BattleInput? ObserveStrategicScanOptions(BattleCombatant[] targets, BattleCombatant[] available, BattleCombatant[] ready, HashSet<string> protectedTargets, out bool waitingToScan)
     {
