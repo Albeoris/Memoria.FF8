@@ -648,7 +648,17 @@ public sealed partial class GameSession : IEventServices
     public static T ReadSnapshotProjection<T>(string path) where T : class
     {
         using FileStream stream = File.OpenRead(path);
+        return ReadSnapshotProjection<T>(stream);
+    }
+
+    public static T ReadSnapshotProjection<T>(Stream stream) where T : class
+    {
         return SnapshotStorage.ReadProjection<T>(stream, CompactJsonOptions);
+    }
+
+    public static GameState Load(Stream stream)
+    {
+        return LoadCore(stream, null);
     }
 
     public static GameState Load(string path)

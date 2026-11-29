@@ -315,6 +315,23 @@ public sealed class AutoPlayCheckpointStoreTests
     }
 
     [Fact]
+    public void ProjectionVerifiesTheLastBlockAfterReadingTheRequestedField()
+    {
+        using TestDirectory files = new();
+        string source = files.PathFor("source.json");
+        string indexed = files.PathFor("indexed.json");
+        File.WriteAllText(source, JsonSerializer.Serialize(new { FieldId = 42, Padding = new string('a', 150000) }));
+        AutoPlayCheckpointStore.Write(source, indexed);
+        string[] hashes = ReadHashes(indexed);
+        Assert.NotEqual(hashes[0], hashes[^1]);
+        Assert.Equal(42, AutoPlayCheckpointStore.ReadProjection<Projection>(indexed).FieldId);
+
+        File.Delete(Path.Combine(files.Blocks, hashes[^1] + ".br"));
+
+        Assert.Throws<FileNotFoundException>(() => AutoPlayCheckpointStore.ReadProjection<Projection>(indexed));
+    }
+
+    [Fact]
     public void CaptureBudgetPreservesThePreviouslyCommittedCheckpoint()
     {
         using TestDirectory files = new();

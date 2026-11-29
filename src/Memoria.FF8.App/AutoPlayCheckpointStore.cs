@@ -392,13 +392,83 @@ internal static class AutoPlayCheckpointStore
         return new GZipStream(source, CompressionMode.Decompress, leaveOpen: true);
     }
 
-    public static GameState Load(string path) => Read(path, GameSession.Load);
+    public static GameState Load(string path) => ReadStream(path, GameSession.Load);
 
-    public static T ReadProjection<T>(string path) where T : class => Read(path, GameSession.ReadSnapshotProjection<T>);
+    public static T ReadProjection<T>(string path) where T : class => ReadStream(path, GameSession.ReadSnapshotProjection<T>);
 
     public static void Validate(string path)
     {
-        Read(path, materialized => GameSession.ReadSnapshotProjection<Dictionary<string, JsonElement>>(materialized));
+        ReadProjection<Dictionary<string, JsonElement>>(path);
+    }
+
+    private static T ReadStream<T>(string path, Func<Stream, T> read)
+    {
+        if (!IsStored(path))
+        {
+            using FileStream file = File.OpenRead(path);
+            return read(file);
+        }
+        using IndexedPayload stream = new(path, ReadIndex(path));
+        T result = read(stream);
+        stream.CopyTo(Stream.Null);
+        return result;
+    }
+
+    // SnapshotStorage probes the compact header and rewinds for plain JSON backups.
+    private sealed class IndexedPayload(string path, Index index) : Stream
+    {
+        private int blockIndex;
+        private ReadOnlyMemory<byte> block;
+        private long position;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => true;
+        public override bool CanWrite => false;
+        public override long Length => index.Length;
+        public override long Position
+        {
+            get => position;
+            set => Seek(value, SeekOrigin.Begin);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.IsEmpty)
+            {
+                return 0;
+            }
+            if (block.IsEmpty)
+            {
+                if (blockIndex == index.Blocks.Count)
+                {
+                    return 0;
+                }
+                Block next = index.Blocks[blockIndex++];
+                block = ReadBlock(BlockPath(path, next), next);
+            }
+            int count = Math.Min(buffer.Length, block.Length);
+            block.Span[..count].CopyTo(buffer);
+            block = block[count..];
+            position += count;
+            return count;
+        }
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            if (origin != SeekOrigin.Begin || offset != 0)
+            {
+                throw new NotSupportedException("The indexed snapshot reader supports a header rewind only.");
+            }
+            blockIndex = 0;
+            block = default;
+            position = 0;
+            return position;
+        }
     }
 
     private static T Read<T>(string path, Func<string, T> read)

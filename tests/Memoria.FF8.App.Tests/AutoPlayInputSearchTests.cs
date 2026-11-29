@@ -534,13 +534,16 @@ public sealed class AutoPlayInputSearchTests
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
-    public void ImportedCheckpointValidatesOwnersAfterReadingAcrossStreamBuffers(bool changedOwner, bool changedNeutralFrame, bool compact)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(false, true, true, false)]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, true)]
+    public void ImportedCheckpointValidatesOwnersAfterReadingAcrossStreamBuffers(bool changedOwner, bool changedNeutralFrame, bool compact, bool indexed)
     {
         string directory = Path.Combine(Path.GetTempPath(), "ff8-input-search-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
@@ -582,6 +585,10 @@ public sealed class AutoPlayInputSearchTests
                     JsonSerializer.Serialize(stream, header);
                 }
             }
+            if (indexed)
+            {
+                AutoPlayCheckpointStore.Write(path, path);
+            }
             using (FileStream stream = File.OpenRead(path))
             {
                 frame.Sha256 = Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
@@ -602,9 +609,22 @@ public sealed class AutoPlayInputSearchTests
         }
         finally
         {
-            File.Delete(path);
-            Directory.Delete(directory);
+            Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public void SelectedOpenPreparedIndexCanBeValidatedInPlace()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.AutoPlayInputSearchTests.OpenPreparedIndex");
+        string directory = Path.GetDirectoryName(manifest)!;
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(manifest));
+        AutoPlayInputSearch search = document.RootElement.GetProperty("InputSearch").Deserialize<AutoPlayInputSearch>(AutoPlayController.JsonOptions)!;
+        Assert.False(search.Closed);
+        AutoPlayInputSearchFrame frame = Assert.Single(search.Frames, item => item.Id == search.ActiveFrameId && item.Prepared);
+        Assert.True(AutoPlayCheckpointStore.IsStored(Path.Combine(directory, frame.Checkpoint)));
+
+        AutoPlayController.ValidateImportedInputSearchCheckpoint(frame, directory);
     }
 
     private static AutoPlayInputSearchFrame Frame(string id)

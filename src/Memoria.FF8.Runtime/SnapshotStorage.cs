@@ -94,7 +94,7 @@ internal static class SnapshotStorage
         return ReadPayload(stream, options, payload => SnapshotDefaults.Deserialize(payload, options, initializeLegacyAngelo));
     }
 
-    internal static T ReadProjection<T>(FileStream stream, JsonSerializerOptions options) where T : class
+    internal static T ReadProjection<T>(Stream stream, JsonSerializerOptions options) where T : class
     {
         return ReadPayload(stream, options, payload => JsonSerializer.Deserialize<T>(payload, options) ?? throw new InvalidDataException("Empty snapshot projection."));
     }
