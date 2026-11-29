@@ -52,7 +52,13 @@ internal static class NativeBattleStorageSnapshots
         NativeBattleRetainedMemory restored = Restore(value, NativeBattleStorageRestorePurpose.NewBattle);
         // Older retained checkpoints can contain a detached 500870 callback owner. Restore the
         // physical graph first because its task bank can alias an arena that survives entry.
-        return restored with { EffectMemory = restored.EffectMemory?.ReleaseReturnedTask() };
+        NativeBattleEffectMemory? effects = restored.EffectMemory?.ReleaseReturnedTask();
+        if (effects?.Textures is { PresentationTextures: not null } textures)
+        {
+            // Live allocations are rebuilt at entry. Completed replay sources keep their captured banks.
+            effects = effects with { Textures = textures with { PresentationTextures = null } };
+        }
+        return restored with { EffectMemory = effects };
     }
 
     private static T Restore<T>(T value, NativeBattleStorageRestorePurpose purpose)

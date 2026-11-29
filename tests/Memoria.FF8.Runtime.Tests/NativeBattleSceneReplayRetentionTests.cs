@@ -12,8 +12,13 @@ public sealed class NativeBattleSceneReplayRetentionTests
         NativeBattleRetainedMemory cold = NativeBattleRetainedMemory.FromColdProcess();
         BattlePresentationProcess first = Process(cold);
         NativeBattleEffectMemory effects = WithCopiedPixels(first.Memory);
-        NativeBattleSceneReplaySource leaf = new(new([], []), NativeBattleEffectTextureState.FromColdProcess(), BattleSceneVisibleArea.Native);
-        NativeBattleSceneReplaySource parent = leaf with { Textures = leaf.Textures with { SceneCopies = [Region(3)] } };
+        const string previousActor = "previous-actor";
+        NativeBattleEffectTextureState actorPixels = NativeBattleEffectTextureState.FromColdProcess().Upload45BD30(640, 0, 1, 1, [0x1f, 0]);
+        NativeBattlePresentationTextureBank bank = new(actorPixels, NativeBattlePcTextureWindowCache.Reset4647A0(null));
+        NativeBattleEffectTextureState textures = effects.Textures!.WithPresentationTexture(previousActor, bank);
+        effects = effects with { Textures = textures };
+        NativeBattleSceneReplaySource leaf = new(new([], []), textures with { SceneCopies = null }, BattleSceneVisibleArea.Native);
+        NativeBattleSceneReplaySource parent = leaf with { Textures = textures with { SceneCopies = [Region(3)] } };
         var pool = ImmutableDictionary<long, NativeBattleSceneReplaySource>.Empty.Add(3, leaf).Add(7, parent);
         NativeBattleHostedTestFixture.SetProperty(first, nameof(BattlePresentationProcess.NativeEffectMemory), effects);
         NativeBattleHostedTestFixture.SetProperty(first, nameof(BattlePresentationProcess.NativeGraphics), first.Graphics with { PrimitiveFrame = NativeBattlePrimitiveFrame.Clear() with { SceneReplaySources = pool } });
@@ -23,6 +28,9 @@ public sealed class NativeBattleSceneReplayRetentionTests
         NativeBattlePrimitiveFrame frame = InitializeFrame(next);
 
         Assert.Equal(new long[] { 3, 7 }, frame.SceneReplaySources!.Keys.Order().ToArray());
+        Assert.Null(next.NativeEffectMemory!.Textures!.PresentationTextures);
+        Assert.Equal((ushort)0x1f, frame.SceneReplaySources[3].Textures.RequirePresentationTexture(previousActor).Textures.ReadVramWord(640, 0));
+        Assert.Equal((ushort)0x1f, frame.SceneReplaySources[7].Textures.RequirePresentationTexture(previousActor).Textures.ReadVramWord(640, 0));
         Assert.Equal(7, Assert.Single(next.NativeEffectMemory!.Textures!.SceneCopies!.Value).Capture.ReplaySourceId);
         var pruned = NativeBattleSceneCopyProvenance.PruneSources(frame, next.NativeEffectMemory.Textures, next.NativeEffectMemory.PrimitiveProcess!.TextureWindowCache);
         Assert.Equal(new long[] { 3, 7 }, pruned.Keys.Order().ToArray());

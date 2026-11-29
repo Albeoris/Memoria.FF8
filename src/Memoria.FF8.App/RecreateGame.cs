@@ -1818,7 +1818,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 Console.Error.WriteLine(exception);
             }
         }
-        bool presentBattle = ActiveBattle is not null && !startup.Active && !autoPlayFailureHeld && world?.ActiveTripleTriad is null;
+        bool presentBattle = ActiveBattle is not null && !startup.Active && !autoPlayFailureHeld && !fieldFaulted && world?.ActiveTripleTriad is null;
         if (presentBattle)
         {
             PrepareBattleTexture(GraphicsDevice.Viewport.Bounds);

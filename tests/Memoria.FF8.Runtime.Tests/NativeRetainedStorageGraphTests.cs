@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,29 +28,23 @@ public sealed class NativeRetainedStorageGraphTests
     }
 
     [Fact]
-    public void Battle_snapshot_handoff_projects_a_self_contained_retained_graph_without_changing_the_snapshot()
+    public void Hosted_battle_handoff_captures_a_self_contained_retained_graph()
     {
         NativeFieldEyeProcess initial = Process().CaptureSnapshot();
-        BattleSession battle = new(new BattleDefinition
-        {
-            NativeRetainedMemory = initial.Memory,
-            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
-        }, BattleAtbMode.Normal);
+        BattleSession battle = BattleWithHostedMemory(initial.Memory);
         battle.Presentation!.Memory.Arena!.Write(Offset + 4, [51]);
-        BattleSnapshot snapshot = battle.Capture();
-        string original = JsonSerializer.Serialize(snapshot);
-        NativeBattleRetainedMemory retained = NativeBattleRetainedMemory.Capture(snapshot, snapshot.Definition.NativeRetainedMemory!.ColdExecutableSha256);
+        NativeBattleRetainedMemory retained = battle.CaptureRetainedBattleMemory(battle.Capture(), initial.Memory.ColdExecutableSha256);
         Assert.NotNull(retained.StorageGraph);
         HashSet<int> ids = retained.StorageGraph!.Authorities.Select(authority => authority.Id).ToHashSet();
         Assert.All(NativeBattleStorageGraphViews.Enumerate(retained).Where(view => view.StorageReference is not null), view => Assert.Contains(view.StorageReference!.AuthorityId, ids));
-        Assert.True(ids.IsSubsetOf(snapshot.StorageGraph!.Authorities.Select(authority => authority.Id).ToHashSet()));
         NativeFieldEyeProcess first = JsonSerializer.Deserialize<NativeFieldEyeProcess>(JsonSerializer.Serialize(new NativeFieldEyeProcess(1, retained, null)))!.RestoreOwned();
         AssertAliases(first.Memory);
         Assert.Equal((byte)51, first.Memory.EffectMemory!.Recover93!.Nodes.Data!.ReadByte(4));
         first.Memory.EffectMemory.Arena!.Write(Offset + 4, [52]);
         Assert.Equal((byte)52, first.Memory.EffectMemory.Recover93!.Nodes.Data!.ReadByte(4));
         Assert.Equal((byte)51, retained.EffectMemory!.Recover93!.Nodes.Data!.ReadByte(4));
-        Assert.Equal(original, JsonSerializer.Serialize(snapshot));
+        Assert.Equal((byte)51, battle.Presentation.Memory.Arena.ReadByte(Offset + 4));
+        Assert.Equal((byte)0, initial.Memory.EffectMemory!.Arena!.ReadByte(Offset + 4));
     }
 
     [Fact]
@@ -72,11 +67,7 @@ public sealed class NativeRetainedStorageGraphTests
             new GameSession(state).Save(path);
             GameState loaded = GameSession.Load(path);
             Assert.NotNull(loaded.NativeBattleMemory!.EffectMemory!.DetachedReturnedTask);
-            BattleSession battle = new(new BattleDefinition
-            {
-                NativeRetainedMemory = loaded.NativeBattleMemory,
-                Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
-            }, BattleAtbMode.Normal);
+            BattleSession battle = BattleWithHostedMemory(loaded.NativeBattleMemory);
 
             NativeBattleEffectMemory fresh = battle.Presentation!.Memory;
             Assert.Null(fresh.DetachedReturnedTask);
@@ -96,24 +87,19 @@ public sealed class NativeRetainedStorageGraphTests
     public void Completed_battle_releases_callback_from_field_handoff_and_keeps_the_physical_arena()
     {
         NativeBattleRetainedMemory live = Process().Memory;
-        BattleSession battle = new(new BattleDefinition
-        {
-            NativeRetainedMemory = NativeBattleStorageSnapshots.Capture(live),
-            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
-        }, BattleAtbMode.Normal);
+        BattleSession battle = BattleWithHostedMemory(NativeBattleStorageSnapshots.Capture(live));
         NativeBattleEffectMemory effect = battle.Presentation!.Memory;
         const int taskOffset = Offset + 128;
         NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(0x2521950, 0x20DFAB8 + taskOffset, 48, 2).BindArena(effect.Arena!);
         pool.Append(0x1000);
         pool.Slots[0].WriteByte(12, 83);
         NativeBattleOriginalEffectState callback = new(2, 1, new(2, 0x1000, 0), null, pool.DescriptorAddress) { Pools = [pool] };
-        BattleSnapshot completed = NativeBattleStorageSnapshots.Capture((battle.CaptureForContinuation() with
-        {
-            Outcome = BattleOutcome.Victory        }).WithFixturePresentation(facts => facts with { NativeEffectMemory = effect with { ReturnedTaskPointer1D96AAC = pool.DescriptorAddress, DetachedReturnedTask = callback } }));
-        NativeBattleRetainedMemory retained = NativeBattleRetainedMemory.Capture(completed, live.ColdExecutableSha256);
+        NativeBattleHostedTestFixture.SetProperty(battle.Presentation, nameof(BattlePresentationProcess.NativeEffectMemory), effect with { ReturnedTaskPointer1D96AAC = pool.DescriptorAddress, DetachedReturnedTask = callback });
+        typeof(BattleSession).GetProperty(nameof(BattleSession.Outcome))!.SetValue(battle, BattleOutcome.Victory);
+        NativeBattleRetainedMemory retained = battle.CaptureRetainedBattleMemory(battle.Capture(), live.ColdExecutableSha256);
         NativeBattleRetainedMemory restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleRetainedMemory>(JsonSerializer.Serialize(retained))!);
 
-        Assert.NotNull(completed.ReadFixturePresentation().NativeEffectMemory!.DetachedReturnedTask);
+        Assert.Same(callback, battle.Presentation.Memory.DetachedReturnedTask);
         Assert.Null(restored.EffectMemory!.DetachedReturnedTask);
         Assert.Equal(0u, restored.EffectMemory.ReturnedTaskPointer1D96AAC);
         AssertAliases(restored);
@@ -200,6 +186,20 @@ public sealed class NativeRetainedStorageGraphTests
         Assert.Same(restoredSecond.EffectMemory.Reflect106!.Packets.Working, restoredSecond.EffectMemory.Death14!.Module.Working);
         Assert.NotSame(restoredSecond.EffectMemory.Arena.Working, restoredSecond.EffectMemory.Reflect106.Packets.Working);
         Assert.Equal(before, JsonSerializer.Serialize(first));
+    }
+
+    private static BattleSession BattleWithHostedMemory(NativeBattleRetainedMemory retained)
+    {
+        BattleSession battle = new(new BattleDefinition
+        {
+            NativeRetainedMemory = retained,
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        NativeBattleHostedTestFixture.BindProcess(battle);
+        BattlePresentationProcess presentation = battle.Presentation!;
+        presentation.RestoreEncounterArrivals([]);
+        typeof(BattlePresentationProcess).GetMethod("InitializeNativeRetainedMemory", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(presentation, []);
+        return battle;
     }
 
     private static NativeFieldEyeProcess Process()
