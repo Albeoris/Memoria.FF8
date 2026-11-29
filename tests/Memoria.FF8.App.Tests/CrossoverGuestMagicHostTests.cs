@@ -198,7 +198,8 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
     [InlineData(0u, true, (ushort)1, false)]
     [InlineData(0u, false, (ushort)1, true)]
     [InlineData(0u, true, (ushort)1, true)]
-    public void Original_elemental_spell_charges_origin_stock_once_and_publishes_one_prepared_host_receipt_through_uninterrupted_casting(uint sourceStatus, bool junctioned, ushort ability, bool smart)
+    [InlineData(0u, false, (ushort)1, true, true)]
+    public void Original_elemental_spell_charges_origin_stock_once_and_publishes_one_prepared_host_receipt_through_uninterrupted_casting(uint sourceStatus, bool junctioned, ushort ability, bool smart, bool economicalTriple = false)
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
@@ -211,7 +212,13 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
         int row = origin.FindPhysicalRow(0);
         int magicAbility = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
         origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)magicAbility } };
-        int initialStock = junctioned ? 100 : 4;
+        if (economicalTriple)
+        {
+            int passive = origin.Definitions.CharacterStatusPassiveFlags.IndexOf(0x20);
+            Assert.True(passive >= 0);
+            origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Abilities = checked((uint)(58 + passive)) } };
+        }
+        int initialStock = economicalTriple ? 1 : junctioned ? 100 : 4;
         origin = origin.ChangeMagicStock(row, ability, initialStock, MagicOperationReason.ScriptReward, out _);
         if (junctioned)
         {
@@ -245,10 +252,13 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
         if (sourceStatus != 0 || smart)
         {
             Ff7BattleSnapshot statusHost = host.Capture();
+            Ff7InventorySlot[] inventory = [.. statusHost.Inventory.Where(item => item.ItemId != 8), new(8, 1)];
             statusHost = statusHost with
             {
                 Actors = statusHost.Actors.Select(actor => actor.Actor.Slot == 0 ? actor with { Actor = actor.Actor with { Statuses = sourceStatus }, Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, sourceStatus) } : smart && actor.Actor.Slot == 4 ? actor with { Actor = actor.Actor with { HitPoints = 30000, MaxHitPoints = 30000, Defense = 510, MagicDefense = 0 } } : actor).ToArray(),
-                Inventory = [.. statusHost.Inventory.Where(item => item.ItemId != 8), new(8, 1)]
+                Inventory = inventory,
+                Economy = statusHost.Economy! with { Inventory = Ff7NativeBattleInventory.Create(inventory, kernel) },
+                GuestOriginStatuses = economicalTriple ? [new(0, 0x40000)] : statusHost.GuestOriginStatuses
             };
             CrossoverGunbladeHostSnapshot statusAttack = attack.Capture();
             CrossoverGuestHostActionsSnapshot statusActions = actions.Capture();
@@ -288,7 +298,7 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
             Assert.True(physical.ForcePhysical);
             Assert.Equal(BattleAbility.Magic, preview.Ability);
             Assert.Equal(ability, preview.ActionId);
-            Assert.Equal(1, preview.CastCount);
+            Assert.Equal(economicalTriple ? 2 : 1, preview.CastCount);
             Assert.True(preview.ExpectedDamage > physical.ExpectedDamage);
             Assert.Equal(preview, actions.PreviewSmartAttack(4));
             Assert.Equal(hostBefore, JsonSerializer.Serialize(host.Capture()));
@@ -298,6 +308,10 @@ public sealed class CrossoverGuestMagicHostTests(ITestOutputHelper output)
             Assert.Equal(hostBefore, JsonSerializer.Serialize(host.Capture()));
             Assert.Equal(actionsBefore, JsonSerializer.Serialize(actions.Capture()));
             Assert.True(actions.SubmitSmartAttack(preview));
+            if (economicalTriple)
+            {
+                Assert.Equal(new ushort[] { 1 << 4, 1 << 4 }, Assert.Single(host.Capture().GuestMagicSequences).Targets);
+            }
         }
         else
         {

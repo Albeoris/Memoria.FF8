@@ -231,7 +231,7 @@ internal sealed partial class Ff7Scene
         }
         if (displayedGuestSmartPreview is { } smart)
         {
-            title = smart.Name;
+            title = smart.CastCount > 1 ? $"{smart.Name} ×{smart.CastCount}" : smart.Name;
         }
         if (action.GroupUses > 0)
         {
@@ -252,7 +252,7 @@ internal sealed partial class Ff7Scene
         }
         else if (multicast)
         {
-            canvas.Text(battleMagicCastCount == 3 ? "Triple: 75% damage per cast" : "Select a target for each cast", titleSize, layout.Rect(68, titleY + 7 + titleHeight, 412, titleHeight), theme.Foreground);
+            canvas.Text((battle.GetOriginBattleStatuses(ready) & 0x40000) != 0 ? "Triple: 75% damage per cast" : "Select a target for each cast", titleSize, layout.Rect(68, titleY + 7 + titleHeight, 412, titleHeight), theme.Foreground);
         }
         if (canConfirmCasts)
         {

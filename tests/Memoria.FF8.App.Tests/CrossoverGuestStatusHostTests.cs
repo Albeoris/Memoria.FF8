@@ -44,7 +44,7 @@ public sealed class CrossoverGuestStatusHostTests
         uint sourceBefore = fixture.Hp(0);
         uint targetBefore = fixture.Hp(1);
         int stockBefore = fixture.Stock(spell);
-        Assert.NotNull(fixture.Host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, spell, 4));
+        Assert.Null(fixture.Host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, spell, 4));
         fixture.Cast(0, "Drain", 2);
         Assert.True(fixture.Hp(0) > sourceBefore);
         Assert.True(fixture.Hp(1) < targetBefore);
@@ -64,37 +64,58 @@ public sealed class CrossoverGuestStatusHostTests
         Assert.Equal(8, fixture.Stock(spell));
     }
 
-    [Fact]
-    public void Economical_triple_keeps_its_paid_selection_after_spending_the_last_copy()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Economical_triple_keeps_its_paid_selection_after_spending_the_last_use(bool infiniteMagic)
     {
-        using Fixture fixture = new(0x40, 1);
+        using Fixture fixture = new(0x40, 1, infiniteMagic: infiniteMagic);
         fixture.Cast(0, "Triple", 2);
         fixture.Ready(1);
         ushort cure = fixture.Spell("Cure");
         Assert.Equal(new[] { 3 }, fixture.Providers[1].MagicCastCounts(cure));
         Assert.True(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 2, 1]));
         Assert.Equal(3, fixture.Complete(1, 3, restoreQueuedBoundary: true));
-        Assert.Equal(0, fixture.Stock(cure));
+        Assert.Equal(infiniteMagic ? 1 : 0, fixture.Stock(cure));
+        Assert.Equal(0, fixture.Providers[1].MagicStock(cure));
         Assert.Equal(1, fixture.Providers[1].Capture().CommittedSpells!.Value.Count(cost => cost.Spell == cure));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Triple_with_two_for_one_can_select_two_casts_with_one_remaining_use(bool infiniteMagic)
+    {
+        using Fixture fixture = new(0x20, 1, infiniteMagic: infiniteMagic);
+        fixture.Cast(0, "Triple", 2);
+        fixture.Ready(1);
+        ushort cure = fixture.Spell("Cure");
+        Assert.Equal(new[] { 2 }, fixture.Providers[1].MagicCastCounts(cure));
+        Assert.Equal(2, fixture.Providers[1].MagicCastCost(cure, 3));
+        string before = JsonSerializer.Serialize(fixture.Host.Capture());
+        Assert.False(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 2, 1]));
+        Assert.Equal(before, JsonSerializer.Serialize(fixture.Host.Capture()));
+        Assert.Equal(1, fixture.Stock(cure));
+        Assert.Equal(1, fixture.Providers[1].MagicCastCost(cure, 2));
+        Assert.True(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 2]));
+        Assert.Equal(2, fixture.Complete(1, 2, inspectPrepared: hit => fixture.AssertPreparedDamage(1, hit, 75, healing: true)));
+        Assert.Equal(infiniteMagic ? 1 : 0, fixture.Stock(cure));
+        Assert.Equal(0, fixture.Providers[1].MagicStock(cure));
+    }
+
     [Fact]
-    public void Triple_rejects_unaffordable_full_selection_and_preserves_explicit_partial_confirmation()
+    public void Triple_with_two_for_one_charges_again_only_when_the_third_cast_starts()
     {
         using Fixture fixture = new(0x20, 2);
         fixture.Cast(0, "Triple", 2);
         fixture.Ready(1);
         ushort cure = fixture.Spell("Cure");
-        Assert.Equal(new[] { 3 }, fixture.Providers[1].MagicCastCounts(cure));
-        Assert.Equal(3, fixture.Providers[1].MagicCastCost(cure, 3));
-        string before = JsonSerializer.Serialize(fixture.Host.Capture());
-        Assert.False(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 2, 1]));
-        Assert.Equal(before, JsonSerializer.Serialize(fixture.Host.Capture()));
+        List<int> remaining = [];
+        Assert.True(fixture.Host.SubmitGuestMagic(1, 0, cure));
         Assert.Equal(2, fixture.Stock(cure));
-        Assert.Equal(2, fixture.Providers[1].MagicCastCost(cure, 2));
-        Assert.True(fixture.Host.SubmitGuestMagicSequence(1, cure, [1, 2]));
-        Assert.Equal(2, fixture.Complete(1, 2, inspectPrepared: hit => fixture.AssertPreparedDamage(1, hit, 75, healing: true)));
-        Assert.Equal(0, fixture.Stock(cure));
+        Assert.Equal(3, fixture.Complete(1, 3, restoreQueuedBoundary: true, inspectPrepared: _ => remaining.Add(fixture.Stock(cure))));
+        Assert.Equal(new[] { 1, 1, 0 }, remaining);
+        Assert.Equal(2, fixture.Providers[1].Capture().CommittedSpells!.Value.Count(cost => cost.Spell == cure));
     }
 
     [Fact]
@@ -129,7 +150,7 @@ public sealed class CrossoverGuestStatusHostTests
         public Ff7BattleSession Host { get; private set; }
         public CrossoverGuestHostActions[] Providers { get; private set; }
 
-        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null)
+        public Fixture(uint economical = 0, int cureStock = 8, int guestCount = 2, string[]? additionalSpells = null, string[]? additionalItems = null, string? guardianName = null, bool infiniteMagic = false)
         {
             string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
             string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -137,7 +158,7 @@ public sealed class CrossoverGuestStatusHostTests
             game = new(ff8!);
             assets = new(ff8!);
             NativeCharacterVitals origin = game.ReadNewGameCharacterVitals().DeepCopy();
-            origin = origin with { MagicSystem = origin.MagicSystem with { SharedMagicStock = true } };
+            origin = origin with { MagicSystem = origin.MagicSystem with { SharedMagicStock = true, InfiniteMagic = infiniteMagic, HistoriesInitialized = origin.MagicSystem.HistoriesInitialized || infiniteMagic } };
             int command = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)2) + 20;
             int itemCommand = origin.MenuDefinitions.CommandAbilityCommands.IndexOf((byte)4) + 20;
             for (byte id = 0; id < 2; id++)

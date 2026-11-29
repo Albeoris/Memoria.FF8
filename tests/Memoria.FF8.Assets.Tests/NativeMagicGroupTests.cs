@@ -1,23 +1,24 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeMagicGroupTests
 {
     [Theory]
-    [InlineData(0u)]
-    [InlineData(0x20u)]
-    public void PlayerSelectsOnlyTwoAffordableTripleTargetsAndPreservesTripleCost(uint passive)
+    [InlineData(0u, 2)]
+    [InlineData(0x20u, 1)]
+    public void PlayerSelectsOnlyTwoAffordableTripleTargetsAndSpendsTheirCost(uint passive, int stock)
     {
-        BattleSession battle = Create(0x40000, passive, 2);
+        BattleSession battle = Create(0x40000, passive, stock);
         Assert.Equal(new[] { 1, 2 }, battle.GetPlayerMagicCastCounts("caster", 1));
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy"]);
         Assert.Equal(3, Assert.Single(battle.QueuedActions).NativeMagicCastMode);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
-        battle.Tick();
-        BattleSession active = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
+        StepHosted(battle);
+        BattleSession active = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Complete(active);
@@ -37,11 +38,11 @@ public sealed class NativeMagicGroupTests
     [Fact]
     public void HistoricalRepeatedMagicWithoutCastModeStillLoadsAndCompletes()
     {
-        BattleSession battle = Create(0x40000, 0, 2);
+        BattleSession battle = Create(0x40000, 0, 3);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
-        BattleSnapshot historical = battle.Capture();
+        BattleSnapshot historical = battle.CaptureForContinuation();
         Assert.Equal(0, Assert.Single(historical.QueuedActions).NativeMagicCastMode);
-        BattleSession restored = BattleSession.Restore(historical);
+        BattleSession restored = RestoreHosted(historical);
         Complete(battle);
         Complete(restored);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
@@ -50,18 +51,14 @@ public sealed class NativeMagicGroupTests
     [Theory]
     [InlineData(0x40000u, 2, 3, 0u)]
     [InlineData(0x40000u, 1, 3, 0u)]
-    [InlineData(0x40000u, 2, 3, 0x20u)]
+    [InlineData(0x40000u, 1, 3, 0x20u)]
     [InlineData(0x20000u, 1, 2, 0u)]
-    public void SelectingRepeatedMagicWithPartialStockExecutesUntilExhaustion(uint status, int stock, int targets, uint passive)
+    public void SelectingMoreTargetsThanTheStockCanFundLeavesTheQueueAndStockIntact(uint status, int stock, int targets, uint passive)
     {
         BattleSession battle = Create(status, passive, stock);
-        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", targets).ToArray());
-        BattleSession restored = BattleSession.Restore(battle.Capture());
-        Complete(battle);
-        Complete(restored);
-        Assert.Equal(stock, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
-        Assert.Empty(battle.Combatants[0].MagicStocks);
-        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        Assert.Throws<InvalidOperationException>(() => battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", targets).ToArray()));
+        Assert.Empty(battle.QueuedActions);
+        Assert.Equal(stock, Assert.Single(battle.Combatants[0].MagicStocks).Count);
     }
 
     [Theory]
@@ -69,14 +66,15 @@ public sealed class NativeMagicGroupTests
     [InlineData(0x40000, 3, 0, 3)]
     [InlineData(0x20000, 2, 0x20, 1)]
     [InlineData(0x40000, 3, 0x40, 1)]
-    [InlineData(0x60000, 2, 0x40, 2)]
+    [InlineData(0x60000, 2, 0x40, 1)]
+    [InlineData(0x40000, 3, 0x20, 2)]
     public void OriginalRepeatedMagicKeepsOneSpellWithDistinctTargetMasksAndExactStockCost(uint status, int count, uint passive, int cost)
     {
         BattleSession battle = Create(status, passive, cost);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", count).ToArray());
         Assert.Equal(count, Assert.Single(battle.QueuedActions).MagicCasts.Length);
-        battle.Tick();
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        StepHosted(battle);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(count, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -89,10 +87,8 @@ public sealed class NativeMagicGroupTests
     {
         BattleSession battle = Create(0x40000, 0, 3);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
-        BattleSnapshot queued = battle.Capture();
-        BattleCombatantSnapshot[] actors = queued.Combatants.ToArray();
-        actors[0] = actors[0] with { NativeStatus = actors[0].NativeStatus! with { Battle = 0 } };
-        battle = BattleSession.Restore(queued with { Combatants = actors });
+        battle.Combatants[0].NativeStatus1 = 0;
+        battle = battle.ForkForContinuation();
         Complete(battle);
         Assert.Single(battle.Events, item => item.Kind == "Damage" && item.TargetId == "enemy");
         Assert.Equal(2, Assert.Single(battle.Combatants[0].MagicStocks).Count);
@@ -105,14 +101,10 @@ public sealed class NativeMagicGroupTests
     {
         BattleSession battle = Create(0x40000, 0, 3);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
-        BattleSnapshot queued = battle.Capture();
-        BattleCombatantSnapshot[] actors = queued.Combatants.ToArray();
-        NativeMagicStock[] stocks = actors[0].NativeMagicInventory!.ToArray();
-        stocks[0] = stocks[0] with { Count = checked((byte)remaining) };
-        actors[0] = actors[0] with { NativeMagicInventory = stocks };
-        battle = BattleSession.Restore(queued with { Combatants = actors });
-        battle.Tick();
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        Assert.Equal(3 - remaining, battle.Combatants[0].RemoveMagicStock(1, 3 - remaining));
+        battle = battle.ForkForContinuation();
+        StepHosted(battle);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(remaining, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -121,13 +113,17 @@ public sealed class NativeMagicGroupTests
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
-    [Fact]
-    public void RemainingCastsWithoutAnyTargetsDoNotSpendAdditionalStock()
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(0x20u)]
+    [InlineData(0x40u)]
+    public void RemainingCastsWithoutAnyTargetsDoNotSpendAdditionalStock(uint passive)
     {
-        BattleSession battle = Create(0x40000, 0, 3, 1);
+        BattleSession battle = Create(0x40000, passive, 3, enemyHp: 1);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
         Complete(battle);
-        Assert.Equal(BattleOutcome.Victory, battle.Outcome);
+        Assert.Single(battle.Events, item => item.Kind == "Damage" && item.TargetId == "enemy");
+        Assert.False(battle.Combatants.Single(actor => actor.Id == "enemy").IsAlive);
         Assert.Equal(2, Assert.Single(battle.Combatants[0].MagicStocks).Count);
     }
 
@@ -157,8 +153,8 @@ public sealed class NativeMagicGroupTests
         int gf = Enumerable.Range(0, 16).First(id => spell.RawRecord[42 + id] != 100);
         int delta = spell.RawRecord[42 + gf] - 100;
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
-        battle.Tick();
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        StepHosted(battle);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Single(battle.Events, item => item.Kind == "Damage" && item.TargetId == "enemy");
@@ -170,21 +166,21 @@ public sealed class NativeMagicGroupTests
     [Fact]
     public void RepeatedCastsCoalesceAiCountersAndCommitPoisonOnlyOnce()
     {
-        BattleSession battle = Create(0x40000, 0, 3);
-        BattleSnapshot saved = battle.Capture();
+        BattleDefinition entry = Create(0x40000, 0, 3).ReadDefinition();
         NativeBattleAiDefinition ai = new([[0], [0], [15, 96, 1, 0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
-        BattleCombatantDefinition[] definitions = saved.Definition.Combatants.ToArray();
+        BattleCombatantDefinition[] definitions = entry.Combatants.ToArray();
+        definitions[0] = definitions[0] with { NativeStatus0 = 2 };
         definitions[1] = definitions[1] with { NativeAi = ai };
-        BattleCombatantSnapshot[] actors = saved.Combatants.ToArray();
-        actors[0] = actors[0] with { NativeStatus = actors[0].NativeStatus! with { Saved = (ushort)(actors[0].NativeStatus!.Saved | 2) } };
-        battle = BattleSession.Restore(saved with { Definition = saved.Definition with { Combatants = definitions }, Combatants = actors, NativeAiVariables = new uint[8] });
+        BattleSession battle = CreateHosted(entry with { Combatants = definitions });
+        Complete(battle);
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
-        battle.Tick();
+        StepHosted(battle);
+        StepHosted(battle);
         Assert.Equal(3, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
         Assert.Equal(0u, battle.Capture().NativeAiVariables![0]);
         Assert.Equal(400, battle.Combatants[0].CurrentHp);
         Assert.DoesNotContain(battle.Events, item => item.Message.StartsWith("Poison:", StringComparison.Ordinal));
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(1u, battle.Capture().NativeAiVariables![0]);
@@ -198,7 +194,7 @@ public sealed class NativeMagicGroupTests
 
     [Theory]
     [InlineData(0u, 5, 2)]
-    [InlineData(0x20u, 5, 2)]
+    [InlineData(0x20u, 5, 1)]
     [InlineData(0x40u, 1, 1)]
     public void TripleCanFinishAfterTwoTargetsAndPreservesItsCostAndRestore(uint passive, int stock, int cost)
     {
@@ -206,7 +202,7 @@ public sealed class NativeMagicGroupTests
         Assert.Equal(new[] { 1, 3 }, battle.GetNativeMagicCastCounts("caster", 1));
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy"]);
         Assert.Equal(3, Assert.Single(battle.QueuedActions).NativeMagicCastMode);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(2, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
@@ -228,11 +224,11 @@ public sealed class NativeMagicGroupTests
             NativeActions = [multihit],
             InitialRandom = NativeBattleRandomState.ForecastPhase(8)
         };
-        BattleSession original = new(definition, BattleAtbMode.TurnBased);
-        BattleSession expanded = new(definition with
+        BattleSession original = CreateHosted(definition);
+        BattleSession expanded = CreateHosted(definition with
         {
             Combatants = [.. definition.Combatants, other with { Id = "donor-1" }, other with { Id = "donor-2" }]
-        }, BattleAtbMode.TurnBased);
+        });
 
         foreach (BattleSession battle in new[] { original, expanded })
         {
@@ -252,7 +248,7 @@ public sealed class NativeMagicGroupTests
         //Three cast presentations, one post-command poison packet and a later callback2 are separate admissions.
         for (int frame = 0; frame < 100 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
         Assert.Null(battle.ActiveAction);
         Assert.Empty(battle.QueuedActions);
@@ -264,20 +260,30 @@ public sealed class NativeMagicGroupTests
         using GameAssets game = new(directory);
         using BattleAssets assets = new(directory);
         NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
+        uint equipped = passive switch
+        {
+            0 => 0,
+            0x20 => 75, // Expendx2-1
+            0x40 => 76, // Expendx3-1
+            _ => throw new ArgumentOutOfRangeException(nameof(passive))
+        };
         NativeCharacterVital character = vitals.Records[0];
-        BattleNativePlayerStatRules rules = assets.ReadPlayerNativeStatRules(vitals, 0) with { NativeStatusPassiveFlags = passive };
-        return new(new BattleDefinition
+        vitals.Records[0] = character with { Junction = character.Junction with { Abilities = equipped } };
+        BattleNativePlayerStatRules rules = assets.ReadPlayerNativeStatRules(vitals, 0);
+        Assert.Equal(passive, rules.NativeStatusPassiveFlags & 0x60);
+        BattleActionDefinition spell = Assert.Single(assets.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Id == 1);
+        return CreateHosted(new BattleDefinition
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeActions = assets.NativeActions.ToArray(),
-            ActionDefinitions = assets.ActionDefinitions.ToArray(),
+            NativeActions = [spell.NativeAction!],
+            ActionDefinitions = [spell],
             NativeStatusRules = assets.ReadNativeStatusRules(0),
-            GuardianForces = includeAffinity ? Enumerable.Range(0, 16).Select(id => new BattleGuardianForceVital(id, 1000, 1000)).ToArray() : [],
+            GuardianForces = includeAffinity ? Enumerable.Range(0, 16).Select(id => new BattleGuardianForceVital(id, 1000, 1000) { Acquired = true }).ToArray() : [],
             Combatants =
             [
                 new() { Id = "caster", Name = "Caster", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, MaximumHp = 486, CurrentHp = 400, Magic = assets.ReadPlayerStats(vitals, 0).Magic, NativeStatus1 = status, NativeDeathCount = 0, Abilities = [BattleAbility.Magic], MagicStocks = [new(1, stock)], NativePlayerStatRules = rules, NativeGrowth = new(character.HitPointBonus, character.StatBonuses.ToImmutableArray()), NativeStatusResistances = new byte[40], GuardianForceCompatibility = includeAffinity ? Enumerable.Repeat((ushort)3000, 16).ToArray() : null },
                 new() { Id = "enemy", Name = "Enemy", MaximumHp = enemyHp, CurrentHp = enemyHp, Speed = 1, NativeStatusResistances = new byte[40] }
             ]
-        }, BattleAtbMode.TurnBased);
+        });
     }
 }

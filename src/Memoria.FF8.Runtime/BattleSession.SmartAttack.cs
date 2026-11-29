@@ -117,7 +117,7 @@ public sealed partial class BattleSession
             int available = actor.Abilities.Contains(BattleAbility.Magic) && !IsPlayerCommandSealed(actor, 2) ? GetAvailableMagicCasts(actor.Id, action.Id, reservation) : 0;
             if (available > 0)
             {
-                int casts = AffordableSmartCasts(actor, action.Id, available);
+                int casts = NativeBattleMagicRepetition.PlayerCounts(NativeBattleStatusBits(actor), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0)[^1];
                 candidates.Add(new(action, available, actor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0, casts, ForecastMagic(actor, target, action.NativeAction!, casts), CanApplyParameterStatus: CanSmartApplyParameterStatus(actor, target, action.NativeAction!)));
             }
         }
@@ -146,21 +146,6 @@ public sealed partial class BattleSession
         return reducesStat && NativeStatusChanceSucceeds(target, (int)status - 8, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), action.StatusAttack, null);
     }
 
-    private int AffordableSmartCasts(BattleCombatant actor, int spell, int available)
-    {
-        uint statuses = NativeBattleStatusBits(actor);
-        uint passives = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0;
-        if ((statuses & 0x40000) != 0 && (available >= 3 || (magicVitals?.MagicSystem.InfiniteMagic != true || magicVitals?.MagicSystem.UnlimitedMagic == true) && (passives & 0x40) != 0))
-        {
-            return 3;
-        }
-        if ((statuses & 0x20000) != 0 && (available >= 2 || (magicVitals?.MagicSystem.InfiniteMagic != true || magicVitals?.MagicSystem.UnlimitedMagic == true) && (passives & 0x20) != 0))
-        {
-            return 2;
-        }
-        return 1;
-    }
-
     private string SmartRevision(BattleCombatant actor, BattleCombatant target)
     {
         string state = string.Join('|', actor.Id, target.Id, SmartIndexIdentity(target), actor.Attack, actor.Magic, actor.Luck, actor.WeaponId, actor.ModelId, actor.IsActive, actor.IsAlive, actor.NativeAttack, actor.NativePlayerStatRules?.NativeStatusPassiveFlags, string.Join(',', actor.NativePlayerStatRules?.MagicJunctions ?? []), string.Join(',', actor.NativeCommandSlots), string.Join(',', actor.Abilities), actor.MagicRecordId is int row ? magicVitals?.MagicSystem.AttackModes[row] : null, target.Defense, target.Spirit, target.Evasion, target.Luck, target.CurrentHp, target.IsActive, target.Untargetable, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor), NativeSavedStatusBits(target), NativeBattleStatusBits(target), target.NativeCombatantFlags, string.Join(',', target.NativeStatusResistances), string.Join(',', target.ElementDefenses), GunbladeMode, magicVitals?.MagicSystem.InfiniteMagic, magicVitals?.MagicSystem.UnlimitedMagic, magicVitals?.MagicSystem.SharedMagicStock, string.Join(',', actor.MagicStocks.Select(stock => $"{stock.Id}:{stock.Count}:{GetAvailableMagicCasts(actor.Id, stock.Id)}")));
@@ -180,10 +165,11 @@ public sealed partial class BattleSession
         int resistanceIndex = StatusStatRules.TryGetStatusId(false, statusMask, out NativeStatusId status) ? (int)status - 8 : -1;
         int[] powers = new int[casts];
         List<NativeMagicStock> stocks = actor.MagicStocks.Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToList();
+        int castsForFirstUse = NativeBattleMagicRepetition.AffordableCasts(casts, 1, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
         for (int cast = 0; cast < casts; cast++)
         {
             powers[cast] = cast == 0 || actor.NativePlayerStatRules is null || actor.NativeGrowth is null ? actor.Magic : actor.NativePlayerStatRules.Project(stocks, actor.NativeGrowth).Magic;
-            if (!UnlimitedMagic && magicVitals?.MagicSystem.InfiniteMagic != true && MagicCost(actor, casts) > 1)
+            if (!UnlimitedMagic && !InfiniteMagic && cast + 1 >= castsForFirstUse)
             {
                 int index = stocks.FindIndex(stock => stock.SpellId == native.ActionId);
                 if (index >= 0)

@@ -16,8 +16,7 @@ internal sealed partial class CrossoverGuestHostActions
 
     public int MagicCastCost(ushort ability, int casts)
     {
-        int mode = host.GuestMagicCastCounts(ActorSlot, ability)[0];
-        return Math.Min(casts, NativeBattleMagicRepetition.Cost(mode, kit.StatusPassives, encounter.Working.MagicSystem.InfiniteMagic, encounter.Working.MagicSystem.UnlimitedMagic));
+        return NativeBattleMagicRepetition.Cost(casts, kit.StatusPassives);
     }
 
     public bool CanRepeatMagic(ushort ability, int ordinal)

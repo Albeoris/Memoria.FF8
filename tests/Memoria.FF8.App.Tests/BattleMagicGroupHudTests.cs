@@ -36,9 +36,11 @@ public sealed class BattleMagicGroupHudTests
     [InlineData(0x40000u, 2, 2)]
     [InlineData(0x40000u, 1, 1)]
     [InlineData(0x20000u, 1, 1)]
-    public void RepeatedMagicDefaultsToAvailableStatusAndAllowsEachTarget(uint status, int count, int stock = 3)
+    [InlineData(0x40000u, 2, 1, 75u)]
+    [InlineData(0x40000u, 3, 1, 76u)]
+    public void RepeatedMagicDefaultsToAvailableStatusAndAllowsEachTarget(uint status, int count, int stock = 3, uint equippedAbility = 0)
     {
-        BattleSession session = CreateSession(status, stock);
+        BattleSession session = CreateSession(status, stock, equippedAbility: equippedAbility);
         BattleHudController hud = CreateHud(session);
         hud.BuildView();
         hud.Choose(0);
@@ -102,15 +104,16 @@ public sealed class BattleMagicGroupHudTests
 
     private static BattleHudController CreateHud(BattleSession session)
     {
-        return new(session, session.QueueAttack, () => { }, () => { }, execute: input => session.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets));
+        return new(session, session.QueueAttack, () => { }, () => { }, execute: input => session.QueueAction(input.ActorId!, input.TargetId!, input.Ability, input.ActionId, input.DrawCast, input.MagicTargets.IsEmpty ? null : input.MagicTargets), readPresentationUi: BattleHudTestPresentation.Visible);
     }
 
-    private static BattleSession CreateSession(uint status, int stock = 3, int spell = 1, int characterId = 0)
+    private static BattleSession CreateSession(uint status, int stock = 3, int spell = 1, int characterId = 0, uint equippedAbility = 0)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         NativeCharacterVitals vitals = game.ReadNewGameCharacterVitals();
         NativeCharacterVital character = vitals.Records[characterId];
+        vitals.Records[characterId] = character with { Junction = character.Junction with { Abilities = equippedAbility } };
         return new(new BattleDefinition
         {
             NativeActions = assets.NativeActions.ToArray(),

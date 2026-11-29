@@ -282,9 +282,10 @@ public sealed partial class Ff7BattleSession
     {
         if (command == Ff7BattleCommand.Magic && !submittingMagicSequence)
         {
-            int casts = GuestMagicCastCounts(slot, argument)[0];
-            if (casts > 1)
+            int maximum = MaximumMagicCasts(slot, argument);
+            if (maximum > 1)
             {
+                int casts = AffordableMagicCasts(slot, argument, maximum);
                 return SubmitMagicSequence(slot, argument, Enumerable.Repeat(targets, casts).ToArray(), Enumerable.Repeat(group, casts).ToArray());
             }
         }

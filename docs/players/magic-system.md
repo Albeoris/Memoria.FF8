@@ -47,7 +47,15 @@ An unbound spell with positive stock has one use. In Shared mode this is one all
 
 Battle and field allowances are independent. A genuine new encounter starts its battle allowance. A completed victory restores one spent field use per relevant spell; escape, defeat and repeated settlement do not. Rest services do not refill field uses. Repeated victories can therefore restore field healing, an intentional balance consequence.
 
-Spent uses persist through sorting, menu changes, Junction changes, transfers, dropping and reacquiring stock, saving and loading, and toggling the options. Reducing capacity does not erase usage history. Double and Triple spend one use for each cast that actually begins; canceled remaining casts release their reservations. Refinement ingredients, discards and transfers still consume or move real stock. Free or special-source effects retain their own rules.
+Spent uses persist through sorting, menu changes, Junction changes, transfers, dropping and reacquiring stock, saving and loading, and toggling the options. Reducing capacity does not erase usage history. Refinement ingredients, discards and transfers still consume or move real stock. Free or special-source effects retain their own rules.
+
+Double and Triple charge for the casts performed. The same prices apply to spell stock and to the battle allowance in Infinite magic mode. Selecting the same target twice counts as two casts. Confirming Triple after two selections uses the two-cast price.
+
+| Equipped ability | One cast | Two casts | Three casts |
+| --- | ---: | ---: | ---: |
+| Neither | 1 | 2 | 3 |
+| Expendx2-1 | 1 | 1 | 2 |
+| Expendx3-1 (alone or with Expendx2-1) | 1 | 1 | 1 |
 
 For manual Magic, Double and Triple default to the highest affordable cast count. Page Left/Right in the spell menu selects a different count, including a single cast. Confirm each target separately; Cancel during target selection backs up one selection. The target caption shows the spell and its selected repetition count.
 

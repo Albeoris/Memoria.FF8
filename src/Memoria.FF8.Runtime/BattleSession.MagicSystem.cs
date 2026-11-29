@@ -96,16 +96,9 @@ public sealed partial class BattleSession
         return magicVitals is not null && actor.MagicRecordId is int row && spellId is >= 1 and <= 56 ? MagicCastingService.Quote(magicVitals, row, spellId, MagicCastContext.Battle, actionId).Available : QuoteMagic(actorId, spellId).Available;
     }
 
-    private int MagicCost(BattleCombatant actor, int casts)
+    private static int MagicCost(BattleCombatant actor, BattleAttackCommand command)
     {
-        uint flags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0;
-        return NativeBattleMagicRepetition.Cost(casts, flags, magicVitals?.MagicSystem.InfiniteMagic == true, magicVitals?.MagicSystem.UnlimitedMagic == true);
-    }
-
-    private int MagicCost(BattleCombatant actor, BattleAttackCommand command)
-    {
-        int targets = Math.Max(1, command.MagicCasts.Length);
-        return command.NativeMagicCastMode == 0 ? MagicCost(actor, targets) : Math.Min(targets, MagicCost(actor, command.NativeMagicCastMode));
+        return NativeBattleMagicRepetition.Cost(Math.Max(1, command.MagicCasts.Length), actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
     private BattleAttackCommand EnsureMagicReservation(BattleCombatant actor, BattleAttackCommand command)
@@ -238,11 +231,8 @@ public sealed partial class BattleSession
         {
             return GetAvailableMagicCasts(actor.Id, command.ActionId, reservation.ActionId) > 0 && (NativeSavedStatusBits(actor) & 0x10) == 0 && actor.Abilities.Contains(BattleAbility.Magic);
         }
-        uint statuses = NativeBattleStatusBits(actor);
-        int mode = command.NativeMagicCastMode == 0 ? command.MagicCasts.Length : command.NativeMagicCastMode;
-        int casts = mode >= 3 && (statuses & 0x40000) != 0 ? 3 : command.MagicCasts.Length >= 2 && (statuses & 0x20000) != 0 ? 2 : 1;
         MagicCastQuote quote = MagicCastingService.Quote(magicVitals, row, reservation.SpellId, MagicCastContext.Battle, reservation.ActionId);
-        return quote.Available >= Math.Min(MagicCost(actor, casts), reservation.Count) && (command.Ability != BattleAbility.Magic || (admitSilencedInvocation || (NativeSavedStatusBits(actor) & 0x10) == 0) && (command.GuardianFormAction.HasValue || actor.Abilities.Contains(BattleAbility.Magic) || HasRetainedReservedCommand(actor, command.Ability, command.NativeQueuedCommand)));
+        return quote.Available > 0 && (command.Ability != BattleAbility.Magic || (admitSilencedInvocation || (NativeSavedStatusBits(actor) & 0x10) == 0) && (command.GuardianFormAction.HasValue || actor.Abilities.Contains(BattleAbility.Magic) || HasRetainedReservedCommand(actor, command.Ability, command.NativeQueuedCommand)));
     }
 
     private BattleAttackCommand RevalidateSmartAttack(BattleCombatant actor, BattleAttackCommand command)

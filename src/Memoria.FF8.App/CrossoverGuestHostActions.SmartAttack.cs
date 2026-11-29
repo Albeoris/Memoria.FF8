@@ -7,7 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions
 {
-    private readonly Dictionary<(int Target, ushort Ability), (Ff7BattleGuestPhysicalHit Hit, Ff7BattleGuestContactContext Context, BattleDamageForecast Forecast)> smartForecasts = [];
+    private readonly Dictionary<(int Target, ushort Ability, int Casts), (Ff7BattleGuestPhysicalHit Hit, Ff7BattleGuestContactContext Context, BattleDamageForecast Forecast)> smartForecasts = [];
 
     public BattleSmartAttackPreview PreviewSmartAttack(int targetSlot, bool forcePhysical = false)
     {
@@ -34,9 +34,14 @@ internal sealed partial class CrossoverGuestHostActions
                 Ff7BattleGuestPhysicalHit hit = CrossoverBattleAbilityRules.Describe(kit, native);
                 Ff7BattleGuestContactContext context = host.GuestContactContext(ActorSlot, targetSlot, hit, physical: false);
                 int stock = encounter.Working.GetMagicCount(kit.RecordRow, definition.Id);
-                // The host transaction owns one selected cast and one contact per command.
-                candidates.Add(new(definition, quote.Available, stock, 1, ReadSmartForecast(targetSlot, (ushort)definition.Id, hit, context)));
-                revision.Append('|').Append(native).Append('|').Append(quote.Available).Append('|').Append(stock).Append('|').Append(context with { RandomKernel = default });
+                uint statuses = host.GetGuestOriginBattleStatuses(ActorSlot);
+                int casts = NativeBattleMagicRepetition.PlayerCounts(statuses, quote.Available, kit.StatusPassives)[^1];
+                if ((statuses & 0x40000) != 0)
+                {
+                    context = context with { Attack = context.Attack with { DamageScalePercent = context.Attack.DamageScalePercent * 75 / 100 } };
+                }
+                candidates.Add(new(definition, quote.Available, stock, casts, ReadSmartForecast(targetSlot, (ushort)definition.Id, hit, context, casts)));
+                revision.Append('|').Append(native).Append('|').Append(quote.Available).Append('|').Append(stock).Append('|').Append(casts).Append('|').Append(context with { RandomKernel = default });
             }
         }
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(revision.ToString())));
@@ -51,29 +56,29 @@ internal sealed partial class CrossoverGuestHostActions
             return false;
         }
         return preview.Ability == BattleAbility.Magic
-            ? host.SubmitGuestMagic(ActorSlot, targetIndex, checked((ushort)preview.ActionId))
+            ? host.SubmitGuestMagicSequence(ActorSlot, checked((ushort)preview.ActionId), Enumerable.Repeat(checked((ushort)(1 << targetIndex)), preview.CastCount).ToArray())
             : host.SubmitGuestAttack(ActorSlot, targetIndex);
     }
 
-    private BattleDamageForecast ReadSmartForecast(int target, ushort ability, Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context)
+    private BattleDamageForecast ReadSmartForecast(int target, ushort ability, Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
     {
-        var key = (target, ability);
+        var key = (target, ability, casts);
         if (smartForecasts.TryGetValue(key, out var cached) && cached.Hit == hit && cached.Context == context)
         {
             return cached.Forecast;
         }
-        BattleDamageForecast forecast = ForecastSmartContact(hit, context);
+        BattleDamageForecast forecast = ForecastSmartContact(hit, context, casts);
         smartForecasts[key] = (hit, context, forecast);
         return forecast;
     }
 
-    internal static BattleDamageForecast ForecastSmartContact(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context)
+    internal static BattleDamageForecast ForecastSmartContact(Ff7BattleGuestPhysicalHit hit, Ff7BattleGuestContactContext context, int casts = 1)
     {
         return BattleActionForecaster.FromSamples(Enumerable.Range(0, 256).Select(phase =>
         {
             Ff7BattleRng random = new(context.RandomKernel.Span, new(Enumerable.Repeat((byte)phase, 8).ToArray()));
             Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ResolveGuestContact(context.Source, context.SourceVitals, context.Target, context.TargetVitals, context.Attack, hit.StatusRecord, random);
             return (receipt.Damage.Damage, 1d);
-        }), checked((int)Math.Max(1, context.TargetVitals.Hp)));
+        }), checked((int)Math.Max(1, context.TargetVitals.Hp)), casts);
     }
 }

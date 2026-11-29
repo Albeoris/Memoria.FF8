@@ -30,6 +30,58 @@ public sealed class MagicBattleReservationTests
     }
 
     [Fact]
+    public void Two_for_one_triple_releases_the_second_reserved_use_when_only_two_casts_run()
+    {
+        BattleSession battle = Create(stock: 34, transient: 0x40000, passive: 0x20);
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]);
+        Assert.Equal(2, Assert.Single(battle.MagicVitals!.MagicSystem.Reservations).Count);
+        battle.Combatants.Single(actor => actor.Id == "caster").NativeStatus1 = 0x20000;
+        Advance(battle);
+        Assert.Equal(2, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
+        Assert.Equal(1, battle.MagicVitals!.MagicSystem.SharedBattleMasks[1]);
+        Assert.Equal(1, battle.GetAvailableMagicCasts("caster", 1));
+        Assert.Empty(battle.MagicVitals.MagicSystem.Reservations);
+    }
+
+    [Theory]
+    [InlineData(false, 1, 0x40000u, 0x20u, 2, 1)]
+    [InlineData(true, 33, 0x40000u, 0x20u, 2, 1)]
+    [InlineData(false, 2, 0x40000u, 0x20u, 3, 2)]
+    [InlineData(true, 34, 0x40000u, 0x20u, 3, 2)]
+    [InlineData(false, 1, 0x40000u, 0x40u, 3, 1)]
+    [InlineData(true, 33, 0x40000u, 0x40u, 3, 1)]
+    [InlineData(false, 1, 0x20000u, 0x40u, 2, 1)]
+    [InlineData(true, 33, 0x20000u, 0x40u, 2, 1)]
+    [InlineData(false, 1, 0x20000u, 0x20u, 2, 1)]
+    [InlineData(true, 33, 0x20000u, 0x20u, 2, 1)]
+    [InlineData(false, 1, 0x40000u, 0x40u, 2, 1, 3)]
+    [InlineData(true, 33, 0x40000u, 0x40u, 2, 1, 3)]
+    [InlineData(false, 1, 0x40000u, 0x60u, 1, 1, 3)]
+    [InlineData(true, 33, 0x40000u, 0x60u, 1, 1, 3)]
+    public void Discounted_group_spends_its_quoted_stock_or_battle_uses(bool infinite, int stock, uint status, uint passive, int casts, int cost, int? maximum = null)
+    {
+        BattleSession battle = Create(infinite: infinite, stock: stock, transient: status, passive: passive);
+        Assert.Equal(cost, battle.GetAvailableMagicCasts("caster", 1));
+        int maximumCasts = battle.GetPlayerMagicCastCounts("caster", 1).Max();
+        Assert.Equal(maximum ?? casts, maximumCasts);
+        if (status == 0x40000 && maximumCasts == 2)
+        {
+            Assert.Throws<InvalidOperationException>(() => battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: ["enemy", "enemy", "enemy"]));
+        }
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
+        Assert.Equal(cost, Assert.Single(battle.MagicVitals!.MagicSystem.Reservations).Count);
+        Assert.Equal(0, battle.GetAvailableMagicCasts("caster", 1));
+
+        battle = battle.ForkForContinuation();
+        Advance(battle);
+        Assert.Equal(casts, battle.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
+        Assert.Equal(infinite ? stock : stock - cost, battle.MagicVitals!.GetMagicCount(4, 1));
+        Assert.Equal(infinite ? (1 << cost) - 1 : 0, battle.MagicVitals.MagicSystem.SharedBattleMasks[1]);
+        Assert.Empty(battle.MagicVitals.MagicSystem.Reservations);
+        Assert.Empty(battle.GetPlayerMagicCastCounts("caster", 1));
+    }
+
+    [Fact]
     public void Removing_all_reservation_links_from_an_unperformed_spell_rejects_checkpoint()
     {
         BattleSession battle = Create();
@@ -175,7 +227,7 @@ public sealed class MagicBattleReservationTests
         Assert.Empty(battle.QueuedActions);
     }
 
-    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false)
+    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Modes(MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, stock), shared: true, infinite: infinite);
         vitals = vitals with { MagicSystem = vitals.MagicSystem with { UnlimitedMagic = unlimited } };
@@ -188,7 +240,7 @@ public sealed class MagicBattleReservationTests
             character[offset + 2] = 100;
             character[offset + 3] = 1;
         }
-        BattleNativePlayerStatRules rules = new(4, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), vitals.Records[4].Junction.MagicJunctions.ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = 0 };
+        BattleNativePlayerStatRules rules = new(4, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), vitals.Records[4].Junction.MagicJunctions.ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = passive };
         BattleNativeCharacterGrowth growth = new(0, new byte[6].ToImmutableArray());
         int maximumHp = rules.Project(vitals.GetMagicInventory(4), growth).MaximumHp;
         return CreateHosted(new BattleDefinition

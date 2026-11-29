@@ -254,7 +254,16 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     public ImmutableArray<CrossoverGuestAudioReceipt> PeekSoundRequests() => encounter.Audio.Pending;
     public void AcknowledgeSoundRequests(long throughOrdinal) => encounter.Audio = encounter.Audio.Acknowledge(throughOrdinal);
     public bool Supports(Ff7BattleGuestAttackTarget target) => attack.Supports(target);
-    public int MagicStock(ushort ability) => ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.Stock ?? 0;
+
+    public int MagicStock(ushort ability)
+    {
+        if (kit.Spells.Any(action => action.ActionId == ability))
+        {
+            return MagicCastingService.Quote(encounter.Working, kit.RecordRow, ability, MagicCastContext.Battle, characterId: kit.CharacterId).Available;
+        }
+        return ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability)?.Stock ?? 0;
+    }
+
     public bool SupportsMagic(ushort ability, Ff7BattleGuestAttackTarget target) => SupportsAbility(Ff7BattleCommand.Magic, ability, target);
 
     public Ff7BattleGuestPhysicalHit DescribeMagic(ushort ability)

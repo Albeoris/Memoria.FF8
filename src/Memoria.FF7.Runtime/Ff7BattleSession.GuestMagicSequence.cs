@@ -4,7 +4,7 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
-public sealed record Ff7BattleGuestMagicSequence(int ActorSlot, ushort Ability, ImmutableArray<ushort> Targets, bool Group, bool SingleCost, int Next)
+public sealed record Ff7BattleGuestMagicSequence(int ActorSlot, ushort Ability, ImmutableArray<ushort> Targets, bool Group, int PrepaidCastMask, int Next)
 {
     public Ff7BattleQueuedCommand? NativeCommand { get; init; }
     public ImmutableArray<bool> GroupSelections { get; init; } = [];
@@ -12,6 +12,7 @@ public sealed record Ff7BattleGuestMagicSequence(int ActorSlot, ushort Ability, 
     public long? InvocationId { get; init; }
 
     public bool GroupAt(int index) => GroupSelections.IsDefaultOrEmpty ? Group : GroupSelections[index];
+    public bool IsPrepaid(int index) => (PrepaidCastMask & (1 << index)) != 0;
 }
 
 public sealed partial class Ff7BattleSession
@@ -20,7 +21,22 @@ public sealed partial class Ff7BattleSession
 
     public IReadOnlyList<int> GuestMagicCastCounts(int slot, ushort ability)
     {
-        return [SupportsMagicSequence(slot, ability) ? MagicCastCount(slot) : 1];
+        return [AffordableMagicCasts(slot, ability, MaximumMagicCasts(slot, ability))];
+    }
+
+    private int MaximumMagicCasts(int slot, ushort ability) => SupportsMagicSequence(slot, ability) ? MagicCastCount(slot) : 1;
+
+    private int AffordableMagicCasts(int slot, ushort ability, int maximum)
+    {
+        if (maximum > 1 && GetGuestAttack(slot) is IFf7BattleGuestMagic guest)
+        {
+            int available = guest.MagicStock(ability);
+            while (maximum > 1 && guest.MagicCastCost(ability, maximum) > available)
+            {
+                maximum--;
+            }
+        }
+        return maximum;
     }
 
     private int MagicCastCount(int slot)
@@ -36,10 +52,23 @@ public sealed partial class Ff7BattleSession
 
     public bool GuestMagicCastIsFree(int slot)
     {
-        return state.GuestMagicSequences.Any(sequence => sequence.ActorSlot == slot && sequence.NativeCommand is null && sequence.SingleCost && sequence.Next > 1);
+        return GuestMagicPrepaidAbility(slot) is not null;
     }
 
-    public ushort? GuestMagicPrepaidAbility(int slot) => state.GuestMagicSequences.SingleOrDefault(sequence => sequence.ActorSlot == slot && sequence.NativeCommand is null && sequence.SingleCost && sequence.Next > 1)?.Ability;
+    public ushort? GuestMagicPrepaidAbility(int slot) => state.GuestMagicSequences.SingleOrDefault(sequence => sequence.ActorSlot == slot && sequence.NativeCommand is null && sequence.IsPrepaid(sequence.Next - 1))?.Ability;
+
+    private static int PrepaidCastMask(IFf7BattleGuestMagic magic, ushort ability, int casts, bool freeMagic = false)
+    {
+        int mask = 0;
+        for (int index = 1; index < casts; index++)
+        {
+            if (freeMagic || magic.MagicCastCost(ability, index + 1) == magic.MagicCastCost(ability, index))
+            {
+                mask |= 1 << index;
+            }
+        }
+        return mask;
+    }
 
     public bool SubmitGuestMagicSequence(int slot, ushort ability, IReadOnlyList<ushort> targets, bool group = false)
     {
@@ -50,7 +79,7 @@ public sealed partial class Ff7BattleSession
     public bool SubmitMagicSequence(int slot, ushort ability, IReadOnlyList<ushort> targets, IReadOnlyList<bool>? groups = null)
     {
         ArgumentNullException.ThrowIfNull(targets);
-        int maximumCasts = GuestMagicCastCounts(slot, ability)[0];
+        int maximumCasts = MaximumMagicCasts(slot, ability);
         if (targets.Count is < 1 or > 3 || groups is not null && groups.Count != targets.Count || state.GuestMagicSequences.Any(sequence => sequence.ActorSlot == slot) || targets.Count > maximumCasts)
         {
             return false;
@@ -60,10 +89,9 @@ public sealed partial class Ff7BattleSession
         {
             return false;
         }
-        bool guest = GetGuestAttack(slot) is IFf7BattleGuestMagic;
-        int cost = guest ? ((IFf7BattleGuestMagic)GetGuestAttack(slot)!).MagicCastCost(ability, targets.Count) : targets.Count;
-        bool singleCost = guest && cost < targets.Count;
-        if (guest ? ((IFf7BattleGuestMagic)GetGuestAttack(slot)!).MagicStock(ability) < cost : (long)option.Cost * cost > Actor(slot).Actor.MagicPoints)
+        IFf7BattleGuestMagic? magic = GetGuestAttack(slot) as IFf7BattleGuestMagic;
+        bool guest = magic is not null;
+        if (magic is not null ? magic.MagicStock(ability) < magic.MagicCastCost(ability, targets.Count) : (long)option.Cost * targets.Count > Actor(slot).Actor.MagicPoints)
         {
             return false;
         }
@@ -101,7 +129,8 @@ public sealed partial class Ff7BattleSession
             long id = checked(state.NextMagicSequenceId + 1);
             ready[readyIndex] = ready[readyIndex]! with { MagicSequenceId = id };
             Ff7BattleQueuedCommand? native = guest ? null : ready[readyIndex];
-            Ff7BattleGuestMagicSequence sequence = new(slot, ability, targets.ToImmutableArray(), guest && !option.SelectSingle, singleCost, 1)
+            int prepaid = magic is null ? 0 : PrepaidCastMask(magic, ability, targets.Count);
+            Ff7BattleGuestMagicSequence sequence = new(slot, ability, targets.ToImmutableArray(), guest && !option.SelectSingle, prepaid, 1)
             {
                 InvocationId = id,
                 NativeCommand = native,
@@ -181,7 +210,7 @@ public sealed partial class Ff7BattleSession
             state = state with
             {
                 NextMagicSequenceId = id,
-                GuestMagicSequences = state.GuestMagicSequences.Add(new(command.ActorSlot, command.Argument, Enumerable.Repeat(command.TargetMask, count).ToImmutableArray(), command.GroupTarget, false, 1)
+                GuestMagicSequences = state.GuestMagicSequences.Add(new(command.ActorSlot, command.Argument, Enumerable.Repeat(command.TargetMask, count).ToImmutableArray(), command.GroupTarget, 0, 1)
                 {
                     InvocationId = id,
                     NativeCommand = command,
@@ -212,14 +241,17 @@ public sealed partial class Ff7BattleSession
 
     private void StageGuestProcessAction(int slot, Ff7BattleGuestProcessAction action)
     {
-        int count = action.OrdinaryMagic && action.Command == Ff7BattleCommand.Magic ? GuestMagicCastCounts(slot, action.Ability)[0] : 1;
+        int maximum = action.OrdinaryMagic && action.Command == Ff7BattleCommand.Magic ? MaximumMagicCasts(slot, action.Ability) : 1;
+        int count = action.FreeMagic ? maximum : AffordableMagicCasts(slot, action.Ability, maximum);
         long? invocation = count > 1 ? checked(state.NextMagicSequenceId + 1) : null;
-        int scale = count == 3 ? 75 : action.DamageScalePercent;
+        int scale = maximum == 3 ? 75 : action.DamageScalePercent;
         Ff7BattleCommandQueueState queue = Ff7BattleCommandQueue.StageReady(state.Queue, slot, (byte)action.Command, argument: action.Ability, targetMask: action.Targets, groupTarget: action.Group, guestAttack: true, guestAbility: action.Ability, magicSequenceId: invocation, magicDamageScalePercent: scale);
         state = state with { Queue = queue };
         if (invocation is long id)
         {
-            Ff7BattleGuestMagicSequence sequence = new(slot, action.Ability, Enumerable.Repeat(action.Targets, count).ToImmutableArray(), action.Group, action.FreeMagic, 1) { InvocationId = id, DamageScalePercent = scale };
+            IFf7BattleGuestMagic magic = (IFf7BattleGuestMagic)GetGuestAttack(slot)!;
+            int prepaid = PrepaidCastMask(magic, action.Ability, count, action.FreeMagic);
+            Ff7BattleGuestMagicSequence sequence = new(slot, action.Ability, Enumerable.Repeat(action.Targets, count).ToImmutableArray(), action.Group, prepaid, 1) { InvocationId = id, DamageScalePercent = scale };
             state = state with { NextMagicSequenceId = id, GuestMagicSequences = state.GuestMagicSequences.Add(sequence) };
         }
     }
@@ -256,7 +288,7 @@ public sealed partial class Ff7BattleSession
         else
         {
             IFf7BattleGuestMagic magic = (IFf7BattleGuestMagic)RequireGuestAttack(command);
-            if (!sequence.SingleCost && magic.MagicStock(sequence.Ability) == 0)
+            if (!sequence.IsPrepaid(sequence.Next) && magic.MagicStock(sequence.Ability) == 0)
             {
                 FinishTurn(command.ActorSlot);
                 return;
@@ -325,6 +357,11 @@ public sealed partial class Ff7BattleSession
                 {
                     throw new InvalidDataException("A saved native magic sequence has no matching source command.");
                 }
+            }
+            int allowedPrepaid = guest ? (1 << sequence.Targets.Length) - 2 : 0;
+            if ((sequence.PrepaidCastMask & ~allowedPrepaid) != 0)
+            {
+                throw new InvalidDataException("A magic sequence has prepaid casts outside its guest repeats.");
             }
             IEnumerable<Ff7BattleQueuedCommand> commands = snapshot.Queue.Ready.OfType<Ff7BattleQueuedCommand>().Concat(snapshot.Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command));
             if (snapshot.Action is { } action)

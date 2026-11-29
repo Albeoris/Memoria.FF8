@@ -140,6 +140,24 @@ public sealed class SmartAttackTests
         Assert.Equal(1, limited.PreviewSmartAttack("party", "enemy").CastCount);
     }
 
+    [Theory]
+    [InlineData(false, 0x40000u, 0x20u, 1, 2)]
+    [InlineData(false, 0x40000u, 0x20u, 2, 3)]
+    [InlineData(true, 0x40000u, 0x20u, 100, 2)]
+    [InlineData(true, 0x40000u, 0x40u, 100, 3)]
+    [InlineData(true, 0x20000u, 0x40u, 100, 2)]
+    public void SmartMagicPreviewsTheSameAffordableGroupAsManualSelection(bool infinite, uint status, uint passive, int stock, int casts)
+    {
+        BattleDefinition definition = Create([Spell(1, 80)], [new(1, stock)], enemyHp: 60_000, infinite: infinite, actorStatus: status).ReadDefinition();
+        BattleCombatantDefinition caster = definition.Combatants[0];
+        caster = caster with { NativePlayerStatRules = caster.NativePlayerStatRules! with { NativeStatusPassiveFlags = passive } };
+        BattleSession battle = new(definition with { Combatants = [caster, definition.Combatants[1]] }, BattleAtbMode.TurnBased);
+        Assert.Equal(casts, battle.GetPlayerMagicCastCounts("party", 1).Max());
+        BattleSmartAttackPreview preview = battle.PreviewSmartAttack("party", "enemy");
+        Assert.Equal(BattleAbility.Magic, preview.Ability);
+        Assert.Equal(casts, preview.CastCount);
+    }
+
     [Fact]
     public void MugRetainsPhysicalUntilTargetItemIsMarkedStolen()
     {

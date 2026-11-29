@@ -75,7 +75,7 @@ public sealed partial class BattleSession
     {
         BattleCombatant actor = GetActor(actorId);
         int available = GetAvailableMagicCasts(actorId, spellId);
-        return NativeBattleMagicRepetition.PlayerCounts(NativeBattleStatusBits(actor), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0, magicVitals?.MagicSystem.InfiniteMagic == true, UnlimitedMagic);
+        return NativeBattleMagicRepetition.PlayerCounts(NativeBattleStatusBits(actor), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
     private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets)
@@ -134,8 +134,8 @@ public sealed partial class BattleSession
             count = Math.Min(command.MagicCasts.Length, (statuses & 0x40000) != 0 ? 3 : (statuses & 0x20000) != 0 ? 2 : 1);
         }
 
-        int costMode = command.NativeMagicCastMode != 0 && (statuses & 0x40000) != 0 ? command.NativeMagicCastMode : count;
-        bool singleCost = count > 1 && actor.IsPlayer && MagicCost(actor, costMode) == 1;
+        uint passives = actor.IsPlayer ? actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0 : 0;
+        int castsForFirstUse = NativeBattleMagicRepetition.AffordableCasts(count, 1, passives);
         string? reservationId = command.MagicReservationId;
         int reserved = reservationId is null ? count : magicVitals!.MagicSystem.Reservations.FirstOrDefault(reservation => reservation.ActionId == reservationId)?.Count ?? 0;
         int completed = 0;
@@ -143,7 +143,8 @@ public sealed partial class BattleSession
         {
             for (int index = 0; index < count; index++)
             {
-                if ((singleCost ? 0 : index) >= reserved || actor.IsPlayer && GetAvailableMagicCasts(actor.Id, command.ActionId, reservationId) == 0)
+                int cost = NativeBattleMagicRepetition.Cost(index + 1, passives);
+                if (cost > reserved || actor.IsPlayer && GetAvailableMagicCasts(actor.Id, command.ActionId, reservationId) == 0)
                 {
                     break;
                 }
@@ -159,14 +160,20 @@ public sealed partial class BattleSession
                 }
                 completed++;
                 //486A10 returns FF on the last debit;485610 then skips this cast's affinity loop.
-                if (!singleCost && !SpendMagicGroupStock(actor, command.ActionId, reservationId, completed))
+                bool sharesFirstUse = castsForFirstUse > 1 && completed <= castsForFirstUse;
+                if (!sharesFirstUse && !SpendMagicGroupStock(actor, command.ActionId, reservationId, cost))
                 {
                     break;
                 }
                 nativeAffinityAction = action.NativeAction;
                 CompleteGuardianForceAffinity(actor, command);
+                // Apply all casts covered by the first use before removing its junctioned stock.
+                if (sharesFirstUse && completed == castsForFirstUse)
+                {
+                    SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
+                }
             }
-            if (singleCost && completed > 0)
+            if (completed > 0 && completed < castsForFirstUse)
             {
                 SpendMagicGroupStock(actor, command.ActionId, reservationId, 1);
             }
