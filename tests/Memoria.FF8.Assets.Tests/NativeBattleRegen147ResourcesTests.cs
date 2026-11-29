@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -9,7 +10,13 @@ public sealed class NativeBattleRegen147ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleRegen147Resources resources = game.ReadNativeRegen147Resources();
-        NativeExecutableMemory memory = new(game.ReadNativeExecutable());
+        Assert.Same(resources, game.ReadNativeRegen147Resources());
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([147])[146].Regen147Resources);
+        IGameNativeMemorySource memory = game.ReadNativeMemory();
+        Assert.Equal(memory.Read(0xDCE760, 0x870), resources.Camera.Data.ToArray());
+        Assert.Equal(memory.Read(0xDCFC64, resources.Envelope.Bytes.Length), resources.Envelope.Bytes.ToArray());
+        Assert.Equal(memory.Read(0xDCEFD0, resources.Leaf.Bytes.Length), resources.Leaf.Bytes.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xDD05CC, 4)), resources.Sound);
         byte[] cold = memory.ReadLoader(0x2476660, NativeBattleRegen147State.PhysicalLength);
         Assert.All(cold, value => Assert.Equal((byte)0, value));
         NativeBattleRegen147State state = NativeBattleRegen147State.FromColdProcess();
