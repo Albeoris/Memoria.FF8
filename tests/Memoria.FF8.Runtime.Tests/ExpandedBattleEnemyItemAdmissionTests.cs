@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -27,7 +28,7 @@ public sealed class ExpandedBattleEnemyItemAdmissionTests
         {
             Id = $"ally-{model}", Name = $"Ally {model}", IsPlayer = true, ModelId = model, CurrentHp = 700, MaximumHp = 2000, Speed = 1, NativeStatus0 = Silence
         }).ToArray();
-        BattleSession battle = new(new()
+        BattleSession battle = CreateHosted(new()
         {
             Items = [new(id, 2)],
             NativeActions = [item],
@@ -36,18 +37,17 @@ public sealed class ExpandedBattleEnemyItemAdmissionTests
         }, BattleAtbMode.Normal);
 
         NativeItemStock[] inventory = battle.Capture().NativeItemInventory!;
-        battle.Tick();
-        BattleActionPresentation active = Assert.IsType<BattleActionPresentation>(battle.ActiveAction);
+        BattleActionPresentation active = ExpandedBattleEnemyItemTests.AdvanceToItemAction(battle);
         Assert.Equal("ally-3", active.TargetId);
         Assert.Equal(new BattlePartyActorReference("ally-3"), Assert.Single(Assert.IsType<BattleTargetSelection.Explicit>(active.TargetRequest.Selection).Actors));
         BattleSnapshot midpoint = battle.Capture();
-        BattleSession restored = BattleSession.Restore(midpoint);
+        BattleSession restored = battle.ForkForContinuation();
         Assert.Equal(JsonSerializer.Serialize(midpoint), JsonSerializer.Serialize(restored.Capture()));
 
         for (int tick = 0; tick < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); tick++)
         {
-            battle.Tick();
-            restored.Tick();
+            StepHosted(battle);
+            StepHosted(restored);
             Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         }
 

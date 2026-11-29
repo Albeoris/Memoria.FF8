@@ -48,6 +48,7 @@ public sealed partial class BattleSession
 
     public NativeBattleRetainedActionPackets ObserveDiagnosticDuelClosingPackets(BattleDiagnosticEffectDispatch dispatch)
     {
+        ArgumentNullException.ThrowIfNull(dispatch);
         if (dispatch.ActorId is not { } id || !byId.TryGetValue(id, out BattleCombatant? actor) ||
             actor.NativeLimit is not { CharacterId: 1, Command: 11 } rules ||
             nativeDuelProcesses.Count != 1 || !nativeDuelProcesses.TryGetValue(id, out BattleNativeDuelState? duel) ||

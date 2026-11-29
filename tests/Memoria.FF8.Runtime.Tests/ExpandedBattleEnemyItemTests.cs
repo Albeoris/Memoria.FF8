@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -14,7 +15,7 @@ public sealed class ExpandedBattleEnemyItemTests
         };
         NativeBattleAiDefinition ai = new([[0], [4, 200, 12, 0, 0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(4, 0, 3), 48).ToArray(), 0, []);
         Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(ai, [item], 0));
-        BattleSession battle = new(new()
+        BattleSession battle = CreateHosted(new()
         {
             Items = [new(3, 2)],
             NativeActions = [item],
@@ -25,14 +26,14 @@ public sealed class ExpandedBattleEnemyItemTests
                 new() { Id = "enemy", Name = "Enemy", ModelId = 28, CurrentHp = 700, MaximumHp = 2000, Speed = 1, InitialAtb = BattleSession.AtbMaximum, NativeAi = ai }
             ]
         }, BattleAtbMode.Normal);
-        battle.Tick();
-        Assert.Equal("enemy", battle.ActiveAction!.TargetId);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleActionPresentation action = AdvanceToItemAction(battle);
+        Assert.Equal("enemy", action.TargetId);
+        BattleSession restored = battle.ForkForContinuation();
 
         for (int tick = 0; tick < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); tick++)
         {
-            battle.Tick();
-            restored.Tick();
+            StepHosted(battle);
+            StepHosted(restored);
         }
 
         Assert.Equal(900, battle.Combatants.Single(actor => actor.Id == "ally").CurrentHp);
@@ -40,5 +41,24 @@ public sealed class ExpandedBattleEnemyItemTests
         Assert.Equal(2, Assert.Single(battle.Items, stock => stock.Id == 3).Count);
         Assert.Single(battle.Events, entry => entry.Kind == "EffectContact" && entry.ActorId == "enemy" && entry.TargetId == "enemy");
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    internal static BattleActionPresentation AdvanceToItemAction(BattleSession battle)
+    {
+        for (int frame = 0; frame < 8 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); frame++)
+        {
+            StepHosted(battle);
+        }
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        BattleCombatant enemy = Assert.Single(battle.Combatants, actor => !actor.IsPlayer);
+        Assert.True(enemy.IsReady);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "QueueExpandedAiCallback", enemy, 1, null);
+        StepHosted(battle);
+        Assert.Equal((byte)1, battle.ActiveAction?.ExpandedAiCallback?.Stage);
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
+        BattleSession.ExpandedHostedInvocation item = Assert.Single(snapshot.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
+        Assert.Equal((byte)4, item.Command.NativeQueuedCommand);
+        return item.Command;
     }
 }
