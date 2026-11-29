@@ -49,7 +49,7 @@ public sealed partial class FieldRenderer
         float currentShift = CameraPresentationShift(cameraIndex, viewportCurrent.ActorOffset.X);
         viewportCameraShift = float.Lerp(previousShift, currentShift, viewportFraction);
         // The shared origin already contributes the camera shift. Replace only each layer's camera term; scripted offsets and current words remain in its supplied offset.
-        viewportLayerCorrections = field.Background.Select(tile => tile.Layer).Distinct().ToDictionary(layer => layer, layer => float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), viewportFraction) - viewportCameraShift);
+        viewportLayerCorrections = backgroundLayers.ToDictionary(layer => layer, layer => float.Lerp(Correction(viewportPrevious, previousShift, layer), Correction(viewportCurrent, currentShift, layer), viewportFraction) - viewportCameraShift);
 
         static float Correction(FieldBackgroundSample sample, float shift, int layer)
         {
@@ -139,12 +139,11 @@ public sealed partial class FieldRenderer
         {
             return false;
         }
-        FieldNativeBackgroundWrapLayer? currentLayer = current.Layers.Where(layer => layer.Layer == tile.Layer).Select(layer => (FieldNativeBackgroundWrapLayer?)layer).FirstOrDefault();
-        if (currentLayer is not FieldNativeBackgroundWrapLayer next)
+        if (FindWrapLayer(current, tile.Layer) is not { } next)
         {
             return false;
         }
-        FieldNativeBackgroundWrapLayer last = previous.Layers.Single(layer => layer.Layer == tile.Layer);
+        FieldNativeBackgroundWrapLayer last = FindWrapLayer(previous, tile.Layer) ?? throw new InvalidDataException("Previous wrap sample lost its layer.");
         float x = InterpolateWrappedCoordinate(checked((short)tile.X), last.OffsetX, next.OffsetX, next.PeriodX, viewportFraction);
         float y = InterpolateWrappedCoordinate(checked((short)tile.Y), last.OffsetY, next.OffsetY, next.PeriodY, viewportFraction);
         float left = float.Lerp(previous.Left, current.Left, viewportFraction);
@@ -174,6 +173,21 @@ public sealed partial class FieldRenderer
         y = RelocatePresentationCoordinate(y, top, bottom, next.PeriodY);
         origin = new Vector2(x, y);
         return true;
+    }
+
+    private static FieldNativeBackgroundWrapLayer? FindWrapLayer(FieldNativeBackgroundWrapFrame? frame, int layerId)
+    {
+        if (frame is not null)
+        {
+            foreach (FieldNativeBackgroundWrapLayer layer in frame.Layers)
+            {
+                if (layer.Layer == layerId)
+                {
+                    return layer;
+                }
+            }
+        }
+        return null;
     }
 
     private static float InterpolateWrappedCoordinate(short coordinate, short previous, short current, int period, float fraction)

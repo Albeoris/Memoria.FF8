@@ -51,7 +51,7 @@ public sealed partial class FieldRenderer
         return changed;
     }
 
-    private void AddWidescreenBackgroundRasters(List<TileRaster> rasters, IReadOnlyDictionary<int, Vector2> offsets, FieldNativeBackgroundWrapFrame? frame, Vector2 jitter, int cameraIndex)
+    private void AddWidescreenBackgroundRasters(IReadOnlyDictionary<int, Vector2> offsets, FieldNativeBackgroundWrapFrame? frame, Vector2 jitter, int cameraIndex)
     {
         if (clipLeft == originalClipLeft && clipRight == originalClipRight)
         {
@@ -85,20 +85,16 @@ public sealed partial class FieldRenderer
             }
             float center = ((left + right) / 2f - HorizontalOrigin) / scale - drawingOrigin.X;
             center = Math.Clamp(center, imageLeft + halfWidth, imageRight - halfWidth);
-            Dictionary<ushort, int> paletteOrders = [];
-            int previousDepth = background.Length == 0 ? 0 : background[0].Tile.Z;
-            if (background.Length != 0)
+            int previousDepth = BeginBackgroundDepth();
+            IReadOnlyList<int> candidates = BackgroundCandidates(offsets, frame, center, halfWidth, halfHeight, jitter);
+            for (int candidate = 0; candidate < candidates.Count; candidate++)
             {
-                paletteOrders.Add(background[0].Tile.PackedPalette, 0);
-            }
-            foreach (TileRaster raster in background)
-            {
-                BackgroundTile tile = raster.Tile;
+                BackgroundTile tile = background[candidates[candidate]].Tile;
                 Vector2 scroll = offsets.GetValueOrDefault(tile.Layer);
                 float x = tile.X;
                 float y = tile.Y;
                 int period = 0;
-                FieldNativeBackgroundWrapLayer? wrapping = frame?.Layers.Where(layer => layer.Layer == tile.Layer).Select(layer => (FieldNativeBackgroundWrapLayer?)layer).FirstOrDefault();
+                FieldNativeBackgroundWrapLayer? wrapping = FindWrapLayer(frame, tile.Layer);
                 if (TryPresentationPlacement(tile, out Vector2 presentationOrigin))
                 {
                     x = presentationOrigin.X;
@@ -132,27 +128,14 @@ public sealed partial class FieldRenderer
                     {
                         continue;
                     }
-                    if (tile.Z != previousDepth)
-                    {
-                        paletteOrders.Clear();
-                        previousDepth = tile.Z;
-                    }
-                    if (!paletteOrders.TryGetValue(tile.PackedPalette, out int order))
-                    {
-                        order = paletteOrders.Count;
-                        if (order >= 16)
-                        {
-                            throw new NotSupportedException("Native MAP depth group exceeds its sixteen CLUT slots.");
-                        }
-                        paletteOrders.Add(tile.PackedPalette, order);
-                    }
+                    float depth = BackgroundDepth(tile, ref previousDepth);
                     float pixelLeft = HorizontalOrigin + (placedX + drawingOrigin.X + scroll.X) * scale;
                     if (pixelLeft + 16 * scale <= left || pixelLeft >= right)
                     {
                         continue;
                     }
                     Vector2 placement = scroll + new Vector2(placedX - tile.X, y - tile.Y);
-                    rasters.Add(CreateTileRaster(tile, placement, left: left, right: right) with { Depth = tile.Z * 4f + order / 4f });
+                    AddBackgroundRaster(tile, placement, depth, left, right);
                 }
             }
         }

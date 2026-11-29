@@ -56,13 +56,21 @@ public sealed partial class FieldRenderer
     private readonly TileRaster[] background;
     private readonly Memoria.FF8.Resources.AssetHandle<Memoria.FF8.Resources.TextureValue>? backgroundPublication;
     private long backgroundTextureGeneration;
-    private TileRaster[] renderBackground;
+    private readonly FieldBackgroundIndex backgroundIndex;
+    private readonly int[] backgroundFileOrder;
+    private readonly List<TileRaster> renderBackground = [];
+    private readonly int[] backgroundLayers;
+    private readonly Dictionary<int, int> backgroundDepthSlots;
+    private readonly int[] backgroundDepthHeads;
+    private readonly List<TileRaster> visibleBackground = [];
+    private readonly Dictionary<ushort, int> layoutPalettes = [];
     private Dictionary<int, Vector2> backgroundScrollOffsets = [];
     private FieldNativeBackgroundWrapFrame? backgroundWrapFrame;
     private int backgroundCameraIndex;
     private Vector2 backgroundJitter;
     private Vector2 backgroundActorOffset;
     private bool backgroundHardwareLayout;
+    private bool backgroundLayoutValid;
     private Vector2 actorScrollOffset;
     private ProjectedPoint[] projected = [];
 
@@ -102,7 +110,12 @@ public sealed partial class FieldRenderer
         background = field.Background.Select(tile => CreateTileRaster(tile, Vector2.Zero, prepareSoftware: true)).ToArray();
         backgroundPublication = field.Background.Select(tile => tile.Texture).FirstOrDefault(texture => texture is not null);
         backgroundTextureGeneration = backgroundPublication?.Generation ?? 0;
-        renderBackground = PrepareBackgroundRasters(EmptyScrollOffsets, null, Vector2.Zero);
+        backgroundIndex = new(field.Background);
+        backgroundFileOrder = Enumerable.Range(0, background.Length).ToArray();
+        backgroundLayers = field.Background.Select(tile => tile.Layer).Distinct().ToArray();
+        backgroundDepthSlots = field.Background.Select(tile => tile.Z).Distinct().OrderDescending().Select((depth, slot) => (depth, slot)).ToDictionary(entry => entry.depth, entry => entry.slot);
+        backgroundDepthHeads = new int[backgroundDepthSlots.Count];
+        PrepareBackgroundRasters(EmptyScrollOffsets, null, Vector2.Zero);
     }
 
     public ITriangleRenderer? TriangleRenderer { get; set; }
@@ -144,12 +157,12 @@ public sealed partial class FieldRenderer
                 throw new NotSupportedException("Native shaken drawing origin exceeds the proved signed11-bit E5 domain.");
             }
             // 476450 adds shake only to DRAWENV.475480 relocation/culling retains the unshaken camera window.
-            nextOffsets = field.Background.Select(tile => tile.Layer).Distinct().ToDictionary(layer => layer, layer => nextOffsets.GetValueOrDefault(layer) + jitter);
+            nextOffsets = backgroundLayers.ToDictionary(layer => layer, layer => nextOffsets.GetValueOrDefault(layer) + jitter);
         }
         PrepareViewportSamples(new FieldBackgroundSample(backgroundScrollOffsets ?? EmptyScrollOffsets, actorScrollOffset, nativeWrapFrame, backgroundLayerScales), backgroundBlend, cameraIndex);
         ApplyBackgroundBlend(backgroundBlend, ref nextOffsets, ref actorScrollOffset, ref nativeWrapFrame, jitter);
         Dictionary<int, Vector2> correctedOffsets = new(nextOffsets);
-        foreach (int layer in field.Background.Select(tile => tile.Layer).Distinct())
+        foreach (int layer in backgroundLayers)
         {
             correctedOffsets[layer] = correctedOffsets.GetValueOrDefault(layer) + new Vector2(viewportLayerCorrections.GetValueOrDefault(layer), 0);
         }
@@ -174,15 +187,14 @@ public sealed partial class FieldRenderer
             }
             backgroundTextureGeneration = backgroundPublication.Generation;
         }
-        if (interpolationChanged || layoutChanged || this.backgroundScrollOffsets.Count != nextOffsets.Count || nextOffsets.Any(pair => !this.backgroundScrollOffsets.TryGetValue(pair.Key, out Vector2 previous) || previous != pair.Value) || !SameWrapFrame(backgroundWrapFrame, nativeWrapFrame) || backgroundCameraIndex != cameraIndex || backgroundJitter != jitter || backgroundActorOffset != this.actorScrollOffset)
+        if (!backgroundLayoutValid || interpolationChanged || layoutChanged || this.backgroundScrollOffsets.Count != nextOffsets.Count || nextOffsets.Any(pair => !this.backgroundScrollOffsets.TryGetValue(pair.Key, out Vector2 previous) || previous != pair.Value) || !SameWrapFrame(backgroundWrapFrame, nativeWrapFrame) || backgroundCameraIndex != cameraIndex || backgroundJitter != jitter || backgroundActorOffset != this.actorScrollOffset)
         {
-            TileRaster[] nextBackground = PrepareBackgroundRasters(nextOffsets, nativeWrapFrame, jitter, cameraIndex);
+            PrepareBackgroundRasters(nextOffsets, nativeWrapFrame, jitter, cameraIndex);
             this.backgroundScrollOffsets = nextOffsets.ToDictionary(pair => pair.Key, pair => pair.Value);
             backgroundWrapFrame = nativeWrapFrame;
             backgroundCameraIndex = cameraIndex;
             backgroundJitter = jitter;
             backgroundActorOffset = this.actorScrollOffset;
-            renderBackground = nextBackground;
             backgroundHardwareLayout = TriangleRenderer is not null;
         }
         PrepareInspectionBackdrop(camera);
@@ -210,25 +222,29 @@ public sealed partial class FieldRenderer
             translucent.Clear();
         }
         QueueLightingReceivers(translucent);
-        List<TileRaster> visibleBackground = [];
-        foreach (TileRaster raster in renderBackground)
+        visibleBackground.Clear();
+        foreach (int head in backgroundDepthHeads)
         {
-            BackgroundTile tile = raster.Tile;
-            int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
-            bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
-            if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
+            for (int index = head; index >= 0; index = renderBackground[index].PreviousAtDepth)
             {
-                selected = tileVisible;
+                TileRaster raster = renderBackground[index];
+                BackgroundTile tile = raster.Tile;
+                int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
+                bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
+                if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
+                {
+                    selected = tileVisible;
+                }
+                if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
+                {
+                    selected = overrideVisible;
+                }
+                if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
+                {
+                    continue;
+                }
+                visibleBackground.Add(raster);
             }
-            if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
-            {
-                selected = overrideVisible;
-            }
-            if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
-            {
-                continue;
-            }
-            visibleBackground.Add(raster);
         }
         PrepareSubtractivePalettes(visibleBackground);
         foreach (TileRaster raster in visibleBackground)
@@ -300,29 +316,25 @@ public sealed partial class FieldRenderer
         return first.NativeNormalVersion == second.NativeNormalVersion && first.FieldId == second.FieldId && first.ProgramHash == second.ProgramHash && first.Left == second.Left && first.Right == second.Right && first.Top == second.Top && first.Bottom == second.Bottom && first.Layers.SequenceEqual(second.Layers) && (first.LayerCurrents.IsDefault == second.LayerCurrents.IsDefault && (first.LayerCurrents.IsDefault || first.LayerCurrents.SequenceEqual(second.LayerCurrents)));
     }
 
-    private TileRaster[] PrepareBackgroundRasters(IReadOnlyDictionary<int, Vector2> offsets, FieldNativeBackgroundWrapFrame? frame, Vector2 jitter, int cameraIndex = 0)
+    private void PrepareBackgroundRasters(IReadOnlyDictionary<int, Vector2> offsets, FieldNativeBackgroundWrapFrame? frame, Vector2 jitter, int cameraIndex = 0)
     {
-        List<TileRaster> rasters = [];
+        backgroundLayoutValid = false;
+        renderBackground.Clear();
+        Array.Fill(backgroundDepthHeads, -1);
         FieldBounds screen = field.Information is { ScreenBounds.Count: > 0 } information ? information.ScreenBounds[0] : new FieldBounds(0, NativeDrawingHeight, Width, 0);
         int halfWidth = (screen.Right - screen.Left) / 2;
         int halfHeight = (screen.Bottom - screen.Top) / 2;
-        Dictionary<ushort, int> paletteOrders = [];
-        int previousDepth = background.Length == 0 ? 0 : background[0].Tile.Z;
-        if (background.Length != 0)
+        int previousDepth = BeginBackgroundDepth();
+        IReadOnlyList<int> candidates = BackgroundCandidates(offsets, frame, 0, halfWidth, halfHeight, jitter);
+        for (int candidate = 0; candidate < candidates.Count; candidate++)
         {
-            // 475480 seeds the first MAP depth/CLUT before scanning, even if
-            // that first tile subsequently fails origin culling.
-            paletteOrders.Add(background[0].Tile.PackedPalette, 0);
-        }
-        foreach (TileRaster raster in background)
-        {
-            BackgroundTile tile = raster.Tile;
+            BackgroundTile tile = background[candidates[candidate]].Tile;
             Vector2 scrollOffset = offsets.GetValueOrDefault(tile.Layer);
             if (TryPresentationPlacement(tile, out Vector2 presentationOrigin))
             {
                 scrollOffset += presentationOrigin - new Vector2(tile.X, tile.Y);
             }
-            else if (frame?.Layers.Where(layer => layer.Layer == tile.Layer).Select(layer => (FieldNativeBackgroundWrapLayer?)layer).FirstOrDefault() is FieldNativeBackgroundWrapLayer layer)
+            else if (frame is not null && FindWrapLayer(frame, tile.Layer) is { } layer)
             {
                 if (tile.X is < short.MinValue or > short.MaxValue || tile.Y is < short.MinValue or > short.MaxValue)
                 {
@@ -343,43 +355,76 @@ public sealed partial class FieldRenderer
             {
                 continue;
             }
-            if (tile.Z != previousDepth)
-            {
-                paletteOrders.Clear();
-                previousDepth = tile.Z;
-            }
-            if (!paletteOrders.TryGetValue(tile.PackedPalette, out int paletteOrder))
-            {
-                paletteOrder = paletteOrders.Count;
-                if (paletteOrder >= 16)
-                {
-                    throw new NotSupportedException("Native MAP depth group exceeds its sixteen CLUT slots.");
-                }
-                paletteOrders.Add(tile.PackedPalette, paletteOrder);
-            }
-            // Original PC quad depth is proportional to 16*MAPZ+CLUT ordinal.
-            // Model camera Z uses four units per MAP ordering-table slot.
-            TileRaster placedRaster = CreateTileRaster(tile, scrollOffset);
-            rasters.Add(placedRaster with { Depth = tile.Z * 4f + paletteOrder / 4f });
+            AddBackgroundRaster(tile, scrollOffset, BackgroundDepth(tile, ref previousDepth));
         }
-        AddWidescreenBackgroundRasters(rasters, offsets, frame, jitter, cameraIndex);
-        // 45C870 prepends to the OT slot;45D310 traverses that chain. Preserve
-        // reverse file order within equal Z, independently of layer/CLUT.
-        return rasters.AsEnumerable().Reverse().OrderByDescending(raster => raster.Tile.Z).ToArray();
+        AddWidescreenBackgroundRasters(offsets, frame, jitter, cameraIndex);
+        backgroundLayoutValid = true;
     }
 
-    private TileRaster CreateTileRaster(BackgroundTile tile, Vector2 scrollOffset, bool prepareSoftware = false, int? left = null, int? right = null)
+    private IReadOnlyList<int> BackgroundCandidates(IReadOnlyDictionary<int, Vector2> offsets, FieldNativeBackgroundWrapFrame? frame, float center, int halfWidth, int halfHeight, Vector2 jitter)
+    {
+        // Wrapped and interpolated origins can move across spatial buckets or have several copies.
+        // Keep their MAP order and authoritative relocation path.
+        return frame is not null || viewportCurrent?.NativeWrap is not null ? backgroundFileOrder : backgroundIndex.Find(offsets, center - halfWidth - 32, center + halfWidth + 16, -halfHeight - 32, halfHeight + 16, jitter);
+    }
+
+    private int BeginBackgroundDepth()
+    {
+        layoutPalettes.Clear();
+        if (background.Length == 0)
+        {
+            return 0;
+        }
+        // 475480 seeds the first MAP depth/CLUT before scanning, even if its origin is culled.
+        BackgroundTile first = background[0].Tile;
+        layoutPalettes.Add(first.PackedPalette, 0);
+        return first.Z;
+    }
+
+    private float BackgroundDepth(BackgroundTile tile, ref int previousDepth)
+    {
+        if (tile.Z != previousDepth)
+        {
+            layoutPalettes.Clear();
+            previousDepth = tile.Z;
+        }
+        if (!layoutPalettes.TryGetValue(tile.PackedPalette, out int order))
+        {
+            order = layoutPalettes.Count;
+            if (order >= 16)
+            {
+                throw new NotSupportedException("Native MAP depth group exceeds its sixteen CLUT slots.");
+            }
+            layoutPalettes.Add(tile.PackedPalette, order);
+        }
+        // Original PC quad depth is proportional to 16*MAPZ+CLUT ordinal.
+        // Model camera Z uses four units per MAP ordering-table slot.
+        return tile.Z * 4f + order / 4f;
+    }
+
+    private void AddBackgroundRaster(BackgroundTile tile, Vector2 offset, float depth, int? left = null, int? right = null)
+    {
+        int slot = backgroundDepthSlots[tile.Z];
+        // 45C870 prepends to the OT slot; 45D310 traverses that chain.
+        int previous = backgroundDepthHeads[slot];
+        backgroundDepthHeads[slot] = renderBackground.Count;
+        renderBackground.Add(CreateTileRaster(tile, offset, left: left, right: right, depth: depth) with { PreviousAtDepth = previous });
+    }
+
+    private TileRaster CreateTileRaster(BackgroundTile tile, Vector2 scrollOffset, bool prepareSoftware = false, int? left = null, int? right = null, float depth = 0)
     {
         int rasterLeft = left ?? originalClipLeft;
         int rasterRight = right ?? originalClipRight;
         Vector4 clip = new(rasterLeft, clipTop, rasterRight, clipBottom);
-        PixelImage image = tile.ResolvedImage;
         Vector2 origin = new(HorizontalOrigin + (tile.X + drawingOrigin.X + scrollOffset.X) * scale, offsetY + (tile.Y + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
         Vector2 size = new(16 * scale, 16 * verticalScale);
-        if (TriangleRenderer is not null && !prepareSoftware)
-        {
-            return new TileRaster(tile, [], []) { Origin = origin, Size = size, Clip = clip };
-        }
+        TileRaster raster = new(tile, [], []) { Origin = origin, Size = size, Clip = clip, Depth = depth };
+        return TriangleRenderer is not null && !prepareSoftware ? raster : PrepareSoftwareTileRaster(raster, scrollOffset, rasterLeft, rasterRight);
+    }
+
+    private TileRaster PrepareSoftwareTileRaster(TileRaster raster, Vector2 scrollOffset, int rasterLeft, int rasterRight)
+    {
+        BackgroundTile tile = raster.Tile;
         // Cover sample centers in [origin, origin + 16). Adjacent MAP tiles
         // share an edge, so fractional scaling must not blend that row twice.
         int startX = Math.Clamp((int)MathF.Ceiling(HorizontalOrigin + (tile.X + drawingOrigin.X + scrollOffset.X) * scale - 0.5f), rasterLeft, rasterRight);
@@ -389,19 +434,14 @@ public sealed partial class FieldRenderer
         RasterRun[] columns = CreateRuns(startX, endX, destinationX =>
         {
             float logicalX = (destinationX + 0.5f - HorizontalOrigin) / scale - tile.X - drawingOrigin.X - scrollOffset.X;
-            return Math.Clamp((int)(logicalX * image.Width / 16), 0, image.Width - 1);
+            return Math.Clamp((int)(logicalX * raster.SourceWidth / 16), 0, raster.SourceWidth - 1);
         });
         RasterRun[] rows = CreateRuns(startY, endY, destinationY =>
         {
             float logicalY = (destinationY + 0.5f - offsetY) / verticalScale - tile.Y - drawingOrigin.Y - scrollOffset.Y;
-            return Math.Clamp((int)(logicalY * image.Height / 16), 0, image.Height - 1);
+            return Math.Clamp((int)(logicalY * raster.SourceHeight / 16), 0, raster.SourceHeight - 1);
         });
-        return new TileRaster(tile, columns, rows)
-        {
-            Origin = origin,
-            Size = size,
-            Clip = clip
-        };
+        return raster with { Columns = columns, Rows = rows };
     }
 
     private static RasterRun[] CreateRuns(int start, int end, Func<int, int> sourceIndex)
@@ -517,11 +557,12 @@ public sealed partial class FieldRenderer
     }
 
     private readonly record struct RasterRun(int Start, int End, int Source);
-    private sealed record TileRaster(BackgroundTile Tile, RasterRun[] Columns, RasterRun[] Rows)
+    private readonly record struct TileRaster(BackgroundTile Tile, RasterRun[] Columns, RasterRun[] Rows)
     {
         public int SourceWidth { get; } = Tile.ResolvedImage.Width;
         public int SourceHeight { get; } = Tile.ResolvedImage.Height;
         public float Depth { get; init; }
+        public int PreviousAtDepth { get; init; }
         public Vector2 Origin { get; init; }
         public Vector2 Size { get; init; }
         public Vector4 Clip { get; init; }

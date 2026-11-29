@@ -253,6 +253,23 @@ public sealed partial class FieldWidescreenTests
         AssertGpuMatches(field, 640, 240, wide);
     }
 
+    [Fact]
+    public void RejectedPaletteLayoutDoesNotReplaceThePreviousScrollFrame()
+    {
+        List<BackgroundTile> tiles = [Tile(0, 0, 100, 0, Solid(Ground)) with { PackedPalette = 0x100 }];
+        for (int index = 0; index < 16; index++)
+        {
+            tiles.Add(Tile(180, 0, 100, 0, Solid(Parallax)) with { PackedPalette = (ushort)(0x101 + index) });
+        }
+        FieldRenderer renderer = new(Field(tiles, new FieldBounds(-112, 112, 160, -160)));
+        Dictionary<int, int> states = [];
+        byte[] original = renderer.Render(states, [], TimeSpan.Zero).ToArray();
+        Dictionary<int, Vector2> invalidScroll = new() { [0] = new(-32, 0) };
+
+        Assert.Throws<NotSupportedException>(() => renderer.Render(states, [], TimeSpan.Zero, backgroundScrollOffsets: invalidScroll));
+        Assert.Equal(original, renderer.Render(states, [], TimeSpan.Zero));
+    }
+
     [Theory]
     [InlineData(64, 0)]
     [InlineData(64, 17)]
