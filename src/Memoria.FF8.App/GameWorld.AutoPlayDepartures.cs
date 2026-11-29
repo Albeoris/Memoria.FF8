@@ -16,7 +16,22 @@ internal sealed partial class GameWorld
         return AutoPlayDepartureChoice.Read(autoPlayConditionProgram!, dialogue.ObjectId, dialogue.ScriptId, dialogue.Operation, dialogue.MessageId, first, last);
     }
 
-    internal bool IsAutoPlayDeclinedDeparture(AutoPlayVisitGuard guard, int actor, int script, int operation, int message, int first, int last, int selected)
+    internal AutoPlayPhaseChoice? ReadAutoPlayPhaseChoice(DialogueState dialogue)
+    {
+        if (Field is null || !HasCurrentFieldAllocation || dialogue.FirstChoice is not int first || dialogue.LastChoice is not int last)
+        {
+            return null;
+        }
+        EnsureAutoPlayConditionSource();
+        JsmProgram program = autoPlayConditionProgram!;
+        if ((uint)dialogue.ObjectId >= program.Objects.Count || program.Objects[dialogue.ObjectId].Scripts.SingleOrDefault(candidate => candidate.Id == dialogue.ScriptId) is not { } script)
+        {
+            return null;
+        }
+        return AutoPlayPhaseChoice.Read(program, script, dialogue.Operation, dialogue.MessageId, first, last, ReadAutoPlayPhaseWord);
+    }
+
+    internal string? ReadAutoPlayDeclinedChoiceEvent(AutoPlayVisitGuard guard, int actor, int script, int operation, int message, int first, int last, int selected, bool phaseChoice)
     {
         var key = (guard.FieldId, guard.ProgramHash);
         if (!autoPlayDeparturePrograms.TryGetValue(key, out JsmProgram? program))
@@ -24,7 +39,21 @@ internal sealed partial class GameWorld
             program = JsmProgram.Read(assets.ReadFieldProgram(guard.FieldId));
             autoPlayDeparturePrograms.Add(key, program);
         }
-        return (uint)actor < program.Objects.Count && program.Objects[actor].Scripts.ElementAtOrDefault(2)?.Id == script &&
-            AutoPlayDepartureChoice.Read(program, actor, script, operation, message, first, last) is { } choice && selected == choice.Decline;
+        if ((uint)actor >= program.Objects.Count)
+        {
+            return null;
+        }
+        IReadOnlyList<EventScript> scripts = program.Objects[actor].Scripts;
+        string? kind = scripts.ElementAtOrDefault(2)?.Id == script ? "talk" : scripts.ElementAtOrDefault(3)?.Id == script ? "push" : null;
+        if (kind is null)
+        {
+            return null;
+        }
+        bool declined = phaseChoice
+            ? AutoPlayPhaseChoice.Read(program, scripts.Single(candidate => candidate.Id == script), operation, message, first, last, ReadAutoPlayPhaseWord)?.Declines.Contains(selected) == true
+            : kind == "talk" && AutoPlayDepartureChoice.Read(program, actor, script, operation, message, first, last)?.Decline == selected;
+        return declined ? $"{guard.FieldId}:{kind}:{actor}" : null;
     }
+
+    private int? ReadAutoPlayPhaseWord(int address) => Events.ReadPersistentPredicateValue(new("PSHM_W", address, 2));
 }

@@ -2,7 +2,7 @@
 
 internal sealed partial class AutoPlayController
 {
-    private AutoPlayPlanStep? PlanDeclinedDeparture(GameWorld world, string visit, string navigation, Func<string, bool> canApproach, Func<AutoPlayPlanStep, bool>? canTravel, Func<AutoPlayVisitGuard, string?> readFingerprint)
+    private AutoPlayPlanStep? PlanDeclinedChoice(GameWorld world, string visit, string navigation, Func<string, bool> canApproach, Func<AutoPlayPlanStep, bool>? canTravel, Func<AutoPlayVisitGuard, string?> readFingerprint, bool phaseChoice)
     {
         if (!run.ForwardOnlyDialogue)
         {
@@ -27,17 +27,24 @@ internal sealed partial class AutoPlayController
             }
 
             string source = $"{key[0]}:{key[1]}";
-            string eventId = $"{field}:talk:{actor}";
-            AutoPlayEventCoverage? observed = run.Coverage.Visits.SingleOrDefault(item => item.Visit.Key == source)?.Events.SingleOrDefault(item => item.Event.Id == eventId);
-            if (observed is not { Available: true, Completed: true, BlockedReason: null, Unavailable: false } || observed.ObservedStoryChanged != false || observed.Routes.Count != 0)
+            AutoPlayVisitCoverage? sourceVisit = run.Coverage.Visits.SingleOrDefault(item => item.Visit.Key == source);
+            if (sourceVisit is null)
             {
                 continue;
             }
 
-            foreach (AutoPlayNavigationVisit vertex in run.Coverage.NavigationVisits.Where(item => item.VisitKey == source && item.Events.Any(item => item.Id == eventId && item.ConditionSignature == observed.ObservedConditionSignature)))
+            foreach (AutoPlayNavigationVisit vertex in run.Coverage.NavigationVisits.Where(item => item.VisitKey == source))
             {
                 if (!run.VisitGuards.TryGetValue(vertex.Key, out AutoPlayVisitGuard? guard) || guard.FieldId != field || guard.Version != AutoPlayVisitGuard.CurrentVersion ||
-                    readFingerprint(guard) != guard.Fingerprint || !world.IsAutoPlayDeclinedDeparture(guard, actor, script, operation, message, first, last, lastSelected))
+                    (phaseChoice ? world.ReadAutoPlayFieldProgramHash(field) != guard.ProgramHash : readFingerprint(guard) != guard.Fingerprint) ||
+                    world.ReadAutoPlayDeclinedChoiceEvent(guard, actor, script, operation, message, first, last, lastSelected, phaseChoice) is not string eventId)
+                {
+                    continue;
+                }
+
+                AutoPlayEventCoverage? observed = sourceVisit.Events.SingleOrDefault(item => item.Event.Id == eventId);
+                if (observed is not { Available: true, Completed: true, BlockedReason: null, Unavailable: false, ObservedStoryChanged: false } || observed.Routes.Count != 0 ||
+                    !vertex.Events.Any(item => item.Id == eventId && (phaseChoice || item.ConditionSignature == observed.ObservedConditionSignature)))
                 {
                     continue;
                 }

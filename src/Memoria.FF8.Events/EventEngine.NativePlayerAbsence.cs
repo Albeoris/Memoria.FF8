@@ -69,18 +69,23 @@ public sealed partial class EventEngine
         identity.Append("|dream:").Append(services.CharacterVitals is { } vitals ? vitals.DreamEnabled ? "1" : "0" : "?");
         foreach (NativePersistentPredicateRead descriptor in reads.Distinct().OrderBy(read => read.Address).ThenBy(read => read.Width).ThenBy(read => read.Opcode, StringComparer.Ordinal))
         {
-            if (!TryPersistentPredicateOperation(descriptor, out JsmOperation? operation, includeEconomy: true))
+            if (ReadPersistentPredicateValue(descriptor) is not int value)
             {
                 return null;
             }
-            NativeScalarValue value = ReadEventMemory(operation!);
-            if (!value.IsExact)
-            {
-                return null;
-            }
-            identity.Append('|').Append(descriptor.Opcode).Append(':').Append(descriptor.Address).Append('/').Append(descriptor.Width).Append('=').Append(value.RequireExact());
+            identity.Append('|').Append(descriptor.Opcode).Append(':').Append(descriptor.Address).Append('/').Append(descriptor.Width).Append('=').Append(value);
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString())));
+    }
+
+    public int? ReadPersistentPredicateValue(NativePersistentPredicateRead descriptor)
+    {
+        if (!TryPersistentPredicateOperation(descriptor, out JsmOperation? operation, includeEconomy: true))
+        {
+            return null;
+        }
+        NativeScalarValue value = ReadEventMemory(operation!);
+        return value.IsExact ? value.RequireExact() : null;
     }
 
     private bool TryPersistentPredicateOperation(NativePersistentPredicateRead descriptor, out JsmOperation? operation, bool requireRepresentation = true, bool includeEconomy = false)
