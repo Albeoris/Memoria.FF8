@@ -15,7 +15,7 @@ internal sealed partial class LauncherWindow
     private bool ResourceLanguageDiscoveryPending => pendingResourceLanguageDiscoveries > 0;
     private string? EffectiveResourceLanguage => !ResourceLanguageDiscoveryPending && installations.SelectedItem is GameInstallation selected && LauncherCapabilities.PathComparer.Equals(resourceLanguageInstallationDirectory, selected.Directory) ? configuredResourceLanguage : null;
 
-    private async Task RefreshResourceLanguagesAsync()
+    private async Task RefreshResourceLanguagesAsync(CancellationToken cancellation)
     {
         GameInstallation? selected = installations.SelectedItem as GameInstallation;
         InstalledResourceLanguages available = new(GameDataEdition.Classic, null, []);
@@ -27,13 +27,14 @@ internal sealed partial class LauncherWindow
             {
                 if (!installedResourceLanguages.TryGetValue(selected.Directory, out Task<InstalledResourceLanguages>? discovery))
                 {
-                    discovery = Task.Run(() => GameInstallationResourceLanguages.Discover(selected.Directory, discoveryLifetime.Token), discoveryLifetime.Token);
+                    discovery = Task.Run(() => GameInstallationResourceLanguages.Discover(selected.Directory, cancellation), cancellation);
                     installedResourceLanguages[selected.Directory] = discovery;
                 }
                 available = await discovery;
             }
-            catch (OperationCanceledException) when (discoveryLifetime.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
+                installedResourceLanguages.Remove(selected.Directory);
                 return;
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)

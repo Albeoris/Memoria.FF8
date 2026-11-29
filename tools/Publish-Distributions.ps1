@@ -61,7 +61,7 @@ function Publish-UpdateFeed([string]$Channel, [System.Collections.IDictionary]$E
     $commit = Invoke-GhJson @('api', '--method', 'POST', "$repository/git/commits") @{ message = $message; tree = $tree.sha; parents = @() }
     $null = Invoke-GhJson @('api', '--method', 'POST', "$repository/git/refs") @{ ref = 'refs/heads/updates'; sha = $commit.sha }
 }
-$archives = @()
+$Directory = (Resolve-Path -LiteralPath $Directory).ProviderPath
 $validated = [ordered]@{}
 $engineVersion = $null
 foreach ($rid in @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
@@ -84,8 +84,7 @@ foreach ($rid in @('win-x64', 'linux-x64', 'osx-x64', 'osx-arm64')) {
     if ($rid -like 'osx-*' -and (!$receipt.PSObject.Properties['macSignature'] -or $receipt.macSignature -cne 'adhoc-v1')) {
         throw "The $rid archive needs native signature validation."
     }
-    $archives += $path
-    $validated[$rid] = @{ name = [IO.Path]::GetFileName($path); sha256 = $receipt.sha256; size = (Get-Item -LiteralPath $path).Length }
+    $validated[$rid] = @{ path = $path; name = [IO.Path]::GetFileName($path); sha256 = $receipt.sha256; size = (Get-Item -LiteralPath $path).Length }
 }
 $tag = $Reference
 if ($Reference -eq 'main') {
@@ -102,8 +101,27 @@ if ($Reference -eq 'main') {
 elseif ($Reference -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?$') {
     throw 'Unsupported release reference.'
 }
-# Publish the original tested bytes to every channel, including signed bundles.
-$publication = @{ source = $Source; channel = $tag; artifacts = @($archives | ForEach-Object { @{ name = [IO.Path]::GetFileName($_); sha256 = (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash.ToLowerInvariant() } }) }
+# Pin the installer to this release and the original tested bytes, including signed bundles.
+$installer = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'packaging/install.sh')).Replace("`r`n", "`n")
+$pins = @{
+    '@RELEASE_TAG@' = $tag
+    '@LINUX_X64_SHA256@' = $validated['linux-x64'].sha256
+    '@OSX_X64_SHA256@' = $validated['osx-x64'].sha256
+    '@OSX_ARM64_SHA256@' = $validated['osx-arm64'].sha256
+}
+foreach ($marker in $pins.Keys) {
+    if (!$installer.Contains($marker)) {
+        throw "Installer template is missing $marker."
+    }
+    $installer = $installer.Replace($marker, $pins[$marker])
+}
+if ($installer -cmatch '@[A-Z][A-Z0-9_]*@') {
+    throw "Unknown installer template marker: $($Matches[0])."
+}
+$installerPath = Join-Path $Directory 'install.sh'
+[IO.File]::WriteAllText($installerPath, $installer, [Text.UTF8Encoding]::new($false))
+$validated['installer'] = @{ path = $installerPath; name = 'install.sh'; sha256 = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant(); size = (Get-Item -LiteralPath $installerPath).Length }
+$publication = @{ source = $Source; channel = $tag; artifacts = @($validated.Values | ForEach-Object { @{ name = $_.name; sha256 = $_.sha256 } }) }
 $publication | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Directory 'release-artifacts.json') -Encoding utf8NoBOM
 & gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
 if ($LASTEXITCODE -ne 0) {
@@ -131,8 +149,9 @@ $labels = @{
     'Memoria-FF8-linux-x64.tar.gz' = 'Linux_x64_'
     'Memoria-FF8-osx-x64.tar.gz' = 'macOS_Intel_x64_'
     'Memoria-FF8-osx-arm64.tar.gz' = 'macOS_Apple_Silicon_arm64_'
+    'install.sh' = 'Unix_installer_'
 }
-$upload = @('release', 'upload', $tag, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($archives | ForEach-Object { $_ + '#' + $labels[[IO.Path]::GetFileName($_)] + $Source }) + @((Join-Path $Directory 'release-artifacts.json'))
+$upload = @('release', 'upload', $tag, '--repo', $env:GITHUB_REPOSITORY, '--clobber') + @($validated.Values | ForEach-Object { $_.path + '#' + $labels[$_.name] + $Source }) + @((Join-Path $Directory 'release-artifacts.json'))
 Invoke-Gh $upload
 
 $release = Invoke-Gh @('api', "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag") | ConvertFrom-Json -AsHashtable
@@ -146,7 +165,10 @@ foreach ($rid in $validated.Keys) {
     $assets = @($release.assets | Where-Object { $_.name -ceq $expected.name })
     $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$($expected.name)"
     if ($assets.Count -ne 1 -or $assets[0].state -cne 'uploaded' -or $assets[0].label -cne ($labels[$expected.name] + $Source) -or $assets[0].digest -cne "sha256:$($expected.sha256)" -or $assets[0].size -ne $expected.size -or $assets[0].browser_download_url -cne $url) {
-        throw "The uploaded $rid asset does not match the validated archive. The update feed was not changed."
+        throw "The uploaded $($expected.name) does not match the validated file. The update feed was not changed."
+    }
+    if ($rid -eq 'installer') {
+        continue
     }
     $updatedAt = [DateTimeOffset]$assets[0].updated_at
     if ($updatedAt -gt $publishedAt) {

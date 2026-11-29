@@ -34,6 +34,32 @@ internal sealed record InstalledResourceLanguages(GameDataEdition Edition, strin
 
 internal static class GameInstallationResourceLanguages
 {
+    public static IReadOnlyDictionary<GameInstallation, InstalledResourceLanguages> FindPlayable(IEnumerable<GameInstallation> installations, Action<string> report, CancellationToken cancellation)
+    {
+        Dictionary<GameInstallation, InstalledResourceLanguages> result = [];
+        foreach (GameInstallation installation in installations)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (GameInstallationSelection.ValidateForEngine(installation.Directory) is not null)
+            {
+                continue;
+            }
+            try
+            {
+                InstalledResourceLanguages languages = Discover(installation.Directory, cancellation);
+                if (languages.DetectedLanguage is not null)
+                {
+                    result.Add(installation, languages);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
+            {
+                report($"Could not inspect resources in {installation.Directory}: {exception.Message}");
+            }
+        }
+        return result;
+    }
+
     public static InstalledResourceLanguages Discover(string gameDirectory, CancellationToken cancellation = default)
     {
         GameDataEdition edition = GameInstallationSelection.ResolveEdition(gameDirectory);

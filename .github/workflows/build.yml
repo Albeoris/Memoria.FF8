@@ -195,6 +195,10 @@ jobs:
         shell: pwsh
         run: |
           ./tools/packaging/tests/Publication.Tests.ps1
+      - name: Validate the Unix installer
+        if: runner.os != 'Windows' && steps.distribution.outputs.reuse != 'true'
+        timeout-minutes: 2
+        run: /bin/sh tools/packaging/tests/Install.Tests.sh
       - name: Validate native macOS signing contracts
         if: steps.distribution.outputs.reuse != 'true'
         timeout-minutes: 8

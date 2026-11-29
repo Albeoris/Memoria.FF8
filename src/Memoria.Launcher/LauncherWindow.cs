@@ -73,7 +73,7 @@ internal sealed partial class LauncherWindow : Window
             {
                 return;
             }
-            await RefreshResourceLanguagesAsync();
+            await RefreshResourceLanguagesAsync(updateLifetime.Token);
             await Task.WhenAll(ValidateSelectionAsync(), RecheckOfficialModSelectionAsync());
         };
         achievementsLocalOnly.IsCheckedChanged += (_, _) => SaveSelection();
@@ -116,20 +116,34 @@ internal sealed partial class LauncherWindow : Window
             SetModelSourceDirectory(settings.ModelSourceDirectory);
             achievementsLocalOnly.IsChecked = settings.AchievementsLocalOnly;
             IReadOnlyList<GameInstallation> found = await Task.Run(() => GameInstallationDiscovery.Find(warnings.Add, discoveryLifetime.Token), discoveryLifetime.Token);
+            IReadOnlyList<GameInstallation> choices = GameInstallationSelection.Order(previous, found);
+            GameInstallation? initial = choices.FirstOrDefault();
+            if (!OperatingSystem.IsWindows() && GameInstallationSelection.Normalize(previous) is null)
+            {
+                IReadOnlyDictionary<GameInstallation, InstalledResourceLanguages> playable = await Task.Run(() => GameInstallationResourceLanguages.FindPlayable(choices, warnings.Add, discoveryLifetime.Token), discoveryLifetime.Token);
+                foreach ((GameInstallation installation, InstalledResourceLanguages languages) in playable)
+                {
+                    installedResourceLanguages[installation.Directory] = Task.FromResult(languages);
+                }
+                initial = playable.Count == 1 ? playable.Keys.Single() : null;
+                if (initial is null)
+                {
+                    installationProblem.Foreground = LauncherMuted;
+                    installationProblem.Text = playable.Count == 0 ? "No compatible FINAL FANTASY VIII installation was found. Use Browse to select your game folder." : "Choose the FINAL FANTASY VIII installation you want to play.";
+                    installationProblem.IsVisible = true;
+                }
+            }
             updatingInstallationSelection = true;
             try
             {
-                installations.ItemsSource = GameInstallationSelection.Order(previous, found);
-                if (installations.Items.Count > 0)
-                {
-                    installations.SelectedIndex = 0;
-                }
+                installations.ItemsSource = choices;
+                installations.SelectedItem = initial;
             }
             finally
             {
                 updatingInstallationSelection = false;
             }
-            await RefreshResourceLanguagesAsync();
+            await RefreshResourceLanguagesAsync(discoveryLifetime.Token);
             await ValidateSelectionAsync();
             List<string> ff7Warnings = [];
             IReadOnlyList<GameInstallation> ff7Found = await Task.Run(() => GameInstallationDiscovery.Find(ff7Warnings.Add, discoveryLifetime.Token, ff7: true), discoveryLifetime.Token);
@@ -144,6 +158,10 @@ internal sealed partial class LauncherWindow : Window
         catch (OperationCanceledException)
         {
             status.Text = "Discovery cancelled. Browse to select your game folder.";
+            if (installations.SelectedItem is null)
+            {
+                installations.PlaceholderText = status.Text;
+            }
         }
         catch (Exception exception)
         {
@@ -154,7 +172,7 @@ internal sealed partial class LauncherWindow : Window
             cancel.IsVisible = false;
             SetBusy(false);
         }
-        if (!OperatingSystem.IsWindows())
+        if (!LauncherCapabilities.CanLaunchGame)
         {
             status.Text = LauncherCapabilities.GameStatus;
         }
@@ -300,10 +318,11 @@ internal sealed partial class LauncherWindow : Window
             return;
         }
         error ??= SelectedResourceLanguage is null ? "No supported text resources were found in the selected installation." : null;
+        installationProblem.Foreground = LauncherProblem;
         installationProblem.Text = error;
         installationProblem.IsVisible = error is not null;
         status.Foreground = error is null ? LauncherSuccess : LauncherProblem;
-        status.Text = error ?? (OperatingSystem.IsWindows() ? "Game files found. Ready to play. Offline play is available without checking for updates." : "Game files found. " + LauncherCapabilities.GameStatus);
+        status.Text = error ?? (LauncherCapabilities.CanLaunchGame ? "Game files found. Ready to play. Offline play is available without checking for updates." : LauncherCapabilities.GameStatus);
         SaveSelection();
     }
 

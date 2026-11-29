@@ -8,6 +8,30 @@ public sealed class InstalledResourceLanguageTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Memoria.Language.Tests", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FirstRunCountsOnlyPlayableInstallations(int playableCount)
+    {
+        GameInstallation incomplete = new(Directory.CreateDirectory(Path.Combine(directory, "incomplete")).FullName, "Incomplete");
+        List<GameInstallation> found = [incomplete];
+        for (int i = 0; i < playableCount; i++)
+        {
+            string game = Path.Combine(directory, "game-" + i);
+            WriteClassicArchives("en", game);
+            File.WriteAllBytes(Path.Combine(game, "FF8_EN.exe"), []);
+            found.Add(new GameInstallation(game, "Classic"));
+        }
+
+        List<string> warnings = [];
+        IReadOnlyDictionary<GameInstallation, InstalledResourceLanguages> playable = GameInstallationResourceLanguages.FindPlayable(found, warnings.Add, TestContext.Current.CancellationToken);
+
+        Assert.Equal(found.Skip(1), playable.Keys);
+        Assert.All(playable.Values, languages => Assert.Equal("en", languages.DetectedLanguage));
+        Assert.Empty(warnings);
+    }
+
     [Fact]
     public void ClassicUsesItsInstalledBaseWithAnOlderRemasteredOverridePresent()
     {
@@ -89,9 +113,9 @@ public sealed class InstalledResourceLanguageTests : IDisposable
         Assert.Equal("en", languages.Resolve(settings, Path.Combine(directory, "other")));
     }
 
-    private void WriteClassicArchives(string language)
+    private void WriteClassicArchives(string language, string? game = null)
     {
-        string archives = Directory.CreateDirectory(Path.Combine(directory, "Data", "lang-" + language)).FullName;
+        string archives = Directory.CreateDirectory(Path.Combine(game ?? directory, "Data", "lang-" + language)).FullName;
         foreach (string family in new[] { "main", "menu", "field", "battle", "world", "magic" })
         {
             foreach (string extension in new[] { ".fl", ".fi", ".fs" })

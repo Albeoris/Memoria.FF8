@@ -16,7 +16,7 @@ The release includes the .NET runtimes it needs. Remastered support is experimen
 - [Steam Deck](#steam-deck)
 - [macOS Intel and Apple Silicon](#macos-first-launch)
 
-Download the named archive from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases). The `nightly` prerelease contains the latest published nightly build from `main`. Versioned releases are listed separately.
+The one-line installer for Linux, Steam Deck and macOS uses the latest stable release. If that release predates `install.sh`, follow the manual archive instructions below. For manual installation you can choose a versioned release or the `nightly` prerelease from [GitHub Releases](https://github.com/Albeoris/Memoria.FF8/releases).
 
 ## Windows x64
 
@@ -29,6 +29,18 @@ Download the named archive from [GitHub Releases](https://github.com/Albeoris/Me
 Start with **Auto** under **Settings → Graphics backend**. If graphics initialization fails, try one of the explicit backends in the launcher. For missing game data or an unsupported event, see [startup troubleshooting](#if-startup-fails).
 
 ## Linux x64
+
+Paste this command into a terminal in your desktop session:
+
+```sh
+sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
+```
+
+It installs the stable Linux release in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. On subsequent runs it opens the installed copy. Use the launcher's **Updates** page for newer versions.
+
+If the launcher finds one compatible FFVIII installation, it selects it for you. If it finds several, choose the one you want. If it finds none, use **Browse**. Press **Play** and approve FFmpeg setup if prompted. The Linux package requires Vulkan graphics and working desktop and audio libraries.
+
+### Manual Linux installation
 
 1. Use an x64 desktop session with working Vulkan graphics, fonts and fontconfig, X11 or Wayland libraries, and audio. Ubuntu 24.04 x64 is the project's Linux CI baseline. Dependency package names may differ on other distributions.
 2. Extract `Memoria-FF8-linux-x64.tar.gz` into a new writable folder with an archive tool that preserves executable permissions. From the download directory, for example:
@@ -49,19 +61,34 @@ If startup reports a missing shared library, install the matching Linux runtime 
 
 ## Steam Deck
 
-These steps are for testing the native Linux release on Steam Deck. Steam Deck Verified status and a full hardware acceptance pass remain unestablished.
+Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop**, open **Konsole**, and paste:
 
-1. Install your own copy of FINAL FANTASY VIII through Steam, then select **Steam → Power → Switch to Desktop**.
-2. Extract `Memoria-FF8-linux-x64.tar.gz` to a writable folder on internal storage, following the [Linux x64 instructions](#linux-x64). Run the launcher in Desktop Mode.
-3. Use **Browse** in Memoria to select the installed game folder. To find it, use **Properties → Installed Files → Browse** for the game in Steam.
-4. Finish FFmpeg setup in Memoria and try **Play** in Desktop Mode first.
-5. In desktop Steam, select **Add a Game → Add a Non-Steam Game → Browse**, choose the extracted `Memoria.Launcher` executable and name the shortcut **Memoria FF8**. See [Valve's Desktop Mode FAQ](https://help.steampowered.com/en/faqs/view/671A-4453-E8D2-323C).
-6. In the shortcut's properties, set **Target** to the full path to `Memoria.Launcher` and **Start In** to the folder containing it. Leave the option to force a Steam Play compatibility tool off for this shortcut. The original game's Steam compatibility setting is independent.
-7. Return to Gaming Mode and open **Memoria FF8** in the **Non-Steam** library. Use a gamepad layout. In the launcher, navigate with the D-pad or left stick, press **A** to confirm and **B** to go back. See [launcher controller controls](#launcher-controller-controls).
+```sh
+sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
+```
+
+The installer opens the native Linux launcher and adds **Memoria FF8** to the desktop applications menu. This setup is for testing on Steam Deck.
+
+1. Select the installed game in Memoria. If you need its path for **Browse**, open the game's **Properties → Installed Files → Browse** in Steam.
+2. Finish FFmpeg setup and try **Play** in Desktop Mode.
+3. In desktop Steam, choose **Add a Game → Add a Non-Steam Game**, select **Memoria FF8** and click **Add Selected Programs**. Leave forced Steam Play compatibility off for this native shortcut. See [Valve's Desktop Mode FAQ](https://help.steampowered.com/en/faqs/view/671A-4453-E8D2-323C).
+4. Return to Gaming Mode and open **Memoria FF8** in the **Non-Steam** library. Use a gamepad layout. In the launcher, navigate with the D-pad or left stick, press **A** to confirm and **B** to go back. See [launcher controller controls](#launcher-controller-controls).
+
+For manual setup, follow the [Linux archive instructions](#manual-linux-installation). If the application is missing from Steam's list, use **Browse** to select the extracted `Memoria.Launcher`. Set **Start In** to its containing folder.
 
 In the game, try **Borderless** window mode and choose frame rate limits that suit your display. Actual frame rates may fall below the configured cap. If the game fails to start in Gaming Mode, try the same launch in Desktop Mode and keep the error output for a report. There is no tested Proton fallback for this setup.
 
 ## macOS first launch
+
+On macOS 26 or later, paste this command into Terminal:
+
+```sh
+sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
+```
+
+The installer selects the stable Intel or Apple Silicon package, verifies its checksum and app signature, and opens `~/Applications/Memoria.FF8.app`. On subsequent runs it opens the installed app. In the launcher, select your local FFVIII PC installation, approve FFmpeg setup if prompted, then press **Play**. If macOS asks for approval, follow step 3 below.
+
+### Manual macOS installation
 
 1. Use macOS 26 or later on a Metal-capable Mac. Download `Memoria-FF8-osx-x64.tar.gz` for Intel or `Memoria-FF8-osx-arm64.tar.gz` for Apple Silicon.
 2. Extract the archive, move the complete `Memoria.FF8.app` to a writable location such as `~/Applications`, and open it.

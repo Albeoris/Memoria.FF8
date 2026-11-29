@@ -12,7 +12,8 @@ $global:MemoriaPublicationReleaseNotes = $null
 $global:MemoriaPublishedAssets = @()
 $global:MemoriaUpdateFeed = $null
 $global:MemoriaPendingUpdateFeed = $null
-$global:MemoriaCorruptPublishedAsset = $false
+$global:MemoriaCorruptPublishedAsset = $null
+$global:MemoriaPublishedTags = [Collections.Generic.HashSet[string]]::new()
 # Exercise publication offline; no external gh executable is called.
 function gh {
     $global:MemoriaPublicationTestCalls.Add([string[]]$args)
@@ -22,7 +23,7 @@ function gh {
     }
     if ($args[0] -eq 'release' -and $args[1] -eq 'upload') {
         $tag = $args[2]
-        $global:MemoriaPublishedAssets = @($args | Where-Object { $_ -like '*Memoria-FF8-*#*' } | ForEach-Object {
+        $global:MemoriaPublishedAssets = @($args | Where-Object { $_ -like '*#*' } | ForEach-Object {
             $path, $label = $_.Split('#', 2)
             $name = [IO.Path]::GetFileName($path)
             @{
@@ -37,7 +38,7 @@ function gh {
     if ($args[0] -eq 'api' -and $args[1] -like '*/releases/tags/*') {
         $tag = ($args[1] -split '/')[-1]
         if ($global:MemoriaCorruptPublishedAsset) {
-            $global:MemoriaPublishedAssets[0].digest = 'sha256:' + ('0' * 64)
+            ($global:MemoriaPublishedAssets | Where-Object name -eq $global:MemoriaCorruptPublishedAsset).digest = 'sha256:' + ('0' * 64)
         }
         return @{ tag_name = $tag; name = $tag; draft = $false; prerelease = $tag -eq 'nightly'; assets = $global:MemoriaPublishedAssets } | ConvertTo-Json -Depth 6
     }
@@ -79,8 +80,13 @@ function gh {
             return '{}'
         }
     }
-    if ($args[0] -eq 'release' -and $args[1] -eq 'view') {
+    if ($args[0] -eq 'release' -and $args[1] -eq 'view' -and !$global:MemoriaPublishedTags.Contains($args[2])) {
         $global:LASTEXITCODE = 1
+    }
+    if ($args[0] -eq 'release' -and $args[1] -eq 'create') {
+        if (!$global:MemoriaPublishedTags.Add($args[2])) {
+            throw 'A publication retry tried to create an existing release.'
+        }
     }
     if ($args[0] -eq 'api' -and $args[2] -like '*/releases?per_page=100') {
         return 'v1.2.2', 'v1.2.0', 'v1.2.10', 'v1.2.1'
@@ -107,6 +113,23 @@ function Invoke-TestGit([string[]]$Arguments) {
     }
     $output
 }
+function Assert-PublishedInstaller([string]$Tag) {
+    $scriptPath = Join-Path $temporary 'install.sh'
+    $expected = [IO.File]::ReadAllText((Join-Path $product 'tools/packaging/install.sh')).Replace("`r`n", "`n").Replace('@RELEASE_TAG@', $Tag)
+    foreach ($rid in @('linux-x64', 'osx-x64', 'osx-arm64')) {
+        $receipt = Get-Content -LiteralPath (Join-Path $temporary "receipt-$rid.json") -Raw | ConvertFrom-Json
+        $expected = $expected.Replace("@" + $rid.Replace('-', '_').ToUpperInvariant() + "_SHA256@", $receipt.sha256)
+    }
+    $bytes = [IO.File]::ReadAllBytes($scriptPath)
+    if ([Text.Encoding]::UTF8.GetString($bytes) -cne $expected -or $expected -cmatch '@[A-Z][A-Z0-9_]*@' -or $expected.Contains("`r") -or $bytes[0] -ne 35) {
+        throw 'The installer must start with its shebang and use LF, UTF-8 and the published tag and three archive digests.'
+    }
+    $inventory = Get-Content -LiteralPath (Join-Path $temporary 'release-artifacts.json') -Raw | ConvertFrom-Json
+    $installers = @($inventory.artifacts | Where-Object name -ceq 'install.sh')
+    if ($inventory.artifacts.Count -ne 5 -or $installers.Count -ne 1 -or $installers[0].sha256 -cne (Get-FileHash -LiteralPath $scriptPath -Algorithm SHA256).Hash.ToLowerInvariant()) {
+        throw 'The release digest inventory must contain the four native archives and the published installer.'
+    }
+}
 $savedRepository = $env:GITHUB_REPOSITORY
 $savedServer = $env:GITHUB_SERVER_URL
 $env:GITHUB_REPOSITORY = 'owner/repository'
@@ -125,6 +148,8 @@ try {
     $publisher = Join-Path $testTools 'Publish-Distributions.ps1'
     Copy-Item -LiteralPath (Join-Path $product 'tools/Publish-Distributions.ps1') -Destination $publisher
     Copy-Item -LiteralPath (Join-Path $product 'tools/Get-ReleaseNotes.ps1') -Destination $testTools
+    New-Item -ItemType Directory -Path (Join-Path $testTools 'packaging') | Out-Null
+    Copy-Item -LiteralPath (Join-Path $product 'tools/packaging/install.sh') -Destination (Join-Path $testTools 'packaging/install.sh')
     Set-Content -LiteralPath (Join-Path $testTools 'Set-DistributionVersion.ps1') -Encoding utf8NoBOM -Value @'
 param([string]$ArchivePath, [string]$Version, [string]$BuildId)
 $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Version = $Version; BuildId = $BuildId })
@@ -138,29 +163,30 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
     if ($upload.Count -ne 1 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-*.zip#*' -or $_ -like '*Memoria-FF8-*.tar.gz#*' }).Count -ne 4 -or @($upload[0] | Where-Object { $_ -like '*Memoria-FF8-osx-arm64.tar.gz#macOS_Apple_Silicon_arm64_*' }).Count -ne 1) {
         throw 'Publication must upload all four native archives with their platform labels.'
     }
-    $publication = Get-Content -LiteralPath (Join-Path $temporary 'release-artifacts.json') -Raw | ConvertFrom-Json
-    if ($publication.artifacts.Count -ne 4) {
-        throw 'The release digest inventory must contain all four native targets.'
-    }
+    Assert-PublishedInstaller 'nightly'
     $nightlyFeed = $global:MemoriaUpdateFeed | ConvertFrom-Json -AsHashtable
     if ($nightlyFeed.schemaVersion -ne 1 -or $nightlyFeed.channels.Count -ne 1 -or $nightlyFeed.channels.nightly.buildId -cne $source -or $nightlyFeed.channels.nightly.engineCompatibilityVersion -cne '0.8.10' -or $nightlyFeed.channels.nightly.artifacts.Count -ne 4) {
         throw 'The static feed must describe the verified nightly platform set.'
     }
     $savedFeed = $global:MemoriaUpdateFeed
-    $global:MemoriaCorruptPublishedAsset = $true
-    $rejected = $false
-    try {
-        & $publisher -Directory $temporary -Source $source -Reference main
-    }
-    catch {
-        if ($_.Exception.Message -notlike '*does not match the validated archive*') { throw }
-        $rejected = $true
-    }
-    finally {
-        $global:MemoriaCorruptPublishedAsset = $false
-    }
-    if (!$rejected -or $savedFeed -cne $global:MemoriaUpdateFeed) {
-        throw 'An unverified uploaded asset must leave the feed untouched.'
+    foreach ($name in @('Memoria-FF8-win-x64.zip', 'install.sh')) {
+        $global:MemoriaCorruptPublishedAsset = $name
+        $rejected = $false
+        try {
+            & $publisher -Directory $temporary -Source $source -Reference main
+        }
+        catch {
+            if ($_.Exception.Message -notlike "*$name does not match the validated file*") {
+                throw
+            }
+            $rejected = $true
+        }
+        finally {
+            $global:MemoriaCorruptPublishedAsset = $null
+        }
+        if (!$rejected -or $savedFeed -cne $global:MemoriaUpdateFeed) {
+            throw 'An unverified uploaded asset must leave the feed untouched.'
+        }
     }
     $macReceiptPath = Join-Path $temporary 'receipt-osx-arm64.json'
     $macReceiptText = Get-Content -LiteralPath $macReceiptPath -Raw
@@ -245,7 +271,8 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
     if ($feed.channels.Count -ne 2 -or $feed.channels.nightly.buildId -cne $nightlyFeed.channels.nightly.buildId -or $feed.channels.release.tag -cne $version -or $feed.channels.release.buildId -cne $source -or $feed.channels.release.artifacts.Count -ne 4) {
         throw 'Publishing a tagged release must update the stable channel and preserve the nightly channel.'
     }
-    foreach ($artifact in $publication.artifacts) {
+    Assert-PublishedInstaller $version
+    foreach ($artifact in ($publication.artifacts | Where-Object name -cne 'install.sh')) {
         $rid = $artifact.name -replace '^Memoria-FF8-', '' -replace '\.(zip|tar\.gz)$', ''
         $receipt = Get-Content -LiteralPath (Join-Path $temporary "receipt-$rid.json") -Raw | ConvertFrom-Json
         if ($artifact.sha256 -cne $receipt.sha256 -or (Get-FileHash -LiteralPath (Join-Path $temporary $artifact.name) -Algorithm SHA256).Hash.ToLowerInvariant() -cne $receipt.sha256) {
@@ -256,7 +283,14 @@ $global:MemoriaPublicationVersionCalls.Add(@{ ArchivePath = $ArchivePath; Versio
             throw 'The static feed must publish the verified digest, size and anonymous download URL.'
         }
     }
-    Write-Output 'Four-target publication, release notes, immutable archive reuse, invalid receipt rejection and verified static feed publication passed offline.'
+    $global:MemoriaPublicationTestCalls.Clear()
+    & $publisher -Directory $temporary -Source $source -Reference $version
+    $uploads = @($global:MemoriaPublicationTestCalls | Where-Object { $_[0] -eq 'release' -and $_[1] -eq 'upload' })
+    if ($uploads.Count -ne 1 -or $uploads[0] -cnotcontains '--clobber' -or $uploads[0] -cnotcontains ((Join-Path $temporary 'install.sh') + '#Unix_installer_' + $source)) {
+        throw 'Retrying a tagged publication must replace the same installer asset.'
+    }
+    Assert-PublishedInstaller $version
+    Write-Output 'Four-target publication, pinned Unix installer, release retries, release notes, immutable archive reuse, invalid receipt rejection and verified static feed publication passed offline.'
 }
 finally {
     $env:GITHUB_REPOSITORY = $savedRepository
