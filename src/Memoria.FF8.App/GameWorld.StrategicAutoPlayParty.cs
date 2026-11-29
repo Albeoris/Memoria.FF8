@@ -17,12 +17,12 @@ internal sealed partial class GameWorld
     internal bool TryApplyStrategicFieldRecovery()
     {
         if (session.State.Scene != SceneKind.Field || !Events.CanOpenFieldMenu || HasPendingBattle ||
-            NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) ||
-            session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy)
+            session.State.CharacterVitals is not { } vitals)
         {
             return false;
         }
-        foreach (int row in vitals.GetBattlePartyRows(EffectiveBattleAllyCount))
+        byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        foreach (int row in party)
         {
             NativeCharacterVital target = vitals.Records[row];
             int hp = target.HitPoints.Minimum;
@@ -30,18 +30,57 @@ internal sealed partial class GameWorld
             {
                 continue;
             }
-            int itemId = economy.Items.Where(stock => stock.Count > 0)
-                .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
-                .Where(candidate => candidate.Item is { Type: 0, SupportsCharacterUse: true, Power: > 0, TargetFlags: var flags } && (flags & 8) == 0)
-                .OrderBy(candidate => candidate.Item!.Power)
-                .Select(candidate => (int)candidate.ItemId)
-                .FirstOrDefault();
-            if (itemId != 0 && Apply(new(PlayerActionKind.UseFieldItem, itemId, Quantity: row)).Accepted)
+            if (TryApplyStrategicFieldHealingItem(row, hp) || TryCastStrategicFieldHealing(vitals, party, row, hp))
             {
-                return session.State.CharacterVitals?.Records[row].HitPoints.Minimum > hp;
+                return true;
             }
         }
         return false;
+    }
+
+    private bool TryApplyStrategicFieldHealingItem(int row, int hp)
+    {
+        if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) || session.State.Economy is not { } economy)
+        {
+            return false;
+        }
+        int itemId = economy.Items.Where(stock => stock.Count > 0)
+            .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
+            .Where(candidate => candidate.Item is { Type: 0, SupportsCharacterUse: true, Power: > 0, TargetFlags: var flags } && (flags & 8) == 0)
+            .OrderBy(candidate => candidate.Item!.Power)
+            .Select(candidate => (int)candidate.ItemId)
+            .FirstOrDefault();
+        return itemId != 0 && Apply(new(PlayerActionKind.UseFieldItem, itemId, Quantity: row)).Accepted &&
+            session.State.CharacterVitals?.Records[row].HitPoints.Minimum > hp;
+    }
+
+    private bool TryCastStrategicFieldHealing(NativeCharacterVitals vitals, byte[] party, int target, int hp)
+    {
+        if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldMagic, session.InputConfiguration) ||
+            !vitals.IsMenuCharacterAvailable(target, session.State.WorldControls))
+        {
+            return false;
+        }
+        foreach (BattleNativeAction spell in BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, AttackType: 3, Power: > 0 }).OrderBy(action => action.Power))
+        {
+            foreach (int selected in party)
+            {
+                int? caster = vitals.ResolveFieldMagicCaster(selected, spell.ActionId, ReadRules, session.State.WorldControls);
+                if (caster is not { } source || vitals.Records[source] is not { HitPoints.IsPositive: true } actor ||
+                    (actor.Status & 0x15) != 0 || !MagicCastingService.Quote(vitals, source, spell.ActionId, MagicCastContext.Field).Allowed)
+                {
+                    continue;
+                }
+                if (Apply(new(PlayerActionKind.UseFieldMagic, 1, Text: FormattableString.Invariant($"{source}:{spell.ActionId}:{target}"))).Accepted &&
+                    session.State.CharacterVitals?.Records[target].HitPoints.Minimum > hp)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+
+        BattleNativePlayerStatRules ReadRules(int row) => BattleResources.ReadPlayerNativeStatRules(vitals, row, session.State.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
     }
 
     internal bool TryTransferStrategicRecoveryMagic()

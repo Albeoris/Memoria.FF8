@@ -258,6 +258,106 @@ public sealed class StrategicAutoPlayBattleTests
     }
 
     [Fact]
+    public void AStockedWoundedSoloFighterHealsBeforeTheNativeEncounter()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicAutoPlayBattleTests.3");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(manifest), AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-field-magic-recovery");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameAssets selected = new(directory, resources: resources.Resources);
+        Assert.Equal(original.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
+        int row = Assert.Single(original.CharacterVitals.GetBattlePartyRows(3));
+        int startingHp = original.CharacterVitals.Records[row].HitPoints.Minimum;
+        int startingCure = original.CharacterVitals.GetMagicCount(row, 21);
+        Assert.Equal(157, startingHp);
+        Assert.Null(original.PendingBattleEncounter);
+        Assert.Null(original.Battle);
+
+        NativeInputConfiguration availableCommands = original.InputConfiguration!;
+        NativeInputConfiguration sealedMagic = availableCommands with { Options = availableCommands.Options | ((uint)NativeCommandSeal.Magic << 24) };
+        GameSession blocked = new(original);
+        using (GameWorld blockedWorld = new(blocked, directory, resources: resources.Resources))
+        {
+            blockedWorld.EnsureField();
+            blocked.SetInputConfiguration(sealedMagic);
+            Assert.True(blockedWorld.Events.CanOpenFieldMenu);
+            Assert.False(blockedWorld.TryApplyStrategicFieldRecovery());
+            Assert.Equal(startingHp, blocked.State.CharacterVitals!.Records[row].HitPoints.Minimum);
+            Assert.Equal(startingCure, blocked.State.CharacterVitals.GetMagicCount(row, 21));
+        }
+
+        GameSession session = new(original);
+        GameWorld? world = null;
+        GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods) { AutoPlayFastMovement = true };
+        void Restore(GameState state)
+        {
+            world?.Dispose();
+            world = null;
+            session.Restore(state);
+        }
+
+        try
+        {
+            using AutoPlayController controller = new(session, OpenWorld, Restore, output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+            {
+                StrategicCombat = true,
+                ForwardOnlyDialogue = true,
+                RequestedStrategicBattleAtbMode = saved.StrategicBattleAtbMode,
+                RequestedStrategicBattleSpeedMultiplier = saved.StrategicBattleSpeedMultiplier,
+                CaptureBudgetMiB = 192
+            };
+            controller.StartFromCurrentState();
+            controller.State.StrategicScanSeeded = saved.StrategicScanSeeded;
+            controller.State.StrategicCombatActions = saved.StrategicCombatActions;
+            controller.State.DialogueSelections = saved.DialogueSelections;
+            controller.Advance(1);
+            Assert.Null(controller.Error);
+            Assert.True(world!.Events.CanOpenFieldMenu);
+            NativeCharacterVitals healed = session.State.CharacterVitals!;
+            Assert.True(healed.Records[row].HitPoints.Minimum > startingHp);
+            Assert.Equal(startingCure - 1, healed.GetMagicCount(row, 21));
+            Assert.Equal(original.Economy!.Items, session.State.Economy!.Items);
+            Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+            Assert.Null(world.Battle);
+            for (int step = 0; step < 384 && world?.Battle is null; step++)
+            {
+                controller.Advance(1);
+                Assert.True(controller.Error is null, controller.Error);
+            }
+            BattleSession battle = Assert.IsType<BattleSession>(world?.Battle);
+            Assert.Equal(122, battle.EncounterId);
+            int entryHp = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.IsActive).CurrentHp;
+            Assert.True(entryHp > startingHp);
+            for (int step = 0; step < 6_000 && ReferenceEquals(world?.Battle, battle); step++)
+            {
+                controller.Advance(1, active =>
+                {
+                    active.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value);
+                    world!.SynchronizeBattlePresentation();
+                });
+                Assert.True(controller.Error is null, controller.Error);
+            }
+
+            BattleCombatant fighter = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.IsActive);
+            Assert.True(battle.Outcome == BattleOutcome.Victory, $"Native battle outcome {battle.Outcome}, frame {battle.Frame}, HP {fighter.CurrentHp}, status {fighter.NativeStatus0:X}/{fighter.NativeStatus1:X}, entry HP {entryHp}.");
+            Assert.Equal(original.AppliedBattleResultIds.Length + 1, session.State.AppliedBattleResultIds.Length);
+            Assert.All(original.AppliedBattleResultIds, id => Assert.Contains(id, session.State.AppliedBattleResultIds));
+            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native victory from {entryHp} entry HP to {fighter.CurrentHp} HP at battle frame {battle.Frame}.");
+        }
+        finally
+        {
+            world?.Dispose();
+        }
+    }
+
+    [Fact]
     public void APartyWithoutItsStartingGuardianForcesStopsBeforeCombat()
     {
         string directory = TestResources.GameDirectory;
