@@ -29,6 +29,7 @@ public sealed partial class BattleSession
     private readonly HashSet<string> strategicAutoPlayMagicOwners = new(StringComparer.Ordinal);
     private readonly HashSet<string> strategicAutoPlayDrawOwners = new(StringComparer.Ordinal);
     private bool strategicAutoPlayObserving;
+    private bool strategicAutoPlayPrioritizeSurvival;
 
     public static int StrategicAutoPlayActionKey(BattleAbility ability, int action) => ((int)ability << 24) | action;
 
@@ -132,7 +133,7 @@ public sealed partial class BattleSession
                 strategicAutoPlayStocked.Add(entry);
                 strategicAutoPlayStockCapped.Remove(entry);
             }
-            if (definition.DrawOncePerSpell && draw.Added > 0)
+            if ((definition.DrawOncePerSpell || strategicAutoPlayPrioritizeSurvival) && draw.Added > 0)
             {
                 strategicAutoPlayGathered.Add((action.TargetId, action.ActionId));
             }
@@ -154,6 +155,12 @@ public sealed partial class BattleSession
         if (Outcome != BattleOutcome.Active || !NativeEntryReady || Presentation?.UiState.Paused != false)
         {
             return new(BattleInputKind.Tick);
+        }
+        if (!strategicAutoPlayPrioritizeSurvival && allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)))
+        {
+            // A serious status has already threatened the party's ability to act. Keep gathering new rows and GFs without repeating covered stock.
+            strategicAutoPlayPrioritizeSurvival = true;
+            strategicAutoPlayGathered.UnionWith(strategicAutoPlayStocked);
         }
         BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive).ToArray();
         foreach (BattleCombatant enemy in livingEnemies)
