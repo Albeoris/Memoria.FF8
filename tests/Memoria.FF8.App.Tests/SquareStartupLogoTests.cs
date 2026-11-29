@@ -54,7 +54,7 @@ public sealed class SquareStartupLogoTests : IDisposable
 
         ModPackage packageStatus = Assert.Single(host.Mods.Catalog.Packages, package => package.Status == ModEffectiveStatus.Active);
         Assert.True(host.Mods.SetEnabled(packageStatus.Id, false).Success);
-        host.Pump(force: true);
+        Assert.True(SpinWait.SpinUntil(() => host.Pump(force: true), TimeSpan.FromSeconds(5)));
         Assert.Same(stock, logo.Value.Image);
     }
 

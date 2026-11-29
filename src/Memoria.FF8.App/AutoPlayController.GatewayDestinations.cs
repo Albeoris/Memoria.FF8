@@ -56,8 +56,8 @@ internal sealed partial class AutoPlayController
             int.TryParse(route.DestinationVisitKey.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out int expectedStory) && actualStory > expectedStory && actualStory > entryStory;
     }
 
-    private bool CanCorrectNativeStoryArrival(GameWorld world)
+    private bool CanCorrectNativeStoryArrival()
     {
-        return HasNativeStoryArrivalContext(run, session.State) && world.IsAutoPlayNavigationResourceCurrent(run.NavigationReceipts[run.ActiveNavigationKey!]);
+        return HasNativeStoryArrivalContext(run, session.State) && getWorld().IsAutoPlayNavigationResourceCurrent(run.NavigationReceipts[run.ActiveNavigationKey!]);
     }
 }

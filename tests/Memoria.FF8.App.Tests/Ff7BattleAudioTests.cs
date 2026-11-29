@@ -4,6 +4,7 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Audio;
 using Memoria.FF8.Media;
+using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
@@ -15,8 +16,7 @@ public sealed class Ff7BattleAudioTests
     [Fact]
     public void OpeningEnemyActionPublishesItsOriginalSoundThroughTheLiveSceneOnce()
     {
-        string directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR") ?? throw new InvalidOperationException("This installed-resource check requires MEMORIA_FF7_GAME_DIR.");
-        Ff7Installation installation = Ff7Installation.Discover(directory);
+        Ff7Installation installation = InstalledGame();
         using GpuTestDevice device = new();
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), MovieSource);
         scene.StartNewGame();
@@ -78,8 +78,7 @@ public sealed class Ff7BattleAudioTests
     [Fact]
     public void NativeBattleSoundUsesOriginalPcmAndResumesAtCapturedMixerPosition()
     {
-        string directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR") ?? throw new InvalidOperationException("This installed-resource check requires MEMORIA_FF7_GAME_DIR.");
-        Ff7Installation installation = Ff7Installation.Discover(directory);
+        Ff7Installation installation = InstalledGame();
         using GpuTestDevice device = new();
         using Ff7Scene first = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException());
         using Ff7Scene cold = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException());
@@ -119,8 +118,7 @@ public sealed class Ff7BattleAudioTests
     [Fact]
     public void BattleGainReceiptFadesTheResidentVoiceThroughTheSharedAudioClock()
     {
-        string directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR") ?? throw new InvalidOperationException("This installed-resource check requires MEMORIA_FF7_GAME_DIR.");
-        Ff7Installation installation = Ff7Installation.Discover(directory);
+        Ff7Installation installation = InstalledGame();
         using GpuTestDevice device = new();
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException());
         scene.StartNewGame();
@@ -136,6 +134,13 @@ public sealed class Ff7BattleAudioTests
         session.AdvanceAudioClock(TimeSpan.FromSeconds(2));
         Invoke(scene, "ApplyNativeResidentStops");
         Assert.Empty(Channels(scene).Capture(0));
+    }
+
+    private static Ff7Installation InstalledGame()
+    {
+        string? directory = LaunchOptions.ConfiguredFf7GameDirectory;
+        Assert.SkipUnless(directory is not null, "Set MEMORIA_FF7_GAME_DIR to an installed original FINAL FANTASY VII directory.");
+        return Ff7Installation.Discover(directory!);
     }
 
     private static Ff7SoundChannels Channels(Ff7Scene scene) => (Ff7SoundChannels)typeof(Ff7Scene).GetField("soundChannels", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene)!;

@@ -62,7 +62,7 @@ public sealed class NativeMagazineTests
         Assert.Equal("magazine", controller.ScreenId);
         Assert.Equal(new MenuAction("magazine-read", "item-177", Value: "0"), Assert.Single(actions));
         UiView view = controller.BuildView();
-        UiElement page = Assert.Single(Assert.Single(Assert.Single(view.Root.Children).Children).Children);
+        MagazinePageElement page = Assert.Single(Descendants(view.Root).OfType<MagazinePageElement>());
         Assert.Equal("magazine-page", page.Id);
         Assert.Equal(new UiRect(0, 0, view.DesignWidth, view.DesignHeight), page.Bounds);
         Assert.Empty(controller.Entries);
@@ -86,6 +86,18 @@ public sealed class NativeMagazineTests
         Assert.Equal("1", actions.Last().Value);
         controller.Navigate(MenuInput.Cancel);
         Assert.Equal("item-use", controller.ScreenId);
+    }
+
+    private static IEnumerable<UiElement> Descendants(UiElement parent)
+    {
+        foreach (UiElement child in parent.Children)
+        {
+            yield return child;
+            foreach (UiElement descendant in Descendants(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 
     [Fact]

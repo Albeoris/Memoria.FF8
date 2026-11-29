@@ -202,7 +202,7 @@ public sealed class GameplaySaveConfiguredLoadTests
     public void Complete_legacy_startup_does_not_open_unneeded_game_or_mod_sources()
     {
         string path = Path.Combine(Path.GetTempPath(), "Memoria.FF8-legacy-startup-" + Guid.NewGuid().ToString("N"));
-        GameState original = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field };
+        GameState original = PlayerStateInitializationTests.CompleteCheckpoint();
         try
         {
             new GameSession(original).Save(path, compact: true);

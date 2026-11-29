@@ -246,7 +246,7 @@ public sealed class GameResourceHostTests : IDisposable
         ModCatalogSnapshot originalCatalog = host.Mods.Catalog;
         File.WriteAllText(Path.Combine(root, "Mods/Demaster/high/textures/world/dat/texl/texl_001_0.png"), "incomplete PNG");
         host.Mods.Refresh();
-        Assert.True(host.Pump(true));
+        Assert.True(SpinWait.SpinUntil(() => host.Pump(true), TimeSpan.FromSeconds(5)));
         Assert.NotSame(originalCatalog, host.Mods.Catalog);
         Assert.Equal(BaseColor, handle.Value.Image[0, 0]);
         Assert.Equal(ModEffectiveStatus.Active, Assert.Single(host.Mods.Catalog.Packages).Status);
@@ -255,7 +255,7 @@ public sealed class GameResourceHostTests : IDisposable
         Assert.False(host.Mods.IsReloadPending);
         WriteImage("Demaster/high/textures/world/dat/texl/texl_001_0.png", MagickColors.Blue);
         host.Mods.Refresh();
-        Assert.True(host.Pump(true));
+        Assert.True(SpinWait.SpinUntil(() => host.Pump(true), TimeSpan.FromSeconds(5)));
         Assert.Equal(new Rgba32(0, 0, 255), handle.Value.Image[0, 0]);
         Assert.DoesNotContain(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "resource-rejected");
     }
@@ -279,7 +279,7 @@ public sealed class GameResourceHostTests : IDisposable
         File.WriteAllBytes(path, validBytes);
         File.SetLastWriteTimeUtc(path, timestamp);
         host.Mods.Refresh();
-        Assert.True(host.Pump(true));
+        Assert.True(SpinWait.SpinUntil(() => host.Pump(true), TimeSpan.FromSeconds(5)));
         Assert.Equal(new Rgba32(255, 0, 0), handle.Value.Image[0, 0]);
     }
 

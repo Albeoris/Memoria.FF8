@@ -13,13 +13,15 @@ public sealed class BattleSoundFeedbackTests
         List<MenuSound> sounds = [];
         hud.SoundRequested += sounds.Add;
         hud.Navigate(MenuInput.Cancel);
+        Assert.Empty(sounds);
         hud.Attack();
-        hud.SelectTarget("other", false);
-        hud.SelectTarget("other", false);
+        hud.Navigate(MenuInput.Right);
+        string selectedTarget = Assert.IsType<BattleCombatant>(hud.SelectedTarget).Id;
+        hud.SelectTarget(selectedTarget, false);
         hud.Navigate(MenuInput.Cancel);
         hud.Attack();
         hud.SelectTarget("other", true);
-        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.Move, MenuSound.Cancel, MenuSound.Confirm, MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.Move, MenuSound.Cancel, MenuSound.Confirm, MenuSound.Move, MenuSound.Confirm }, sounds);
         Assert.Single(battle.QueuedActions);
     }
 }

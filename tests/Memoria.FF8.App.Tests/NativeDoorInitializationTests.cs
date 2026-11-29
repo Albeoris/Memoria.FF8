@@ -14,7 +14,7 @@ public sealed class NativeDoorInitializationTests
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(5)]
-    public void Original_layout_mid_init_save_finishes_with_preserved_loader_proof(int frame)
+    public void Original_layout_saves_before_and_after_initialization_preserve_loader_proof(int frame)
     {
         byte[] source = DoorProgram(DelayedLine(), []);
         EventEngine original = Engine(source);
@@ -23,9 +23,9 @@ public sealed class NativeDoorInitializationTests
             original.Step();
         }
         JsonElement snapshot = original.Capture();
-        Assert.Null(original.Scene.NativeDoorDriverVersion);
-        Assert.Equal(frame == 0 ? NativeFieldInitializationStage.Allocated : NativeFieldInitializationStage.Initializing, original.Scene.NativeFieldInitialization!.Stage);
-        Assert.Equal(frame >= 5, original.Actors[0].NativeSetLineReceipt is not null);
+        Assert.Equal(frame == 0 ? (int?)null : 2, original.Scene.NativeDoorDriverVersion);
+        Assert.Equal(frame == 0 ? NativeFieldInitializationStage.Allocated : NativeFieldInitializationStage.Completed, original.Scene.NativeFieldInitialization!.Stage);
+        Assert.Equal(frame != 0, original.Actors[0].NativeSetLineReceipt is not null);
         EventEngine restored = Engine(source);
         restored.Restore(snapshot);
         Assert.True(JsonElement.DeepEquals(snapshot, restored.Capture()));
@@ -45,7 +45,7 @@ public sealed class NativeDoorInitializationTests
     }
 
     [Fact]
-    public void Unset_native_door_is_disabled_and_legacy_mid_init_does_not_gain_loader_history()
+    public void Unset_native_door_is_disabled_and_legacy_allocation_does_not_gain_loader_history()
     {
         byte[] unset = DoorProgram([], []);
         EventEngine fresh = Engine(unset);
@@ -58,10 +58,12 @@ public sealed class NativeDoorInitializationTests
         Assert.True(JsonElement.DeepEquals(fresh.Capture(), restored.Capture()));
 
         byte[] source = DoorProgram(DelayedLine(), []);
-        EventEngine legacy = Engine(source, false);
-        legacy.Step();
+        EventEngine legacy = Engine(source);
+        JsonNode legacySnapshot = JsonNode.Parse(legacy.Capture().GetRawText())!;
+        legacySnapshot["Scene"]![nameof(SceneEventState.NativeFieldInitialization)] = null;
+        legacySnapshot["Actors"]![0]![nameof(ActorState.MovementSpeed)] = 1000;
         EventEngine resumed = Engine(source);
-        resumed.Restore(legacy.Capture());
+        resumed.Restore(JsonSerializer.SerializeToElement(legacySnapshot));
         for (int index = 0; index < 10; index++)
         {
             resumed.Step();
@@ -73,15 +75,17 @@ public sealed class NativeDoorInitializationTests
     }
 
     [Fact]
-    public void Reached_original_door_script_faults_at_unsupported_opcode_without_hash_admission()
+    public void Reached_original_door_script_preserves_battle_operands_when_native_flag_owner_is_missing()
     {
         byte[] source = DoorProgram(Line(), [(Jsm.Opcode.PSHN_L, 123), (Jsm.Opcode.PSHN_L, 456), (Jsm.Opcode.BATTLE, 0)]);
         EventEngine engine = Engine(source);
+        engine.UseInteractiveBattle = (_, _) => true;
         engine.Step();
         engine.Step();
         Assert.Equal(2, engine.Scene.NativeDoorDriverVersion);
         engine.Scene.NativeDoorPendingEvents!.Add(0, 2);
-        Assert.Throws<EventScriptException>(() => engine.Step());
+        EventScriptException error = Assert.Throws<EventScriptException>(() => engine.Step());
+        Assert.Contains("WORD182", error.Message);
         Assert.Equal((999, 0, 3, "BATTLE"), (engine.LastFault!.FieldId, engine.LastFault.ObjectId, engine.LastFault.ScriptId, engine.LastFault.Opcode));
         JsonElement fiber = Assert.Single(engine.Capture().GetProperty("Fibers").EnumerateArray(), item => !item.GetProperty("Complete").GetBoolean() && item.GetProperty("ScriptId").GetInt32() == 3);
         Assert.Equal(new[] { 456, 123 }, fiber.GetProperty("Stack").EnumerateArray().Select(item => item.GetInt32()));
@@ -125,11 +129,19 @@ public sealed class NativeDoorInitializationTests
         }
     }
 
-    private static EventEngine Engine(byte[] source, bool verified = true)
+    private static EventEngine Engine(byte[] source)
     {
-        var session = new GameSession(new GameState { Scene = SceneKind.Field, FieldId = 999 });
+        GameSession cold = GameSession.CreateColdProcess();
+        GameSession session = new(cold.State with
+        {
+            Scene = SceneKind.Field,
+            FieldId = 999,
+            EventRandom = cold.EventRandom!.ClearSavedStateForNewGame(),
+            WorldControls = NativeWorldControlState.CreateNewGame(),
+            WorldEntryMemory = NativeWorldEntryMemory.CreateNewGame()
+        });
         var engine = new EventEngine(session);
-        engine.LoadField(999, source, [], nativeRuntimeProfile: verified ? NativeFieldRuntimeProfile.FF8En : null);
+        engine.LoadField(999, source, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
         return engine;
     }
 
@@ -148,8 +160,14 @@ public sealed class NativeDoorInitializationTests
         List<(Jsm.Opcode, int)[]> scripts = [];
         for (int local = 0; local < 8; local++)
         {
-            (Jsm.Opcode, int)[] body = local == 0 ? initialization : local == 3 ? facing : [];
-            scripts.Add([(Jsm.Opcode.LBL, local), .. body, (Jsm.Opcode.RET, 0)]);
+            (Jsm.Opcode, int)[] body = local switch
+            {
+                0 => initialization,
+                1 => [(Jsm.Opcode.HALT, 0)],
+                3 => facing,
+                _ => []
+            };
+            scripts.Add([(Jsm.Opcode.LBL, local), .. body, (Jsm.Opcode.RET, local == 0 ? 0 : 8)]);
         }
         const int scriptsOffset = 10;
         const int operationsOffset = 28;

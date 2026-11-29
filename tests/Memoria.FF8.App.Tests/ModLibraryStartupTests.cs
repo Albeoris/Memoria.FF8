@@ -247,13 +247,25 @@ public sealed class ModLibraryStartupTests : IDisposable
     }
 
     [Fact]
-    public void AnotherLiveHostCannotApplyPendingChangesToTheSameRoot()
+    public async Task AnotherLiveHostCannotApplyPendingChangesToTheSameRoot()
     {
+        RemoteModEntry entry = new("synthetic", modId, "Example", "1");
         using GameResourceHost owner = Host();
-        using GameResourceHost second = Host();
-        Assert.Contains(second.Mods.Diagnostics, diagnostic => diagnostic.Code == "library-recovery");
-        Assert.False(second.ModLibrary.View.TargetSupported);
-        Assert.Empty(second.Mods.Catalog.Packages);
+        ModPackageInstallPlan plan = await owner.PackageInstaller.InspectAsync(Package("1", true), entry, Token);
+        ModPackageInstallResult pending = await owner.PackageInstaller.RequestInstallAsync(plan, cancellationToken: Token);
+        Assert.True(pending.RestartRequired);
+
+        using (GameResourceHost second = Host())
+        {
+            Assert.True(second.PackageInstaller.GetStatus(entry)!.RestartRequired);
+            Assert.Empty(second.Mods.Catalog.Packages);
+            Assert.False(Directory.Exists(plan.Destination));
+        }
+
+        owner.Dispose();
+        using GameResourceHost restarted = Host();
+        Assert.True(restarted.PackageInstaller.GetStatus(entry)!.Installed);
+        Assert.Single(restarted.Mods.Catalog.Packages);
     }
 
     [Theory]

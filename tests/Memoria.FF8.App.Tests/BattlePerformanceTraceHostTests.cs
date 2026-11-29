@@ -295,7 +295,7 @@ public sealed class BattlePerformanceTraceHostTests
             Assert.Equal("available", row[columns["battle_gpu_timing_status"]]);
             Assert.True(double.Parse(row[columns["battle_gpu_ms"]], CultureInfo.InvariantCulture) >= 0);
         }
-        if (GraphicsHostReadiness.Backend == "Direct3D11")
+        if (string.Equals(GraphicsHostReadiness.Backend, "Direct3D11", StringComparison.Ordinal))
         {
             Assert.Contains(measuredRows, row => ReadNumber(row, "battle_gpu_ms") > 0);
         }

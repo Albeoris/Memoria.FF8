@@ -57,7 +57,7 @@ public sealed class EffectComponentFrameMeasurementsTests
         EffectComponentFrameMeasurements measurement = new(1000);
         measurement.Begin(5);
         measurement.Presented(10, 8, 9, new(true, 1, 0, 0, 0, 60, 0), new(1, 1, 1, 1, 1));
-        measurement.Presented(30, 25, 29, new(true, 2, 1, 2, 0, 60, 0), new(9, 4, 5, 3, 1));
+        measurement.Presented(30, 25, 29, new(true, 2, 1, 2, 0, 60, 0), new(7, 4, 5, 3, 1));
         measurement.Presented(70, 65, 69, new(true, 3, 2, 8, 1, 60, 0), new(18, 9, 10, 3, 1));
         EffectComponentFrameReport report = measurement.Complete(40);
         DiagnosticPacingSummary pacing = Assert.IsType<DiagnosticPacingSummary>(report.PresentationPacing);

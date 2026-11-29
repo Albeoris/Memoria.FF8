@@ -61,7 +61,7 @@ public sealed class Ff7GuestAbilityUiTests
             Category = "Blue Magic",
             UnsupportedReason = "This action requires a target status contract that is unavailable in the current battle bridge."
         };
-        typeof(Ff7Scene).GetMethod("SelectBattleAction", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [option]);
+        typeof(Ff7Scene).GetMethod("SelectBattleAction", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, [null, 0, option]);
 
         Assert.Same(option, typeof(Ff7Scene).GetField("unavailableBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
         Assert.Null(typeof(Ff7Scene).GetField("selectedBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
@@ -104,17 +104,20 @@ public sealed class Ff7GuestAbilityUiTests
         Assert.Equal((ushort)0x10, option.ValidTargets);
         Assert.Equal((ushort)0x30, option.CandidateTargets);
         Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
+        Set("envelope", new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
+        Set("battleMagicCastCount", 1);
         Set("selectedBattleCommand", option);
-        Set("battleTargetIndex", group ? 0 : 1);
+        var selectedTarget = TargetIdentity(group ? 4 : 5);
+        Set("highlightedBattleTarget", selectedTarget);
         Set("semanticInput", new InputFrame(0, 0, true, false, false, false));
         string before = JsonSerializer.Serialize(battle.Capture());
 
-        Invoke("ReadBattleCommand", battle, 0);
+        Invoke("ReadBattleCommand", battle, 0, false);
 
         Ff7BattleCommandOption blocked = Assert.IsType<Ff7BattleCommandOption>(Get("unavailableBattleCommand"));
         Assert.Equal(TargetProbe.Reason, blocked.UnsupportedReason);
         Assert.Same(option, Get("selectedBattleCommand"));
-        Assert.Equal(group ? 0 : 1, Get("battleTargetIndex"));
+        Assert.Equal(selectedTarget, Get("highlightedBattleTarget"));
         Assert.Equal(before, JsonSerializer.Serialize(battle.Capture()));
         Assert.Equal(4, guest.MagicStock(TargetProbe.Ability));
         Set("semanticInput", new InputFrame(0, 0, false, true, false, false));
@@ -125,9 +128,9 @@ public sealed class Ff7GuestAbilityUiTests
         Assert.Equal(false, Invoke("ReadUnavailableBattleCommand"));
         if (!group)
         {
-            Set("battleTargetIndex", 0);
+            Set("highlightedBattleTarget", TargetIdentity(4));
             Set("semanticInput", new InputFrame(0, 0, true, false, false, false));
-            Invoke("ReadBattleCommand", battle, 0);
+            Invoke("ReadBattleCommand", battle, 0, false);
             Assert.Null(Get("selectedBattleCommand"));
             Ff7BattleQueuedCommand accepted = Assert.Single(battle.Capture().Queue.Ready.OfType<Ff7BattleQueuedCommand>());
             Assert.Equal((ushort)0x10, accepted.TargetMask);
@@ -135,6 +138,7 @@ public sealed class Ff7GuestAbilityUiTests
             Assert.Equal(4, guest.MagicStock(TargetProbe.Ability));
         }
 
+        (int Slot, int Identity) TargetIdentity(int slot) => (slot, battle.Actors.Single(actor => actor.Actor.Slot == slot).Identity);
         void Set(string field, object value) => typeof(Ff7Scene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(scene, value);
         object? Get(string field) => typeof(Ff7Scene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene);
         object? Invoke(string method, params object[] arguments) => typeof(Ff7Scene).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(scene, arguments);

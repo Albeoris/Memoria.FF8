@@ -122,7 +122,9 @@ public sealed class NativeDrawPointParticleTests
         NativeExamTimerState clock = NativeExamTimerState.FromColdProcess().AdvanceCallbacks(NativeTimerCallbackKind.NormalField, 71);
         Assert.Equal(unchecked((byte)(71 * 2 * 2191)), NativeDrawPointParticles.Phase(clock));
         Assert.Throws<NotSupportedException>(() => NativeDrawPointParticles.Phase(NativeExamTimerState.FromReachedSet(0)));
-        Assert.Equal("JThunder", DialogueTextFormatter.Format("{Key 65}Thunder"));
+        DialogueDocument label = DialogueTextFormatter.Parse("{Key 65}Thunder");
+        DialogueLine line = Assert.Single(Assert.Single(label.Pages).Lines);
+        Assert.Collection(line.Runs, marker => Assert.Equal(192, marker.Icon), spell => Assert.Equal("Thunder", spell.Text));
     }
 
     [Fact]

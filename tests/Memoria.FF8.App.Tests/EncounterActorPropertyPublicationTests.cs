@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Text.Json;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -29,17 +30,19 @@ public sealed class EncounterActorPropertyPublicationTests
         Assert.Equal((byte)255, native.NativeStatusAllocation!.Resistances[15]);
         Assert.Equal((byte)0, published.Combatants[1].NativeStatusResistances[15]);
         Assert.Equal((byte)0, published.Combatants[1].NativeTemplate!.NativeStatusAllocation!.Resistances[15]);
-        BattleSession battle = new(published, BattleAtbMode.Normal);
-        BattleEncounterAllocationState batch = battle.BeginEncounterAllocation("fixture.summon", "enemy-0", "fixture/support");
-        foreach (string id in new[] { "enemy-0", batch.ActorIds[0] })
+        BattleSession battle = CreateResolvedSource(published);
+        BattleSession restored = RestoreSource(battle);
+        foreach (BattleSession source in new[] { battle, restored })
         {
-            BattleCombatantSnapshot actor = battle.Capture().Combatants.Single(actor => actor.Id == id);
-            Assert.Equal((byte)0, actor.NativeStatus!.Resistances![15]);
-            Assert.Equal((byte)73, actor.NativeStatus.Resistances[14]);
-            Assert.Equal((byte)73, actor.NativeStatus.Resistances[16]);
+            BattleCombatant original = Assert.Single(source.Combatants, actor => actor.Id == "enemy-0");
+            BattleCombatant copy = PrepareCopy(source);
+            foreach (BattleCombatant actor in new[] { original, copy })
+            {
+                Assert.Equal((byte)0, actor.NativeStatusResistances[15]);
+                Assert.Equal((byte)73, actor.NativeStatusResistances[14]);
+                Assert.Equal((byte)73, actor.NativeStatusResistances[16]);
+            }
         }
-        BattleSession restored = BattleSession.Restore(System.Text.Json.JsonSerializer.Deserialize<BattleSnapshot>(System.Text.Json.JsonSerializer.Serialize(battle.Capture()))!);
-        Assert.Equal((byte)0, restored.Capture().Combatants.Single(actor => actor.Id == batch.ActorIds[0]).NativeStatus!.Resistances![15]);
     }
 
     [Fact]
@@ -63,14 +66,48 @@ public sealed class EncounterActorPropertyPublicationTests
         Assert.Equal(1250, published.Combatants[1].CurrentHp);
         Assert.Equal(1.5, published.EncounterMod!.ActorProperties["fixture/support/stats.maximumHpMultiplier"]);
         published = published with { Combatants = published.Combatants.Select(actor => actor.Id == "enemy-0" ? actor with { CurrentHp = 200 } : actor).ToArray() };
-        BattleSession battle = new(published, BattleAtbMode.Normal);
-        BattleEncounterAllocationState batch = battle.BeginEncounterAllocation("fixture.summon", "enemy-0", "fixture/support");
-        BattleCombatant copy = battle.Combatants.Single(actor => actor.Id == batch.ActorIds[0]);
-        Assert.Equal(1875, copy.MaximumHp);
-        Assert.Equal(1875, copy.CurrentHp);
-        Assert.Equal(200, battle.Combatants.Single(actor => actor.Id == "enemy-0").CurrentHp);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
-        Assert.Equal(1875, restored.Combatants.Single(actor => actor.Id == copy.Id).MaximumHp);
-        Assert.Equal(1875, restored.Combatants.Single(actor => actor.Id == copy.Id).CurrentHp);
+        BattleSession battle = CreateResolvedSource(published);
+        BattleSession restored = RestoreSource(battle);
+        foreach (BattleSession source in new[] { battle, restored })
+        {
+            BattleCombatant copy = PrepareCopy(source);
+            Assert.Equal(1875, copy.MaximumHp);
+            Assert.Equal(1875, copy.CurrentHp);
+            Assert.Equal(200, Assert.Single(source.Combatants, actor => actor.Id == "enemy-0").CurrentHp);
+        }
+    }
+
+    private static BattleSession CreateResolvedSource(BattleDefinition definition)
+    {
+        BattleSession source = new(definition, BattleAtbMode.Normal);
+        BattleCombatant original = Assert.Single(source.Combatants, actor => actor.Id == "enemy-0");
+        original.BindNativeLevel(original.Level);
+        return source;
+    }
+
+    private static BattleSession RestoreSource(BattleSession source)
+    {
+        BattleSnapshot snapshot = JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(source.Capture()))!;
+        return BattleSession.Restore(snapshot);
+    }
+
+    private static BattleCombatant PrepareCopy(BattleSession source)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        MethodInfo prepare = typeof(BattleSession).GetMethod("CreatePreparedHostedActionCandidate", privateInstance)!;
+        BattleSession candidate = Assert.IsType<BattleSession>(prepare.Invoke(source, [source.Capture(), null, null]));
+        BattleEncounterAllocationState batch = candidate.BeginEncounterAllocation("fixture.summon", "enemy-0", "fixture/support");
+        string id = Assert.Single(batch.ActorIds);
+        BattleCombatant copy = Assert.Single(candidate.Combatants, actor => actor.Id == id);
+        Assert.True(copy.NativeAllocationPendingStatistics);
+
+        var (roster, _) = candidate.ReadBattlePresentationPacketBindings();
+        BattleEnemyActorModel owner = Assert.IsType<BattleEnemyActorModel>(candidate.ReadPresentationModelOwner(id));
+        byte sceneSlot = checked((byte)copy.SceneSlot!.Value);
+        NativeBattleModelLifecycleServices services = new(candidate.CaptureModelLifecycleServices(roster).Facts) { Allocation = new(owner, sceneSlot, copy.Hidden) };
+        MethodInfo publish = typeof(BattleSession).GetMethod("ApplyHostedAllocationStatistics", privateInstance)!;
+        publish.Invoke(candidate, [services, new NativeBattleAllocationStatisticsRequested(owner, sceneSlot)]);
+        Assert.False(copy.NativeAllocationPendingStatistics);
+        return copy;
     }
 }

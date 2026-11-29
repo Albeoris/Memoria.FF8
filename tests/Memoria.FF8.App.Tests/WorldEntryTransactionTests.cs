@@ -113,7 +113,8 @@ public sealed class WorldEntryTransactionTests
         Assert.Equal((ushort)273, WorldEntryVariables.Read(departure).StoryWord);
         string before = JsonSerializer.Serialize(departure);
         string missing = Path.Combine(Path.GetTempPath(), "ff8-missing-world-" + Guid.NewGuid().ToString("N"));
-        Assert.Throws<DirectoryNotFoundException>(() => WorldEntryPreflight.Prepare(departure, missing, new WorldTransition(0, 0, 0)));
+        FileNotFoundException unavailable = Assert.Throws<FileNotFoundException>(() => WorldEntryPreflight.Prepare(departure, missing, new WorldTransition(0, 0, 0)));
+        Assert.Contains("world/wmx.obj", unavailable.Message);
         Assert.Equal(before, JsonSerializer.Serialize(departure));
     }
 

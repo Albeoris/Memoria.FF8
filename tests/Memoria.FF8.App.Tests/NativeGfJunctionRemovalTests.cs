@@ -87,7 +87,7 @@ public sealed class NativeGfJunctionRemovalTests
 
     [Theory]
     [InlineData(-1, "0", null)]
-    [InlineData(8, "1", null)]
+    [InlineData(NativeCharacterVitals.ExtendedRecordCount, "1", null)]
     [InlineData(0, "2", null)]
     [InlineData(0, "All", null)]
     [InlineData(0, "0", 1)]

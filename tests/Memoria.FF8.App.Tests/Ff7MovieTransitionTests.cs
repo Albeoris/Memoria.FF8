@@ -27,7 +27,7 @@ public sealed class Ff7MovieTransitionTests
         MoviePresentation surface = (MoviePresentation)RuntimeHelpers.GetUninitializedObject(typeof(MoviePresentation));
         Set(surface, "started", true);
         Set(scene, "movie", surface);
-        Set(scene, "movieSourceIdentity", (session.FieldGeneration, owner.RequestId, owner.PreparedId));
+        Set(scene, "movieSourceIdentity", (session.FieldGeneration, owner.RequestId, owner.PreparedId, session.NativeMovieDisc));
         Set(scene, "movieCompletionPending", true);
 
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromTicks(TimeSpan.TicksPerSecond / 60)), new KeyboardState());

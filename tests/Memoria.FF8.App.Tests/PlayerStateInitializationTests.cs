@@ -14,7 +14,7 @@ public sealed class PlayerStateInitializationTests
         string path = Path.Combine(Path.GetTempPath(), "Memoria.FF8-complete-load-" + Guid.NewGuid().ToString("N"));
         try
         {
-            GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field };
+            GameState state = CompleteCheckpoint();
             new GameSession(state).Save(path, compact: true);
 
             GameState loaded = PlayerStateLoader.Load(path, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
@@ -25,6 +25,16 @@ public sealed class PlayerStateInitializationTests
         {
             File.Delete(path);
         }
+    }
+
+    internal static GameState CompleteCheckpoint()
+    {
+        NativeBattleRetainedMemory retained = NativeBattleRetainedMemory.FromColdProcess();
+        NativeBattleEffectMemory effects = retained.EffectMemory! with
+        {
+            ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(NativeBattleForeignModelGeometry.Identity, 0)
+        };
+        return GameSession.CreateColdProcess(retained with { EffectMemory = effects }).State with { Scene = SceneKind.Field };
     }
 
     [Theory]

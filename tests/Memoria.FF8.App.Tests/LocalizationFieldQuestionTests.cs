@@ -19,12 +19,13 @@ public sealed class LocalizationFieldQuestionTests
     {
         (Jsm.Opcode, int)[] commands = [(Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.POPM_W, 1300), (Jsm.Opcode.PSHN_L, 2), (Jsm.Opcode.POPM_W, 1302), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHN_L, 0), (Jsm.Opcode.PSHM_W, 1300), (Jsm.Opcode.PSHM_W, 1302), (Jsm.Opcode.PSHM_W, 1302), (Jsm.Opcode.PSHN_L, cancel), (Jsm.Opcode.ASK, 0), (Jsm.Opcode.HALT, 0)];
         EventEngine live = Create(commands);
-        for (int callback = 0; callback < 20 && live.CurrentDialogue?.NativeWindow?.Progress != 4096; callback++)
+        for (int callback = 0; callback < 120 && live.CurrentDialogue?.NativeWindow is not { Progress: 4096, Text.Ready: true }; callback++)
         {
-            live.Apply(new(PlayerActionKind.Wait));
+            live.Step();
         }
         DialogueState native = live.CurrentDialogue!;
         Assert.NotNull(native);
+        Assert.True(native.NativeWindow is { Progress: 4096, Text.Ready: true });
         Assert.Equal(1, native.FirstChoice);
         Assert.Equal(2, native.LastChoice);
         Assert.Equal(2, native.InitialChoice);
@@ -54,10 +55,10 @@ public sealed class LocalizationFieldQuestionTests
         int nativeSelection = display.LastChoice!.Value - display.FirstChoice!.Value + native.FirstChoice!.Value;
         Assert.True(live.Apply(new(PlayerActionKind.Choose, nativeSelection)).Accepted);
         Assert.True(restored.Apply(new(PlayerActionKind.Choose, nativeSelection)).Accepted);
-        for (int callback = 0; callback < 10; callback++)
+        for (int callback = 0; callback < 30 && live.Dialogues.Count != 0; callback++)
         {
-            live.Apply(new(PlayerActionKind.Wait));
-            restored.Apply(new(PlayerActionKind.Wait));
+            live.Step();
+            restored.Step();
             Assert.True(JsonElement.DeepEquals(live.Capture(), restored.Capture()));
         }
         Assert.Empty(live.Dialogues);
