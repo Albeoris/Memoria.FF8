@@ -8,16 +8,22 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleEffect314ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, new short[] { 0x168, 0x169 });
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, new short[] { 0x168, 0x169 });
 
     public static NativeBattleEffect314Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> completionFiles)
     {
-        ImmutableArray<NativeBattleEffectFileAsset> expectedFiles = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, completionFiles);
+    }
+
+    public static NativeBattleEffect314Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> completionFiles)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> expectedFiles = ReadFileNames(memory);
         if (completionFiles.IsDefault || completionFiles.Length != expectedFiles.Length || completionFiles.Where((file, index) => file.FileId != expectedFiles[index].FileId || !string.Equals(file.Name, expectedFiles[index].Name, StringComparison.OrdinalIgnoreCase)).Any())
         {
             throw new InvalidDataException("Effect314 completion files disagree with their original file directory.");
         }
-        NativeExecutableMemory memory = new(executable);
         var programs = ImmutableDictionary.CreateBuilder<uint, ImmutableArray<byte>>();
         foreach (uint address in ProgramAddresses)
         {
@@ -57,10 +63,10 @@ public sealed partial class GameAssets
         if (nativeEffect314Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect314ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeEffect314Resources = NativeBattleEffect314ResourcesReader.Read(executable, new("mag313.tim", Read(magic, "mag313.tim").ToImmutableArray()), files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect314ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeEffect314Resources = NativeBattleEffect314ResourcesReader.Read(memory, new("mag313.tim", Read(magic, "mag313.tim").ToImmutableArray()), files);
         }
         return nativeEffect314Resources;
     }
