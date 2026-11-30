@@ -128,7 +128,7 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("The guest presentation has no active host action occurrence.");
         }
-        if (!hasProjectedGuests && (state.Action is { Command.GuestAttack: true } other && other.Command.ActorSlot != guest.ActorSlot || state.Queue.Ready.Any(command => command is { GuestAttack: true } && command.ActorSlot != guest.ActorSlot) || state.Queue.Slots.Any(entry => entry?.Command is { GuestAttack: true } command && command.ActorSlot != guest.ActorSlot)))
+        if (!hasProjectedGuests && (state.Action is { Command.GuestAttack: true } other && other.Command.ActorSlot != guest.ActorSlot || state.PendingGuestDispatch is { } pending && pending.Command.ActorSlot != guest.ActorSlot || state.Queue.Ready.Any(command => command is { GuestAttack: true } && command.ActorSlot != guest.ActorSlot) || state.Queue.Slots.Any(entry => entry?.Command is { GuestAttack: true } command && command.ActorSlot != guest.ActorSlot)))
         {
             throw new InvalidDataException("The saved guest queue belongs to a different host slot.");
         }

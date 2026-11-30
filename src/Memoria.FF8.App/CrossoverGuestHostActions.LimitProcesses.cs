@@ -8,6 +8,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess, IFf7BattleGuestPresentationOnly
 {
+    private const string RetainedCapabilityOnSelection = "Checked on selection";
     private BattleNativeDuelState? mixedDuel;
     private BattleNativeShotState? mixedShot;
     private BattleNativeSlotsRoll? mixedSlots;
@@ -22,6 +23,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private ushort processTarget;
     private bool processActionQueued;
     private bool mixedSlotsAccepted;
+    private bool mixedSlotsChecking;
+    private DuelCapabilitySelection? duelCapabilitySelection;
     private int mixedSlotsRemaining;
     private int acceptedShotDebits;
     private bool shotFireRequested;
@@ -42,6 +45,8 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     private long processClock;
     private long processRemainder;
 
+    private sealed record DuelCapabilitySelection(BattleNativeDuelChoice Choice, BattleNativeDuelState Before, BattleNativeDuelState Selected);
+
     public bool ProcessActive => mixedProcessActive;
     public bool ProcessCancelling => processCancelling;
     public uint AbsoluteAddStatusImmunities => angelWing && host.Actors.Any(actor => actor.Actor.Slot == ActorSlot && actor.Actor.HitPoints > 0) ? Ff7GuestBattleStatuses.ToHostStatuses(0x30, 0x4000) : 0;
@@ -58,10 +63,16 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             {
                 return null;
             }
-            BattleNativeAction action = assets.NativeActions.Single(action => action.Command == 16 && action.ActionId == slots.MagicId);
-            return ProcessActionUnsupportedReason(action);
+            return ProcessActionUnsupportedReason(SlotsCastAction(slots), processUi: true);
         }
     }
+    public bool IsProcessCapabilityChecking(string? reason) => reason == CapabilityPreparing;
+    public string? ProcessCapabilityStatus(string? reason) => reason switch
+    {
+        CapabilityPreparing => "Checking presentation",
+        RetainedCapabilityOnSelection => RetainedCapabilityOnSelection,
+        _ => null
+    };
     public bool SlotsChoosing => mixedProcessActive && mixedSlots is not null && !mixedSlotsAccepted;
     public IReadOnlyList<BattleNativeDuelChoice> DuelProcessChoices => mixedDuel is { Phase: BattleNativeDuelPhase.Ready } duel ? NativeBattleDuelRules.Choices(kit.Limit, duel.MoveSetId, originLimitProgress!.DuelFlags, assets.NativeActions) : [];
     private bool IsProcessInvocation(ushort ability) => ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.NativeAction is null && choice.Command is 11 or 14 or 16 or 19);
@@ -82,7 +93,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     {
         ushort pulse = (ushort)(buttons & ~processButtons);
         processButtons = buttons;
-        if (pulse != 0 && !processCancelling && mixedDuel is { Phase: BattleNativeDuelPhase.Ready, WidgetPhase: 4 } && lastDuelInputTick != host.Tick)
+        if (pulse != 0 && !processCancelling && duelCapabilitySelection is null && mixedDuel is { Phase: BattleNativeDuelPhase.Ready, WidgetPhase: 4 } && lastDuelInputTick != host.Tick)
         {
             pendingDuelPulses.Enqueue(pulse);
             lastDuelInputTick = host.Tick;
@@ -274,6 +285,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
         mixedSlots = NativeBattleSlotsRules.Roll(kit.Limit, kit.Level, crisis, Next(), Next(), Next(), Next());
         mixedSlotsRemaining = mixedSlots.Repetitions;
+        mixedSlotsChecking = false;
         capabilityVersion++;
     }
 
@@ -285,11 +297,18 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         {
             return;
         }
-        if (SlotsCastUnsupportedReason is { } unsupported)
+        if (ProcessActionUnsupportedReason(SlotsCastAction(mixedSlots!), processUi: true, prioritize: true) is { } unsupported)
         {
+            if (IsProcessCapabilityChecking(unsupported))
+            {
+                mixedSlotsChecking = true;
+                return;
+            }
+            mixedSlotsChecking = false;
             ProcessFailure = unsupported;
             return;
         }
+        mixedSlotsChecking = false;
         mixedSlotsAccepted = true;
         SelectProcessAction(16, mixedSlots!.MagicId);
     }
@@ -314,6 +333,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             throw new InvalidDataException("The native Limit input clock moved backwards.");
         }
         processClock = hostTick;
+        if (mixedSlotsChecking && SlotsChoosing && !IsProcessCapabilityChecking(SlotsCastUnsupportedReason))
+        {
+            AcceptProcessSlots();
+        }
         if (mixedShot is not null)
         {
             AdvanceProcessShot(before, hostTick);
@@ -334,6 +357,15 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private void AdvanceProcessDuel(long before, long now)
     {
+        if (duelCapabilitySelection is { } pendingChoice)
+        {
+            if (IsProcessCapabilityChecking(ProcessActionUnsupportedReason(DuelChoiceAction(pendingChoice.Choice), processUi: true, prioritize: true)))
+            {
+                return;
+            }
+            duelCapabilitySelection = null;
+            mixedDuel = TryQueueProcessDuelChoice(pendingChoice.Choice) ? pendingChoice.Selected : ReopenDuelChoice(pendingChoice.Before, pendingChoice.Selected);
+        }
         long callbacks = AdvanceSourceWidgetClock(before, now);
         const int polls = BattlePresentationTiming.NativeUiServicePollsPerCallback;
         bool automatic = (limitOptions!.Value & 2) != 0;
@@ -353,9 +385,15 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                     else
                     {
                         BattleNativeDuelChoice choice = choices.First(candidate => candidate.MoveSetId == selection);
+                        BattleNativeAction action = DuelChoiceAction(choice);
+                        if (ProcessCapabilityStatus(ProcessActionUnsupportedReason(action, processUi: true, prioritize: true)) is not null)
+                        {
+                            duelCapabilitySelection = new(choice, duel, next);
+                            return;
+                        }
                         if (!TryQueueProcessDuelChoice(choice))
                         {
-                            next = next with { MoveSetId = duel.MoveSetId, Selection1D28DEF = 254, Phase = BattleNativeDuelPhase.Ready, WidgetPhase = 4, WidgetRevealQ12 = duel.WidgetRevealQ12, InputRing = duel.InputRing, InputCursor = duel.InputCursor, Ui = duel.Ui };
+                            next = ReopenDuelChoice(duel, next);
                         }
                     }
                 }
@@ -368,6 +406,11 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         }
     }
 
+    private static BattleNativeDuelState ReopenDuelChoice(BattleNativeDuelState before, BattleNativeDuelState selected)
+    {
+        return selected with { MoveSetId = before.MoveSetId, Selection1D28DEF = 254, Phase = BattleNativeDuelPhase.Ready, WidgetPhase = 4, WidgetRevealQ12 = before.WidgetRevealQ12, InputRing = before.InputRing, InputCursor = before.InputCursor, Ui = before.Ui };
+    }
+
     private ushort DrawDuelUiRandom()
     {
         limitUiRandom = limitUiRandom!.Draw(out ushort roll);
@@ -376,7 +419,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private bool TryQueueProcessDuelChoice(BattleNativeDuelChoice choice)
     {
-        BattleNativeAction action = assets.NativeActions.Single(candidate => candidate.Command == (choice.Finisher ? 239 : 241) && candidate.ActionId == choice.ActionId);
+        BattleNativeAction action = DuelChoiceAction(choice);
         if (ProcessActionUnsupportedReason(action) is { } unsupported)
         {
             ProcessFailure = unsupported;
@@ -519,29 +562,59 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     public string? DuelProcessChoiceUnsupportedReason(BattleNativeDuelChoice choice)
     {
-        BattleNativeAction action = assets.NativeActions.Single(action => action.Command == (choice.Finisher ? 239 : 241) && action.ActionId == choice.ActionId);
-        return ProcessActionUnsupportedReason(action);
+        return ProcessActionUnsupportedReason(DuelChoiceAction(choice), processUi: true);
     }
 
-    private string? ProcessActionUnsupportedReason(BattleNativeAction action)
+    private BattleNativeAction DuelChoiceAction(BattleNativeDuelChoice choice) => assets.NativeActions.Single(action => action.Command == (choice.Finisher ? 239 : 241) && action.ActionId == choice.ActionId);
+    private BattleNativeAction SlotsCastAction(BattleNativeSlotsRoll slots) => assets.NativeActions.Single(action => action.Command == 16 && action.ActionId == slots.MagicId);
+
+    private string? ProcessActionUnsupportedReason(BattleNativeAction action, bool processUi = false, bool prioritize = false)
     {
         action = action with { DispatchCommand = action.Command };
+        if (ProcessActionRuleReason(action) is { } reason)
+        {
+            return reason;
+        }
+        if (HasOpenRetainedAction(action))
+        {
+            return null;
+        }
+        int target = ProcessActionTarget(action);
+        if (target < 0)
+        {
+            return "No valid target is available for this native Limit phase.";
+        }
+        if (processUi && capabilityPreparation is not null)
+        {
+            if (preparationProcess != CurrentProcessCapabilityInput())
+            {
+                return CapabilityPreparing;
+            }
+            if (RetainedProcessState(action) is not null)
+            {
+                var key = AbilityCapabilityKey(ProcessKey(action), target, AbilityTargetMask(action, target));
+                return abilityCapabilities.TryGetValue(key, out string? proven) ? proven :
+                    duelCapabilitySelection?.Choice.ActionId == action.ActionId ? CapabilityPreparing : RetainedCapabilityOnSelection;
+            }
+        }
+        return PresentationUnsupportedReason(action, ProcessKey(action), target, prioritize, processUi);
+    }
+
+    private string? ProcessActionRuleReason(BattleNativeAction action)
+    {
         if (NativeBattleLimitLearningRules.SlotsMask(action) != 0 && encounter.LimitLearning.SlotsBefore is null)
         {
             return "Special Slots magic requires the original source learned-spell flags.";
         }
-        BattleNativeAction mechanics = action with { Statuses1 = action.Statuses1 & ~0x2000000u };
-        if (CrossoverBattleAbilityRules.UnsupportedReason(mechanics) is { } unsupported)
-        {
-            return unsupported;
-        }
-        if (action.Command is 237 or 238 or 241 && PresentedFire?.Presentation.Effect is { ServiceComplete: false })
-        {
-            return null;
-        }
+        return CrossoverBattleAbilityRules.UnsupportedReason(action with { Statuses1 = action.Statuses1 & ~0x2000000u });
+    }
+
+    private bool HasOpenRetainedAction(BattleNativeAction action) => action.Command is 237 or 238 or 241 && PresentedFire?.Presentation.Effect is { ServiceComplete: false };
+
+    private int ProcessActionTarget(BattleNativeAction action)
+    {
         byte flags = action.TargetFlags.GetValueOrDefault();
-        int target = NativeBattleLimitRules.IsFixedAllyTarget(flags) ? ActorSlot : host.Actors.FirstOrDefault(actor => AbilityTargetIsLegal(flags, actor.Actor, host.GetOriginSavedStatuses(actor.Actor.Slot)) && ((flags & 0x30) == 0x20 || (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))?.Actor.Slot ?? -1;
-        return target < 0 ? "No valid target is available for this native Limit phase." : PresentationUnsupportedReason(action, ProcessKey(action), target);
+        return NativeBattleLimitRules.IsFixedAllyTarget(flags) ? ActorSlot : host.Actors.FirstOrDefault(actor => AbilityTargetIsLegal(flags, actor.Actor, host.GetOriginSavedStatuses(actor.Actor.Slot)) && ((flags & 0x30) == 0x20 || (actor.Actor.Slot >= 4) == ((flags & 0x40) != 0)))?.Actor.Slot ?? -1;
     }
 
     private ushort SelectProcessTargets(BattleNativeAction action)
@@ -717,6 +790,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
             return;
         }
         processCancelling = true;
+        mixedSlotsChecking = false;
+        duelCapabilitySelection = null;
+        StopRetainedDuelProbe();
         if (mixedShot is { Widget: { } })
         {
             shotCloseRequested = true;
@@ -787,6 +863,9 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
         shotCloseRequested = false;
         mixedSlots = null;
         mixedSlotsAccepted = false;
+        mixedSlotsChecking = false;
+        duelCapabilitySelection = null;
+        StopRetainedDuelProbe();
         angelWingCast = false;
         angelWingFallback = false;
         processAction = null;

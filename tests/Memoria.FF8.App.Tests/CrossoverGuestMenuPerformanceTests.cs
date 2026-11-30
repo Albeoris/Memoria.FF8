@@ -44,6 +44,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         int enemy = -1;
         uint previousHitPoints = 0;
         long acknowledged = 0;
+        long readyAt = 0;
         long lastNativeTick = -1;
         long lastNativeAdvance = 0;
         double longestNativeHold = 0;
@@ -83,7 +84,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 return;
             }
-            if (stage is Stage.Dispatch or Stage.Preparation or Stage.Contact)
+            if (stage != Stage.Entry)
             {
                 Assert.Null(scene.BattleCommandRejectionReason);
                 if (battle.Tick != lastNativeTick)
@@ -104,9 +105,17 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     next = Stage.Menu;
                     break;
                 case Stage.Menu:
+                    if (readyAt == 0 && battle.ReadyPlayer is int ready && battle.GuestVitalsBindings.Any(binding => binding.HostSlot == ready))
+                    {
+                        readyAt = end;
+                    }
                     var command = rows.FirstOrDefault(row => row.Category is { Command: Ff7BattleCommand.Magic } page && page.Name == category && row.Argument is null);
                     if (command.Category is not null)
                     {
+                        Assert.NotEqual(0, readyAt);
+                        double visibleDelay = Stopwatch.GetElapsedTime(readyAt, end).TotalMilliseconds;
+                        TestContext.Current.TestOutputHelper!.WriteLine($"Guest readiness to first visible command rows: {visibleDelay:F2} ms.");
+                        Assert.True(visibleDelay < 500, $"Ready guest waited {visibleDelay:F2} ms to show the command rows.");
                         owner = command.Owner;
                         Assert.Contains(battle.GuestVitalsBindings, binding => binding.HostSlot == owner);
                         Click(command.Bounds);
@@ -165,8 +174,8 @@ public sealed class CrossoverGuestMenuPerformanceTests
         game.Run();
         Assert.Equal(Stage.Done, stage);
         Assert.True(acknowledged > 0);
-        TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary native tick after target click was {longestNativeHold:F2} ms.");
-        Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms after target confirmation.");
+        TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary native tick from entry to contact was {longestNativeHold:F2} ms.");
+        Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms during the encounter.");
         foreach (var group in presents.GroupBy(sample => sample.Stage))
         {
             double[] times = group.Select(sample => sample.Interval).Order().ToArray();
@@ -177,7 +186,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 double medianFps = 1000 / Percentile(0.5);
                 Assert.True(medianFps >= fps * 11d / 12d, $"{group.Key} median fell to {medianFps:F2} FPS at a {fps} FPS cap.");
             }
-            Assert.True(times[^1] < (group.Key == Stage.Entry ? 2500 : 1000), $"Cold {group.Key} blocked presentation for {times[^1]:F2} ms.");
+            Assert.True(times[^1] < (group.Key == Stage.Entry ? 1250 : 500), $"Cold {group.Key} blocked presentation for {times[^1]:F2} ms.");
         }
 
         void Click(UiRect bounds)

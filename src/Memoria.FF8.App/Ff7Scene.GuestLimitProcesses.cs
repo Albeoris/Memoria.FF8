@@ -67,11 +67,19 @@ internal sealed partial class Ff7Scene
         }
         if (guest.SlotsChoosing && guest.SlotsProcess is { } roll)
         {
-            DrawBattleChoices(canvas, theme, layout, textScale, "SLOTS", [new($"{guest.ProcessSlotsName} ×{roll.Repetitions}"), new("Do over"), new("Cast", Unsupported: guest.SlotsCastUnsupportedReason is not null)], mixedSlotsChoice + 1);
+            string? reason = guest.SlotsCastUnsupportedReason;
+            string? status = guest.ProcessCapabilityStatus(reason);
+            DrawBattleChoices(canvas, theme, layout, textScale, "SLOTS", [new($"{guest.ProcessSlotsName} ×{roll.Repetitions}"), new("Do over"), new("Cast", status ?? "", Unsupported: status is null && reason is not null)], mixedSlotsChoice + 1);
         }
         else if (guest.DuelProcess is { Phase: not BattleNativeDuelPhase.Opening, WidgetClosed: false } duel)
         {
-            BattleChoiceRow[] choices = duel.WidgetRevealQ12 == 0 ? [] : guest.DuelProcessChoices.Where(choice => choice.Learned).Select(choice => new BattleChoiceRow(choice.Name, string.Join(" ", choice.Buttons.Select(sharedInput.NativeButtonBindingHint)), guest.DuelProcessChoiceUnsupportedReason(choice) is not null)).ToArray();
+            BattleChoiceRow[] choices = duel.WidgetRevealQ12 == 0 ? [] : guest.DuelProcessChoices.Where(choice => choice.Learned).Select(choice =>
+            {
+                string? reason = guest.DuelProcessChoiceUnsupportedReason(choice);
+                string? status = guest.ProcessCapabilityStatus(reason);
+                string controls = string.Join(" ", choice.Buttons.Select(sharedInput.NativeButtonBindingHint));
+                return new BattleChoiceRow(choice.Name, status is null ? controls : $"{controls} · {status}", Unsupported: status is null && reason is not null);
+            }).ToArray();
             int hundredths = NativeBattleDuelRules.DisplayHundredths(duel.RemainingTimer);
             string time = $"{hundredths / 100}.{hundredths % 100:00}";
             string caption = $"DUEL {time}";

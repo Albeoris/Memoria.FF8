@@ -343,6 +343,15 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("Magic sequences require distinct occupied source slots.");
         }
+        IEnumerable<Ff7BattleQueuedCommand> commands = snapshot.Queue.Ready.OfType<Ff7BattleQueuedCommand>().Concat(snapshot.Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command));
+        if (snapshot.Action is { } action)
+        {
+            commands = commands.Append(action.Command);
+        }
+        if (snapshot.PendingGuestDispatch is { } pending)
+        {
+            commands = commands.Append(pending.Command);
+        }
         foreach (Ff7BattleGuestMagicSequence sequence in snapshot.GuestMagicSequences)
         {
             bool guest = sequence.NativeCommand is null;
@@ -363,22 +372,12 @@ public sealed partial class Ff7BattleSession
             {
                 throw new InvalidDataException("A magic sequence has prepaid casts outside its guest repeats.");
             }
-            IEnumerable<Ff7BattleQueuedCommand> commands = snapshot.Queue.Ready.OfType<Ff7BattleQueuedCommand>().Concat(snapshot.Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command));
-            if (snapshot.Action is { } action)
-            {
-                commands = commands.Append(action.Command);
-            }
             if (commands.Count(command => MatchesMagicSequence(sequence, command)) != 1)
             {
                 throw new InvalidDataException("A saved magic sequence has no unique queued or active action.");
             }
         }
-        IEnumerable<Ff7BattleQueuedCommand> ownedCommands = snapshot.Queue.Ready.OfType<Ff7BattleQueuedCommand>().Concat(snapshot.Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command));
-        if (snapshot.Action is { } currentAction)
-        {
-            ownedCommands = ownedCommands.Append(currentAction.Command);
-        }
-        if (ownedCommands.Any(command => command.MagicSequenceId is { } id && !snapshot.GuestMagicSequences.Any(sequence => sequence.InvocationId == id && MatchesMagicSequence(sequence, command))))
+        if (commands.Any(command => command.MagicSequenceId is { } id && !snapshot.GuestMagicSequences.Any(sequence => sequence.InvocationId == id && MatchesMagicSequence(sequence, command))))
         {
             throw new InvalidDataException("A queued magic continuation has no source occurrence owner.");
         }

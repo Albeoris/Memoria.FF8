@@ -189,30 +189,61 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     internal bool TryPreflightCaptured(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, out string? reason, Func<int, CrossoverNativeForeignTarget>? readGroupForeign, CancellationToken cancellation)
     {
+        using Preflight probe = BeginPreflight(source, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign);
+        reason = probe.Finish(cancellation);
+        return reason is null;
+    }
+
+    internal Preflight BeginPreflight(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign)
+    {
         NativeBattleEffectPresentation? retained = source.Effect?.Fork();
         CrossoverNativeMagicPresentationState probe = source with { Cast = retained is null ? source.Cast : source.Cast with { Model = retained.Source }, Auxiliary = retained is null ? source.Auxiliary : NativeBattleEffectComponentStorage.Fork(source.Auxiliary), Modules = retained is null ? source.Modules : NativeBattleEffectComponentStorage.Fork(source.Modules), Effect = retained, Arena = retained?.Arena ?? source.Arena?.Fork(), Textures = retained?.Memory.Textures ?? NativeBattleEffectComponentStorage.Restore(NativeBattleEffectComponentStorage.Capture(source.Textures)) };
-        CrossoverNativePreflightParticipants participants = new();
-        try
+        return new(probe, (state, participants) => Advance(state, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, participants).State);
+    }
+
+    internal sealed class Preflight(CrossoverNativeMagicPresentationState initial, Func<CrossoverNativeMagicPresentationState, CrossoverNativePreflightParticipants, CrossoverNativeMagicPresentationState> step) : IDisposable
+    {
+        private readonly CrossoverNativePreflightParticipants participants = new();
+        private CrossoverNativeMagicPresentationState probe = initial;
+        private int callbacks;
+        private bool complete;
+        public string? Reason { get; private set; }
+
+        internal string? Finish(CancellationToken cancellation = default)
         {
-            for (int callback = 0; callback < MaximumProbeCallbacks; callback++)
+            Advance(MaximumProbeCallbacks, cancellation);
+            return Reason;
+        }
+
+        internal bool Advance(int budget, CancellationToken cancellation = default)
+        {
+            try
             {
-                cancellation.ThrowIfCancellationRequested();
-                probe = Advance(probe, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, participants).State;
-                if (probe.Complete)
+                for (int count = 0; count < budget && !complete; count++)
                 {
-                    reason = probe.Action?.PresentationOnly == true || probe.PublishedContacts == probe.BoundContacts.Length ? null : "The native presentation did not publish every planned contact occurrence.";
-                    return reason is null;
+                    cancellation.ThrowIfCancellationRequested();
+                    probe = step(probe, participants);
+                    if (probe.Complete)
+                    {
+                        Reason = probe.Action?.PresentationOnly == true || probe.PublishedContacts == probe.BoundContacts.Length ? null : "The native presentation did not publish every planned contact occurrence.";
+                        complete = true;
+                    }
+                    else if (++callbacks == MaximumProbeCallbacks)
+                    {
+                        Reason = $"The native presentation did not complete within {MaximumProbeCallbacks} callbacks using the available host services.";
+                        complete = true;
+                    }
                 }
             }
-            reason = $"The native presentation did not complete within {MaximumProbeCallbacks} callbacks using the available host services.";
-            return false;
+            catch (Exception error) when (error is NotSupportedException or InvalidDataException or InvalidOperationException or OverflowException or ArgumentException)
+            {
+                Reason = error.InnerException is null ? error.Message : $"{error.Message} {error.GetBaseException().Message}";
+                complete = true;
+            }
+            return complete;
         }
-        catch (Exception error) when (error is NotSupportedException or InvalidDataException or InvalidOperationException or OverflowException or ArgumentException)
-        {
-            reason = error.InnerException is null ? error.Message : $"{error.Message} {error.GetBaseException().Message}";
-            return false;
-        }
-        finally
+
+        public void Dispose()
         {
             probe.Effect?.Dispose();
             probe.Arena?.ClearPresentation();

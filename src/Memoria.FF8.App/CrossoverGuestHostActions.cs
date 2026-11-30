@@ -234,7 +234,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     public NativeCharacterVitals WorkingStock => encounter.Working;
     public NativeCrtRandomState CurrentCrtRandom => encounter.CrtRandom;
 
-    public CrossoverGuestActorSnapshot CaptureActor() => new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom);
+    public CrossoverGuestActorSnapshot CaptureActor()
+    {
+        if (mixedSlotsChecking || duelCapabilitySelection is not null)
+        {
+            throw new NotSupportedException("A confirmed native Limit selection cannot be saved while presentation admission is pending.");
+        }
+        return new(fire is { } current ? current with { Presentation = CrossoverNativeMagicPresentation.Capture(current.Presentation) } : null, limitSelection, CaptureLimit(), limitUiRandom);
+    }
 
     public CrossoverGuestHostActionsSnapshot Capture()
     {

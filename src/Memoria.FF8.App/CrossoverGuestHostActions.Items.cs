@@ -202,7 +202,17 @@ internal sealed partial class CrossoverGuestHostActions
             return Task.FromResult<string?>(unsupported);
         }
         ImmutableArray<CrossoverNativeMagicTarget> targets = [new(invocation.TargetSlot, PreparedPresentationContact(original, receipt, ReadPresentationOwner(invocation.TargetSlot)))];
-        return ScheduleDispatchProbe(original, visual.Model, targets, targets, allowSingleTargetGeometry: true, publish: reason => RecordPreparedRejection(original, invocation, item: true, reason));
+        return ScheduleDispatchProbe(original, visual.Model, targets, targets, allowSingleTargetGeometry: true);
+    }
+
+    public void PublishItemPreparationRefusal(Ff7BattleGuestPhysicalHit prepared, string reason)
+    {
+        Ff7BattleGuestInvocation invocation = prepared.PreparedContact!.Invocation;
+        BattleNativeAction original = OriginalItem(invocation.GuestAbility);
+        if (SourceStatusTargetUnsupportedReason(original, invocation.TargetSlot) is null)
+        {
+            RecordPreparedRejection(original, invocation, item: true, reason);
+        }
     }
 
     private BattleNativeAction OriginalItem(ushort item)

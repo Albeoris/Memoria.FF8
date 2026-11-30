@@ -81,7 +81,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Assert.True(battle.SubmitGuestItem(0, 0, 1));
         Assert.Equal(stock - 1, mixed.Actions.ItemStock(1));
         timeout.Restart();
-        while (timeout.Elapsed < TimeSpan.FromSeconds(15) && battle.LastHit is null && battle.GuestAbilityFailure is null)
+        while (timeout.Elapsed < TimeSpan.FromSeconds(15) && battle.LastHit is not { Source: 0, Target: 0, AttackId: 1 } && battle.GuestAbilityFailure is null)
         {
             battle.Advance(waitForCommand: true);
             mixed.PrepareCommandCapabilities();

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -355,15 +356,132 @@ public sealed class Ff7GuestGroupMagicTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Capture_during_guest_preparation_preserves_the_native_prefix_and_sequence_owner(bool pendingTarget)
+    {
+        using Fixture fixture = new(deferred: true, doubleCast: true, nativeDispatchCallback: true);
+        DeferredCompositeProbe guest = Assert.IsType<DeferredCompositeProbe>(fixture.Guest);
+        Ff7BattleSession battle = fixture.Battle;
+        Ff7BattleSnapshot before = battle.Capture();
+        byte beforePersistent = before.AiSaveBank1![0x26C];
+        string beforeJson = JsonSerializer.Serialize(before);
+        Assert.DoesNotContain(nameof(Ff7BattleSnapshot.PendingGuestDispatch), beforeJson, StringComparison.Ordinal);
+        Assert.Equal(0, fixture.Restore(JsonSerializer.Deserialize<Ff7BattleSnapshot>(beforeJson)!).ReadyPlayer);
+        Assert.True(battle.SubmitGuestMagicSequence(0, GroupProbe.Ability, [0x30, 0x30], group: true));
+        guest.BlockNominal = pendingTarget;
+        for (int step = 0; step < 16 && battle.GuestDispatchPreparationSlot is null; step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.Equal(0, battle.GuestDispatchPreparationSlot);
+        Assert.Equal(!pendingTarget, guest.Transaction.Suspended);
+        Ff7BattleSnapshot saved = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
+        Assert.Null(saved.Action);
+        Ff7BattleGuestMagicSequence sequence = Assert.Single(saved.GuestMagicSequences);
+        Ff7BattleQueueEntry reserved = Assert.IsType<Ff7BattleQueueEntry>(saved.PendingGuestDispatch);
+        Assert.Equal(sequence.InvocationId, reserved.Command.MagicSequenceId);
+        Assert.DoesNotContain(saved.Queue.Slots.OfType<Ff7BattleQueueEntry>(), entry => entry.Command.MagicSequenceId == sequence.InvocationId);
+        Assert.Equal(unchecked((byte)(reserved.Sequence + 1)), saved.Queue.ReadSequences[reserved.Command.Priority]);
+        Ff7BattleQueueEntry[] messages = saved.Queue.Slots.OfType<Ff7BattleQueueEntry>().Where(entry => entry.Command is { Callback: 7, CommandId: 0x21 }).ToArray();
+        Assert.NotEmpty(messages);
+        Assert.Equal(before.Random.WordCounter + 1U + (uint)messages.Length, saved.Random.WordCounter); // One presentation escape roll precedes the callbacks.
+        Assert.Equal(unchecked((byte)(beforePersistent + messages.Length)), saved.AiSaveBank1![0x26C]);
+        Assert.Contains(messages, entry => entry.PhysicalSlot == reserved.PhysicalSlot);
+        Assert.Throws<InvalidDataException>(() => fixture.Restore(saved with { PendingGuestDispatch = null }));
+        Assert.Throws<InvalidDataException>(() => fixture.Restore(saved with { PendingGuestDispatch = reserved with { Sequence = unchecked((byte)(reserved.Sequence + 1)) } }));
+        Assert.Throws<InvalidDataException>(() => fixture.Restore(saved with { Queue = Ff7BattleCommandQueue.Enqueue(saved.Queue, reserved.Command) }));
+
+        Ff7BattleSession restored = fixture.Restore(saved);
+        Assert.Null(restored.ReadyPlayer);
+        Assert.Equal(0, restored.GuestDispatchPreparationSlot);
+        DeferredCompositeProbe restoredGuest = new(guest.EncounterId);
+        restored.BindGuestAttack(restoredGuest);
+        guest.BlockNominal = false;
+        guest.Proof.SetResult(null);
+        restoredGuest.Proof.SetResult(null);
+        CompleteFirstCast(battle, guest);
+        CompleteFirstCast(restored, restoredGuest);
+        Ff7BattleSnapshot uninterrupted = battle.Capture();
+        Ff7BattleSnapshot cold = restored.Capture();
+        Assert.Equal(uninterrupted.AiGlobalMemory, cold.AiGlobalMemory);
+        Assert.Equal(uninterrupted.AiSaveBank1, cold.AiSaveBank1);
+        Assert.Equal(uninterrupted.AiSaveBankExtendedDirty, cold.AiSaveBankExtendedDirty);
+        Assert.Equal(uninterrupted.CounterProcessedMask, cold.CounterProcessedMask);
+        Assert.Equal(JsonSerializer.Serialize(uninterrupted.Random), JsonSerializer.Serialize(cold.Random));
+        Assert.Equal(JsonSerializer.Serialize(uninterrupted.Queue), JsonSerializer.Serialize(cold.Queue));
+        Assert.Equal(JsonSerializer.Serialize(uninterrupted.GuestMagicSequences), JsonSerializer.Serialize(cold.GuestMagicSequences));
+        Assert.Null(cold.PendingGuestDispatch);
+        CompleteSequence(battle, guest);
+        CompleteSequence(restored, restoredGuest);
+        uninterrupted = battle.Capture();
+        cold = restored.Capture();
+        Assert.Equal(unchecked((byte)(beforePersistent + 2 * messages.Length)), cold.AiSaveBank1![0x26C]);
+        Assert.Equal(uninterrupted.AiSaveBank1, cold.AiSaveBank1);
+        Assert.Equal(JsonSerializer.Serialize(uninterrupted.Queue), JsonSerializer.Serialize(cold.Queue));
+        Assert.Equal(JsonSerializer.Serialize(uninterrupted.Random), JsonSerializer.Serialize(cold.Random));
+    }
+
+    private static void CompleteSequence(Ff7BattleSession battle, DeferredCompositeProbe guest)
+    {
+        for (int step = 0; step < 96 && (guest.BeginCalls < 2 || battle.Action is not null); step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.Equal(2, guest.BeginCalls);
+        Assert.Equal(2, guest.Stock);
+        Assert.Empty(battle.Capture().GuestMagicSequences);
+        Assert.Null(battle.Action);
+    }
+
+    private static void CompleteFirstCast(Ff7BattleSession battle, DeferredCompositeProbe guest)
+    {
+        for (int step = 0; step < 96 && !guest.Completed; step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.True(guest.Completed);
+        Assert.Equal(1, guest.BeginCalls);
+        Assert.Equal(3, guest.Stock);
+        Assert.Null(battle.GuestAbilityFailure);
+        Assert.NotNull(battle.LastHit);
+    }
+
+    private static SceneFormation WithNativeDispatchCallback(SceneFormation formation)
+    {
+        int enemyId = formation.Enemies.First(enemy => enemy.EnemyId != -1).EnemyId;
+        int prototype = formation.EnemyRewards.ToList().FindIndex(enemy => enemy.EnemyId == enemyId);
+        Assert.InRange(prototype, 0, 2);
+        byte[] raw = formation.RawScene.ToArray();
+        Span<byte> enemyAi = raw.AsSpan(0xE80);
+        enemyAi.Fill(0xFF);
+        const ushort directorySize = 6;
+        const ushort callbackTableSize = 32;
+        BinaryPrimitives.WriteUInt16LittleEndian(enemyAi[(prototype * 2)..], directorySize);
+        BinaryPrimitives.WriteUInt16LittleEndian(enemyAi[(directorySize + 7 * 2)..], callbackTableSize);
+        ReadOnlySpan<byte> callback =
+        [
+            0x60, 0, 0x61, 0x6C, 0x02, 0x95, // Read persistent byte 0x26C into native scratch byte 0x2010.
+            0x11, 0x10, 0x20, 0x01, 0x10, 0x20, 0x60, 1, 0x30, 0x90,
+            0x60, 1, 0x61, 0x6C, 0x02, 0x95, // Write the incremented byte.
+            0x81, 0x91, // Draw and discard one native random word.
+            0x93, 0x21, 0xFF, 0x73 // Enqueue one message.
+        ];
+        callback.CopyTo(enemyAi[(directorySize + callbackTableSize)..]);
+        return formation with { RawScene = raw };
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly Ff7Session original;
         private readonly LgpArchive archive;
         private readonly LgpArchive magic;
+        private readonly Func<Ff7BattleSnapshot?, Ff7BattleSession> create;
         public Ff7BattleSession Battle { get; }
         public GroupProbe Guest { get; }
 
-        public Fixture(bool revive = false, bool allTargets = false, bool restoreMagicPoints = false, bool reprojectTarget = false, ushort reflectedTargets = 0, bool deferred = false)
+        public Fixture(bool revive = false, bool allTargets = false, bool restoreMagicPoints = false, bool reprojectTarget = false, ushort reflectedTargets = 0, bool deferred = false, bool doubleCast = false, bool nativeDispatchCallback = false)
         {
             string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the installed original FFVII resources.");
@@ -373,14 +491,19 @@ public sealed class Ff7GuestGroupMagicTests
             IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
             Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
             SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
+            if (nativeDispatchCallback)
+            {
+                formation = WithNativeDispatchCallback(formation);
+            }
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
             Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+            create = Create;
             Ff7BattleSession initial = Create();
             Guid encounter = Guid.NewGuid();
             if (!restoreMagicPoints)
             {
-                initial.BindGuestVitals(new(encounter, new('A', 64), 0, 0, 0, 0, 486, 486, 6, 14, 24, 17));
+                initial.BindGuestVitals(new(encounter, new('A', 64), 0, 0, 0, 0, 486, 486, 6, 14, 24, 17) { OriginBattleStatuses = doubleCast ? 0x20000u : 0 });
             }
             if (reprojectTarget)
             {
@@ -408,6 +531,8 @@ public sealed class Ff7GuestGroupMagicTests
 
             Ff7BattleSession Create(Ff7BattleSnapshot? saved = null) => new(formation, progress, kernel, executable.NativeMateriaStatModifiers, 1, requestFlags: 4, snapshot: saved, animations: animations);
         }
+
+        public Ff7BattleSession Restore(Ff7BattleSnapshot snapshot) => create(snapshot);
 
         public void Dispose()
         {
@@ -493,10 +618,13 @@ public sealed class Ff7GuestGroupMagicTests
         }
     }
 
-    private sealed class DeferredCompositeProbe(Guid encounter) : GroupProbe(encounter, false, false, false, false), IFf7BattleGuestCompositeActions
+    private sealed class DeferredCompositeProbe(Guid encounter) : GroupProbe(encounter, false, false, false, false), IFf7BattleGuestCompositeActions, IFf7BattleGuestMagic, IFf7BattleGuestAbilities
     {
         public TestPreparation Transaction { get; } = new();
         public TaskCompletionSource<string?> Proof { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool BlockNominal { get; set; }
+        public bool SupportsMagicSequence(ushort ability) => true;
+        public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => BlockNominal;
         public IFf7BattleGuestPreparationTransaction BeginCompositePreparation(ushort ability) => Transaction;
         public Ff7BattleGuestCompositeAction DescribeCompositeAction(ushort ability) => new([new(DescribeMagic(ability))]);
         public string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts) => throw new InvalidOperationException("The test requires the deferred path.");

@@ -93,6 +93,8 @@ public sealed record Ff7BattleSnapshot(long RequestId, int FormationId, byte Lay
     public Ff7BattleGlobalStatusClock? GlobalStatusClock { get; init; }
     public System.Collections.Immutable.ImmutableArray<Ff7BattleGuestMagicSequence> GuestMagicSequences { get; init; } = [];
     public long NextMagicSequenceId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Ff7BattleQueueEntry? PendingGuestDispatch { get; init; }
     public Ff7ResolvedEnemyExtension[]? EnemyExtensions { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? MaximumCharacterLevel { get; init; }
@@ -368,7 +370,7 @@ public sealed partial class Ff7BattleSession
 
     public Ff7BattleSnapshot Capture()
     {
-        return CopySnapshot(state with { Queue = reservedGuestQueue ?? state.Queue, Random = random.Capture() });
+        return CopySnapshot(state with { Random = random.Capture() });
     }
 
     public string Name(int slot)
@@ -403,8 +405,8 @@ public sealed partial class Ff7BattleSession
             if (Outcome != Ff7BattleOutcome.Fighting)
             {
                 ResumeGuestDispatch();
-                reservedGuestQueue = null;
-                GuestDispatchPreparationSlot = null;
+                state = state with { PendingGuestDispatch = null };
+                CancelUnavailableMagicSequences();
                 return;
             }
             state = state with { Tick = checked(state.Tick + 1) };
@@ -414,8 +416,7 @@ public sealed partial class Ff7BattleSession
                 BeginCameraPresentation();
                 if (ResumeGuestDispatch())
                 {
-                    reservedGuestQueue = null;
-                    GuestDispatchPreparationSlot = null;
+                    state = state with { PendingGuestDispatch = null };
                     FinishBattleUpdate(waitForCommand, confirmLimit, escapeHeld, turnBased, presentationDue: true);
                 }
                 else
@@ -560,16 +561,14 @@ public sealed partial class Ff7BattleSession
             return;
         }
         PromoteReadyCommands();
-        Ff7BattleCommandQueueState beforeDispatch = state.Queue;
-        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(beforeDispatch, won || lost ? 1 : 7);
+        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, won || lost ? 1 : 7);
         state = state with { Queue = selection.State };
         if (selection.Entry is { } entry)
         {
             Dispatch(entry.Command);
-            if (HasReservedGuestDispatch)
+            if (HasDeferredGuestProof)
             {
-                reservedGuestQueue = beforeDispatch;
-                GuestDispatchPreparationSlot = entry.Command.ActorSlot;
+                state = state with { PendingGuestDispatch = entry };
             }
         }
         else if (won || lost)
@@ -865,7 +864,6 @@ public sealed partial class Ff7BattleSession
             actor.ParameterStatus?.Validate();
         }
         ValidateEconomySnapshot(snapshot);
-        ValidateGuestMagicSequences(snapshot);
         if (snapshot.TerminalFrames is < 0 or > 49 || snapshot.Messages is { } messages && (messages.Pending is null || messages.Pending.Length > 64 || messages.Pending.Any(entry => entry?.Text is null || entry.Delay > 1 || entry.Remaining > 67)) || snapshot.Action is { } action && (action.Command is null || action.StartedAt < 0 || action.StartedAt > snapshot.Tick || snapshot.Actors.All(actor => actor.Actor.Slot != action.Command.ActorSlot)))
         {
             throw new InvalidDataException("FFVII battle snapshot has an invalid presentation or action cursor.");
@@ -879,6 +877,8 @@ public sealed partial class Ff7BattleSession
             throw new InvalidDataException("FFVII battle snapshot has an unowned guest Attack target cue.");
         }
         snapshot.Queue.Validate();
+        ValidatePendingGuestDispatch(snapshot);
+        ValidateGuestMagicSequences(snapshot);
         ValidateGuestVitalsSnapshot(snapshot);
         ValidateSoundSnapshot(snapshot);
         ValidateSecondaryEffects(snapshot);

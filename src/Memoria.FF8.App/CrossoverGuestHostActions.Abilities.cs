@@ -360,7 +360,7 @@ internal sealed partial class CrossoverGuestHostActions
         return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target, prioritize);
     }
 
-    private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false)
+    private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false, bool processUi = false)
     {
         ushort targets = AbilityTargetMask(original, target);
         var key = AbilityCapabilityKey(ability, target, targets);
@@ -370,7 +370,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (!abilityCapabilities.TryGetValue(key, out string? reason))
         {
-            if (capabilityPreparation is not null && !ProcessActive)
+            if (capabilityPreparation is not null && (!ProcessActive || processUi))
             {
                 if (prioritize)
                 {
@@ -436,27 +436,30 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return "The original caster model is not ready.";
         }
-        CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(host.VisualPlacement(ActorSlot).Position), host.VisualPlacement(ActorSlot).Yaw);
-        bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(target));
-        NativeBattleContactHalf contact = preparedContact ?? NominalContact(original, ReadPresentationOwner(target), zombie);
         try
         {
-            ushort mask = AbilityTargetMask(original, target);
-            int[] slots = host.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot).Order().ToArray();
-            ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (_, index) => contact with { Recipient = index });
-            ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(original, target, targets);
-            CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts);
-            return fireProgram.TryPreflight(state,
-                () => ReadAbilityAnchor(placement, target),
-                () => ReadAbilityTransform(placement, target),
-                CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix),
-                readForeignGeometry is null && encounter.GuestAt(target) is null ? null : () => ReadAbilityForeign(placement, target), out string? reason,
-                readGroupForeign: readForeignGeometry is null && slots.Any(slot => encounter.GuestAt(slot) is null) ? null : slot => ReadAbilityForeign(placement, slot)) ? null : reason;
+            using var probe = BeginAbilityProbe(visual.Model, original, target, preparedContact);
+            return probe.Finish();
         }
         catch (Exception exception) when (exception is NotSupportedException or InvalidDataException or InvalidOperationException or ArgumentException or OverflowException)
         {
             return exception.Message;
         }
+    }
+
+    private CrossoverNativeMagicPresentation.Preflight BeginAbilityProbe(NativeBattleGraphicsModel source, BattleNativeAction original, int target, NativeBattleContactHalf? preparedContact = null)
+    {
+        var hostPlacement = host.VisualPlacement(ActorSlot);
+        CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(hostPlacement.Position), hostPlacement.Yaw);
+        bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(target));
+        NativeBattleContactHalf contact = preparedContact ?? NominalContact(original, ReadPresentationOwner(target), zombie);
+        ushort mask = AbilityTargetMask(original, target);
+        int[] slots = host.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot).Order().ToArray();
+        ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (_, index) => contact with { Recipient = index });
+        ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(original, target, targets);
+        CrossoverNativeMagicPresentationState state = fireProgram.Begin(source, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts);
+        return fireProgram.BeginPreflight(state, () => ReadAbilityAnchor(placement, target), () => ReadAbilityTransform(placement, target), CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix),
+            readForeignGeometry is null && encounter.GuestAt(target) is null ? null : () => ReadAbilityForeign(placement, target), readForeignGeometry is null && slots.Any(slot => encounter.GuestAt(slot) is null) ? null : slot => ReadAbilityForeign(placement, slot));
     }
 
     private static NativeBattleContactHalf NominalContact(BattleNativeAction action, BattleModelOwner owner, bool zombie)

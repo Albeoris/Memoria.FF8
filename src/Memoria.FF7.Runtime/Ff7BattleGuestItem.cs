@@ -16,6 +16,7 @@ public interface IFf7BattleGuestItems
     void PrioritizeItemTargetCapability(ushort item, Ff7BattleGuestAttackTarget target) { }
     string? PrepareItemUnsupportedReason(Ff7BattleGuestPhysicalHit prepared) => null;
     Task<string?>? PrepareItemUnsupportedReasonAsync(Ff7BattleGuestPhysicalHit prepared) => null;
+    void PublishItemPreparationRefusal(Ff7BattleGuestPhysicalHit prepared, string reason) { }
     bool HasOriginItems { get; }
     IReadOnlyList<ushort> ItemIds { get; }
     int ItemStock(ushort item);

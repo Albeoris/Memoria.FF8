@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
@@ -98,6 +99,161 @@ public sealed class Ff7GuestLimitProcessUiTests
         Assert.True(Read(scene));
         Assert.False(provider.ProcessActive);
         Assert.Equal(0, fixture.ProcessHost.ReadyPlayer);
+    }
+
+    [Fact]
+    public async Task Slots_draw_reads_only_the_current_roll_and_a_pending_cast_submits_after_admission()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Slot", 5, 4, nativeProcess: true);
+        fixture.OpenNativeSelection();
+        fixture.SelectSlotsSpell("Fire");
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        using CrossoverGuestCapabilityPreparation preparation = new(TestResources.GameDirectory);
+        provider.EnableCapabilityPreparation(preparation);
+        Ff7Scene scene = Scene(fixture);
+        Assert.Contains("Checking presentation", Draw(scene).Texts);
+        provider.PrepareCommandCapabilities();
+        provider.AcceptProcessSlots();
+        Assert.True(provider.SlotsChoosing);
+        Assert.Null(provider.ProcessFailure);
+        Assert.Throws<NotSupportedException>(() => provider.CaptureActor());
+
+        fixture.SelectSlotsSpell("Rapture");
+        provider.PrepareCommandCapabilities();
+        Assert.DoesNotContain("Checking presentation", Draw(scene).Texts);
+        Assert.NotNull(provider.SlotsCastUnsupportedReason);
+        provider.AcceptProcessSlots();
+        Assert.NotNull(provider.ProcessFailure);
+        provider.ClearProcessFailure();
+        fixture.SelectSlotsSpell("Fire");
+        provider.PrepareCommandCapabilities();
+        provider.AcceptProcessSlots();
+
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        Stopwatch timeout = Stopwatch.StartNew();
+        while (provider.SlotsChoosing && provider.ProcessFailure is null && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            provider.PrepareCommandCapabilities();
+            fixture.ProcessHost.Advance(waitForCommand: true);
+            await Task.Delay(1, stop);
+        }
+        Assert.Null(provider.ProcessFailure);
+        Assert.False(provider.SlotsChoosing);
+        Assert.True(provider.ProcessActive);
+    }
+
+    [Fact]
+    public async Task Duel_finisher_draw_reads_the_worker_proof_with_the_retained_move_set()
+    {
+        using CrossoverCompositeActionTests.Fixture legacy = new("Duel", 1, 4, nativeProcess: true);
+        legacy.OpenNativeSelection();
+        legacy.AdvanceToNativeInput();
+        BattleNativeDuelChoice original = FindDuelChoice(legacy.ProcessProvider, choice => choice.Finisher);
+        string? expected = legacy.ProcessProvider.DuelProcessChoiceUnsupportedReason(original);
+        using CrossoverCompositeActionTests.Fixture fixture = new("Duel", 1, 4, nativeProcess: true);
+        fixture.OpenNativeSelection();
+        fixture.AdvanceToNativeInput();
+        BattleNativeDuelChoice choice = FindDuelChoice(fixture.ProcessProvider, choice => choice.Finisher);
+        Assert.Equal(original.ActionId, choice.ActionId);
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        using CrossoverGuestCapabilityPreparation preparation = new(TestResources.GameDirectory);
+        provider.EnableCapabilityPreparation(preparation);
+        Ff7Scene scene = Scene(fixture);
+        Assert.True(provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)));
+        Assert.Contains(Draw(scene).Texts, text => text.Contains("Checking presentation", StringComparison.Ordinal));
+        long tick = fixture.ProcessHost.Tick;
+        NativeCharacterVitals stock = provider.WorkingStock;
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        Stopwatch timeout = Stopwatch.StartNew();
+        while (provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)) && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            provider.PrepareCommandCapabilities();
+            await Task.Delay(1, stop);
+        }
+        Assert.Equal(expected, provider.DuelProcessChoiceUnsupportedReason(choice));
+        Assert.Equal(tick, fixture.ProcessHost.Tick);
+        Assert.Same(stock, provider.WorkingStock);
+    }
+
+    [Fact]
+    public void Closed_Duel_checks_confirmed_move_across_updates_without_advancing_the_live_owner()
+    {
+        using CrossoverCompositeActionTests.Fixture fixture = new("Duel", 1, 4, nativeProcess: true);
+        fixture.OpenNativeSelection();
+        fixture.AdvanceToNativeInput();
+        CrossoverGuestHostActions provider = fixture.ProcessProvider;
+        Ff7BattleSession host = fixture.ProcessHost;
+        var presented = typeof(CrossoverGuestHostActions).GetProperty("PresentedFire", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        NativeBattleEffectPresentation? effect = null;
+        for (int tick = 0; tick < 1000; tick++)
+        {
+            effect = (presented.GetValue(provider) as CrossoverGuestFireHostState)?.Presentation.Effect;
+            if (effect is { ServiceComplete: true })
+            {
+                break;
+            }
+            host.Advance(waitForCommand: true);
+        }
+        Assert.True(effect?.ServiceComplete);
+        BattleNativeDuelChoice choice = FindDuelChoice(provider, choice => !choice.Finisher && choice.Name == "Dolphin Blow");
+        using CrossoverGuestCapabilityPreparation preparation = new(TestResources.GameDirectory);
+        provider.EnableCapabilityPreparation(preparation);
+        provider.PrepareCommandCapabilities();
+        Assert.Equal("Checked on selection", provider.ProcessCapabilityStatus(provider.DuelProcessChoiceUnsupportedReason(choice)));
+        for (int pulse = 0; pulse < 2 * choice.Buttons.Length - 1; pulse++)
+        {
+            provider.SetProcessButtons((pulse & 1) == 0 ? choice.Buttons[pulse / 2] : (ushort)0);
+            host.Advance(waitForCommand: true);
+        }
+        for (int tick = 0; tick < 32 && !provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)); tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.True(provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)));
+        Assert.Throws<NotSupportedException>(() => provider.CaptureActor());
+        var startTick = host.Tick;
+        var liveSource = effect!.Source;
+        var liveRandom = effect.Random;
+        int updates = 0;
+        while (provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)) && updates < 4096)
+        {
+            provider.PrepareCommandCapabilities();
+            updates++;
+        }
+        Assert.True(updates > 1);
+        Assert.Null(provider.DuelProcessChoiceUnsupportedReason(choice));
+        Assert.Equal(startTick, host.Tick);
+        Assert.Equal(liveRandom, effect.Random);
+        Assert.Same(liveSource, effect.Source);
+        for (int tick = 0; tick < 32 && provider.Invocation?.GuestAbility != (ushort)(0xF100 | choice.ActionId); tick++)
+        {
+            host.Advance(waitForCommand: true);
+        }
+        Assert.Equal((ushort)(0xF100 | choice.ActionId), provider.Invocation?.GuestAbility);
+    }
+
+    private static BattleNativeDuelChoice FindDuelChoice(CrossoverGuestHostActions provider, Func<BattleNativeDuelChoice, bool> desired)
+    {
+        BattleNativeDuelState duel = Assert.IsType<BattleNativeDuelState>(provider.DuelProcess);
+        Queue<byte> moves = new([duel.MoveSetId]);
+        HashSet<byte> visited = [];
+        while (moves.TryDequeue(out byte moveSet))
+        {
+            if (!visited.Add(moveSet))
+            {
+                continue;
+            }
+            Set(provider, "mixedDuel", duel with { MoveSetId = moveSet, WidgetRevealQ12 = 4096 });
+            foreach (BattleNativeDuelChoice choice in provider.DuelProcessChoices.Where(choice => choice.Learned))
+            {
+                if (desired(choice))
+                {
+                    return choice;
+                }
+                moves.Enqueue(choice.MoveSetId);
+            }
+        }
+        throw new InvalidDataException("The requested recipe is unreachable from the original Duel move set.");
     }
 
     private static Ff7Scene Scene(CrossoverCompositeActionTests.Fixture fixture)

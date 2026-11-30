@@ -7,10 +7,10 @@ public sealed partial class Ff7BattleSession
     public ImmutableArray<Ff7BattleGuestCompositeContact> PresentedGuestContacts { get; private set; } = [];
     private DeferredGuestDispatch? deferredGuestDispatch;
     private DeferredGuestTarget? deferredGuestTarget;
-    private Ff7BattleCommandQueueState? reservedGuestQueue;
-    public int? GuestDispatchPreparationSlot { get; private set; }
+    public int? GuestDispatchPreparationSlot => state.PendingGuestDispatch?.Command.ActorSlot;
 
-    private bool HasReservedGuestDispatch => deferredGuestDispatch is not null || deferredGuestTarget is not null;
+    private bool HasDeferredGuestProof => deferredGuestDispatch is not null || deferredGuestTarget is not null;
+    private bool HasReservedGuestDispatch => state.PendingGuestDispatch is not null;
 
     private sealed record DeferredGuestTarget(Func<bool> Pending, Action Retry, Action? Cancel = null);
 
@@ -174,9 +174,23 @@ public sealed partial class Ff7BattleSession
             {
                 target.Cancel?.Invoke();
             }
-            return !HasReservedGuestDispatch;
+            return !HasDeferredGuestProof;
         }
-        if (deferredGuestDispatch is not { } deferred || Outcome == Ff7BattleOutcome.Fighting && !deferred.Proof.IsCompleted)
+        if (deferredGuestDispatch is not { } deferred)
+        {
+            // The queue and native callback state were captured after dispatch. Only the detached proof needs to restart.
+            Ff7BattleQueuedCommand command = state.PendingGuestDispatch!.Command;
+            if (Outcome == Ff7BattleOutcome.Fighting)
+            {
+                TryDispatchGuestAttack(command);
+            }
+            else
+            {
+                CancelGuestItem(command);
+            }
+            return !HasDeferredGuestProof;
+        }
+        if (Outcome == Ff7BattleOutcome.Fighting && !deferred.Proof.IsCompleted)
         {
             return false;
         }
@@ -204,7 +218,24 @@ public sealed partial class Ff7BattleSession
         {
             deferred.Restart();
         }
-        return deferredGuestDispatch is null;
+        return !HasDeferredGuestProof;
+    }
+
+    private static void ValidatePendingGuestDispatch(Ff7BattleSnapshot snapshot)
+    {
+        if (snapshot.PendingGuestDispatch is not { } pending)
+        {
+            return;
+        }
+        Ff7BattleQueuedCommand command = pending.Command;
+        Ff7BattleCommandQueue.ValidateCommand(command);
+        if (snapshot.Action is not null || command is not { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Item } ||
+            (uint)pending.PhysicalSlot >= Ff7BattleCommandQueue.Capacity || snapshot.Queue.ReadSequences[command.Priority] != unchecked((byte)(pending.Sequence + 1)) ||
+            !snapshot.Actors.Any(actor => actor.Actor.Slot == command.ActorSlot) ||
+            (snapshot.GuestSlots is not null || snapshot.GuestVitals is not null) && !snapshot.GetGuestSlotStates().Any(slot => slot.Binding.HostSlot == command.ActorSlot))
+        {
+            throw new InvalidDataException("A saved pending guest dispatch requires its consumed queue entry and occupied source slot.");
+        }
     }
 
     private ImmutableArray<Ff7BattleGuestCompositeContact> PrepareGuestCompositeContacts(Ff7BattleQueuedCommand command, Ff7BattleGuestInvocation invocation, Ff7BattleGuestCompositeAction program, IReadOnlyList<(int Phase, int Hit, ushort Targets)> schedule, Ff7BattleRng candidateRandom)

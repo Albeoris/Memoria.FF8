@@ -93,13 +93,21 @@ public sealed partial class Ff7BattleSession
         Ff7BattleGuestPhysicalHit hit = new(default, new(0, 0, 255, Healing: true), 0) { PreparedContact = new(invocation, sourceVitals, targetVitals, receipt), ItemEffect = effect };
         if (items.PrepareItemUnsupportedReasonAsync(hit) is { } proof)
         {
+            void FinishPreparedProof(string? reason)
+            {
+                if (reason is not null)
+                {
+                    items.PublishItemPreparationRefusal(hit, reason);
+                }
+                Finish(reason);
+            }
             if (proof.IsCompletedSuccessfully)
             {
-                Finish(proof.Result);
+                FinishPreparedProof(proof.Result);
             }
             else
             {
-                deferredGuestDispatch = new(proof, Finish, null, (Ff7BattleActorState[])state.Actors.Clone(), random.Capture(), Retry, () => items.CancelItem(targetSlot, command.GuestAbility));
+                deferredGuestDispatch = new(proof, FinishPreparedProof, null, (Ff7BattleActorState[])state.Actors.Clone(), random.Capture(), Retry, () => items.CancelItem(targetSlot, command.GuestAbility));
             }
             return;
         }
