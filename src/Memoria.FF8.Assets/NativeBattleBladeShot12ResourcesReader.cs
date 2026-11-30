@@ -10,7 +10,11 @@ public static class NativeBattleBladeShot12ResourcesReader
 {
     public static NativeBattleBladeShot12Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBladeShot12Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag011.tim\0")
         {
             throw new InvalidDataException("Blade Shot12 requires its original initializer texture name.");
@@ -28,5 +32,5 @@ public static class NativeBattleBladeShot12ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBladeShot12Resources? nativeBladeShot12Resources;
-    public NativeBattleBladeShot12Resources ReadNativeBladeShot12Resources() => nativeBladeShot12Resources ??= NativeBattleBladeShot12ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBladeShot12Resources ReadNativeBladeShot12Resources() => nativeBladeShot12Resources ??= NativeBattleBladeShot12ResourcesReader.Read(ReadNativeMemory());
 }
