@@ -10,7 +10,11 @@ public static class NativeBattleGatlingGun150ResourcesReader
 {
     public static NativeBattleGatlingGun150Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleGatlingGun150Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag149.tim\0")
         {
             throw new InvalidDataException("Gatling Gun requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattleGatlingGun150ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleGatlingGun150Resources? nativeGatlingGun150Resources;
-    public NativeBattleGatlingGun150Resources ReadNativeGatlingGun150Resources() => nativeGatlingGun150Resources ??= NativeBattleGatlingGun150ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleGatlingGun150Resources ReadNativeGatlingGun150Resources() => nativeGatlingGun150Resources ??= NativeBattleGatlingGun150ResourcesReader.Read(ReadNativeMemory());
 }
