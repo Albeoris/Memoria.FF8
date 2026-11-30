@@ -303,6 +303,10 @@ public sealed partial class BattleSession
                 10 => NativeGunbladeAttack.Damage(EffectiveStat(actor, BattleStatId.Strength), vitality, native.Power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
                 _ => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, native.Power, NextRandomByte())
             };
+            if (nativeContactWorking is { } physicalContact)
+            {
+                physicalContact.ProtectMitigatesDamage = true;
+            }
             if ((statuses & 0x20) != 0)
             {
                 if (damage != 0)

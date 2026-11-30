@@ -1048,7 +1048,13 @@ public sealed partial class BattleSession
     {
         BattleActionPresentation? presented = actionContext ?? resolvingNativeAction ?? ActiveAction;
         BattleAbility ability = presented is not null && presented.ActorId == actorId ? presented.Ability : BattleAbility.Attack;
-        events.Add(new BattleEvent(Frame, kind, actorId, targetId, amount, message, ability) { NativeSequence = presented is not null && presented.ActorId == actorId ? presented.NativeSequence : null, NativeGraphicMagicId = presented?.NativeGraphic?.MagicId, DeferredImpact = deferredImpact || deferringExpandedImpacts && (kind is "Damage" or "Healing") });
+        events.Add(new BattleEvent(Frame, kind, actorId, targetId, amount, message, ability)
+        {
+            NativeSequence = presented is not null && presented.ActorId == actorId ? presented.NativeSequence : null,
+            NativeGraphicMagicId = presented?.NativeGraphic?.MagicId,
+            DeferredImpact = deferredImpact || deferringExpandedImpacts && (kind is "Damage" or "Healing"),
+            ProtectMitigatesDamage = kind == "Damage" && amount > 0 && nativeContactWorking is { ProtectMitigatesDamage: true, CommittingSecondary: false }
+        });
     }
 
     private static void ValidateMode(BattleAtbMode mode)

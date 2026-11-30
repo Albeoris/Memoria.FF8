@@ -306,6 +306,10 @@ public sealed partial class BattleSession
         {
             return urgent;
         }
+        if (lethalPressure && PlanStrategicProtect(ready, livingEnemies) is { } protect)
+        {
+            return protect;
+        }
 
         if (scan is not null)
         {
@@ -365,8 +369,57 @@ public sealed partial class BattleSession
         // With multiple enemies still acting, budget for another such contact before recovery.
         int hits = Math.Min(livingEnemies.Length, 2);
         return hits > 0 && allies.Any(ally => ally.IsActive && ally.IsAlive && ally.CurrentHp < ally.MaximumHp &&
-            events.FindLast(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == ally.Id &&
-                livingEnemies.Any(enemy => enemy.Id == entry.ActorId)) is { } damage && ally.CurrentHp <= (long)damage.Amount * hits);
+            FindLatestStrategicHostileDamage(ally, livingEnemies) is { } damage && ally.CurrentHp <= (long)damage.Amount * hits);
+    }
+
+    private BattleEvent? FindLatestStrategicHostileDamage(BattleCombatant ally, BattleCombatant[] livingEnemies)
+    {
+        return events.FindLast(entry => entry.Kind == "Damage" && entry.Amount > 0 && entry.TargetId == ally.Id && livingEnemies.Any(enemy => enemy.Id == entry.ActorId));
+    }
+
+    private BattleInput? PlanStrategicProtect(BattleCombatant[] ready, BattleCombatant[] livingEnemies)
+    {
+        const uint protect = 0x20;
+        int hits = Math.Min(livingEnemies.Length, 2);
+        BattleActionDefinition? spell = definition.ActionDefinitions.FirstOrDefault(action => action is { Available: true, Ability: BattleAbility.Magic, Allies: true, NativeAction: { AttackType: 2, Power: 0, AppliedBattleStatuses: protect } } && SupportsExpandedAction(action));
+        if (spell is null)
+        {
+            return null;
+        }
+
+        BattleNativeAction native = spell.NativeAction!;
+        foreach (BattleCombatant ally in allies.Where(ally => ally.IsActive && ally.IsAlive && (NativeBattleStatusBits(ally) & protect) == 0))
+        {
+            // Older damage receipts lack the native formula classification and cannot justify an urgent cast.
+            if (FindLatestStrategicHostileDamage(ally, livingEnemies) is not { ProtectMitigatesDamage: true } damage ||
+                ally.CurrentHp > (long)damage.Amount * hits || ally.CurrentHp <= (long)(damage.Amount / 2) * hits || HasPendingStrategicProtect(ally) ||
+                NativeMagicContactBlocked(native, NativeSavedStatusBits(ally), NativeBattleStatusBits(ally)) || NativeActionReflects(ally, native))
+            {
+                continue;
+            }
+            foreach (BattleCombatant actor in ready)
+            {
+                if (CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id) && GetAvailableMagicCasts(actor.Id, spell.Id) > 0 &&
+                    IsValidSelectedActionTarget(actor, spell, ally) && NativeStatusChanceSucceeds(ally, (int)NativeStatusId.Protect - 8, actor.Magic, EffectiveStat(ally, BattleStatId.Spirit), native.StatusAttack, null))
+                {
+                    return StrategicAction(actor, ally, BattleAbility.Magic, spell.Id);
+                }
+            }
+        }
+        return null;
+    }
+
+    private bool HasPendingStrategicProtect(BattleCombatant target)
+    {
+        return ActiveAction is { } active && active.NativeDraw?.Failed != true && Covers(active.Ability, active.ActionId, active.DrawCast, active.NativeAction, active.TargetRequest) ||
+            actions.Any(action => Covers(action.Ability, action.ActionId, action.DrawCast, action.NativeAction, action.TargetRequest));
+
+        bool Covers(BattleAbility ability, int id, bool drawCast, BattleNativeAction? action, BattleTargetRequest request)
+        {
+            BattleAbility effective = ability == BattleAbility.Draw && drawCast ? BattleAbility.Magic : ability;
+            action ??= definition.ActionDefinitions.FirstOrDefault(candidate => candidate.Ability == effective && candidate.Id == id)?.NativeAction;
+            return action is { UsesMagicDamageFormula: true } && (action.AppliedBattleStatuses & 0x20) != 0 && ResolveBattleTargets(request, sampleRandom: false).Contains(target);
+        }
     }
 
     private bool IsSoloFighterTakingHostileDamage()
@@ -801,6 +854,10 @@ public sealed partial class BattleSession
             if (target.LastAttackerId is { } attackerId && byId.TryGetValue(attackerId, out BattleCombatant? attacker) && attacker is { IsPlayer: false, IsActive: true, IsAlive: true })
             {
                 relevantMitigation = target.LastNativeAction?.AttackType switch { 0 => 0x20u, 1 => 0x40u, _ => 0 };
+                if (relevantMitigation == 0x20 && HasPendingStrategicProtect(target))
+                {
+                    relevantMitigation = 0;
+                }
             }
             uint useful = native.AppliedBattleStatuses & (relevantMitigation | (fresh ? beneficial & ~damageMitigation : 0));
             if (fresh && action.Ability == BattleAbility.GuardianForce && native.AppliedBattleStatuses == 0x80 && (NativeBattleStatusBits(target) & 0x80) == 0)

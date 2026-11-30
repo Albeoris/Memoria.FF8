@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -214,6 +215,69 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(true, false, 1100, false, false, false, true)]
+    [InlineData(false, false, 1100, false, false, false, false)]
+    [InlineData(true, true, 1100, false, false, false, false)]
+    [InlineData(true, false, 1700, false, false, false, false)]
+    [InlineData(true, false, 800, false, false, false, false)]
+    [InlineData(true, false, 1100, true, false, false, false)]
+    [InlineData(true, false, 1100, false, true, false, false)]
+    [InlineData(true, false, 1100, false, false, true, false)]
+    public void UrgentProtectUsesOnlyConfirmedPhysicalDamageThatChangesSurvival(bool mitigatable, bool newerMagic, int health, bool alreadyProtected, bool pending, bool spent, bool expected)
+    {
+        BattleSession battle = Prepare(scanKnown: true, defenseSpells: true, pendingStock: true, coveredEnemy: true);
+        BattleCombatant recipient = battle.Combatants[0];
+        recipient.CurrentHp = health;
+        if (alreadyProtected)
+        {
+            recipient.NativeStatus1 = 0x20;
+        }
+        if (pending)
+        {
+            battle.QueueAction("party-0", recipient.Id, BattleAbility.Magic, 29);
+        }
+        BattleEvent contact = new(0, "Damage", "enemy-0", recipient.Id, 800, "Contact") { ProtectMitigatesDamage = mitigatable };
+        BattleEvent roundTrip = Assert.IsType<BattleEvent>(JsonSerializer.Deserialize<BattleEvent>(JsonSerializer.Serialize(contact)));
+        Assert.Equal(mitigatable, roundTrip.ProtectMitigatesDamage);
+        if (!mitigatable)
+        {
+            Assert.DoesNotContain("ProtectMitigatesDamage", JsonSerializer.Serialize(contact));
+        }
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            Events = newerMagic ? [roundTrip, roundTrip with { ProtectMitigatesDamage = false }] : [roundTrip],
+            StrategicActionUses = spent ? [new("party-0", BattleAbility.Magic, 29), new("party-1", BattleAbility.Magic, 29)] : []
+        });
+        Bind(restored);
+
+        BattleInput input = restored.PlanStrategicAutoPlayInput(null);
+        Assert.Equal(expected, input is { Ability: BattleAbility.Magic, ActionId: 29, TargetId: "party-0" });
+    }
+
+    [Theory]
+    [InlineData(1, 24, false)]
+    [InlineData(4, 27, true)]
+    public void RevivingAndCuringDangerousStatusesStillPrecedeUrgentProtect(ushort incapacitation, int expectedId, bool emergency)
+    {
+        BattleSession battle = Prepare(scanKnown: true, defenseSpells: true, pendingStock: true, coveredEnemy: true, rescueSpells: true);
+        battle.Combatants[0].CurrentHp = 1100;
+        battle.Combatants[1].NativeStatus0 = incapacitation;
+        if (incapacitation == 1)
+        {
+            battle.Combatants[1].CurrentHp = 0;
+            battle.Combatants[1].Atb = 0;
+        }
+        BattleSession restored = BattleSession.Restore(battle.Capture() with
+        {
+            Events = [new(0, "Damage", "enemy-0", "party-0", 800, "Contact") { ProtectMitigatesDamage = true }]
+        });
+        Bind(restored);
+
+        BattleInput input = restored.PlanStrategicAutoPlayInput(null);
+        Assert.Equal((BattleAbility.Magic, expectedId, "party-1", emergency), (input.Ability, input.ActionId, input.TargetId, input.StrategicEmergencyCure));
+    }
+
+    [Theory]
     [InlineData(true, 16, 1, BattleAbility.Attack)]
     [InlineData(false, 16, 1, BattleAbility.Draw)]
     [InlineData(true, 17, 1, BattleAbility.Draw)]
@@ -277,14 +341,16 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expectedSpell, input.ActionId);
     }
 
-    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false)
+    private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
         BattleNativeAction scan = NativeAction(2, 50, 1, 40, 12, 0, "Scan");
         BattleNativeAction attack = NativeAction(1, 0, 5, 0, 0, 20, "Attack");
         BattleNativeAction cura = NativeAction(2, 22, 1, 25, 3, 36, "Cura") with { TargetFlags = 0x10 };
-        BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20 };
+        BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20, StatusAttack = 255 };
         BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40 };
+        BattleNativeAction life = NativeAction(2, 24, 1, 27, 5, 0, "Life") with { TargetFlags = 0x11, Statuses0 = 1 };
+        BattleNativeAction esuna = NativeAction(2, 27, 1, 110, 3, 0, "Esuna") with { TargetFlags = 0x10, Statuses0 = 4 };
         List<BattleCombatantDefinition> combatants =
         [
             Ally("party-0"), Ally("party-1"),
@@ -301,19 +367,22 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleDefinition definition = new()
         {
             EncounterId = 142,
+            NativeFieldBattleRules = 0,
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [(scanKnown ? 1u << 16 : 0) | (coveredEnemy ? 1u << secondModel : 0), 0, 0, 0, 0]),
             NativeKnownMagic = new(NativeInputConfiguration.OriginalInitHash, [0, 0]),
             GuardianForces = sharedGuardian ? [new(6, 100, 100, false)] : [],
-            NativeActions = [cast, scan, attack, cura, protect, shell],
+            NativeActions = [cast, scan, attack, cura, protect, shell, life, esuna],
             ActionDefinitions =
             [
                 new(BattleAbility.Magic, 1, "Fire", BattleActionEffect.Native, 0, false, DrawResist: 0) { NativeAction = cast },
                 new(BattleAbility.Magic, 50, "Scan", BattleActionEffect.Scan, 0, false) { NativeAction = scan },
                 new(BattleAbility.Magic, 22, "Cura", BattleActionEffect.Native, 0, true) { NativeAction = cura },
                 new(BattleAbility.Magic, 29, "Protect", BattleActionEffect.Native, 0, true) { NativeAction = protect },
-                new(BattleAbility.Magic, 30, "Shell", BattleActionEffect.Native, 0, true) { NativeAction = shell }
+                new(BattleAbility.Magic, 30, "Shell", BattleActionEffect.Native, 0, true) { NativeAction = shell },
+                new(BattleAbility.Magic, 24, "Life", BattleActionEffect.Revive, 0, true) { NativeAction = life },
+                new(BattleAbility.Magic, 27, "Esuna", BattleActionEffect.Native, 0, true) { NativeAction = esuna }
             ],
             Combatants = [.. combatants]
         };
@@ -329,7 +398,8 @@ public sealed class StrategicBattleResourceLimitsTests
                 Id = id, Name = id, IsPlayer = true, Level = 7, Magic = 12, InitialAtb = BattleSession.AtbMaximum, NativeAttack = attack,
                 MaximumHp = defenseSpells ? 2000 : 100, CurrentHp = defenseSpells ? 2000 : 100,
                 Abilities = id == "party-0" || secondDrawer ? [BattleAbility.Attack, BattleAbility.Magic, BattleAbility.Draw] : [BattleAbility.Attack, BattleAbility.Magic],
-                MagicStocks = defenseSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1)] : [new(1, fire), new(50, 3)]
+                MagicStocks = rescueSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1), new(24, 1), new(27, 1)] :
+                    defenseSpells ? [new(1, fire), new(50, 3), new(29, 1), new(30, 1)] : [new(1, fire), new(50, 3)]
             };
         }
     }
