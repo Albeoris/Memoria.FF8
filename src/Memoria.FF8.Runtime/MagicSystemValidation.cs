@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed partial record NativeCharacterVitals
@@ -6,10 +8,22 @@ public sealed partial record NativeCharacterVitals
     public void ValidateMagicSystemConsistency()
     {
         MagicSystem.Validate(Records.Length);
+        ValidateMagicSystemConsistency(vitalsValidated: false);
+    }
+
+    internal void ValidateWithMagicSystemConsistency()
+    {
+        Validate();
+        ValidateMagicSystemConsistency(vitalsValidated: true);
+    }
+
+    private void ValidateMagicSystemConsistency(bool vitalsValidated)
+    {
         if (!MagicSystem.RequiresMemoriaFormat)
         {
             return;
         }
+        HashSet<int>? sharedStock = null;
         for (int row = 0; row < Records.Length; row++)
         {
             HashSet<int> ids = [];
@@ -19,6 +33,10 @@ public sealed partial record NativeCharacterVitals
                 {
                     throw new InvalidDataException("Saved logical magic bank has invalid or duplicate positive stock.");
                 }
+            }
+            if (row == 0 && MagicSystem.SharedMagicStock)
+            {
+                sharedStock = ids;
             }
         }
         foreach (IGrouping<(int BankId, int SpellId, MagicCastContext Context), MagicCastReservation> group in MagicSystem.Reservations.GroupBy(r => (r.BankId, r.SpellId, r.Context)))
@@ -33,19 +51,37 @@ public sealed partial record NativeCharacterVitals
                 mask |= reservation.TicketMask;
             }
         }
-        if (MagicSystem.SharedMagicStock)
+        if (sharedStock is null)
         {
-            HashSet<int> owners = [];
-            for (int row = 0; row < Records.Length; row++)
+            return;
+        }
+        HashSet<int> owners = [];
+        ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates = default;
+        for (int row = 0; row < Records.Length; row++)
+        {
+            IReadOnlySet<int>? learned = null;
+            byte[] junctions = Records[row].Junction.MagicJunctions;
+            for (int slot = 0; slot < 19; slot++)
             {
-                foreach (int slot in Enumerable.Range(0, 19).Where(slot => Records[row].Junction.MagicJunctions[slot] != 0))
+                byte spell = junctions[slot];
+                if (spell == 0)
                 {
-                    byte spell = Records[row].Junction.MagicJunctions[slot];
-                    if (GetMagicCount(row, spell) == 0 || !JunctionMagicSlotAvailable(row, slot) || !owners.Add(spell))
+                    continue;
+                }
+                if (sharedStock.Contains(spell))
+                {
+                    if (!vitalsValidated)
                     {
-                        throw new InvalidDataException("Saved magic has invalid, depleted or duplicate active Junction ownership.");
+                        Validate();
+                        vitalsValidated = true;
+                    }
+                    learned ??= ReadJunctionLearnedAbilities(row, ref templates);
+                    if (JunctionMagicSlotAvailable(learned, slot) && owners.Add(spell))
+                    {
+                        continue;
                     }
                 }
+                throw new InvalidDataException("Saved magic has invalid, depleted or duplicate active Junction ownership.");
             }
         }
     }

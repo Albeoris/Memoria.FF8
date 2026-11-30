@@ -80,16 +80,7 @@ public static partial class NativeBattleGatlingGun150Controller
 
     public static NativeBattleModulePoolTask CopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < known.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, length);
     }
 
     private static (NativeBattleGatlingGun150Frame Frame, uint Address) RequireAppend(NativeBattleGatlingGun150Frame frame, uint callback)
@@ -110,16 +101,7 @@ public static partial class NativeBattleGatlingGun150Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     public static NativeBattleFileStaging RequireStaging(NativeBattleGatlingGun150Frame frame) => frame.Staging ?? throw new NotSupportedException("Gatling Gun requires its actual addressed temporary memory.");
     public static (NativeBattleGatlingGun150Frame Frame, uint Address) Allocate(NativeBattleGatlingGun150Frame frame, int length)

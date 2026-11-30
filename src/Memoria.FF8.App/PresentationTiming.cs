@@ -129,11 +129,21 @@ internal sealed class PresentationTiming
         return menu ? preferences.MenuFps : battle ? preferences.BattleFps : worldMap ? preferences.WorldFps : preferences.FieldFps;
     }
 
-    public static TimeSpan UpdateStep(double nativeCallbackRate)
+    internal static TimeSpan Ff8UpdateStep(UiPreferences preferences, SceneKind scene, bool menu, bool battle, double nativeCallbackRate)
+    {
+        if (!menu && !battle && scene is SceneKind.Field or SceneKind.WorldMap)
+        {
+            // Sample the remainder between independent native travel callbacks at the display rate.
+            return UpdateStep(FrameLimit(preferences, menu, battle, scene == SceneKind.WorldMap));
+        }
+        return UpdateStep(nativeCallbackRate);
+    }
+
+    public static TimeSpan UpdateStep(double samplesPerSecond)
     {
         // At high battle speeds, a display interval may contain multiple native
         // callbacks. Give the update work budget a chance to yield between them.
-        return nativeCallbackRate > 60 ? TimeSpan.FromTicks(checked((long)(TimeSpan.TicksPerSecond / nativeCallbackRate))) : SimulationStep;
+        return samplesPerSecond > 60 ? TimeSpan.FromTicks(checked((long)(TimeSpan.TicksPerSecond / samplesPerSecond))) : SimulationStep;
     }
 
     public static TimeSpan UpdateWorkBudget(int? frameLimit, bool acceleratedBattle)

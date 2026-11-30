@@ -370,15 +370,7 @@ public static partial class NativeBattleEffect314Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 matrix)
     {
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, matrix.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!matrix.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArena(matrix);
     }
     public static NativeBattleEffectArena TaskView(NativeBattleModulePoolTask task, int offset, int length)
     {
@@ -386,23 +378,7 @@ public static partial class NativeBattleEffect314Controller
     }
     public static NativeBattleModulePoolTask CopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        foreach ((int field, NativeBattleResourcePointer? pointer) in source.EnumerateResourcePointers())
-        {
-            if (field >= 0 && field + 4 <= length)
-            {
-                task = task.WriteResourcePointer(offset + field, pointer ?? throw new NotSupportedException("Effect314 task copies require an observed resource pointer."));
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayloadWithResourcePointers(314, task, offset, source, length);
     }
     public static short Signed(NativeBattleModulePoolTask task, int offset) => unchecked((short)task.ReadWord(offset));
     private static NativeBattleEffect314Frame WithPool(NativeBattleEffect314Frame frame, int index, NativeBattleEffectTaskPool pool) => frame with { Effect = frame.Effect with { Pools = frame.Effect.Pools.SetItem(index, pool) } };

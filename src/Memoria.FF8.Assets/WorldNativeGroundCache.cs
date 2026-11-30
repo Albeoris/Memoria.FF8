@@ -13,7 +13,6 @@ public sealed record WorldNativeGroundResult(WorldGroundSelection? Center, Nativ
 
 public sealed partial class WorldAssets
 {
-    private readonly Dictionary<NativeWorldGroundIdentity, WorldTriangle> nativeGroundPolygons = [];
     private sealed class NativeGroundProbe(int x, int z)
     {
         public int RawX { get; } = x;
@@ -55,18 +54,13 @@ public sealed partial class WorldAssets
         {
             throw new InvalidDataException("Native cached ground source differs from the current original replacement selection.");
         }
-        if (nativeGroundPolygons.TryGetValue(identity, out WorldTriangle? cached))
+        DecodedWorldTerrain decoded = GetDecodedSegment(identity.MapId, expectedSource);
+        WorldTerrainBlock block = decoded.Blocks[identity.BlockIndex];
+        if (identity.PolygonIndex >= block.TriangleCount)
         {
-            return cached;
+            throw new InvalidDataException("Native cached original polygon is absent.");
         }
-        WorldSegment segment = GetSegment(identity.MapId, replacements);
-        if (segment.SourceId != identity.SourceId)
-        {
-            throw new InvalidDataException("Native cached ground source differs from the current original replacement selection.");
-        }
-        WorldTriangle triangle = segment.Triangles.SingleOrDefault(triangle => triangle.NativeBlockIndex == identity.BlockIndex && triangle.NativePolygonIndex == identity.PolygonIndex) ?? throw new InvalidDataException("Native cached original polygon is absent.");
-        nativeGroundPolygons.Add(identity, triangle);
-        return triangle;
+        return decoded.Segment.Triangles[block.FirstTriangle + identity.PolygonIndex];
     }
 
     public void ValidateNativeGroundCache(NativeWorldGroundCacheState state, IReadOnlyDictionary<int, int> replacements)
@@ -302,12 +296,14 @@ public sealed partial class WorldAssets
     {
         int map = cell / 128 / 4 * 32 + cell % 128 / 4;
         int block = cell / 128 % 4 * 4 + cell % 128 % 4;
-        WorldSegment segment = GetSegment(map, replacements);
-        foreach (WorldTriangle triangle in segment.Triangles.Where(triangle => triangle.NativeBlockIndex == block))
+        DecodedWorldTerrain decoded = GetDecodedSegment(map, replacements);
+        WorldTerrainBlock layout = decoded.Blocks[block];
+        for (int polygon = 0; polygon < layout.TriangleCount; polygon++)
         {
+            WorldTriangle triangle = decoded.Segment.Triangles[layout.FirstTriangle + polygon];
             if (WorldAssetReader.TryNativeHeight(triangle, x, z, out int height))
             {
-                yield return new WorldGroundSelection(new NativeWorldGroundIdentity(map, segment.SourceId, block, triangle.NativePolygonIndex), new WorldGround(height, triangle, map));
+                yield return new WorldGroundSelection(new NativeWorldGroundIdentity(map, decoded.Segment.SourceId, block, polygon), new WorldGround(height, triangle, map));
             }
         }
     }

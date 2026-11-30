@@ -54,16 +54,7 @@ public static partial class NativeBattleBreath157Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     public static NativeBattleFileStaging RequireStaging(NativeBattleBreath157Frame frame) => frame.Staging ?? throw new NotSupportedException("Breath requires its actual addressed temporary memory.");
     public static (NativeBattleBreath157Frame Frame, uint Address) Allocate(NativeBattleBreath157Frame frame, int length)

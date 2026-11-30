@@ -101,6 +101,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         using MemoryStream bytes = new();
         stream.CopyTo(bytes);
         effect = new Effect(device, bytes.ToArray());
+        device.DeviceReset += ResetFieldShadowTarget;
     }
 
     public RenderTarget2D Target => target ?? throw new InvalidOperationException("No scene has been rendered.");
@@ -134,6 +135,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         device.Adapter.QueryRenderTargetFormat(device.GraphicsProfile, SurfaceFormat.Color, DepthFormat.Depth24, GraphicsDeviceSettings.SceneMsaaSamples(device), out _, out _, out int multiSampleCount);
         if (workingTarget is null || workingTarget.Width != width || workingTarget.Height != height || workingTarget.MultiSampleCount != multiSampleCount)
         {
+            InvalidateFieldShadow();
             workingTarget?.Dispose();
             workingTarget = new RenderTarget2D(device, width, height, false, SurfaceFormat.Color, DepthFormat.Depth24, multiSampleCount, RenderTargetUsage.PreserveContents);
         }
@@ -734,6 +736,10 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private void UploadTexture(Texture2D texture, PixelImage image)
     {
         using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
+        if (previousShadowTextures.ContainsKey(image))
+        {
+            InvalidateFieldShadow();
+        }
         texture.SetData(image.Pixels);
         long bytes = checked((long)image.Pixels.Length * 4);
         NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, bytes);
@@ -878,7 +884,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         DisposeColorGrade();
         effect.Dispose();
-        fieldShadowTarget?.Dispose();
+        device.DeviceReset -= ResetFieldShadowTarget;
+        ReleaseFieldShadowTarget();
         foreach (BlendState blend in blends.Values)
         {
             blend.Dispose();

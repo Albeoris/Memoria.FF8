@@ -73,16 +73,7 @@ public static partial class NativeBattleReflectBeam135Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     private static NativeBattleFileStaging RequireStaging(NativeBattleReflectBeam135Frame frame) => frame.Staging ?? throw new NotSupportedException("Reflect Beam requires its actual addressed temporary memory.");
     private static (NativeBattleReflectBeam135Frame Frame, uint Address) Allocate(NativeBattleReflectBeam135Frame frame, int length)

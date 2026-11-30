@@ -54,16 +54,7 @@ public static partial class NativeBattleWildCannonBlow156Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     public static NativeBattleFileStaging RequireStaging(NativeBattleWildCannonBlow156Frame frame) => frame.Staging ?? throw new NotSupportedException("Wild Cannon Blow requires its actual addressed temporary memory.");
     public static (NativeBattleWildCannonBlow156Frame Frame, uint Address) Allocate(NativeBattleWildCannonBlow156Frame frame, int length)

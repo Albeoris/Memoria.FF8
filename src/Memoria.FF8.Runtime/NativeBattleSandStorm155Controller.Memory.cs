@@ -54,16 +54,7 @@ public static partial class NativeBattleSandStorm155Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     private static NativeBattleFileStaging RequireStaging(NativeBattleSandStorm155Frame frame) => frame.Staging ?? throw new NotSupportedException("Sand Storm requires its actual addressed temporary memory.");
     private static (NativeBattleSandStorm155Frame Frame, uint Address) Allocate(NativeBattleSandStorm155Frame frame, int length)

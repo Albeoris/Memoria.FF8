@@ -75,16 +75,7 @@ public static partial class NativeBattleGastricJuice128Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     public static NativeBattleFileStaging RequireStaging(NativeBattleGastricJuice128Frame frame) => frame.Staging ?? throw new NotSupportedException("Disolving Acid requires its actual addressed temporary memory.");
     public static (NativeBattleGastricJuice128Frame Frame, uint Address) Allocate(NativeBattleGastricJuice128Frame frame, int length)

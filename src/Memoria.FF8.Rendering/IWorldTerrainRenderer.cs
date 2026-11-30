@@ -6,9 +6,21 @@ public readonly record struct WorldTerrainVertex(Vector3 Position, Vector2 Uv, V
 public readonly record struct Ff7WorldTriangleMetadata(Vector3 Next, Vector3 Last, float Corner);
 
 /// <summary>Immutable geometry in WMX/16 units, retained across camera changes.</summary>
-public sealed class WorldTerrainMesh(WorldTerrainVertex[] vertices)
+public sealed class WorldTerrainMesh
 {
-    public ReadOnlyMemory<WorldTerrainVertex> Vertices { get; } = vertices;
+    public WorldTerrainMesh(WorldTerrainVertex[] vertices) : this(vertices, new object())
+    {
+    }
+
+    internal WorldTerrainMesh(WorldTerrainVertex[] vertices, object cacheIdentity)
+    {
+        Vertices = vertices;
+        CacheIdentity = cacheIdentity;
+    }
+
+    /// <summary>Stable identity for the uploaded vertices, with no reference to their managed storage.</summary>
+    public object CacheIdentity { get; }
+    public ReadOnlyMemory<WorldTerrainVertex> Vertices { get; }
     public ReadOnlyMemory<Ff7WorldTriangleMetadata> Ff7Triangles { get; init; }
 }
 

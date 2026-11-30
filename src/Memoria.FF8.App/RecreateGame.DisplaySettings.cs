@@ -11,11 +11,12 @@ internal sealed partial class RecreateGame
     private TimeSpan acceleratedBattleOverflow;
     private bool CanAdvanceBattleRenderPhase => !focusPaused && !discardFocusElapsed && !updateSave.Paused && !userPaused && !dialogContext.IsBusy && !dialogInputBlocked && pendingCapture is null && battleEntryTransition is null && !capturingControls && !fieldFaulted && !KnownScanReviewOwnsInput && autoPlay?.Paused != true;
 
+    private bool HostMenuOpen => saveMenu.IsOpen || crossoverSetup is not null;
+    private bool UsesFf8MenuFrameLimit => HostMenuOpen || startup.Active || session.State.Scene == SceneKind.Title || gameMenus?.IsOpen == true || battleDebug is not null || world?.ActiveTripleTriad is not null;
+
     private void ApplyDisplaySettings()
     {
-        bool hostMenuOpen = saveMenu.IsOpen || crossoverSetup is not null;
-        bool ff8Menu = hostMenuOpen || startup.Active || session.State.Scene == SceneKind.Title || gameMenus?.IsOpen == true || battleDebug is not null || world?.ActiveTripleTriad is not null;
-        int frameLimit = InFf7 ? ff7Scene!.GetPresentationFrameLimit(uiPreferences, hostMenuOpen) : PresentationTiming.FrameLimit(uiPreferences, ff8Menu, ActiveBattle is not null, session.State.Scene == SceneKind.WorldMap);
+        int frameLimit = InFf7 ? ff7Scene!.GetPresentationFrameLimit(uiPreferences, HostMenuOpen) : PresentationTiming.FrameLimit(uiPreferences, UsesFf8MenuFrameLimit, ActiveBattle is not null, session.State.Scene == SceneKind.WorldMap);
         ApplyPresentationSettings(uiPreferences, frameLimit, InvalidateSceneTargets);
     }
 
@@ -52,8 +53,9 @@ internal sealed partial class RecreateGame
         presentationTiming.RunUpdates(workBudget, () =>
         {
             gameplayClock.Configure(uiPreferences.FastForwardMultiplier, uiPreferences.BattleSpeedPercent);
-            double nativeCallbackRate = ActiveBattle is null ? 0 : BattlePresentationTiming.CallbacksPerSecond * gameplayClock.EffectiveSpeed(session.State.Scene, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
-            return PresentationTiming.UpdateStep(nativeCallbackRate);
+            bool battleActive = ActiveBattle is not null;
+            double nativeCallbackRate = battleActive ? BattlePresentationTiming.CallbacksPerSecond * gameplayClock.EffectiveSpeed(session.State.Scene, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed) : 0;
+            return InFf7 ? PresentationTiming.UpdateStep(nativeCallbackRate) : PresentationTiming.Ff8UpdateStep(uiPreferences, session.State.Scene, UsesFf8MenuFrameLimit, battleActive, nativeCallbackRate);
         }, step =>
         {
             updated = true;

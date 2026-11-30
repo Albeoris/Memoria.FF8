@@ -36,6 +36,10 @@ public sealed class WorldEntryTransactionTests
         Assert.NotNull(host.WorldScene);
         Assert.Same(session.State.World, host.WorldScene.State);
         Assert.False(host.EnsureField());
+        Assert.Null(session.State.DepartingFieldState);
+        GameState committed = session.State;
+        Assert.False(host.EnsureField());
+        Assert.Same(committed, session.State);
         Assert.Throws<InvalidOperationException>(commit);
         host.SetRenderSize(320, 224);
         byte[] initial = host.Render(TimeSpan.Zero);

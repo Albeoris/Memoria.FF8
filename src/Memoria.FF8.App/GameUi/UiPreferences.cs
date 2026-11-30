@@ -133,7 +133,7 @@ internal sealed record UiPreferences
             FieldFps = preferences.FieldFps switch
             {
                 15 => 30,
-                0 or 90 or 120 or 144 or 240 => 60,
+                0 or 90 or 144 or 240 => 60,
                 _ => preferences.FieldFps
             },
             BattleFps = preferences.BattleFps switch
@@ -287,9 +287,9 @@ internal sealed record UiPreferences
         }
         if (key is "Field FPS" or "World FPS")
         {
-            if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int fps) || fps is not (30 or 60))
+            if (!int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int fps) || !ValidTravelFps(fps))
             {
-                throw new ArgumentException($"{key} must be 30 or 60.");
+                throw new ArgumentException($"{key} must be 30, 60 or 120.");
             }
             return key == "Field FPS" ? this with { FieldFps = fps } : this with { WorldFps = fps };
         }
@@ -564,7 +564,9 @@ internal sealed record UiPreferences
         File.Move(temporary, path, true);
     }
 
-    private static bool ValidFps(int fps) => fps is 0 or 15 or 30 or 60 or 90 or 120 or 144 or 240;
+    private static bool ValidTravelFps(int fps) => fps is 30 or 60 or 120;
+
+    private static bool ValidFps(int fps) => fps is 0 or 15 or 30 or 60 or 90 or 144 or 240;
 
     internal static readonly string[] TripleTriadSettingKeys = ["Triple Triad width", "Triple Triad height", "Triple Triad blocked cells", "Triple Triad hand size", "Triple Triad Random redraws", "Triple Triad assistance", "Triple Triad modified Same/Plus"];
 
@@ -608,7 +610,7 @@ internal sealed record UiPreferences
         {
             throw new InvalidDataException("Autosave preferences are outside their supported ranges.");
         }
-        if (!Enum.IsDefined(MenuPresentation) || QuickSaveCount < 1 || FieldFps is not (30 or 60) || WorldFps is not (30 or 60) || BattleFps is not (15 or 60 or 120) || !ValidFps(MenuFps) || MusicVolume is < 0 or > 100 || SoundVolume is < 0 or > 100 || VoiceVolume is < 0 or > 100 || TextScale is not (100 or 125 or 150) || FieldMessageSpeed is < 1 or > 5 || UiFontSize is < 6 or > 48 || DialogueFontSize is < 6 or > 48 || string.IsNullOrWhiteSpace(LegacyUiFontFamily) || ClassicUiFontFamily is not null && string.IsNullOrWhiteSpace(ClassicUiFontFamily) || VectorUiFontFamily is not null && string.IsNullOrWhiteSpace(VectorUiFontFamily) || string.IsNullOrWhiteSpace(DialogueFontFamily) || !Enum.IsDefined(Difficulty) || !Enum.IsDefined(AtbMode) || !Enum.IsDefined(GunbladeMode) || BattlePolicy is not ("ResearchInstantVictory" or "NewGameFullCombat"))
+        if (!Enum.IsDefined(MenuPresentation) || QuickSaveCount < 1 || !ValidTravelFps(FieldFps) || !ValidTravelFps(WorldFps) || BattleFps is not (15 or 60 or 120) || !ValidFps(MenuFps) || MusicVolume is < 0 or > 100 || SoundVolume is < 0 or > 100 || VoiceVolume is < 0 or > 100 || TextScale is not (100 or 125 or 150) || FieldMessageSpeed is < 1 or > 5 || UiFontSize is < 6 or > 48 || DialogueFontSize is < 6 or > 48 || string.IsNullOrWhiteSpace(LegacyUiFontFamily) || ClassicUiFontFamily is not null && string.IsNullOrWhiteSpace(ClassicUiFontFamily) || VectorUiFontFamily is not null && string.IsNullOrWhiteSpace(VectorUiFontFamily) || string.IsNullOrWhiteSpace(DialogueFontFamily) || !Enum.IsDefined(Difficulty) || !Enum.IsDefined(AtbMode) || !Enum.IsDefined(GunbladeMode) || BattlePolicy is not ("ResearchInstantVictory" or "NewGameFullCombat"))
         {
             throw new InvalidDataException("UI presentation preferences are outside their supported ranges.");
         }

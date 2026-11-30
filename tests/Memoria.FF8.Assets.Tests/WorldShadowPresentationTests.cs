@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using Albeoris.Games.FF8.Imaging;
@@ -57,7 +58,7 @@ public sealed class WorldShadowPresentationTests
         type.GetField("focal", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, 100f);
         type.GetField("far", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(renderer, 1000f);
         NativeWorldShadowDraw[] shadows = [new(0, Vector3.Zero, 0, 0)];
-        type.GetMethod("DrawWorldShadows", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [shadows]);
+        type.GetMethod("DrawWorldShadows", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [shadows, null]);
         Assert.Equal(4, capture.Materials.Count);
         Assert.All(capture.Materials, material =>
         {
@@ -91,21 +92,113 @@ public sealed class WorldShadowPresentationTests
             return Activator.CreateInstance(screenVertex, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [x, y, 1f, Vector2.Zero, null, null], null)!;
         }
         PixelImage texture = new(1, 1, [new Rgba32(20, 30, 40, 128)]);
-        type.GetMethod("Raster", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [Vertex(0, 0), Vertex(4, 0), Vertex(0, 4), texture, true, 0, 3, blend, null]);
+        Type rasterTriangle = type.GetNestedType("RasterTriangle", BindingFlags.NonPublic)!;
+        IList queue = (IList)type.GetField("rasterTriangles", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(renderer)!;
+        queue.Add(Activator.CreateInstance(rasterTriangle, Vertex(0, 0), Vertex(4, 0), Vertex(0, 4), texture, true, blend, null, null, Vector3.Zero)!);
+        type.GetMethod("RasterizeStripes", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [3]);
         Assert.Equal(new byte[] { red, green, blue }, pixels.AsSpan(0, 3).ToArray());
         Assert.Equal(new byte[] { 100, 100, 100 }, pixels.AsSpan(15 * 4, 3).ToArray());
         Assert.All(depth, value => Assert.Equal(groundDepth, value));
     }
 
+    [Fact]
+    public void TerrainShadowBoundsSkipDisjointSegmentsWithoutChangingSeamClipping()
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        const float seam = 16384;
+        WorldTerrainRenderer renderer = new(null!, 320, 224);
+        Type type = typeof(WorldTerrainRenderer);
+        type.GetField("view", privateInstance)!.SetValue(renderer, Matrix4x4.CreateLookAt(new Vector3(seam, 10, 20), new Vector3(seam, 0, 0), Vector3.UnitY));
+        type.GetField("focal", privateInstance)!.SetValue(renderer, 100f);
+        type.GetField("far", privateInstance)!.SetValue(renderer, 1000f);
+        Type receiverType = type.GetNestedType("TerrainShadowReceiver", BindingFlags.NonPublic)!;
+        Type receiverList = typeof(List<>).MakeGenericType(receiverType);
+        Type geometryType = type.GetNestedType("TerrainGeometry", BindingFlags.NonPublic)!;
+        MethodInfo draw = type.GetMethod("DrawTerrainShadow", privateInstance)!;
+
+        WorldTriangle left = Terrain(seam - 4, 4);
+        WorldTriangle right = Terrain(0, 4) with { C = new Vector3(0, 1, 4) * 16 };
+        WorldTriangle touching = Terrain(2, 2);
+        CountingTriangles disjoint = new(Terrain(20, 4));
+        (WorldSegment Segment, Vector3 Offset)[] segments =
+        [
+            (new(31, 31, 0, [left]), Vector3.Zero),
+            (new(0, 0, 0, disjoint), new Vector3(seam, 0, 0)),
+            (new(0, 0, 0, [touching]), new Vector3(seam, 0, 0)),
+            (new(0, 0, 0, [right with { TextureFlags = 0x10 }, right]), new Vector3(seam, 0, 0))
+        ];
+        WorldShadowGeometry footprint = new(12,
+        [
+            new(new(new Vector3(seam - 2, 0, -2) * 16, Vector2.Zero), new(new Vector3(seam + 2, 0, -2) * 16, Vector2.UnitX), new(new Vector3(seam, 0, 2) * 16, Vector2.UnitY))
+        ]);
+        PixelImage texture = new(1, 1, [new Rgba32(20, 30, 40, 128)]);
+
+        CaptureTriangles before = Draw(bounded: false);
+        Assert.True(disjoint.Reads > 0);
+        Assert.Contains(before.Draws, triangle => MathF.Min(triangle.A.Position.X, MathF.Min(triangle.B.Position.X, triangle.C.Position.X)) < 160);
+        Assert.Contains(before.Draws, triangle => MathF.Max(triangle.A.Position.X, MathF.Max(triangle.B.Position.X, triangle.C.Position.X)) > 160);
+        disjoint.Reads = 0;
+        CaptureTriangles after = Draw(bounded: true);
+        Assert.Equal(0, disjoint.Reads);
+        Assert.Equal(before.Draws, after.Draws);
+
+        CaptureTriangles Draw(bool bounded)
+        {
+            IList receivers = (IList)Activator.CreateInstance(receiverList)!;
+            foreach ((WorldSegment segment, Vector3 offset) in segments)
+            {
+                (Vector2 Minimum, Vector2 Maximum)? bounds = null;
+                if (bounded)
+                {
+                    object geometry = Activator.CreateInstance(geometryType, segment, new object())!;
+                    Vector3 minimum = (Vector3)geometryType.GetField("Minimum")!.GetValue(geometry)! + offset;
+                    Vector3 maximum = (Vector3)geometryType.GetField("Maximum")!.GetValue(geometry)! + offset;
+                    bounds = (new(minimum.X, minimum.Z), new(maximum.X, maximum.Z));
+                }
+                receivers.Add(Activator.CreateInstance(receiverType, segment, offset, bounds)!);
+            }
+            CaptureTriangles capture = new();
+            renderer.TriangleRenderer = capture;
+            draw.Invoke(renderer, [footprint, texture, receivers]);
+            return capture;
+        }
+
+        static WorldTriangle Terrain(float left, float width)
+        {
+            return new WorldTriangle(new Vector3(left, 0, -4) * 16, new Vector3(left + width, 0, -4) * 16, new Vector3(left + width, 0, 4) * 16, Vector2.Zero, Vector2.UnitX, Vector2.UnitY, 0, 0, 0, 0, 0);
+        }
+    }
+
+    private sealed class CountingTriangles(WorldTriangle triangle) : IReadOnlyList<WorldTriangle>
+    {
+        public int Reads { get; set; }
+        public int Count => 1;
+        public WorldTriangle this[int index]
+        {
+            get
+            {
+                Reads++;
+                return triangle;
+            }
+        }
+        public IEnumerator<WorldTriangle> GetEnumerator()
+        {
+            yield return triangle;
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private sealed class CaptureTriangles : ITriangleRenderer
     {
         public List<TriangleMaterial> Materials { get; } = [];
+        public List<(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Material)> Draws { get; } = [];
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
         }
         public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material)
         {
             Materials.Add(material);
+            Draws.Add((a, b, c, material));
         }
         public void End()
         {

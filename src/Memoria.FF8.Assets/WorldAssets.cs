@@ -42,7 +42,13 @@ public sealed partial class WorldAssets : IDisposable
     private readonly byte[] wmset;
     private readonly int[] sections;
     private readonly WorldMapLocations mapLocations;
-    private readonly Dictionary<(int, int), WorldSegment> segments = [];
+    // A render visits a 9-by-9 window. Keep a full 9-by-32 latitude band
+    // and room for its next row so turns across the map seam reuse terrain.
+    internal const int MaximumLoadedSegments = 10 * Columns;
+    private readonly object terrainGate = new();
+    private readonly Dictionary<(int MapId, int SourceId), LinkedListNode<DecodedWorldTerrain>> segments = [];
+    private readonly LinkedList<DecodedWorldTerrain> recentSegments = new();
+    private byte[]? segmentBuffer;
     private readonly Dictionary<(int, int), PixelImage> textures = [];
     private readonly Dictionary<(int, int), AssetHandle<TextureValue>> textureHandles = [];
     private readonly Dictionary<int, (TimImage Tim, TextureSourceAddress? Alias)> terrainTextureSources = [];
@@ -98,7 +104,16 @@ public sealed partial class WorldAssets : IDisposable
 
     public IReadOnlyList<WorldSpawn> Spawns { get; }
     public IReadOnlyList<WorldSky> Skies { get; }
-    public int LoadedSegmentCount => segments.Count;
+    public int LoadedSegmentCount
+    {
+        get
+        {
+            lock (terrainGate)
+            {
+                return segments.Count;
+            }
+        }
+    }
     public int LoadedTextureCount => textures.Count;
     public FieldModel Squall => GetFootModel(0);
     public WorldFieldEntryReader FieldEntries => fieldEntries ??= ReadFieldEntries();
@@ -177,27 +192,47 @@ public sealed partial class WorldAssets : IDisposable
 
     public WorldSegment GetSegment(int mapId, IReadOnlyDictionary<int, int>? replacements = null)
     {
+        return GetDecodedSegment(mapId, replacements).Segment;
+    }
+
+    private DecodedWorldTerrain GetDecodedSegment(int mapId, IReadOnlyDictionary<int, int>? replacements)
+    {
         ObjectDisposedException.ThrowIf(terrain is null, this);
         ArgumentOutOfRangeException.ThrowIfNegative(mapId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(mapId, Columns * Rows);
-        int sourceId = replacements?.GetValueOrDefault(mapId, mapId) ?? mapId;
-        if (!segments.TryGetValue((mapId, sourceId), out WorldSegment? segment))
-        {
-            ArgumentOutOfRangeException.ThrowIfNegative(sourceId);
-            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(sourceId, 835);
-            segment = WorldAssetReader.ReadSegment(ReadTerrainSegment(sourceId), mapId, sourceId);
-            segments.Add((mapId, sourceId), segment);
-        }
-        return segment;
+        return GetDecodedSegment(mapId, replacements?.GetValueOrDefault(mapId, mapId) ?? mapId);
     }
 
-    private byte[] ReadTerrainSegment(int sourceId)
+    private DecodedWorldTerrain GetDecodedSegment(int mapId, int sourceId)
     {
-        Stream source = terrain ?? throw new ObjectDisposedException(nameof(WorldAssets));
-        source.Seek((long)sourceId * SegmentBytes, SeekOrigin.Begin);
-        byte[] bytes = new byte[SegmentBytes];
-        source.ReadExactly(bytes);
-        return bytes;
+        lock (terrainGate)
+        {
+            Stream source = terrain ?? throw new ObjectDisposedException(nameof(WorldAssets));
+            if (segments.TryGetValue((mapId, sourceId), out LinkedListNode<DecodedWorldTerrain>? node))
+            {
+                if (!ReferenceEquals(node, recentSegments.Last))
+                {
+                    recentSegments.Remove(node);
+                    recentSegments.AddLast(node);
+                }
+                return node.Value;
+            }
+
+            ArgumentOutOfRangeException.ThrowIfNegative(sourceId);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(sourceId, 835);
+            source.Seek((long)sourceId * SegmentBytes, SeekOrigin.Begin);
+            segmentBuffer ??= new byte[SegmentBytes];
+            source.ReadExactly(segmentBuffer);
+            DecodedWorldTerrain decoded = WorldAssetReader.ReadSegment(segmentBuffer, mapId, sourceId);
+            if (segments.Count == MaximumLoadedSegments)
+            {
+                WorldSegment oldest = recentSegments.First!.Value.Segment;
+                segments.Remove((oldest.MapId, oldest.SourceId));
+                recentSegments.RemoveFirst();
+            }
+            segments.Add((mapId, sourceId), recentSegments.AddLast(decoded));
+            return decoded;
+        }
     }
 
     public WorldGround? FindGround(float x, float z, IReadOnlyDictionary<int, int>? replacements = null, float? nearHeight = null)
@@ -318,9 +353,15 @@ public sealed partial class WorldAssets : IDisposable
 
     public void Dispose()
     {
-        Stream? terrainSource = terrain;
-        terrain = null;
-        terrainSource?.Dispose();
+        lock (terrainGate)
+        {
+            Stream? terrainSource = terrain;
+            terrain = null;
+            recentSegments.Clear();
+            segments.Clear();
+            segmentBuffer = null;
+            terrainSource?.Dispose();
+        }
         textureScope.Dispose();
         ownedSource?.Dispose();
     }

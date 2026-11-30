@@ -3,6 +3,7 @@ using System.Numerics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -36,6 +37,69 @@ public sealed class WorldAssetTests
             Assert.True(source.TerrainStream?.CanRead);
         }
         Assert.False(source.TerrainStream?.CanRead);
+    }
+
+    [Fact]
+    public void TerrainResidencyEvictsColdGeometryAndKeepsTheSelectedGroundIdentity()
+    {
+        byte[] terrain = new byte[835 * WorldAssets.SegmentBytes];
+        for (int sourceId = 0; sourceId <= WorldAssets.MaximumLoadedSegments; sourceId++)
+        {
+            WriteEmptySegment(terrain, sourceId, (uint)sourceId);
+        }
+        WriteGroundTriangle(terrain, 0, -250);
+        WriteEmptySegment(terrain, 834, 11);
+        WriteGroundTriangle(terrain, 834, -450);
+        Dictionary<int, int> replacements = new() { [0] = 834 };
+        using TerrainResourceSource source = new(terrain, MinimalWorldSettings());
+        using WorldAssets assets = new(Path.GetTempPath(), new ResourceService(source));
+
+        WorldSegment ordinary = assets.GetSegment(0);
+        WorldSegment replacement = assets.GetSegment(0, replacements);
+        NativeWorldGroundIdentity identity = new(0, 834, 0, 0);
+        WorldTriangle selected = assets.ResolveNativeGroundIdentity(identity, replacements);
+        Assert.Same(Assert.Single(replacement.Triangles), selected);
+        Assert.NotEqual(Assert.Single(ordinary.Triangles).A.Y, selected.A.Y);
+        Assert.Throws<InvalidDataException>(() => assets.ResolveNativeGroundIdentity(identity, new Dictionary<int, int>()));
+        Assert.Throws<InvalidDataException>(() => assets.ResolveNativeGroundIdentity(identity with { PolygonIndex = 1 }, replacements));
+
+        for (int map = 1; map <= WorldAssets.MaximumLoadedSegments; map++)
+        {
+            _ = assets.GetSegment(map);
+            Assert.Same(selected, assets.ResolveNativeGroundIdentity(identity, replacements));
+        }
+
+        Assert.Equal(WorldAssets.MaximumLoadedSegments, assets.LoadedSegmentCount);
+        WorldSegment reloaded = assets.GetSegment(0);
+        Assert.NotSame(ordinary, reloaded);
+        Assert.Equal(ordinary.Triangles, reloaded.Triangles);
+        Assert.Same(replacement, assets.GetSegment(0, replacements));
+        Assert.Equal(1, source.TerrainOpens);
+    }
+
+    [Fact]
+    public void ConcurrentSegmentHitsAndMissesKeepDecodedSourcesIndependent()
+    {
+        byte[] terrain = new byte[835 * WorldAssets.SegmentBytes];
+        for (int sourceId = 0; sourceId <= WorldAssets.MaximumLoadedSegments; sourceId++)
+        {
+            WriteEmptySegment(terrain, sourceId, (uint)sourceId);
+        }
+        using TerrainResourceSource source = new(terrain, MinimalWorldSettings());
+        using WorldAssets assets = new(Path.GetTempPath(), new ResourceService(source));
+
+        Parallel.For(0, 8, worker =>
+        {
+            for (int index = 0; index <= WorldAssets.MaximumLoadedSegments; index++)
+            {
+                int map = (index + worker) % (WorldAssets.MaximumLoadedSegments + 1);
+                Assert.Equal((uint)map, assets.GetSegment(map).GroupId);
+                Assert.Equal(0u, assets.GetSegment(0).GroupId);
+            }
+        });
+
+        Assert.Equal(WorldAssets.MaximumLoadedSegments, assets.LoadedSegmentCount);
+        Assert.Equal(1, source.TerrainOpens);
     }
 
     [Fact]
@@ -78,6 +142,24 @@ public sealed class WorldAssetTests
         {
             BinaryPrimitives.WriteInt32LittleEndian(segment[((block + 1) * sizeof(uint))..], headerSize);
         }
+    }
+
+    private static void WriteGroundTriangle(byte[] terrain, int source, short height)
+    {
+        Span<byte> segment = terrain.AsSpan(source * WorldAssets.SegmentBytes, WorldAssets.SegmentBytes);
+        const int offset = 72;
+        BinaryPrimitives.WriteInt32LittleEndian(segment[4..], offset);
+        segment[offset] = 1;
+        segment[offset + 1] = 3;
+        segment[offset + 5] = 1;
+        segment[offset + 6] = 2;
+        segment[offset + 19] = 128;
+        for (int index = 0; index < 3; index++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(segment[(offset + 22 + index * 8)..], height);
+        }
+        BinaryPrimitives.WriteInt16LittleEndian(segment[(offset + 28)..], 100);
+        BinaryPrimitives.WriteInt16LittleEndian(segment[(offset + 40)..], -100);
     }
 
     private static byte[] MinimalWorldSettings()

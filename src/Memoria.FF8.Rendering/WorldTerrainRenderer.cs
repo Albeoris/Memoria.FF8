@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Memoria.FF8.Resources;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
@@ -114,6 +115,8 @@ public sealed partial class WorldTerrainRenderer
     private readonly record struct ScreenVertex(float X, float Y, float ReciprocalZ, Vector2 UvOverZ, Vector4? ColorOverZ = null, float? NativeOrderingReciprocal = null);
     private readonly record struct RasterTriangle(ScreenVertex A, ScreenVertex B, ScreenVertex C, PixelImage Texture, bool Transparent, TriangleBlend? Blend = null, bool? NativeParticlePass = null, WorldGroundTextureSampler? Sampler = null, Vector3 TerrainNormal = default);
     private readonly List<RasterTriangle> rasterTriangles = [];
+    private readonly record struct StripeTriangle(int TriangleIndex, int Top, int Bottom);
+    private List<StripeTriangle>[]? rasterStripes;
 
     public SceneColorGrade ColorGrade { get; set; }
     public SceneDirectionalLighting SceneSun { get; set; }
@@ -196,7 +199,7 @@ public sealed partial class WorldTerrainRenderer
         int segment = WorldAssets.SegmentAt(position.X, position.Z);
         int radius = Math.Min(4, (int)MathF.Ceiling(camera.FarDistance / 512));
         List<(WorldTriangle Triangle, Vector3 Offset)> transparent = [];
-        List<(WorldSegment Segment, Vector3 Offset)>? shadowReceivers = presentation?.Shadows?.Any(shadow => shadow.ShapeId == 1) == true ? [] : null;
+        List<TerrainShadowReceiver>? shadowReceivers = presentation?.Shadows?.Any(shadow => shadow.ShapeId == 1) == true ? new((radius * 2 + 1) * (radius * 2 + 1)) : null;
         for (int row = -radius; row <= radius; row++)
         {
             for (int column = -radius; column <= radius; column++)
@@ -206,12 +209,13 @@ public sealed partial class WorldTerrainRenderer
                 int mapId = ((rawRow % 24 + 24) % 24) * 32 + (rawColumn % 32 + 32) % 32;
                 Vector3 offset = new(MathF.Floor(rawColumn / 32f) * 16384, 0, MathF.Floor(rawRow / 24f) * 12288);
                 WorldSegment terrain = assets.GetSegment(mapId, replacements);
-                shadowReceivers?.Add((terrain, offset));
                 if (TriangleRenderer is IWorldTerrainRenderer hardware)
                 {
-                    DrawRetainedTerrain(hardware, terrain, offset, transparent);
+                    TerrainGeometry geometry = DrawRetainedTerrain(hardware, terrain, offset, transparent);
+                    shadowReceivers?.Add(new TerrainShadowReceiver(terrain, offset, (Horizontal(geometry.Minimum + offset), Horizontal(geometry.Maximum + offset))));
                     continue;
                 }
+                shadowReceivers?.Add(new TerrainShadowReceiver(terrain, offset));
                 foreach (WorldTriangle triangle in terrain.Triangles)
                 {
                     if (triangle.Transparent)
@@ -258,19 +262,58 @@ public sealed partial class WorldTerrainRenderer
             TriangleRenderer.End();
             return [];
         }
-        int workers = Math.Clamp(Environment.ProcessorCount / 2, 1, 8);
-        Parallel.For(0, workers, worker =>
-        {
-            int top = worker * Height / workers;
-            int bottom = (worker + 1) * Height / workers - 1;
-            foreach (RasterTriangle triangle in rasterTriangles)
-            {
-                Raster(triangle, top, bottom);
-            }
-        });
+        RasterizeStripes(Math.Clamp(Environment.ProcessorCount / 2, 1, Math.Min(8, Height)));
         DrawnTriangles += rasterTriangles.Count;
         DrawWorldMapOverlay(presentation);
         return pixels;
+    }
+
+    private void RasterizeStripes(int workers)
+    {
+        List<StripeTriangle>[] stripes = rasterStripes ??= new List<StripeTriangle>[workers];
+        Span<int> boundaries = stackalloc int[workers + 1];
+        for (int worker = 0; worker < workers; worker++)
+        {
+            boundaries[worker] = worker * Height / workers;
+            (stripes[worker] ??= []).Clear();
+        }
+        boundaries[workers] = Height;
+
+        // Traverse the submission queue once. Appending in this order preserves
+        // the original stable ordering of overlapping and equal-depth draws.
+        ReadOnlySpan<RasterTriangle> triangles = CollectionsMarshal.AsSpan(rasterTriangles);
+        for (int index = 0; index < triangles.Length; index++)
+        {
+            ref readonly RasterTriangle triangle = ref triangles[index];
+            int top = Math.Max(0, (int)MathF.Floor(MathF.Min(triangle.A.Y, MathF.Min(triangle.B.Y, triangle.C.Y))));
+            int bottom = Math.Min(Height - 1, (int)MathF.Ceiling(MathF.Max(triangle.A.Y, MathF.Max(triangle.B.Y, triangle.C.Y))));
+            if (top > bottom)
+            {
+                continue;
+            }
+            int firstStripe = ((top + 1) * workers - 1) / Height;
+            int lastStripe = ((bottom + 1) * workers - 1) / Height;
+            for (int worker = firstStripe; worker <= lastStripe; worker++)
+            {
+                stripes[worker].Add(new StripeTriangle(index, Math.Max(top, boundaries[worker]), Math.Min(bottom, boundaries[worker + 1] - 1)));
+            }
+        }
+
+        if (workers == 1)
+        {
+            RasterStripe(stripes[0]);
+            return;
+        }
+        Parallel.For(0, workers, worker => RasterStripe(stripes[worker]));
+    }
+
+    private void RasterStripe(List<StripeTriangle> stripe)
+    {
+        ReadOnlySpan<RasterTriangle> triangles = CollectionsMarshal.AsSpan(rasterTriangles);
+        foreach (StripeTriangle entry in stripe)
+        {
+            Raster(in triangles[entry.TriangleIndex], entry.Top, entry.Bottom);
+        }
     }
 
     private void DrawSky(WorldSky sky, WorldSkyGradient? nativeGradient)
@@ -426,7 +469,7 @@ public sealed partial class WorldTerrainRenderer
         return new ScreenVertex(projected.Position.X, projected.Position.Y, projected.ReciprocalZ, projected.UvOverZ, projected.ColorOverZ);
     }
 
-    private void Raster(RasterTriangle triangle, int stripeTop, int stripeBottom)
+    private void Raster(in RasterTriangle triangle, int top, int bottom)
     {
         var (a, b, c, texture, transparent, blend, nativeParticlePass, sampler, terrainNormal) = triangle;
         SceneColorGrade grade = GradeTerrain(terrainNormal);
@@ -437,9 +480,7 @@ public sealed partial class WorldTerrainRenderer
         }
         int left = Math.Max(0, (int)MathF.Floor(MathF.Min(a.X, MathF.Min(b.X, c.X))));
         int right = Math.Min(Width - 1, (int)MathF.Ceiling(MathF.Max(a.X, MathF.Max(b.X, c.X))));
-        int top = Math.Max(stripeTop, (int)MathF.Floor(MathF.Min(a.Y, MathF.Min(b.Y, c.Y))));
-        int bottom = Math.Min(stripeBottom, (int)MathF.Ceiling(MathF.Max(a.Y, MathF.Max(b.Y, c.Y))));
-        if (top > bottom || left > right)
+        if (left > right)
         {
             return;
         }

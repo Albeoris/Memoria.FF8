@@ -28,10 +28,10 @@ public sealed class FieldFpsSettingsTests
     [InlineData(30, 30)]
     [InlineData(60, 60)]
     [InlineData(90, 60)]
-    [InlineData(120, 60)]
+    [InlineData(120, 120)]
     [InlineData(144, 60)]
     [InlineData(240, 60)]
-    public void Existing_supported_field_limits_load_as_30_or_60_and_round_trip(int storedLimit, int expectedLimit)
+    public void Existing_supported_field_limits_load_and_round_trip(int storedLimit, int expectedLimit)
     {
         UiPreferences stored = new() { FieldFps = storedLimit, BattleFps = 60, MenuFps = 0, MusicVolume = 25 };
         string path = Path.GetTempFileName();
@@ -56,10 +56,9 @@ public sealed class FieldFpsSettingsTests
     [InlineData(15)]
     [InlineData(55)]
     [InlineData(90)]
-    [InlineData(120)]
     [InlineData(144)]
     [InlineData(240)]
-    public void Setting_and_saving_field_limits_require_30_or_60(int frameLimit)
+    public void Setting_and_saving_field_limits_reject_unsupported_values(int frameLimit)
     {
         UiPreferences preferences = new();
         Assert.Throws<ArgumentException>(() => preferences.WithSetting("Field FPS", frameLimit.ToString(CultureInfo.InvariantCulture)));
@@ -98,10 +97,10 @@ public sealed class FieldFpsSettingsTests
     }
 
     [Fact]
-    public void Display_menu_exposes_only_30_and_60_field_choices()
+    public void Display_menu_exposes_supported_field_choices()
     {
         MenuSetting setting = Assert.Single(MenuSettings.Definitions, setting => setting.Id == "Field FPS");
-        Assert.Equal(["30", "60"], setting.Values);
+        Assert.Equal(["30", "60", "120"], setting.Values);
         MenuData data = new();
         data.Settings["Field FPS"] = "60";
         data.SupportedActions.Add("config:Field FPS");
@@ -118,5 +117,7 @@ public sealed class FieldFpsSettingsTests
         Assert.Equal("30", applied[0].Value);
         controller.Navigate(MenuInput.Right);
         Assert.Equal("60", applied[1].Value);
+        controller.Navigate(MenuInput.Right);
+        Assert.Equal("120", applied[2].Value);
     }
 }

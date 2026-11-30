@@ -88,16 +88,7 @@ public static partial class NativeBattlePoisonGas171Controller
 
     public static NativeBattleModulePoolTask CopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < known.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, length);
     }
 
     private static (NativeBattlePoisonGas171Frame Frame, uint Address) RequireAppend(NativeBattlePoisonGas171Frame frame, uint callback)
@@ -118,16 +109,7 @@ public static partial class NativeBattlePoisonGas171Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     public static NativeBattleFileStaging RequireStaging(NativeBattlePoisonGas171Frame frame) => frame.Staging ?? throw new NotSupportedException("Poison Gas requires its actual addressed temporary memory.");
     public static (NativeBattlePoisonGas171Frame Frame, uint Address) Allocate(NativeBattlePoisonGas171Frame frame, int length)

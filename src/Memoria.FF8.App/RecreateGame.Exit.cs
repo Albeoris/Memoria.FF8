@@ -29,7 +29,7 @@ internal sealed partial class RecreateGame
         fieldAudio?.PlayTitleMusic();
     }
 
-    private void ExitGame()
+    internal void ExitGame()
     {
         if (lightingEditor is not null)
         {

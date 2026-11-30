@@ -100,6 +100,62 @@ public sealed class JunctionLearnedAbilityPerformanceTests
         }
     }
 
+    [Fact]
+    public void Shared_magic_validation_reuses_row_abilities_within_a_single_publication()
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        vitals = vitals with { MagicSystem = vitals.MagicSystem with { SharedMagicStock = true, RecordZeroExtension = [new(42, 100)] } };
+        for (int row = 0; row < 3; row++)
+        {
+            for (int slot = 0; slot < 8; slot++)
+            {
+                int index = row * 8 + slot;
+                byte spell = (byte)(index + 1);
+                vitals.Records[0].MagicInventory[index] = new(spell, 100);
+                vitals.Records[row].Junction.MagicJunctions[slot] = spell;
+            }
+        }
+        vitals.Records[2].Junction.MagicJunctions[8] = 42;
+        vitals.Records[0].Junction.MagicJunctions[19] = 55;
+
+        vitals.ValidateMagicSystemConsistency();
+        vitals.ValidateWithMagicSystemConsistency();
+        ReadPerSlot();
+        long bulkBytes = Allocate(vitals.ValidateWithMagicSystemConsistency);
+        long previousBytes = Allocate(ReadPerSlot);
+        Console.WriteLine($"20 shared magic validations: {bulkBytes:N0} bytes, per-slot reference: {previousBytes:N0} bytes.");
+        Assert.True(bulkBytes < previousBytes / 3);
+
+        NativeCharacterVitals duplicate = vitals.DeepCopy();
+        duplicate.Records[1].Junction.MagicJunctions[0] = 1;
+        Assert.Throws<InvalidDataException>(duplicate.ValidateWithMagicSystemConsistency);
+
+        NativeCharacterVitals depleted = vitals.DeepCopy();
+        depleted.Records[0].MagicInventory[0] = new(1, 0);
+        Assert.Throws<InvalidDataException>(depleted.ValidateWithMagicSystemConsistency);
+
+        NativeCharacterVitals locked = vitals.DeepCopy();
+        locked.GuardianForces[0] = locked.GuardianForces[0] with { LearnedBank = new(2, 0) };
+        Assert.Throws<InvalidDataException>(locked.ValidateMagicSystemConsistency);
+        Assert.Throws<InvalidDataException>(locked.ValidateWithMagicSystemConsistency);
+
+        void ReadPerSlot()
+        {
+            for (int row = 0; row < 3; row++)
+            {
+                for (int slot = 0; slot < 19; slot++)
+                {
+                    byte spell = vitals.Records[row].Junction.MagicJunctions[slot];
+                    if (spell != 0)
+                    {
+                        _ = vitals.GetMagicCount(row, spell);
+                        _ = vitals.JunctionMagicSlotAvailable(row, slot);
+                    }
+                }
+            }
+        }
+    }
+
     private static long Allocate(Action read)
     {
         long before = GC.GetAllocatedBytesForCurrentThread();

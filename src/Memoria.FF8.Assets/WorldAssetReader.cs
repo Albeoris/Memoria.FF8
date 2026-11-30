@@ -5,6 +5,10 @@ using Albeoris.Games.FF8.Imaging.Tim;
 
 namespace Memoria.FF8.Assets;
 
+internal readonly record struct WorldTerrainBlock(int FirstTriangle, int TriangleCount, int VertexCount);
+
+internal readonly record struct DecodedWorldTerrain(WorldSegment Segment, WorldTerrainBlock[] Blocks);
+
 internal static class WorldAssetReader
 {
     public static WorldSky ReadSky(byte[] bytes, int offset)
@@ -79,13 +83,13 @@ internal static class WorldAssetReader
         return (TimFile.Read(bytes.AsSpan(offset, end - offset)).Images.Single(), end);
     }
 
-    public static WorldSegment ReadSegment(byte[] bytes, int mapId, int sourceId)
+    public static DecodedWorldTerrain ReadSegment(byte[] bytes, int mapId, int sourceId)
     {
-        List<WorldTriangle> triangles = [];
         uint group = BinaryPrimitives.ReadUInt32LittleEndian(bytes);
-        float originX = -131072 + mapId % 32 * 8192;
-        float originZ = -98304 + mapId / 32 * 8192;
-        for (int block = 0; block < 16; block++)
+        WorldTerrainBlock[] blocks = new WorldTerrainBlock[16];
+        Span<int> offsets = stackalloc int[16];
+        int triangleCount = 0;
+        for (int block = 0; block < blocks.Length; block++)
         {
             int offset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4 + block * 4)));
             if (offset < 68 || offset > bytes.Length - 4)
@@ -101,7 +105,22 @@ internal static class WorldAssetReader
             {
                 throw new InvalidDataException("World block data lies outside its segment.");
             }
-            Vector3[] positions = new Vector3[vertices];
+            blocks[block] = new WorldTerrainBlock(triangleCount, polygons, vertices);
+            offsets[block] = offset;
+            triangleCount += polygons;
+        }
+
+        WorldTriangle[] triangles = new WorldTriangle[triangleCount];
+        Span<Vector3> positions = stackalloc Vector3[byte.MaxValue];
+        float originX = -131072 + mapId % 32 * 8192;
+        float originZ = -98304 + mapId / 32 * 8192;
+        for (int block = 0; block < blocks.Length; block++)
+        {
+            WorldTerrainBlock layout = blocks[block];
+            int offset = offsets[block];
+            int vertices = layout.VertexCount;
+            int normals = bytes[offset + 2];
+            int vertexOffset = offset + 4 + layout.TriangleCount * 16;
             for (int vertex = 0; vertex < vertices; vertex++)
             {
                 ReadOnlySpan<byte> item = bytes.AsSpan(vertexOffset + vertex * 8, 8);
@@ -116,24 +135,24 @@ internal static class WorldAssetReader
                 ReadOnlySpan<byte> normal = bytes.AsSpan(vertexOffset + vertices * 8 + index * 8, 8);
                 return new Vector3(BinaryPrimitives.ReadInt16LittleEndian(normal), -BinaryPrimitives.ReadInt16LittleEndian(normal[2..]), -BinaryPrimitives.ReadInt16LittleEndian(normal[4..])) / 4096;
             }
-            for (int polygon = 0; polygon < polygons; polygon++)
+            for (int polygon = 0; polygon < layout.TriangleCount; polygon++)
             {
                 ReadOnlySpan<byte> item = bytes.AsSpan(offset + 4 + polygon * 16, 16);
                 if (item[0] >= vertices || item[1] >= vertices || item[2] >= vertices)
                 {
                     throw new InvalidDataException("World polygon references an absent vertex.");
                 }
-                triangles.Add(new WorldTriangle(positions[item[0]], positions[item[1]], positions[item[2]], TerrainUv(item[6], item[7]), TerrainUv(item[8], item[9]), TerrainUv(item[10], item[11]), (byte)(item[12] >> 4), (byte)(item[12] & 15), item[13], item[14], item[15])
+                triangles[layout.FirstTriangle + polygon] = new WorldTriangle(positions[item[0]], positions[item[1]], positions[item[2]], TerrainUv(item[6], item[7]), TerrainUv(item[8], item[9]), TerrainUv(item[10], item[11]), (byte)(item[12] >> 4), (byte)(item[12] & 15), item[13], item[14], item[15])
                 {
                     NativeBlockIndex = block,
                     NativePolygonIndex = polygon,
                     NormalA = ReadNormal(item[3]),
                     NormalB = ReadNormal(item[4]),
                     NormalC = ReadNormal(item[5])
-                });
+                };
             }
         }
-        return new WorldSegment(mapId, sourceId, group, triangles);
+        return new DecodedWorldTerrain(new WorldSegment(mapId, sourceId, group, triangles), blocks);
     }
 
     private static Vector2 TerrainUv(byte u, byte v)

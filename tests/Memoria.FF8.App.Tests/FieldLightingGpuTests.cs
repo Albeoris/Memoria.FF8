@@ -209,6 +209,94 @@ public sealed class FieldLightingGpuTests
         Assert.True(moved[32 * 64 + 16].R < 255);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(4)]
+    public void Reused_shadow_map_matches_fresh_passes_after_scene_and_texture_changes(int samples)
+    {
+        using GpuTestDevice device = new(samples);
+        using GpuTriangleRenderer renderer = new(device.Device);
+        PixelImage texture = new(1, 1, [new Rgba32(255, 255, 255, 255)]);
+        PixelImage cutout = new(1, 1, [new Rgba32(255, 255, 255, 0)]);
+        FieldLight sunlight = Lamp() with { Type = FieldLight.SunlightType };
+        FieldLightingScene scene = new() { FieldName = "scene_a", Lights = [sunlight], PrimaryLightId = sunlight.Id, GroundShadow = new() { Opacity = 1 } };
+        Vector3[] receivers = [new(-8, -8, 0), new(8, 8, 0)];
+        FieldShadowTriangle[] Casters(float x, PixelImage image)
+        {
+            TriangleVertex Vertex(float dx, float y) => new(Vector2.Zero, 0, 1, Vector2.Zero, Vector4.One) { WorldPosition = new(x + dx, y, 5) };
+            TriangleMaterial material = new(image);
+            return [new(Vertex(-1, -1), Vertex(1, -1), Vertex(-1, 1), material), new(Vertex(1, -1), Vertex(1, 1), Vertex(-1, 1), material)];
+        }
+        (Color[] Pixels, int ShadowDraws) Render(FieldShadowTriangle[] casters, bool cold = false, bool upload = false, int width = 64)
+        {
+            renderer.Begin(width, 64, Vector4.One);
+            if (cold)
+            {
+                renderer.SetFieldLighting(null);
+            }
+            renderer.SetFieldLighting(scene);
+            Assert.True(renderer.PrepareFieldShadow(casters, out string? reason, receivers), reason);
+            int draws = renderer.FrameDrawCalls;
+            TriangleMaterial ground = new(null, TriangleBlend.Alpha, DepthWrite: false) { FieldLighting = FieldLightingPass.GroundShadow };
+            DrawPlane(renderer, 0, 64, 0, ground);
+            if (upload)
+            {
+                DrawPlane(renderer, 0, 64, 0, new(texture, DepthWrite: false) { DynamicTexture = true, ColorWrite = false });
+            }
+            renderer.End();
+            return (GpuTestDevice.Read(renderer.Target), draws);
+        }
+
+        FieldShadowTriangle[] original = Casters(0, texture);
+        Color[] initial = Render(original).Pixels;
+        Assert.True(initial[32 * 64 + 32].R < 255);
+        Assert.True(Render(original).ShadowDraws > 0);
+        var reused = Render(original);
+        Assert.Equal(0, reused.ShadowDraws);
+        Assert.Equal(initial, reused.Pixels);
+
+        scene = scene with { GroundShadow = scene.GroundShadow with { Opacity = 0.25f, Softness = 2 } };
+        var softer = Render(original);
+        Assert.Equal(0, softer.ShadowDraws);
+        Assert.NotEqual(initial, softer.Pixels);
+        Assert.Equal(Render(original, cold: true).Pixels, softer.Pixels);
+
+        FieldShadowTriangle[] moved = Casters(3, texture);
+        var movedFrame = Render(moved);
+        Assert.True(movedFrame.ShadowDraws > 0);
+        Assert.NotEqual(softer.Pixels, movedFrame.Pixels);
+        Assert.Equal(Render(moved, cold: true).Pixels, movedFrame.Pixels);
+
+        receivers = [new(-8, -8, -10), new(8, 8, -10)];
+        var changedReceivers = Render(moved);
+        Assert.True(changedReceivers.ShadowDraws > 0);
+        Assert.Equal(Render(moved, cold: true).Pixels, changedReceivers.Pixels);
+
+        scene = scene with { Lights = [sunlight with { Direction = Vector3.Normalize(new(0.4f, 0, -1)) }] };
+        var changedLight = Render(moved);
+        Assert.True(changedLight.ShadowDraws > 0);
+        Assert.Equal(Render(moved, cold: true).Pixels, changedLight.Pixels);
+
+        var replacement = Render(Casters(3, cutout));
+        Assert.True(replacement.ShadowDraws > 0);
+        Assert.NotEqual(changedLight.Pixels, replacement.Pixels);
+        Assert.Equal(Render(moved, cold: true).Pixels, changedLight.Pixels);
+        texture[0, 0] = new Rgba32(255, 255, 255, 0);
+        Assert.Equal(0, Render(moved, upload: true).ShadowDraws);
+        var refreshed = Render(moved);
+        Assert.True(refreshed.ShadowDraws > 0);
+        Assert.Equal(replacement.Pixels, refreshed.Pixels);
+
+        var resized = Render(moved, width: 96);
+        Assert.True(resized.ShadowDraws > 0);
+        Assert.Equal(Render(moved, cold: true, width: 96).Pixels, resized.Pixels);
+        Assert.Equal(0, Render(moved, width: 96).ShadowDraws);
+        device.Device.Reset();
+        var reset = Render(moved, width: 96);
+        Assert.True(reset.ShadowDraws > 0);
+        Assert.Equal(resized.Pixels, reset.Pixels);
+    }
+
     [Fact]
     public void Material_and_wrap_previews_are_local_to_authored_model_shading()
     {

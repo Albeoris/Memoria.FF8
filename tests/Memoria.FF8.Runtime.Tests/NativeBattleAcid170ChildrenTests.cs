@@ -228,7 +228,7 @@ public sealed class NativeBattleAcid170ChildrenTests
         NativeBattleOriginalEffectState effect = new(170, 169, new(170, Entry, Initializer), null, RootDescriptor) { Pools = [root, child] };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null) };
         NativeBattleAcid170Frame frame = new(memory, effect, new(123), NativeBattleAcid170State.FromColdProcess()) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
-        frame = frame with { State = frame.State.WriteDword(CasterGlobal, 3).WriteDword(0x23AF820, 0).WriteWord(0x23B1344, unchecked((ushort)-1000)).WriteWord(0x23B0FDA, unchecked((ushort)-1000)).WriteWord(0x23B0FE0, 400).WriteWord(0x23B0FE4, 500) };
+        frame = frame with { State = frame.State.WriteModelOperand(CasterGlobal, OriginalOwner(3), OriginalAliases).WriteModelOperand(FirstTargetGlobal, OriginalOwner(0), OriginalAliases).WriteWord(0x23B1344, unchecked((ushort)-1000)).WriteWord(0x23B0FDA, unchecked((ushort)-1000)).WriteWord(0x23B0FE0, 400).WriteWord(0x23B0FE4, 500) };
         return Write(frame, ChildBank, Read(frame, ChildBank).WriteWord(12, age).WriteWord(14, callback is 0x5DDE90 or 0x5DEA10 ? (ushort)1 : (ushort)0).WriteWord(0x10, 100).WriteWord(0x12, 200).WriteWord(0x14, 300).WriteWord(0x16, 77).WriteWord(0x18, 0).WriteWord(0x1A, 7).WriteWord(0x1C, 4096));
     }
 

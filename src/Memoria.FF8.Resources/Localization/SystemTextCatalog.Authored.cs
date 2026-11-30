@@ -1100,7 +1100,7 @@ public static partial class SystemTextCatalog
         defaults["setting.encounter-execution.option.0"] = "Instant victory";
         defaults["setting.encounter-execution.option.1"] = "Full combat";
         defaults["setting.field-cap"] = "Field and movies";
-        defaults["setting.field-cap.help"] = "Field and movie presentation at 30 or 60 FPS. At 60, field movement and animation interpolate between original simulation frames. Gameplay timing is unchanged. V-Sync may limit output further.";
+        defaults["setting.field-cap.help"] = "Field and movie presentation at 30, 60 or 120 FPS. At higher rates, field movement and animation interpolate between original simulation frames. Gameplay timing is unchanged. V-Sync may limit output further.";
         defaults["setting.field-cap.option.0"] = "30";
         defaults["setting.field-cap.option.1"] = "60";
         defaults["setting.frame-counter"] = "Frame-rate counter";
@@ -1273,7 +1273,7 @@ public static partial class SystemTextCatalog
         defaults["setting.window-mode.option.0"] = "Windowed";
         defaults["setting.window-mode.option.1"] = "Borderless";
         defaults["setting.world-cap"] = "World map";
-        defaults["setting.world-cap.help"] = "World travel presentation limit. Simulation remains at its original rate; 60 FPS interpolates movement and camera between updates. V-Sync may limit output further.";
+        defaults["setting.world-cap.help"] = "World travel presentation limit. Simulation remains at its original rate; 60 and 120 FPS interpolate movement and camera between updates. V-Sync may limit output further.";
         defaults["setting.world-cap.option.0"] = "30";
         defaults["setting.world-cap.option.1"] = "60";
         defaults["shop.action-unavailable"] = "This shop action is unavailable.";

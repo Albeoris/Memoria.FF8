@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Numerics;
 using Memoria.FF8.Runtime;
 
@@ -196,8 +195,6 @@ public sealed partial class NativeWorldPathProjectionCertificate
 
 public sealed partial class WorldAssets
 {
-    private readonly Dictionary<int, byte[]> nativeTerrainVertexCounts = [];
-
     public WorldNativeTerrainOcclusionResult CertifyNativeTerrainCameraOcclusion(NativeWorldFootCameraState camera, short groundHeight, IReadOnlyDictionary<int, int> replacements, int entityType = 48, int? nativeCurveThreshold = null)
     {
         if (!NativeWorldEntityTypes.IsOrdinaryFoot(entityType) && entityType is not (48 or 49 or 50) && !NativeCarWorldRuntimeState.IsSupportedEntity(entityType))
@@ -241,8 +238,9 @@ public sealed partial class WorldAssets
                 }
                 int map = cellZ / 4 * 32 + cellX / 4;
                 int block = cellZ % 4 * 4 + cellX % 4;
-                WorldSegment segment = GetSegment(map, replacements);
-                bool direct = NativeTerrainVertexCounts(segment.SourceId)[block] > 90;
+                DecodedWorldTerrain decoded = GetDecodedSegment(map, replacements);
+                WorldTerrainBlock layout = decoded.Blocks[block];
+                bool direct = layout.VertexCount > 90;
                 //552380 sets203FDC4 only for native foot0..9/128; car/Garden
                 //can acquire it only in the direct5513A0 path (>90 vertices).
                 if (!direct && !NativeWorldEntityTypes.IsOrdinaryFoot(entityType))
@@ -250,12 +248,9 @@ public sealed partial class WorldAssets
                     continue;
                 }
                 blocks++;
-                foreach (WorldTriangle triangle in segment.Triangles)
+                for (int polygon = 0; polygon < layout.TriangleCount; polygon++)
                 {
-                    if (triangle.NativeBlockIndex != block)
-                    {
-                        continue;
-                    }
+                    WorldTriangle triangle = decoded.Segment.Triangles[layout.FirstTriangle + polygon];
                     polygons++;
                     NativeTerrainScreenBounds? a = projection.ProjectTerrainOcclusion(NativeTerrainPosition(triangle.A), fast: !direct);
                     NativeTerrainScreenBounds? b = projection.ProjectTerrainOcclusion(NativeTerrainPosition(triangle.B), fast: !direct);
@@ -317,22 +312,6 @@ public sealed partial class WorldAssets
             }
         }
         return uncertain is null ? new(false, blocks, polygons, null) : new(null, blocks, polygons, OcclusionReason(uncertain, camera, groundHeight, entityType));
-    }
-
-    private byte[] NativeTerrainVertexCounts(int sourceId)
-    {
-        if (!nativeTerrainVertexCounts.TryGetValue(sourceId, out byte[]? counts))
-        {
-            byte[] bytes = ReadTerrainSegment(sourceId);
-            counts = new byte[16];
-            for (int block = 0; block < 16; block++)
-            {
-                int offset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4 + 4 * block, 4)));
-                counts[block] = bytes[offset + 1];
-            }
-            nativeTerrainVertexCounts.Add(sourceId, counts);
-        }
-        return counts;
     }
 
     private static NativeWorldPathPosition NativeTerrainPosition(Vector3 position)

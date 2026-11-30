@@ -7,55 +7,71 @@ namespace Memoria.FF8.Rendering;
 public sealed partial class WorldTerrainRenderer
 {
     private readonly ConditionalWeakTable<WorldSegment, TerrainGeometry> terrainGeometry = new();
+    private readonly object terrainMeshOwner = new();
+
+    private readonly record struct TerrainMeshIdentity(object Owner, int MapId, int SourceId);
 
     private sealed record TerrainRun(WorldTriangle TextureSource, int Start, int Count, Vector3 Minimum, Vector3 Maximum);
 
     private sealed class TerrainGeometry
     {
         public readonly List<TerrainRun> Opaque = [];
-        public readonly List<WorldTriangle> Transparent = [];
+        public readonly WorldTriangle[] Transparent;
         public readonly WorldTerrainMesh Mesh;
         public Vector3 Minimum = new(float.PositiveInfinity);
         public Vector3 Maximum = new(float.NegativeInfinity);
 
-        public TerrainGeometry(WorldSegment segment)
+        public TerrainGeometry(WorldSegment segment, object meshOwner)
         {
-            List<WorldTerrainVertex> vertices = [];
+            int transparentCount = 0;
+            foreach (WorldTriangle triangle in segment.Triangles)
+            {
+                if (triangle.Transparent)
+                {
+                    transparentCount++;
+                }
+            }
+            Transparent = new WorldTriangle[transparentCount];
+            WorldTerrainVertex[] vertices = new WorldTerrainVertex[3 * (segment.Triangles.Count - transparentCount)];
             WorldTriangle? source = null;
+            int transparentIndex = 0;
+            int vertexIndex = 0;
             int runStart = 0;
             Vector3 runMinimum = new(float.PositiveInfinity);
             Vector3 runMaximum = new(float.NegativeInfinity);
             foreach (WorldTriangle triangle in segment.Triangles)
             {
-                Minimum = Vector3.Min(Minimum, Vector3.Min(triangle.A, Vector3.Min(triangle.B, triangle.C)) / 16);
-                Maximum = Vector3.Max(Maximum, Vector3.Max(triangle.A, Vector3.Max(triangle.B, triangle.C)) / 16);
+                Vector3 minimum = Vector3.Min(triangle.A, Vector3.Min(triangle.B, triangle.C)) / 16;
+                Vector3 maximum = Vector3.Max(triangle.A, Vector3.Max(triangle.B, triangle.C)) / 16;
+                Minimum = Vector3.Min(Minimum, minimum);
+                Maximum = Vector3.Max(Maximum, maximum);
                 if (triangle.Transparent)
                 {
-                    Transparent.Add(triangle);
+                    Transparent[transparentIndex++] = triangle;
                     continue;
                 }
                 if (source is not null && !SameTexture(source, triangle))
                 {
-                    Opaque.Add(new TerrainRun(source, runStart, vertices.Count - runStart, runMinimum, runMaximum));
-                    runStart = vertices.Count;
+                    Opaque.Add(new TerrainRun(source, runStart, vertexIndex - runStart, runMinimum, runMaximum));
+                    runStart = vertexIndex;
                     runMinimum = new Vector3(float.PositiveInfinity);
                     runMaximum = new Vector3(float.NegativeInfinity);
                 }
                 source = triangle;
-                runMinimum = Vector3.Min(runMinimum, Vector3.Min(triangle.A, Vector3.Min(triangle.B, triangle.C)) / 16);
-                runMaximum = Vector3.Max(runMaximum, Vector3.Max(triangle.A, Vector3.Max(triangle.B, triangle.C)) / 16);
+                runMinimum = Vector3.Min(runMinimum, minimum);
+                runMaximum = Vector3.Max(runMaximum, maximum);
                 // Road polygons also carry the water bit, but use the full-height road atlas.
                 Vector2 scale = triangle.Water && !triangle.Road ? new Vector2(1, 2) : Vector2.One;
                 Vector3 facing = TerrainFaceNormal(triangle);
-                vertices.Add(new WorldTerrainVertex(triangle.A / 16, triangle.UvA * scale, triangle.NormalA != Vector3.Zero ? triangle.NormalA : facing));
-                vertices.Add(new WorldTerrainVertex(triangle.B / 16, triangle.UvB * scale, triangle.NormalB != Vector3.Zero ? triangle.NormalB : facing));
-                vertices.Add(new WorldTerrainVertex(triangle.C / 16, triangle.UvC * scale, triangle.NormalC != Vector3.Zero ? triangle.NormalC : facing));
+                vertices[vertexIndex++] = new WorldTerrainVertex(triangle.A / 16, triangle.UvA * scale, triangle.NormalA != Vector3.Zero ? triangle.NormalA : facing);
+                vertices[vertexIndex++] = new WorldTerrainVertex(triangle.B / 16, triangle.UvB * scale, triangle.NormalB != Vector3.Zero ? triangle.NormalB : facing);
+                vertices[vertexIndex++] = new WorldTerrainVertex(triangle.C / 16, triangle.UvC * scale, triangle.NormalC != Vector3.Zero ? triangle.NormalC : facing);
             }
             if (source is not null)
             {
-                Opaque.Add(new TerrainRun(source, runStart, vertices.Count - runStart, runMinimum, runMaximum));
+                Opaque.Add(new TerrainRun(source, runStart, vertexIndex - runStart, runMinimum, runMaximum));
             }
-            Mesh = new WorldTerrainMesh(vertices.ToArray());
+            Mesh = new WorldTerrainMesh(vertices, new TerrainMeshIdentity(meshOwner, segment.MapId, segment.SourceId));
         }
 
         private static bool SameTexture(WorldTriangle first, WorldTriangle second)
@@ -72,12 +88,12 @@ public sealed partial class WorldTerrainRenderer
         }
     }
 
-    private void DrawRetainedTerrain(IWorldTerrainRenderer hardware, WorldSegment segment, Vector3 offset, List<(WorldTriangle Triangle, Vector3 Offset)> transparent)
+    private TerrainGeometry DrawRetainedTerrain(IWorldTerrainRenderer hardware, WorldSegment segment, Vector3 offset, List<(WorldTriangle Triangle, Vector3 Offset)> transparent)
     {
-        TerrainGeometry geometry = terrainGeometry.GetValue(segment, static source => new TerrainGeometry(source));
+        TerrainGeometry geometry = terrainGeometry.GetOrAdd(segment, static (source, owner) => new TerrainGeometry(source, owner), terrainMeshOwner);
         if (!TerrainVisible(geometry.Minimum + offset, geometry.Maximum + offset))
         {
-            return;
+            return geometry;
         }
         WorldTerrainView camera = new(view, offset, focal, nativeTerrain);
         foreach (TerrainRun run in geometry.Opaque)
@@ -95,6 +111,7 @@ public sealed partial class WorldTerrainRenderer
         {
             transparent.Add((triangle, offset));
         }
+        return geometry;
     }
 
     private bool TerrainVisible(Vector3 minimum, Vector3 maximum)

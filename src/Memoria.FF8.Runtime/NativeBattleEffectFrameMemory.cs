@@ -253,9 +253,24 @@ internal static class NativeBattleEffectFrameMemory
     public static NativeBattleEffectArena PointView(NativeBattleVector point) => PutPoint(NativeBattleEffectArena.Clear().MarkUnknown(0, 8), 0, point);
     public static NativeBattleEffectArena PutPoint(NativeBattleEffectArena target, int offset, NativeBattleVector point) => target.Write(offset, BitConverter.GetBytes(unchecked((short)point.X))).Write(offset + 2, BitConverter.GetBytes(unchecked((short)point.Y))).Write(offset + 4, BitConverter.GetBytes(unchecked((short)point.Z)));
 
+    public static NativeBattleEffectArena PackedArenaValidated(NativeBattlePackedMatrix32 matrix)
+    {
+        matrix.Validate();
+        return PackedArena(matrix);
+    }
+
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 matrix)
     {
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, matrix.Bytes.AsSpan());
+        ReadOnlySpan<byte> bytes = matrix.Bytes.AsSpan();
+        ReadOnlySpan<bool> known = matrix.Known.AsSpan();
+        NativeBattleEffectArena result = NativeBattleEffectArena.Clear();
+        if (bytes.Length == 32 && known.Length == 32)
+        {
+            return result.WriteWithKnownness(0, bytes, known);
+        }
+
+        // Raw callers retain the original write width and inspect precisely 32 mask entries.
+        result.Write(0, bytes);
         for (int index = 0; index < 32; index++)
         {
             if (!matrix.Known[index])
@@ -273,23 +288,7 @@ internal static class NativeBattleEffectFrameMemory
 
     public static NativeBattleModulePoolTask CopyTask(ushort effect, NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        foreach ((int field, NativeBattleResourcePointer? pointer) in source.EnumerateResourcePointers())
-        {
-            if (field >= 0 && field + 4 <= length)
-            {
-                task = task.WriteResourcePointer(offset + field, pointer ?? throw new NotSupportedException($"Effect{effect} task copies require an observed resource pointer."));
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayloadWithResourcePointers(effect, task, offset, source, length);
     }
 
     public static short Signed(NativeBattleModulePoolTask task, int offset) => unchecked((short)task.ReadWord(offset));

@@ -116,6 +116,32 @@ public sealed class WorldTerrainMeshTests
     }
 
     [Fact]
+    public void Recreated_cpu_mesh_keeps_the_upload_for_its_immutable_terrain_identity()
+    {
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer renderer = new(device.Device);
+        (WorldTerrainMesh mesh, WorldTerrainView view, float far) = Scene(0);
+        PixelImage texture = new(1, 1, [new Rgba32(220, 80, 30, 255)]);
+        TriangleMaterial material = Material(texture, far);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(mesh, view, material);
+        renderer.End();
+        Assert.Equal(1, renderer.FrameTerrainUploads);
+        Color[] first = GpuTestDevice.Read(renderer.Target);
+        int bytes = renderer.CachedTerrainBytes;
+
+        WorldTerrainMesh recreated = new(mesh.Vertices.ToArray(), mesh.CacheIdentity);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(recreated, view, material);
+        renderer.End();
+
+        Assert.NotSame(mesh, recreated);
+        Assert.Equal(0, renderer.FrameTerrainUploads);
+        Assert.Equal(bytes, renderer.CachedTerrainBytes);
+        AssertImages(first, GpuTestDevice.Read(renderer.Target), renderer, "recreated-cpu-mesh");
+    }
+
+    [Fact]
     public void Retained_sea_geometry_matches_continuous_projection_while_crossing_an_integer_square_boundary()
     {
         using GpuTestDevice device = new();

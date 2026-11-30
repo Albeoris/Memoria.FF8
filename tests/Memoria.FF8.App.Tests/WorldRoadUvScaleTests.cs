@@ -61,8 +61,8 @@ public sealed class WorldRoadUvScaleTests
         WorldTerrainRenderer renderer = Renderer();
         Invoke(renderer, "DrawTerrain", Triangle(flags), Vector3.Zero, false);
         IEnumerable queued = (IEnumerable)Field(renderer, "rasterTriangles");
-        object triangle = Assert.Single(queued.Cast<object>());
-        Invoke(renderer, "Raster", triangle, 0, Size - 1);
+        Assert.Single(queued.Cast<object>());
+        Invoke(renderer, "RasterizeStripes", 4);
         byte[] pixels = (byte[])Field(renderer, "pixels");
         int covered = 0;
         for (int index = 0; index < pixels.Length; index += 4)

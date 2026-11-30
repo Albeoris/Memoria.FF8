@@ -6,7 +6,9 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class WorldTerrainRenderer
 {
-    private void DrawWorldShadows(IReadOnlyList<NativeWorldShadowDraw>? shadows, List<(WorldSegment Segment, Vector3 Offset)>? receivers)
+    private readonly record struct TerrainShadowReceiver(WorldSegment Segment, Vector3 Offset, (Vector2 Minimum, Vector2 Maximum)? Bounds = null);
+
+    private void DrawWorldShadows(IReadOnlyList<NativeWorldShadowDraw>? shadows, List<TerrainShadowReceiver>? receivers)
     {
         if (shadows is null)
         {
@@ -32,7 +34,7 @@ public sealed partial class WorldTerrainRenderer
         }
     }
 
-    private void DrawTerrainShadow(WorldShadowGeometry geometry, PixelImage texture, List<(WorldSegment Segment, Vector3 Offset)> receivers)
+    private void DrawTerrainShadow(WorldShadowGeometry geometry, PixelImage texture, List<TerrainShadowReceiver> receivers)
     {
         // The allocation supplies the footprint, but its selected ground is only one
         // height sample. Clip the footprint to each opaque receiver in the X/Z plane.
@@ -43,13 +45,19 @@ public sealed partial class WorldTerrainRenderer
             Vector2 c = Horizontal(footprint.C.Position / 16);
             Vector2 minimum = Vector2.Min(a, Vector2.Min(b, c));
             Vector2 maximum = Vector2.Max(a, Vector2.Max(b, c));
-            foreach ((WorldSegment segment, Vector3 offset) in receivers)
+            foreach (TerrainShadowReceiver entry in receivers)
             {
-                foreach (WorldTriangle receiver in segment.Triangles)
+                if (entry.Bounds is { } bounds && !ShadowBoundsOverlap(minimum, maximum, bounds.Minimum, bounds.Maximum))
                 {
+                    continue;
+                }
+                IReadOnlyList<WorldTriangle> triangles = entry.Segment.Triangles;
+                for (int index = 0; index < triangles.Count; index++)
+                {
+                    WorldTriangle receiver = triangles[index];
                     if (!receiver.Transparent)
                     {
-                        DrawTerrainShadowTriangle(footprint, receiver, offset, a, b, c, minimum, maximum, texture);
+                        DrawTerrainShadowTriangle(footprint, receiver, entry.Offset, a, b, c, minimum, maximum, texture);
                     }
                 }
             }
@@ -63,7 +71,7 @@ public sealed partial class WorldTerrainRenderer
         Vector2 r = Horizontal(receiver.C / 16 + offset);
         Vector2 receiverMinimum = Vector2.Min(p, Vector2.Min(q, r));
         Vector2 receiverMaximum = Vector2.Max(p, Vector2.Max(q, r));
-        if (receiverMinimum.X >= maximum.X || receiverMaximum.X <= minimum.X || receiverMinimum.Y >= maximum.Y || receiverMaximum.Y <= minimum.Y)
+        if (!ShadowBoundsOverlap(minimum, maximum, receiverMinimum, receiverMaximum))
         {
             return;
         }
@@ -136,6 +144,11 @@ public sealed partial class WorldTerrainRenderer
             previousSide = side;
         }
         return count;
+    }
+
+    private static bool ShadowBoundsOverlap(Vector2 minimum, Vector2 maximum, Vector2 receiverMinimum, Vector2 receiverMaximum)
+    {
+        return !(receiverMinimum.X >= maximum.X || receiverMaximum.X <= minimum.X || receiverMinimum.Y >= maximum.Y || receiverMaximum.Y <= minimum.Y);
     }
 
     private static Vector2 Horizontal(Vector3 point)

@@ -1,3 +1,4 @@
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
@@ -5,6 +6,69 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class PresentationTimingTests
 {
+    [Theory]
+    [InlineData(60, 120)]
+    [InlineData(120, 60)]
+    public void Travel_caps_sample_independent_native_clocks_and_do_not_raise_menu_update_rate(int fieldFps, int worldFps)
+    {
+        UiPreferences preferences = new() { FieldFps = fieldFps, WorldFps = worldFps, MenuFps = 60 };
+        Measure(SceneKind.Field, false, fieldFps);
+        Measure(SceneKind.Field, true, 60);
+        Measure(SceneKind.WorldMap, false, worldFps);
+        Measure(SceneKind.WorldMap, true, 60);
+
+        void Measure(SceneKind scene, bool menu, int hostSamplesPerSecond)
+        {
+            bool worldMap = scene == SceneKind.WorldMap;
+            double nativeFps = worldMap ? WorldMapScene.SimulationFps : EventEngine.SimulationFps;
+            PresentationTiming presentation = new();
+            ManualTimeProvider cost = new();
+            WorldSimulationClock world = new();
+            double fieldElapsed = 0;
+            int updates = 0;
+            int nativeCallbacks = 0;
+            long previous = 0;
+            int cap = PresentationTiming.FrameLimit(preferences, menu, battle: false, worldMap);
+            Assert.Equal(hostSamplesPerSecond, cap);
+            const int durationHundredths = 115;
+            int expectedHostUpdates = durationHundredths * hostSamplesPerSecond / 100;
+            for (int frame = 1; frame <= expectedHostUpdates; frame++)
+            {
+                long timestamp = (long)frame * TimeSpan.TicksPerSecond / cap;
+                presentation.Accumulate(TimeSpan.FromTicks(timestamp - previous));
+                previous = timestamp;
+                presentation.RunUpdates(TimeSpan.FromSeconds(1d / cap), () => PresentationTiming.Ff8UpdateStep(preferences, scene, menu, battle: false, nativeCallbackRate: 0), step =>
+                {
+                    updates++;
+                    if (menu)
+                    {
+                        return true;
+                    }
+                    if (worldMap)
+                    {
+                        world.Accumulate(step);
+                        while (world.TryStep())
+                        {
+                            nativeCallbacks++;
+                        }
+                    }
+                    else
+                    {
+                        fieldElapsed += step.TotalSeconds;
+                        while (fieldElapsed + 1e-9 >= 1d / nativeFps)
+                        {
+                            fieldElapsed -= 1d / nativeFps;
+                            nativeCallbacks++;
+                        }
+                    }
+                    return true;
+                }, cost);
+            }
+            Assert.Equal(expectedHostUpdates, updates);
+            Assert.Equal(menu ? 0 : (int)(nativeFps * durationHundredths / 100), nativeCallbacks);
+        }
+    }
+
     [Theory]
     [InlineData(30)]
     [InlineData(60)]

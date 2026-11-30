@@ -68,16 +68,7 @@ public static partial class NativeBattleSaliva138Controller
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleEffectArena result = NativeBattleEffectArena.Clear().Write(0, packed.Bytes.AsSpan());
-        for (int index = 0; index < 32; index++)
-        {
-            if (!packed.Known[index])
-            {
-                result = result.MarkUnknown(index, 1);
-            }
-        }
-        return result;
+        return NativeBattleEffectFrameMemory.PackedArenaValidated(packed);
     }
     private static NativeBattleFileStaging RequireStaging(NativeBattleSaliva138Frame frame) => frame.Staging ?? throw new NotSupportedException("Saliva requires its actual addressed temporary memory.");
     private static (NativeBattleSaliva138Frame Frame, uint Address) Allocate(NativeBattleSaliva138Frame frame, int length)

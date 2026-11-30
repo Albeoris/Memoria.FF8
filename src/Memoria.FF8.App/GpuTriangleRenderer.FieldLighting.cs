@@ -1,3 +1,4 @@
+using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Rendering;
 using Microsoft.Xna.Framework;
@@ -12,6 +13,10 @@ public sealed partial class GpuTriangleRenderer
     private readonly Vector4[] fieldLightDirections = new Vector4[8];
     private readonly Vector4[] fieldLightColors = new Vector4[8];
     private readonly Vector4[] fieldLightCones = new Vector4[8];
+    private readonly List<FieldShadowTriangle> previousShadowCasters = [];
+    private readonly Dictionary<PixelImage, LinkedListNode<CachedTexture>> previousShadowTextures = new(ReferenceEqualityComparer.Instance);
+    private FieldLight? previousShadowLight;
+    private System.Numerics.Matrix4x4 previousShadowMatrix;
     private FieldLightingScene? fieldLightingScene;
     private RenderTarget2D? fieldShadowTarget;
     private bool fieldShadowPass;
@@ -31,6 +36,10 @@ public sealed partial class GpuTriangleRenderer
         }
         Flush();
         fieldLightingScene = scene;
+        if (scene is null)
+        {
+            InvalidateFieldShadow();
+        }
         fieldPrimaryIndex = -1;
         int count = 0;
         Array.Clear(fieldLightPositions);
@@ -86,11 +95,22 @@ public sealed partial class GpuTriangleRenderer
         }
         Flush();
         FieldLight light = fieldLightingScene.Lights.First(light => light.Id == fieldLightingScene.PrimaryLightId);
-        RenderTargetBinding[] savedTargets = device.GetRenderTargets();
-        Viewport savedViewport = device.Viewport;
+        RenderTargetBinding[]? savedTargets = null;
+        Viewport savedViewport = default;
         try
         {
-            if (fieldShadowTarget is null)
+            System.Numerics.Matrix4x4 matrix = light.IsSunlight ? FieldLightingMath.SunlightShadowViewProjection(light, casters, receivers ?? []) : FieldLightingMath.ShadowViewProjection(light);
+            effect.Parameters["FieldShadowMatrix"].SetValue(new Matrix(matrix.M11, matrix.M12, matrix.M13, matrix.M14, matrix.M21, matrix.M22, matrix.M23, matrix.M24, matrix.M31, matrix.M32, matrix.M33, matrix.M34, matrix.M41, matrix.M42, matrix.M43, matrix.M44));
+            if (CanReuseFieldShadow(light, matrix, casters))
+            {
+                BindFieldShadow();
+                return true;
+            }
+
+            InvalidateFieldShadow();
+            savedTargets = device.GetRenderTargets();
+            savedViewport = device.Viewport;
+            if (fieldShadowTarget is not { IsDisposed: false })
             {
                 device.Adapter.QueryRenderTargetFormat(device.GraphicsProfile, SurfaceFormat.Vector2, DepthFormat.Depth24, 0, out SurfaceFormat colorFormat, out DepthFormat depthFormat, out int samples);
                 if (colorFormat != SurfaceFormat.Vector2 || depthFormat != DepthFormat.Depth24 || samples != 0)
@@ -100,8 +120,6 @@ public sealed partial class GpuTriangleRenderer
                 }
                 fieldShadowTarget = new RenderTarget2D(device, FieldShadowMapSize, FieldShadowMapSize, false, SurfaceFormat.Vector2, DepthFormat.Depth24, 0, RenderTargetUsage.PreserveContents);
             }
-            System.Numerics.Matrix4x4 matrix = light.IsSunlight ? FieldLightingMath.SunlightShadowViewProjection(light, casters, receivers ?? []) : FieldLightingMath.ShadowViewProjection(light);
-            effect.Parameters["FieldShadowMatrix"].SetValue(new Matrix(matrix.M11, matrix.M12, matrix.M13, matrix.M14, matrix.M21, matrix.M22, matrix.M23, matrix.M24, matrix.M31, matrix.M32, matrix.M33, matrix.M34, matrix.M41, matrix.M42, matrix.M43, matrix.M44));
             effect.Parameters["FieldShadowTexture"].SetValue((Texture2D?)null);
             device.Textures[FieldShadowTextureSlot] = null;
             device.SetRenderTarget(fieldShadowTarget);
@@ -115,7 +133,7 @@ public sealed partial class GpuTriangleRenderer
                 Draw(caster.A, caster.B, caster.C, material);
             }
             Flush();
-            effect.Parameters["FieldShadowParameters"].SetValue(new Vector4(1, fieldLightingScene.GroundShadow.Opacity, fieldLightingScene.GroundShadow.Softness / FieldShadowMapSize, 1f / FieldShadowMapSize));
+            RememberFieldShadow(light, matrix, casters);
         }
         catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException)
         {
@@ -127,10 +145,95 @@ public sealed partial class GpuTriangleRenderer
         finally
         {
             fieldShadowPass = false;
-            device.SetRenderTargets(savedTargets);
-            device.Viewport = savedViewport;
+            if (savedTargets is not null)
+            {
+                device.SetRenderTargets(savedTargets);
+                device.Viewport = savedViewport;
+            }
         }
-        effect.Parameters["FieldShadowTexture"].SetValue(fieldShadowTarget);
+        BindFieldShadow();
         return true;
+    }
+
+    private bool CanReuseFieldShadow(FieldLight light, System.Numerics.Matrix4x4 matrix, IReadOnlyList<FieldShadowTriangle> casters)
+    {
+        if (fieldShadowTarget is not { IsDisposed: false } || light != previousShadowLight || matrix != previousShadowMatrix || casters.Count != previousShadowCasters.Count || !casters.SequenceEqual(previousShadowCasters))
+        {
+            return false;
+        }
+        foreach ((PixelImage image, LinkedListNode<CachedTexture> node) in previousShadowTextures)
+        {
+            if (!textures.TryGetValue(image, out LinkedListNode<CachedTexture>? current) || !ReferenceEquals(node, current) || node.Value.Texture.IsDisposed)
+            {
+                return false;
+            }
+        }
+        foreach ((PixelImage image, LinkedListNode<CachedTexture> node) in previousShadowTextures)
+        {
+            presentedTextureImages.Add(image);
+            recentTextures.Remove(node);
+            recentTextures.AddLast(node);
+        }
+        return true;
+    }
+
+    private void RememberFieldShadow(FieldLight light, System.Numerics.Matrix4x4 matrix, IReadOnlyList<FieldShadowTriangle> casters)
+    {
+        // Keep at most one stream's worth of prior geometry.
+        if (casters.Count > MaximumStreamVertices / 3)
+        {
+            return;
+        }
+        PixelImage? previous = null;
+        foreach (FieldShadowTriangle caster in casters)
+        {
+            if (caster.Material.DynamicTexture)
+            {
+                InvalidateFieldShadow();
+                return;
+            }
+            PixelImage? image = caster.Material.Texture;
+            if (image is null || ReferenceEquals(previous, image))
+            {
+                continue;
+            }
+            previous = image;
+            if (!textures.TryGetValue(image, out LinkedListNode<CachedTexture>? node))
+            {
+                // Transient textures and images evicted during the pass cannot prove the same texels next frame.
+                InvalidateFieldShadow();
+                return;
+            }
+            previousShadowTextures.TryAdd(image, node);
+        }
+        previousShadowCasters.AddRange(casters);
+        previousShadowLight = light;
+        previousShadowMatrix = matrix;
+    }
+
+    private void BindFieldShadow()
+    {
+        FieldGroundShadowSettings shadow = fieldLightingScene!.GroundShadow;
+        effect.Parameters["FieldShadowParameters"].SetValue(new Vector4(1, shadow.Opacity, shadow.Softness / FieldShadowMapSize, 1f / FieldShadowMapSize));
+        effect.Parameters["FieldShadowTexture"].SetValue(fieldShadowTarget);
+    }
+
+    private void InvalidateFieldShadow()
+    {
+        previousShadowCasters.Clear();
+        previousShadowTextures.Clear();
+        previousShadowLight = null;
+    }
+
+    private void ResetFieldShadowTarget(object? sender, EventArgs args)
+    {
+        ReleaseFieldShadowTarget();
+    }
+
+    private void ReleaseFieldShadowTarget()
+    {
+        InvalidateFieldShadow();
+        fieldShadowTarget?.Dispose();
+        fieldShadowTarget = null;
     }
 }

@@ -17,7 +17,7 @@ internal sealed record EffectComponentProcessWork(double CpuMilliseconds, long A
 internal sealed class EffectComponentFrameMeasurements
 {
     internal const int MaximumTimestampCount = 65_536;
-    private const int TargetFps = 60;
+    private readonly int targetFps;
     private const string Scope = "installed-source-controlled-component-gpu-presentation";
     private const string BoundaryPolicy = "Only whole consecutive successful-present intervals with both endpoints inside dispatch through first drain are included. The first in-window presentation seeds the interval boundary; admission and trailing boundary intervals are excluded without clipping. Retrospectively observed tail presentations are excluded.";
     private readonly double timestampFrequency;
@@ -28,7 +28,7 @@ internal sealed class EffectComponentFrameMeasurements
     private DiagnosticPresentationPacing? pacing;
     private EffectComponentProcessWork? startWork;
 
-    internal EffectComponentFrameMeasurements(double timestampFrequency, int maximumTimestamps = MaximumTimestampCount)
+    internal EffectComponentFrameMeasurements(double timestampFrequency, int maximumTimestamps = MaximumTimestampCount, int targetFps = 60)
     {
         if (!double.IsFinite(timestampFrequency) || timestampFrequency <= 0)
         {
@@ -38,6 +38,8 @@ internal sealed class EffectComponentFrameMeasurements
         {
             throw new ArgumentOutOfRangeException(nameof(maximumTimestamps), "Presentation timestamp storage must remain within the supported finite budget.");
         }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetFps);
+        this.targetFps = targetFps;
         this.timestampFrequency = timestampFrequency;
         timestamps = new long[maximumTimestamps];
     }
@@ -133,7 +135,7 @@ internal sealed class EffectComponentFrameMeasurements
             double milliseconds = Milliseconds(timestamps[index + 1] - timestamps[index]);
             intervals[index] = milliseconds;
             below50 += milliseconds > 20 ? 1 : 0;
-            belowTarget += milliseconds > 1000d / TargetFps ? 1 : 0;
+            belowTarget += milliseconds > 1000d / targetFps ? 1 : 0;
         }
         double duration = Milliseconds(timestamps[included - 1] - timestamps[0]);
         double elapsed = Milliseconds(completed - started);
@@ -146,7 +148,7 @@ internal sealed class EffectComponentFrameMeasurements
         int middle = intervals.Length / 2;
         double median = intervals.Length % 2 == 0 ? intervals[middle - 1] + (intervals[middle] - intervals[middle - 1]) / 2 : intervals[middle];
         double p95 = intervals[checked((int)Math.Ceiling(intervals.Length * 0.95)) - 1];
-        EffectComponentFrameReport report = new(Scope, count, included, intervals.Length, elapsed, duration, effectiveFps, median, p95, intervals[^1], below50, belowTarget, TargetFps, BoundaryPolicy)
+        EffectComponentFrameReport report = new(Scope, count, included, intervals.Length, elapsed, duration, effectiveFps, median, p95, intervals[^1], below50, belowTarget, targetFps, BoundaryPolicy)
         {
             PresentationPacing = pacing?.Complete(completed),
             ProcessWorkThroughReport = CompleteProcessWork()

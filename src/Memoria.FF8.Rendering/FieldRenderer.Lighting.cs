@@ -95,12 +95,12 @@ public sealed partial class FieldRenderer
         shadowCasters.Clear();
         sunlightReceiverVertices.Clear();
         IFieldLightingRenderer? backend = TriangleRenderer as IFieldLightingRenderer;
-        if (backend?.FieldLightingSupported == true)
-        {
-            backend.SetFieldLighting(null);
-        }
         if (ActiveLighting is null || ActiveLighting.Lights.Count == 0 || !string.Equals(ActiveLighting.FieldName, field.Name, StringComparison.OrdinalIgnoreCase))
         {
+            if (backend?.FieldLightingSupported == true)
+            {
+                backend.SetFieldLighting(null);
+            }
             return;
         }
         if (backend is null || !backend.FieldLightingSupported)
@@ -307,15 +307,20 @@ public sealed partial class FieldRenderer
 
     private void AddShadowCasters(ActorVisual actor, FieldModel model, LitActorPose pose)
     {
+        if (actor.PrimitiveTransparencyEnabled)
+        {
+            return;
+        }
+        Vector4 color = new(1, 1, 1, actor.GroundShadowLevel609!.Value / 255f);
         foreach (ModelFace face in model.Faces)
         {
-            if (face.SemiTransparent || actor.PrimitiveTransparencyEnabled || face.Vertices.Any(vertex => actor.AdditionalControlDisabled && model.Vertices[vertex].Bone == model.ControlBones.Additional))
+            if (face.SemiTransparent || actor.AdditionalControlDisabled && face.Vertices.Any(vertex => model.Vertices[vertex].Bone == model.ControlBones.Additional))
             {
                 continue;
             }
             var (texture, textureScale) = model.ResolveFaceTexture(face, actor.RegisteredTextures);
             Vector2 size = new(texture.Width, texture.Height);
-            TriangleVertex Vertex(int corner) => new(Vector2.Zero, 0, 1, face.TextureCoordinates[corner] * textureScale / size, new Vector4(1, 1, 1, actor.GroundShadowLevel609!.Value / 255f)) { WorldPosition = pose.World[face.Vertices[corner]] };
+            TriangleVertex Vertex(int corner) => new(Vector2.Zero, 0, 1, face.TextureCoordinates[corner] * textureScale / size, color) { WorldPosition = pose.World[face.Vertices[corner]] };
             TriangleMaterial material = new(texture, Sampler: TriangleSampler.PointClamp);
             shadowCasters.Add(new(Vertex(0), Vertex(1), Vertex(2), material));
             if (face.Quad)

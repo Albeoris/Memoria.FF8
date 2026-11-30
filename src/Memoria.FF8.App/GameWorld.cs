@@ -329,8 +329,8 @@ internal sealed partial class GameWorld : IDisposable
                 if (session.State.DepartingFieldState is System.Text.Json.JsonElement departure)
                 {
                     session.SetEventState(departure);
+                    session.SetDepartingFieldState(null);
                 }
-                session.SetDepartingFieldState(null);
                 return false;
             }
             if (Field is null && (session.State.DepartingFieldState ?? session.State.EventState) is System.Text.Json.JsonElement savedField)

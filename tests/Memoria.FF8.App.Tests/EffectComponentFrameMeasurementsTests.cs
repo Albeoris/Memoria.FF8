@@ -3,6 +3,20 @@ namespace Memoria.FF8.Tests;
 public sealed class EffectComponentFrameMeasurementsTests
 {
     [Fact]
+    public void Configured_target_classifies_intervals_at_120_fps()
+    {
+        EffectComponentFrameMeasurements measurement = new(120_000, targetFps: 120);
+        measurement.Begin(0);
+        measurement.Presented(1_000);
+        measurement.Presented(2_000);
+        measurement.Presented(3_500);
+        EffectComponentFrameReport report = measurement.Complete(3_500);
+        Assert.Equal(120, report.TargetFps);
+        Assert.Equal(1, report.IntervalsBelowTargetFps);
+        Assert.Equal(0, report.IntervalsBelow50Fps);
+    }
+
+    [Fact]
     public void Sixty_fps_uses_only_whole_present_intervals_and_keeps_dispatch_elapsed_separate()
     {
         EffectComponentFrameMeasurements measurement = new(60_000);

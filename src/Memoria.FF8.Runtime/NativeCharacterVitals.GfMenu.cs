@@ -157,8 +157,13 @@ public sealed partial record NativeCharacterVitals
     {
         Validate();
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)row, (uint)Records.Length);
-        HashSet<int> learned = [];
         ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates = default;
+        return ReadJunctionLearnedAbilities(row, ref templates);
+    }
+
+    private IReadOnlySet<int> ReadJunctionLearnedAbilities(int row, ref ImmutableArray<ImmutableArray<GuardianForceAbilityTemplate>> templates)
+    {
+        HashSet<int> learned = [];
         foreach (int id in Records[row].Junction.GuardianForceAssignments)
         {
             NativeGuardianForceVital gf = GuardianForces[id];
@@ -185,7 +190,11 @@ public sealed partial record NativeCharacterVitals
 
     public bool JunctionMagicSlotAvailable(int row, int slot)
     {
-        IReadOnlySet<int> learned = JunctionLearnedAbilities(row);
+        return JunctionMagicSlotAvailable(JunctionLearnedAbilities(row), slot);
+    }
+
+    private static bool JunctionMagicSlotAvailable(IReadOnlySet<int> learned, int slot)
+    {
         return slot switch
         {
             >= 0 and < 9 => learned.Contains(slot + 1),

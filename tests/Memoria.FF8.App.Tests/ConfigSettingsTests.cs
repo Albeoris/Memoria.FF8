@@ -247,7 +247,7 @@ public sealed class ConfigSettingsTests
             Assert.Equal(30, preferences.WorldFps);
             Assert.Equal(60, preferences.FieldFps);
             Assert.Equal(30, preferences.WithSetting("Field FPS", "30").FieldFps);
-            Assert.Equal(60, preferences.WithSetting("World FPS", "60").WorldFps);
+            Assert.Equal(120, preferences.WithSetting("World FPS", "120").WorldFps);
             Assert.Throws<ArgumentException>(() => preferences.WithSetting("Battle FPS", "55"));
         }
         finally
@@ -279,10 +279,9 @@ public sealed class ConfigSettingsTests
     [InlineData(15)]
     [InlineData(55)]
     [InlineData(90)]
-    [InlineData(120)]
     [InlineData(144)]
     [InlineData(240)]
-    public void World_preferences_reject_limits_outside_30_and_60(int frameLimit)
+    public void World_preferences_reject_unsupported_limits(int frameLimit)
     {
         UiPreferences preferences = new();
         Assert.Throws<ArgumentException>(() => preferences.WithSetting("World FPS", frameLimit.ToString(System.Globalization.CultureInfo.InvariantCulture)));
@@ -300,10 +299,10 @@ public sealed class ConfigSettingsTests
     }
 
     [Fact]
-    public void Display_menu_exposes_world_limit_with_only_30_and_60_choices()
+    public void Display_menu_exposes_world_limit_with_supported_choices()
     {
         MenuSetting setting = Assert.Single(MenuSettings.Definitions, setting => setting.Id == "World FPS");
-        Assert.Equal(["30", "60"], setting.Values);
+        Assert.Equal(["30", "60", "120"], setting.Values);
         Assert.Throws<ArgumentException>(() => new UiPreferences().WithSetting("World FPS", "Unlimited"));
         MenuData data = new();
         data.Settings["World FPS"] = "60";

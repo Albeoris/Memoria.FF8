@@ -883,7 +883,7 @@ public sealed partial class GameSession : IEventServices
         {
             throw new InvalidDataException("Saved pending GF Transformations preference cannot change during a battle.");
         }
-        state.CharacterVitals?.ValidateMagicSystemConsistency();
+        state.CharacterVitals?.ValidateWithMagicSystemConsistency();
         if (state.CharacterVitals is { } magicVitals && (magicVitals.MagicSystem.SharedMagicStock != state.GameplayPreferences.SharedMagicStock || magicVitals.MagicSystem.InfiniteMagic != state.GameplayPreferences.InfiniteMagic || magicVitals.MagicSystem.UnlimitedMagic != state.GameplayPreferences.Tuning.UnlimitedMagic))
         {
             throw new InvalidDataException("Saved gameplay rules disagree with their magic-system owner.");
@@ -917,7 +917,6 @@ public sealed partial class GameSession : IEventServices
         {
             ValidateSeeDAliases(state.EventMemory);
         }
-        state.CharacterVitals?.Validate();
         state.BattleLoadouts?.Validate();
         if (state.CharacterVitals is not null)
         {

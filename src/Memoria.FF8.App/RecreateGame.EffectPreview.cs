@@ -57,7 +57,7 @@ internal sealed partial class RecreateGame
         effectPreviewBattle = world.StartEffectPreview(request, effectComponentSource);
         effectPreviewAbility = request.AbilityId is int abilityId ? effectPreviewBattle.ResolveDiagnosticPreviewAbility(request.AbilityCommand, abilityId) : null;
         effectPreviewExpectedEffect = effectPreviewAbility?.MagicId ?? request.EffectId!.Value;
-        effectComponentMeasurements = effectComponentSource is null ? null : new(Stopwatch.Frequency);
+        effectComponentMeasurements = effectComponentSource is null ? null : new(Stopwatch.Frequency, targetFps: uiPreferences.BattleFps);
         effectPreviewSourceAdmission = world.ComponentSourceAdmission;
         string receipts = request.Presentation?.ReceiptDirectory ?? options.ControlDirectory!;
         DiagnosticPresentationDeclaration transport = request.Presentation ?? new(Path.Combine(receipts, "unused-preview-signal.json"), receipts, Guid.NewGuid().ToString("N"));
