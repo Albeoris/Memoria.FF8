@@ -49,12 +49,6 @@ internal sealed partial class AutoPlayController
             return false;
         }
 
-        if (getWorld().CurrentDialogue is { CanConfirm: true } dialogue)
-        {
-            HandleDialogue(dialogue);
-            return true;
-        }
-
         int field = session.State.FieldId;
         HoldAirbornePunch();
         if (advanceMoviePresentation is not null)

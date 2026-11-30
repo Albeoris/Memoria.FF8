@@ -11,6 +11,52 @@ namespace Memoria.FF8.App.Tests;
 public sealed class BoundedMovieAdvanceTests
 {
     [Fact]
+    public void AutoPlayLetsTheDecodedMovieOpenItsNativeMessageBeforeConfirming()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.BoundedMovieAdvanceTests.2");
+        string game = InstalledGame();
+        AutoPlayRunState run = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, run.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, run.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.True(InteractiveFieldMovies.IsAirborneRescue(original));
+        DirectoryInfo output = Directory.CreateTempSubdirectory("memoria-movie-dialogue-");
+        try
+        {
+            string mods = Path.Combine(output.FullName, "mods");
+            Directory.CreateDirectory(mods);
+            File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+            using GameResourceHost resources = new(game, applicationBaseDirectory: output.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods), connectEncounterMods: true);
+            GameSession session = new(original);
+            MovieClock clock = new(session, game);
+            using GameWorld world = new(session, game, clock, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+            world.EnsureField();
+            DialogueState originalPrompt = Assert.IsType<DialogueState>(world.CurrentDialogue);
+            Assert.True(originalPrompt.CanConfirm);
+            Assert.False(world.Events.CanReceiveDialogueInput(originalPrompt));
+            using AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("A movie's live dialogue must not reload game progress."), output.FullName) { PlayMovies = true };
+            controller.StartFromCurrentState();
+            int previousFrame = clock.State.FrameIndex;
+            controller.Advance(1, advanceMoviePresentation: (_, _) => clock.AdvanceFrames(1));
+            Assert.True(clock.State.FrameIndex > previousFrame);
+            Assert.Empty(world.Events.DialogueOutcomes);
+            for (int step = 0; step < 180 && world.Events.DialogueOutcomes.Count == 0; step++)
+            {
+                controller.Advance(1, advanceMoviePresentation: (_, _) => clock.AdvanceFrames(1));
+                Assert.Null(controller.Error);
+            }
+
+            Assert.Contains(world.Events.DialogueOutcomes, outcome => outcome.ObjectId == originalPrompt.ObjectId && outcome.ScriptId == originalPrompt.ScriptId && outcome.MessageId == originalPrompt.MessageId);
+            Assert.False(session.State.MoviePlayback!.Skipped);
+            Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+        }
+        finally
+        {
+            output.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public void Bounded_clock_uses_consecutive_authenticated_frames_and_ordinary_completion()
     {
         string game = InstalledGame();
