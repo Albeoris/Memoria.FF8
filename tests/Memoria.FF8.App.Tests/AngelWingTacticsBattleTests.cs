@@ -4,6 +4,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -15,7 +16,8 @@ public sealed class AngelWingTacticsBattleTests
     private const byte Hero = 19;
     private const byte Quake = 17;
     private const uint AngelWing = 1u << ((int)NativeStatusId.AngelWing - 16);
-    private const uint DoubleAndTriple = (1u << ((int)NativeStatusId.Double - 16)) | (1u << ((int)NativeStatusId.Triple - 16));
+    private const uint Triple = 1u << ((int)NativeStatusId.Triple - 16);
+    private const uint DoubleAndTriple = (1u << ((int)NativeStatusId.Double - 16)) | Triple;
     private static readonly byte[] StockedSpells = [1, 4, 7, Quake];
 
     [Fact]
@@ -121,6 +123,112 @@ public sealed class AngelWingTacticsBattleTests
     }
 
     [Theory]
+    [InlineData(Triple)]
+    [InlineData(DoubleAndTriple)]
+    public void Concurrent_Meteor_copies_the_completed_battle_draw_and_finishes_with_Cure(uint statuses)
+    {
+        const int width = 416;
+        const int height = 240;
+        PixelBounds projection = ViewportLayout.Fit(320, 240, width, height);
+        BattleSceneVisibleArea area = BattleSceneVisibleArea.FromViewport(width, height, projection.X, projection.Y, projection.Width, projection.Height);
+        using IDisposable visibleArea = BattleSceneVisibleArea.Begin(area);
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("angel-wing-scene-copy-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            WriteTacticsPackage(mods, """
+                {
+                  "schemaVersion": 1,
+                  "policy": {
+                    "sequences": [
+                      { "requiredStatuses": [], "slots": ["Attack"] },
+                      { "requiredStatuses": ["Triple"], "slots": ["AllyUtility", "Attack"] },
+                      { "requiredStatuses": ["Double", "Triple"], "slots": ["AllyUtility", "Attack"] }
+                    ],
+                    "elements": ["Fire", "Ice", "Lightning"],
+                    "enemyStatusResistanceBelowPercent": 100,
+                    "allyMissingHpAbovePercent": 20,
+                    "preferDifferentEnemies": true,
+                    "blockedIncomingStatuses": []
+                  }
+                }
+                """, enabled: true);
+            using GameResourceHost resources = new(directory, temporary.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources);
+            using BattleAssets actions = new(directory, resources.Resources);
+            BattleActionDefinition cure = Assert.Single(actions.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.NativeAction?.Name == "Cure");
+            BattleActionDefinition meteor = Assert.Single(actions.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.NativeAction?.Name == "Meteor");
+            using GameWorld world = StartBattle(directory, assets, resources, [checked((byte)cure.Id), checked((byte)meteor.Id)]);
+            BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+            BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == Rinoa);
+            UseAngelWing(world, battle, caster, assets);
+            BattleCombatant injured = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == HeroCaster);
+            foreach (BattleCombatant ally in battle.Combatants.Where(actor => actor.IsPlayer && actor.IsAlive))
+            {
+                ally.CurrentHp = ally == injured ? ally.MaximumHp / 2 : ally.MaximumHp;
+            }
+
+            caster.NativeStatus1 |= statuses;
+            caster.Atb = BattleSession.AtbMaximum;
+            int firstEvent = battle.Events.Count;
+            battle.Tick();
+            Assert.Equal(new[] { cure.Id, meteor.Id }, battle.ActiveAction!.AngelWingCasts.Select(cast => (int)cast.SpellId));
+            BattleSession? continuation = null;
+            long? capturedSource = null;
+            BattleRenderer renderer = new(width, height, projection);
+            bool renderedCapture = false;
+            for (int frame = 0; frame < 900 && caster.IsBusy; frame++)
+            {
+                NativeBattlePreparedPresentation previous = battle.PreparedPresentation!;
+                battle.Tick();
+                continuation?.Tick();
+                NativeBattlePreparedPresentation prepared = battle.PreparedPresentation!;
+                NativeBattleConcurrentEffectVisual? layer = prepared.ConcurrentEffects.SingleOrDefault(effect => effect.EffectId == meteor.NativeAction!.MagicId);
+                if (layer is null)
+                {
+                    continue;
+                }
+
+                if (capturedSource is null && layer.Primitives.LastCommands.Select(command => command.Command.SceneCapture?.ReplaySourceId).FirstOrDefault(id => id.HasValue) is long source)
+                {
+                    Assert.Equal(area, layer.Primitives.SceneReplaySources![source].VisibleArea);
+                    Assert.Same(previous.Primitives.SceneReplaySources![source], layer.Primitives.SceneReplaySources[source]);
+                    capturedSource = source;
+                    continuation = battle.ForkForContinuation();
+                }
+                if (!renderedCapture && capturedSource is long id && layer.Primitives.LastTextureSnapshots is { } snapshots && snapshots.Any(snapshot => snapshot.SceneCopies?.Any(region => region.Capture.ReplaySourceId == id) == true))
+                {
+                    Assert.DoesNotContain(id, prepared.Primitives.SceneReplaySources!.Keys);
+                    Assert.Contains(id, layer.Primitives.SceneReplaySources!.Keys);
+                    NativeBattlePreparedPresentation restored = continuation!.PreparedPresentation!;
+                    byte[] expected = Render(prepared).ToArray();
+                    byte[] actual = Render(restored);
+                    Assert.Equal(expected, actual);
+                    Assert.True(renderer.DrawnTriangles > 0);
+                    renderedCapture = true;
+                }
+            }
+
+            Assert.False(caster.IsBusy);
+            Assert.True(renderedCapture, "The concurrent Meteor must sample its retained scene copy.");
+            string[] contacts = battle.Events.Skip(firstEvent).Where(entry => entry.Kind == "EffectContact" && entry.ActorId == caster.Id).Select(entry => entry.Message).ToArray();
+            Assert.Single(contacts, spell => spell == "Cure");
+            Assert.Equal(10, contacts.Count(spell => spell == "Meteor"));
+            Assert.Equal(contacts, continuation!.Events.Skip(firstEvent).Where(entry => entry.Kind == "EffectContact" && entry.ActorId == caster.Id).Select(entry => entry.Message));
+
+            byte[] Render(NativeBattlePreparedPresentation presentation)
+            {
+                return renderer.RenderNativePrimitiveFrame(presentation.Primitives, presentation.Textures, capabilities: presentation.PrimitiveCapabilities, textureWindowCache: presentation.TextureWindows, uiFrame: presentation.UiFrame, uiTexture: actions.ReadNativePcUiIcons().Resolve, effectTextureSource: actions.EffectTextureSource, concurrentEffects: presentation.ConcurrentEffects);
+            }
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Installed_Angel_Wing_battle_applies_the_selected_rules(bool enabled)
@@ -130,22 +238,7 @@ public sealed class AngelWingTacticsBattleTests
         try
         {
             string mods = Path.Combine(temporary.FullName, "Mods");
-            string package = Path.Combine(mods, "Memoria", "fixture-tactics");
-            Directory.CreateDirectory(Path.Combine(package, "gameplay"));
-            File.WriteAllText(Path.Combine(package, "mod.json"), """
-                {
-                  "id": "fixture-tactics",
-                  "name": "Angel Wing fixture",
-                  "package": "Memoria",
-                  "requiresExplicitEnable": true,
-                  "description": { "en": "Controlled test policy." }
-                }
-                """);
-            File.WriteAllText(Path.Combine(package, AngelWingMods.PayloadPath), Rules);
-            if (enabled)
-            {
-                File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 1\n");
-            }
+            WriteTacticsPackage(mods, Rules, enabled);
             using GameResourceHost resources = new(directory, temporary.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
             Assert.Equal(enabled, resources.GameplayPolicy.AngelWingPolicy is not null);
             using GameAssets assets = new(directory, resources: resources.Resources);
@@ -248,6 +341,26 @@ public sealed class AngelWingTacticsBattleTests
         finally
         {
             temporary.Delete(recursive: true);
+        }
+    }
+
+    private static void WriteTacticsPackage(string mods, string rules, bool enabled)
+    {
+        string package = Path.Combine(mods, "Memoria", "fixture-tactics");
+        Directory.CreateDirectory(Path.Combine(package, "gameplay"));
+        File.WriteAllText(Path.Combine(package, "mod.json"), """
+            {
+              "id": "fixture-tactics",
+              "name": "Angel Wing fixture",
+              "package": "Memoria",
+              "requiresExplicitEnable": true,
+              "description": { "en": "Controlled test policy." }
+            }
+            """);
+        File.WriteAllText(Path.Combine(package, AngelWingMods.PayloadPath), rules);
+        if (enabled)
+        {
+            File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled = 1\n");
         }
     }
 

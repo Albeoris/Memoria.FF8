@@ -322,7 +322,7 @@ public sealed partial class BattlePresentationProcess
         IsHostedGuardianSummon && NativeGraphics?.OriginalEffect is { ReturnedDescriptor: > 0 } effect &&
         NativeBattleGuardianAnimationFinale.IsSupported(effect.Binding.Effect) && !NativeBattleGuardianAnimationFinale.HasReachedFinale(effect, NativeEffectMemory!);
 
-    internal NativeBattleEffectPresentationStep AdvanceEffectPresentation(NativeBattleGraphicsModel source, NativeCrtRandomState randomState, NativeBattleCameraProjection projection, ImmutableArray<NativeBattleForeignActor> foreignActors, NativeBattleEffectTextureState textures)
+    internal NativeBattleEffectPresentationStep AdvanceEffectPresentation(NativeBattleGraphicsModel source, NativeCrtRandomState randomState, NativeBattleCameraProjection projection, ImmutableArray<NativeBattleForeignActor> foreignActors, NativeBattleEffectTextureState textures, NativeBattlePrimitiveFrame? hostPrimitives = null)
     {
         if (presentationForeignActors is null)
         {
@@ -336,7 +336,15 @@ public sealed partial class BattlePresentationProcess
         {
             NativeCamera = NativeCamera! with { Projection = projection, ViewTranslationScratch = new(0, 0, 0) };
         }
-        NativeBattleGraphicsState graphics = NativeGraphics! with { ActorModels = BindPresentationForeignModels(NativeGraphics!.ActorModels.Set(RequirePresentationSourceOwner(), source), previousForeignActors), ModuleDraws = presentationFirstAdvance ? NativeGraphics.ModuleDraws : [], PrimitiveFrame = presentationFirstAdvance ? NativeGraphics.PrimitiveFrame : NativeBattlePrimitiveFrame.Clear() };
+        NativeBattleGraphicsState previousGraphics = RequireNativeGraphics();
+        NativeBattlePrimitiveFrame previousFrame = previousGraphics.PrimitiveFrame ?? throw new InvalidDataException("Native effect presentation requires its initialized primitive frame.");
+        NativeBattlePrimitiveFrame primitiveFrame = presentationFirstAdvance ? previousFrame : NativeBattlePrimitiveFrame.Clear();
+        if (hostPrimitives?.SceneReplaySources is { } hostSources)
+        {
+            // The overlay reads completed host draws and can still sample a copy made on an earlier callback.
+            primitiveFrame = primitiveFrame with { SceneSources = hostPrimitives.SceneSources, SceneReplaySources = previousFrame.SceneReplaySources?.SetItems(hostSources) ?? hostSources };
+        }
+        NativeBattleGraphicsState graphics = previousGraphics with { ActorModels = BindPresentationForeignModels(previousGraphics.ActorModels.Set(RequirePresentationSourceOwner(), source), previousForeignActors), ModuleDraws = presentationFirstAdvance ? previousGraphics.ModuleDraws : [], PrimitiveFrame = primitiveFrame };
         NativeEffectMemory = NativeEffectMemory! with { PrimitiveProcess = presentationFirstAdvance ? NativeEffectMemory.PrimitiveProcess : NativeEffectMemory.PrimitiveProcess!.Reset500900(graphics.Flags), Textures = AcceptHostedPresentationTextures(textures) };
         presentationFirstAdvance = false;
         NativeGraphics = graphics;
@@ -422,6 +430,7 @@ public sealed partial class BattlePresentationProcess
             pending = pending.SelectTable(buffer);
         }
         var executed = NativeBattleLogicalPasses.ExecuteAdmitted(pending, installed.PrimitiveTables!, initial, materialAware ? 0u : 1u, cache, material, ReadNativePhysicalPrimitive);
+        ImmutableDictionary<long, NativeBattleSceneReplaySource>? sceneReplaySources = graphics.PrimitiveFrame.SceneReplaySources;
         if (material is not null)
         {
             NativeEffectMemory = NativeEffectMemory with
@@ -429,13 +438,20 @@ public sealed partial class BattlePresentationProcess
                 Textures = material.Textures,
                 PrimitiveProcess = process with { TexturePage = executed.Final.TexturePage, TextureWindowBits = executed.Final.TextureWindowBits, TextureWindowCache = executed.Cache, Software = material.State }
             };
+            if (sceneReplaySources is not null)
+            {
+                NativeBattlePrimitiveFrame overlay = graphics.PrimitiveFrame with { SceneSources = null, LastCommands = executed.Commands, LastTextureSnapshots = material.TextureSnapshots };
+                sceneReplaySources = NativeBattleSceneCopyProvenance.PruneSources(overlay, material.Textures, executed.Cache);
+                NativeGraphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame with { SceneSources = null, SceneReplaySources = sceneReplaySources } };
+            }
         }
         return new(executed.Commands, [])
         {
             LastDescriptorPerspective = true,
             LastDepthState = process.Depth,
             LastColorState = process.Color,
-            LastTextureSnapshots = material?.TextureSnapshots
+            LastTextureSnapshots = material?.TextureSnapshots,
+            SceneReplaySources = sceneReplaySources
         };
     }
 

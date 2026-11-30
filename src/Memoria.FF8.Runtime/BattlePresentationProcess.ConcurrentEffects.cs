@@ -63,7 +63,7 @@ public sealed partial class BattlePresentationProcess
 
             BattlePresentationProcess child = effect.Process;
             NativeBattleEffectTextureState textures = child.NativeEffectMemory!.Textures!;
-            NativeBattleEffectPresentationStep step = child.AdvanceEffectPresentation(child.ReadEffectPresentationSource(), child.ReadEffectPresentationRandom(), RequireConcurrentEffectProjection(), [], textures);
+            NativeBattleEffectPresentationStep step = child.AdvanceEffectPresentation(child.ReadEffectPresentationSource(), child.ReadEffectPresentationRandom(), RequireConcurrentEffectProjection(), [], textures, graphics.PrimitiveFrame);
             contacts.AddRange(step.Contacts);
             foreach (NativeBattleModuleSound sound in step.Sounds)
             {
