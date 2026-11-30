@@ -84,31 +84,33 @@ public sealed class WorldMapControlPresentationTests
     [Fact]
     public void StandaloneWorldCyclesGlobeAndBothMapsWithoutTravelAndRestoresEachSnapshot()
     {
-        string source = TestResources.FixturePath("junction-world-map-source");
+        string source = TestResources.FixturePath("world-map-standalone-source");
         string game = TestResources.GameDirectory;
         string archive = TestResources.FixturePath("junction-world-textures");
         string mods = Directory.GetParent(Path.GetDirectoryName(archive)!)!.FullName;
         using GameResourceHost host = new(game, Path.Combine(mods, "test-application"), watch: false, modsDirectory: mods);
         GameSession session = new(PlayerStateLoader.Load(source, game, resources: host.Resources));
         Assert.Equal(SceneKind.WorldMap, session.State.Scene);
-        using WorldMapScene scene = new(session, game, host.Resources);
+        using GameWorld world = new(session, game, resources: host.Resources);
+        Assert.True(world.EnsureField());
+        WorldMapScene scene = Assert.IsType<WorldMapScene>(world.WorldScene);
         long wait = Math.Max(0, 24 - scene.State.Frame);
         if (wait > 0)
         {
-            Assert.True(scene.Apply(new(PlayerActionKind.Wait, Frames: checked((int)wait))).Accepted);
+            Assert.True(world.Apply(new(PlayerActionKind.Wait, Frames: checked((int)wait))).Accepted);
         }
         Assert.Equal((byte)0, WorldMapScene.MapDisplayMode(scene.State));
         string output = Environment.GetEnvironmentVariable("MEMORIA_FF8_JUNCTION_OUTPUT") ?? TestResources.ArtifactDirectory;
         Directory.CreateDirectory(output);
         foreach (byte expected in new byte[] { 1, 2, 3, 0 })
         {
-            Assert.True(scene.Apply(new(PlayerActionKind.Wait)).Accepted);
+            Assert.True(world.Apply(new(PlayerActionKind.Wait)).Accepted);
             int x = scene.State.X;
             int z = scene.State.Z;
             NativeWorldForestState forest = scene.State.NativeFootRuntime!.Forest!;
             NativeWorldGroundCacheState ground = scene.State.NativeFootRuntime.GroundCache!;
             PlayerAction select = expected == 3 ? new(PlayerActionKind.Move, Horizontal: 1, WorldButtons: 0x100) : new(PlayerActionKind.Wait, WorldButtons: 0x100);
-            Assert.True(scene.Apply(select).Accepted);
+            Assert.True(world.Apply(select).Accepted);
             Assert.Equal(expected, WorldMapScene.MapDisplayMode(scene.State));
             Assert.Equal((x, z), (scene.State.X, scene.State.Z));
             if (expected == 3)
@@ -121,14 +123,16 @@ public sealed class WorldMapControlPresentationTests
                 Assert.Equal(forest.Particles, scene.State.NativeFootRuntime.Forest.Particles);
                 Assert.True(session.State.VibrationProcess!.GraphicsSpeed20409F0 > 0);
             }
-            Assert.True(scene.Apply(new(PlayerActionKind.Wait, WorldButtons: 0x100)).Accepted);
+            Assert.True(world.Apply(new(PlayerActionKind.Wait, WorldButtons: 0x100)).Accepted);
             Assert.Equal(expected, WorldMapScene.MapDisplayMode(scene.State));
             string snapshot = Path.Combine(output, $"world-map-control-mode{expected}.json");
             session.Save(snapshot);
             GameSession restored = new(GameSession.Load(snapshot));
-            using WorldMapScene restoredScene = new(restored, game, host.Resources);
+            using GameWorld restoredWorld = new(restored, game, resources: host.Resources);
+            Assert.True(restoredWorld.EnsureField());
+            WorldMapScene restoredScene = Assert.IsType<WorldMapScene>(restoredWorld.WorldScene);
             Assert.Equal(expected, WorldMapScene.MapDisplayMode(restoredScene.State));
-            Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(restored.State)));
+            AssertSnapshotsEqual(session, restored);
             byte[] pixels = scene.Render(640, 448);
             Assert.Equal(pixels, restoredScene.Render(640, 448));
             SaveFrame(Path.Combine(output, $"world-map-control-mode{expected}.png"), pixels, 640, 448);
@@ -136,15 +140,29 @@ public sealed class WorldMapControlPresentationTests
             if (expected == 3)
             {
                 PlayerAction heldMovement = new(PlayerActionKind.Move, Horizontal: 1, WorldButtons: 0x100);
-                Assert.True(scene.Apply(heldMovement).Accepted);
-                Assert.True(restoredScene.Apply(heldMovement).Accepted);
+                Assert.True(world.Apply(heldMovement).Accepted);
+                Assert.True(restoredWorld.Apply(heldMovement).Accepted);
                 Assert.Equal((x, z), (scene.State.X, scene.State.Z));
                 Assert.Equal((byte)3, WorldMapScene.MapDisplayMode(scene.State));
                 Assert.Equal((ushort)0x8100, session.State.WorldProcess!.InputHistory!.CurrentButtons);
                 Assert.Equal(0, session.State.VibrationProcess!.GraphicsSpeed20409F0);
-                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State), JsonSerializer.SerializeToElement(restored.State)));
+                AssertSnapshotsEqual(session, restored);
             }
         }
+    }
+
+    private static void AssertSnapshotsEqual(GameSession original, GameSession restored)
+    {
+        // The standalone writer normalizes dormant model resource metadata on both sides.
+        using MemoryStream originalPayload = new();
+        using MemoryStream restoredPayload = new();
+        original.WriteSnapshotPayload(originalPayload);
+        restored.WriteSnapshotPayload(restoredPayload);
+        originalPayload.Position = 0;
+        restoredPayload.Position = 0;
+        using JsonDocument expected = JsonDocument.Parse(originalPayload);
+        using JsonDocument actual = JsonDocument.Parse(restoredPayload);
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
     }
 
     private static string InputChordName(Keys key) => new InputChord([key], []).DisplayName;
