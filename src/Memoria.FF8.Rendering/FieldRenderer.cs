@@ -614,14 +614,19 @@ public sealed partial class FieldRenderer
     {
         if (transparent)
         {
-            // Native 532A40 selects ABR1 and sets STP on every nonzero model CLUT entry.
-            // 45D080 traverses the shared ordering table again after all opaque drawing.
-            translucent.Add((MathF.Floor(orderingDepth / 4) * 4, () => Triangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, true, colorA, colorB, colorC)));
+            QueueTranslucentModelTriangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, translucent, orderingDepth, colorA, colorB, colorC);
         }
         else
         {
             Triangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, false, colorA, colorB, colorC);
         }
+    }
+
+    private void QueueTranslucentModelTriangle(ProjectedPoint a, ProjectedPoint b, ProjectedPoint c, Vector2 uvA, Vector2 uvB, Vector2 uvC, PixelImage texture, Vector3 polygonColor, List<(float Depth, Action Draw)> translucent, float orderingDepth, Vector4? colorA, Vector4? colorB, Vector4? colorC)
+    {
+        // Native 532A40 selects ABR1 and sets STP on every nonzero model CLUT entry.
+        // 45D080 traverses the shared ordering table again after all opaque drawing.
+        translucent.Add((MathF.Floor(orderingDepth / 4) * 4, () => Triangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, true, colorA, colorB, colorC)));
     }
 
     private ProjectedPoint ToViewport(ProjectedPoint point)

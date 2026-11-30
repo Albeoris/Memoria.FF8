@@ -43,6 +43,60 @@ public sealed class SegmentSynthesizerTests
     }
 
     [Fact]
+    public void ControllerChangesAndSystemResetPreservePcmThroughPlaybackRestoration()
+    {
+        DlsBank bank = AudioFixtures.Bank();
+        MusicSegment music = AudioFixtures.ControllerResetSegment();
+        SegmentSynthesizer live = new(bank);
+        live.Play(music);
+        CheckFrame(live, 501, 100, 127, 64);
+        CheckFrame(live, 1500, 51, 127, 64);
+        CheckFrame(live, 1500, 51, 127, 103);
+
+        SegmentSynthesizer restored = new(bank);
+        restored.PlayAtPosition(music, live.CapturePosition()!, cancellationToken: TestContext.Current.CancellationToken);
+        for (int frame = 3501; frame <= 6500; frame++)
+        {
+            live.RenderFrame(out double left, out double right);
+            restored.RenderFrame(out double restoredLeft, out double restoredRight);
+            Assert.Equal(BitConverter.DoubleToInt64Bits(left), BitConverter.DoubleToInt64Bits(restoredLeft));
+            Assert.Equal(BitConverter.DoubleToInt64Bits(right), BitConverter.DoubleToInt64Bits(restoredRight));
+            if (frame == 5000)
+            {
+                CheckPcm(left, right, 51, 89, 103);
+            }
+            if (frame == 5520)
+            {
+                Assert.Equal(0, left);
+                Assert.Equal(0, right);
+            }
+            if (frame == 6500)
+            {
+                CheckPcm(left, right, 100, 127, 64);
+            }
+        }
+
+        static void CheckFrame(SegmentSynthesizer synth, int frames, int volume, int expression, int pan)
+        {
+            double left = 0;
+            double right = 0;
+            for (int frame = 0; frame < frames; frame++)
+            {
+                synth.RenderFrame(out left, out right);
+            }
+            CheckPcm(left, right, volume, expression, pan);
+        }
+
+        static void CheckPcm(double left, double right, int volume, int expression, int pan)
+        {
+            double gain = Math.Pow(91 / 127d, 2) * Math.Pow(volume / 127d, 2) * Math.Pow(expression / 127d, 2);
+            double balance = (pan - 64) / 63d;
+            Assert.Equal(BitConverter.DoubleToInt64Bits(8000 * gain * Math.Sqrt((1 - balance) / 2)), BitConverter.DoubleToInt64Bits(left));
+            Assert.Equal(BitConverter.DoubleToInt64Bits(8000 * gain * Math.Sqrt((1 + balance) / 2)), BitConverter.DoubleToInt64Bits(right));
+        }
+    }
+
+    [Fact]
     public void UnimplementedHardwareEffectRequestsFailExplicitly()
     {
         Assert.Throws<NotSupportedException>(() => AudioFixtures.SystemSegment([0xf0, 0x43, 0x10, 0x4c, 2, 1, 0, 1, 0, 0xf7]));

@@ -475,6 +475,7 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
         public int Key => key;
         private readonly int key;
         private readonly int velocity;
+        private readonly double velocityGain;
         private readonly double duration;
         private readonly double attack;
         private readonly double decay;
@@ -490,6 +491,12 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
         private readonly double regionPan;
         private readonly double basePitch;
         private readonly DlsConnection[] modulation;
+        private int cachedVolume = int.MinValue;
+        private int cachedExpression = int.MinValue;
+        private int cachedPan = int.MinValue;
+        private double controllerGain;
+        private double leftPanGain;
+        private double rightPanGain;
 
         public Note(int channel, int key, int velocity, double duration, DlsRegion region)
         {
@@ -497,6 +504,7 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
             Region = region;
             this.key = key;
             this.velocity = velocity;
+            velocityGain = Math.Pow(velocity / 127d, 2);
             this.duration = duration;
             attack = Time(0x0206, -12000);
             decay = Time(0x0207, -12000);
@@ -552,11 +560,26 @@ public sealed class SegmentSynthesizer(DlsBank bank, int sampleRate = 44100) : I
             }
             double fraction = position - first;
             double sample = Region.Wave.Samples[first] * (1 - fraction) + Region.Wave.Samples[next] * fraction;
-            double volume = Math.Pow(velocity / 127d, 2) * Math.Pow(channel.Controllers[7] / 127d, 2) * Math.Pow(channel.Controllers[11] / 127d, 2) * envelope;
+            int channelVolume = channel.Controllers[7];
+            int expression = channel.Controllers[11];
+            if (channelVolume != cachedVolume || expression != cachedExpression)
+            {
+                cachedVolume = channelVolume;
+                cachedExpression = expression;
+                controllerGain = velocityGain * Math.Pow(channelVolume / 127d, 2) * Math.Pow(expression / 127d, 2);
+            }
+            double volume = controllerGain * envelope;
             volume *= Math.Pow(10, (attenuation + Modulation(1, lfo, channel)) / 200);
-            double pan = Math.Clamp((channel.Controllers[10] - 64) / 63d + regionPan, -1, 1);
-            left = sample * volume * Math.Sqrt((1 - pan) / 2);
-            right = sample * volume * Math.Sqrt((1 + pan) / 2);
+            int channelPan = channel.Controllers[10];
+            if (channelPan != cachedPan)
+            {
+                cachedPan = channelPan;
+                double pan = Math.Clamp((channelPan - 64) / 63d + regionPan, -1, 1);
+                leftPanGain = Math.Sqrt((1 - pan) / 2);
+                rightPanGain = Math.Sqrt((1 + pan) / 2);
+            }
+            left = sample * volume * leftPanGain;
+            right = sample * volume * rightPanGain;
             position += step;
             if (Region.Settings.LoopLength > 0 && position >= Region.Settings.LoopStart + Region.Settings.LoopLength)
             {

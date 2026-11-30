@@ -161,6 +161,62 @@ internal static class AudioFixtures
 
     }
 
+    public static MusicSegment ControllerResetSegment()
+    {
+        const int resetTick = 192;
+        const int secondNoteTick = resetTick + 1;
+        byte[] header = Data(w =>
+        {
+            w.Write(0);
+            w.Write(768);
+            w.Write(0);
+            w.Write(0);
+            w.Write(768);
+            w.Write(0);
+        });
+        byte[] notes = Data(w =>
+        {
+            w.Write(20);
+            foreach (int tick in new[] { 0, secondNoteTick })
+            {
+                w.Write(tick);
+                w.Write(768);
+                w.Write(0);
+                w.Write((short)0);
+                w.Write((byte)0x90);
+                w.Write((byte)60);
+                w.Write((byte)91);
+                w.Write(new byte[3]);
+            }
+        });
+        byte[] controls = Data(w =>
+        {
+            w.Write(28);
+            (int Tick, byte Controller, short Value)[] events = [(0, 91, 0), (48, 7, 51), (96, 10, 103), (144, 11, 89), (secondNoteTick, 91, 0)];
+            foreach ((int tick, byte controller, short value) in events)
+            {
+                w.Write(tick);
+                w.Write(new byte[14]);
+                w.Write(value);
+                w.Write(value);
+                w.Write((short)0);
+                w.Write((byte)4);
+                w.Write((byte)1);
+                w.Write(controller);
+                w.Write((byte)0);
+            }
+        });
+        byte[] system = Data(w =>
+        {
+            byte[] reset = [0xf0, 0x43, 0x10, 0x4c, 0, 0, 0x7e, 0, 0xf7];
+            w.Write(resetTick);
+            w.Write(0);
+            w.Write(reset.Length);
+            w.Write(reset);
+        });
+        return new MusicSegment(Form("RIFF", "DMSG", Chunk("segh", header), Form("LIST", "trkl", Track("seqt", Chunk("seqt", [.. Chunk("evtl", notes), .. Chunk("curl", controls)])), Track("syex", Chunk("syex", system)))));
+    }
+
     public static MusicSegment SystemSegment(byte[] message)
     {
         byte[] header = Data(w =>
