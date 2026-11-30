@@ -22,7 +22,10 @@ public static class NativeBattleDeathResourcesReader
         NativeBattlePoseSource pose = new(bytes.Slice(sections[0], sections[1] - sections[0]), bytes.Slice(sections[2], sections[3] - sections[2]));
         pose.Validate();
         NativeBattleEffectOwnedModelResource model = new(0x162C95C, bytes, pose, NativeBattleRawGeometryReader.Read(bytes.Slice(sections[1], sections[2] - sections[1]).ToArray(), pose.BoneCount));
-        return new(new("FF8_EN:162B97C", NativeBattleEffectStaticResourcesReader.Read(memory, 0x162B97C, 0xFE0)), model, NativeBattleEffectStaticResourcesReader.Read(memory, 0x1801FD0, 0x49F4), NativeBattleEffectStaticResourcesReader.Read(memory, 0x18069C4, 0x25EC), Tim(0x1808FB0), Tim(0x18113D0), NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0x162B86Cu), NativeBattleEffectStaticResourcesReader.Read(memory, 0x1630928, 0x80), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x162B864, 4)), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x162B868, 4)));
+        return new(new("FF8_EN:162B97C", NativeBattleEffectStaticResourcesReader.Read(memory, 0x162B97C, 0xFE0)), model, NativeBattleEffectStaticResourcesReader.Read(memory, 0x1801FD0, 0x49F4), NativeBattleEffectStaticResourcesReader.Read(memory, 0x18069C4, 0x25EC), Tim(0x1808FB0), Tim(0x18113D0), NativeBattleEffectStaticResourcesReader.ReadMesh(memory, 0x162B86Cu), NativeBattleEffectStaticResourcesReader.Read(memory, 0x1630928, 0x80), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x162B864, 4)), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x162B868, 4)))
+        {
+            HasZeroFilledRelocatedDarkMistCompanion = HasRelocatedDarkMistCompanion(memory)
+        };
 
         NativeBattleEffectHeapAllocation Tim(uint address)
         {
@@ -43,6 +46,17 @@ public static class NativeBattleDeathResourcesReader
             }
             return new($"FF8_EN:{address:X}", NativeBattleEffectStaticResourcesReader.Read(memory, address, length));
         }
+    }
+
+    private static bool HasRelocatedDarkMistCompanion(IGameNativeMemorySource memory)
+    {
+        if (memory.SourceHash != NativeFieldRuntimeProfile.RemasteredEnImageHash)
+        {
+            return false;
+        }
+        const int length = (int)(NativeBattleDeathResources.RelocatedDarkMistCompanionEnd - NativeBattleDeathResources.RelocatedDarkMistCompanionStart);
+        byte[] previousBank = memory.ReadLoader(NativeBattleDeathResources.RelocatedDarkMistCompanionStart, length);
+        return previousBank.AsSpan().IndexOfAnyExcept((byte)0) < 0;
     }
 }
 

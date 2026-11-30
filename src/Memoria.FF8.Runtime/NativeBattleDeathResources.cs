@@ -5,11 +5,21 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleDeathResources(NativeBattleEffectHeapAllocation Animation, NativeBattleEffectOwnedModelResource Model, ImmutableArray<byte> AuraActors, ImmutableArray<byte> DarkActors, NativeBattleEffectHeapAllocation FirstTim, NativeBattleEffectHeapAllocation SecondTim, NativeBattleStaticMeshResource Spark, ImmutableArray<byte> SparkTables, uint AppearanceSound, uint StrikeSound)
 {
+    public const uint RelocatedDarkMistCompanionStart = 0x27437C0;
+    public const uint RelocatedDarkMistCompanionEnd = 0x2747658;
+
     public ushort Effect { get; init; } = 14;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasZeroFilledRelocatedDarkMistCompanion { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeBattleModuleResource? CasterResource { get; init; }
     [JsonIgnore]
     public NativeBattleDeathFamilyProfile Profile => NativeBattleDeathFamilyProfile.ForEffect(Effect);
+
+    internal bool IsRelocatedDarkMistCompanionWord(uint address)
+    {
+        return Effect == 14 && HasZeroFilledRelocatedDarkMistCompanion && address >= RelocatedDarkMistCompanionStart && address <= RelocatedDarkMistCompanionEnd - sizeof(short);
+    }
 }
 public sealed record NativeBattleDeathState([property: JsonRequired] NativeBattleEffectArena Module, [property: JsonRequired] NativeBattleNodeSource? AuraActors, [property: JsonRequired] NativeBattleNodeSource? DarkActors, [property: JsonRequired] bool PendingColdSources, [property: JsonRequired] ImmutableArray<NativeBattleEffectOwnedModelState> Models, [property: JsonRequired] int? Source, [property: JsonRequired] int? Cursor, [property: JsonRequired] int? Emitters, [property: JsonRequired] int? Geometry, [property: JsonRequired] ushort EmitterScan, [property: JsonRequired] ushort GeometryScan, [property: JsonRequired] ushort PassEmitters, [property: JsonRequired] ushort PassGeometry)
 {

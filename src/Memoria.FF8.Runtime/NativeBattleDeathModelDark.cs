@@ -217,6 +217,11 @@ public static class NativeBattleDeathModelDark
                 NativeBattleDarkMist13State neighboringBank = frame.Memory.DarkMist13 ?? throw new NotSupportedException("Native Death ground testing requires the adjacent Dark Mist actor bank.");
                 return neighboringBank.ReadActorTaskWord(address);
             }
+            if (resources.IsRelocatedDarkMistCompanionWord(address))
+            {
+                // Remastered Dark Mist writes its relocated workspace, leaving the former bank at its verified initial contents.
+                return 0;
+            }
             if (address < profile.ModuleBase || (ulong)address + 2 > (ulong)profile.ModuleBase + (uint)profile.ModuleLength)
             {
                 throw new NotSupportedException($"Native Death previous-quad ground test index {index:X8} reaches {address:X8} from temporary {allocated.Address:X8}, outside the retained executable owner.");

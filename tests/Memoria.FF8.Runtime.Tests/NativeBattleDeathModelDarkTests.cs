@@ -80,6 +80,21 @@ public sealed class NativeBattleDeathModelDarkTests
     }
 
     [Fact]
+    public void Death_ground_word_admits_only_the_verified_relocated_companion_bank()
+    {
+        const uint campaignWord = 0x273B550 + 0x1146 * 8 + 2;
+        NativeBattleDeathResources original = new(null!, null!, [], [], null!, null!, null!, [], 0, 0);
+        NativeBattleDeathResources remastered = original with { HasZeroFilledRelocatedDarkMistCompanion = true };
+        Assert.Equal(0x2743F82u, campaignWord);
+        Assert.False(original.IsRelocatedDarkMistCompanionWord(campaignWord));
+        Assert.True(remastered.IsRelocatedDarkMistCompanionWord(campaignWord));
+        Assert.False((remastered with { Effect = 74 }).IsRelocatedDarkMistCompanionWord(campaignWord));
+        Assert.False(remastered.IsRelocatedDarkMistCompanionWord(NativeBattleDeathResources.RelocatedDarkMistCompanionStart - 1));
+        Assert.True(remastered.IsRelocatedDarkMistCompanionWord(NativeBattleDeathResources.RelocatedDarkMistCompanionEnd - 2));
+        Assert.False(remastered.IsRelocatedDarkMistCompanionWord(NativeBattleDeathResources.RelocatedDarkMistCompanionEnd - 1));
+    }
+
+    [Fact]
     public void Camera_preparation_preserves_composed_padding_and_unwritten_scratch_tail()
     {
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess();

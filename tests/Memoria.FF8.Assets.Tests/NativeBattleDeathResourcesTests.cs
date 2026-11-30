@@ -2,12 +2,24 @@ using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleDeathResourcesTests
 {
+    [Fact]
+    public void Remastered_Death_reads_the_verified_old_companion_bank_from_the_selected_image()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory) && File.Exists(Path.Combine(directory!, "main.zzz")), "Select optional Remastered resources with MEMORIA_FF8_REMASTERED_GAME_DIR.");
+        using RemasteredGameDataSource source = new(directory!);
+        NativeBattleDeathResources resources = NativeBattleDeathResourcesReader.Read(source);
+        Assert.True(resources.HasZeroFilledRelocatedDarkMistCompanion);
+        Assert.Equal(new byte[] { 0, 0 }, source.ReadLoader(0x2743F82, 2));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -15,6 +27,7 @@ public sealed class NativeBattleDeathResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleDeathResources resources = game.ReadNativeDeathResources();
+        Assert.False(resources.HasZeroFilledRelocatedDarkMistCompanion);
         NativeBattleGraphicsRules rules = game.ReadNativeBattleGraphicsRules();
         Assert.Same(resources, game.ReadNativeDeathResources());
         Assert.Equal(28, resources.Model.PoseSource.BoneCount);
