@@ -12,7 +12,11 @@ public static class NativeBattleEffect322ResourcesReader
 {
     public static string ReadFileName(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileName(new NativeExecutableMemory(executable));
+    }
+
+    public static string ReadFileName(IGameNativeMemorySource memory)
+    {
         uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + 360 * 4, 4));
         byte[] bytes = memory.Read(address, 128);
         int end = bytes.AsSpan().IndexOf((byte)0);
@@ -21,8 +25,12 @@ public static class NativeBattleEffect322ResourcesReader
 
     public static NativeBattleEffect322Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, NativeBattleEffectFileAsset file360)
     {
-        NativeExecutableMemory memory = new(executable);
-        string fileName = ReadFileName(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, file360);
+    }
+
+    public static NativeBattleEffect322Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, NativeBattleEffectFileAsset file360)
+    {
+        string fileName = ReadFileName(memory);
         if (file360.FileId != 360 || file360.Name != fileName)
         {
             throw new InvalidDataException("Effect322 completion file disagrees with its original directory.");
@@ -61,12 +69,12 @@ public sealed partial class GameAssets
     {
         if (nativeEffect322Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive magic = OpenArchive("magic");
             using IFlArchive battle = OpenArchive("battle");
-            string fileName = NativeBattleEffect322ResourcesReader.ReadFileName(executable);
+            string fileName = NativeBattleEffect322ResourcesReader.ReadFileName(memory);
             NativeBattleEffectFileAsset file360 = new(360, fileName, Read(battle, fileName).ToImmutableArray());
-            nativeEffect322Resources = NativeBattleEffect322ResourcesReader.Read(executable, new("mag321.tim", Read(magic, "mag321.tim").ToImmutableArray()), file360);
+            nativeEffect322Resources = NativeBattleEffect322ResourcesReader.Read(memory, new("mag321.tim", Read(magic, "mag321.tim").ToImmutableArray()), file360);
         }
         return nativeEffect322Resources;
     }
