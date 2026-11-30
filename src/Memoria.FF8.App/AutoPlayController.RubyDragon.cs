@@ -1,17 +1,18 @@
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
+using Albeoris.Games.FF8.Jsm;
+using static Albeoris.Games.FF8.Jsm.Jsm.Opcode;
 
 namespace Memoria.FF8;
 
 internal sealed partial class AutoPlayController
 {
     private const int RubyDragonField = 948;
-    private const string RubyDragonProgram = "6BD0F1097817C0C985B097C8927964C3B029CFCE267887406B6A40D13BFF37BA";
 
     private bool TryDriveRubyDragonDuel(GameWorld world)
     {
         EventEngine events = world.Events;
-        if (events.FieldId != RubyDragonField || session.State.WorldEntryMemory?.StoryWord != 1210 || events.IsUserControlEnabled || !world.HasCurrentFieldAllocation || world.ReadAutoPlayFieldProgramHash(RubyDragonField) != RubyDragonProgram)
+        if (events.FieldId != RubyDragonField || events.ReadPersistentPredicateValue(new("PSHM_W", 256, 2)) != 1210 || events.IsUserControlEnabled || !world.HasCurrentFieldAllocation || !world.HasRubyDragonDuelContract())
         {
             return false;
         }
@@ -60,5 +61,45 @@ internal sealed partial class AutoPlayController
     private static bool IsRubyDragonDuelActive(EventEngine events)
     {
         return events.EventMemory.Read(1029, 1).RequireExact() == 2 && events.EventMemory.Read(1031, 1).RequireExact() > 0 && events.EventMemory.Read(1032, 1).RequireExact() > 0;
+    }
+}
+
+internal sealed partial class GameWorld
+{
+    private JsmProgram? rubyDragonDuelProgram;
+    private bool rubyDragonDuelSupported;
+
+    internal bool HasRubyDragonDuelContract()
+    {
+        EnsureAutoPlayConditionSource();
+        if (!ReferenceEquals(rubyDragonDuelProgram, autoPlayConditionProgram))
+        {
+            rubyDragonDuelProgram = autoPlayConditionProgram;
+            rubyDragonDuelSupported = SupportsRubyDragonDuel(rubyDragonDuelProgram!);
+        }
+        return rubyDragonDuelSupported;
+    }
+
+    internal static bool SupportsRubyDragonDuel(JsmProgram program)
+    {
+        // NG-057: Some editions relocate instructions without changing the input and damage callbacks.
+        return Contains(15, 82, [(PSHN_L, 128), (KEYSCAN, null), (PSHI_L, 0), (JPF, 4), (PSHN_L, 4), (PSHN_L, 37), (REQEW, 7),
+                (PSHN_L, 16), (KEYON, null), (PSHI_L, 0), (JPF, 4), (PSHN_L, 4), (PSHN_L, 38), (REQEW, 7), (JMP, -16)]) &&
+            Contains(7, 37, [(PSHN_L, 1), (POPM_B, 1028), (PSHM_B, 1028), (PSHN_L, 1), (CAL, 6), (JPF, 9), (PSHN_L, 128), (KEYSCAN, null)]) &&
+            Contains(7, 38, [(PSHN_L, 6), (PSHN_L, 62), (REQ, 11)]) &&
+            Contains(7, 36, [(PSHM_B, 1031), (PSHN_L, 40), (CAL, 1), (POPM_B, 1031)]) &&
+            Contains(11, 56, Windup()) && Contains(11, 61, Windup()) &&
+            Contains(11, 62, [(PSHM_B, 1032), (PSHN_L, 12), (CAL, 1), (POPM_B, 1032)]) &&
+            Contains(11, 62, [(PSHN_L, 1215), (POPM_W, 256), (PSHN_L, 950), (PSHN_L, 0), (MAPJUMPO, null)]);
+
+        static (Jsm.Opcode, int?)[] Windup() => [(PSHN_L, 47), (PSHN_L, 1), (CANIMEKEEP, 2), (PSHM_B, 1028), (PSHN_L, 0), (CAL, 6), (JPF, 4), (PSHN_L, 6), (PSHN_L, 36), (REQ, 7)];
+
+        bool Contains(int actor, int script, (Jsm.Opcode Opcode, int? Parameter)[] sequence)
+        {
+            return (uint)actor < program.Objects.Count && program.Objects[actor].Scripts.SingleOrDefault(item => item.Id == script) is { } owner &&
+                owner.ReachableOperations.Any(start => sequence.Select((expected, offset) => (expected, index: start + offset)).All(pair =>
+                    owner.ContainsOperation(pair.index) && program.Operations[pair.index].Opcode == pair.expected.Opcode &&
+                    (pair.expected.Parameter is not int parameter || parameter == program.Operations[pair.index].Parameter)));
+        }
     }
 }
