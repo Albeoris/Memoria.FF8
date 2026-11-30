@@ -1,8 +1,31 @@
+using System.Collections.Immutable;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
+    private ImmutableArray<string> pendingNativeStatusRefreshes = [];
+
     private bool HasPendingExpandedDoom => combatants.Any(IsPendingDoomExpiration);
+
+    private void RestorePendingNativeStatusRefreshes(string[]? actorIds)
+    {
+        if (actorIds is not null && (actorIds.Distinct(StringComparer.Ordinal).Count() != actorIds.Length || actorIds.Any(id => id is null || !byId.ContainsKey(id))))
+        {
+            throw new InvalidDataException("A pending native status refresh requires its unique battle actor.");
+        }
+        pendingNativeStatusRefreshes = actorIds is null ? [] : [.. actorIds];
+    }
+
+    private void FlushNativeStatusRefreshes()
+    {
+        if (pendingNativeStatusRefreshes.IsEmpty || Presentation is not { } process)
+        {
+            return;
+        }
+        process.AppendHostedStatusRefreshes(pendingNativeStatusRefreshes.Select(GetActor).Where(actor => actor.Slot is not null).Select(CreatePresentationModelOwner));
+        pendingNativeStatusRefreshes = [];
+    }
 
     private static bool IsPendingDoomExpiration(BattleCombatant actor)
     {
@@ -91,6 +114,11 @@ public sealed partial class BattleSession
                 }
                 actor.RefreshNativeHpStatusFlags();
                 RefreshNativePresentationStatus(actor);
+                //483470 calls47E250 after updating the mirrors, queuing descriptor117 through500DF0.
+                if (!pendingNativeStatusRefreshes.Contains(actor.Id))
+                {
+                    pendingNativeStatusRefreshes = pendingNativeStatusRefreshes.Add(actor.Id);
+                }
             }
         }
     }

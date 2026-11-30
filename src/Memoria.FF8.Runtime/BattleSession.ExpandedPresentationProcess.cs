@@ -105,6 +105,7 @@ public sealed partial class BattleSession
                 if (process.EntryReady && Outcome == BattleOutcome.Active && !HasPendingExpandedTerminal)
                 {
                     DispatchTurnBasedFrameCore();
+                    FlushNativeStatusRefreshes();
                 }
             }
         }

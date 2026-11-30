@@ -286,6 +286,7 @@ public sealed partial class BattleSession
                 }
             }
         }
+        FlushNativeStatusRefreshes();
         if (WaitingForTurnBasedDecision && !HasExpiredGuardianForm && !HasPendingTurn && !combatants.Any(actor => actor.IsReady && (!actor.IsPlayer || RequiresNativeCompelledCommand(actor))))
         {
             DispatchNativeScriptTasks();
@@ -402,6 +403,7 @@ public sealed partial class BattleSession
             DiagnosticTerminalHold = DiagnosticTerminalHold,
             OriginalStockDrawOperations = originalStockDrawOperations.ToArray(),
             TurnAdvance = turnAdvance,
+            PendingNativeStatusRefreshes = pendingNativeStatusRefreshes.IsEmpty ? null : pendingNativeStatusRefreshes.ToArray(),
             Escape = nativeEscape,
             Definition = ownedDefinition?.Definition ?? CloneDefinition(definition),
             GuardianForms = CaptureGuardianForms(),
@@ -1500,6 +1502,7 @@ public sealed partial class BattleSession
         RestoreNativeGlobalRandom(snapshot);
         RestoreNativeSlotsDeal(snapshot.PendingSlotsDeal);
         RestoreTurnAdvance(snapshot.TurnAdvance);
+        RestorePendingNativeStatusRefreshes(snapshot.PendingNativeStatusRefreshes);
         ValidateOriginalMaximumHitPoints(snapshot);
     }
 
@@ -1785,6 +1788,7 @@ public sealed partial class BattleSession
         RestoreExpandedEnemyDraw(candidate.pendingEnemyDraw);
         RestoreNativeBattleClock(candidate.nativeBattleClock);
         turnAdvance = candidate.turnAdvance;
+        pendingNativeStatusRefreshes = candidate.pendingNativeStatusRefreshes;
         RestoreOriginalStockDrawOperations(candidate.originalStockDrawOperations.ToArray());
     }
 }

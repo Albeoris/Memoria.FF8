@@ -2,6 +2,25 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    internal void AppendHostedStatusRefreshes(IEnumerable<BattleModelOwner> owners)
+    {
+        RequireAdmissionWindow();
+        if (hostedFrameServices is not null || NativeGraphics is not { } graphics)
+        {
+            throw new InvalidOperationException("Hosted status refresh requires its current graphics process at canonical handoff.");
+        }
+        RequireHostedCompletionAcknowledged();
+        NativeBattleModelAliases aliases = graphics.NativeBindings.CaptureAliases(graphics.ActorModels);
+        NativeBattleDescriptorState descriptors = graphics.Descriptors;
+        foreach (BattleModelOwner owner in owners)
+        {
+            uint argument = aliases.TryEncodeExact(owner, out byte slot) ? NativeParticipantAddress(slot) : 0;
+            (descriptors, _) = descriptors.EnqueueModel(117, 128, argument, owner, aliases);
+        }
+        NativeGraphics = graphics with { Descriptors = descriptors };
+        hostedPreparationEpoch = checked(hostedPreparationEpoch + 1);
+    }
+
     private NativeBattleGraphicsState ApplyNativeDescriptorStatus502380(NativeBattleGraphicsState graphics, NativeBattleDescriptorPacket packet)
     {
         if (packet.Command is 108 or 109)
@@ -43,7 +62,9 @@ public sealed partial class BattlePresentationProcess
             {
                 int source = Enumerable.Range(0, NativeBattleSlots.Count).SingleOrDefault(slot => NativeParticipantAddress(slot) == packet.Argument, -1);
                 NativeBattleModelLifecycleServices frame = hostedFrameServices ?? throw new InvalidOperationException("Native descriptor status requires the current frame facts.");
-                BattleModelOwner owner = source < 0 ? throw new NotSupportedException("Native50A070 requires its actual source participant pointer.") : graphics.NativeBindings.DecodeLiteral(checked((byte)source), graphics.ActorModels);
+                BattleModelOwner owner = packet is { Argument: 0, ModelSubject: NativeBattleDescriptorModelSubject.ExplicitModel explicitModel }
+                    ? explicitModel.Owner
+                    : source < 0 ? throw new NotSupportedException("Native50A070 requires its actual source participant pointer.") : graphics.NativeBindings.DecodeLiteral(checked((byte)source), graphics.ActorModels);
                 NativeBattleModelActorFacts facts = frame.Facts[owner];
                 ushort saved = facts.PresentationSavedStatus ?? throw new NotSupportedException("Native descriptor status requires the current WORD B92 mirror.");
                 uint battle = facts.PresentationBattleStatus ?? throw new NotSupportedException("Native descriptor status requires the current DWORD B1C mirror.");

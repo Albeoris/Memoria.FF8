@@ -41,14 +41,21 @@ public sealed class NativeBattleStatusTests
     [Fact]
     public void TimerExpiryQueuesOriginalStatusDescriptorWithActorPointerAndSurvivesJson()
     {
-        BattleSession battle = CreateBattle(Action(0, 0, 0), initialBattle: 1);
+        BattleSession battle = CreateBattle(Action(0, 0, 0), initialBattle: 8);
         BattleSnapshot snapshot = battle.Capture();
-        snapshot.Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[0] = 0;
+        snapshot.Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[3] = 0;
         battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(snapshot))!);
-        typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeGraphics))!.SetValue(battle.Presentation!, OriginalGraphics([]));
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(BattleSession).GetMethod("DispatchNativeStatusTimers", flags)!.Invoke(battle, null);
 
-        typeof(BattleSession).GetMethod("DispatchNativeStatusTimers", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(battle, null);
-
+        BattleSnapshot expired = JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
+        Assert.Equal("enemy", Assert.Single(expired.PendingNativeStatusRefreshes!));
+        battle = BattleSession.Restore(expired);
+        NativeBattleHostedTestFixture.BindProcess(battle);
+        BattleEnemyActorModel enemy = new(new("enemy"));
+        typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeGraphics))!.SetValue(battle.Presentation!, OriginalGraphics([(3, enemy, new(3) { Flags8 = 8 })]));
+        typeof(BattleSession).GetMethod("FlushNativeStatusRefreshes", flags)!.Invoke(battle, null);
+        Assert.Null(battle.Capture().PendingNativeStatusRefreshes);
         NativeBattleStatusSnapshot status = battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!;
         Assert.Equal(0u, status.Battle);
         Assert.Equal(0u, status.Presentation!.Battle);
