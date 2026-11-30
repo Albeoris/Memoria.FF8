@@ -10,7 +10,11 @@ public static class NativeBattleMorph172ResourcesReader
 {
     public static NativeBattleMorph172Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleMorph172Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag171.tim\0")
         {
             throw new InvalidDataException("Morph172 requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattleMorph172ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMorph172Resources? nativeMorph172Resources;
-    public NativeBattleMorph172Resources ReadNativeMorph172Resources() => nativeMorph172Resources ??= NativeBattleMorph172ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMorph172Resources ReadNativeMorph172Resources() => nativeMorph172Resources ??= NativeBattleMorph172ResourcesReader.Read(ReadNativeMemory());
 }

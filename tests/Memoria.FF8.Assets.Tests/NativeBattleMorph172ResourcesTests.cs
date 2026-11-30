@@ -8,10 +8,12 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleMorph172ResourcesTests
 {
-    [Fact]
-    public void Original_mesh_sprite_color_cycle_camera_and_sound_are_complete_and_cached()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_mesh_sprite_color_cycle_camera_and_sound_are_complete_and_cached(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleMorph172Resources resources = game.ReadNativeMorph172Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeMorph172Resources());
@@ -28,20 +30,24 @@ public sealed class NativeBattleMorph172ResourcesTests
         Assert.Throws<NotSupportedException>(() => resources.ReadSprite(MeshAAddress));
     }
 
-    [Fact]
-    public void Resource_JSON_preserves_each_original_addressed_front()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Resource_JSON_preserves_each_original_addressed_front(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleMorph172Resources resources = game.ReadNativeMorph172Resources();
         NativeBattleMorph172Resources restored = JsonSerializer.Deserialize<NativeBattleMorph172Resources>(JsonSerializer.Serialize(resources))!;
         restored.Validate();
         Assert.Equal(JsonSerializer.Serialize(resources), JsonSerializer.Serialize(restored));
     }
 
-    [Fact]
-    public void Invalid_face_sprite_material_directory_camera_or_sound_fails_at_its_resource_boundary()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Invalid_face_sprite_material_directory_camera_or_sound_fails_at_its_resource_boundary(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleMorph172Resources resources = game.ReadNativeMorph172Resources();
         byte[] mesh = resources.MeshA.Bytes.ToArray();
         BinaryPrimitives.WriteUInt16LittleEndian(mesh.AsSpan(8 + 261 * 8 + 32), 522);
@@ -57,10 +63,10 @@ public sealed class NativeBattleMorph172ResourcesTests
         Assert.Throws<InvalidDataException>(() => (resources with { Sound = 0 }).Validate());
     }
 
-    private static GameAssets Open()
+    private static GameAssets Open(bool remastered)
     {
-        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        Assert.SkipUnless(directory is not null, "Select installed original Morph172 resources.");
+        string? directory = Environment.GetEnvironmentVariable(remastered ? "MEMORIA_FF8_REMASTERED_GAME_DIR" : "MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed original Morph172 resources.");
         return new(directory!);
     }
 }
