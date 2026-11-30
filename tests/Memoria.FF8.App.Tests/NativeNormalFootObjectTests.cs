@@ -307,13 +307,15 @@ public sealed class NativeNormalFootObjectTests
         Assert.Equal(eventFlags265 == 1, process.Alternate is null);
         GameSession independentSession = new(JsonSerializer.Deserialize<GameState>(JsonSerializer.Serialize(session.State))!);
         using WorldMapScene independent = new(independentSession, TestResources.GameDirectory);
-        foreach (PlayerAction action in new[] { new PlayerAction(PlayerActionKind.Wait), new PlayerAction(PlayerActionKind.Move, Horizontal: 1, Vertical: 0) })
+        (int X, int Z) spawn = (world.State.X, world.State.Z);
+        foreach (PlayerAction action in new[] { new PlayerAction(PlayerActionKind.Wait, Frames: 23), new PlayerAction(PlayerActionKind.Move, Horizontal: 1) })
         {
             Assert.Equal(world.Apply(action), independent.Apply(action));
             Assert.Equal(JsonSerializer.Serialize(session.State.World), JsonSerializer.Serialize(independentSession.State.World));
             Assert.Equal(world.Render(320, 224), independent.Render(320, 224));
         }
-        Assert.Equal(2, world.State.NativeFootRuntime.NormalObjects!.Callback);
+        Assert.Equal(24, world.State.NativeFootRuntime.NormalObjects!.Callback);
+        Assert.NotEqual(spawn, (world.State.X, world.State.Z));
         Assert.Equal(eventFlags265 == 1, world.State.NativeFootRuntime.NormalObjects.PrimaryDistanceSquared is null);
         Assert.Equal(eventFlags265 == 1, world.State.NativeFootRuntime.NormalObjects.AlternateDistanceSquared is null);
     }
