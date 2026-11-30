@@ -732,6 +732,10 @@ public sealed partial class EventEngine
 
     private Fiber Queue(int objectId, EventScript script, int priority, bool initialization)
     {
+        if (fibers.Any(item => item.ObjectId == objectId && item.NativeDefaultReturnAliasDepth is not null))
+        {
+            throw new NotSupportedException("Native request after sticky default RET requires its live aliased result bank.");
+        }
         Fiber fiber = new(objectId, script, priority, ++sequence, initialization) { BackgroundId = program!.Objects[objectId].BackgroundModuleIndex ?? 0 };
         fibers.Add(fiber);
         return fiber;
@@ -1019,6 +1023,7 @@ public sealed partial class EventEngine
         public Fiber? Request;
         public NativeDoorRequestWaitState? NativeDoorRequestWait;
         public bool NativeDoorDefaultFrame;
+        public sbyte? NativeDefaultReturnAliasDepth;
         public NativeScalarValue[]? NativeDoorSavedResults;
         public int DialogueChannel = -1;
         public NativeDialogueConsumer? NativeDialogueConsumer;

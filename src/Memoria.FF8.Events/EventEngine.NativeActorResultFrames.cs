@@ -56,6 +56,10 @@ public sealed partial class EventEngine
         {
             return null;
         }
+        if (operation.Parameter == 8 && (fiber.NativeDefaultReturnAliasDepth is not null || CanRetainUnobservedDefaultReturn(fiber, actors[fiber.ObjectId], fibers, actors[fiber.ObjectId].NativeOperandMemory)))
+        {
+            return null;
+        }
         if (fiber.NativeDoorDefaultFrame || !fiber.NativeResultFrameEntered || fiber.NativeDoorSavedResults is not { Length: 8 })
         {
             return "Native actor RET requires its actual requested LBL frame; default frame aliases are unsupported";
@@ -105,6 +109,59 @@ public sealed partial class EventEngine
             return "Native actor RET without a lower occupied slot requires its unrepresented sticky current-PC and consumed-frame memory aliases";
         }
         return null;
+    }
+
+    private bool CanRetainUnobservedDefaultReturn(Fiber fiber, ActorState actor, IReadOnlyList<Fiber> contexts, NativeActorOperandMemory? operands)
+    {
+        if (!fiber.NativeDoorDefaultFrame || fiber.Initialization || fiber.NativeActorSlot is not null || fiber.NativeResultFrameEntered || fiber.NativeDoorSavedResults is not null ||
+            fiber.NativeGlobalJumps.Count != 0 || fiber.Stack.Count != 0 || actor.ModelId >= 0 || actor.CharacterId != -2 || actor.NativeMovementRequest is not null ||
+            operands?.LiveDepth != -1 || contexts.Any(item => item.ObjectId == fiber.ObjectId && !item.Complete && item != fiber))
+        {
+            return false;
+        }
+        JsmProgram scripts = program!;
+        // Signed indices -128..-1 read through the preceding allocated actor; 0..127 stay inside this actor.
+        int physicalIndex = scripts.NativeObjects.Take(scripts.NativeActorCount).ToList().IndexOf(fiber.ObjectId);
+        return physicalIndex > 0 && !scripts.Operations.Any(operation => operation.Opcode switch
+        {
+            Jsm.Opcode.REQ or Jsm.Opcode.REQSW or Jsm.Opcode.REQEW => (uint)operation.Parameter >= scripts.NativeObjects.Count || scripts.NativeObjects[operation.Parameter] == fiber.ObjectId,
+            Jsm.Opcode.PREQ or Jsm.Opcode.PREQSW or Jsm.Opcode.PREQEW => true,
+            _ => false
+        });
+    }
+
+    private void ValidateStickyDefaultReturn(Fiber fiber, ActorState actor, IReadOnlyList<Fiber> contexts, NativeActorOperandMemory? operands)
+    {
+        if (fiber.NativeDefaultReturnAliasDepth is not sbyte depth)
+        {
+            return;
+        }
+        if (NativeRuntimeProfile is not { IsVerified: true } || fiber.Complete || !fiber.Started || fiber.WaitReason != WaitReason.None || fiber.Results.Count != 0 ||
+            actor.NativeCardChallenge || (depth & 7) != 7 || !fiber.Script.ContainsOperation(fiber.Position) ||
+            program!.Operations[fiber.Position] is not { Opcode: Jsm.Opcode.RET, Parameter: 8 } || !CanRetainUnobservedDefaultReturn(fiber, actor, contexts, operands))
+        {
+            throw new InvalidDataException("Saved sticky default RET requires its original unreadable bank, physical depth and unchanged RET8 owner.");
+        }
+    }
+
+    private bool ExecuteStickyDefaultReturn(Fiber fiber, int returnSlot)
+    {
+        if (returnSlot != 8 || !fiber.NativeDoorDefaultFrame || !HasNativeOperandRecord(fiber.ObjectId))
+        {
+            return false;
+        }
+        if (fiber.NativeDefaultReturnAliasDepth is null && !CanRetainUnobservedDefaultReturn(fiber, actors[fiber.ObjectId], fibers, actors[fiber.ObjectId].NativeOperandMemory))
+        {
+            return false;
+        }
+        // 51C5C0 pops eight aliased DWORDs, clears challenge and frees slot 0.
+        // No lower slot supplies another PC, so 529FF0 reissues the same operation.
+        // The signed byte is retained; opaque result words have no admitted consumer.
+        fiber.NativeDefaultReturnAliasDepth = unchecked((sbyte)((fiber.NativeDefaultReturnAliasDepth ?? -1) - 8));
+        fiber.Results.Clear();
+        actors[fiber.ObjectId].NativeCardChallenge = false;
+        fiber.Position--;
+        return true;
     }
 
     private void CompleteNativeActorResultFrame(Fiber fiber)

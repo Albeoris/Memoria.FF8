@@ -38,6 +38,9 @@ public sealed record GameplaySaveScriptFiber([property: JsonRequired] int Object
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? SoundResourceId { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public sbyte? NativeDefaultReturnAliasDepth { get; init; }
+
     /// <summary>Retained BGSHADE instruction whose operands were already consumed; completion must poll without issuing it again.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ShadeOperation { get; init; }

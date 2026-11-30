@@ -137,6 +137,10 @@ public sealed partial class EventEngine
                 {
                     throw Fault(fiber, "Script returned with an unbalanced operand stack.");
                 }
+                if (ExecuteStickyDefaultReturn(fiber, parameter))
+                {
+                    break;
+                }
                 CompleteNativeDoorRequest(fiber, parameter);
                 CompleteNativeActorResultFrame(fiber);
                 CompleteNativeMovementRequest(fiber, parameter);

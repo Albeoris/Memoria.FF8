@@ -49,6 +49,7 @@ internal static partial class Program
                 ["native-party-turn-replacement"] = () => NativePartyTurnReplacementContract(selectedGameDirectory),
                 ["native-fmovea"] = () => NativeForcedActorMoveContract(selectedGameDirectory),
                 ["native-self-request"] = () => NativeSelfRequestContract(selectedGameDirectory),
+                ["native-sticky-default-return"] = () => NativeStickyDefaultReturnContract(selectedGameDirectory),
                 ["message-variable"] = NativeMessageVariableContract,
                 ["native-event-random"] = () => NativeEventRandomContract(selectedGameDirectory),
                 ["native-event-memory-ownership"] = NativeEventMemoryOwnershipContract,

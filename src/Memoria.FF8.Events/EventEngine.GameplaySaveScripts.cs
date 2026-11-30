@@ -87,7 +87,7 @@ public sealed partial class EventEngine
             WaitReason.NativeMovementFlush => GameplaySaveScriptWait.NativeMovementFlush,
             _ => throw new NotSupportedException($"Gameplay script continuation does not yet represent {fiber.WaitReason} waits.")
         };
-        return new(fiber.ObjectId, fiber.Script.Id, fiber.Priority, fiber.Sequence, fiber.Initialization, GameplayPresentationResumePosition(fiber), fiber.Complete, fiber.Started, fiber.NativeResultFrameEntered, fiber.Stack.Capture().Select(GameplayScriptInteger).ToArray(), fiber.Results.ToDictionary(pair => pair.Key, pair => GameplayScriptInteger(pair.Value)), wait, fiber.WaitUntil, fiber.Request?.Sequence, fiber.NativeDoorSlot, fiber.NativeActorSlot, fiber.NativeDoorDefaultFrame, fiber.NativeDoorSavedResults?.Select(GameplayScriptInteger).ToArray()) { ShadeOperation = fiber.NativeShadeOperation, MovementIssue = CaptureGameplayMovementIssue(fiber), GlobalCalls = CaptureGameplayGlobalCalls(fiber), PartyRequestSelector = CaptureGameplayPartyRequestSelector(fiber), DialogueWait = CaptureGameplayDialogueWait(fiber), SoundResourceId = fiber.WaitReason == WaitReason.SoundResource ? checked((byte)fiber.SoundResourceId) : null };
+        return new(fiber.ObjectId, fiber.Script.Id, fiber.Priority, fiber.Sequence, fiber.Initialization, GameplayPresentationResumePosition(fiber), fiber.Complete, fiber.Started, fiber.NativeResultFrameEntered, fiber.Stack.Capture().Select(GameplayScriptInteger).ToArray(), fiber.Results.ToDictionary(pair => pair.Key, pair => GameplayScriptInteger(pair.Value)), wait, fiber.WaitUntil, fiber.Request?.Sequence, fiber.NativeDoorSlot, fiber.NativeActorSlot, fiber.NativeDoorDefaultFrame, fiber.NativeDoorSavedResults?.Select(GameplayScriptInteger).ToArray()) { NativeDefaultReturnAliasDepth = fiber.NativeDefaultReturnAliasDepth, ShadeOperation = fiber.NativeShadeOperation, MovementIssue = CaptureGameplayMovementIssue(fiber), GlobalCalls = CaptureGameplayGlobalCalls(fiber), PartyRequestSelector = CaptureGameplayPartyRequestSelector(fiber), DialogueWait = CaptureGameplayDialogueWait(fiber), SoundResourceId = fiber.WaitReason == WaitReason.SoundResource ? checked((byte)fiber.SoundResourceId) : null };
     }
 
     /// <summary>Installs only script execution owners. The caller must separately reconstruct current scene/actor/resource owners before input.</summary>
@@ -134,6 +134,7 @@ public sealed partial class EventEngine
                 NativeDoorSlot = source.DoorSlot,
                 NativeActorSlot = source.ActorSlot,
                 NativeDoorDefaultFrame = source.DefaultResultFrame,
+                NativeDefaultReturnAliasDepth = source.NativeDefaultReturnAliasDepth,
                 NativePartyRequestPointer = partyPointer,
                 NativeDoorSavedResults = source.SavedResults?.Select(NativeScalarValue.Exact).ToArray()
             };
@@ -183,6 +184,10 @@ public sealed partial class EventEngine
         memory.Validate();
         NativeFieldCallbackClock clock = new(1, saved.Clock.Ordinary, saved.Clock.Movie, saved.Clock.Menu, saved.Clock.Loader, saved.Clock.Battle, saved.Clock.Initialization, saved.Clock.RandomBattle, saved.Clock.MenuBattle);
         clock.Validate(saved.Frame);
+        foreach (Fiber fiber in restored)
+        {
+            ValidateStickyDefaultReturn(fiber, actors[fiber.ObjectId], restored, operands.GetValueOrDefault(fiber.ObjectId));
+        }
         PublishEventMemory(memory);
         foreach ((int id, NativeActorOperandMemory values) in operands)
         {
