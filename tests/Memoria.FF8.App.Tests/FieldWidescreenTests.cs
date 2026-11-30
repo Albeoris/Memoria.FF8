@@ -67,6 +67,26 @@ public sealed partial class FieldWidescreenTests
         }
     }
 
+    [Theory]
+    [InlineData(2048, 857, 104, 16, 120, 16, 14, -45, 1452, 350)]
+    [InlineData(800, 490, 0, 72, 0, 88, 0, 0, 410, 437)]
+    public void AdjacentTilesCoverPixelCentersAtFractionalScale(int width, int height, int firstX, int firstY, int secondX, int secondY, int scrollX, int scrollY, int pixelX, int pixelY)
+    {
+        PixelImage image = Solid(Ground);
+        FieldAssets field = Field([Tile(firstX, firstY, 100, 0, image), Tile(secondX, secondY, 100, 0, image)], new FieldBounds(-112, 112, 184, -184));
+        Vector2 scroll = new(scrollX, scrollY);
+        Dictionary<int, Vector2> offsets = new() { [0] = scroll };
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        FieldRenderer renderer = new(field, width, height);
+        byte[] expected = renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundScrollOffsets: offsets, actorScrollOffset: scroll);
+        AssertPixel(expected, width, pixelX, pixelY, Ground);
+        renderer.TriangleRenderer = gpu;
+        renderer.Render(new Dictionary<int, int>(), [], TimeSpan.Zero, backgroundScrollOffsets: offsets, actorScrollOffset: scroll);
+        Color[] actual = GpuTestDevice.Read(gpu.Target);
+        Assert.Equal(new Color(Ground.R, Ground.G, Ground.B, Ground.A), actual[pixelY * width + pixelX]);
+    }
+
     [Fact]
     public void FixedImageBoundsKeepSidesBlackEvenWhenParallaxHasMorePixels()
     {

@@ -22,7 +22,7 @@ public sealed partial class FieldRenderer
                 {
                     continue;
                 }
-                Vector2 uv = (new Vector2(x + 0.5f, y + 0.5f) - raster.Origin) / raster.Size;
+                Vector2 uv = (new Vector2(x + 0.5f, y + 0.5f) - raster.Origin) / raster.SamplingSize;
                 Rgba32 sample = SamplePreparedLayer(image, uv);
                 if (sample.A == 0)
                 {

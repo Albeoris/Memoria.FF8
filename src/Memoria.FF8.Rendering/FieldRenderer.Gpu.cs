@@ -24,9 +24,9 @@ public sealed partial class FieldRenderer
         return new TriangleVertex(new Vector2(point.X, point.Y), depthOverride ?? point.Depth, perspective ? 1 / point.Depth : 1, uv, color);
     }
 
-    private void GpuQuad(Vector2 origin, Vector2 size, float depth, Vector4 color, TriangleMaterial material, Vector2 uvEnd, Vector2 uvStart = default, bool pointSampleRectangle = false)
+    private void GpuQuad(Vector2 origin, Vector2 size, float depth, Vector4 color, TriangleMaterial material, Vector2 uvEnd)
     {
-        TrianglePrimitives.Quad(TriangleRenderer!, origin, size, depth, color, material, uvEnd, uvStart, pointSampleRectangle);
+        TrianglePrimitives.Quad(TriangleRenderer!, origin, size, depth, color, material, uvEnd);
     }
 
     private Vector3 BackgroundTileShade(BackgroundTile tile)
@@ -78,7 +78,7 @@ public sealed partial class FieldRenderer
             DrawGpuInspectionBackdrop(quad, start, end, color, material with { PerspectiveDepth = true, CentroidTextureSampling = true });
             return;
         }
-        GpuQuad(raster.Origin, raster.Size, raster.Depth, color, material with { ClipRectangle = raster.Clip }, region.End, region.Start, pointSampleRectangle: !smoothLayer);
+        TrianglePrimitives.QuadFromCorners(TriangleRenderer!, raster.Origin, raster.End, raster.Depth, color, material with { ClipRectangle = raster.Clip }, region.End, region.Start, smoothLayer ? null : raster.SamplingSize);
     }
 
     private void DrawGpuInspectionBackdrop(InspectionBackdropQuad tile, Vector2 uvStart, Vector2 uvEnd, Vector4 color, TriangleMaterial material)

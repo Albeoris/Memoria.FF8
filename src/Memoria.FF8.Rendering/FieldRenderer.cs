@@ -404,10 +404,17 @@ public sealed partial class FieldRenderer
         int rasterLeft = left ?? originalClipLeft;
         int rasterRight = right ?? originalClipRight;
         Vector4 clip = new(rasterLeft, clipTop, rasterRight, clipBottom);
-        Vector2 origin = new(HorizontalOrigin + (tile.X + drawingOrigin.X + scrollOffset.X) * scale, offsetY + (tile.Y + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
-        Vector2 size = new(16 * scale, 16 * verticalScale);
-        TileRaster raster = new(tile, [], []) { Origin = origin, Size = size, Clip = clip, Depth = depth };
+        // Transform both MAP corners so adjacent tiles submit exactly the same shared edge.
+        Vector2 origin = new(ProjectBackgroundX(tile.X, scrollOffset.X), offsetY + (tile.Y + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
+        Vector2 end = new(ProjectBackgroundX(tile.X + 16, scrollOffset.X), offsetY + (tile.Y + 16 + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
+        Vector2 samplingSize = new(16 * scale, 16 * verticalScale);
+        TileRaster raster = new(tile, [], []) { Origin = origin, End = end, SamplingSize = samplingSize, Clip = clip, Depth = depth };
         return TriangleRenderer is not null && !prepareSoftware ? raster : PrepareSoftwareTileRaster(raster, scrollOffset, rasterLeft, rasterRight);
+    }
+
+    private float ProjectBackgroundX(int x, float scrollOffset)
+    {
+        return HorizontalOrigin + (x + drawingOrigin.X + scrollOffset) * scale;
     }
 
     private TileRaster PrepareSoftwareTileRaster(TileRaster raster, Vector2 scrollOffset, int rasterLeft, int rasterRight)
@@ -415,10 +422,10 @@ public sealed partial class FieldRenderer
         BackgroundTile tile = raster.Tile;
         // Cover sample centers in [origin, origin + 16). Adjacent MAP tiles
         // share an edge, so fractional scaling must not blend that row twice.
-        int startX = Math.Clamp((int)MathF.Ceiling(HorizontalOrigin + (tile.X + drawingOrigin.X + scrollOffset.X) * scale - 0.5f), rasterLeft, rasterRight);
-        int startY = Math.Clamp((int)MathF.Ceiling(offsetY + (tile.Y + drawingOrigin.Y + scrollOffset.Y) * verticalScale - 0.5f), clipTop, clipBottom);
-        int endX = Math.Clamp((int)MathF.Ceiling(HorizontalOrigin + (tile.X + drawingOrigin.X + 16 + scrollOffset.X) * scale - 0.5f), rasterLeft, rasterRight);
-        int endY = Math.Clamp((int)MathF.Ceiling(offsetY + (tile.Y + drawingOrigin.Y + 16 + scrollOffset.Y) * verticalScale - 0.5f), clipTop, clipBottom);
+        int startX = Math.Clamp((int)MathF.Ceiling(raster.Origin.X - 0.5f), rasterLeft, rasterRight);
+        int startY = Math.Clamp((int)MathF.Ceiling(raster.Origin.Y - 0.5f), clipTop, clipBottom);
+        int endX = Math.Clamp((int)MathF.Ceiling(raster.End.X - 0.5f), rasterLeft, rasterRight);
+        int endY = Math.Clamp((int)MathF.Ceiling(raster.End.Y - 0.5f), clipTop, clipBottom);
         RasterRun[] columns = CreateRuns(startX, endX, destinationX =>
         {
             float logicalX = (destinationX + 0.5f - HorizontalOrigin) / scale - tile.X - drawingOrigin.X - scrollOffset.X;
@@ -552,7 +559,8 @@ public sealed partial class FieldRenderer
         public float Depth { get; init; }
         public int PreviousAtDepth { get; init; }
         public Vector2 Origin { get; init; }
-        public Vector2 Size { get; init; }
+        public Vector2 End { get; init; }
+        public Vector2 SamplingSize { get; init; }
         public Vector4 Clip { get; init; }
     }
 

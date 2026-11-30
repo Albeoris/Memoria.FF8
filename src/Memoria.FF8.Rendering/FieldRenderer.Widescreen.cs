@@ -129,12 +129,11 @@ public sealed partial class FieldRenderer
                         continue;
                     }
                     float depth = BackgroundDepth(tile, ref previousDepth);
-                    float pixelLeft = HorizontalOrigin + (placedX + drawingOrigin.X + scroll.X) * scale;
-                    if (pixelLeft + 16 * scale <= left || pixelLeft >= right)
+                    Vector2 placement = scroll + new Vector2(placedX - tile.X, y - tile.Y);
+                    if (ProjectBackgroundX(tile.X + 16, placement.X) <= left || ProjectBackgroundX(tile.X, placement.X) >= right)
                     {
                         continue;
                     }
-                    Vector2 placement = scroll + new Vector2(placedX - tile.X, y - tile.Y);
                     AddBackgroundRaster(tile, placement, depth, left, right);
                 }
             }

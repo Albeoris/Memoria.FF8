@@ -57,7 +57,7 @@ public sealed partial class FieldRenderer
         }
 
         Vector2 topLeft = Vector2.Max(raster.Origin, new Vector2(raster.Clip.X, raster.Clip.Y));
-        Vector2 bottomRight = Vector2.Min(raster.Origin + raster.Size, new Vector2(raster.Clip.Z, raster.Clip.W));
+        Vector2 bottomRight = Vector2.Min(raster.End, new Vector2(raster.Clip.Z, raster.Clip.W));
         if (bottomRight.X <= topLeft.X || bottomRight.Y <= topLeft.Y)
         {
             return null;
@@ -79,7 +79,8 @@ public sealed partial class FieldRenderer
         {
             return null;
         }
-        return new InspectionBackdropQuad(a, b, c, d, (topLeft - raster.Origin) / raster.Size, (bottomRight - raster.Origin) / raster.Size);
+        Vector2 size = raster.End - raster.Origin;
+        return new InspectionBackdropQuad(a, b, c, d, (topLeft - raster.Origin) / size, (bottomRight - raster.Origin) / size);
     }
 
     private static bool IsVisible(ProjectedPoint point)
