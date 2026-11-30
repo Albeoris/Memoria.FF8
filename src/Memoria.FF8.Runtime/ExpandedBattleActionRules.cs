@@ -27,7 +27,7 @@ public static class ExpandedBattleActionRules
     {
         return action is { Command: 2, KernelSection: 1, ActionId: > 0, TargetFlags: byte flags } && (flags & 0x30) != 0x30 &&
             (SupportsContacts(action) || SupportsMagicCure(action) ||
-             action is { AttackType: 2, Power: 0, HitCount: 1, AttackFlags: 0x23, Statuses0: 0, Statuses1: 0x10000, StatusAttack: 254 });
+             action is { AttackType: 2, Power: 0, Element: 0, HitCount: 1, AttackFlags: 0x23, Statuses0: 0, Statuses1: 0x10000, PresentationOnly: false, CrisisLevel: null });
     }
 
     public static bool SupportsMagicCure(BattleNativeAction action)

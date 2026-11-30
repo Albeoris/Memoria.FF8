@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
@@ -41,6 +42,76 @@ public sealed class NativeBattleAiRegionalContinuationTests
         ushort[] formations = new[] { 309, 310 }.SelectMany(field => Assert.IsType<NativeFieldEncounterDefinition>(assets.LoadField(field).RandomEncounters).Formations).Distinct().Order().ToArray();
         Assert.Equal(new ushort[] { 30, 31, 32, 33 }, formations);
         AssertRegionalContinuation(directory, assets, formations, LoadDolletParty());
+    }
+
+    [Fact]
+    public void SelectedEncounterTableAdmitsEnemyDrawAndContinuesTheNativeTurnsAfterFork()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.NativeBattleAiRegionalContinuationTests.Draw.1");
+        var (path, json) = AutoPlayCampaignStore.ReadManifest(manifest);
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(path)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState source = AutoPlayCheckpointStore.Load(snapshot);
+        RandomEncounterRequest request = Assert.IsType<RandomEncounterRequest>(source.RandomEncounters?.Pending);
+        Assert.Equal(215, request.Formation);
+
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("selected-enemy-draw-table");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost host = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameAssets selected = new(directory, resources: host.Resources);
+        Assert.Equal(source.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
+        NativeFieldEncounterDefinition table = Assert.IsType<NativeFieldEncounterDefinition>(selected.LoadField(source.FieldId).RandomEncounters);
+        Assert.Equal(new ushort[] { 214, 215 }, table.Formations.Distinct().Order().ToArray());
+        NativeBattleMusicEntryResources music = new NativeMusicCatalog(directory).ReadBattleEntryResources();
+        foreach (ushort formation in table.Formations.Distinct())
+        {
+            GameSession session = new(source);
+            using GameWorld world = new(session, directory, resources: host.Resources, modelOverrides: host, readSceneMods: () => host.SceneMods, readGameplayPolicy: () => host.GameplayPolicy, applyEncounterMods: host.ApplyEncounterMods);
+            world.EnsureField();
+            BattleNativeAction rapture = Assert.Single(world.BattleResources.NativeActions, action => action is { KernelSection: 1, Command: 2, ActionId: 54, MagicId: 288, StatusAttack: 200 });
+            Assert.True(ExpandedBattleActionRules.SupportsDrawnEnemyMagic(rapture));
+            BattleSession battle;
+            if (formation == request.Formation)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.Normal, NativeSeed: checked((byte)saved.Seed)));
+                battle = Assert.IsType<BattleSession>(world.Battle);
+            }
+            else
+            {
+                battle = StartBattle(world, selected, music, world.CreateEncounterBattle(formation), BattleAtbMode.Normal);
+            }
+            Assert.Equal(formation, battle.EncounterId);
+            BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+            if (formation == 215)
+            {
+                BattleCombatant drawOwner = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.SceneSlot == 1 && actor.ModelId == 39);
+                Assert.Equal(2, drawOwner.NativeAi!.LevelBand);
+                Assert.Equal((byte)42, drawOwner.NativeAi.Scripts[1][119]);
+            }
+            for (int callback = 0; callback < 1200 && !process.EntryReady; callback++)
+            {
+                battle.Tick();
+            }
+            Assert.True(process.EntryReady);
+            BattleCombatant enemy = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsActive && actor.NativeAi is not null);
+            enemy.Atb = BattleSession.AtbMaximum;
+            for (int callback = 0; callback < 900 && !HasEnemyTurn(battle); callback++)
+            {
+                battle.Tick();
+            }
+            Assert.True(HasEnemyTurn(battle), $"Formation {formation} did not begin an original enemy turn.");
+            BattleSession restored = battle.ForkForContinuation();
+            battle.Tick();
+            restored.Tick();
+            Assert.Equal(battle.Presentation!.Graphics.Callback, restored.Presentation!.Graphics.Callback);
+            Assert.Equal(battle.Capture().NativeGlobalRandomCalls, restored.Capture().NativeGlobalRandomCalls);
+            Assert.Equal(battle.QueuedActions.Select(action => (action.ActorId, action.TargetId, action.ActionId)), restored.QueuedActions.Select(action => (action.ActorId, action.TargetId, action.ActionId)));
+            Assert.Equal(source.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+        }
     }
 
     [Fact]
