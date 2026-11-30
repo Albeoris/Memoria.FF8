@@ -1,12 +1,56 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleElectricDischarge126ResourcesTests
 {
+    [Fact]
+    public void Selected_Raijin_path_reads_the_original_adjacent_matrix_without_crossing_resource_owners()
+    {
+        string directory = TestResources.GameDirectory;
+        string root = Path.Combine(directory, "DEMASTER_EXP");
+        string[] paths = ["data/lang-en/battle.fl", "data/lang-en/battle.fi", "data/lang-en/battle.fs"];
+        Assert.SkipUnless(paths.All(path => File.Exists(Path.Combine(root, path))), "Select an installed Remastered game with a loose English battle archive.");
+        using RemasteredGameDataSource source = new(directory);
+        source.PrepareLooseData(paths.Select(path => new RemasteredLooseDataFile(path, path, 1, () => File.OpenRead(Path.Combine(root, path)))));
+        source.SealLooseData();
+        ResourceService resources = new(source, "en");
+        using BattleAssets assets = new(directory, resources);
+        using GameAssets game = new(directory, resources: resources);
+        BattleEnemyPlacement raijin = Assert.Single(assets.LoadEncounter(83).Enemies, enemy => enemy.Slot == 1);
+        Assert.Equal(120, raijin.ModelId);
+        NativeBattleElectricDischarge126Resources effect = game.ReadNativeElectricDischarge126Resources();
+        uint directoryAddress = NativeBattleElectricDischarge126Profile.BonePathsAddress;
+        uint firstPath = directoryAddress + 2u * (uint)effect.ReadPathWord(directoryAddress + 2);
+        short selector = effect.ReadPathWord(firstPath);
+        Assert.Equal(31, selector);
+        Assert.Equal(719, effect.ReadPathWord(firstPath + 2));
+
+        NativeBattleModelDatSource dat = assets.ReadNativeModelDatSource(136, false, 0);
+        int skeleton = dat.Section(0);
+        int geometry = dat.Section(1);
+        byte bones = dat.Bytes[skeleton];
+        Assert.Equal(29, bones);
+        int relativeMatrix = skeleton + 32 + 48 * selector - geometry;
+        Assert.Equal(112, relativeMatrix);
+        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess(NativeFieldRuntimeProfile.RemasteredEnImageHash) with { EnemyCursor = 0, ScratchMaximum = 0 };
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown();
+        (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 0, null, false);
+
+        NativeBattlePackedMatrix32 packed = BattlePresentationProcess.ReadNativeElectricDischargeAdjacentMatrix(cpu, staging, cpu.Rows[0], selector, bones);
+        Assert.Equal(dat.Bytes.AsSpan(geometry + relativeMatrix, 32).ToArray(), packed.Bytes.ToArray());
+        Assert.All(packed.Known, known => Assert.True(known));
+
+        (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 1, 0, false);
+        Assert.Throws<InvalidDataException>(() => BattlePresentationProcess.ReadNativeElectricDischargeAdjacentMatrix(cpu, staging, cpu.Rows[1], selector, bones));
+        Assert.Throws<InvalidDataException>(() => BattlePresentationProcess.ReadNativeElectricDischargeAdjacentMatrix(cpu, staging, cpu.Rows[0], 128, bones));
+    }
+
     [Fact]
     public void Original_ACT_sprites_nested_paths_and_lookup_tables_are_complete()
     {

@@ -28,6 +28,7 @@ public sealed partial class BattlePresentationProcess
         NativeBattlePoseSource source = NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Lightning bone projection requires its current caster skeleton.");
         ImmutableArray<NativeBattleActionMatrix> matrices = NativeBattleBodyBoneMatrices.Require(model, source);
         NativeBattleModelCpuResources cpu = NativeModelCpuResources ?? throw new NotSupportedException("Lightning bone projection requires its current CPU resource owner.");
+        NativeBattleModelCpuResourceRow? cpuRow = null;
         NativeBattleResourcePointer pointer;
         if (model.ActiveStagedResourceRow100 is uint staged)
         {
@@ -43,8 +44,8 @@ public sealed partial class BattlePresentationProcess
         }
         else
         {
-            NativeBattleModelCpuResourceRow row = cpu.Rows[model.ActiveResourceRow100 ?? throw new NotSupportedException("Lightning bone projection requires its actual CPU row.")];
-            pointer = new(row.Require(16), null, row.Lengths.TryGetValue(16, out int length) ? length : null);
+            cpuRow = cpu.Rows[model.ActiveResourceRow100 ?? throw new NotSupportedException("Lightning bone projection requires its actual CPU row.")];
+            pointer = new(cpuRow.Require(16), null, cpuRow.Lengths.TryGetValue(16, out int length) ? length : null);
         }
         NativeBattleCameraState camera = NativeCamera ?? throw new NotSupportedException("Lightning bone projection requires its current camera.");
         memory = NativeBattleElectrocute275BoneProjection.ProjectChain(memory, head, bankAddress, bankLength, ReadBone, ReadGeometry, camera.CapturePackedView1D97778(), camera.Projection ?? throw new NotSupportedException("Lightning bone projection requires its current projection."), memory.ScriptedGraphics ?? throw new NotSupportedException("Lightning bone projection requires its current projection controls."), captureWorld: captureWorld);
@@ -54,6 +55,10 @@ public sealed partial class BattlePresentationProcess
         {
             if ((uint)index >= (uint)matrices.Length)
             {
+                if (effect.Binding.Effect == 126 && cpuRow is not null)
+                {
+                    return ReadNativeElectricDischargeAdjacentMatrix(cpu, staging, cpuRow, index, matrices.Length);
+                }
                 throw new InvalidDataException("Lightning selected bone leaves its current physical matrix bank.");
             }
             return NativeBattlePackedMatrix32.FromMatrix(matrices[index], null);
@@ -76,5 +81,26 @@ public sealed partial class BattlePresentationProcess
             }
             return IsNativeEffectArenaAddress(address) ? memory.Arena!.Read(NativeBattleWaterExecutionFields.ArenaOffset(address, length), length) : staging.Read(address, length);
         }
+    }
+
+    internal static NativeBattlePackedMatrix32 ReadNativeElectricDischargeAdjacentMatrix(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, NativeBattleModelCpuResourceRow row, int index, int boneCount)
+    {
+        //6BB337 uses skeleton+0x20+48*selector even after the last composed matrix.
+        NativeBattleModelCpuReference skeleton = row.Require(12);
+        NativeBattleModelCpuReference geometry = row.Require(16);
+        if (index < boneCount || index > sbyte.MaxValue || skeleton.Bank != 3 || geometry.Bank != 3 ||
+            !row.Lengths.TryGetValue(12, out int skeletonLength) || !row.Lengths.TryGetValue(16, out int geometryLength) ||
+            skeletonLength != 16 + 48 * boneCount || skeleton.Advance(skeletonLength) != geometry)
+        {
+            throw new InvalidDataException("Electric Discharge matrix read requires adjacent sections of its current enemy CPU allocation.");
+        }
+        int offset = 32 + 48 * index - skeletonLength;
+        const int matrixLength = 32;
+        if (offset < 0 || offset > geometryLength - matrixLength)
+        {
+            throw new InvalidDataException("Electric Discharge matrix read leaves its current enemy geometry section.");
+        }
+        byte[] bytes = NativeBattleModelEnemyHeap.Read(cpu, staging, geometry.Advance(offset), matrixLength);
+        return new(bytes.ToImmutableArray(), Enumerable.Repeat(true, matrixLength).ToImmutableArray());
     }
 }
