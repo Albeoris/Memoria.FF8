@@ -10,7 +10,11 @@ public static class NativeBattleSonic139ResourcesReader
 {
     public static NativeBattleSonic139Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleSonic139Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag138.tim\0")
         {
             throw new InvalidDataException("Sonic Wave requires its original initializer texture name.");
@@ -27,5 +31,5 @@ public static class NativeBattleSonic139ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSonic139Resources? nativeSonic139Resources;
-    public NativeBattleSonic139Resources ReadNativeSonic139Resources() => nativeSonic139Resources ??= NativeBattleSonic139ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSonic139Resources ReadNativeSonic139Resources() => nativeSonic139Resources ??= NativeBattleSonic139ResourcesReader.Read(ReadNativeMemory());
 }
