@@ -1767,6 +1767,10 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private void DriveScriptedInput(ScriptedInputMetadata input, bool allowControlled, bool prepared = false, GameState? preparedCheckpoint = null)
     {
+        if (input.ObservedQueriesProven && run.ActiveTravelRoute is null && run.InputSearch is null or { Closed: true } && TryDriveNativeRepeatedPress(input, allowControlled))
+        {
+            return;
+        }
         if (!prepared && input.ObservedQueriesProven && run.ActiveTravelRoute is null)
         {
             DriveWhenQueried(input, allowControlled, allowControlled && run.ActiveObjectId >= 0 ? run.ActiveObjectId : null);
