@@ -6,6 +6,66 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class OmegaEncounterTests
 {
+    [Theory]
+    [InlineData(BattleDifficulty.Normal, 1u)]
+    [InlineData(BattleDifficulty.Hard, 1u)]
+    [InlineData(BattleDifficulty.Hardcore, 0u)]
+    public void Installed_Omega_only_skips_its_next_turn_after_Potion_below_Hardcore(BattleDifficulty difficulty, uint skipNextTurn)
+    {
+        const int potionId = 1;
+        const int skipTurnVariable = 3;
+        string directory = TestResources.GameDirectory;
+        using BattleAssets assets = new(directory);
+        BattleActionDefinition potion = Assert.Single(assets.ActionDefinitions, action => action.Ability == BattleAbility.Item && action.Id == potionId);
+        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, ExpandedBattleEffectMatrixTests.PrepareField(directory), 462, potion);
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.Id == "party-10");
+        BattleCombatant omega = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.SceneSlot == 0);
+        Assert.Equal(114, omega.ModelId);
+        battle.SetDifficulty(difficulty);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: caster.Id);
+        ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
+
+        omega.CurrentHp -= 500;
+        int hpBeforePotion = omega.CurrentHp;
+        caster.Atb = BattleSession.AtbMaximum;
+        battle.QueueAction(caster.Id, omega.Id, BattleAbility.Item, potionId);
+        for (int callback = 0; callback < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count > 0); callback++)
+        {
+            battle.Tick();
+        }
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        Assert.Equal(hpBeforePotion + 200, omega.CurrentHp);
+        NativeBattleParticipantSnapshot reaction = ReadOmega(battle);
+        Assert.True(reaction.LastAction is { Command: 4, ActionId: potionId });
+        Assert.Equal(skipNextTurn, reaction.Variables[skipTurnVariable]);
+        Assert.Null(reaction.PreviousTarget);
+
+        NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(omega.NativeAi);
+        NativeBattleAiAbility ordinaryAttack = ai.Abilities[16 * ai.LevelBand];
+        BattleNativeAction action = Assert.Single(assets.NativeActions, action => action.Command == ordinaryAttack.Command && action.ActionId == ordinaryAttack.Id);
+        BattleDiagnosticEnemyAbility turn = new(omega.ModelId, 0, ai.LevelBand, 0, ordinaryAttack.Command, ordinaryAttack.Id, ordinaryAttack.Sequence, null) { UseTurnScript = true };
+        omega.Atb = BattleSession.AtbMaximum;
+        battle.SubmitDiagnosticEnemyAbility(omega.Id, turn, action.MagicId);
+        BattleSession restored = battle.ForkForContinuation();
+        for (int callback = 0; callback < 300 && battle.QueuedActions.Any(command => command.ExpandedAiCallback?.Stage == 1); callback++)
+        {
+            battle.Tick();
+            restored.Tick();
+        }
+        NativeBattleParticipantSnapshot nextTurn = ReadOmega(battle);
+        Assert.Equal(reaction.TurnCount + 1, nextTurn.TurnCount);
+        Assert.Equal(0u, nextTurn.Variables[skipTurnVariable]);
+        Assert.Equal(skipNextTurn == 0, nextTurn.PreviousTarget is not null);
+        Assert.Equal(JsonSerializer.Serialize(nextTurn), JsonSerializer.Serialize(ReadOmega(restored)));
+
+        NativeBattleParticipantSnapshot ReadOmega(BattleSession session)
+        {
+            return Assert.IsType<NativeBattleParticipantSnapshot>(session.Capture().Combatants.Single(actor => actor.Id == omega.Id).NativeParticipant);
+        }
+    }
+
     [Fact]
     public void Installed_level_100_Omega_keeps_native_HP_and_AI_in_an_expanded_encounter()
     {
