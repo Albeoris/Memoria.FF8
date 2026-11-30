@@ -7,7 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed record AutoPlayVisitGuard(int Version, int FieldId, string ProgramHash, ImmutableArray<NativePersistentPredicateRead> Reads, string Fingerprint)
 {
-    internal const int CurrentVersion = 3;
+    internal const int CurrentVersion = 4;
 }
 
 internal sealed partial class GameWorld
@@ -44,13 +44,14 @@ internal sealed partial class GameWorld
     private string? CaptureAutoPlayNavigationStateFingerprint()
     {
         EnsureAutoPlayConditionSource();
-        AutoPlayVisitGuard? guard = CaptureAutoPlayVisitGuard(Events, autoPlayConditionProgramHash!, autoPlayNavigationConditionReads);
-        if (guard is null)
+        EventPredicateState represented = Events.ReadPredicateState(autoPlayNavigationConditionReads, includeParty: false);
+        var reads = represented.Values.Select(value => new NativePersistentPredicateRead(value.Opcode, value.Address, value.Width)).Distinct().Where(read => Events.ReadPersistentPredicateValue(read).HasValue).ToArray();
+        if (Events.ReadPersistentPredicateFingerprint(reads) is not string fingerprint)
         {
             return null;
         }
         var bindings = Events.Scene.PartyBindingMemory;
-        string identity = $"{guard.Fingerprint}|player:{Events.PlayerActor?.ObjectId}|bindings:{bindings?.At(0)},{bindings?.At(1)},{bindings?.At(2)}";
+        string identity = $"{fingerprint}|player:{Events.PlayerActor?.ObjectId}|bindings:{bindings?.At(0)},{bindings?.At(1)},{bindings?.At(2)}";
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
     }
 
@@ -63,9 +64,8 @@ internal sealed partial class GameWorld
 
     private static AutoPlayVisitGuard? CaptureAutoPlayVisitGuard(EventEngine events, string programHash, IEnumerable<int> operations)
     {
-        EventPredicateState represented = events.ReadPredicateState(operations.Distinct().ToArray(), includeParty: false);
-        ImmutableArray<NativePersistentPredicateRead> reads = represented.Values.Select(value => new NativePersistentPredicateRead(value.Opcode, value.Address, value.Width)).Distinct().Where(read => events.ReadPersistentPredicateFingerprint([read]) is not null).OrderBy(read => read.Address).ThenBy(read => read.Width).ThenBy(read => read.Opcode, StringComparer.Ordinal).ToImmutableArray();
-        string? fingerprint = events.ReadPersistentPredicateFingerprint(reads);
+        ImmutableArray<NativePersistentPredicateRead> reads = events.ReadPersistentSurveyPredicates(operations.Distinct().ToArray()).OrderBy(read => read.Address).ThenBy(read => read.Width).ThenBy(read => read.Opcode, StringComparer.Ordinal).ToImmutableArray();
+        string? fingerprint = events.ReadPersistentSurveyFingerprint(reads);
         return fingerprint is null ? null : new AutoPlayVisitGuard(AutoPlayVisitGuard.CurrentVersion, events.FieldId, programHash, reads, fingerprint);
     }
 

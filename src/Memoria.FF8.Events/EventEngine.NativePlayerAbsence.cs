@@ -63,19 +63,56 @@ public sealed partial class EventEngine
     /// <summary>Reads portable persistent inputs without executing bytecode, creating an owner, or including field-local binding identity.</summary>
     public string? ReadPersistentPredicateFingerprint(IReadOnlyList<NativePersistentPredicateRead> reads)
     {
+        return ReadPersistentPredicateFingerprint(reads, trackUnrepresented: false);
+    }
+
+    public string? ReadPersistentSurveyFingerprint(IReadOnlyList<NativePersistentPredicateRead> reads)
+    {
+        return ReadPersistentPredicateFingerprint(reads, trackUnrepresented: true);
+    }
+
+    private string? ReadPersistentPredicateFingerprint(IReadOnlyList<NativePersistentPredicateRead> reads, bool trackUnrepresented)
+    {
         ArgumentNullException.ThrowIfNull(reads);
         StringBuilder identity = new("native-persistent-predicate-v2|party:");
         identity.AppendJoin(',', Scene.Party);
         identity.Append("|dream:").Append(services.CharacterVitals is { } vitals ? vitals.DreamEnabled ? "1" : "0" : "?");
         foreach (NativePersistentPredicateRead descriptor in reads.Distinct().OrderBy(read => read.Address).ThenBy(read => read.Width).ThenBy(read => read.Opcode, StringComparer.Ordinal))
         {
-            if (ReadPersistentPredicateValue(descriptor) is not int value)
+            int? value = ReadPersistentPredicateValue(descriptor);
+            if (value is null && (!trackUnrepresented || !IsUnrepresentedPersistentSurveyRead(descriptor)))
             {
                 return null;
             }
-            identity.Append('|').Append(descriptor.Opcode).Append(':').Append(descriptor.Address).Append('/').Append(descriptor.Width).Append('=').Append(value);
+            identity.Append('|').Append(descriptor.Opcode).Append(':').Append(descriptor.Address).Append('/').Append(descriptor.Width).Append('=');
+            if (value is int present)
+            {
+                identity.Append(present);
+            }
+            else
+            {
+                identity.Append('?');
+            }
         }
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString())));
+    }
+
+    private bool IsUnrepresentedPersistentSurveyRead(NativePersistentPredicateRead descriptor)
+    {
+        if (descriptor.Address < 256)
+        {
+            return false;
+        }
+        try
+        {
+            return TryPersistentPredicateOperation(descriptor, out _, requireRepresentation: false) &&
+                ResolveMemoryOwner(descriptor.Address, descriptor.Width) == NativeEventMemoryOwner.Generic &&
+                !EventMemory.HasRepresentedExactBytes(descriptor.Address, descriptor.Width);
+        }
+        catch (NotSupportedException)
+        {
+            return false;
+        }
     }
 
     public int? ReadPersistentPredicateValue(NativePersistentPredicateRead descriptor)

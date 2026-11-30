@@ -107,7 +107,7 @@ internal sealed partial class AutoPlayController
     private string? ReadSurveyFingerprint(GameWorld world, IReadOnlyList<NativePersistentPredicateRead> reads)
     {
         using AutoPlayPerformanceProfile.Scope measurement = performance.Measure("Survey.Fingerprint");
-        return world.Events.ReadPersistentPredicateFingerprint(reads);
+        return world.Events.ReadPersistentSurveyFingerprint(reads);
     }
 
     private static string? ReadSurveyCanonicalProgress(GameWorld world)

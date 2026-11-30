@@ -93,7 +93,7 @@ internal sealed partial class GameWorld
         {
             throw new InvalidDataException("Unsupported participant-policy guard version.");
         }
-        if (ReadAutoPlayFieldProgramHash(guard.FieldId) != guard.ProgramHash || Events.ReadPersistentPredicateFingerprint(guard.Reads) is not string persistent)
+        if (ReadAutoPlayFieldProgramHash(guard.FieldId) != guard.ProgramHash || Events.ReadPersistentSurveyFingerprint(guard.Reads) is not string persistent)
         {
             return null;
         }

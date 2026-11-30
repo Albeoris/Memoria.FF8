@@ -41,7 +41,7 @@ internal sealed partial class AutoPlayController
         }
         GameWorld world = getWorld();
         AutoPlayChoiceSelection[] prefix = run.ActiveSelections?.ToArray() ?? throw new NotSupportedException("Participant-policy choice exploration requires its authentic ordered selection prefix.");
-        string? persistent = run.VisitGuards.TryGetValue(run.ActiveNavigationKey ?? visit, out AutoPlayVisitGuard? guard) && guard.Version == AutoPlayVisitGuard.CurrentVersion ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null;
+        string? persistent = run.VisitGuards.TryGetValue(run.ActiveNavigationKey ?? visit, out AutoPlayVisitGuard? guard) && guard.Version == AutoPlayVisitGuard.CurrentVersion ? world.Events.ReadPersistentSurveyFingerprint(guard.Reads) : null;
         var scope = new { visit, eventId, target, run.ActiveConditionSignature, persistent, Bindings = Enumerable.Range(0, 3).Select(slot => world.Events.Scene.PartyBindingMemory?.At(slot)).ToArray(), Retained = world.Events.Scene.NativeActorObjectIds, Characters = world.Events.Scene.NativeActorObjectIds.Select(id => world.Events.Actors[id].CharacterId).ToArray(), prefix };
         string scopeKey = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(scope)));
         int[] deferred = item.ParticipantPolicyDeferrals.Where(attempt => attempt.TargetId == target && attempt.SourceConditionSignature == run.ActiveConditionSignature && attempt.ChoiceKey == choice.Key && attempt.Selections.Count == prefix.Length + 1 && attempt.Selections.Take(prefix.Length).SequenceEqual(prefix) && world.ReadAutoPlayParticipantPolicyFingerprint(attempt.Guard) == attempt.Guard.Fingerprint).Select(attempt => attempt.Selections[^1].Selection).Distinct().ToArray();

@@ -178,7 +178,7 @@ public sealed class AutoPlaySurveyInitializationIntegrationTests
                 CompletedFingerprints = new(StringComparer.Ordinal);
                 foreach ((string key, AutoPlayVisitGuard guard) in Controller.State.VisitGuards)
                 {
-                    if (guard.Version == AutoPlayVisitGuard.CurrentVersion && observed.Events.ReadPersistentPredicateFingerprint(guard.Reads) is string fingerprint)
+                    if (guard.Version == AutoPlayVisitGuard.CurrentVersion && observed.Events.ReadPersistentSurveyFingerprint(guard.Reads) is string fingerprint)
                     {
                         CompletedFingerprints.Add(key, fingerprint);
                     }

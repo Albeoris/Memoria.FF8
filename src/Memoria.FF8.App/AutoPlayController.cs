@@ -1168,7 +1168,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (next is null)
         {
-            string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentPredicateFingerprint(guard.Reads) : null;
+            string? ReadVisitFingerprint(AutoPlayVisitGuard guard) => world.ReadAutoPlayFieldProgramHash(guard.FieldId) == guard.ProgramHash ? world.Events.ReadPersistentSurveyFingerprint(guard.Reads) : null;
             var storyGoalPreference = CreateStoryGoalPreference(world, visit, navigation, targets, skippedWalkVariant, ReadVisitFingerprint);
             var gatewayOrder = world.Events.PlayerActor is { } walker ? OrderOrdinaryGatewayFrontiers(targets, run.Coverage.Visits.Select(item => item.Visit.Key), ReadStoryWord(session.State), new(walker.X, walker.Y, walker.Z)) : null;
             next = PlanDeclinedChoice(world, visit, navigation, CanApproach, canTravel, ReadVisitFingerprint, phaseChoice: true) ??
@@ -2419,7 +2419,7 @@ internal sealed partial class AutoPlayController : IDisposable
             SaveGame(Path.Combine(runDirectory!, continuation), CaptureState());
             int story = session.State.Variables.GetValueOrDefault(256);
             int frontier = ContinuationFrontier();
-            bool conditionsChanged = run.ActiveVisit is string sourceVisit && run.VisitGuards.TryGetValue(run.ActiveNavigationKey ?? sourceVisit, out AutoPlayVisitGuard? sourceGuard) && sourceGuard.Version == AutoPlayVisitGuard.CurrentVersion && getWorld().Events.ReadPersistentPredicateFingerprint(sourceGuard.Reads) is string currentConditions && currentConditions != sourceGuard.Fingerprint;
+            bool conditionsChanged = run.ActiveVisit is string sourceVisit && run.VisitGuards.TryGetValue(run.ActiveNavigationKey ?? sourceVisit, out AutoPlayVisitGuard? sourceGuard) && sourceGuard.Version == AutoPlayVisitGuard.CurrentVersion && getWorld().Events.ReadPersistentSurveyFingerprint(sourceGuard.Reads) is string currentConditions && currentConditions != sourceGuard.Fingerprint;
             if (run.PrimaryContinuation is null || story > run.PrimaryStory || story == run.PrimaryStory && (frontier > run.PrimaryFrontier || frontier == run.PrimaryFrontier && conditionsChanged && !run.PrimaryConditionsChanged))
             {
                 run.PrimaryContinuation = continuation;
@@ -2695,7 +2695,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return includeUnknown;
         }
-        if (guard.Version is not (1 or 2 or AutoPlayVisitGuard.CurrentVersion) || guard.FieldId != field)
+        if (guard.Version is not (1 or 2 or 3 or AutoPlayVisitGuard.CurrentVersion) || guard.FieldId != field)
         {
             throw new InvalidDataException("The visited field eligibility receipt has an unsupported version or field identity.");
         }
@@ -2703,13 +2703,13 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             return includeUnknown;
         }
-        return world.ReadAutoPlayFieldProgramHash(field) != guard.ProgramHash || world.Events.ReadPersistentPredicateFingerprint(guard.Reads) != guard.Fingerprint;
+        return world.ReadAutoPlayFieldProgramHash(field) != guard.ProgramHash || world.Events.ReadPersistentSurveyFingerprint(guard.Reads) != guard.Fingerprint;
     }
 
     private void InspectSurveyVisit(string visit)
     {
         bool firstInspection = run.InspectedVisitsSinceProgress.Add(visit);
-        bool exhaustedInspection = CompleteExhaustedSurveyInspection(run, visit, guard => getWorld().Events.ReadPersistentPredicateFingerprint(guard.Reads));
+        bool exhaustedInspection = CompleteExhaustedSurveyInspection(run, visit, guard => getWorld().Events.ReadPersistentSurveyFingerprint(guard.Reads));
         if (firstInspection || exhaustedInspection)
         {
             ResetIdleDeadline();

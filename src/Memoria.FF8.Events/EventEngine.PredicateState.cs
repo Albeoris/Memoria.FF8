@@ -10,6 +10,18 @@ public sealed record EventPredicateState(string Fingerprint, IReadOnlyList<Event
 
 public sealed partial class EventEngine
 {
+    public IReadOnlyList<NativePersistentPredicateRead> ReadPersistentSurveyPredicates(IReadOnlyCollection<int> operationIndices)
+    {
+        EventPredicateState state = ReadPredicateState(operationIndices, includeParty: false);
+        var reads = state.Values.Select(value => new NativePersistentPredicateRead(value.Opcode, value.Address, value.Width));
+        var unrepresented = state.DeferredOperations.Select(index =>
+        {
+            JsmOperation operation = program!.Operations[index];
+            return new NativePersistentPredicateRead(operation.Opcode.ToString(), operation.Parameter, NativeMemoryWidth(operation.Opcode));
+        }).Where(IsUnrepresentedPersistentSurveyRead);
+        return reads.Where(read => ReadPersistentPredicateValue(read).HasValue).Concat(unrepresented).Distinct().ToArray();
+    }
+
     /// <summary>Inspects present canonical state without executing a script or establishing a missing memory owner.</summary>
     public EventPredicateState ReadPredicateState(IReadOnlyCollection<int> operationIndices, bool includeParty = true)
     {

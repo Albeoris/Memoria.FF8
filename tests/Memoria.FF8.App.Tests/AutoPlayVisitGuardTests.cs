@@ -71,7 +71,7 @@ public sealed class AutoPlayVisitGuardTests
     }
 
     [Fact]
-    public void LocalBindingPreviousFieldTimerAndUnrepresentedReadsRemainOutsideThePortableGuard()
+    public void LocalBindingPreviousFieldAndTimerRemainOutsideThePortableGuard()
     {
         byte[] source = Program([], [], [(Jsm.Opcode.PSHM_B, 720), (Jsm.Opcode.PSHM_B, 1024), (Jsm.Opcode.PSHM_B, 194), (Jsm.Opcode.PSHM_W, 84), (Jsm.Opcode.PSHM_L, 83), (Jsm.Opcode.PSHM_B, 86), (Jsm.Opcode.PSHM_B, 216), (Jsm.Opcode.PSHM_B, 1300)]);
         NativeEventMemory memory = NativeEventMemory.Empty.Write(720, 1, NativeScalarValue.Exact(1));
@@ -81,9 +81,10 @@ public sealed class AutoPlayVisitGuardTests
         second.Session.SetEventMemory(second.Engine.EventMemory.Write(1024, 1, NativeScalarValue.Exact(9)));
         AutoPlayVisitGuard guard = Guard(first.Engine, source, [Target("talk")]);
 
-        Assert.Equal(720, Assert.Single(guard.Reads).Address);
+        Assert.Equal(new[] { 720, 1300 }, guard.Reads.Select(read => read.Address));
         Assert.Equal(guard.Fingerprint, Guard(second.Engine, source, [Target("talk")]).Fingerprint);
-        Assert.Equal(guard.Fingerprint, second.Engine.ReadPersistentPredicateFingerprint(guard.Reads));
+        Assert.Equal(guard.Fingerprint, second.Engine.ReadPersistentSurveyFingerprint(guard.Reads));
+        Assert.Null(second.Engine.ReadPersistentPredicateFingerprint(guard.Reads));
     }
 
     [Fact]
@@ -105,7 +106,15 @@ public sealed class AutoPlayVisitGuardTests
         var current = Create(source, NativeEventMemory.Empty.Write(1300, 1, NativeScalarValue.Exact(1)));
         AutoPlayVisitGuard first = Guard(current.Engine, source, [Target("talk")]);
         AutoPlayVisitGuard deferred = Guard(current.Engine, source, [Target("talk"), Target("push")]);
-        Assert.Equal(first.Reads.ToArray(), deferred.Reads.ToArray());
+        Assert.Equal(new[] { 1300, 1310 }, deferred.Reads.Select(read => read.Address));
+        Assert.False(current.Engine.EventMemory.HasRepresentedExactBytes(1310, 2));
+        var guards = new Dictionary<string, AutoPlayVisitGuard> { ["remote"] = deferred };
+        var baseline = new AutoPlaySurveyBaseline(1, 600, deferred.ProgramHash, guards);
+        current.Session.SetEventMemory(current.Engine.EventMemory.Write(1400, 1, NativeScalarValue.Exact(5)));
+        Assert.Empty(AutoPlayController.FindChangedSurveyVisits(baseline, guards, _ => deferred.ProgramHash, current.Engine.ReadPersistentSurveyFingerprint));
+
+        current.Session.SetEventMemory(current.Engine.EventMemory.Write(1310, 2, NativeScalarValue.Exact(0)));
+        Assert.Equal(new[] { "remote" }, AutoPlayController.FindChangedSurveyVisits(baseline, guards, _ => deferred.ProgramHash, current.Engine.ReadPersistentSurveyFingerprint));
         current.Session.SetEventMemory(current.Engine.EventMemory.Write(1310, 2, NativeScalarValue.Exact(65535)));
 
         AutoPlayVisitGuard available = Guard(current.Engine, source, [Target("talk"), Target("push")]);
@@ -113,11 +122,13 @@ public sealed class AutoPlayVisitGuardTests
         Assert.Equal(new[] { 1300, 1310 }, available.Reads.Select(read => read.Address));
         Assert.Equal(2, available.Reads[1].Width);
         Assert.Equal("PSHSM_W", available.Reads[1].Opcode);
-        Assert.NotEqual(first.Fingerprint, available.Fingerprint);
+        Assert.NotEqual(deferred.Fingerprint, available.Fingerprint);
+        var refreshed = new Dictionary<string, AutoPlayVisitGuard> { ["remote"] = available };
+        Assert.Empty(AutoPlayController.FindChangedSurveyVisits(baseline with { Guards = refreshed }, refreshed, _ => available.ProgramHash, current.Engine.ReadPersistentSurveyFingerprint));
         Assert.Equal(first.ProgramHash, available.ProgramHash);
         Assert.Equal(Convert.ToHexString(SHA256.HashData(source)), available.ProgramHash);
         Assert.Equal(600, available.FieldId);
-        Assert.Equal(3, available.Version);
+        Assert.Equal(AutoPlayVisitGuard.CurrentVersion, available.Version);
     }
 
     [Fact]
