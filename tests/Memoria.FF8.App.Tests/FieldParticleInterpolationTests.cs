@@ -183,7 +183,13 @@ public sealed class FieldParticleInterpolationTests
         Assert.True(world.Apply(new(PlayerActionKind.Confirm)).Accepted);
         for (int tick = 0; tick < 500 && world.Events.FieldParticleSprites.Count < 20; tick++)
         {
-            Assert.True(world.Apply(world.NextTrigger.Kind == PlayerTriggerKind.Dialogue ? new(PlayerActionKind.Confirm) : new(PlayerActionKind.Wait)).Accepted);
+            bool canConfirm = world.CurrentDialogue is { CanConfirm: true } dialogue && world.Events.CanReceiveDialogueInput(dialogue);
+            PlayerActionResult result = world.Apply(new(canConfirm ? PlayerActionKind.Confirm : PlayerActionKind.Wait));
+            Assert.True(result.Accepted);
+            if (!canConfirm && result.FramesAdvanced == 0 && world.CurrentDialogue is not null)
+            {
+                world.AdvanceAutoPlayInputFrame();
+            }
             Assert.Null(world.Events.LastFault);
             world.CommitFieldPresentation();
         }
