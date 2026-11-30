@@ -12,7 +12,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
     private readonly object archiveGate = new();
     private readonly ZzzArchive main;
     private readonly ZzzArchive other;
-    private readonly GameArchiveCache archives = new();
+    private readonly GameArchiveCache archives = new(repairRelocatedFieldColors: true);
     private readonly Dictionary<ResourceKey, ResourceContent?> catalog = [];
     private readonly Dictionary<string, string> files = new(StringComparer.OrdinalIgnoreCase);
     private readonly string cacheDirectory = Path.Combine(Path.GetTempPath(), "Memoria.FF8.Resources", Guid.NewGuid().ToString("N"));

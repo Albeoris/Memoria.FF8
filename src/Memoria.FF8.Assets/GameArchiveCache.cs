@@ -5,7 +5,7 @@ using Memoria.FF8.Resources;
 namespace Memoria.FF8.Assets;
 
 /// <summary>Owns mounted archive triplets. Access is serialized by the source that owns the cache.</summary>
-internal sealed class GameArchiveCache
+internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
 {
     private const int NestedLimit = 4;
     private const long NestedByteLimit = 64L * 1024 * 1024;
@@ -44,6 +44,10 @@ internal sealed class GameArchiveCache
         byte[] fl = ReadEntry(listing, authoring);
         byte[] fi = ReadEntry(metrics, authoring);
         byte[] fs = ReadEntry(content, authoring);
+        if (repairRelocatedFieldColors && path.AsSpan(0, separator).Equals("field", StringComparison.OrdinalIgnoreCase))
+        {
+            RemasteredFieldArchiveMetrics.RepairRelocatedColors(stem, fl, fi, fs);
+        }
         IFlArchive nested = FlArchive.Open(new MemoryStream(fl, false), new MemoryStream(fi, false), new MemoryStream(fs, false), false, FlArchiveRepresentation.Files);
         long bytes = fl.LongLength + fi.LongLength + fs.LongLength;
         byPath.Add(path, recent.AddLast(new Nested(path, nested, bytes)));
@@ -66,6 +70,11 @@ internal sealed class GameArchiveCache
         if (parts.Length == 3 && GetRetainedNested($"field/{parts[1]}") is { } cached)
         {
             return ReadPrefix(selectMember(cached, parts[2]), maximumBytes);
+        }
+        if (parts.Length == 3 && repairRelocatedFieldColors && parts[2].Equals(parts[1] + ".pcb", StringComparison.OrdinalIgnoreCase))
+        {
+            IFlArchive? field = Get($"field/{parts[1]}", openRoot, authoring: false);
+            return field is null ? null : ReadPrefix(selectMember(field, parts[2]), maximumBytes);
         }
         if (Get("field", openRoot, authoring: false) is not { } outer)
         {
