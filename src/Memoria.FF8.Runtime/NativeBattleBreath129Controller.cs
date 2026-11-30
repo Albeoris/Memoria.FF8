@@ -189,10 +189,10 @@ public static partial class NativeBattleBreath129Controller
         yield return frame.State.ReadCaster();
     }
 
-    private static (NativeBattleBreath129Frame Frame, int Survivors) Scan(NativeBattleBreath129Frame frame, int index, NativeBattleBreath129Resources resources, NativeBattleBreath129Inputs inputs)
+    private static (NativeBattleBreath129Frame Frame, int Survivors) Scan(NativeBattleBreath129Frame frame, int index, NativeBattleBreath129Resources resources, NativeBattleBreath129Inputs inputs, NativeBattleBreath129LinkedDirection? direction = null)
     {
         NativeBattleBreath129Frame current = frame;
-        NativeBattleBreath129LinkedDirection? curveDirection = index == 4 ? new() : null;
+        NativeBattleBreath129LinkedDirection? curveDirection = index == 4 ? direction ?? new() : null;
         uint precedingCurve = 0;
         NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
         {

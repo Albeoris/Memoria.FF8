@@ -46,6 +46,7 @@ public static partial class NativeBattleBreath129Controller
             }
         }
         int phase = age - 30;
+        NativeBattleBreath129LinkedDirection? direction = null;
         if ((uint)phase < 43)
         {
             (frame, uint temporary) = Allocate(frame, 92);
@@ -106,7 +107,7 @@ public static partial class NativeBattleBreath129Controller
             frame = LoadMatrix(frame, packed);
             context = context.Write(0, BitConverter.GetBytes(0x12272DCu)).Write(14, BitConverter.GetBytes(unchecked((ushort)((phase & 7) << 4)))).Write(16, new byte[4]).Write(20, BitConverter.GetBytes((ushort)256)).Write(22, BitConverter.GetBytes((ushort)256)).Write(24, new byte[4]).Write(28, BitConverter.GetBytes((ushort)256)).Write(30, BitConverter.GetBytes((ushort)128)).Write(32, BitConverter.GetBytes(Working(frame) + 0x35F0));
             frame = PublishContext(frame, temporary, context, 92);
-            frame = NativeBattleBreath129Mesh.Draw6B5A50(frame, temporary, 17, 2, inputs with { PilotIdentity = inputs.CapturePresentation ? NativeBattleBreath129VisualIdentity.Task(frame, address, NativeBattleBreath129Profile.MeshAddress) : null });
+            frame = NativeBattleBreath129Mesh.Draw6B5A50(frame, temporary, 17, 2, inputs with { PilotIdentity = inputs.CapturePresentation ? NativeBattleBreath129VisualIdentity.Task(frame, address, NativeBattleBreath129Profile.MeshAddress) : null }, out bool wroteFaceCounter);
             frame = Release(frame, 92);
             if ((phase & 1) == 0)
             {
@@ -115,11 +116,16 @@ public static partial class NativeBattleBreath129Controller
                 int count = BitConverter.ToInt16(resources.Read(0x1229A28, 2).AsSpan());
                 frame = SpawnStream6B61B0(frame, 0x1229A28, sample * count >> 15, resources);
             }
+            else if (wroteFaceCounter)
+            {
+                // Without the intervening spawn, 6B5F9C's final face count occupies 6B6450's direction pair.
+                direction = new() { X = 0, Y = 0 };
+            }
         }
         task = Read(frame, address);
         NativeBattlePackedMatrix32 yaw = NativeBattlePackedMatrix32.FromMatrix(RotationZ7012C0(unchecked((short)-Signed(task, 0x28))), 0);
         frame = frame with { State = frame.State.WriteView(YawMatrix, PackedArena(yaw), 20) };
-        (frame, int curves) = Scan(frame, 4, resources, inputs);
+        (frame, int curves) = Scan(frame, 4, resources, inputs, direction);
         if (Signed(Read(frame, address), 12) == 0)
         {
             frame = inputs.Execute(frame, new NativeBattleBreath129Sound(resources.Sound, 0, 128));

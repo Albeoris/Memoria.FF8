@@ -7,19 +7,26 @@ namespace Memoria.FF8.Runtime;
 public static class NativeBattleBreath129Mesh
 {
     public static NativeBattleBreath129Frame Draw6B5A50(NativeBattleBreath129Frame frame, uint temporary, int bucket, int depthShift, NativeBattleBreath129Inputs inputs)
+        => Draw6B5A50(frame, temporary, bucket, depthShift, inputs, out _);
+
+    internal static NativeBattleBreath129Frame Draw6B5A50(NativeBattleBreath129Frame frame, uint temporary, int bucket, int depthShift, NativeBattleBreath129Inputs inputs, out bool wroteFaceCounter)
     {
         NativeBattleEffectArena context = Context(frame, temporary, 92);
         uint source = Dword(context, 0);
         context = context.Write(36, BitConverter.GetBytes(unchecked(source + ReadDword(frame, source) + 28)));
         frame = PublishContext(frame, temporary, context, 92);
-        return Draw6B5A80(frame, temporary, bucket, depthShift, inputs);
+        return Draw6B5A80(frame, temporary, bucket, depthShift, inputs, out wroteFaceCounter);
     }
 
     public static NativeBattleBreath129Frame Draw6B5A80(NativeBattleBreath129Frame frame, uint temporary, int bucket, int depthShift, NativeBattleBreath129Inputs inputs)
+        => Draw6B5A80(frame, temporary, bucket, depthShift, inputs, out _);
+
+    private static NativeBattleBreath129Frame Draw6B5A80(NativeBattleBreath129Frame frame, uint temporary, int bucket, int depthShift, NativeBattleBreath129Inputs inputs, out bool wroteFaceCounter)
     {
         NativeBattleEffectArena context = Context(frame, temporary, 92);
         uint faces = Dword(context, 36);
         int count = unchecked((int)ReadDword(frame, faces));
+        wroteFaceCounter = count > 0;
         faces = checked(faces + 4);
         frame = PublishContext(frame, temporary, context.Write(36, BitConverter.GetBytes(faces)), 92);
         uint cursor = frame.State.ReadDword(0x252117C);
