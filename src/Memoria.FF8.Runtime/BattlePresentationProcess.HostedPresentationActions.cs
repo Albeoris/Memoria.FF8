@@ -19,6 +19,7 @@ public sealed partial class BattlePresentationProcess
         internal bool DiagnosticOutcomeEntryIssued { get; init; }
         internal bool DiagnosticOutcomeEntryAcknowledged { get; init; }
         internal NativeBattleContactFreeSequence? ContactFreeSequence { get; init; }
+        internal HostedContactFreeSourceRemoval? ContactFreeSourceRemoval { get; init; }
     }
 
     private HostedPresentationInvocation? hostedPresentationInvocation;

@@ -71,6 +71,10 @@ public sealed partial class BattlePresentationProcess
                 NativeBattleGraphicsModel beforeRemoval = model;
                 bool soundBusy = dispatchedKind == 5 && model.Phase6 > 0 && NativeOriginalSoundBusy();
                 NativeBattleGraphicsRemoval removal = dispatchedKind is 5 or 6 or 7 ? NativeBattleGraphicsModels.AdvanceRemoval(model, (flags & 1) != 0, soundBusy, camera, lifecycleColors) : new(model, false);
+                if (dispatchedKind is 5 or 6 && (removal.ReleaseParticipant || removal.Model.Kind5 != dispatchedKind))
+                {
+                    ObserveHostedContactFreeRemoval(graphics, owner, beforeRemoval, removal);
+                }
                 model = removal.Model;
                 if ((model.Flags0 & 2) == 0 && beforeRemoval.ModelId4 != 143)
                 {

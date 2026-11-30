@@ -2,7 +2,27 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    internal sealed record HostedContactFreeRetirement(long Token, BattleActionHeaderReference HeaderReference, NativeBattleActionHeaderSlot Header, NativeBattleContactFreeRing Ring);
+    internal sealed record HostedContactFreeRetirement(long Token, BattleActionHeaderReference HeaderReference, NativeBattleActionHeaderSlot Header, NativeBattleContactFreeRing? Ring)
+    {
+        internal HostedContactFreeSourceRemoval? SourceRemoval { get; init; }
+    }
+
+    internal enum ContactFreeRemovalPhase
+    {
+        Selected,
+        Faded,
+        Released,
+        Unloaded
+    }
+
+    internal sealed record HostedContactFreeSourceRemoval(BattleModelOwner Owner, NativeBattleContactFreeSequence Sequence, byte ModelId, int? TextureResourceIndex, ContactFreeRemovalPhase Phase)
+    {
+        internal bool MatchesModel(NativeBattleGraphicsModel model)
+        {
+            return model.ModelId4 == ModelId && model.TextureResourceIndex == TextureResourceIndex && model.ReadLinkedModel() is null &&
+                model.Sequence == Sequence.Sequence && model.SequenceState is { Pending3: 0, Alternate43: 0 } state && Sequence.RetiredOffsets.Contains(state.Offset46);
+        }
+    }
 
     private HostedContactFreeRetirement? hostedContactFreeRetirement;
 
@@ -20,16 +40,42 @@ public sealed partial class BattlePresentationProcess
         {
             return;
         }
-        NativeBattleContactFreeSequence? proof = NativeBattleContactFreeSequence.Read(NativeActionResource(graphics, header.Source), header.Sequence);
-        hostedPresentationInvocation = invocation with { ContactFreeSequence = proof };
+        NativeBattleGraphicsResource resource = NativeActionResource(graphics, header.Source);
+        NativeBattleContactFreeSequence? proof = NativeBattleContactFreeSequence.Read(resource, header.Sequence);
+        HostedContactFreeSourceRemoval? removal = model is { Kind5: 0, ModelId4: byte modelId, Flags2: ushort flags } && (flags & 0x10) == 0 &&
+            NativeBattleContactFreeSequence.ReadSourceRemoval(resource, header.Sequence) is { } sequence
+            ? new(header.Source, sequence, modelId, model.TextureResourceIndex, ContactFreeRemovalPhase.Selected)
+            : null;
+        hostedPresentationInvocation = invocation with { ContactFreeSequence = proof, ContactFreeSourceRemoval = removal };
+    }
+
+    private void ObserveHostedContactFreeRemoval(NativeBattleGraphicsState graphics, BattleModelOwner owner, NativeBattleGraphicsModel before, NativeBattleGraphicsRemoval removal)
+    {
+        if (hostedPresentationInvocation is not { ContactFreeSourceRemoval: { } proof } invocation || proof.Owner != owner ||
+            !proof.MatchesModel(before) || !proof.Sequence.Program.AsSpan().SequenceEqual(NativeActionResource(graphics, owner).SequenceSection.AsSpan()))
+        {
+            return;
+        }
+
+        ContactFreeRemovalPhase phase = (proof.Phase, before.Kind5, before.Phase6, removal.Model, removal.ReleaseParticipant) switch
+        {
+            (ContactFreeRemovalPhase.Selected, 6, >= 15, { Kind5: 5, Phase6: 0 }, false) => ContactFreeRemovalPhase.Faded,
+            (ContactFreeRemovalPhase.Faded, 5, 0, { Kind5: 5, Phase6: > 0 }, true) => ContactFreeRemovalPhase.Released,
+            (ContactFreeRemovalPhase.Released, 5, > 0, { Kind5: 0, Flags0: 0 }, false) => ContactFreeRemovalPhase.Unloaded,
+            _ => proof.Phase
+        };
+        if (phase != proof.Phase)
+        {
+            hostedPresentationInvocation = invocation with { ContactFreeSourceRemoval = proof with { Phase = phase } };
+        }
     }
 
     private HostedContactFreeRetirement? ReadHostedContactFreeRetirement(NativeBattleGraphicsState graphics, HostedPresentationInvocation invocation)
     {
-        return ReadHostedContactFreeRetirement(graphics, invocation.Token, invocation.Header, invocation.ContactFreeSequence);
+        return ReadHostedContactFreeRetirement(graphics, invocation.Token, invocation.Header, invocation.ContactFreeSequence, invocation.ContactFreeSourceRemoval);
     }
 
-    private HostedContactFreeRetirement? ReadHostedContactFreeRetirement(NativeBattleGraphicsState graphics, long token, BattleActionHeaderReference reference, NativeBattleContactFreeSequence? selected)
+    private HostedContactFreeRetirement? ReadHostedContactFreeRetirement(NativeBattleGraphicsState graphics, long token, BattleActionHeaderReference reference, NativeBattleContactFreeSequence? selected, HostedContactFreeSourceRemoval? removal = null)
     {
         if (graphics.ActionGraphics is not { Callback: 0x50BB00 } context || context.Header != reference)
         {
@@ -39,6 +85,10 @@ public sealed partial class BattlePresentationProcess
         if (header.Sequence == 0 || header.Source != context.ResolveActor(graphics))
         {
             return null;
+        }
+        if (MatchesHostedContactFreeRemoval(graphics, header.Source, removal))
+        {
+            return new(token, reference, header, null) { SourceRemoval = removal };
         }
         // Older private continuations derive the nonprogress proof from their retained selector and execution cursor.
         NativeBattleContactFreeRing? proof = NativeBattleContactFreeRing.Read(graphics.ActorModels, header.Source, header.Sequence, owner => NativeActionResource(graphics, owner), selected);
@@ -60,6 +110,17 @@ public sealed partial class BattlePresentationProcess
         return header == retirement.Header && header.Source == expected.Source && header.Command == expected.Command &&
             header.Action == expected.Action && header.Effect == expected.Effect && header.Sequence == expected.Sequence && header.Data == expected.Data &&
             graphics.ActionGraphics is { Callback: 0x50BB00 } context && context.Header == reference && context.ResolveActor(graphics) == header.Source &&
-            retirement.Ring.Source == header.Source && retirement.Ring.Matches(graphics.ActorModels, owner => NativeActionResource(graphics, owner));
+            (MatchesHostedContactFreeRemoval(graphics, header.Source, retirement.SourceRemoval) ||
+                retirement.Ring is { } ring && ring.Source == header.Source && ring.Matches(graphics.ActorModels, owner => NativeActionResource(graphics, owner)));
+    }
+
+    private static bool MatchesHostedContactFreeRemoval(NativeBattleGraphicsState graphics, BattleModelOwner source, HostedContactFreeSourceRemoval? removal)
+    {
+        if (removal is not { Phase: ContactFreeRemovalPhase.Unloaded } || removal.Owner != source)
+        {
+            return false;
+        }
+        NativeBattleGraphicsModel model = graphics.ActorModels.Get(source);
+        return model is { Kind5: 0, Flags0: 0 } && removal.MatchesModel(model);
     }
 }

@@ -5,6 +5,12 @@ namespace Memoria.FF8.Runtime;
 internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Program, byte Sequence, ImmutableHashSet<int> RetiredOffsets)
 {
     internal static NativeBattleContactFreeSequence? Read(NativeBattleGraphicsResource resource, byte sequence)
+        => Read(resource, sequence, removesSource: false);
+
+    internal static NativeBattleContactFreeSequence? ReadSourceRemoval(NativeBattleGraphicsResource resource, byte sequence)
+        => Read(resource, sequence, removesSource: true);
+
+    private static NativeBattleContactFreeSequence? Read(NativeBattleGraphicsResource resource, byte sequence, bool removesSource)
     {
         if (sequence == 0 || !resource.Contains(sequence))
         {
@@ -17,7 +23,8 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
         {
             int origin = position;
             byte opcode = NativeBattleSequenceEncoding.ReadOpcode(resource.SequenceSection, ref position);
-            if (!(opcode < 0x80 || opcode is 0x91 or 0x9D or 0xA3 or 0xA9 or >= 0xC0 and <= 0xF3))
+            bool sourceRemovalOpcode = removesSource && opcode is 0xA0 or 0xA1 or 0xA8 or 0xBB;
+            if (!(opcode < 0x80 || opcode is 0x91 or 0x9D or 0xA9 or >= 0xC0 and <= 0xF3 || opcode == 0xA3 && !removesSource || sourceRemovalOpcode))
             {
                 return null;
             }
@@ -26,7 +33,7 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             {
                 return null;
             }
-            if (opcode == 0xE5 && resource.SequenceSection[position] is >= 8 and < 120)
+            if (opcode == 0xE5 && resource.SequenceSection[position] is >= 8 and < 120 || opcode == 0xA8 && resource.SequenceSection[position] != 6)
             {
                 return null;
             }
@@ -56,7 +63,7 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             {
                 unretired.Add(current.Offset - start);
             }
-            bool afterRetirement = current.Retired || instruction.Opcode == 0xA3;
+            bool afterRetirement = current.Retired || instruction.Opcode == (removesSource ? 0xA8 : 0xA3);
             if (NativeBattleScriptExpressions.IsBranch(instruction.Opcode))
             {
                 int target = checked(current.Offset + NativeBattleScriptExpressions.ReadRelativeOffset(instruction.Opcode, resource.SequenceSection.AsSpan()[(current.Offset + 1)..instruction.Next]));
@@ -83,6 +90,7 @@ internal sealed record NativeBattleContactFreeSequence(ImmutableArray<byte> Prog
             model.SequenceState is { Pending3: 0, Alternate43: 0 } state && state.Default2 == Sequence &&
             model.ResourceFlags44 is ushort flags && (flags & 0x40) != 0 && RetiredOffsets.Contains(state.Offset46);
     }
+
 }
 
 internal sealed record NativeBattleContactFreeRing(BattleModelOwner Source, ImmutableArray<NativeBattleContactFreeRing.Member> Members)
