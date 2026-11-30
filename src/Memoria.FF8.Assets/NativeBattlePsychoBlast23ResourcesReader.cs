@@ -9,7 +9,11 @@ public static class NativeBattlePsychoBlast23ResourcesReader
 {
     public static NativeBattlePsychoBlast23Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattlePsychoBlast23Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x16146D8, 11)) != "mag022.tim\0")
         {
             throw new InvalidDataException("Psycho Blast requires its original initializer texture name.");
@@ -178,6 +182,6 @@ public sealed partial class GameAssets
 
     public NativeBattlePsychoBlast23Resources ReadNativePsychoBlast23Resources()
     {
-        return nativePsychoBlast23Resources ??= NativeBattlePsychoBlast23ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativePsychoBlast23Resources ??= NativeBattlePsychoBlast23ResourcesReader.Read(ReadNativeMemory());
     }
 }
