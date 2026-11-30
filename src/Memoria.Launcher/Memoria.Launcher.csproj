@@ -13,7 +13,11 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Keep launcher translations in the main assembly so every package and updater can carry them without extra files. -->
-    <EmbeddedResource Update="Localization/LauncherStrings.*.resx" WithCulture="false" />
+    <LauncherCatalog Include="Localization/LauncherStrings.resx;Localization/LauncherStrings.de.resx;Localization/LauncherStrings.es.resx;Localization/LauncherStrings.fr.resx;Localization/LauncherStrings.it.resx;Localization/LauncherStrings.ja.resx;Localization/LauncherStrings.ru.resx" />
+    <EmbeddedResource Remove="Localization/LauncherStrings*.resx" />
+    <EmbeddedResource Include="@(LauncherCatalog)" WithCulture="false" />
+    <AdditionalFiles Include="@(LauncherCatalog)" />
+    <ProjectReference Include="../../tools/Memoria.Launcher.LocalizationChecks/Memoria.Launcher.LocalizationChecks.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <EmbeddedResource Include="../../Artwork/Application/application.ico" LogicalName="Memoria.Application.ico" />
     <EmbeddedResource Include="../../Artwork/Application/application-512.png" LogicalName="Memoria.Launcher.Crest.png" />
     <PackageReference Include="Tmds.DBus.Protocol" />

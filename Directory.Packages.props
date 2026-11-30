@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Tmds.DBus.Protocol" Version="[0.21.3]" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp" Version="[4.11.0]" />
     <PackageVersion Include="SDL3-CS.Linux" Version="[3.4.18]" />
     <PackageVersion Include="SDL3-CS.macOS" Version="[3.4.18]" />
     <PackageVersion Include="Avalonia" Version="[11.3.9]" />

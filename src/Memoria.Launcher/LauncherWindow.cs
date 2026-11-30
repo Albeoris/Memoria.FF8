@@ -403,16 +403,11 @@ internal sealed partial class LauncherWindow : Window
         }
     }
 
-    private static string LocalizeMediaMessage(string key, object?[] arguments)
-    {
-        return Ui.Get("Core." + key, arguments);
-    }
-
     private async Task<bool> EnsureMediaAsync()
     {
         IProgress<string> discoveryReport = new Progress<string>(message => status.Text = message);
-        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: discoveryReport.Report, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
-        if (await MediaToolsInstallation.ValidateAsync(mediaDirectory, discoveryReport.Report, updateLifetime.Token, LocalizeMediaMessage))
+        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: discoveryReport.Report, cancellationToken: updateLifetime.Token, localize: Ui.GetMediaMessage);
+        if (await MediaToolsInstallation.ValidateAsync(mediaDirectory, discoveryReport.Report, updateLifetime.Token, Ui.GetMediaMessage))
         {
             mediaStatus.Text = Ui.Get("Core.FfmpegReady");
             return true;
@@ -433,7 +428,7 @@ internal sealed partial class LauncherWindow : Window
                 return false;
             }
             bool ready = false;
-            if (!await RunMediaSetupAsync(async token => ready = await installation.EnsureAsync(mediaDirectory, _ => true, message => status.Text = message, UpdateMediaProgress, token, LocalizeMediaMessage)))
+            if (!await RunMediaSetupAsync(async token => ready = await installation.EnsureAsync(mediaDirectory, _ => true, message => status.Text = message, UpdateMediaProgress, token, Ui.GetMediaMessage)))
             {
                 return false;
             }
@@ -457,7 +452,7 @@ internal sealed partial class LauncherWindow : Window
         if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Core.FfmpegTitle"), MacFfmpegPrebuiltInstall.Prompt(mediaDirectory, RuntimeInformation.ProcessArchitecture)))
         {
             // Declining keeps the manual LGPL instructions.
-            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
+            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: Ui.GetMediaMessage);
         }
         string failure;
         try
@@ -478,7 +473,7 @@ internal sealed partial class LauncherWindow : Window
         }
         if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Core.FfmpegTitle"), MacFfmpegSourceBuild.Prompt(mediaDirectory, failure)))
         {
-            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
+            return await installation.EnsureAsync(mediaDirectory, _ => false, message => status.Text = message, cancellationToken: updateLifetime.Token, localize: Ui.GetMediaMessage);
         }
         if (!await RunMediaSetupAsync(token => MacFfmpegSourceBuild.InstallAsync(client, mediaDirectory, UpdateMediaProgress, token)))
         {
@@ -540,9 +535,9 @@ internal sealed partial class LauncherWindow : Window
     private async Task RefreshMediaStatusAsync()
     {
         IProgress<string> report = new Progress<string>(message => status.Text = message);
-        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: report.Report, cancellationToken: updateLifetime.Token, localize: LocalizeMediaMessage);
+        mediaDirectory = await MediaToolsInstallation.ResolveDirectoryAsync(report: report.Report, cancellationToken: updateLifetime.Token, localize: Ui.GetMediaMessage);
         List<string> diagnostics = [];
-        bool ready = await MediaToolsInstallation.ValidateAsync(mediaDirectory, diagnostics.Add, updateLifetime.Token, LocalizeMediaMessage);
+        bool ready = await MediaToolsInstallation.ValidateAsync(mediaDirectory, diagnostics.Add, updateLifetime.Token, Ui.GetMediaMessage);
         mediaStatus.Text = ready ? Ui.Get("Core.FfmpegReady") : Ui.Get("Core.FfmpegUnavailable");
         if (!ready && diagnostics.Count > 0)
         {

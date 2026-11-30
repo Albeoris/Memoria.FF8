@@ -7,10 +7,9 @@ internal static class Ui
 {
     internal static IReadOnlyList<string> Languages { get; } = Array.AsReadOnly(new[] { "en", "fr", "de", "es", "it", "ja", "ru" });
 
-    private static readonly IReadOnlyDictionary<string, ResourceManager> Catalogs = Languages.ToDictionary(
-        language => language,
-        language => new ResourceManager("Memoria.Launcher.Localization.LauncherStrings" + (language == "en" ? "" : "." + language), typeof(Ui).Assembly),
-        StringComparer.Ordinal);
+    private const string CatalogName = "Memoria.Launcher.Localization.LauncherStrings";
+    private static readonly ResourceManager EnglishCatalog = new(CatalogName, typeof(Ui).Assembly);
+    private static readonly IReadOnlyDictionary<string, ResourceManager> Catalogs = ReadLocalizedCatalogs();
 
     internal static CultureInfo Culture { get; private set; } = CultureInfo.GetCultureInfo("en");
 
@@ -29,7 +28,7 @@ internal static class Ui
 
         for (CultureInfo candidate = systemLanguage; candidate.Name.Length > 0; candidate = candidate.Parent)
         {
-            if (Catalogs.ContainsKey(candidate.Name))
+            if (Languages.Contains(candidate.Name))
             {
                 return systemLanguage;
             }
@@ -48,12 +47,28 @@ internal static class Ui
         return Get(Culture, key, arguments);
     }
 
+    internal static string GetMediaMessage(string key, object?[] arguments)
+    {
+        return Get("Core." + key, arguments);
+    }
+
     internal static string Get(CultureInfo culture, string key, params object?[] arguments)
     {
         string? template = Catalogs.TryGetValue(culture.TwoLetterISOLanguageName, out ResourceManager? catalog)
             ? catalog.GetString(key, CultureInfo.InvariantCulture)
             : null;
-        template ??= Catalogs["en"].GetString(key, CultureInfo.InvariantCulture) ?? throw new MissingManifestResourceException($"Missing launcher string: {key}");
+        if (string.IsNullOrWhiteSpace(template))
+        {
+            template = EnglishCatalog.GetString(key, CultureInfo.InvariantCulture) ?? throw new MissingManifestResourceException($"Missing launcher string: {key}");
+        }
         return arguments.Length == 0 ? template : string.Format(culture, template, arguments);
+    }
+
+    private static IReadOnlyDictionary<string, ResourceManager> ReadLocalizedCatalogs()
+    {
+        var assembly = typeof(Ui).Assembly;
+        HashSet<string> embedded = assembly.GetManifestResourceNames().ToHashSet(StringComparer.Ordinal);
+        return Languages.Where(language => embedded.Contains($"{CatalogName}.{language}.resources"))
+            .ToDictionary(language => language, language => new ResourceManager($"{CatalogName}.{language}", assembly), StringComparer.Ordinal);
     }
 }

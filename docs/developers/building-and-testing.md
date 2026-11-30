@@ -103,6 +103,8 @@ Application icons are checked in as ICO, ICNS, alpha BMP and PNG sizes from 16 t
 
 Keep user-facing launcher text in [the launcher resource catalogs](../../src/Memoria.Launcher/Localization). Add the same semantic key to all seven `.resx` files and use `Ui.Get` with numbered format arguments for dynamic text. Translators can reorder arguments. Store settings and selection keys as stable identifiers, and display mod-supplied text in its source language.
 
+The launcher build checks that every catalog has the same keys as English, that translations have values, and that keys passed to `Ui.Get` exist. Pass constant keys or select between constants so the compiler can check each key. If a translation is unavailable at runtime, the launcher uses the English string.
+
 The launcher embeds the catalogs in its main assembly to preserve the package layout on every platform. The launcher tests verify that the embedded catalogs contain the same keys and compatible formats.
 
 ## Distribution checks

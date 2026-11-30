@@ -53,8 +53,10 @@ public sealed class LauncherUiLocalizationTests
     {
         CultureInfo culture = CultureInfo.GetCultureInfo("ru-RU");
         Assert.Equal("Настройки", Ui.Get(culture, "Core.Settings"));
+        Assert.Equal("Обслуживание", Ui.Get(culture, "Maintenance.Title"));
         Assert.Equal("Загрузка FFmpeg — получено 1,5 МиБ", Ui.Get(culture, "Core.FfmpegDownloading", 1.5));
         Assert.Equal("Settings", Ui.Get(CultureInfo.GetCultureInfo("ko-KR"), "Core.Settings"));
+        Assert.Equal("Maintenance", Ui.Get(CultureInfo.GetCultureInfo("ko-KR"), "Maintenance.Title"));
     }
 
     [Fact]

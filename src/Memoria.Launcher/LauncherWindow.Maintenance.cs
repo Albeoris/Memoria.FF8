@@ -46,9 +46,8 @@ internal sealed partial class LauncherWindow
         label.Children.Add(new TextBlock { Text = Ui.Get("Maintenance.Title"), FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
         maintenanceSidebarTotal.Text = Ui.Get("Maintenance.Calculating");
         label.Children.Add(maintenanceSidebarTotal);
-        maintenanceTab = CreateLauncherTab(Ui.Get("Maintenance.Title"), page);
+        maintenanceTab = CreateLauncherTab(label, page);
         maintenanceTab.Name = "MaintenanceTab";
-        maintenanceTab.Header = label;
         AutomationProperties.SetName(maintenanceTab, Ui.Get("Maintenance.AccessibleTotal", maintenanceSidebarTotal.Text));
 
         maintenanceRefresh.Click += (_, _) =>

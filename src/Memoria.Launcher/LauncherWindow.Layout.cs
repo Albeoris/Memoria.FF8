@@ -160,12 +160,12 @@ internal sealed partial class LauncherWindow
         UpdateNavigationWidth();
     }
 
-    private static TabItem CreateLauncherTab(string name, Control content, bool scroll = true)
+    private static TabItem CreateLauncherTab(object header, Control content, bool scroll = true)
     {
         TabItem tab = new()
         {
-            Header = name,
-            HeaderTemplate = new FuncDataTemplate<string>((label, _) => new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }),
+            Header = header,
+            HeaderTemplate = header is string ? new FuncDataTemplate<string>((label, _) => new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap }) : null,
             Width = 142,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalContentAlignment = VerticalAlignment.Stretch,

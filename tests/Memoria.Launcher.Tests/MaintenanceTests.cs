@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
+using Avalonia.Themes.Fluent;
+using Avalonia.VisualTree;
 using Memoria.FF8;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
@@ -407,8 +410,45 @@ public sealed class MaintenanceStorageTests : IDisposable
     }
 }
 
-public sealed class MaintenanceNavigationTests(LauncherHeadlessFixture fixture) : IClassFixture<LauncherHeadlessFixture>
+[CollectionDefinition("Maintenance navigation", DisableParallelization = true)]
+public sealed class MaintenanceNavigationCollection : ICollectionFixture<LauncherHeadlessFixture>;
+
+[Collection("Maintenance navigation")]
+public sealed class MaintenanceNavigationTests(LauncherHeadlessFixture fixture)
 {
+    [Theory]
+    [InlineData("en", "Maintenance")]
+    [InlineData("ru", "Обслуживание")]
+    public async Task SidebarRendersMaintenanceTitleAndStorageStatus(string language, string title)
+    {
+        await fixture.Session.Dispatch(() =>
+        {
+            Application.Current!.Styles.Add(new FluentTheme());
+            string previousLanguage = Ui.Culture.Name;
+            Window host = new();
+            try
+            {
+                Ui.Initialize(language);
+                LauncherWindow launcher = new();
+                object? content = launcher.Content;
+                launcher.Content = null;
+                host.Content = content;
+                host.Show();
+                host.UpdateLayout();
+
+                TabItem maintenance = Assert.Single(host.GetVisualDescendants().OfType<TabItem>(), item => item.Name == "MaintenanceTab");
+                TextBlock[] labels = maintenance.GetVisualDescendants().OfType<TextBlock>().ToArray();
+                Assert.Contains(labels, label => label.Text == title);
+                Assert.Contains(labels, label => label.Name == "MaintenanceSidebarTotal" && !string.IsNullOrWhiteSpace(label.Text));
+            }
+            finally
+            {
+                host.Close();
+                Ui.Initialize(previousLanguage);
+            }
+        }, TestContext.Current.CancellationToken);
+    }
+
     [Fact]
     public async Task SidebarTotalUpdatesWhileAnotherPageIsSelected()
     {
