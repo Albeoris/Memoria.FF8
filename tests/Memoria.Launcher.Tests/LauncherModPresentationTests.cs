@@ -11,6 +11,7 @@ using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using Avalonia.VisualTree;
+using Memoria.FF8;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
