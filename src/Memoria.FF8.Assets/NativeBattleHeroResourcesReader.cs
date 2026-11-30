@@ -9,8 +9,12 @@ public static class NativeBattleHeroResourcesReader
 {
     public static NativeBattleHeroResources Read(byte[] executable, ushort effect)
     {
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    public static NativeBattleHeroResources Read(IGameNativeMemorySource memory, ushort effect)
+    {
         NativeBattleHeroProfile profile = NativeBattleHeroProfile.ForEffect(effect);
-        NativeExecutableMemory memory = new(executable);
         string filename = Encoding.ASCII.GetString(memory.Read(NativeBattleHeroProfile.FilenameAddress, NativeBattleHeroProfile.TextureName.Length + 1));
         if (filename != NativeBattleHeroProfile.TextureName + "\0")
         {
@@ -119,7 +123,9 @@ public sealed partial class GameAssets
     {
         if (!nativeHeroResources.TryGetValue(effect, out NativeBattleHeroResources? result))
         {
-            result = NativeBattleHeroResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            result = effect == 310
+                ? NativeBattleHeroResourcesReader.Read(ReadNativeMemory(), effect)
+                : NativeBattleHeroResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
             nativeHeroResources.Add(effect, result);
         }
         return result;

@@ -6,6 +6,20 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleHeroResourcesTests
 {
     [Fact]
+    public void Selected_Holy_War_resources_keep_the_original_ACT_sources_fan_and_sound()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleHeroResources holy = game.ReadNativeHeroResources(310);
+        Assert.Equal(0x10231D8u, holy.Main.Address);
+        Assert.Equal(0x1023A60u, holy.Orbit.Address);
+        Assert.Equal(0x888, holy.Main.Data.Length);
+        Assert.Equal(0x7BC, holy.Orbit.Data.Length);
+        Assert.Equal(0x2B8, holy.Fan.Length);
+        Assert.Equal(300188u, holy.Sound);
+        Assert.Same(holy, game.ReadNativeHeroResources(310));
+    }
+
+    [Fact]
     public void Original_resources_admit_both_distinct_native_addresses_and_the_complete_typed_timelines()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
