@@ -182,10 +182,19 @@ internal sealed partial class CrossoverGuestHostActions
 
     private sealed record RetainedDuelProbe(CapabilityKey Key, NativeBattleEffectPresentation Effect, CrossoverNativeMagicPresentation.Preflight Probe);
 
+    private void CaptureConfirmedDuelProbe(BattleNativeAction action)
+    {
+        if (preparationProcess == CurrentProcessCapabilityInput() && attack.Visual is { } visual &&
+            RetainedProcessState(action) is { Effect.ServiceComplete: true } state && ProcessActionTarget(action) is int target && target >= 0)
+        {
+            BeginRetainedDuelProbe(visual.Model, action, target, state);
+        }
+    }
+
     private bool AdvanceRetainedDuelProbe(NativeBattleGraphicsModel source)
     {
         if (duelCapabilitySelection is not { } selection || DuelChoiceAction(selection.Choice) is not { Command: 241 } action ||
-            RetainedProcessOwner(action) is not { ServiceComplete: true } effect)
+            RetainedProcessState(action) is not { Effect: { ServiceComplete: true } effect } state)
         {
             StopRetainedDuelProbe();
             return false;
@@ -204,18 +213,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (retainedDuelProbe is not { } pending || pending.Key != key || !ReferenceEquals(pending.Effect, effect))
         {
-            StopRetainedDuelProbe();
-            StopMenuPreparation();
-            preparationDirty = false;
-            try
-            {
-                retainedDuelProbe = new(key, effect, BeginAbilityProbe(source, action with { DispatchCommand = action.Command }, target));
-            }
-            catch (Exception error) when (IsProbeFailure(error))
-            {
-                abilityCapabilities[key] = error.Message;
-                capabilityVersion++;
-            }
+            BeginRetainedDuelProbe(source, action, target, state);
             return true;
         }
         long start = Stopwatch.GetTimestamp();
@@ -235,6 +233,29 @@ internal sealed partial class CrossoverGuestHostActions
             }
         }
         return true;
+    }
+
+    private void BeginRetainedDuelProbe(NativeBattleGraphicsModel source, BattleNativeAction action, int target, CrossoverNativeMagicPresentationState state)
+    {
+        StopRetainedDuelProbe();
+        StopMenuPreparation();
+        preparationDirty = false;
+        ushort mask = AbilityTargetMask(action, target);
+        CapabilityKey key = AbilityCapabilityKey(ProcessKey(action), target, mask);
+        try
+        {
+            ProbeCapture capture = CreateProbeCapture(source, process: true);
+            while (!capture.CaptureNext())
+            {
+            }
+            bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(target));
+            retainedDuelProbe = new(key, state.Effect!, capture.Complete().BeginRetained(fireProgram, action with { DispatchCommand = action.Command }, target, mask, zombie, state));
+        }
+        catch (Exception error) when (IsProbeFailure(error))
+        {
+            abilityCapabilities[key] = error.Message;
+            capabilityVersion++;
+        }
     }
 
     private void StopRetainedDuelProbe()
@@ -518,11 +539,27 @@ internal sealed partial class CrossoverGuestHostActions
         internal string? ProbeMenu(GameAssets game, BattleAssets assets, MenuProbe request, bool zombie, CancellationToken stop)
         {
             BattleNativeAction action = request.Action;
-            ImmutableArray<CrossoverNativeMagicTarget> targets = owners.Keys.Where(slot => (request.Targets & (1 << slot)) != 0).Order()
-                .Select(slot => new CrossoverNativeMagicTarget(slot, NominalContact(action, owners[slot](), zombie))).ToImmutableArray();
+            ImmutableArray<CrossoverNativeMagicTarget> targets = ReadMenuTargets(action, request.Targets, zombie);
             ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(action, request.Target, targets);
             return Probe(game, assets, action, request.Target, targets[0].Contact, targets, contacts, allowSingleTargetGeometry: true, stop);
         }
+
+        internal CrossoverNativeMagicPresentation.Preflight BeginRetained(CrossoverNativeMagicPresentation program, BattleNativeAction action, int target, ushort mask, bool zombie, CrossoverNativeMagicPresentationState retained)
+        {
+            CrossoverNativeMagicPresentation captured = program.WithProbeReaders(slot => owners[slot](), () => participants, ReadParticipant, ReadSceneContext, () => partyCount);
+            ImmutableArray<CrossoverNativeMagicTarget> targets = ReadMenuTargets(action, mask, zombie);
+            ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(action, target, targets);
+            NativeBattleArenaHost? arena = readArena() is { } geometry ? new(geometry) : null;
+            CrossoverNativeMagicPresentationState state = captured.Begin(source, target, random, targets[0].Contact, action, globalRandom, arena, retained.Effect, processBindings, retained, targets: targets, contacts: contacts);
+            Func<CrossoverNativeForeignTarget>? readTarget = (geometrySlots & (1 << target)) != 0 ? () => ReadForeign(target) : null;
+            Func<int, CrossoverNativeForeignTarget>? readGroup = targets.All(value => (geometrySlots & (1 << value.HostSlot)) != 0) ? ReadForeign : null;
+            return captured.BeginPreflight(state, anchors[target], transforms[target], readProjection(), readTarget, readGroup,
+                owner => ReadParticipant(processBindings.Single(participant => participant.Owner == owner).HostSlot, owner), ReadSceneContext().ReadOpposingTransforms);
+        }
+
+        private ImmutableArray<CrossoverNativeMagicTarget> ReadMenuTargets(BattleNativeAction action, ushort mask, bool zombie) =>
+            owners.Keys.Where(slot => (mask & (1 << slot)) != 0).Order()
+                .Select(slot => new CrossoverNativeMagicTarget(slot, NominalContact(action, owners[slot](), zombie))).ToImmutableArray();
 
         internal string? Probe(GameAssets game, BattleAssets assets, BattleNativeAction action, int target, NativeBattleContactHalf contact, ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> contacts, bool allowSingleTargetGeometry, CancellationToken stop)
         {

@@ -389,6 +389,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
                         if (ProcessCapabilityStatus(ProcessActionUnsupportedReason(action, processUi: true, prioritize: true)) is not null)
                         {
                             duelCapabilitySelection = new(choice, duel, next);
+                            CaptureConfirmedDuelProbe(action);
                             return;
                         }
                         if (!TryQueueProcessDuelChoice(choice))

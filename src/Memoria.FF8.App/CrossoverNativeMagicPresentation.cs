@@ -194,9 +194,15 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         return reason is null;
     }
 
-    internal Preflight BeginPreflight(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign)
+    internal CrossoverNativeMagicPresentation WithProbeReaders(Func<int, BattleModelOwner> owner, Func<ImmutableArray<int>> participants, Func<int, BattleModelOwner, NativeBattleForeignActor> actor, Func<NativeBattleEffectSceneContext> scene, Func<int> partyCount)
     {
-        NativeBattleEffectPresentation? retained = source.Effect?.Fork();
+        return new(game, resource, battle, sourceSlot, owner, participants, actor, scene, partyCount, sourcePrograms);
+    }
+
+    internal Preflight BeginPreflight(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign,
+        Func<BattleModelOwner, NativeBattleForeignActor>? readRetainedActor = null, Func<ImmutableArray<NativeBattleModelTransform>>? readOpposingTransforms = null)
+    {
+        NativeBattleEffectPresentation? retained = readRetainedActor is null ? source.Effect?.Fork() : source.Effect?.ForkWithHostReaders(readRetainedActor, readOpposingTransforms);
         CrossoverNativeMagicPresentationState probe = source with { Cast = retained is null ? source.Cast : source.Cast with { Model = retained.Source }, Auxiliary = retained is null ? source.Auxiliary : NativeBattleEffectComponentStorage.Fork(source.Auxiliary), Modules = retained is null ? source.Modules : NativeBattleEffectComponentStorage.Fork(source.Modules), Effect = retained, Arena = retained?.Arena ?? source.Arena?.Fork(), Textures = retained?.Memory.Textures ?? NativeBattleEffectComponentStorage.Restore(NativeBattleEffectComponentStorage.Capture(source.Textures)) };
         return new(probe, (state, participants) => Advance(state, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, participants).State);
     }

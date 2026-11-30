@@ -95,15 +95,18 @@ public sealed class NativeBattleEffectPresentation : IDisposable
         InitialHostCameraPose = inputs.HostCameraPose;
     }
 
-    private NativeBattleEffectPresentation(NativeBattleEffectPresentation source)
+    private NativeBattleEffectPresentation(NativeBattleEffectPresentation source, Func<BattleModelOwner, NativeBattleForeignActor>? readActor = null, Func<ImmutableArray<NativeBattleModelTransform>>? readOpposingTransforms = null)
     {
-        owner = source.owner.ForkEffectPresentation();
+        owner = source.owner.ForkEffectPresentation(readActor, readOpposingTransforms);
         projection = source.projection;
-        actors = source.actors;
+        actors = readActor is null ? source.actors : [];
         InitialHostCameraPose = source.InitialHostCameraPose;
     }
 
     public NativeBattleEffectPresentation Fork() => new(this);
+
+    /// <summary>Forks the retained callback state with host readers owned by the probe.</summary>
+    public NativeBattleEffectPresentation ForkWithHostReaders(Func<BattleModelOwner, NativeBattleForeignActor> readActor, Func<ImmutableArray<NativeBattleModelTransform>>? readOpposingTransforms) => new(this, readActor, readOpposingTransforms);
 
     public NativeBattleGraphicsState Graphics => owner.NativeGraphics!;
     public NativeBattleEffectMemory Memory => owner.NativeEffectMemory!;

@@ -161,8 +161,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             return;
         }
-        Ff7BattleCommandQueueState queue = host.Capture().Queue;
-        Ff7BattleQueuedCommand[] selected = queue.Ready.Concat(queue.Slots.Select(slot => slot?.Command)).OfType<Ff7BattleQueuedCommand>().Where(command => command is { GuestAttack: true, CommandId: 4 } && command.ActorSlot == ActorSlot).ToArray();
+        Ff7BattleSnapshot snapshot = host.Capture();
+        Ff7BattleCommandQueueState queue = snapshot.Queue;
+        Ff7BattleQueuedCommand[] selected = queue.Ready.Concat(queue.Slots.Select(slot => slot?.Command)).Append(snapshot.PendingGuestDispatch?.Command)
+            .OfType<Ff7BattleQueuedCommand>().Where(command => command is { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Item } && command.ActorSlot == ActorSlot).ToArray();
         if (encounter.Items?.PendingFor(ActorSlot) is { Selection: { } pending })
         {
             if (selected is not [var command] || command.ActorSlot != pending.ActorSlot || command.Argument != pending.ItemId || command.TargetMask != 1 << pending.TargetSlot)

@@ -119,11 +119,23 @@ public sealed partial class BattlePresentationProcess
         presentationSequences.AddRange(external.Sequences);
     }
 
-    internal BattlePresentationProcess ForkEffectPresentation()
+    internal BattlePresentationProcess ForkEffectPresentation(Func<BattleModelOwner, NativeBattleForeignActor>? readActor = null, Func<ImmutableArray<NativeBattleModelTransform>>? readOpposingTransforms = null)
     {
         BattlePresentationSnapshot snapshot = CaptureSnapshot();
-        BattleExternalEffectHostBindings host = new(presentationForeignActors!.ToDictionary(pair => pair.Key, pair => new BattleExternalEffectActorReaders(pair.Value.ReadBone, pair.Value.ReadGeometry, pair.Value.Pose?.ReadLocalBone)),
-            presentationSceneContext?.ReadOpposingTransforms);
+        BattleExternalEffectHostBindings host = new(presentationForeignActors!.ToDictionary(pair => pair.Key, pair => ReadProbeReaders(pair.Key, pair.Value)),
+            readActor is null ? presentationSceneContext?.ReadOpposingTransforms : readOpposingTransforms);
         return Restore(resources, snapshot, null, nativeEffectResourceResolver, host);
+
+        BattleExternalEffectActorReaders ReadProbeReaders(BattleModelOwner owner, NativeBattleForeignActor actor)
+        {
+            if (readActor is null)
+            {
+                return new(actor.ReadBone, actor.ReadGeometry, actor.Pose?.ReadLocalBone);
+            }
+            Lazy<NativeBattleForeignActor> captured = new(() => readActor(owner), LazyThreadSafetyMode.None);
+            return new((selector, fraction) => captured.Value.ReadBone(selector, fraction),
+                actor.ReadGeometry is null ? null : () => (captured.Value.ReadGeometry ?? throw new NotSupportedException("The captured host participant has no model geometry reader."))(),
+                actor.Pose?.ReadLocalBone is null ? null : (selector, fraction) => (captured.Value.Pose?.ReadLocalBone ?? throw new NotSupportedException("The captured host participant has no local bone reader."))(selector, fraction));
+        }
     }
 }

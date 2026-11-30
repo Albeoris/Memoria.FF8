@@ -12,7 +12,18 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverGuestMenuPerformanceTests
 {
-    private enum Stage { Field, Entry, Menu, Ability, Targets, Dispatch, Preparation, Contact, Done }
+    private enum Stage
+    {
+        Field,
+        Entry,
+        Menu,
+        Ability,
+        Targets,
+        Dispatch,
+        Preparation,
+        Contact,
+        Done
+    }
 
     [Theory]
     [InlineData(120, "Magic", 1)]

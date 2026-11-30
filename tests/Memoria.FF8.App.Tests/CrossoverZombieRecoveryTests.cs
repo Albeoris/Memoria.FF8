@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Collections;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Runtime;
 
@@ -133,17 +132,15 @@ public sealed class CrossoverZombieRecoveryTests
         CrossoverGuestHostActions provider = fixture.Providers[0];
         MethodInfo presentation = typeof(CrossoverGuestHostActions).GetMethod("PresentationUnsupportedReason", BindingFlags.NonPublic | BindingFlags.Instance)!;
         BattleNativeAction original = (BattleNativeAction)typeof(CrossoverGuestHostActions).GetMethod("NativeAbility", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(provider, [cure])!;
-        BattleNativeAction action = original;
         int primary = group ? 0 : 1;
         Assert.Null(ReadReason());
         IDictionary cache = (IDictionary)typeof(CrossoverGuestHostActions).GetField("abilityCapabilities", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(provider)!;
-        object[] keys = cache.Keys.Cast<object>().Where(key => key is ITuple tuple && (ushort)tuple[0]! == cure && (int)tuple[1]! == primary && (ushort)tuple[2]! == (group ? 3 : 2)).ToArray();
-        Assert.NotEmpty(keys);
+        MethodInfo readKey = typeof(CrossoverGuestHostActions).GetMethod("AbilityCapabilityKey", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        ushort targets = group ? (ushort)3 : (ushort)2;
+        object cachedKey = readKey.Invoke(provider, [cure, primary, targets])!;
+        Assert.True(cache.Contains(cachedKey));
         const string rejectedContact = "A prepared source contact requires a presentation operation that this host cannot supply.";
-        foreach (object key in keys)
-        {
-            cache[key] = rejectedContact;
-        }
+        cache[cachedKey] = rejectedContact;
         Assert.Equal(rejectedContact, ReadReason());
 
         fixture.UseItem(0, "Holy Water", 1);
@@ -152,9 +149,10 @@ public sealed class CrossoverZombieRecoveryTests
         Assert.False(Ff7OriginSavedStatusRules.IsZombie(fixture.Host.GetOriginSavedStatuses(1)));
         fixture.Ready(0);
         Assert.Null(ReadReason());
-        Assert.All(keys, key => Assert.Equal(rejectedContact, cache[key]));
+        Assert.NotEqual(cachedKey, readKey.Invoke(provider, [cure, primary, targets]));
+        Assert.Equal(rejectedContact, cache[cachedKey]);
 
-        string? ReadReason() => group ? (string?)presentation.Invoke(provider, [action, cure, primary]) : fixture.Host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, cure, primary);
+        string? ReadReason() => group ? (string?)presentation.Invoke(provider, [original, cure, primary, false, false]) : fixture.Host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, cure, primary);
     }
 
     private static void MakeZombie(CrossoverGuestStatusHostTests.Fixture fixture, int slot)

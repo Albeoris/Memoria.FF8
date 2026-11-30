@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
@@ -214,12 +215,16 @@ public sealed class Ff7GuestLimitProcessUiTests
         var startTick = host.Tick;
         var liveSource = effect!.Source;
         var liveRandom = effect.Random;
+        Func<int, Ff7BattleActorGeometry> liveGeometry = Get<Func<int, Ff7BattleActorGeometry>>(provider, "readForeignGeometry");
+        Func<int, Ff7BattleActorGeometry> replacedGeometry = _ => throw new InvalidOperationException("The private preflight must use the geometry captured at confirmation.");
+        Set(provider, "readForeignGeometry", replacedGeometry);
         int updates = 0;
         while (provider.IsProcessCapabilityChecking(provider.DuelProcessChoiceUnsupportedReason(choice)) && updates < 4096)
         {
             provider.PrepareCommandCapabilities();
             updates++;
         }
+        Set(provider, "readForeignGeometry", liveGeometry);
         Assert.True(updates > 1);
         Assert.Null(provider.DuelProcessChoiceUnsupportedReason(choice));
         Assert.Equal(startTick, host.Tick);

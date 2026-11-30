@@ -53,21 +53,33 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         origin.Records[row] = origin.Records[row] with { Junction = origin.Records[row].Junction with { Commands = (uint)itemAbility } };
         origin = origin.WithSavedHitPoints(row, 100);
         GameplaySaveComponentDocument document = GameplaySaveSessionLoaderTests.Document(game, world: false) with { Characters = GameplaySaveCharacters.Capture(origin) };
+        NativeItemStock[] inventory = document.Economy.Items.Select(item => item.ItemId == 1 ? item with { Count = 1 } : item).ToArray();
+        document = document with { Economy = document.Economy with { Items = inventory } };
         using MemoryStream payload = new();
         GameplaySaveCodec.Write(payload, document);
 
-        using Ff7Session session = Ff7Session.NewGame(Ff7Installation.Discover(ff7Root!));
-        session.SetFullCombatEnabled(true);
-        session.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(33)), 0);
+        Ff7Installation installation = Ff7Installation.Discover(ff7Root!);
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        initial.SetFullCombatEnabled(true);
+        initial.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(33)), 0);
+        Ff7SessionSave beforeBattle = initial.Capture();
+        Ff7BattleSnapshot opening = Assert.IsType<Ff7BattleSnapshot>(beforeBattle.Battle);
+        const uint stopStatus = 0x400;
+        Ff7BattleActorState[] actors = opening.Actors.Select(actor => actor.Actor.Slot == 0
+            ? actor with { Gauge = ushort.MaxValue, AwaitingTurn = true }
+            : WithStatus(actor with { Gauge = 0, AwaitingTurn = false }, stopStatus)).ToArray();
+        using Ff7Session session = Ff7Session.Restore(installation, beforeBattle with { Battle = opening with { Intro = null, Actors = actors } });
         Ff7BattleSession battle = Assert.IsType<Ff7BattleSession>(session.Battle);
         CombinedSessionSave save = new() { ActiveGame = SessionGame.Ff7, Ff7 = session.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombat = new(0) };
         using CrossoverMixedBattle mixed = new(ff8Root, save, battle);
         mixed.EnableCapabilityPreparation(ff8Root);
-        int stock = mixed.Actions.ItemStock(1);
-        Assert.True(stock > 0);
+        Assert.Equal(1, mixed.Actions.ItemStock(1));
+        int originalHostPotion = battle.Capture().Inventory.Single(item => item.ItemId == 0).Quantity;
+        uint originalHp = battle.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints;
         Stopwatch timeout = Stopwatch.StartNew();
         CancellationToken stop = TestContext.Current.CancellationToken;
 
+        battle.PrioritizeGuestTargetCapability(0, Ff7BattleCommand.Item, 1, 0);
         while (timeout.Elapsed < TimeSpan.FromSeconds(15))
         {
             battle.Advance(waitForCommand: battle.ReadyPlayer is not null);
@@ -78,18 +90,93 @@ public sealed class CrossoverGuestCapabilityPreparationTests
             }
             await Task.Delay(1, stop);
         }
-        Assert.True(battle.SubmitGuestItem(0, 0, 1));
-        Assert.Equal(stock - 1, mixed.Actions.ItemStock(1));
-        timeout.Restart();
-        while (timeout.Elapsed < TimeSpan.FromSeconds(15) && battle.LastHit is not { Source: 0, Target: 0, AttackId: 1 } && battle.GuestAbilityFailure is null)
+        Assert.True(battle.SubmitGuestItem(0, 0, 1), $"Potion admission did not settle. {DescribeBattle(battle, mixed)}");
+        Assert.Equal(0, mixed.Actions.ItemStock(1));
+        for (int step = 0; step < 16 && battle.GuestDispatchPreparationSlot is null; step++)
         {
             battle.Advance(waitForCommand: true);
-            mixed.PrepareCommandCapabilities();
-            await Task.Delay(1, stop);
         }
-        Assert.Null(battle.GuestAbilityFailure);
-        Ff7BattleHit hit = Assert.IsType<Ff7BattleHit>(battle.LastHit);
-        Assert.Equal((0, 0, 1, -200), (hit.Source, hit.Target, (int)hit.AttackId, hit.Damage.Damage));
-        Assert.Equal(stock - 1, mixed.Actions.ItemStock(1));
+        Assert.Equal(0, battle.GuestDispatchPreparationSlot);
+        CombinedSessionSave pending = save with { Ff7 = session.Capture(), MixedBattlePayload = mixed.Capture() };
+        Ff7BattleSnapshot pendingBattle = pending.Ff7!.Battle!;
+        Assert.Equal((byte)Ff7BattleCommand.Item, pendingBattle.PendingGuestDispatch?.Command.CommandId);
+        Assert.Empty(mixed.Actions.Capture().Items!.Ledger);
+        int originSlot = Assert.IsType<CrossoverGuestItemDebit>(mixed.Actions.Capture().Items!.Pending).OriginSlot;
+
+        using Ff7Session restored = Ff7Session.Restore(installation, pending.Ff7!);
+        Ff7BattleSession restoredBattle = Assert.IsType<Ff7BattleSession>(restored.Battle);
+        using CrossoverMixedBattle restoredMixed = new(ff8Root, pending, restoredBattle);
+        restoredMixed.EnableCapabilityPreparation(ff8Root);
+        Assert.True(restoredBattle.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Item, 1, 0));
+        Assert.Equal(0, restoredMixed.Actions.ItemStock(1));
+
+        await WaitForContact(battle, mixed);
+        await WaitForContact(restoredBattle, restoredMixed);
+        Assert.Equal(battle.LastHit!.Damage.Damage, restoredBattle.LastHit!.Damage.Damage);
+
+        const uint sleepStatus = 4;
+        Ff7BattleActorState[] sleeping = pendingBattle.Actors.Select(actor => actor.Actor.Slot == 0 ? WithStatus(actor, sleepStatus) : actor).ToArray();
+        using Ff7Session cancelled = Ff7Session.Restore(installation, pending.Ff7! with { Battle = pendingBattle with { Actors = sleeping } });
+        Ff7BattleSession cancelledBattle = Assert.IsType<Ff7BattleSession>(cancelled.Battle);
+        using CrossoverMixedBattle cancelledMixed = new(ff8Root, pending, cancelledBattle);
+        for (int step = 0; step < 16 && cancelledBattle.GuestDispatchPreparationSlot is not null; step++)
+        {
+            cancelledBattle.Advance(waitForCommand: true);
+        }
+        Assert.Null(cancelledBattle.GuestDispatchPreparationSlot);
+        Assert.Null(cancelledBattle.LastHit);
+        Assert.Equal(originalHp, cancelledBattle.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints);
+        Assert.Equal(1, cancelledMixed.Actions.ItemStock(1));
+        CrossoverGuestItemInventory refunded = cancelledMixed.Actions.Capture().Items!;
+        Assert.Null(refunded.Pending);
+        Assert.True(Assert.Single(refunded.Ledger).Refunded);
+
+        async Task WaitForContact(Ff7BattleSession activeBattle, CrossoverMixedBattle activeMixed)
+        {
+            timeout.Restart();
+            while (timeout.Elapsed < TimeSpan.FromSeconds(15) && activeBattle.Outcome == Ff7BattleOutcome.Fighting && activeBattle.LastHit is not { Source: 0, Target: 0, AttackId: 1 } && activeBattle.GuestAbilityFailure is null)
+            {
+                activeBattle.Advance(waitForCommand: true);
+                activeMixed.PrepareCommandCapabilities();
+                await Task.Delay(1, stop);
+            }
+            Assert.Null(activeBattle.GuestAbilityFailure);
+            if (activeBattle.LastHit is not { Source: 0, Target: 0, AttackId: 1 })
+            {
+                Assert.Fail($"Potion did not produce its original contact. {DescribeBattle(activeBattle, activeMixed)}");
+            }
+            Assert.Equal(-200, activeBattle.LastHit!.Damage.Damage);
+            Assert.Equal(originalHp + 200U, activeBattle.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints);
+            Assert.Equal(0, activeMixed.Actions.ItemStock(1));
+            Assert.Equal(originalHostPotion, activeBattle.Capture().Inventory.Single(item => item.ItemId == 0).Quantity);
+            for (int step = 0; step < 1024 && activeMixed.Actions.Invocation is not null; step++)
+            {
+                activeBattle.Advance(waitForCommand: true);
+            }
+            Assert.Null(activeMixed.Actions.Invocation);
+            CrossoverGuestItemInventory consumed = activeMixed.Actions.Capture().Items!;
+            Assert.Null(consumed.Pending);
+            CrossoverGuestItemDebit debit = Assert.Single(consumed.Ledger);
+            Assert.Equal(originSlot, debit.OriginSlot);
+            Assert.False(debit.Refunded);
+        }
+    }
+
+    private static Ff7BattleActorState WithStatus(Ff7BattleActorState actor, uint status)
+    {
+        return actor with
+        {
+            Actor = actor.Actor with { Statuses = actor.Actor.Statuses | status },
+            Timers = Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, actor.Actor.Statuses | status)
+        };
+    }
+
+    private static string DescribeBattle(Ff7BattleSession battle, CrossoverMixedBattle mixed)
+    {
+        Ff7BattleSnapshot snapshot = battle.Capture();
+        string queue = string.Join(", ", snapshot.Queue.Slots.OfType<Ff7BattleQueueEntry>().Select(entry => entry.Command).Concat(snapshot.Queue.Ready.OfType<Ff7BattleQueuedCommand>()));
+        Ff7BattleGuestInvocation? invocation = mixed.Actions.Invocation;
+        CrossoverGuestItemDebit? reserved = invocation is null ? mixed.Actions.Capture().Items?.Pending : null;
+        return $"Tick {battle.Tick}; outcome {battle.Outcome}; ready {battle.ReadyPlayer}; dispatch {snapshot.PendingGuestDispatch}; HP {battle.Actors.Single(actor => actor.Actor.Slot == 0).Actor.HitPoints}; action {battle.Action?.Command}; queue [{queue}]; origin reservation {reserved}; presentation {invocation}.";
     }
 }
