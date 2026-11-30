@@ -41,22 +41,23 @@ public sealed class NativeBattleMusicEntryTests
     }
 
     [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1, 1)]
-    public void Keep_branch_skips_unknown_music_sources_but_still_commits_tail_and_three_shared_allocations(byte bank, byte returnBank)
+    [InlineData(0, ushort.MaxValue, ushort.MaxValue)]
+    [InlineData(1, ushort.MaxValue, ushort.MaxValue)]
+    [InlineData(1, null, (ushort)0)]
+    public void Keep_branch_skips_unknown_music_sources_but_still_commits_tail_and_three_shared_allocations(byte bank, ushort? priorChannel, ushort expectedChannel)
     {
         NativeMusicProcessState buffers = new(1, null, null, null, bank, null);
         NativeGlobalSoundProcess sound = NativeGlobalSoundProcess.UnknownBufferless() with { Rotation = 5 };
         NativeBattleMusicEntryResources resources = Resources() with { Template36 = default, MusicByteOffset = -1 };
-        NativeBattleMusicEntryPreparation result = NativeBattleMusicEntry.Prepare52CE30(94, 0x10, buffers, null, null, sound, resources, ushort.MaxValue);
+        NativeBattleMusicEntryPreparation result = NativeBattleMusicEntry.Prepare52CE30(94, 0x10, buffers, null, null, sound, resources, priorChannel);
         Assert.Null(result.Receipt.Playback);
         Assert.Null(result.SoundProcess.MusicPlayback);
         Assert.Null(result.MusicProcess.Buffers.Buffer0);
         Assert.Null(result.MusicProcess.Buffers.Buffer1);
         Assert.Null(result.MusicProcess.Buffers.Complete214);
         Assert.Equal(bank, result.MusicProcess.Buffers.Bank201);
-        Assert.Equal((byte)(returnBank ^ 1), result.MusicProcess.ReturnBank);
-        Assert.Equal(ushort.MaxValue, result.MusicProcess.ReturnChannel);
+        Assert.Equal((byte)(bank ^ 1), result.MusicProcess.ReturnBank);
+        Assert.Equal(expectedChannel, result.MusicProcess.ReturnChannel);
         Assert.Equal(new uint[] { 132, 133, 134 }, result.Receipt.Sounds.Select(receipt => receipt.Sound));
         Assert.Equal(new byte[] { 24, 25, 26 }, result.Receipt.Sounds.Select(receipt => receipt.ReadCommittedVoice()));
         Assert.Equal((byte)2, result.SoundProcess.Rotation);

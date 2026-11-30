@@ -249,7 +249,11 @@ public sealed partial class EventEngine
         Scene.MusicStop = previousScene.MusicStop;
         Scene.Party.Clear();
         Scene.Party.AddRange(previousScene.Party);
-        Scene.PartyBindingMemory = previousScene.PartyBindingMemory;
+        // Fresh native 52BC00 clears B194..196 before initialization scripts.
+        // These bytes are indices into the new field's compact actor table.
+        Scene.PartyBindingMemory = !restoringCheckpoint && NativeRuntimeProfile is { IsVerified: true } && previousScene.PartyBindingMemory is not null
+            ? new NativePartyBindingMemory(1, byte.MaxValue, byte.MaxValue, byte.MaxValue)
+            : previousScene.PartyBindingMemory;
         Scene.UnlockedTutorials.UnionWith(previousScene.UnlockedTutorials);
         Scene.MinimalMenuCompletions.AddRange(previousScene.MinimalMenuCompletions);
         Scene.NativeBattleCompletions = previousScene.NativeBattleCompletions is null ? null : [.. previousScene.NativeBattleCompletions];

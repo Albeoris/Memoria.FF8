@@ -78,6 +78,23 @@ internal static partial class Program
         dialogue.Step();
         dialogue.Step();
         Require(dialogue.IsUserControlEnabled && dialogue.CurrentDialogue?.CanConfirm == true && dialogue.NextTrigger.Kind == PlayerTriggerKind.Dialogue, "Native dialogue lost its precedence over available user control.");
+        Require(live.Scene.PartyBindingMemory is { First: 0 }, "The departing field must own a bound leader.");
+        byte[] unboundField = SyntheticObjects([1], [
+            [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)],
+            [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.UCOFF, 0), (Jsm.Opcode.PSHN_L, 10), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.UCON, 0), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)]
+        ]);
+        live.LoadField(601, unboundField, [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        Require(live.Scene.Party.SequenceEqual([0, 255, 255]), "Field allocation changed the party identities.");
+        Require(live.Scene.PartyBindingMemory is { First: 255, Second: 255, Third: 255 }, "Field allocation carried a compact body index into a different actor table.");
+        live.Step();
+        live.Step();
+        Require(!live.IsUserControlEnabled && live.PlayerActor is null, "UCOFF failed to disable input in a field without party bodies.");
+        for (int callback = 0; callback < 12 && !live.IsUserControlEnabled; callback++)
+        {
+            live.Step();
+        }
+        Require(live.IsUserControlEnabled && live.PlayerActor is null && live.Actors[0].NativePartyFlags is { AutoAnimation4: false }, "UCON rebound an unrelated actor in a field without party bodies.");
+
         Console.WriteLine("Native control readiness: startup gate, unstarted lower default, higher/nested native WAIT, selected-owner startup, known visible/hidden/inactive leader, UCOFF/dialogue and restore/next-callback schedule PASS.");
     }
 }

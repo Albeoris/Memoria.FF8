@@ -82,7 +82,9 @@ public static class NativeBattleMusicEntry
         sound.Validate();
         byte priorBank = buffers.Bank201 is byte bank && bank < 2 ? bank : throw new NotSupportedException("Native52CE30 tail requires actual BYTE201 even when music is kept.");
         bool earlyStop = false;
-        ushort? returnChannel = priorReturnChannel;
+        // A fresh battle after an exploration load can have no saved return channel.
+        // Use the original zero-initialized WORD until a process supplies its retained value.
+        ushort returnChannel = priorReturnChannel ?? 0;
         NativeMusicPlaybackDecision? decision = null;
         NativeGlobalSoundProcess nextSound = sound;
         if (!keep)
