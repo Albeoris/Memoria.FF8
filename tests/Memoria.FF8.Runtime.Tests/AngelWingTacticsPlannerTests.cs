@@ -17,6 +17,70 @@ public sealed class AngelWingTacticsPlannerTests
         ],
         [AngelWingElement.Fire, AngelWingElement.Ice, AngelWingElement.Lightning], 100, 20, true, []);
 
+    private static readonly AngelWingPolicy RevisedPolicy = new(
+        [
+            new([], [AngelWingSpellSlot.Attack]),
+            new([NativeStatusId.Triple], [AngelWingSpellSlot.UtilityOrAttack, AngelWingSpellSlot.Attack, AngelWingSpellSlot.AttackOrUtility]),
+            new([NativeStatusId.Double], [AngelWingSpellSlot.UtilityOrAttack, AngelWingSpellSlot.AttackOrUtility])
+        ],
+        [], 100, 20, false, [NativeStatusId.Invincible])
+    {
+        ExcludedUtilityStatuses = [NativeStatusId.Reflect, NativeStatusId.Petrify, NativeStatusId.Petrifying]
+    };
+
+    [Theory]
+    [InlineData(Double, 2)]
+    [InlineData(Triple, 3)]
+    [InlineData(Double | Triple, 3)]
+    public void RevisedSequenceOpensWithHealingAndUsesTheStrongestDistinctAttacks(uint statuses, int count)
+    {
+        BattleNativeAction fire = Spell(1, 30, element: AngelWingElement.Fire);
+        BattleNativeAction firaga = Spell(2, 40, element: AngelWingElement.Fire);
+        BattleNativeAction ice = Spell(3, 20, element: AngelWingElement.Ice);
+        BattleNativeAction lightning = Spell(4, 10, element: AngelWingElement.Lightning);
+        BattleNativeAction cure = Spell(5, 30, flags: 0x10) with { AttackType = 3 };
+        BattleSession battle = Create(statuses, [fire, firaga, ice, lightning, cure], [Enemy("enemy")], [Ally("wounded", 400)]);
+
+        ImmutableArray<AngelWingTacticCast> plan = battle.PlanAngelWingTactics(battle.Combatants[0], RevisedPolicy);
+
+        Assert.Equal(new byte[] { 5, 2, 1 }.Take(count), plan.Select(cast => cast.SpellId));
+        Assert.Equal(AngelWingSpellSlot.AllyUtility, plan[0].Slot);
+        Assert.All(plan.Skip(1), cast => Assert.Equal(AngelWingSpellSlot.Attack, cast.Slot));
+    }
+
+    [Fact]
+    public void RevisedSequenceExcludesReflectAndBothFormsOfPetrificationAndUsesThreeAttacks()
+    {
+        BattleNativeAction flare = Spell(1, 30);
+        BattleNativeAction fire = Spell(2, 20, element: AngelWingElement.Fire);
+        BattleNativeAction ice = Spell(3, 15, element: AngelWingElement.Ice);
+        BattleNativeAction reflect = Spell(4, 0, flags: 0x10) with { Statuses1 = 0x80, StatusAttack = 255 };
+        BattleNativeAction petrify = Spell(5, 0) with { Statuses0 = 4, StatusAttack = 255 };
+        BattleNativeAction petrifying = Spell(6, 0) with { Statuses1 = 0x1000, StatusAttack = 255 };
+        BattleCombatantDefinition enemy = Enemy("enemy") with { NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() };
+        BattleSession battle = Create(Double | Triple, [flare, fire, ice, reflect, petrify, petrifying], [enemy]);
+
+        Assert.Equal(new byte[] { 1, 2, 3 }, battle.PlanAngelWingTactics(battle.Combatants[0], RevisedPolicy).Select(cast => cast.SpellId));
+    }
+
+    [Theory]
+    [InlineData(Double)]
+    [InlineData(Triple)]
+    public void RevisedSequenceUsesAnAdditionalUtilityWhenThereAreNoAttacks(uint statuses)
+    {
+        BattleNativeAction slow = Spell(1, 0) with { Statuses1 = 4, StatusAttack = 255 };
+        BattleNativeAction cure = Spell(2, 30, flags: 0x10) with { AttackType = 3 };
+        BattleNativeAction protect = Spell(3, 0, flags: 0x10) with { Statuses1 = 0x20, StatusAttack = 255 };
+        BattleCombatantDefinition enemy = Enemy("enemy") with { NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() };
+        BattleSession battle = Create(statuses, [slow, cure, protect], [enemy], [Ally("wounded", 400)]);
+
+        ImmutableArray<AngelWingTacticCast> plan = battle.PlanAngelWingTactics(battle.Combatants[0], RevisedPolicy);
+
+        Assert.Equal(new byte[] { 2, 1 }, plan.Select(cast => cast.SpellId));
+        Assert.Equal(AngelWingSpellSlot.AllyUtility, plan[0].Slot);
+        Assert.Equal(AngelWingSpellSlot.EnemyUtility, plan[1].Slot);
+    }
+
     [Fact]
     public void DamageForecastSumsAreaRecipientsAndAccountsForEveryRandomHitWithoutAdvancingRng()
     {

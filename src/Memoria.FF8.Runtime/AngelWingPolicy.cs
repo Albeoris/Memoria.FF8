@@ -8,7 +8,9 @@ public enum AngelWingSpellSlot
     EnemyUtility,
     AllyUtility,
     ElementalAttack,
-    Attack
+    Attack,
+    UtilityOrAttack,
+    AttackOrUtility
 }
 
 [Flags]
@@ -41,6 +43,8 @@ public sealed record AngelWingPolicy(
 {
     private const int MaxSlots = 6;
 
+    public ImmutableArray<NativeStatusId> ExcludedUtilityStatuses { get; init; } = [];
+
     [JsonIgnore]
     public uint BlockedBattleStatusMask => (uint)(StatusMask(BlockedIncomingStatuses) >> 16);
 
@@ -58,6 +62,7 @@ public sealed record AngelWingPolicy(
             throw new InvalidDataException("Angel Wing elements must be distinct supported elemental families.");
         }
         RequireStatuses(BlockedIncomingStatuses, "blockedIncomingStatuses");
+        RequireStatuses(ExcludedUtilityStatuses, "excludedUtilityStatuses");
         if (Sequences.IsDefaultOrEmpty)
         {
             throw new InvalidDataException("Angel Wing requires at least one sequence.");

@@ -54,6 +54,8 @@ public sealed partial class BattleSession
                 AngelWingSpellSlot.AllyUtility => unused.Where(option => option.Scores.AllyUtility > 0).MaxBy(option => option.Scores.AllyUtility),
                 AngelWingSpellSlot.ElementalAttack => ChooseAttack(elemental: true),
                 AngelWingSpellSlot.Attack => ChooseAttack(elemental: false),
+                AngelWingSpellSlot.UtilityOrAttack => ChooseUtility() ?? ChooseOrdinaryAttack(),
+                AngelWingSpellSlot.AttackOrUtility => ChooseOrdinaryAttack() ?? ChooseUtility(),
                 _ => throw new InvalidDataException("Unknown Angel Wing spell slot.")
             };
             if (slot == AngelWingSpellSlot.Attack)
@@ -81,6 +83,25 @@ public sealed partial class BattleSession
                 {
                     attackedEnemies.UnionWith(choice.Scores.DamagedEnemies.Select(recipient => recipient.Id));
                 }
+            }
+
+            AngelWingTacticOption? ChooseUtility()
+            {
+                AngelWingTacticOption? enemy = ChooseAngelWingEnemyUtility(unused);
+                AngelWingTacticOption? ally = unused.Where(option => option.Scores.AllyUtility > 0).MaxBy(option => option.Scores.AllyUtility);
+                if (enemy is not null && (ally is null || enemy.Scores.EnemyUtility >= ally.Scores.AllyUtility))
+                {
+                    castSlot = AngelWingSpellSlot.EnemyUtility;
+                    return enemy;
+                }
+                castSlot = AngelWingSpellSlot.AllyUtility;
+                return ally;
+            }
+
+            AngelWingTacticOption? ChooseOrdinaryAttack()
+            {
+                castSlot = AngelWingSpellSlot.Attack;
+                return ChooseAttack(elemental: false);
             }
 
             AngelWingTacticOption? ChooseAttack(bool elemental)
@@ -137,28 +158,36 @@ public sealed partial class BattleSession
                 continue;
             }
 
-            HashSet<BattleTargetSelection> groups = [];
-            foreach (BattleCombatant selected in Roster(BattleSide.Enemies).Concat(Roster(BattleSide.Allies)).Where(selected => IsValidSelectedActionTarget(actor, action, selected)))
+            foreach (AngelWingTacticOption option in ReadAngelWingSpellOptions(actor, policy, action, flags))
             {
-                BattleTargetRequest targets = CreatePlayerTargetRequest(actor, selected, flags, BattleTargetReplacement.None);
-                bool randomTarget = targets.Selection is BattleTargetSelection.RandomOnSide;
-                if (targets.Selection is not BattleTargetSelection.Explicit && !groups.Add(targets.Selection))
-                {
-                    continue;
-                }
+                yield return option;
+            }
+        }
+    }
 
-                BattleCombatant[] recipients = ResolveBattleTargets(targets, sampleRandom: false);
-                if (recipients.Length == 0)
-                {
-                    continue;
-                }
+    private IEnumerable<AngelWingTacticOption> ReadAngelWingSpellOptions(BattleCombatant actor, AngelWingPolicy policy, BattleActionDefinition action, byte flags)
+    {
+        HashSet<BattleTargetSelection> groups = [];
+        foreach (BattleCombatant selected in Roster(BattleSide.Enemies).Concat(Roster(BattleSide.Allies)).Where(selected => IsValidSelectedActionTarget(actor, action, selected)))
+        {
+            BattleTargetRequest targets = CreatePlayerTargetRequest(actor, selected, flags, BattleTargetReplacement.None);
+            bool randomTarget = targets.Selection is BattleTargetSelection.RandomOnSide;
+            if (targets.Selection is not BattleTargetSelection.Explicit && !groups.Add(targets.Selection))
+            {
+                continue;
+            }
 
-                AngelWingTacticScores scores = ScoreAngelWingTacticTargets(actor, action, recipients, policy, randomTarget);
-                if (scores.EnemyUtility > 0 || scores.AllyUtility > 0 || scores.Damage > 0)
-                {
-                    BattleCombatant anchor = recipients.Contains(selected) ? selected : recipients[0];
-                    yield return new(new((byte)action.Id, targets, TargetActorReference(anchor)), (AngelWingElement)native.Element, scores);
-                }
+            BattleCombatant[] recipients = ResolveBattleTargets(targets, sampleRandom: false);
+            if (recipients.Length == 0)
+            {
+                continue;
+            }
+
+            AngelWingTacticScores scores = ScoreAngelWingTacticTargets(actor, action, recipients, policy, randomTarget);
+            if (scores.EnemyUtility > 0 || scores.AllyUtility > 0 || scores.Damage > 0)
+            {
+                BattleCombatant anchor = recipients.Contains(selected) ? selected : recipients[0];
+                yield return new(new((byte)action.Id, targets, TargetActorReference(anchor)), (AngelWingElement)action.NativeAction!.Element, scores);
             }
         }
     }
@@ -330,6 +359,7 @@ public sealed partial class BattleSession
         uint battle = NativeBattleStatusBits(target);
         if (HasNativeAngelWing(target) && policy.BlockedIncomingStatuses.Contains(status) ||
             status == NativeStatusId.Invincible && (!target.IsPlayer || HasUsedInvincibility(target)) ||
+            policy.ExcludedUtilityStatuses.Contains(status) ||
             (saved & 0x40) != 0 && status is NativeStatusId.Ko or NativeStatusId.Doom ||
             (battle & 0x2000000) != 0 && status is NativeStatusId.Silence or NativeStatusId.Berserk or NativeStatusId.Confuse)
         {

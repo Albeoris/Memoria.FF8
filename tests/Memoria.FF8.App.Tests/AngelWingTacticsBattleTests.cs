@@ -16,15 +16,17 @@ public sealed class AngelWingTacticsBattleTests
     private const byte Hero = 19;
     private const byte Quake = 17;
     private const uint AngelWing = 1u << ((int)NativeStatusId.AngelWing - 16);
+    private const uint Invincible = 1u << ((int)NativeStatusId.Invincible - 16);
+    private const uint Double = 1u << ((int)NativeStatusId.Double - 16);
     private const uint Triple = 1u << ((int)NativeStatusId.Triple - 16);
-    private const uint DoubleAndTriple = (1u << ((int)NativeStatusId.Double - 16)) | Triple;
+    private const uint DoubleAndTriple = Double | Triple;
     private static readonly byte[] StockedSpells = [1, 4, 7, Quake];
 
     [Fact]
     public void Authored_package_casts_with_each_status_combination_in_a_regular_battle()
     {
         string? archivePath = Environment.GetEnvironmentVariable("MEMORIA_FF8_ANGEL_WING_PACKAGE");
-        Assert.SkipUnless(File.Exists(archivePath), "Set MEMORIA_FF8_ANGEL_WING_PACKAGE to the optional official Angel Wing Tactics ZIP.");
+        Assert.SkipUnless(File.Exists(archivePath), "Set MEMORIA_FF8_ANGEL_WING_PACKAGE to the current Angel Wing Tactics package ZIP.");
         string directory = TestResources.GameDirectory;
         DirectoryInfo temporary = Directory.CreateTempSubdirectory("angel-wing-authored-");
         try
@@ -43,12 +45,11 @@ public sealed class AngelWingTacticsBattleTests
             using GameResourceHost resources = new(directory, temporary.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
             using GameAssets assets = new(directory, resources: resources.Resources);
             using BattleAssets actions = new(directory, resources.Resources);
-            byte sleep = ReadSpellId("Sleep");
             byte cure = ReadSpellId("Cure");
-            using GameWorld world = StartBattle(directory, assets, resources, [.. StockedSpells, sleep, cure]);
+            using GameWorld world = StartBattle(directory, assets, resources, [.. StockedSpells, cure]);
             BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
             AngelWingPolicy policy = Assert.IsType<AngelWingPolicy>(battle.ReadDefinition().AngelWingPolicy);
-            Assert.Equal(100, policy.EnemyStatusResistanceBelowPercent);
+            Assert.Equal(new[] { NativeStatusId.Reflect, NativeStatusId.Petrify, NativeStatusId.Petrifying }, policy.ExcludedUtilityStatuses);
             BattleCombatant caster = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == Rinoa);
             UseAngelWing(world, battle, caster, assets);
             BattleCombatant injured = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == HeroCaster);
@@ -61,23 +62,27 @@ public sealed class AngelWingTacticsBattleTests
             foreach (BattleCombatant enemy in enemies)
             {
                 enemy.CurrentHp = enemy.MaximumHp;
-                enemy.SetNativeElementDefenses([895, 895, 895, 880, 880, 880, 880, 880]);
-                enemy.MutableNativeStatusResistances[8] = 80;
+                enemy.SetNativeElementDefenses(Enumerable.Repeat(895, 8).ToArray());
             }
-            enemies[^1].MutableNativeStatusResistances[8] = 0;
 
             AngelWingSpellSlot[] none = [AngelWingSpellSlot.Attack];
-            AngelWingSpellSlot[] doubleOnly = [AngelWingSpellSlot.EnemyUtility, AngelWingSpellSlot.Attack];
-            AngelWingSpellSlot[] tripleOnly = [AngelWingSpellSlot.EnemyUtility, AngelWingSpellSlot.AllyUtility, AngelWingSpellSlot.Attack];
-            AngelWingSpellSlot[] both = [AngelWingSpellSlot.EnemyUtility, AngelWingSpellSlot.AllyUtility, AngelWingSpellSlot.ElementalAttack, AngelWingSpellSlot.ElementalAttack, AngelWingSpellSlot.ElementalAttack, AngelWingSpellSlot.Attack];
+            AngelWingSpellSlot[] doubleOnly = [AngelWingSpellSlot.AllyUtility, AngelWingSpellSlot.Attack];
+            AngelWingSpellSlot[] tripleOnly = [AngelWingSpellSlot.AllyUtility, AngelWingSpellSlot.Attack, AngelWingSpellSlot.Attack];
             CheckPlan(0, none);
-            CheckPlan(1u << ((int)NativeStatusId.Double - 16), doubleOnly);
-            CheckPlan(1u << ((int)NativeStatusId.Triple - 16), tripleOnly);
-            CheckPlan(DoubleAndTriple, both);
+            CheckPlan(Double, doubleOnly);
+            CheckPlan(Triple, tripleOnly);
+            CheckPlan(DoubleAndTriple, tripleOnly);
+            foreach (BattleCombatant enemy in enemies)
+            {
+                int defense = enemy == enemies[0] ? 800 : 890;
+                enemy.SetNativeElementDefenses([defense, defense, defense, 900, 900, 900, 900, 900]);
+            }
+            enemies[0].CurrentHp = 1;
+            CheckPlan(Triple, tripleOnly, defeatedTarget: enemies[0].Id);
 
             byte ReadSpellId(string name) => checked((byte)Assert.Single(actions.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Id);
 
-            void CheckPlan(uint statuses, AngelWingSpellSlot[] expected)
+            void CheckPlan(uint statuses, AngelWingSpellSlot[] expected, string? defeatedTarget = null)
             {
                 BattleSession branch = battle.ForkForContinuation();
                 BattleCombatant rinoa = Assert.Single(branch.Combatants, actor => actor.Id == caster.Id);
@@ -89,20 +94,14 @@ public sealed class AngelWingTacticsBattleTests
                     Assert.Single(branch.QueuedActions, command => command.ActorId == rinoa.Id).AngelWingCasts).ToArray();
                 Assert.Equal(expected, plan.Select(cast => cast.Slot));
                 Assert.Equal(plan.Length, plan.Select(cast => cast.SpellId).Distinct().Count());
-                if (expected.Contains(AngelWingSpellSlot.EnemyUtility))
-                {
-                    Assert.Equal(sleep, plan[0].SpellId);
-                    Assert.Equal(enemies[^1].Id, plan[0].Anchor.ActorId);
-                }
                 if (expected.Contains(AngelWingSpellSlot.AllyUtility))
                 {
-                    Assert.Equal(cure, plan[1].SpellId);
-                    Assert.Equal(injured.Id, plan[1].Anchor.ActorId);
+                    Assert.Equal(cure, plan[0].SpellId);
+                    Assert.Equal(injured.Id, plan[0].Anchor.ActorId);
                 }
-                if (statuses == DoubleAndTriple)
+                if (defeatedTarget is not null)
                 {
-                    Assert.Equal(3, plan.Where(cast => cast.Slot == AngelWingSpellSlot.ElementalAttack).Select(cast => cast.Anchor.ActorId).Distinct().Count());
-                    Assert.Equal(Quake, plan[^1].SpellId);
+                    Assert.All(plan.Skip(1), cast => Assert.Equal(defeatedTarget, cast.Anchor.ActorId));
                 }
 
                 for (int frame = 0; frame < 900 && rinoa.IsBusy; frame++)
@@ -111,9 +110,63 @@ public sealed class AngelWingTacticsBattleTests
                 }
                 Assert.False(rinoa.IsBusy);
                 string[] expectedSpells = plan.Select(cast => Assert.Single(actions.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.Id == cast.SpellId).NativeAction!.Name!).Order().ToArray();
-                string[] presentedSpells = branch.Events.Skip(firstEvent).Where(entry => entry.Kind == "EffectContact" && entry.ActorId == rinoa.Id).Select(entry => entry.Message).Distinct().Order().ToArray();
+                BattleEvent[] contacts = branch.Events.Skip(firstEvent).Where(entry => entry.Kind == "EffectContact" && entry.ActorId == rinoa.Id).ToArray();
+                string[] presentedSpells = contacts.Select(entry => entry.Message).Distinct().Order().ToArray();
                 Assert.True(expectedSpells.SequenceEqual(presentedSpells), $"Expected [{string.Join(", ", expectedSpells)}], received [{string.Join(", ", presentedSpells)}]. " +
                     string.Join(", ", branch.Combatants.Where(actor => !actor.IsPlayer).Select(actor => $"{actor.Name} {actor.CurrentHp}/{actor.MaximumHp}")));
+                if (defeatedTarget is not null)
+                {
+                    Assert.False(branch.Combatants.Single(actor => actor.Id == defeatedTarget).IsAlive);
+                    Assert.Single(contacts, entry => entry.TargetId == defeatedTarget);
+                }
+            }
+        }
+        finally
+        {
+            temporary.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Activating_Angel_Wing_replaces_active_Hero_when_the_policy_blocks_Invincible(bool enabled)
+    {
+        string directory = TestResources.GameDirectory;
+        DirectoryInfo temporary = Directory.CreateTempSubdirectory("angel-wing-hero-");
+        try
+        {
+            string mods = Path.Combine(temporary.FullName, "Mods");
+            WriteTacticsPackage(mods, Rules, enabled);
+            using GameResourceHost resources = new(directory, temporary.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
+            using GameAssets assets = new(directory, resources: resources.Resources);
+            using GameWorld world = StartBattle(directory, assets, resources);
+            BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+            BattleCombatant rinoa = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == Rinoa);
+            BattleCombatant itemCaster = Assert.Single(battle.Combatants, actor => actor.IsPlayer && actor.ModelId == HeroCaster);
+            WaitForEntry(world, battle);
+            foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer))
+            {
+                enemy.Suspended = true;
+            }
+            itemCaster.Atb = BattleSession.AtbMaximum;
+            battle.QueueAction(itemCaster.Id, rinoa.Id, BattleAbility.Item, Hero);
+            for (int frame = 0; frame < 600 && (itemCaster.IsBusy || rinoa.IsBusy); frame++)
+            {
+                battle.Tick();
+            }
+            Assert.False(itemCaster.IsBusy);
+            Assert.False(rinoa.IsBusy, string.Join(" | ", battle.Events.TakeLast(8).Select(entry => entry.Message)));
+            Assert.NotEqual(0u, rinoa.NativeStatus1 & Invincible);
+            Assert.True(rinoa.ReceivedInvincibility);
+
+            UseAngelWing(world, battle, rinoa, assets, expected: enabled);
+
+            Assert.Equal(!enabled, (rinoa.NativeStatus1 & Invincible) != 0);
+            Assert.True(rinoa.ReceivedInvincibility);
+            if (enabled)
+            {
+                Assert.Equal(-1111, rinoa.NativeStatusTimers[(int)NativeStatusId.Invincible - 16]);
             }
         }
         finally
@@ -432,17 +485,22 @@ public sealed class AngelWingTacticsBattleTests
         }
     }
 
-    private static void UseAngelWing(GameWorld world, BattleSession battle, BattleCombatant caster, GameAssets assets)
+    private static void WaitForEntry(GameWorld world, BattleSession battle)
     {
-        using BattleAssets actions = new(assets.GameDirectory, assets.Resources);
-        BattleNativeAction limit = Assert.Single(actions.NativeActions, action => action is { Command: 19, KernelSection: 25, Statuses1: AngelWing });
         for (int frame = 0; frame < 300 && !battle.NativeEntryReady; frame++)
         {
             world.ApplyBattleInput(new(BattleInputKind.Tick, Frames: 1));
         }
         Assert.True(battle.NativeEntryReady);
+    }
+
+    private static void UseAngelWing(GameWorld world, BattleSession battle, BattleCombatant caster, GameAssets assets, bool expected = true)
+    {
+        using BattleAssets actions = new(assets.GameDirectory, assets.Resources);
+        BattleNativeAction limit = Assert.Single(actions.NativeActions, action => action is { Command: 19, KernelSection: 25, Statuses1: AngelWing });
+        WaitForEntry(world, battle);
         caster.Atb = BattleSession.AtbMaximum;
-        Assert.True(battle.CanChoosePlayerCommand(caster.Id));
+        Assert.True(battle.CanChoosePlayerCommand(caster.Id), $"Rinoa HP {caster.CurrentHp}, statuses {caster.NativeStatus0:X}/{caster.NativeStatus1:X}, ready {caster.IsReady}, busy {caster.IsBusy}.");
         BattleHudController hud = new(battle, (_, _) => { }, () => { }, () => { }, execute: input => world.ApplyBattleInput(input));
         hud.SelectParty(caster.Id);
         hud.SetNativeCommandButtons(0x2000);
@@ -457,7 +515,7 @@ public sealed class AngelWingTacticsBattleTests
             battle.Tick();
         }
         Assert.False(caster.IsBusy);
-        Assert.NotEqual(0u, caster.NativeStatus1 & AngelWing);
+        Assert.Equal(expected, (caster.NativeStatus1 & AngelWing) != 0);
     }
 
     private static void CheckHeroImmunity(BattleSession battle, BattleCombatant itemCaster, BattleCombatant target, BattleActionDefinition hero)

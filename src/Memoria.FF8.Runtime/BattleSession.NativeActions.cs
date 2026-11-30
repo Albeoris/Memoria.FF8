@@ -207,7 +207,10 @@ public sealed partial class BattleSession
         }
         bool bypass = native.IgnoresImmunity;
         bool physical = native.UsesPhysicalDamageFormula;
-        bool offensiveContactBlocked = NativeOffensiveContactBlocked(native, saved, statuses);
+        bool replacesInvincibility = actor == recipient && (statuses & InvincibilityStatus) != 0 &&
+            definition.AngelWingPolicy is { } policy && (policy.BlockedBattleStatusMask & InvincibilityStatus) != 0 && IsExpandedAngelWingLimit(native);
+        uint contactStatuses = replacesInvincibility ? statuses & ~InvincibilityStatus : statuses;
+        bool offensiveContactBlocked = NativeOffensiveContactBlocked(native, saved, contactStatuses);
         bool curative = native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32;
         if (native.Command is 243 or 248 or 251 or 253 && NativeGunbladeAttack.TriggerSucceeded(ReadGunbladeTiming(actor, command)))
         {
@@ -470,6 +473,10 @@ public sealed partial class BattleSession
         if (applyStatuses)
         {
             ApplyNativeActionStatuses(actor, recipient, native with { Statuses1 = native.AppliedBattleStatuses }, curative);
+            if (replacesInvincibility && HasNativeAngelWing(recipient))
+            {
+                RemoveNativeStatuses(recipient, 0, InvincibilityStatus, preservePermanent: false);
+            }
         }
         if (command.DrawCast)
         {

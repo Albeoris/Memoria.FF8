@@ -63,6 +63,17 @@ public sealed partial class BattleSession
                 }
                 BattleActionDefinition action = FindAction(BattleAbility.Magic, selected.SpellId);
                 BattleNativeAction native = action.NativeAction!;
+                bool explicitAttack = selected.Slot == AngelWingSpellSlot.Attack && selected.Targets.Selection is BattleTargetSelection.Explicit;
+                if (explicitAttack && !CanResolveAngelWingTacticCast(actor, selected, ResolveBattleTargets(selected.Targets, sampleRandom: false), policy))
+                {
+                    AngelWingTacticOption? replacement = ReadAngelWingSpellOptions(actor, policy, action, native.TargetFlags!.Value)
+                        .Where(option => option.Scores.Damage > 0).MaxBy(option => option.Scores.Damage);
+                    if (replacement is null)
+                    {
+                        continue;
+                    }
+                    selected = replacement.Cast with { Slot = selected.Slot };
+                }
                 BattleActionPresentation cast = command with
                 {
                     ActionId = selected.SpellId,
@@ -83,7 +94,7 @@ public sealed partial class BattleSession
                     continue;
                 }
                 var targets = hits.SelectMany(hit => hit.Targets).ToHashSet();
-                if (!CanResolveAngelWingTacticCast(actor, selected, targets.ToArray(), policy))
+                if (!explicitAttack && !CanResolveAngelWingTacticCast(actor, selected, targets.ToArray(), policy))
                 {
                     continue;
                 }
