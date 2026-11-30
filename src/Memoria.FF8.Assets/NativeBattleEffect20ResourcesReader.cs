@@ -8,7 +8,11 @@ public static class NativeBattleEffect20ResourcesReader
 {
     public static NativeBattleEffect20Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect20Resources Read(IGameNativeMemorySource memory)
+    {
         byte[] offsets = memory.Read(0x1629F28, 12 * 8);
         byte[] ages = memory.Read(0x1629F88, 10 * 2);
         ImmutableArray<NativeBattleVector>.Builder emissions = ImmutableArray.CreateBuilder<NativeBattleVector>(12);
@@ -31,6 +35,6 @@ public sealed partial class GameAssets
 
     public NativeBattleEffect20Resources ReadNativeEffect20Resources()
     {
-        return nativeEffect20Resources ??= NativeBattleEffect20ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeEffect20Resources ??= NativeBattleEffect20ResourcesReader.Read(ReadNativeMemory());
     }
 }
