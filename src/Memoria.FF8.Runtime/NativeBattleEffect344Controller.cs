@@ -174,16 +174,7 @@ public static class NativeBattleEffect344Controller
 
     private static NativeBattleModulePoolTask CopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, length);
     }
 
     private static void RequireBinding(NativeBattleEffect344Frame frame)

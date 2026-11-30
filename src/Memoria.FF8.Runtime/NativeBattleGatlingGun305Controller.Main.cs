@@ -95,16 +95,7 @@ public static partial class NativeBattleGatlingGun305Controller
 
     private static NativeBattleModulePoolTask CopyPacked(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, 8);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < bytes.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, 8);
     }
 
     private static short Signed(NativeBattleModulePoolTask task, int offset) => unchecked((short)task.ReadWord(offset));

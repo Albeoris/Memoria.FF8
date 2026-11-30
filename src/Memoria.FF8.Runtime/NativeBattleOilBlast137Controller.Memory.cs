@@ -50,16 +50,7 @@ public static partial class NativeBattleOilBlast137Controller
 
     public static NativeBattleModulePoolTask CopyToTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, length);
     }
 
     public static NativeBattleOilBlast137Frame LoadMatrix(NativeBattleOilBlast137Frame frame, NativeBattlePackedMatrix32 packed)

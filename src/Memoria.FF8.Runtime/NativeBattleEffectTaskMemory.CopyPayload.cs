@@ -4,15 +4,20 @@ public static partial class NativeBattleEffectTaskMemory
 {
     internal static NativeBattleModulePoolTask CopyPayload(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
+        return CopyPayload(task, offset, source, 0, length);
+    }
+
+    internal static NativeBattleModulePoolTask CopyPayload(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int sourceOffset, int length)
+    {
         if ((uint)length <= 256)
         {
             Span<byte> bytes = stackalloc byte[length];
             Span<bool> known = stackalloc bool[length];
-            source.ReadWithKnownness(0, bytes, known);
+            source.ReadWithKnownness(sourceOffset, bytes, known);
             return task.WriteWithKnownness(offset, bytes, known);
         }
 
-        (byte[] data, bool[] knownness) = source.ReadSnapshot(0, length);
+        (byte[] data, bool[] knownness) = source.ReadSnapshot(sourceOffset, length);
         return task.WriteWithKnownness(offset, data, knownness);
     }
 

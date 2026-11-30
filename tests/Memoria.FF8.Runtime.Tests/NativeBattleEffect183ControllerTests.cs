@@ -249,7 +249,7 @@ public sealed class NativeBattleEffect183ControllerTests
         children = children.WriteSlot(0, children.Slots[0].WriteWord(12, unchecked((ushort)age)).WriteWord(16, 10).WriteWord(18, 20).WriteWord(20, 30).WriteWord(22, 0xCAFE));
         NativeBattleOriginalEffectState effect = new(183, 182, new(183, 0x5C9A50, 0x5C9A30), new(OriginalOwner(5), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(7), 0, 0), 0x22F33E0) { Pools = [roots, children] };
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown() };
-        NativeBattleEffect183State state = NativeBattleEffect183State.FromColdProcess().WriteDword(0x22F4214, 5);
+        NativeBattleEffect183State state = NativeBattleEffect183State.FromColdProcess().WriteModelOperand(0x22F4214, OriginalOwner(5), OriginalAliases);
         return new(memory, effect, state with { RootBankStorage = null, ChildBankStorage = null }) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
     }
 

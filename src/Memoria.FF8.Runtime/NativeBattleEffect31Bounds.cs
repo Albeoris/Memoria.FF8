@@ -78,16 +78,7 @@ public static class NativeBattleEffect31Bounds
 
     private static NativeBattleModulePoolTask CopyDword(NativeBattleModulePoolTask task, int destination, NativeBattleEffectArena temporary, int source)
     {
-        (byte[] bytes, bool[] known) = temporary.ReadSnapshot(source, 4);
-        task = task.WriteBytes(destination, bytes);
-        for (int index = 0; index < 4; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(destination + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, destination, temporary, source, 4);
     }
 
     private static NativeBattleEffectArena Word(NativeBattleEffectArena arena, int offset, short value) => arena.Write(offset, BitConverter.GetBytes(value));

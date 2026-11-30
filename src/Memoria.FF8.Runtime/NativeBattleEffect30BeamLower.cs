@@ -200,16 +200,7 @@ public static class NativeBattleEffect30BeamLower
 
     private static NativeBattleModulePoolTask WriteTaskView(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena view, int length)
     {
-        (byte[] bytes, bool[] known) = view.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, view, length);
     }
 
     private static short Signed(NativeBattleModulePoolTask task, int offset) => unchecked((short)task.ReadWord(offset));

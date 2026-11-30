@@ -55,16 +55,7 @@ public static partial class NativeBattleEffect183Controller
 
     private static NativeBattleModulePoolTask CopyPoint(NativeBattleModulePoolTask task, NativeBattleEffectArena point)
     {
-        (byte[] bytes, bool[] known) = point.ReadSnapshot(0, 6);
-        task = task.WriteBytes(16, bytes);
-        for (int index = 0; index < 6; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(16 + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, 16, point, 6);
     }
 
     private static NativeBattleModulePoolTask CopyTaskPoint(NativeBattleModulePoolTask task, NativeBattleModulePoolTask source)

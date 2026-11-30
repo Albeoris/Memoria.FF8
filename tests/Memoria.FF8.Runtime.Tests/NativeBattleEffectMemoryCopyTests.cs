@@ -124,6 +124,56 @@ public sealed class NativeBattleEffectMemoryCopyTests
         }
     }
 
+    [Theory]
+    [InlineData(69)]
+    [InlineData(70)]
+    [InlineData(79)]
+    [InlineData(80)]
+    [InlineData(83)]
+    [InlineData(132)]
+    [InlineData(137)]
+    [InlineData(158)]
+    public void Remaining_plain_effect_adapters_copy_aliased_bytes_and_knownness_without_transferring_pointers(int effect)
+    {
+        Func<NativeBattleModulePoolTask, int, NativeBattleEffectArena, int, NativeBattleModulePoolTask> copy = effect switch
+        {
+            69 => NativeBattleEffect69Controller.CopyTask,
+            70 => NativeBattleEffect70Controller.CopyTask,
+            79 => NativeBattleEffect79Controller.CopyTask,
+            80 => NativeBattleEffect80Controller.CopyTask,
+            83 => NativeBattleEffect83Controller.CopyTask,
+            132 => NativeBattleDisolvingAcid132Controller.CopyTask,
+            137 => NativeBattleOilBlast137Controller.CopyToTask,
+            158 => NativeBattleMeltEye158Controller.CopyToTask,
+            _ => throw new ArgumentOutOfRangeException(nameof(effect))
+        };
+        NativeBattleModulePoolTask task = Pool().Slots[0];
+        task.WriteBytes(12, [11, 22, 33, 44, 55, 66, 77, 88]).MarkPayloadUnknown(13, 1).WriteResourcePointer(16, new(new(0, 0x123), null, 20));
+        NativeBattleEffectArena view = task.BorrowPayloadArena(12, 8);
+        var before = view.ReadSnapshot(0, 8);
+        Assert.Same(task, copy(task, 16, view, 8));
+        var after = task.ReadSnapshot(16, 8);
+        Assert.Equal(before.Data, after.Data);
+        Assert.Equal(before.Known, after.Known);
+        Assert.Empty(task.BorrowPayloadArena(16, 8).EnumerateResourcePointers());
+    }
+
+    [Fact]
+    public void Nonzero_source_offset_snapshots_aliased_data_before_the_write()
+    {
+        NativeBattleModulePoolTask task = Pool().Slots[0];
+        task.WriteBytes(12, [11, 22, 33, 44, 55, 66, 77, 88]).MarkPayloadUnknown(15, 1);
+        NativeBattleEffectArena view = task.BorrowPayloadArena(12, 8);
+        NativeBattleEffectTaskMemory.CopyPayload(task, 16, view, 2, 4);
+        var after = task.ReadSnapshot(16, 4);
+        Assert.Equal(new byte[] { 33, 44, 55, 66 }, after.Data);
+        Assert.Equal(new[] { true, false, true, true }, after.Known);
+        InvalidDataException expected = Assert.Throws<InvalidDataException>(() => view.ReadSnapshot(5, 4));
+        InvalidDataException actual = Assert.Throws<InvalidDataException>(() => NativeBattleEffectTaskMemory.CopyPayload(task, 16, view, 5, 4));
+        Assert.Equal(expected.Message, actual.Message);
+        Assert.Equal(after.Data, task.ReadSnapshot(16, 4).Data);
+    }
+
     private static NativeBattleEffectTaskPool Pool()
     {
         NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(0x2517AC8, 0x1000, 48, 1);

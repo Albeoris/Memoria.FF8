@@ -196,16 +196,7 @@ public static partial class NativeBattleDisolvingAcid132Trail
     private static NativeBattleDisolvingAcid132Frame Dword(NativeBattleDisolvingAcid132Frame frame, uint address, uint value) => WriteArena(frame, address, BitConverter.GetBytes(value));
     private static NativeBattleModulePoolTask Copy(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena arena)
     {
-        (byte[] bytes, bool[] known) = arena.ReadSnapshot(0, 8);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < known.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, arena, 8);
     }
     private static byte[] Xyz(NativeBattleVector vector)
     {

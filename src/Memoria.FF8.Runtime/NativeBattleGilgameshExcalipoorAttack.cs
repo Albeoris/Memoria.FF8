@@ -86,15 +86,6 @@ public static class NativeBattleGilgameshExcalipoorAttack
     private static NativeBattleModulePoolTask Position(NativeBattleModulePoolTask task, NativeBattleModuleAnchor anchor) => task.WriteWord(16, unchecked((ushort)anchor.X)).WriteWord(18, unchecked((ushort)anchor.Y)).WriteWord(20, unchecked((ushort)anchor.Z)).WriteWord(22, unchecked((ushort)anchor.W));
     private static NativeBattleModulePoolTask CopyPosition(NativeBattleModulePoolTask task, NativeBattleModulePoolTask source)
     {
-        (byte[] bytes, bool[] known) = source.BorrowPayloadArena(16, 8).ReadSnapshot(0, 8);
-        task = task.WriteBytes(16, bytes);
-        for (int index = 0; index < known.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(16 + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, 16, source.BorrowPayloadArena(16, 8), 8);
     }
 }

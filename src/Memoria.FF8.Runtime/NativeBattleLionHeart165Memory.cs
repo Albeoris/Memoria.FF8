@@ -59,15 +59,6 @@ public static partial class NativeBattleLionHeart165Controller
 
     private static NativeBattleModulePoolTask CopyStagingToTask(NativeBattleFileStaging staging, uint source, NativeBattleModulePoolTask task, int destination, int length)
     {
-        (byte[] bytes, bool[] known) = NativeBattleTemporaryMemory.ReadView(staging, source, length).ReadSnapshot(0, length);
-        task = task.WriteBytes(destination, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(destination + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, destination, NativeBattleTemporaryMemory.ReadView(staging, source, length), length);
     }
 }

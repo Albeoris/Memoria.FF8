@@ -163,16 +163,7 @@ public static partial class NativeBattleRayBomb307Controller
 
     private static NativeBattleModulePoolTask CopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena source, int length)
     {
-        (byte[] bytes, bool[] known) = source.ReadSnapshot(0, length);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, source, length);
     }
     private static NativeBattleRayBomb307Frame LoadMatrix(NativeBattleRayBomb307Frame frame, NativeBattleActionMatrix matrix, bool translation) => frame with { Memory = frame.Memory with { GeometryRegisters = NativeBattleGeometry.LoadMatrix(frame.Memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), matrix, true, translation, null) } };
     private static NativeBattleFileStaging RequireStaging(NativeBattleRayBomb307Frame frame) => frame.Staging ?? throw new NotSupportedException("Ray-Bomb requires its actual physical temporary memory.");

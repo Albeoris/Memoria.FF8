@@ -203,16 +203,7 @@ public static partial class NativeBattleSaliva138Controller
 
     private static NativeBattleModulePoolTask CurveCopyTask(NativeBattleModulePoolTask task, int offset, NativeBattleEffectArena point)
     {
-        (byte[] bytes, bool[] known) = point.ReadSnapshot(0, 8);
-        task = task.WriteBytes(offset, bytes);
-        for (int index = 0; index < known.Length; index++)
-        {
-            if (!known[index])
-            {
-                task = task.MarkPayloadUnknown(offset + index, 1);
-            }
-        }
-        return task;
+        return NativeBattleEffectTaskMemory.CopyPayload(task, offset, point, 8);
     }
 
     private static NativeBattleGeometryRegisterStep CurveRegisters(NativeBattleSaliva138Frame frame) => new(frame.Memory.GeometryRegisters ?? throw new NotSupportedException("Saliva requires its actual geometry registers."), frame.Memory.ScriptedColorRegisters ?? throw new NotSupportedException("Saliva requires its actual arithmetic registers."));
