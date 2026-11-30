@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
@@ -88,11 +89,12 @@ public sealed class FieldPresentationReadinessTests
         session.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
         session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
         session.InitializeNewGameSalaryTable(assets.ReadNativeSalaryTable());
-        session.Restore(session.State with { FieldId = 600, FieldName = "declared-shake-component" });
+        session.RequestField(600, 0);
+        NativeFieldRuntimeProfile profile = Assert.IsType<NativeFieldRuntimeProfile>(assets.NativeRuntimeProfile);
         var engine = new EventEngine(session) { ShakeTables = assets.ReadNativeShakeTables() };
         // This declared native component executes the producer; no original field
         // visit, guessed process phase or reconstructable journey is claimed.
-        engine.LoadField(600, Program([(Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, 8), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.PSHN_L, 6), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.SHAKE, 0), (Jsm.Opcode.PSHN_L, 100), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0)]), [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        engine.LoadField(600, Program([(Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, 8), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.PSHN_L, 6), (Jsm.Opcode.PSHN_L, 4), (Jsm.Opcode.SHAKE, 0), (Jsm.Opcode.PSHN_L, 100), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0)]), [], nativeRuntimeProfile: profile);
         engine.Step();
         engine.Step();
         engine.Step();
@@ -100,7 +102,8 @@ public sealed class FieldPresentationReadinessTests
         Assert.Equal((byte)1, history.X.Cursor);
         Assert.Equal((byte)1, history.Y.Cursor);
         Assert.True(history.X.Enabled);
-        engine.LoadField(601, Program([(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 0)]), [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        session.RequestField(601, 0);
+        engine.LoadField(601, Program([(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 0)]), [], nativeRuntimeProfile: profile);
         NativeFieldShake reset = session.FieldShake!;
         Assert.Equal(history.ResetForLoad(), reset);
         Assert.Equal(history.X.Cursor, reset.X.Cursor);
@@ -109,7 +112,7 @@ public sealed class FieldPresentationReadinessTests
         Assert.False(reset.X.Enabled);
         Assert.Equal((short)0, reset.X.Counter);
         Assert.Equal(reset, engine.FieldShake);
-        session.Restore(session.State with { FieldId = 601, EventState = engine.Capture() });
+        session.SetEventState(engine.Capture());
         string path = Path.Combine(Path.GetTempPath(), "ff8-shake-owner-" + Guid.NewGuid().ToString("N") + ".json");
         try
         {
@@ -163,13 +166,15 @@ public sealed class FieldPresentationReadinessTests
         Assert.Equal(0, scene.NativeFieldLoadVersion);
         Assert.NotNull(FixedViewportCameraCertificate.Prepare(field, scene));
 
-        // These detached certificate inputs do not alter the actual session or its history.
-        JsonNode wrongProof = JsonNode.Parse(JsonSerializer.Serialize(scene))!;
+        // Capture through the VM so the certificate inputs are detached from live native owners.
+        JsonSerializerOptions options = new() { IncludeFields = true, Converters = { new JsonStringEnumConverter() } };
+        string capturedScene = world.Events.Capture().GetProperty("Scene").GetRawText();
+        JsonNode wrongProof = JsonNode.Parse(capturedScene)!;
         wrongProof["NativeFieldInitialization"]!["ProgramHash"] = new string('0', 64);
-        Assert.Null(FixedViewportCameraCertificate.Prepare(field, wrongProof.Deserialize<SceneEventState>()!));
-        JsonNode pendingProof = JsonNode.Parse(JsonSerializer.Serialize(scene))!;
-        pendingProof["NativeFieldInitialization"]!["Stage"] = (int)NativeFieldInitializationStage.Initializing;
-        Assert.Null(FixedViewportCameraCertificate.Prepare(field, pendingProof.Deserialize<SceneEventState>()!));
+        Assert.Null(FixedViewportCameraCertificate.Prepare(field, wrongProof.Deserialize<SceneEventState>(options)!));
+        JsonNode pendingProof = JsonNode.Parse(capturedScene)!;
+        pendingProof["NativeFieldInitialization"]!["Stage"] = nameof(NativeFieldInitializationStage.Initializing);
+        Assert.Null(FixedViewportCameraCertificate.Prepare(field, pendingProof.Deserialize<SceneEventState>(options)!));
         FieldBounds[] bounds = field.Information!.CameraBounds.ToArray();
         bounds[0] = bounds[0] with { Left = -161 };
         Assert.Null(FixedViewportCameraCertificate.Prepare(field with { Information = field.Information with { CameraBounds = bounds } }, scene));

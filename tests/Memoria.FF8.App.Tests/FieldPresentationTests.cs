@@ -514,12 +514,12 @@ public sealed class FieldPresentationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Installed_30_and_60_presentations_preserve_the_same_events_rng_and_native_callback_count(bool accelerated)
+    public void Installed_30_60_and_120_presentations_preserve_the_same_events_rng_and_native_callback_count(bool accelerated)
     {
         string source = TestResources.FixturePath("App.Tests.FieldPresentation.1");
         GameState snapshot = GameSession.Load(source);
         string? expected = null;
-        foreach (int displayFps in new[] { 30, 60 })
+        foreach (int displayFps in new[] { 30, 60, 120 })
         {
             GameSession session = new(snapshot);
             using GameWorld world = new(session, TestResources.GameDirectory);
@@ -529,6 +529,11 @@ public sealed class FieldPresentationTests
             long initialFrame = world.Events.Frame;
             GameplayClock gameplay = new();
             PresentationTiming host = new();
+            GameUi.UiPreferences preferences = new() { FieldFps = displayFps };
+            Assert.Equal(displayFps, PresentationTiming.FrameLimit(preferences, menu: false, battle: false));
+            TimeSpan updateStep = PresentationTiming.Ff8UpdateStep(preferences, SceneKind.Field, menu: false, battle: false, EventEngine.SimulationFps);
+            bool smooth = CommittedPresentationTime.ShouldInterpolate(displayFps, EventEngine.SimulationFps);
+            int updates = 0;
             if (accelerated)
             {
                 gameplay.ToggleSpeed();
@@ -540,9 +545,10 @@ public sealed class FieldPresentationTests
                 long start = TimeSpan.TicksPerSecond / 5 * display / displays;
                 long end = TimeSpan.TicksPerSecond / 5 * (display + 1) / displays;
                 host.Accumulate(TimeSpan.FromTicks(end - start));
-                while (host.TryStep())
+                while (host.TryStep(updateStep))
                 {
-                    fieldSeconds += gameplay.Advance(PresentationTiming.SimulationStep, SceneKind.Field).TotalSeconds;
+                    updates++;
+                    fieldSeconds += gameplay.Advance(updateStep, SceneKind.Field).TotalSeconds;
                     while (fieldSeconds + 1e-9 >= 1d / EventEngine.SimulationFps)
                     {
                         fieldSeconds -= 1d / EventEngine.SimulationFps;
@@ -550,8 +556,10 @@ public sealed class FieldPresentationTests
                         world.CommitFieldPresentation();
                     }
                 }
-                world.Render(TimeSpan.Zero, fieldInterpolation: displayFps == 30 ? 1 : (float)Math.Clamp(fieldSeconds * EventEngine.SimulationFps, 0, 1), smoothFieldAnimation: displayFps == 60);
+                float fraction = smooth ? CommittedPresentationTime.Fraction(fieldSeconds, EventEngine.SimulationFps) : 1;
+                world.Render(TimeSpan.Zero, fieldInterpolation: fraction, smoothFieldAnimation: smooth);
             }
+            Assert.Equal(displayFps == 120 ? 24 : 12, updates);
             Assert.Equal(PresentationTiming.SimulationStep * 12, host.SimulationTotal);
             long expectedCallbacks = host.SimulationTotal.Ticks * (accelerated ? 3 : 1) * EventEngine.SimulationFps / TimeSpan.TicksPerSecond;
             Assert.Equal(initialFrame + expectedCallbacks, world.Events.Frame);

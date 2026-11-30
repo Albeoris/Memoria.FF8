@@ -51,8 +51,10 @@ public sealed class WorldMapControlPresentationTests
     [Fact]
     public void FullMapRetainsAcceptedMotionWhileTheNextHeldMotorPacketIsZero()
     {
-        GameSession session = new(GameSession.Load(TestResources.FixturePath("junction-world-map-source")));
-        using WorldMapScene scene = new(session, TestResources.GameDirectory);
+        string source = TestResources.FixturePath("junction-world-map-source");
+        string game = TestResources.GameDirectory;
+        GameSession session = new(PlayerStateLoader.Load(source, game));
+        using WorldMapScene scene = new(session, game);
         int wait = checked((int)Math.Max(0, 24 - scene.State.Frame));
         if (wait > 0)
         {
@@ -83,12 +85,12 @@ public sealed class WorldMapControlPresentationTests
     public void StandaloneWorldCyclesGlobeAndBothMapsWithoutTravelAndRestoresEachSnapshot()
     {
         string source = TestResources.FixturePath("junction-world-map-source");
-        GameSession session = new(GameSession.Load(source));
-        Assert.Equal(SceneKind.WorldMap, session.State.Scene);
         string game = TestResources.GameDirectory;
         string archive = TestResources.FixturePath("junction-world-textures");
         string mods = Directory.GetParent(Path.GetDirectoryName(archive)!)!.FullName;
         using GameResourceHost host = new(game, Path.Combine(mods, "test-application"), watch: false, modsDirectory: mods);
+        GameSession session = new(PlayerStateLoader.Load(source, game, resources: host.Resources));
+        Assert.Equal(SceneKind.WorldMap, session.State.Scene);
         using WorldMapScene scene = new(session, game, host.Resources);
         long wait = Math.Max(0, 24 - scene.State.Frame);
         if (wait > 0)

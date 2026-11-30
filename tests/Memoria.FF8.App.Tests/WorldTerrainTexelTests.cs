@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Numerics;
-using System.Reflection;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
@@ -127,9 +126,6 @@ public sealed class WorldTerrainTexelTests
                 BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(vertexStart + vertex * 8 + axis * 2), positions[vertex * 3 + axis]);
             }
         }
-        Type reader = typeof(WorldAssets).Assembly.GetType("Memoria.FF8.Assets.WorldAssetReader", throwOnError: true)!;
-        MethodInfo method = reader.GetMethod("ReadSegment", BindingFlags.Public | BindingFlags.Static)!;
-        WorldSegment segment = (WorldSegment)method.Invoke(null, [bytes, 0, 0])!;
-        return segment.Triangles[0];
+        return WorldAssetReader.ReadSegment(bytes, 0, 0).Segment.Triangles[0];
     }
 }
