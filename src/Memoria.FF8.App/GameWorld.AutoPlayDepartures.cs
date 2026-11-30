@@ -33,12 +33,7 @@ internal sealed partial class GameWorld
 
     internal string? ReadAutoPlayDeclinedChoiceEvent(AutoPlayVisitGuard guard, int actor, int script, int operation, int message, int first, int last, int selected, bool phaseChoice)
     {
-        var key = (guard.FieldId, guard.ProgramHash);
-        if (!autoPlayDeparturePrograms.TryGetValue(key, out JsmProgram? program))
-        {
-            program = JsmProgram.Read(assets.ReadFieldProgram(guard.FieldId));
-            autoPlayDeparturePrograms.Add(key, program);
-        }
+        JsmProgram program = ReadAutoPlayDepartureProgram(guard.FieldId, guard.ProgramHash);
         if ((uint)actor >= program.Objects.Count)
         {
             return null;
@@ -53,6 +48,22 @@ internal sealed partial class GameWorld
             ? AutoPlayPhaseChoice.Read(program, scripts.Single(candidate => candidate.Id == script), operation, message, first, last, ReadAutoPlayPhaseWord)?.Declines.Contains(selected) == true
             : kind == "talk" && AutoPlayDepartureChoice.Read(program, actor, script, operation, message, first, last)?.Decline == selected;
         return declined ? $"{guard.FieldId}:{kind}:{actor}" : null;
+    }
+
+    internal AutoPlayTransferChoice? ReadAutoPlayTransferChoice(int field, string programHash, int actor, int script, int operation, int message, int first, int last)
+    {
+        return AutoPlayTransferChoice.Read(ReadAutoPlayDepartureProgram(field, programHash), field, actor, script, operation, message, first, last);
+    }
+
+    private JsmProgram ReadAutoPlayDepartureProgram(int field, string programHash)
+    {
+        var key = (field, programHash);
+        if (!autoPlayDeparturePrograms.TryGetValue(key, out JsmProgram? program))
+        {
+            program = JsmProgram.Read(assets.ReadFieldProgram(field));
+            autoPlayDeparturePrograms.Add(key, program);
+        }
+        return program;
     }
 
     private int? ReadAutoPlayPhaseWord(int address) => Events.ReadPersistentPredicateValue(new("PSHM_W", address, 2));

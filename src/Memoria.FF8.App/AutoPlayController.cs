@@ -2263,7 +2263,8 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (run.ForwardOnlyDialogue && run.ActiveTravelRoute is null && session.State.Scene == SceneKind.Field)
         {
-            authoredSelection ??= getWorld().ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? getWorld().ReadAutoPlayPhaseChoice(dialogue)?.Selection;
+            GameWorld world = getWorld();
+            authoredSelection ??= SelectUnvisitedTransfer(world, dialogue, key, first, last) ?? world.ReadAutoPlayDepartureChoice(dialogue)?.Depart ?? world.ReadAutoPlayPhaseChoice(dialogue)?.Selection;
         }
         if (key == "555:1740:0:4:104:3:1:4")
         {

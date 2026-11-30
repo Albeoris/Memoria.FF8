@@ -36,15 +36,17 @@ internal sealed partial class AutoPlayController
             foreach (AutoPlayNavigationVisit vertex in run.Coverage.NavigationVisits.Where(item => item.VisitKey == source))
             {
                 if (!run.VisitGuards.TryGetValue(vertex.Key, out AutoPlayVisitGuard? guard) || guard.FieldId != field || guard.Version != AutoPlayVisitGuard.CurrentVersion ||
-                    (phaseChoice ? world.ReadAutoPlayFieldProgramHash(field) != guard.ProgramHash : readFingerprint(guard) != guard.Fingerprint) ||
-                    world.ReadAutoPlayDeclinedChoiceEvent(guard, actor, script, operation, message, first, last, lastSelected, phaseChoice) is not string eventId)
+                    (phaseChoice ? world.ReadAutoPlayFieldProgramHash(field) != guard.ProgramHash : readFingerprint(guard) != guard.Fingerprint))
                 {
                     continue;
                 }
 
+                AutoPlayTransferChoice? transfer = phaseChoice && readFingerprint(guard) == guard.Fingerprint ? world.ReadAutoPlayTransferChoice(field, guard.ProgramHash, actor, script, operation, message, first, last) : null;
+                string? eventId = transfer?.EventId ?? world.ReadAutoPlayDeclinedChoiceEvent(guard, actor, script, operation, message, first, last, lastSelected, phaseChoice);
                 AutoPlayEventCoverage? observed = sourceVisit.Events.SingleOrDefault(item => item.Event.Id == eventId);
-                if (observed is not { Available: true, Completed: true, BlockedReason: null, Unavailable: false, ObservedStoryChanged: false } || observed.Routes.Count != 0 ||
-                    !vertex.Events.Any(item => item.Id == eventId && (phaseChoice || item.ConditionSignature == observed.ObservedConditionSignature)))
+                if (eventId is null || observed is not { Available: true, Completed: true, BlockedReason: null, Unavailable: false, ObservedStoryChanged: false } ||
+                    !vertex.Events.Any(item => item.Id == eventId && (phaseChoice && transfer is null || item.ConditionSignature == observed.ObservedConditionSignature)) ||
+                    (transfer is { } authored ? UnvisitedTransferRow(run, authored, observed, coverage.Key, lastSelected, first, last, currentStory) is null : observed.Routes.Count != 0))
                 {
                     continue;
                 }
@@ -63,5 +65,34 @@ internal sealed partial class AutoPlayController
             }
         }
         return null;
+    }
+
+    private int? SelectUnvisitedTransfer(GameWorld world, Memoria.FF8.Events.DialogueState dialogue, string key, int first, int last)
+    {
+        if (last - first != 1 || run.ActiveVisit is not string visit || run.ActiveEvent is not string eventId || run.ActiveBeforeCheckpoint is null ||
+            !run.DialogueSelections.TryGetValue(key, out int selected) || run.Coverage.Choices.SingleOrDefault(choice => choice.Key == key) is not { ReplayDeferredReason: ForwardDialogueCompleted, CompletedOptions: [var completed] } || selected != completed)
+        {
+            return null;
+        }
+        int field = world.Events.FieldId;
+        if (world.ReadAutoPlayTransferChoice(field, world.ReadAutoPlayFieldProgramHash(field), dialogue.ObjectId, dialogue.ScriptId, dialogue.Operation, dialogue.MessageId, first, last) is not { } transfer || transfer.EventId != eventId ||
+            run.Coverage.Visits.Single(item => item.Visit.Key == visit).Events.SingleOrDefault(item => item.Event.Id == eventId) is not { } observed || run.ActiveConditionSignature != observed.ObservedConditionSignature)
+        {
+            return null;
+        }
+        return UnvisitedTransferRow(run, transfer, observed, key, selected, first, last, visit.Split(':')[1]);
+    }
+
+    internal static int? UnvisitedTransferRow(AutoPlayRunState state, AutoPlayTransferChoice transfer, AutoPlayEventCoverage observed, string key, int selected, int first, int last, string story)
+    {
+        if (selected != first && selected != last)
+        {
+            return null;
+        }
+        int alternative = selected == first ? last : first;
+        string previousVisit = $"{(selected == first ? transfer.FirstDestination : transfer.LastDestination)}:{story}";
+        string proposedVisit = $"{(alternative == first ? transfer.FirstDestination : transfer.LastDestination)}:{story}";
+        return observed.Routes.Any(route => route is { ObservedStoryChanged: false, Selections: [var selection] } && route.ConditionSignature == observed.ObservedConditionSignature && route.DestinationVisitKey == previousVisit && selection.Key == key && selection.Selection == selected) &&
+            !state.Coverage.Visits.Any(visit => visit.Visit.Key == proposedVisit) ? alternative : null;
     }
 }
