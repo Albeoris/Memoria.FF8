@@ -63,6 +63,30 @@ public sealed class NativeBattleEffectAddressAndMatrixTests
     }
 
     [Fact]
+    public void Public_decoded_matrix_adapters_preserve_unselected_translation()
+    {
+        NativeBattleEffect140Frame fixture = NativeBattleEffect140LowerFixture.Frame();
+        NativeBattleEffectMemory memory = fixture.Memory with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown() with { Translation = [11, null, 33] }, ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown() };
+        NativeBattlePackedMatrix32 packed = Matrix with { Known = Matrix.Known.SetItem(19, false) };
+        NativeBattleEffect70Frame effect70 = new(memory, fixture.Effect, fixture.Random, NativeBattleEffect70State.FromColdProcess());
+        NativeBattleEffect79Frame effect79 = new(memory, fixture.Effect, fixture.Random, NativeBattleEffect79State.FromColdProcess());
+        NativeBattleEffect80Frame effect80 = new(memory, fixture.Effect, fixture.Random, NativeBattleEffect80State.FromColdProcess());
+        NativeBattleEffect83Frame effect83 = new(memory, fixture.Effect, fixture.Random, NativeBattleEffect83State.FromColdProcess());
+        AssertLoaded(NativeBattleEffect70Controller.LoadMatrix(effect70, packed, translation: false).Memory);
+        AssertLoaded(NativeBattleEffect79Controller.LoadMatrix(effect79, packed, translation: false).Memory);
+        AssertLoaded(NativeBattleEffect80Controller.LoadMatrix(effect80, packed, translation: false).Memory);
+        AssertLoaded(NativeBattleEffect83Controller.LoadMatrix(effect83, packed, translation: false).Memory);
+
+        void AssertLoaded(NativeBattleEffectMemory result)
+        {
+            NativeBattleGeometryRegisters registers = Assert.IsType<NativeBattleGeometryRegisters>(result.GeometryRegisters);
+            Assert.Equal(packed.Bytes.Take(19).Select(value => (byte?)value).Append(null), registers.Rotation20);
+            Assert.Equal(memory.GeometryRegisters.Translation.ToArray(), registers.Translation.ToArray());
+            Assert.Same(memory.ScriptedColorRegisters, result.ScriptedColorRegisters);
+        }
+    }
+
+    [Fact]
     public void Active_slot_alignment_and_byte_ranges_use_distinct_first_eligible_banks_even_for_inactive_slots()
     {
         const uint bank = 0x20DFBB8;

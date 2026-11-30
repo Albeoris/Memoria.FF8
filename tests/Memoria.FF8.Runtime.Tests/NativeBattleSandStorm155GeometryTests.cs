@@ -83,6 +83,7 @@ public sealed class NativeBattleSandStorm155GeometryTests
     public void Mesh_submits_two_retained_contexts_before_pause_with_native_cues(short age, uint flags, int firstCue, int secondCue)
     {
         NativeBattleSandStorm155Frame frame = Frame(0x607210);
+        frame = frame with { State = frame.State.WriteModelOwner(NativeBattleSandStorm155Profile.CasterGlobal, OriginalOwner(3), OriginalAliases) };
         uint address = 0x23F1AF8;
         NativeBattleModulePoolTask task = NativeBattleSandStorm155Controller.Read(frame, address).WriteWord(12, unchecked((ushort)age)).WriteWord(0x12, 4096).WriteWord(0x16, 32);
         frame = NativeBattleSandStorm155Controller.Write(frame, address, task);
@@ -98,6 +99,8 @@ public sealed class NativeBattleSandStorm155GeometryTests
             translations.Add(current.Memory.GeometryRegisters!.Translation);
             return current;
         });
+        frame = NativeBattleSandStorm155Controller.LoadMatrix(frame, inputs.ReadView(frame));
+        Assert.Equal(new int?[] { 10, 20, 2000 }, frame.Memory.GeometryRegisters!.Translation);
         (NativeBattleSandStorm155Frame actual, int result) = NativeBattleSandStorm155Mesh.Advance607210(frame, address, Resources(), inputs, 0x200);
         Assert.Equal(0, result);
         Assert.Equal(2, contexts.Count);

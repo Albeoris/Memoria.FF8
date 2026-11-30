@@ -199,7 +199,8 @@ public sealed class NativeBattleSigh46LowerTests
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ModuleSpriteBillboard21DFED0 = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), null) };
         NativeBattleSigh46Frame frame = new(memory, effect, new(123), NativeBattleSigh46State.FromColdProcess().EnsureSources(resources).WriteDword(0x26527A0, 0x2793E58)) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
         frame = Write(frame, RootBank, Read(frame, RootBank).WriteDword(0x10, RootBank).WriteDword(0x0C, 0x1D99A78).WriteWord(0x5A, 1));
-        var task = Read(frame, address).WriteDword(0x10, RootBank).WriteDword(0x0C, 0x1D99A78).WriteByte(0x2C, 3).WriteByte(0x29, phase).WriteDword(0x30, 4096).WriteDword(0x34, 4096).WriteDword(0x38, 4096).WriteDword(0x74, MeshAAddress).WriteDword(0x78, MeshBAddress);
+        var task = Read(frame, address).WriteDword(0x10, RootBank).WriteDword(0x0C, 0x1D99A78).WriteTraversalPosition(0x2B, 0).WriteTraversalPosition(0x2E, 0).WriteTraversalPosition(0x2F, 0).WriteByte(0x29, phase).WriteDword(0x30, 4096).WriteDword(0x34, 4096).WriteDword(0x38, 4096).WriteDword(0x74, MeshAAddress).WriteDword(0x78, MeshBAddress);
+        task.WriteExecutionReference(0x2C, 1, new BattleExecutionReference.Model(OriginalOwner(3)), OriginalAliases.EncodeOperand(OriginalOwner(3), 1));
         var matrix = NativeBattlePackedMatrix32.FromMatrix(NativeBattleCuragaMatrices.Identity8DD770(), 0xBEEF);
         task = CopyTask(task, 0x54, PackedArena(matrix), 32);
         return (Write(frame, address, task), address, resources);
