@@ -11,7 +11,11 @@ public static class NativeBattleEffect251ResourcesReader
 {
     public static string ReadFileName(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileName(new NativeExecutableMemory(executable));
+    }
+
+    public static string ReadFileName(IGameNativeMemorySource memory)
+    {
         uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + StreamFileId * 4, 4));
         byte[] name = memory.Read(pointer, StreamFileName.Length + 1);
         if (name[^1] != 0 || Encoding.ASCII.GetString(name.AsSpan(0, name.Length - 1)).ToLowerInvariant() != StreamFileName)
@@ -23,11 +27,15 @@ public static class NativeBattleEffect251ResourcesReader
 
     public static NativeBattleEffect251Resources Read(byte[] executable, NativeBattleEffectFileAsset file)
     {
-        if (file.FileId != StreamFileId || !string.Equals(file.Name, ReadFileName(executable), StringComparison.OrdinalIgnoreCase))
+        return Read(new NativeExecutableMemory(executable), file);
+    }
+
+    public static NativeBattleEffect251Resources Read(IGameNativeMemorySource memory, NativeBattleEffectFileAsset file)
+    {
+        if (file.FileId != StreamFileId || !string.Equals(file.Name, ReadFileName(memory), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Effect251 streamed input disagrees with its original file directory.");
         }
-        NativeExecutableMemory memory = new(executable);
         Dictionary<uint, ImmutableArray<byte>> fronts = StaticRanges.ToDictionary(range => range.Address, range => Bytes(range.Address, range.Length));
         ImmutableDictionary<uint, NativeBattleGfAnimationSource> programmes = ProgrammeAddresses.Select((address, index) => new NativeBattleGfAnimationSource(address, Bytes(address, ProgrammeLengths[index]))).ToImmutableDictionary(source => source.Address);
         foreach (NativeBattleGfAnimationSource programme in programmes.Values)
@@ -57,11 +65,11 @@ public sealed partial class GameAssets
     {
         if (nativeEffect251Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            string name = NativeBattleEffect251ResourcesReader.ReadFileName(executable);
+            string name = NativeBattleEffect251ResourcesReader.ReadFileName(memory);
             NativeBattleEffectFileAsset file = new(StreamFileId, name, Read(battle, name).ToImmutableArray());
-            nativeEffect251Resources = NativeBattleEffect251ResourcesReader.Read(executable, file);
+            nativeEffect251Resources = NativeBattleEffect251ResourcesReader.Read(memory, file);
         }
         return nativeEffect251Resources;
     }

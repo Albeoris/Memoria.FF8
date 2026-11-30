@@ -9,10 +9,12 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEffect251ResourcesTests
 {
-    [Fact]
-    public void Original_sources_keep_embedded_TIM_command_tables_and_stream_separate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_sources_keep_embedded_TIM_command_tables_and_stream_separate(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleEffect251Resources resources = game.ReadNativeEffect251Resources();
         resources.Validate();
         NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([251])[250];
@@ -38,10 +40,12 @@ public sealed class NativeBattleEffect251ResourcesTests
         Assert.Equal(18, resources.Geometry.Count);
     }
 
-    [Fact]
-    public void Original_ACT_nodes_use_only_bounded_shapes_and_command_table_indices()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_ACT_nodes_use_only_bounded_shapes_and_command_table_indices(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleEffect251Resources resources = game.ReadNativeEffect251Resources();
         int[] nodes = [5, 2, 6, 5, 7, 4, 10];
         int largestMorph = 0;
@@ -74,10 +78,12 @@ public sealed class NativeBattleEffect251ResourcesTests
         Assert.InRange(largestMorph, 0, 336 * 8);
     }
 
-    [Fact]
-    public void JSON_preserves_mutable_ACT_seeds_and_selected_extended_sprite_records()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JSON_preserves_mutable_ACT_seeds_and_selected_extended_sprite_records(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleEffect251Resources original = game.ReadNativeEffect251Resources();
         NativeBattleEffect251Resources resources = JsonSerializer.Deserialize<NativeBattleEffect251Resources>(JsonSerializer.Serialize(original))!;
         resources.Validate();
@@ -99,10 +105,12 @@ public sealed class NativeBattleEffect251ResourcesTests
         }
     }
 
-    [Fact]
-    public void Native_clear_length_does_not_truncate_the_larger_original_ACT_cache()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Native_clear_length_does_not_truncate_the_larger_original_ACT_cache(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleEffect251Resources resources = game.ReadNativeEffect251Resources();
         uint main = NativeBattleEffect251Controller.CommonAddress + 0xA294;
         uint workspace = main + 0x50;
@@ -120,10 +128,10 @@ public sealed class NativeBattleEffect251ResourcesTests
         Assert.Equal(Enumerable.Repeat((byte)0x6B, 8).ToArray(), NativeBattleEffect251Controller.ReadBytes(frame, workspace + 392, 8).Read(0, 8));
     }
 
-    private static GameAssets Open()
+    private static GameAssets Open(bool remastered)
     {
-        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        Assert.SkipUnless(directory is not null, "Select installed original effect251 resources.");
+        string? directory = Environment.GetEnvironmentVariable(remastered ? "MEMORIA_FF8_REMASTERED_GAME_DIR" : "MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed original effect251 resources.");
         return new(directory!);
     }
 }
