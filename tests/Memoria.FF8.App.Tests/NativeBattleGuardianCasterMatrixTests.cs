@@ -218,7 +218,7 @@ public sealed class NativeBattleGuardianCasterMatrixTests(NativeBattleGuardianCa
                         restoredLive = true;
                     }
                 }
-                if (selected && NativeBattleTargetGuardianCastTests.Released(battle.Capture()))
+                if (selected && graphics.OriginalEffect is { ReturnedDescriptor: 0 } && NativeBattleTargetGuardianCastTests.Released(battle.CaptureForContinuation()))
                 {
                     completed = true;
                     break;

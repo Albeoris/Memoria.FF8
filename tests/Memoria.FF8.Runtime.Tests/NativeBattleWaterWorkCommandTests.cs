@@ -200,6 +200,23 @@ public sealed class NativeBattleWaterWorkCommandTests
         Assert.Equal(NativeBattleTestSnapshots.Json(result), NativeBattleTestSnapshots.Json(NativeBattleWaterWorkCommands.Execute(restored, new(0x1000, 8, Pc), NativeBattleEffectNodeMemory.ArenaAddress)));
     }
 
+    [Theory]
+    [InlineData(false, 0x40000u, 0x4E000u)]
+    [InlineData(true, 0x60000u, 0x6E000u)]
+    public void Leviathan_publishes_its_selected_work_and_streaming_arenas(bool remastered, uint workOffset, uint streamingOffset)
+    {
+        uint arena = NativeBattleEffectNodeMemory.ArenaAddress;
+        NativeBattleWaterScriptProgram program = new(0x1000, 8, Pc);
+        NativeBattleWaterExecutionFrame frame = Fixture(0x0021, 0, 4);
+        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, remasteredIfritWorkspace: false, remasteredLeviathanWorkspace: remastered);
+        Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x70));
+        Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
+        frame = Reenter(frame, 0x1021, 0xE000, 4, 0);
+        frame = NativeBattleWaterWorkCommands.Execute(frame, program, arena, remasteredIfritWorkspace: false, remasteredLeviathanWorkspace: remastered);
+        Assert.Equal(arena + workOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
+        Assert.Equal(arena + streamingOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xB8));
+    }
+
     private static NativeBattleWaterExecutionFrame Fixture(ushort instruction, ushort low = 0, ushort high = 0, ushort size = 0)
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create();
