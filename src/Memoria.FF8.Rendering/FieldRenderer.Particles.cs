@@ -8,7 +8,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class FieldRenderer
 {
-    private void PrepareFieldParticles(IReadOnlyList<NativeFieldParticleSprite>? particles, PixelImage? texture, List<(float Depth, Action Draw)> translucent, FieldParticleBlend? blendHistory = null)
+    private void PrepareFieldParticles(IReadOnlyList<NativeFieldParticleSprite>? particles, PixelImage? texture, FieldParticleBlend? blendHistory = null)
     {
         blendHistory?.Validate();
         if (particles is null || particles.Count == 0)
@@ -56,15 +56,11 @@ public sealed partial class FieldRenderer
                 2 => MapBlendMode.Subtract,
                 _ => MapBlendMode.QuarterAdd
             };
-            void Draw(bool transparentPass)
-            {
-                DrawFieldParticleTriangle(a, b, c, uvA, uvB, uvC, texture, color, blend, transparentPass);
-                DrawFieldParticleTriangle(b, d, c, uvB, uvD, uvC, texture, color, blend, transparentPass);
-            }
-            Draw(false);
+            DeferredParticle draw = new(a, b, c, d, uvA, uvB, uvC, uvD, texture, color, blend);
+            DrawFieldParticle(draw, transparentPass: false);
             if (blend != MapBlendMode.None)
             {
-                translucent.Add((orderingDepth, () => Draw(true)));
+                QueueDraw(deferredParticles, orderingDepth, draw);
             }
         }
     }

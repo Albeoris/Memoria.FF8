@@ -84,7 +84,7 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
             for (int groupIndex = 0; groupIndex < model.Groups.Count; groupIndex++)
             {
                 PcModelGroup group = model.Groups[groupIndex];
-                PcRenderState state = PcRenderState.Read(model.RenderStates[groupIndex].Span);
+                PcRenderState state = model.GetRenderState(groupIndex);
                 materialState.Apply(state);
                 PixelImage? image = null;
                 if (group.TexturesUsed != 0)
@@ -92,7 +92,7 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
                     PcTexture texture = part.Textures[group.TextureNumber];
                     if (!images.TryGetValue(texture, out image))
                     {
-                        image = Ff7FieldRenderer.DecodeTexture(texture);
+                        image = Ff7TextureDecoder.Decode(texture);
                         images.Add(texture, image);
                     }
                 }

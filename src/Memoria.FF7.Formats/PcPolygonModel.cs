@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Numerics;
 
 namespace Memoria.FF7.Formats;
@@ -6,6 +7,16 @@ public sealed record PcModelPolygon(ushort Unknown, ushort A, ushort B, ushort C
 public sealed record PcModelGroup(int PrimitiveType, int PolygonStart, int PolygonCount, int VertexStart, int VertexCount, int TextureCoordinateStart, int TexturesUsed, int TextureNumber, ReadOnlyMemory<byte> Raw);
 public sealed record PcPolygonModel(IReadOnlyList<Vector3> Vertices, IReadOnlyList<Vector3> Normals, IReadOnlyList<Vector2> TextureCoordinates, IReadOnlyList<uint> VertexColors, IReadOnlyList<uint> PolygonColors, IReadOnlyList<PcModelPolygon> Polygons, IReadOnlyList<ReadOnlyMemory<byte>> RenderStates, IReadOnlyList<PcModelGroup> Groups, ReadOnlyMemory<byte> Raw)
 {
+    private sealed class OwnedRenderStates(ReadOnlyMemory<byte>[] raw, PcRenderState[] decoded) : ReadOnlyCollection<ReadOnlyMemory<byte>>(raw)
+    {
+        public IReadOnlyList<PcRenderState> Decoded { get; } = Array.AsReadOnly(decoded);
+    }
+
+    public PcRenderState GetRenderState(int index)
+    {
+        return RenderStates is OwnedRenderStates owned ? owned.Decoded[index] : PcRenderState.Read(RenderStates[index].Span);
+    }
+
     public static PcPolygonModel Read(ReadOnlySpan<byte> source, int maximumBytes = 64 * 1024 * 1024)
     {
         if (source.Length > maximumBytes)
@@ -65,9 +76,11 @@ public sealed record PcPolygonModel(IReadOnlyList<Vector3> Vertices, IReadOnlyLi
         }
         cursor.Skip(counts[7] * 24 + counts[8] * 3);
         ReadOnlyMemory<byte>[] states = new ReadOnlyMemory<byte>[counts[9]];
+        PcRenderState[] decodedStates = new PcRenderState[states.Length];
         for (int i = 0; i < states.Length; i++)
         {
             states[i] = cursor.Take(100).ToArray();
+            decodedStates[i] = PcRenderState.ReadOwned(states[i]);
         }
         PcModelGroup[] groups = new PcModelGroup[counts[10]];
         for (int i = 0; i < groups.Length; i++)
@@ -97,6 +110,7 @@ public sealed record PcPolygonModel(IReadOnlyList<Vector3> Vertices, IReadOnlyLi
             }
             groups[i] = new PcModelGroup(type, polygonStart, polygonCount, vertexStart, vertexCount, uvStart, textured, texture, raw);
         }
-        return new PcPolygonModel(Array.AsReadOnly(vertices), Array.AsReadOnly(normals), Array.AsReadOnly(uv), Array.AsReadOnly(colors), Array.AsReadOnly(polygonColors), Array.AsReadOnly(polygons), Array.AsReadOnly(states), Array.AsReadOnly(groups), source.ToArray());
+        OwnedRenderStates materialRecords = new(states, decodedStates);
+        return new PcPolygonModel(Array.AsReadOnly(vertices), Array.AsReadOnly(normals), Array.AsReadOnly(uv), Array.AsReadOnly(colors), Array.AsReadOnly(polygonColors), Array.AsReadOnly(polygons), materialRecords, Array.AsReadOnly(groups), source.ToArray());
     }
 }

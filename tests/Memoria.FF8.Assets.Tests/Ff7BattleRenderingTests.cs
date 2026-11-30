@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using System.Text.Json;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -8,6 +9,60 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class Ff7BattleRenderingTests
 {
+    [Fact]
+    public void OriginalArmedActorBoundsUseTheCapturedPoseForEachCamera()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select original resources for FFVII posed actor bounds.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
+        SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path))[300];
+        SceneBattleData scene = SceneBattleData.Read(formation);
+        Ff7BattleRenderer renderer = new(archive, formation.LocationId);
+        Ff7BattleActorVisual actor = new(Ff7BattleRenderer.PartyModelPrefix(0), new(0, 0, 1700), 0, 0, 0, 0) { Slot = 0 };
+        Ff7BattleActorGeometry originalPose = renderer.CaptureActorGeometry(actor);
+        Assert.True(originalPose.Vertices.Length > renderer.CaptureActorGeometry(actor with { WeaponIndex = null }).Vertices.Length);
+        object resource = typeof(Ff7BattleRenderer).GetMethod("LoadActor", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(renderer, [actor.ModelPrefix])!;
+        PcPolygonModel?[] parts = Assert.IsType<PcPolygonModel[]>(resource.GetType().GetProperty("Parts")!.GetValue(resource));
+        int firstPart = Array.FindIndex(parts, part => part is not null);
+        PcPolygonModel originalPart = parts[firstPart]!;
+        int isolatedVertex = originalPart.Vertices.Count;
+        BattleCameraBasis cameraBasis = BattleCameraBasis.Create(scene.Cameras[0]);
+        Vector3 outside = cameraBasis.Position + cameraBasis.Forward * 100 + cameraBasis.Right * 10000;
+        Assert.True(Matrix4x4.Invert(originalPose.BoneTransforms[firstPart], out Matrix4x4 inverse));
+        parts[firstPart] = originalPart with { Vertices = [.. originalPart.Vertices, Vector3.Transform(outside, inverse)] };
+        Ff7BattleActorGeometry posed = renderer.CaptureActorGeometry(actor);
+        Assert.Equal(originalPose.Vertices.Length + 1, posed.Vertices.Length);
+        Assert.DoesNotContain(isolatedVertex, posed.Faces.SelectMany(face => face.VertexIndices));
+        Vector2 projected = Ff7BattleRenderer.ProjectWorldPoint(scene.Cameras[0], 320, 240, posed.Vertices[isolatedVertex])!.Value;
+        Assert.All(originalPose.Vertices.Select(vertex => Ff7BattleRenderer.ProjectWorldPoint(scene.Cameras[0], 320, 240, vertex)).OfType<Vector2>(), point => Assert.True(point.X < projected.X));
+        Assert.All(posed.Faces, face =>
+        {
+            Assert.Equal(face.A, posed.Vertices[face.VertexIndices[0]]);
+            Assert.Equal(face.B, posed.Vertices[face.VertexIndices[1]]);
+            Assert.Equal(face.C, posed.Vertices[face.VertexIndices[2]]);
+        });
+        SceneCameraPlacement close = new(actor.Position + new Vector3(0, 0, -20), actor.Position) { FocalLength = 256 };
+        Assert.Contains(posed.Vertices, vertex => Ff7BattleRenderer.ProjectWorldPoint(close, 320, 240, vertex) is null);
+        foreach (SceneCameraPlacement camera in new[] { scene.Cameras[0], close })
+        {
+            Vector2[] positions = posed.Vertices.Select(vertex => Ff7BattleRenderer.ProjectWorldPoint(camera, 320, 240, vertex))
+                .OfType<Vector2>().ToArray();
+            Assert.NotEmpty(positions);
+            Vector4 expected = new(positions.Min(point => point.X), positions.Min(point => point.Y), positions.Max(point => point.X), positions.Max(point => point.Y));
+            renderer.Render(new Capture(), 320, 240, new(camera, [actor]) { CaptureActorBounds = true });
+            Assert.True(renderer.TryGetActorBounds(0, out Vector4 bounds));
+            Assert.Equal(expected, bounds);
+        }
+        int laterPart = Array.FindIndex(parts, firstPart + 1, part => part?.Groups.Any(group => group.PolygonCount > 0) == true);
+        PcPolygonModel malformed = parts[laterPart]!;
+        PcModelGroup[] groups = malformed.Groups.ToArray();
+        int selected = Array.FindIndex(groups, group => group.PolygonCount > 0);
+        groups[selected] = groups[selected] with { VertexStart = -1 - malformed.Polygons[groups[selected].PolygonStart].A };
+        parts[laterPart] = malformed with { Groups = groups };
+        Assert.Throws<InvalidDataException>(() => renderer.CaptureActorGeometry(actor));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

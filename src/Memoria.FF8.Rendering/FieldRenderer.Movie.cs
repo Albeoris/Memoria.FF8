@@ -58,17 +58,20 @@ public sealed partial class FieldRenderer
                 DrawMovieMaskTriangle(ToViewport(camera.Project(triangle.A)), ToViewport(camera.Project(triangle.B)), ToViewport(camera.Project(triangle.C)));
             }
         }
-        List<(float Depth, Action Draw)> translucent = [];
-        foreach (ActorVisual actor in visible)
+        try
         {
-            DrawActorShadow(actor, translucent);
-            DrawActor(actor, translucent);
+            foreach (ActorVisual actor in visible)
+            {
+                DrawActorShadow(actor);
+                DrawActor(actor);
+            }
+            FlushDeferredDraws();
+            TriangleRenderer?.End();
         }
-        foreach (var primitive in translucent.OrderByDescending(primitive => primitive.Depth))
+        finally
         {
-            primitive.Draw();
+            ClearDeferredDraws();
         }
-        TriangleRenderer?.End();
         return pixels;
     }
 

@@ -40,7 +40,10 @@ public sealed partial class Ff7BattleRenderer
         VisitActorGeometry(actor, (model, textures, transform) =>
         {
             int vertexStart = vertices.Count;
-            vertices.AddRange(model.Vertices.Select(vertex => Vector3.Transform(vertex, transform)));
+            foreach (Vector3 vertex in model.Vertices)
+            {
+                vertices.Add(Vector3.Transform(vertex, transform));
+            }
             if (model.Groups.Count != model.RenderStates.Count)
             {
                 throw new InvalidDataException("FFVII battle P groups require their original material records.");
@@ -48,7 +51,7 @@ public sealed partial class Ff7BattleRenderer
             for (int groupIndex = 0; groupIndex < model.Groups.Count; groupIndex++)
             {
                 PcModelGroup group = model.Groups[groupIndex];
-                PcRenderState material = PcRenderState.Read(model.RenderStates[groupIndex].Span);
+                PcRenderState material = model.GetRenderState(groupIndex);
                 Ff7ModelMaterialState materialState = (material.Options & 0x400) == 0 ? opaqueMaterial : transparentMaterial;
                 materialState.Apply(material);
                 Albeoris.Games.FF8.Imaging.PixelImage? image = null;
@@ -64,14 +67,25 @@ public sealed partial class Ff7BattleRenderer
                 for (int polygonIndex = group.PolygonStart; polygonIndex < group.PolygonStart + group.PolygonCount; polygonIndex++)
                 {
                     PcModelPolygon polygon = model.Polygons[polygonIndex];
+                    int a = CapturedIndex(polygon.A);
+                    int b = CapturedIndex(polygon.B);
+                    int c = CapturedIndex(polygon.C);
                     Vector4 first = Color(polygon.A);
-                    faces.Add(new(Vertex(polygon.A), Vertex(polygon.B), Vertex(polygon.C), part, groupIndex, polygonIndex, material)
+                    faces.Add(new(vertices[a], vertices[b], vertices[c], part, groupIndex, polygonIndex, material)
                     {
                         Surface = new(surfaceMaterial, [Uv(polygon.A), Uv(polygon.B), Uv(polygon.C)], [first, materialState.Gouraud ? Color(polygon.B) : first, materialState.Gouraud ? Color(polygon.C) : first]),
-                        VertexIndices = [checked(vertexStart + group.VertexStart + polygon.A), checked(vertexStart + group.VertexStart + polygon.B), checked(vertexStart + group.VertexStart + polygon.C)]
+                        VertexIndices = [a, b, c]
                     });
                 }
-                Vector3 Vertex(int local) => Vector3.Transform(model.Vertices[group.VertexStart + local], transform);
+                int CapturedIndex(int local)
+                {
+                    int index = checked(group.VertexStart + local);
+                    if (group.VertexStart < 0 || (uint)index >= model.Vertices.Count)
+                    {
+                        throw new InvalidDataException("A posed FFVII polygon references a vertex outside its model part.");
+                    }
+                    return checked(vertexStart + index);
+                }
                 Vector2 Uv(int local) => image is null ? default : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], actor.ModelModifiers?.NativeUvOffset);
                 Vector4 Color(int local)
                 {

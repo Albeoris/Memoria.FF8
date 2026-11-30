@@ -47,7 +47,7 @@ public sealed partial class Ff7BattleRenderer
             PcTexture texture = PcTexture.Read(Read(MagicArchive(), "mizu_1.tex"));
             byte[] header = texture.Header.ToArray();
             BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), (0x7908 >> 6) - BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0xE0)));
-            bubbleRibbon = Ff7FieldRenderer.DecodeTexture(texture with { Header = header });
+            bubbleRibbon = Ff7TextureDecoder.Decode(texture with { Header = header });
         }
         Vector3 anchor = OffsetTowardCamera(view.Transform(draw.Position.Position), -1000);
         float scale = 8 * draw.Scale / 4096f;

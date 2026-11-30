@@ -89,9 +89,7 @@ internal sealed class Ff7BattleBillboardRenderer
         if (!images.TryGetValue((page, palette), out PixelImage? image))
         {
             PcTexture texture = pages[page];
-            byte[] header = texture.Header.ToArray();
-            BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), palette);
-            image = Ff7FieldRenderer.DecodeTexture(texture with { Header = header }, useColorKey);
+            image = Ff7TextureDecoder.Decode(texture, useColorKey, paletteOverride: palette);
             images.Add((page, palette), image);
         }
         return image;

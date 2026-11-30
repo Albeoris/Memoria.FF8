@@ -8,7 +8,7 @@ namespace Memoria.FF8.Rendering;
 
 public sealed partial class FieldRenderer
 {
-    private void PrepareDrawPointParticles(NativeDrawPointParticles? particles, NativeDrawPointParticleTables? tables, ushort? displayMask, List<(float Depth, Action Draw)> translucent, List<Action> revealedPoints, bool revealHiddenPoint, DrawPointParticleBlend? blend)
+    private void PrepareDrawPointParticles(NativeDrawPointParticles? particles, NativeDrawPointParticleTables? tables, ushort? displayMask, bool revealHiddenPoint, DrawPointParticleBlend? blend)
     {
         if (particles is null)
         {
@@ -50,19 +50,14 @@ public sealed partial class FieldRenderer
                 Vector3 head = age == 0 ? new Vector3(128) : TrailColor(age);
                 Vector3 tail = TrailColor(age + 1);
                 bool revealed = revealHiddenPoint && spark.RenderStatus == 1;
-                Action draw = () =>
-                {
-                    //474D90 emits five untextured Gouraud quads, draw mode1.
-                    DrawSparkTriangle(a, b, c, head, head, tail, orderingDepth, revealed);
-                    DrawSparkTriangle(b, d, c, head, tail, tail, orderingDepth, revealed);
-                };
+                DeferredSpark draw = new(a, b, c, d, head, tail, orderingDepth);
                 if (revealed)
                 {
-                    revealedPoints.Add(draw);
+                    revealedSparks.Add(draw);
                 }
                 else
                 {
-                    translucent.Add((orderingDepth, draw));
+                    QueueDraw(deferredSparks, orderingDepth, draw);
                 }
             }
         }

@@ -33,17 +33,12 @@ public sealed partial class Ff7BattleRenderer
             for (int groupIndex = 0; groupIndex < model.Groups.Count; groupIndex++)
             {
                 PcModelGroup group = model.Groups[groupIndex];
-                PcRenderState state = PcRenderState.Read(model.RenderStates[groupIndex].Span);
+                PcRenderState state = model.GetRenderState(groupIndex);
                 material.Apply(state);
                 PixelImage? image = null;
                 if (group.TexturesUsed != 0)
                 {
-                    PcTexture texture = arenaTextures[group.TextureNumber];
-                    if (!images.TryGetValue(texture, out image))
-                    {
-                        image = Ff7FieldRenderer.DecodeTexture(texture);
-                        images.Add(texture, image);
-                    }
+                    image = BattleModelTexture(arenaTextures[group.TextureNumber], group.TextureNumber, null);
                 }
                 NativeBattleForeignRenderMaterial surfaceMaterial = new(new(image, material.Blend, material.DepthTest ? TriangleDepthComparison.GreaterEqual : TriangleDepthComparison.Always, material.DepthWrite, material.AlphaReference, material.Sampler) { PreserveTargetAlpha = false, TextureSelectsAlpha = false }, material.Cull);
                 for (int polygonIndex = group.PolygonStart; polygonIndex < group.PolygonStart + group.PolygonCount; polygonIndex++)

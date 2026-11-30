@@ -33,7 +33,7 @@ public sealed partial class FieldRenderer
         inspectionBackdropRayScale = Vector2.One / (viewportScale * nativeCamera.FocalLength);
     }
 
-    private void DrawInspectionBackdropTile(TileRaster raster, List<(float Depth, Action Draw)> translucent)
+    private void DrawInspectionBackdropTile(TileRaster raster)
     {
         if (TryProjectInspectionBackdrop(raster) is not { } tile)
         {
@@ -43,7 +43,7 @@ public sealed partial class FieldRenderer
         DrawGpuTile(raster, shade, false, tile);
         if (raster.Tile.Blend && raster.Tile.BlendMode != MapBlendMode.None)
         {
-            translucent.Add((tile.SortDepth, () => DrawGpuTile(raster, shade, true, tile)));
+            QueueDraw(deferredInspectionTiles, tile.SortDepth, new(raster, shade, tile));
         }
     }
 

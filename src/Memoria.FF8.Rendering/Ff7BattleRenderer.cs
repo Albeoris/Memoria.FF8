@@ -42,6 +42,10 @@ public sealed record Ff7BattleRenderFrame(SceneCameraPlacement Camera, IReadOnly
 public sealed partial class Ff7BattleRenderer
 {
     private readonly Dictionary<int, Vector4> actorBounds = [];
+    private readonly List<CameraPart> actorParts = [];
+    private Vector3[] actorCameraPositions = [];
+
+    private readonly record struct CameraPart(PcPolygonModel Model, IReadOnlyList<PcTexture> Textures, int Start);
 
     public bool TryGetActorBounds(int slot, out Vector4 bounds) => actorBounds.TryGetValue(slot, out bounds);
 
@@ -61,8 +65,7 @@ public sealed partial class Ff7BattleRenderer
     private PcTexture[]? shockwaveTextures;
     private PcPolygonModel? ice;
     private readonly Dictionary<string, ActorModel> actors = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<PcTexture, PixelImage> images = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<PcTexture, (ImmutableDictionary<int, uint> Palette, PixelImage Image)> actorPaletteImages = new(ReferenceEqualityComparer.Instance);
+    private readonly Ff7ModelTextureCache modelTextures = new();
     private readonly PcTexture[] arenaTextures;
 
     public Ff7BattleRenderer(LgpArchive archive, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
@@ -250,20 +253,37 @@ public sealed partial class Ff7BattleRenderer
         ModelColorBlend? tint = actor.ModelModifiers is { Alpha: < 255 } modifiers ? new(modifiers.Red, modifiers.Green, modifiers.Blue, alpha) : null;
         Ff7ModelMaterialState material = new() { Cull = true };
         Ff7BattleScreenBounds bounds = default;
+        actorParts.Clear();
+        int nextPosition = 0;
+        VisitActorGeometry(actor, (model, textures, transform) =>
+        {
+            actorParts.Add(new(model, textures, nextPosition));
+            int end = checked(nextPosition + model.Vertices.Count);
+            if (end > actorCameraPositions.Length)
+            {
+                Array.Resize(ref actorCameraPositions, Math.Max(end, actorCameraPositions.Length * 2));
+            }
+            for (int vertex = 0; vertex < model.Vertices.Count; vertex++)
+            {
+                actorCameraPositions[nextPosition + vertex] = view.Transform(Vector3.Transform(model.Vertices[vertex], transform));
+            }
+            nextPosition = end;
+        });
         // Deferred alpha groups must not update the state inherited by later opaque body or weapon groups.
         for (int pass = 0; pass < 2; pass++)
         {
-            VisitActorGeometry(actor, (model, textures, transform) =>
+            foreach (CameraPart part in actorParts)
             {
-                DrawModel(renderer, model, textures, transform, view, material, alpha / 255f, tint, nativeActorColor: actor.NativeColor, actorPalette: actor.ModelModifiers?.TexturePalette, actorTransparentPass: pass != 0, nativeUvOffset: actor.ModelModifiers?.NativeUvOffset);
+                ReadOnlyMemory<Vector3> cameraPositions = actorCameraPositions.AsMemory(part.Start, part.Model.Vertices.Count);
+                DrawModel(renderer, part.Model, part.Textures, Matrix4x4.Identity, view, material, alpha / 255f, tint, nativeActorColor: actor.NativeColor, actorPalette: actor.ModelModifiers?.TexturePalette, actorTransparentPass: pass != 0, nativeUvOffset: actor.ModelModifiers?.NativeUvOffset, cameraPositions: cameraPositions);
                 if (pass == 0 && captureBounds && actor.Slot.HasValue && alpha != 0)
                 {
-                    foreach (Vector3 vertex in model.Vertices)
+                    foreach (Vector3 vertex in cameraPositions.Span)
                     {
-                        bounds.Add(view.Transform(Vector3.Transform(vertex, transform)), view.Width, view.Height, view.Focal);
+                        bounds.Add(vertex, view.Width, view.Height, view.Focal);
                     }
                 }
-            });
+            }
         }
         if (actor.Slot is int slot && bounds.Value is { } modelBounds)
         {
@@ -273,41 +293,10 @@ public sealed partial class Ff7BattleRenderer
 
     private PixelImage BattleModelTexture(PcTexture texture, int textureIndex, ImmutableDictionary<int, uint>? actorPalette)
     {
-        int paletteStart = textureIndex * 16;
-        if (actorPalette is not null && actorPalette.Keys.Any(index => index >= paletteStart && index < paletteStart + 16))
-        {
-            if (actorPaletteImages.TryGetValue(texture, out var cached) && ReferenceEquals(cached.Palette, actorPalette))
-            {
-                return cached.Image;
-            }
-            if (texture.BytesPerPixel != 1 || texture.Palettes.Count != 1 || texture.Palettes[0].Count != 16)
-            {
-                throw new NotSupportedException("FFVII battle palette animation requires the original indexed texture profile.");
-            }
-
-            uint[] colors = texture.Palettes[0].ToArray();
-            foreach ((int index, uint argb) in actorPalette)
-            {
-                int entry = index - paletteStart;
-                if ((uint)entry < colors.Length)
-                {
-                    colors[entry] = argb;
-                }
-            }
-            PixelImage updated = Ff7FieldRenderer.DecodeTexture(texture with { Palettes = [colors] });
-            actorPaletteImages[texture] = (actorPalette, updated);
-            return updated;
-        }
-
-        if (!images.TryGetValue(texture, out PixelImage? image))
-        {
-            image = Ff7FieldRenderer.DecodeTexture(texture);
-            images.Add(texture, image);
-        }
-        return image;
+        return modelTextures.Get(texture, textureIndex, actorPalette);
     }
 
-    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null)
+    private void DrawModel(ITriangleRenderer renderer, PcPolygonModel model, IReadOnlyList<PcTexture> textures, Matrix4x4 transform, CameraView view, Ff7ModelMaterialState material, float opacity = 1, ModelColorBlend? colorBlend = null, CrossoverNativeStageColor? guestStageColor = null, int? arenaPart = null, IReadOnlySet<NativeBattleArenaPrimitiveId>? suppressedArenaPrimitives = null, CrossoverNativeActorColor? nativeActorColor = null, ImmutableDictionary<int, uint>? actorPalette = null, bool? actorTransparentPass = null, ushort? nativeUvOffset = null, ReadOnlyMemory<Vector3> cameraPositions = default)
     {
         if (model.Groups.Count != model.RenderStates.Count)
         {
@@ -316,7 +305,7 @@ public sealed partial class Ff7BattleRenderer
         for (int index = 0; index < model.Groups.Count; index++)
         {
             PcModelGroup group = model.Groups[index];
-            PcRenderState state = PcRenderState.Read(model.RenderStates[index].Span);
+            PcRenderState state = model.GetRenderState(index);
             if (actorTransparentPass is bool transparent && ((state.Options & 0x400) != 0) != transparent)
             {
                 continue;
@@ -352,7 +341,8 @@ public sealed partial class Ff7BattleRenderer
                 Vector4 color = new(red / 255f, green / 255f, blue / 255f, (argb >> 24) / 255f * state.VertexAlpha / 255f * opacity);
                 color = nativeActorColor?.ApplyHost(color, material.BlendMode) ?? color;
                 Vector2 uv = image is null ? Vector2.Zero : ApplyActorUvOffset(model.TextureCoordinates[group.TextureCoordinateStart + local], nativeUvOffset);
-                return new(view.Transform(Vector3.Transform(model.Vertices[vertex], transform)), uv, color);
+                Vector3 position = cameraPositions.IsEmpty ? view.Transform(Vector3.Transform(model.Vertices[vertex], transform)) : cameraPositions.Span[vertex];
+                return new(position, uv, color);
             }
             for (int polygonIndex = group.PolygonStart; polygonIndex < group.PolygonStart + group.PolygonCount; polygonIndex++)
             {
@@ -388,7 +378,7 @@ public sealed partial class Ff7BattleRenderer
                 PcTexture texture = PcTexture.Read(Read(MagicArchive(), "blaver01.tex"));
                 byte[] header = texture.Header.ToArray();
                 BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), (0x7888 >> 6) - BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(0xE0)));
-                braverTrail = Ff7FieldRenderer.DecodeTexture(texture with { Header = header });
+                braverTrail = Ff7TextureDecoder.Decode(texture with { Header = header });
             }
 
             TriangleMaterial material = new(braverTrail, TriangleBlend.Add, TriangleDepthComparison.GreaterEqual, false, Sampler: TriangleSampler.PointClamp);

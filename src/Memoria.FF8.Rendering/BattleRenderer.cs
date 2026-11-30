@@ -213,7 +213,7 @@ public sealed partial class BattleRenderer
         foreach (BattleFace face in mesh.Faces)
         {
             NativeBattleFaceMaterial? material = nativeBinding is null ? null : NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial ?? throw new NotSupportedException("Native actor VRAM rendering requires the original polygon CLUT/page/UV fields."), nativeBinding);
-            PixelImage texture = material is null ? textures[face.Texture] : NativeActorTexturePage(nativeTextures ?? throw new NotSupportedException("Native actor material requires its retained original VRAM owner."), material.TexturePage, material.Clut);
+            PixelImage texture = material is null ? textures[face.Texture] : BattleActorTexturePages.GetNative(nativeTextures ?? throw new NotSupportedException("Native actor material requires its retained original VRAM owner."), material.TexturePage, material.Clut);
             if (stagePages is not null && face.NativeMaterial is { } originalMaterial && stagePages.TryGetValue(((ushort)(originalMaterial.TexturePage & 0x19F), (ushort)(originalMaterial.Clut & 0x7FFF)), out var handle) && handle.Value.IsReplacement)
             {
                 material = originalMaterial;

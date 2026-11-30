@@ -71,7 +71,7 @@ public sealed partial class Ff7BattleRenderer
 
         byte[] header = texture.Header.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(0xD0), palette);
-        return Ff7FieldRenderer.DecodeTexture(texture with { Header = header });
+        return Ff7TextureDecoder.Decode(texture with { Header = header });
     }
 
     private void DrawLaserCannonImpact(ITriangleRenderer renderer, Ff7BattlePrimaryLaserCannonImpactDraw impact, CameraView view)

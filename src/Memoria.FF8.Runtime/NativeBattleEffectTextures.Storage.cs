@@ -46,8 +46,12 @@ public sealed partial record NativeBattleEffectTextureState
     [JsonIgnore]
     public object VramPublicationIdentity => VramVersion;
 
+    /// <summary>Identifies the live allocation across publications, or the immutable publication of a detached snapshot.</summary>
     [JsonIgnore]
-    internal object VramCaptureIdentity => textureSnapshot ? VramVersion : vramOwner;
+    public object VramCaptureIdentity => textureSnapshot ? VramVersion : vramOwner;
+
+    [JsonIgnore]
+    public NativeBattleVramReadSource VramReadSource => new(VramVersion, VramReadTail);
 
     public void ReadVramInto(int offset, Span<byte> destination) => VramVersion.ReadInto(offset, destination);
 
@@ -106,6 +110,23 @@ public sealed partial record NativeBattleEffectTextureState
         result.textureSnapshot = true;
         result.Validate();
         return result;
+    }
+}
+
+public readonly struct NativeBattleVramReadSource
+{
+    private readonly NativeBattleVramVersion version;
+    public ImmutableArray<byte>? Tail { get; }
+
+    internal NativeBattleVramReadSource(NativeBattleVramVersion version, ImmutableArray<byte>? tail)
+    {
+        this.version = version;
+        Tail = tail;
+    }
+
+    public bool HasSameSpan(NativeBattleVramReadSource other, int offset, int length)
+    {
+        return version.HasSameSpan(other.version, offset, length);
     }
 }
 

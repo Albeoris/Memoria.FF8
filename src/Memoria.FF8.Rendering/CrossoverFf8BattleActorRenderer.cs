@@ -61,7 +61,6 @@ public static class CrossoverFf8BattleActorRenderer
     internal static Vector4? DrawWithBounds(ITriangleRenderer renderer, CrossoverFf8BattleActorVisual visual, Func<Vector3, Vector3> cameraTransform, int width, int height, float focal, bool captureBounds)
     {
         Ff7BattleScreenBounds bounds = default;
-        Dictionary<(ushort Page, ushort Clut, bool Alternate), PixelImage> pages = [];
         if ((visual.BodyTextures is null) != (visual.Textures is null))
         {
             throw new InvalidDataException("Mixed source texture animation requires both its model binding and VRAM owner.");
@@ -86,17 +85,15 @@ public static class CrossoverFf8BattleActorRenderer
             }
             foreach (BattleFace face in mesh.Faces)
             {
-                NativeBattleModelTextureBinding? slots = bodyOwner ? visual.BodyTextures : visual.Textures is null ? null : visual.Model.LinkedTextureSlots;
-                NativeBattleFaceMaterial? nativeMaterial = slots is { } binding ? NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial ?? throw new InvalidDataException("Mixed source texture animation requires original polygon materials."), binding) : null;
+                NativeBattleFaceMaterial? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
                 bool overrideColor = (visual.NativeColor is not null || (visual.Model.Flags0 & 0x800) != 0) && face.NativePolygon.Length == (face.Vertices.Length == 4 ? 20 : 16);
                 uint? rawColor = overrideColor ? visual.NativeColor?.Color ?? visual.Model.Color40 : null;
                 int blend = ((nativeMaterial ?? face.NativeMaterial)?.TexturePage ?? 0) >> 5 & 3;
                 bool alternate = rawColor is not null && blend == 2;
                 PixelImage texture = textures[face.Texture];
-                if (nativeMaterial is not null && visual.Textures is not null && !pages.TryGetValue((nativeMaterial.TexturePage, nativeMaterial.Clut, alternate), out texture!))
+                if (nativeMaterial is not null && visual.Textures is not null)
                 {
-                    texture = NativeBattleEffectTextureReader.DecodePcRegion(visual.Textures, nativeMaterial.TexturePage, nativeMaterial.Clut, 0, 0, 256, 256, alternatePaletteShift: alternate ? (byte)0 : null);
-                    pages.Add((nativeMaterial.TexturePage, nativeMaterial.Clut, alternate), texture);
+                    texture = BattleActorTexturePages.GetPc(visual.Textures, nativeMaterial.TexturePage, nativeMaterial.Clut, alternate ? (byte)0 : null);
                 }
                 Vector2 textureSize = new(texture.Width, texture.Height);
                 Vector4 tint = new(face.Color.R / 128f, face.Color.G / 128f, face.Color.B / 128f, face.Color.A / 255f);
@@ -131,7 +128,6 @@ public static class CrossoverFf8BattleActorRenderer
     {
         ImmutableArray<(Vector3 A, Vector3 B, Vector3 C)>.Builder faces = ImmutableArray.CreateBuilder<(Vector3 A, Vector3 B, Vector3 C)>();
         ImmutableArray<NativeBattleForeignSurface>.Builder surfaces = ImmutableArray.CreateBuilder<NativeBattleForeignSurface>();
-        Dictionary<(ushort Page, ushort Clut), PixelImage> pages = [];
         ImmutableArray<Vector3>.Builder skeleton = ImmutableArray.CreateBuilder<Vector3>();
         ImmutableArray<(Vector3 Start, Vector3 End)>.Builder segments = ImmutableArray.CreateBuilder<(Vector3 Start, Vector3 End)>();
         NativeBattleGraphicsModel model = visual.Model;
@@ -158,12 +154,11 @@ public static class CrossoverFf8BattleActorRenderer
                 Vector3 a = vertices[face.Vertices[0]];
                 Vector3 b = vertices[face.Vertices[1]];
                 Vector3 c = vertices[face.Vertices[2]];
-                NativeBattleFaceMaterial? nativeMaterial = bodyOwner && visual.BodyTextures is { } binding ? NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial ?? throw new InvalidDataException("Mixed actor geometry requires its original material."), binding) : null;
+                NativeBattleFaceMaterial? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: false);
                 PixelImage texture = textures[face.Texture];
-                if (nativeMaterial is not null && !pages.TryGetValue((nativeMaterial.TexturePage, nativeMaterial.Clut), out texture!))
+                if (nativeMaterial is not null)
                 {
-                    texture = NativeBattleEffectTextureReader.DecodePcRegion(visual.Textures ?? throw new InvalidDataException("Mixed actor geometry requires its texture owner."), nativeMaterial.TexturePage, nativeMaterial.Clut, 0, 0, 256, 256);
-                    pages.Add((nativeMaterial.TexturePage, nativeMaterial.Clut), texture);
+                    texture = BattleActorTexturePages.GetPc(visual.Textures ?? throw new InvalidDataException("Mixed actor geometry requires its texture owner."), nativeMaterial.TexturePage, nativeMaterial.Clut);
                 }
                 Vector2 textureSize = new(texture.Width, texture.Height);
                 Vector4 tint = new(face.Color.R / 128f, face.Color.G / 128f, face.Color.B / 128f, face.Color.A / 255f);
@@ -194,6 +189,17 @@ public static class CrossoverFf8BattleActorRenderer
             GuestSurfaces = surfaces.ToImmutable(),
             Bones = segments.ToImmutable()
         };
+    }
+
+    private static NativeBattleFaceMaterial? BindTextureMaterial(BattleFace face, CrossoverFf8BattleActorVisual visual, bool bodyOwner, bool drawLinkedWeapon)
+    {
+        NativeBattleModelTextureBinding? slots = bodyOwner ? visual.BodyTextures : drawLinkedWeapon && visual.Textures is not null ? visual.Model.LinkedTextureSlots : null;
+        if (slots is not { } binding)
+        {
+            return null;
+        }
+        NativeBattleFaceMaterial material = face.NativeMaterial ?? throw new InvalidDataException(drawLinkedWeapon ? "Mixed source texture animation requires original polygon materials." : "Mixed actor geometry requires its original material.");
+        return NativeBattleFaceMaterialBinding.Apply507550(material, binding);
     }
 
     public static Vector3 EffectAnchor(CrossoverFf8BattleActorVisual visual)

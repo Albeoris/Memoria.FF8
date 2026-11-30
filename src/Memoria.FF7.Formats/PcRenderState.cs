@@ -4,6 +4,16 @@ public sealed record PcRenderState(uint Options, uint Features, uint ShadeMode, 
 {
     public static PcRenderState Read(ReadOnlySpan<byte> source)
     {
+        return Decode(source, default);
+    }
+
+    internal static PcRenderState ReadOwned(ReadOnlyMemory<byte> source)
+    {
+        return Decode(source.Span, source);
+    }
+
+    private static PcRenderState Decode(ReadOnlySpan<byte> source, ReadOnlyMemory<byte> raw)
+    {
         if (source.Length != 100)
         {
             throw new InvalidDataException("FF7 P render state requires exactly 100 bytes.");
@@ -23,6 +33,6 @@ public sealed record PcRenderState(uint Options, uint Features, uint ShadeMode, 
         uint blend = cursor.U32();
         uint z = cursor.U32();
         cursor.Seek(92);
-        return new PcRenderState(options, features, shade, ambient, sourceBlend, destinationBlend, alpha, blend, z, cursor.U32(), source.ToArray());
+        return new PcRenderState(options, features, shade, ambient, sourceBlend, destinationBlend, alpha, blend, z, cursor.U32(), raw.IsEmpty ? source.ToArray() : raw);
     }
 }

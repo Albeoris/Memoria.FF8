@@ -23,21 +23,33 @@ public static partial class NativeBattleEffectTextureReader
         pixelWords?.Validate();
         previous.Validate();
         current.Validate();
+        return HasSameRegionSource(previous.VramReadSource, current.VramReadSource, texturePage, clut, u, v, width, height, depth, pc: true, retainedPixelWords: pixelWords is not null, requireTail: true);
+    }
+
+    public static bool HasSameActorPageSource(NativeBattleVramReadSource previous, NativeBattleEffectTextureState current, ushort texturePage, ushort clut, bool pc)
+    {
+        current.Validate();
+        int depth = (texturePage >> 7) & 3;
+        return depth != 3 && HasSameRegionSource(previous, current.VramReadSource, texturePage, clut, 0, 0, 256, 256, depth, pc, retainedPixelWords: false, requireTail: false);
+    }
+
+    private static bool HasSameRegionSource(NativeBattleVramReadSource previous, NativeBattleVramReadSource current, ushort texturePage, ushort clut, int u, int v, int width, int height, int depth, bool pc, bool retainedPixelWords, bool requireTail)
+    {
         if (depth < 2)
         {
             int paletteX = (clut & 63) * 16;
             int paletteWords = depth == 0 ? 16 : 256;
-            int paletteOffset = 2 * (((clut & 0x7FFF) >> 6) * 1024 + paletteX);
-            if (paletteOffset > 1024 * 512 * 2 - paletteWords * 2)
+            int paletteOffset = 2 * (((pc ? clut & 0x7FFF : clut) >> 6) * 1024 + paletteX);
+            if ((!pc && paletteX + paletteWords > 1024) || paletteOffset > NativeBattleEffectArena.Length - paletteWords * 2)
             {
                 return false;
             }
-            if (!HasSameVramRange(previous, current, paletteOffset, paletteWords * 2))
+            if (!previous.HasSameSpan(current, paletteOffset, paletteWords * 2))
             {
                 return false;
             }
         }
-        if (pixelWords is not null)
+        if (retainedPixelWords)
         {
             return true;
         }
@@ -45,17 +57,21 @@ public static partial class NativeBattleEffectTextureReader
         int pageX = (texturePage & 15) * 64;
         int pageY = (texturePage & 16) * 16;
         int firstPixels = Math.Min(width, 256 - u);
+        int firstWord = u / pixelsPerWord;
+        int endWord = (u + firstPixels + pixelsPerWord - 1) / pixelsPerWord;
+        int wrappedWords = (width - firstPixels + pixelsPerWord - 1) / pixelsPerWord;
+        if (!pc && (pageX + endWord > 1024 || pageX + wrappedWords > 1024))
+        {
+            return false;
+        }
         for (int row = 0; row < height; row++)
         {
             int line = 2 * ((pageY + ((v + row) & 255)) * 1024 + pageX);
-            int firstWord = u / pixelsPerWord;
-            int endWord = (u + firstPixels + pixelsPerWord - 1) / pixelsPerWord;
-            if (!HasSameVramRange(previous, current, line + firstWord * 2, (endWord - firstWord) * 2))
+            if (!HasSameVramRange(previous, current, line + firstWord * 2, (endWord - firstWord) * 2, requireTail))
             {
                 return false;
             }
-            int wrappedWords = (width - firstPixels + pixelsPerWord - 1) / pixelsPerWord;
-            if (!HasSameVramRange(previous, current, line, wrappedWords * 2))
+            if (!HasSameVramRange(previous, current, line, wrappedWords * 2, requireTail))
             {
                 return false;
             }
@@ -63,31 +79,30 @@ public static partial class NativeBattleEffectTextureReader
         return true;
     }
 
-    private static bool HasSameVramRange(NativeBattleEffectTextureState previous, NativeBattleEffectTextureState current, int offset, int length)
+    private static bool HasSameVramRange(NativeBattleVramReadSource previous, NativeBattleVramReadSource current, int offset, int length, bool requireTail)
     {
         if (offset < 0 || length < 0 || offset > NativeBattleEffectArena.Length + NativeBattleEffectTextureState.PcPageReadTailLength - length)
         {
             throw new ArgumentOutOfRangeException(nameof(offset));
         }
-        bool tail = offset + length > NativeBattleEffectArena.Length;
-        if (ReferenceEquals(previous.VramPublicationIdentity, current.VramPublicationIdentity) && (!tail || previous.VramReadTail is not null && previous.VramReadTail == current.VramReadTail))
+        int vramLength = Math.Clamp(NativeBattleEffectArena.Length - offset, 0, length);
+        int tailLength = length - vramLength;
+        if (tailLength > 0 && requireTail && (previous.Tail is null || current.Tail is null))
+        {
+            throw new NotSupportedException("Native full-page capture reaches its unobserved trailing read window; explicitly migrate the standalone state.");
+        }
+        if (vramLength > 0 && !previous.HasSameSpan(current, offset, vramLength))
+        {
+            return false;
+        }
+        if (tailLength == 0)
         {
             return true;
         }
-        Span<byte> before = stackalloc byte[512];
-        Span<byte> after = stackalloc byte[512];
-        for (int copied = 0; copied < length;)
-        {
-            int count = Math.Min(before.Length, length - copied);
-            NativeBattlePcTextureWindowPixels.ReadSourceRow(previous, offset + copied, before[..count]);
-            NativeBattlePcTextureWindowPixels.ReadSourceRow(current, offset + copied, after[..count]);
-            if (!before[..count].SequenceEqual(after[..count]))
-            {
-                return false;
-            }
-            copied += count;
-        }
-        return true;
+        int tailOffset = offset + vramLength - NativeBattleEffectArena.Length;
+        return previous.Tail is { } before && current.Tail is { } after &&
+            tailOffset <= before.Length - tailLength && tailOffset <= after.Length - tailLength &&
+            (before == after || before.AsSpan(tailOffset, tailLength).SequenceEqual(after.AsSpan(tailOffset, tailLength)));
     }
 
     public static PixelImage DecodeRegion(NativeBattleEffectTextureState state, ushort texturePage, ushort clut, int u, int v, int width, int height)

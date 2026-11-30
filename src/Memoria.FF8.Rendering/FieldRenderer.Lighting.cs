@@ -330,24 +330,24 @@ public sealed partial class FieldRenderer
         }
     }
 
-    private void QueueLightingReceivers(List<(float Depth, Action Draw)> translucent)
+    private void QueueLightingReceivers()
     {
         foreach (WalkmeshTriangle receiver in nativeShadowReceiverDiagnostics)
         {
             if (authoredShadowReceivers.Count == 0)
             {
-                QueueLightingReceiverTriangle(translucent, receiver.A, receiver.B, receiver.C);
+                QueueLightingReceiverTriangle(receiver.A, receiver.B, receiver.C);
                 continue;
             }
-            QueueLightingReceiverPolygons(translucent, [receiver.A, receiver.B, receiver.C], authoredShadowReceivers.Count);
+            QueueLightingReceiverPolygons([receiver.A, receiver.B, receiver.C], authoredShadowReceivers.Count);
         }
         for (int index = 0; index < authoredShadowReceivers.Count; index++)
         {
-            QueueLightingReceiverPolygons(translucent, authoredShadowReceivers[index].Corners, index);
+            QueueLightingReceiverPolygons(authoredShadowReceivers[index].Corners, index);
         }
     }
 
-    private void QueueLightingReceiverPolygons(List<(float Depth, Action Draw)> translucent, Vector3[] polygon, int overlapCount)
+    private void QueueLightingReceiverPolygons(Vector3[] polygon, int overlapCount)
     {
         List<Vector3[]> polygons = [polygon];
         for (int index = 0; index < overlapCount && polygons.Count > 0; index++)
@@ -363,7 +363,7 @@ public sealed partial class FieldRenderer
             {
                 if (Vector3.Cross(clipped[index] - clipped[0], clipped[index + 1] - clipped[0]).LengthSquared() > 0.000001f)
                 {
-                    QueueLightingReceiverTriangle(translucent, clipped[0], clipped[index], clipped[index + 1]);
+                    QueueLightingReceiverTriangle(clipped[0], clipped[index], clipped[index + 1]);
                 }
             }
         }
@@ -392,7 +392,7 @@ public sealed partial class FieldRenderer
         return count;
     }
 
-    private void QueueLightingReceiverTriangle(List<(float Depth, Action Draw)> translucent, Vector3 worldA, Vector3 worldB, Vector3 worldC)
+    private void QueueLightingReceiverTriangle(Vector3 worldA, Vector3 worldB, Vector3 worldC)
     {
         ProjectedPoint a = ProjectFieldWorld(worldA);
         ProjectedPoint b = ProjectFieldWorld(worldB);
@@ -405,7 +405,7 @@ public sealed partial class FieldRenderer
         TriangleVertex va = GpuVertex(a, Vector2.Zero, Vector4.One, perspective: !OrthographicScene) with { WorldPosition = worldA };
         TriangleVertex vb = GpuVertex(b, Vector2.Zero, Vector4.One, perspective: !OrthographicScene) with { WorldPosition = worldB };
         TriangleVertex vc = GpuVertex(c, Vector2.Zero, Vector4.One, perspective: !OrthographicScene) with { WorldPosition = worldC };
-        translucent.Add((MathF.Floor((a.Depth + b.Depth + c.Depth) / 12) * 4, () => TriangleRenderer!.Draw(va, vb, vc, material)));
+        QueueDraw(deferredGpuTriangles, MathF.Floor((a.Depth + b.Depth + c.Depth) / 12) * 4, new(va, vb, vc, material));
     }
 
     private sealed record LitActorPose(Vector3[] World, Vector3[][] Normals);

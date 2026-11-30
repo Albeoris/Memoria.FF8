@@ -114,11 +114,8 @@ public sealed partial class Ff7FieldRenderer
     private readonly IReadOnlyDictionary<int, Ff7FieldModelResources> models;
     private readonly Ff7ProjectionDepth projection;
     private readonly IFf7ActorAppearance? appearance;
-    private PcFieldTile[]? backgroundTiles;
-    private Dictionary<PcFieldTile, BackgroundAtlasRegion> backgroundAtlas = [];
-    private long paletteVersion;
-    private IReadOnlyList<ushort[]>? paletteRows;
     private readonly Dictionary<(PcPolygonModel Model, int Group), int[]> modelNormalBindings = [];
+    private Vector3[] posedPartProjection = [];
     private readonly Dictionary<PcTexture, PixelImage> modelImages = new(ReferenceEqualityComparer.Instance);
 
     public Ff7FieldRenderer(Ff7FieldResources field, IReadOnlyDictionary<int, Ff7FieldModelResources> models, Ff7ProjectionDepth projection, IFf7ActorAppearance? appearance = null)
@@ -210,82 +207,6 @@ public sealed partial class Ff7FieldRenderer
         return Ff7FieldPoseSampler.Sample(resources, animation, new(checked(frameIndex * 16)), nativeTranslationScale).Bones;
     }
 
-    private void PrepareBackground(Ff7FieldRenderFrame frame)
-    {
-        IReadOnlyList<ushort[]>? liveRows = frame.PaletteRows is { Count: > 0 } ? frame.PaletteRows : null;
-        bool samePalette = backgroundTiles is not null && ReferenceEquals(paletteRows, liveRows) && (liveRows is null || paletteVersion == frame.PaletteVersion);
-        backgroundTiles ??= field.Background.Layers.SelectMany(layer => layer).OrderBy(tile => tile.UsesFxPage).ToArray();
-        if (samePalette && Array.TrueForAll(backgroundTiles, tile => !IsVisible(tile, frame) || backgroundAtlas.ContainsKey(tile)))
-        {
-            return;
-        }
-
-        PcFieldPalettes palettes = field.Palettes;
-        if (liveRows is not null)
-        {
-            if (liveRows.Count != palettes.Palettes.Count || liveRows.Any(row => row.Length != palettes.ColorsPerPalette))
-            {
-                throw new InvalidDataException("FFVII presented palette dimensions differ from the selected field.");
-            }
-            palettes = palettes with { Palettes = liveRows };
-        }
-
-        // Pack tiles in submission order within each pass so adjacent tiles can
-        // batch without changing native equal-depth or blend ordering.
-        // Decode a conditional tile only when its native visibility first admits it.
-        PcFieldTile[] tiles = Array.FindAll(backgroundTiles, tile => IsVisible(tile, frame) || samePalette && backgroundAtlas.ContainsKey(tile));
-        PixelImage[] images = Array.ConvertAll(tiles, tile => DecodeTile(field.Background, palettes, tile, liveRows is not null));
-        Dictionary<PixelImage, BackgroundAtlasRegion> regions = BackgroundTextureAtlas.Build(images);
-        Dictionary<PcFieldTile, BackgroundAtlasRegion> atlas = new(tiles.Length);
-        for (int index = 0; index < tiles.Length; index++)
-        {
-            atlas.Add(tiles[index], regions[images[index]]);
-        }
-
-        backgroundAtlas = atlas;
-        paletteRows = liveRows;
-        paletteVersion = frame.PaletteVersion;
-    }
-
-    private static bool IsVisible(PcFieldTile tile, Ff7FieldRenderFrame frame)
-    {
-        return tile.Layer == 0 || tile.State == 0 || (frame.BackgroundParameters[tile.Parameter] & tile.State) != 0;
-    }
-
-    private void DrawBackground(ITriangleRenderer renderer, int width, int height, Ff7FieldRenderFrame frame, bool blended)
-    {
-        foreach (PcFieldTile tile in field.Background.Layers.SelectMany(layer => layer))
-        {
-            if (tile.UsesFxPage != blended || !IsVisible(tile, frame))
-            {
-                continue;
-            }
-            BackgroundAtlasRegion region = backgroundAtlas[tile];
-            float z = tile.Layer switch
-            {
-                0 => 0.9997f,
-                2 => frame.Layer2Depth >= 4095 ? 0.9998f : projection.ProjectBackground(frame.Layer2Depth),
-                3 => projection.ProjectBackground(frame.Layer3Depth),
-                _ => tile.Z / 10000000f
-            };
-            if (!float.IsFinite(z) || z < 0 || z > 1)
-            {
-                throw new InvalidDataException($"FF7 tile {tile.Layer}/{tile.Index} has invalid persisted normalized depth.");
-            }
-            TriangleBlend blend = blended ? tile.BlendMode switch
-            {
-                0 => TriangleBlend.HalfAdd,
-                1 => TriangleBlend.Add,
-                2 => TriangleBlend.Subtract,
-                3 => TriangleBlend.QuarterAdd,
-                _ => throw new NotSupportedException($"FF7 tile blend {tile.BlendMode} is unsupported.")
-            } : TriangleBlend.Replace;
-            TriangleMaterial material = TriangleSamplingProfile.PixelExact.Apply(new(region.Image, blend, TriangleDepthComparison.LessEqual, !blended) { PreserveTargetAlpha = false, ClipRectangle = FieldClip(width, height) });
-            Vector2 origin = BackgroundTileOrigin(tile, frame);
-            TrianglePrimitives.Quad(renderer, FieldPoint(origin, width, height), new Vector2(tile.PixelSize * (height / 240f)), z, FieldColor(frame), material, region.End, region.Start, pointSampleRectangle: true);
-        }
-    }
-
     private void DrawActor(ITriangleRenderer renderer, int width, int height, Ff7FieldRenderFrame frame, Ff7ActorVisual actor, Ff7ModelMaterialState currentState, ref TriangleMaterial? lastActorMaterial)
     {
         PcFieldCamera selectedCamera = frame.CameraOverride ?? field.Cameras[frame.CameraIndex];
@@ -362,6 +283,14 @@ public sealed partial class Ff7FieldRenderer
             PcPolygonModel model = part.Polygon;
             Matrix4x4 transform = bones[part.BoneIndex] * actorTransform;
             Matrix4x4 normalTransform = bones[part.BoneIndex] * actorNormalTransform;
+            if (model.Vertices.Count > posedPartProjection.Length)
+            {
+                posedPartProjection = new Vector3[model.Vertices.Count];
+            }
+            for (int vertex = 0; vertex < model.Vertices.Count; vertex++)
+            {
+                posedPartProjection[vertex] = Project(Vector3.Transform(model.Vertices[vertex], transform), camera, frame.CameraOffsetPixels);
+            }
             for (int groupIndex = 0; groupIndex < model.Groups.Count; groupIndex++)
             {
                 PcModelGroup group = model.Groups[groupIndex];
@@ -374,7 +303,7 @@ public sealed partial class Ff7FieldRenderer
                 {
                     throw new NotSupportedException("Native closed eyes require the original model eye-resource binding.");
                 }
-                PcRenderState state = alternate is null ? PcRenderState.Read(model.RenderStates[groupIndex].Span) : Ff7FieldEyeResources.AlternateMaterial;
+                PcRenderState state = alternate is null ? model.GetRenderState(groupIndex) : Ff7FieldEyeResources.AlternateMaterial;
                 PixelImage? texture = null;
                 if (group.TexturesUsed != 0)
                 {
@@ -385,7 +314,7 @@ public sealed partial class Ff7FieldRenderer
                     PcTexture tex = alternate ?? part.Textures[group.TextureNumber];
                     if (!modelImages.TryGetValue(tex, out texture))
                     {
-                        texture = DecodeTexture(tex);
+                        texture = Ff7TextureDecoder.Decode(tex);
                         modelImages.Add(tex, texture);
                     }
                 }
@@ -402,7 +331,7 @@ public sealed partial class Ff7FieldRenderer
                     TriangleVertex Vertex(int local)
                     {
                         int vertex = group.VertexStart + local;
-                        Vector3 position = Project(Vector3.Transform(model.Vertices[vertex], transform), camera, frame.CameraOffsetPixels);
+                        Vector3 position = posedPartProjection[vertex];
                         Vector2 uv = texture is null ? Vector2.Zero : model.TextureCoordinates[group.TextureCoordinateStart + local];
                         uint originalColor = vertex < model.VertexColors.Count ? model.VertexColors[vertex] : uint.MaxValue;
                         int normalIndex = normalBindings[local];
@@ -494,32 +423,7 @@ public sealed partial class Ff7FieldRenderer
 
     public static PixelImage DecodeTexture(PcTexture texture, bool useColorKey = false, int? paletteOverride = null)
     {
-        if (texture.RenderInfo.UsePaletteColorKey != 0)
-        {
-            throw new NotSupportedException("FF7 TEX per-palette color keys require their original selected-palette contract.");
-        }
-        if (texture.BytesPerPixel is not (1 or 4) || texture.BytesPerPixel == 1 && texture.Palettes.Count == 0)
-        {
-            throw new NotSupportedException("FF7 model texture requires the admitted indexed8 or BGRA32 profile.");
-        }
-        int palette = paletteOverride ?? checked((int)texture.RenderInfo.PaletteIndex);
-        if (texture.BytesPerPixel == 1 && (texture.RenderInfo.UsePalette == 0 || texture.RenderInfo.BitsPerIndex != 8 || (uint)palette >= texture.Palettes.Count))
-        {
-            throw new NotSupportedException("FF7 indexed texture has an unsupported selected-palette or index-width contract.");
-        }
-        PixelImage image = new(texture.Width, texture.Height);
-        bool keyed = useColorKey && texture.BytesPerPixel == 1 && texture.RenderInfo.ColorKey != 0;
-        ReadOnlySpan<byte> bytes = texture.Pixels.Span;
-        for (int i = 0; i < image.Pixels.Length; i++)
-        {
-            uint color = texture.BytesPerPixel == 1 ? texture.Palettes[palette][bytes[i]] : System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(bytes[(i * 4)..]);
-            if (keyed && bytes[i] == 0)
-            {
-                color = 0;
-            }
-            image.Pixels[i] = new Rgba32((byte)(color >> 16), (byte)(color >> 8), (byte)color, (byte)(color >> 24));
-        }
-        return image;
+        return Ff7TextureDecoder.Decode(texture, useColorKey, paletteOverride);
     }
 
     internal static Matrix4x4 Rotate(Vector3 degrees)

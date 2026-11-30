@@ -198,87 +198,83 @@ public sealed partial class FieldRenderer
             MemoryMarshal.Cast<byte, Rgba32>(pixels.AsSpan()).Fill(ClearColor);
             Array.Fill(depth, float.PositiveInfinity);
         }
-        PrepareLighting(preparedActors);
-        List<(float Depth, Action Draw)> translucent = [];
-        DrawCustomScene(translucent, backdrop: true);
-        if (translucent.Count > 0)
+        try
         {
-            foreach (var primitive in translucent.OrderByDescending(primitive => primitive.Depth))
+            PrepareLighting(preparedActors);
+            DrawCustomScene(backdrop: true);
+            FlushDeferredDraws();
+            QueueLightingReceivers();
+            visibleBackground.Clear();
+            foreach (int head in backgroundDepthHeads)
             {
-                primitive.Draw();
+                for (int index = head; index >= 0; index = renderBackground[index].PreviousAtDepth)
+                {
+                    TileRaster raster = renderBackground[index];
+                    BackgroundTile tile = raster.Tile;
+                    int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
+                    bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
+                    if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
+                    {
+                        selected = tileVisible;
+                    }
+                    if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
+                    {
+                        selected = overrideVisible;
+                    }
+                    if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
+                    {
+                        continue;
+                    }
+                    visibleBackground.Add(raster);
+                }
             }
-            translucent.Clear();
-        }
-        QueueLightingReceivers(translucent);
-        visibleBackground.Clear();
-        foreach (int head in backgroundDepthHeads)
-        {
-            for (int index = head; index >= 0; index = renderBackground[index].PreviousAtDepth)
+            PrepareSubtractivePalettes(visibleBackground);
+            foreach (TileRaster raster in visibleBackground)
             {
-                TileRaster raster = renderBackground[index];
                 BackgroundTile tile = raster.Tile;
-                int state = backgroundStates.GetValueOrDefault(tile.AnimationId, -1);
-                bool selected = tile.Draw && (tile.AnimationId == 255 || tile.AnimationState == state);
-                if (backgroundTileVisibility?.TryGetValue(tile, out bool tileVisible) == true)
+                if (InspectionCamera is not null)
                 {
-                    selected = tileVisible;
-                }
-                if (backgroundVisibility?.TryGetValue(new(tile.Layer, tile.AnimationId, tile.AnimationState), out bool overrideVisible) == true)
-                {
-                    selected = overrideVisible;
-                }
-                if (!ShouldDrawBackgroundTiles || !backgroundVisible || hiddenBackgroundModules?.Contains(tile.AnimationId) == true || !selected)
-                {
+                    DrawInspectionBackdropTile(raster);
                     continue;
                 }
-                visibleBackground.Add(raster);
+                DrawTile(raster);
+                if (tile.Blend && tile.BlendMode != MapBlendMode.None)
+                {
+                    QueueDraw(deferredTiles, tile.Z * 4f, raster);
+                }
             }
-        }
-        PrepareSubtractivePalettes(visibleBackground);
-        foreach (TileRaster raster in visibleBackground)
-        {
-            BackgroundTile tile = raster.Tile;
-            if (InspectionCamera is not null)
+            DrawCustomScene(backdrop: false);
+            foreach (ActorVisual actor in preparedActors)
             {
-                DrawInspectionBackdropTile(raster, translucent);
-                continue;
+                if (actor.Visible && (uint)actor.ModelId < field.Models.Count)
+                {
+                    DrawActorShadow(actor);
+                    DrawActor(actor);
+                }
             }
-            DrawTile(raster);
-            if (tile.Blend && tile.BlendMode != MapBlendMode.None)
+            if (cardMarkers is { Count: > 0 })
             {
-                translucent.Add((raster.Tile.Z * 4f, () => DrawTile(raster, translucentPass: true)));
+                DrawCardMarkers(preparedActors, cardMarkers, elapsed);
             }
-        }
-        DrawCustomScene(translucent, backdrop: false);
-        foreach (ActorVisual actor in preparedActors)
-        {
-            if (actor.Visible && (uint)actor.ModelId < field.Models.Count)
+            PrepareFieldParticles(fieldParticles, fieldParticleTexture, fieldParticleBlend);
+            PrepareDrawPointParticles(drawPointParticles, drawPointParticleTables, drawPointDisplayMask, revealHiddenDrawPoint, drawPointBlend);
+            // Native45D080 draws opaque primitives before the translucent pass.
+            // STP texels test the completed opaque/model depth without writing it.
+            FlushDeferredDraws();
+            foreach (DeferredSpark spark in revealedSparks)
             {
-                DrawActorShadow(actor, translucent);
-                DrawActor(actor, translucent);
+                DrawSpark(spark, revealed: true);
+            }
+            if (TriangleRenderer is not null)
+            {
+                DrawGpuFade(presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)));
+                TriangleRenderer.End();
             }
         }
-        if (cardMarkers is { Count: > 0 })
+        finally
         {
-            DrawCardMarkers(preparedActors, cardMarkers, elapsed);
-        }
-        PrepareFieldParticles(fieldParticles, fieldParticleTexture, translucent, fieldParticleBlend);
-        List<Action> revealedPoints = [];
-        PrepareDrawPointParticles(drawPointParticles, drawPointParticleTables, drawPointDisplayMask, translucent, revealedPoints, revealHiddenDrawPoint, drawPointBlend);
-        // Native45D080 draws opaque primitives before the translucent pass.
-        // STP texels test the completed opaque/model depth without writing it.
-        foreach (var primitive in translucent.OrderByDescending(primitive => primitive.Depth))
-        {
-            primitive.Draw();
-        }
-        foreach (Action draw in revealedPoints)
-        {
-            draw();
-        }
-        if (TriangleRenderer is not null)
-        {
-            DrawGpuFade(presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)));
-            TriangleRenderer.End();
+            ClearDeferredDraws();
+            revealedSparks.Clear();
         }
         return pixels;
     }
@@ -564,7 +560,7 @@ public sealed partial class FieldRenderer
         public Vector4 Clip { get; init; }
     }
 
-    private void DrawActor(ActorVisual actor, List<(float Depth, Action Draw)> translucent)
+    private void DrawActor(ActorVisual actor)
     {
         FieldModel model = field.Models[actor.ModelId];
         if (model.Bones.Count == 0)
@@ -610,19 +606,19 @@ public sealed partial class FieldRenderer
                 }
                 continue;
             }
-            DrawModelTriangle(projected[face.Vertices[0]], projected[face.Vertices[1]], projected[face.Vertices[2]], face.TextureCoordinates[0] * textureScale, face.TextureCoordinates[1] * textureScale, face.TextureCoordinates[2] * textureScale, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, transparent, translucent, projected[face.Vertices[0]].Depth, face.VertexColors?[0], face.VertexColors?[1], face.VertexColors?[2]);
+            DrawModelTriangle(projected[face.Vertices[0]], projected[face.Vertices[1]], projected[face.Vertices[2]], face.TextureCoordinates[0] * textureScale, face.TextureCoordinates[1] * textureScale, face.TextureCoordinates[2] * textureScale, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, transparent, projected[face.Vertices[0]].Depth, face.VertexColors?[0], face.VertexColors?[1], face.VertexColors?[2]);
             if (face.Quad)
             {
-                DrawModelTriangle(projected[face.Vertices[1]], projected[face.Vertices[3]], projected[face.Vertices[2]], face.TextureCoordinates[1] * textureScale, face.TextureCoordinates[3] * textureScale, face.TextureCoordinates[2] * textureScale, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, transparent, translucent, projected[face.Vertices[0]].Depth, face.VertexColors?[1], face.VertexColors?[3], face.VertexColors?[2]);
+                DrawModelTriangle(projected[face.Vertices[1]], projected[face.Vertices[3]], projected[face.Vertices[2]], face.TextureCoordinates[1] * textureScale, face.TextureCoordinates[3] * textureScale, face.TextureCoordinates[2] * textureScale, texture, actor.PresentationPolygonColor ?? actor.PolygonColor!.Value, transparent, projected[face.Vertices[0]].Depth, face.VertexColors?[1], face.VertexColors?[3], face.VertexColors?[2]);
             }
         }
     }
 
-    private void DrawModelTriangle(ProjectedPoint a, ProjectedPoint b, ProjectedPoint c, Vector2 uvA, Vector2 uvB, Vector2 uvC, PixelImage texture, Vector3 polygonColor, bool transparent, List<(float Depth, Action Draw)> translucent, float orderingDepth, Vector4? colorA = null, Vector4? colorB = null, Vector4? colorC = null)
+    private void DrawModelTriangle(ProjectedPoint a, ProjectedPoint b, ProjectedPoint c, Vector2 uvA, Vector2 uvB, Vector2 uvC, PixelImage texture, Vector3 polygonColor, bool transparent, float orderingDepth, Vector4? colorA = null, Vector4? colorB = null, Vector4? colorC = null)
     {
         if (transparent)
         {
-            QueueTranslucentModelTriangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, translucent, orderingDepth, colorA, colorB, colorC);
+            QueueTranslucentModelTriangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, orderingDepth, colorA, colorB, colorC);
         }
         else
         {
@@ -630,11 +626,11 @@ public sealed partial class FieldRenderer
         }
     }
 
-    private void QueueTranslucentModelTriangle(ProjectedPoint a, ProjectedPoint b, ProjectedPoint c, Vector2 uvA, Vector2 uvB, Vector2 uvC, PixelImage texture, Vector3 polygonColor, List<(float Depth, Action Draw)> translucent, float orderingDepth, Vector4? colorA, Vector4? colorB, Vector4? colorC)
+    private void QueueTranslucentModelTriangle(ProjectedPoint a, ProjectedPoint b, ProjectedPoint c, Vector2 uvA, Vector2 uvB, Vector2 uvC, PixelImage texture, Vector3 polygonColor, float orderingDepth, Vector4? colorA, Vector4? colorB, Vector4? colorC)
     {
         // Native 532A40 selects ABR1 and sets STP on every nonzero model CLUT entry.
         // 45D080 traverses the shared ordering table again after all opaque drawing.
-        translucent.Add((MathF.Floor(orderingDepth / 4) * 4, () => Triangle(a, b, c, uvA, uvB, uvC, texture, polygonColor, true, colorA, colorB, colorC)));
+        QueueDraw(deferredModelTriangles, MathF.Floor(orderingDepth / 4) * 4, new(a, b, c, uvA, uvB, uvC, texture, polygonColor, colorA, colorB, colorC));
     }
 
     private ProjectedPoint ToViewport(ProjectedPoint point)

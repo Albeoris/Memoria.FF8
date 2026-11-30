@@ -16,7 +16,7 @@ public sealed partial class FieldRenderer
 
     public bool NativeFieldShadows { get; set; } = true;
 
-    private void DrawActorShadow(ActorVisual actor, List<(float Depth, Action Draw)> translucent)
+    private void DrawActorShadow(ActorVisual actor)
     {
         if (!NativeFieldShadows)
         {
@@ -77,7 +77,7 @@ public sealed partial class FieldRenderer
             ProjectedPoint b = edge[index];
             ProjectedPoint c = edge[(index + 1) & 7];
             // Native opcode 0x32 joins the translucent OT pass; its three stored depths are independent of the OT bucket.
-            translucent.Add((orderingDepth, () => DrawShadowTriangle(middle, b, c, level)));
+            QueueDraw(deferredShadowTriangles, orderingDepth, new(middle, b, c, level));
         }
     }
 

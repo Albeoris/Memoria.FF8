@@ -17,7 +17,7 @@ public sealed partial class Ff7FieldRenderer
             PcTexture texture = field.WaterSplashTextures[splash.TextureIndex];
             if (!modelImages.TryGetValue(texture, out PixelImage? image))
             {
-                image = DecodeTexture(texture, useColorKey: true);
+                image = Ff7TextureDecoder.Decode(texture, useColorKey: true);
                 modelImages.Add(texture, image);
             }
             TriangleSampler inheritedSampler = lastActorMaterial?.Sampler ?? precedingState.Sampler;

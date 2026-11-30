@@ -71,6 +71,47 @@ internal sealed class NativeBattleVramVersion
         return (ushort)(ReadByte(offset) | ReadByte(offset + 1) << 8);
     }
 
+    internal bool HasSameSpan(NativeBattleVramVersion other, int offset, int length)
+    {
+        if (offset < 0 || length < 0 || offset > NativeBattleEffectArena.Length - length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(offset));
+        }
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+        Span<byte> before = stackalloc byte[PageLength];
+        Span<byte> after = stackalloc byte[PageLength];
+        while (length > 0)
+        {
+            int index = offset / PageLength;
+            int start = offset % PageLength;
+            int count = Math.Min(length, PageLength - start);
+            pages.TryGetValue(index, out ImmutableArray<byte> first);
+            other.pages.TryGetValue(index, out ImmutableArray<byte> second);
+            if (!first.IsDefault && !second.IsDefault)
+            {
+                if (first != second && !first.AsSpan(start, count).SequenceEqual(second.AsSpan(start, count)))
+                {
+                    return false;
+                }
+            }
+            else if (first != second || initial != other.initial)
+            {
+                ReadInto(offset, before[..count]);
+                other.ReadInto(offset, after[..count]);
+                if (!before[..count].SequenceEqual(after[..count]))
+                {
+                    return false;
+                }
+            }
+            offset += count;
+            length -= count;
+        }
+        return true;
+    }
+
     private byte ReadByte(int offset)
     {
         if (pages.TryGetValue(offset / PageLength, out ImmutableArray<byte> page))

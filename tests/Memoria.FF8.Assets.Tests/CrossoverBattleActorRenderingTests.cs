@@ -103,6 +103,37 @@ public sealed class CrossoverBattleActorRenderingTests(ITestOutputHelper output)
         Assert.Contains(GuestTriangles(standing), triangle => triangle.A.X is >= 0 and < 320 && triangle.A.Y is >= 0 and < 240);
         output.WriteLine($"Stage triangles {arenaOnly.Triangles.Count}; guest triangles {GuestTriangles(standing).Count()}");
 
+        NativeBattleModelTextureLoad bodyLoad = NativeBattleModelTextures.Prepare507400(resource.BodyTexturePack!, 0);
+        NativeBattleModelTextureLoad weaponLoad = NativeBattleModelTextures.Prepare507400(resource.LinkedTexturePack!, bodyLoad.AllocatedSlots);
+        NativeBattleEffectTextureState textures = NativeBattleModelTextures.Enqueue507400(NativeBattleModelTextures.Enqueue507400(NativeBattleEffectTextureState.FromColdProcess(), bodyLoad), weaponLoad).Drain505D20().State;
+        CrossoverFf8BattleActorVisual animated = guest with { BodyTextures = bodyLoad.Binding, Textures = textures, Model = model with { LinkedTextureSlots = weaponLoad.Binding } };
+        Capture animatedDraw = Render(animated);
+        Capture repeatedDraw = Render(animated);
+        Assert.Equal(animatedDraw.Triangles, repeatedDraw.Triangles);
+        PixelImage?[] capturedTextures = CrossoverFf8BattleActorRenderer.CaptureActorGeometry(animated).GuestSurfaces.Select(surface => Assert.IsType<NativeBattleForeignRenderMaterial>(surface.Material).Material.Texture).ToArray();
+        Assert.Contains(capturedTextures, texture => texture is not null && !body.Textures.Contains(texture) && animatedDraw.Triangles.Any(triangle => ReferenceEquals(texture, triangle.Texture)));
+        Assert.Contains(capturedTextures, texture => weapon.Textures.Any(original => ReferenceEquals(original, texture)));
+        PixelImage[] linkedPages = (weapon.NativeControlMeshes ?? weapon.Meshes).SelectMany(mesh => mesh.Faces)
+            .Select(face => NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial!, weaponLoad.Binding))
+            .Select(material => BattleActorTexturePages.GetPc(textures, material.TexturePage, material.Clut)).Distinct().ToArray();
+        Assert.Contains(animatedDraw.Triangles, triangle => linkedPages.Any(image => ReferenceEquals(image, triangle.Texture)));
+        Assert.DoesNotContain(capturedTextures, texture => linkedPages.Any(image => ReferenceEquals(image, texture)));
+
+        BattleModel subtractiveBody = body with
+        {
+            NativeControlMeshes = (body.NativeControlMeshes ?? body.Meshes).Select(mesh => mesh with
+            {
+                Faces = mesh.Faces.Select(face => face with { NativeMaterial = face.NativeMaterial! with { TexturePage = (ushort)((face.NativeMaterial.TexturePage & ~0x60) | 0x40) } }).ToArray()
+            }).ToArray()
+        };
+        CrossoverFf8BattleActorVisual recolored = animated with { Body = subtractiveBody, NativeColor = new(0x024080C0) };
+        PixelImage[] subtractivePages = subtractiveBody.NativeControlMeshes.SelectMany(mesh => mesh.Faces)
+            .Select(face => NativeBattleFaceMaterialBinding.Apply507550(face.NativeMaterial!, bodyLoad.Binding))
+            .Select(material => BattleActorTexturePages.GetPc(textures, material.TexturePage, material.Clut, alternatePaletteShift: 0)).Distinct().ToArray();
+        Assert.Contains(Render(recolored).Triangles, triangle => subtractivePages.Any(image => ReferenceEquals(image, triangle.Texture)));
+        Assert.All(CrossoverFf8BattleActorRenderer.CaptureActorGeometry(recolored).GuestSurfaces, surface =>
+            Assert.DoesNotContain(subtractivePages, image => ReferenceEquals(image, Assert.IsType<NativeBattleForeignRenderMaterial>(surface.Material).Material.Texture)));
+
         model = NativeBattleGraphicsModels.SelectSequence(model, game.ReadNativeBattleCommandSequences()[1]);
         NativeBattleAuxiliaryState auxiliary = NativeBattleAuxiliaryState.Clear();
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess();

@@ -339,7 +339,7 @@ public sealed partial class FieldRenderer
         };
     }
 
-    private void DrawCustomScene(List<(float Depth, Action Draw)> translucent, bool backdrop)
+    private void DrawCustomScene(bool backdrop)
     {
         foreach (SceneTriangle triangle in customSceneTriangles)
         {
@@ -383,7 +383,7 @@ public sealed partial class FieldRenderer
             if (receiverProxy)
             {
                 TriangleMaterial proxy = material with { Blend = TriangleBlend.Alpha, DepthComparison = TriangleDepthComparison.Equal };
-                translucent.Add((sortDepth, () => TriangleRenderer!.Draw(triangle.A, triangle.B, triangle.C, proxy)));
+                QueueDraw(deferredGpuTriangles, sortDepth, new(triangle.A, triangle.B, triangle.C, proxy));
                 continue;
             }
             if (coverage != SceneAlphaCoverage.Blend)
@@ -393,7 +393,7 @@ public sealed partial class FieldRenderer
             if (coverage is SceneAlphaCoverage.OpaqueCore or SceneAlphaCoverage.Blend && material.ColorWrite)
             {
                 TriangleMaterial fractional = material with { SceneCoverage = coverage == SceneAlphaCoverage.Blend ? coverage : SceneAlphaCoverage.Fractional, Blend = TriangleBlend.Alpha, DepthWrite = false };
-                translucent.Add((sortDepth, () => TriangleRenderer!.Draw(triangle.A, triangle.B, triangle.C, fractional)));
+                QueueDraw(deferredGpuTriangles, sortDepth, new(triangle.A, triangle.B, triangle.C, fractional));
             }
         }
     }

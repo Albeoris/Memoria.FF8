@@ -8,4 +8,7 @@
     <ProjectReference Include="../Memoria.FF7.Formats/Memoria.FF7.Formats.csproj" />
     <ProjectReference Include="../Memoria.FF7.Resources/Memoria.FF7.Resources.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Memoria.FF8.Assets.Tests" />
+  </ItemGroup>
 </Project>
