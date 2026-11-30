@@ -54,9 +54,21 @@ public sealed class NativeBattleReflectResourcesTests
             Assert.All(ordering.Proxies, proxy => Assert.Equal("2523C98", proxy.Packet.Bank));
             if (tick == 21)
             {
-                string json = NativeBattleSnapshotJson.Serialize(frame);
+                NativeBattleReflectFrame before = frame;
+                string json = NativeBattleSnapshotJson.Serialize(before);
                 frame = NativeBattleSnapshotJson.Deserialize<NativeBattleReflectFrame>(json)!;
                 Assert.Equal(json, NativeBattleSnapshotJson.Serialize(frame));
+                Assert.Null(frame.Effect.Parameters);
+                // Component JSON omits live references. Rebind the typed owners retained by the enclosing fixture.
+                for (int slot = 0; slot < before.Effect.Pools[1].Slots.Length; slot++)
+                {
+                    NativeBattleTaskSnapshotData retained = before.Effect.Pools[1].Slots[slot].ExportSnapshotData();
+                    foreach ((int offset, BattleExecutionReferenceEntry entry) in retained.ExecutionReferences)
+                    {
+                        frame.Effect.Pools[1].Slots[slot].WriteExecutionReference(offset, entry.Width, entry.Reference, retained.ReadExecutionEncoding(offset, entry.Width));
+                    }
+                }
+                frame = frame with { Effect = frame.Effect with { Parameters = before.Effect.Parameters } };
             }
             if (tick < expectedTicks)
             {
