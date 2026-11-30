@@ -25,7 +25,16 @@ internal static class LauncherDialogs
 
     public static Window Create(string title, string message, bool confirmation, string? confirmLabel = null)
     {
-        Window dialog = new() { Title = title, Width = 540, SizeToContent = SizeToContent.Height, MaxHeight = 720, WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = true };
+        Window dialog = new()
+        {
+            Title = title,
+            Width = 480,
+            SizeToContent = SizeToContent.Height,
+            MaxHeight = 720,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            CanResize = false,
+            CanMinimize = false
+        };
         StackPanel content = new() { Margin = new Thickness(24), Spacing = 20 };
         content.Children.Add(new ScrollViewer { MaxHeight = 540, Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap } });
         StackPanel buttons = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 12 };
