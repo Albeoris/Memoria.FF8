@@ -21,7 +21,8 @@ internal static class NativeSnowboardModuleOriginalTests
         long generation = session.FieldGeneration;
         long fieldTick = session.Machine.Tick;
         using Ff7AutoPlayPolicy policy = new(session, (key, _) => "memory:" + key);
-        Ff7AutoPlayController controller = new(session, policy.ChooseInput, advanceTick: () => session.AdvanceTick(advanceClock: false), chooseDialogueSelection: policy.ChooseDialogueSelection, hasReachedGoal: () => session.FieldGeneration != generation, readPlanningProgress: () => policy.WorkProgress, readFrontierProgress: () => policy.FrontierProgress);
+        Ff7SessionSave? checkpoint = null;
+        Ff7AutoPlayController controller = new(session, policy.ChooseInput, checkpoint: snapshot => checkpoint = snapshot, advanceTick: () => session.AdvanceTick(advanceClock: false), chooseDialogueSelection: policy.ChooseDialogueSelection, hasReachedGoal: () => session.FieldGeneration != generation, readPlanningProgress: () => policy.WorkProgress, readFrontierProgress: () => policy.FrontierProgress);
         controller.Start();
         Stopwatch timer = Stopwatch.StartNew();
         bool active = false;
@@ -36,6 +37,31 @@ internal static class NativeSnowboardModuleOriginalTests
                 if (!active && session.Machine.Capture().Entities[request.Entity].ProgramCounter != request.ProgramCounter)
                 {
                     throw new InvalidOperationException("The native snowboard field request changed its suspended opcode boundary.");
+                }
+                if (!active)
+                {
+                    if (session.CanCaptureSnapshot || session.CanCaptureCheckpoint)
+                    {
+                        throw new InvalidOperationException("The active snowboard admitted a standalone snapshot.");
+                    }
+                    try
+                    {
+                        _ = session.Capture();
+                        throw new InvalidDataException("Active snowboard capture did not reject the in-flight owner.");
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // The structural capture API and checkpoint eligibility match.
+                    }
+
+                    long tick = snowboard.Frame.Tick;
+                    controller.Pause();
+                    controller.Advance(1);
+                    if (snowboard.Frame.Tick != tick || checkpoint is not { Process.GlobalCommand: Ff7GlobalCommand.Minigame } || checkpoint.FieldGeneration != generation || checkpoint.Vm.Tick != fieldTick || checkpoint.Vm.PendingRequests?.Contains(request) != true)
+                    {
+                        throw new InvalidOperationException("Pausing the active snowboard lost the real, suspended pre-entry checkpoint.");
+                    }
+                    controller.Resume();
                 }
                 active = true;
                 route = snowboard.Course;

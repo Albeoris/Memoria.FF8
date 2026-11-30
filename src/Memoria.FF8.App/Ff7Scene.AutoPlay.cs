@@ -86,7 +86,9 @@ internal sealed partial class Ff7Scene
     private void SaveAutoPlayCheckpoint(Ff7SessionSave state)
     {
         string path = autoPlayCheckpointPath ?? throw new InvalidOperationException("Automatic play requires its host checkpoint destination.");
-        AutoPlayCheckpoint.Save(path, () => envelope with { ActiveGame = SessionGame.Ff7, Ff7 = state with { AudioPresentation = CaptureAudioPresentation() } }, CombinedSessionCodec.Save);
+        // An older native boundary cannot own the current module or failed callback's audio.
+        bool captureCurrentAudio = Session is { CanCaptureCheckpoint: true } && autoPlay?.Failure is null;
+        AutoPlayCheckpoint.Save(path, () => envelope with { ActiveGame = SessionGame.Ff7, Ff7 = captureCurrentAudio ? state with { AudioPresentation = CaptureAudioPresentation() } : state }, CombinedSessionCodec.Save);
     }
 
     private void AdvanceAutoPlay()

@@ -21,42 +21,10 @@ internal sealed partial class Ff7Scene
             condorPressed = 0;
             tickRemainder = 0;
         }
-        ushort input = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-        input |= semanticInput.Horizontal < 0 ? (ushort)0x8000 : semanticInput.Horizontal > 0 ? (ushort)0x2000 : (ushort)0;
-        input |= semanticInput.Vertical < 0 ? (ushort)0x1000 : semanticInput.Vertical > 0 ? (ushort)0x4000 : (ushort)0;
+        ushort input = ReadMinigameHeldInput();
         condorPressed |= (ushort)(input & ~condorHeld);
         condorHeld = input;
-        session.AdvanceClock(time.ElapsedGameTime);
-        Ff7FieldTiming.Advance(sharedClock, TimeSpan.FromSeconds(Math.Min(time.ElapsedGameTime.TotalSeconds, 0.25)), TimingScene, RequiresRealTimeFieldInput, AdvanceCondor, ref tickRemainder);
-        UpdateAudio();
-
-        bool AdvanceCondor()
-        {
-            if (autoPlay?.Running == true && !autoPlay.Paused)
-            {
-                AdvanceAutoPlay();
-            }
-            else
-            {
-                session.SetCondorInput(condorHeld, condorPressed);
-                AdvanceFieldTick();
-            }
-            condorPressed = 0;
-            if (ReferenceEquals(session.Condor, condor))
-            {
-                return error is null;
-            }
-            if (session.Battle is { } battle)
-            {
-                EnsureMixedBattle(battle);
-            }
-            pendingPressedKeys = 0;
-            heldKeys = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-            tickRemainder = 0;
-            autoPlay?.ResetIdleDeadline();
-            RememberReportCheckpoint();
-            return false;
-        }
+        AdvanceMinigameCallbacks(time, session, condor, static current => current.Condor, () => session.SetCondorInput(condorHeld, condorPressed), () => condorPressed = 0, ensureMixedBattle: true);
     }
 
     private void RenderCondor(Rectangle bounds)

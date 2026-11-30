@@ -16,9 +16,18 @@ internal sealed partial class Ff7Scene
 
     private void RememberReportCheckpoint()
     {
-        if (Session is null || Session.Battle is not null || Session.Highway is not null || reportCheckpoint?.Ff7 is { } previous && previous.FieldGeneration == Session.FieldGeneration && (previous.World is null) == (Session.World is null) && (Session.World?.Machine.TickCount ?? Session.Machine.Tick) % 30 != 0)
+        if (Session is not { CanCaptureCheckpoint: true } session)
         {
             return;
+        }
+        if (reportCheckpoint?.Ff7 is { } previous && previous.FieldGeneration == session.FieldGeneration && (previous.World is null) == (session.World is null) && (session.World?.Machine.TickCount ?? session.Machine.Tick) % 30 != 0)
+        {
+            Ff7FieldProcess process = session.Host.Process;
+            // Keep the admitted request before the next callback enters a module.
+            if (process.GlobalCommand != Ff7GlobalCommand.Minigame || previous.Process.GlobalCommand == process.GlobalCommand && previous.Process.GlobalRequestId == process.GlobalRequestId)
+            {
+                return;
+            }
         }
         try
         {

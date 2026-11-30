@@ -41,6 +41,7 @@ internal static class NativeSubmarineOriginalTests
         controller.Advance(1);
         Check(controller.Error is null && session.Submarine is not null, "The actual unfinished minigame command did not initialize its native submarine module.");
         Check(policy.State.Choice is { NativeExecutionCommitted: true }, "The actual module admission left its selected native choice replayable.");
+        Check(session.CanCaptureCheckpoint, "The active original submarine lost its restorable checkpoint eligibility.");
         Ff7SessionSave entered = session.Capture();
         using Ff7Session cold = Ff7Session.Restore(installation, JsonSerializer.Deserialize<Ff7SessionSave>(JsonSerializer.Serialize(entered))!);
         for (int tick = 0; tick < 8; tick++)

@@ -21,46 +21,10 @@ internal sealed partial class Ff7Scene
             submarinePressed = 0;
             tickRemainder = 0;
         }
-        ushort input = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-        input |= semanticInput.Horizontal < 0 ? (ushort)0x8000 : semanticInput.Horizontal > 0 ? (ushort)0x2000 : (ushort)0;
-        input |= semanticInput.Vertical < 0 ? (ushort)0x1000 : semanticInput.Vertical > 0 ? (ushort)0x4000 : (ushort)0;
+        ushort input = ReadMinigameHeldInput();
         submarinePressed |= (ushort)(input & ~submarineHeld);
         submarineHeld = input;
-        session.AdvanceClock(time.ElapsedGameTime);
-        Ff7FieldTiming.Advance(sharedClock, TimeSpan.FromSeconds(Math.Min(time.ElapsedGameTime.TotalSeconds, 0.25)), TimingScene, RequiresRealTimeFieldInput, AdvanceSubmarine, ref tickRemainder);
-        UpdateAudio();
-
-        bool AdvanceSubmarine()
-        {
-            if (autoPlay?.Running == true && !autoPlay.Paused)
-            {
-                AdvanceAutoPlay();
-                if (error is not null || autoPlay.Paused)
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                session.SetSubmarineInput(submarineHeld, submarinePressed);
-                AdvanceFieldTick();
-            }
-            submarinePressed = 0;
-            if (ReferenceEquals(session.Submarine, submarine))
-            {
-                return error is null;
-            }
-            if (session.Battle is { } battle)
-            {
-                EnsureMixedBattle(battle);
-            }
-            pendingPressedKeys = 0;
-            heldKeys = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-            tickRemainder = 0;
-            autoPlay?.ResetIdleDeadline();
-            RememberReportCheckpoint();
-            return false;
-        }
+        AdvanceMinigameCallbacks(time, session, submarine, static current => current.Submarine, () => session.SetSubmarineInput(submarineHeld, submarinePressed), () => submarinePressed = 0, ensureMixedBattle: true, stopOnAutoPlayPause: true);
     }
 
     private void RenderSubmarine(Rectangle bounds)

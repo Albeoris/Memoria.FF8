@@ -23,6 +23,10 @@ internal static class NativeCondorOriginalTests
             }
         }
         using Ff7Session session = Ff7Session.Restore(installation, source);
+        if (!session.CanCaptureCheckpoint)
+        {
+            throw new InvalidOperationException("The original Condor source lost its restorable checkpoint eligibility.");
+        }
         using Ff7AutoPlayPolicy policy = new(session, (_, _) => throw new InvalidOperationException("The Condor module must not fabricate a field choice."));
         Ff7AutoPlayController controller = new(session, policy.ChooseInput, chooseDialogueSelection: policy.ChooseDialogueSelection);
         controller.Start();

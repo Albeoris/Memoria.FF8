@@ -81,15 +81,7 @@ public sealed partial class Ff7AutoPlayPolicy
         {
             return false;
         }
-        var coverage = state.Coverage.Visits.SingleOrDefault(visit => visit.Visit.Key == active.VisitId)?.Events.SingleOrDefault(item => item.Event.Id == active.EventId);
-        if (coverage?.Conditions?.ActiveEntry == active.ConditionFingerprint)
-        {
-            coverage.Conditions.ActiveEntry = null;
-        }
-        state.Active = null;
-        state.NavigationGoal = null;
-        state.TravelCommitment = null;
-        return true;
+        return RetireValidatedLocalPlan(state, active);
     }
 
     private Ff7AutoPlayTarget? ReadNativeSummitRecovery(Ff7AutoPlayObservation observation)

@@ -23,38 +23,10 @@ internal sealed partial class Ff7Scene
             snowboardPressed = 0;
             tickRemainder = 0;
         }
-        ushort input = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-        input |= semanticInput.Horizontal < 0 ? (ushort)0x8000 : semanticInput.Horizontal > 0 ? (ushort)0x2000 : (ushort)0;
-        input |= semanticInput.Vertical < 0 ? (ushort)0x1000 : semanticInput.Vertical > 0 ? (ushort)0x4000 : (ushort)0;
+        ushort input = ReadMinigameHeldInput();
         snowboardPressed |= (ushort)(input & ~snowboardHeld);
         snowboardHeld = input;
-        session.AdvanceClock(time.ElapsedGameTime);
-        Ff7FieldTiming.Advance(sharedClock, TimeSpan.FromSeconds(Math.Min(time.ElapsedGameTime.TotalSeconds, 0.25)), TimingScene, RequiresRealTimeFieldInput, AdvanceSnowboard, ref tickRemainder);
-        UpdateAudio();
-
-        bool AdvanceSnowboard()
-        {
-            if (autoPlay?.Running == true && !autoPlay.Paused)
-            {
-                AdvanceAutoPlay();
-            }
-            else
-            {
-                session.SetSnowboardInput(snowboardHeld, snowboardPressed);
-                AdvanceFieldTick();
-            }
-            snowboardPressed = 0;
-            if (ReferenceEquals(session.Snowboard, snowboard))
-            {
-                return error is null;
-            }
-            pendingPressedKeys = 0;
-            heldKeys = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
-            tickRemainder = 0;
-            autoPlay?.ResetIdleDeadline();
-            RememberReportCheckpoint();
-            return false;
-        }
+        AdvanceMinigameCallbacks(time, session, snowboard, static current => current.Snowboard, () => session.SetSnowboardInput(snowboardHeld, snowboardPressed), () => snowboardPressed = 0);
     }
 
     private void RenderSnowboard(Ff7SnowboardRuntime snowboard, Rectangle bounds)

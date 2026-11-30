@@ -50,6 +50,26 @@ internal static class NativeGaeaRockPrerequisiteTests
         string history = JsonSerializer.Serialize(valid.State.Coverage);
         Check(Retire(valid) && valid.State.Active is null && valid.State.NavigationGoal is null && valid.State.DestinationField == 692, "An exact unaccepted transient plan prevented the native prerequisite.");
         Check(history == JsonSerializer.Serialize(valid.State.Coverage), "Plan retirement erased completion or route history.");
+        foreach (bool matchingEntry in new[] { true, false })
+        {
+            Planning source = Create();
+            Ff7AutoPlayActiveEvent active = source.State.Active!;
+            var visit = source.State.Coverage.Visits.Single(visit => visit.Visit.Key == active.VisitId);
+            var entry = visit.Events.Single(item => item.Event.Id == active.EventId);
+            entry.Conditions ??= new();
+            entry.Conditions.ActiveEntry = matchingEntry ? active.ConditionFingerprint : "another-fingerprint";
+            var planner = Ff7AutoPlayPolicy.CreatePlanner(source.State);
+            planner.Observe(new(active.VisitId, CaveProgram), [new("another-event", AutoPlayEventKind.Interaction, ConditionSignature: active.ConditionFingerprint)]);
+            var other = visit.Events.Single(item => item.Event.Id == "another-event");
+            other.Conditions ??= new();
+            other.Conditions.ActiveEntry = active.ConditionFingerprint;
+
+            Check(Retire(source), "Matching active work was not retired.");
+            Check(entry.Conditions.ActiveEntry == (matchingEntry ? null : "another-fingerprint") && other.Conditions.ActiveEntry == active.ConditionFingerprint, "Retirement erased a different visit event or condition fingerprint.");
+            Ff7AutoPlayState restored = JsonSerializer.Deserialize<Ff7AutoPlayState>(JsonSerializer.Serialize(source.State))!;
+            Check(restored.Active is null && restored.NavigationGoal is null && Read(source with { State = restored })?.Id == "gateway:3", "The retired plan was restored or masked the preferred native target.");
+        }
+
         foreach (Action<Ff7AutoPlayState> invalidate in new Action<Ff7AutoPlayState>[]
         {
             state => state.Active = state.Active! with { Accepted = true },
@@ -58,6 +78,7 @@ internal static class NativeGaeaRockPrerequisiteTests
             state => state.Active = state.Active! with { Generation = 2 },
             state => state.Active = state.Active! with { VisitId = "other" },
             state => state.NavigationGoal = new("foreign", "old", "old-condition"),
+            state => state.NavigationGoal = new("current", "old", "changed-condition"),
             state => state.Choice = new("choice", null),
             state => state.PendingRestore = new("before")
         })

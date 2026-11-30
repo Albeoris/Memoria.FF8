@@ -2185,6 +2185,12 @@ if (args.Contains("--world-facing-search-only", StringComparer.Ordinal))
     return 0;
 }
 
+if (args.Contains("--autoplay-pre-step-checkpoint-only", StringComparer.Ordinal))
+{
+    AutoPlayPreStepCheckpointTests.Run(args.Contains("--measure-only", StringComparer.Ordinal));
+    return 0;
+}
+
 if (args.Contains("--autoplay-watchdog-only", StringComparer.Ordinal))
 {
     AutoPlayWatchdogTests.Run();

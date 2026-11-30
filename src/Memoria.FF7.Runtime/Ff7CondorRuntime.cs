@@ -43,6 +43,7 @@ public sealed class Ff7CondorRuntime
     public Ff7CondorPhase Phase => state.Phase;
     public uint Funds => state.Funds;
     public uint RandomSeed => state.RandomSeed;
+    internal ushort PreviousInput => state.PreviousInput;
     public byte NativeFieldResult => Finished && state.Enemies.Any(Ff7CondorUnit.ReachedShed) ? (byte)1 : throw new InvalidOperationException("The FFVII Condor native overrun has not returned.");
     public bool Finished => Phase == Ff7CondorPhase.Completed;
     public Ff7CondorFrame Frame => new(Phase, Funds, Array.AsReadOnly(state.Enemies.ToArray()), state.MenuSelection, state.TextY, state.Alpha, state.MapY, Phase == Ff7CondorPhase.Overrun && state.TextY >= 64);

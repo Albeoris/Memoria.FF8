@@ -4,12 +4,44 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7AutoPlayController
 {
-    private void ObserveProgress(string progress, Ff7SessionSave? observation = null)
+    private FieldExecutionProgress observedExecution;
+    private FieldMachine? observedMachine;
+    private Ff7FieldProcess? observedProcess;
+    private int observedBattleCount;
+    private string? observedFieldProgress;
+
+    private void ObserveSessionProgress()
     {
-        bool advancedMovie = observation is not null && movieProgress.Observe(observation, session.Machine);
-        if (observation is null)
+        if (session.World is { } world)
+        {
+            ObserveProgress($"battles:{session.Progress.CompletedBattles.Length}:{WorldProgress(world.Process)}");
+            return;
+        }
+
+        FieldMachine machine = session.Machine;
+        Ff7FieldProcess process = session.Host.Process;
+        int battles = session.Progress.CompletedBattles.Length;
+        bool executionChanged = machine.RefreshExecutionProgress(ref observedExecution);
+        if (executionChanged || !ReferenceEquals(observedMachine, machine) || !ReferenceEquals(observedProcess, process) || observedBattleCount != battles || observedFieldProgress is null)
+        {
+            observedFieldProgress = FieldProgress(session.Field.Name, machine.ProgramIdentity, battles, process, observedExecution);
+            observedMachine = machine;
+            observedProcess = process;
+            observedBattleCount = battles;
+        }
+        bool advancedMovie = movieProgress.Observe(process, observedExecution, machine, session.FieldGeneration, machine.ProgramIdentity);
+        ObserveProgress(observedFieldProgress, advancedMovie, retainMovie: true);
+    }
+
+    private void ObserveProgress(string progress, bool advancedMovie = false, bool retainMovie = false)
+    {
+        if (!retainMovie)
         {
             movieProgress.Reset();
+            observedExecution = default;
+            observedMachine = null;
+            observedProcess = null;
+            observedFieldProgress = null;
         }
         bool countIdleStep = semanticWatchdog.HasPendingNativeObservation;
         semanticWatchdog.Observe(progress, readFrontierProgress?.Invoke(), advancedMovie);
@@ -30,27 +62,32 @@ public sealed partial class Ff7AutoPlayController
 
     internal static string FieldProgress(Ff7SessionSave state)
     {
-        return $"field:{state.FieldName}:{state.Vm.ProgramIdentity}:{state.Progress.CompletedBattles.Length}:{state.Process.Movie?.PreparedId}:{state.Process.Movie?.Frame}:{state.Process.CameraScroll?.Step}:{state.Process.CameraViewOffset?.Step}:"
-            + string.Join(";", state.Vm.Entities.Select(entity => $"{entity.ProgramCounter},{entity.Priority},{entity.WaitCounter}"))
-            + string.Join(";", state.Process.Actors.Select(actor => $"{actor.X4096},{actor.Y4096},{actor.Z4096},{actor.Triangle},{actor.Ladder?.Step},{actor.Jump?.Step}"))
-            + ":dialogues:" + string.Join(";", state.Process.Dialogues.Select(DialogueProgress))
-            + ":blocking-animations:" + string.Join(";", BlockingAnimationProgress(state))
-            + ":owned-fade-waits:" + string.Join(";", OwnedFadeWaitProgress(state));
+        return FieldProgress(state.FieldName, state.Vm.ProgramIdentity, state.Progress.CompletedBattles.Length, state.Process, FieldExecutionProgress.FromSnapshot(state.Vm));
     }
 
-    private static IEnumerable<string> OwnedFadeWaitProgress(Ff7SessionSave state)
+    private static string FieldProgress(string field, string program, int battles, Ff7FieldProcess process, FieldExecutionProgress progress)
     {
-        if (state.Process.FadeState is not { Type: 1 or 2 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12, Speed: > 0, Completed: false } fade)
+        return $"field:{field}:{program}:{battles}:{process.Movie?.PreparedId}:{process.Movie?.Frame}:{process.CameraScroll?.Step}:{process.CameraViewOffset?.Step}:"
+            + string.Join(";", progress.Entities.Select(entity => $"{entity.ProgramCounter},{entity.Priority},{entity.WaitCounter}"))
+            + string.Join(";", process.Actors.Select(actor => $"{actor.X4096},{actor.Y4096},{actor.Z4096},{actor.Triangle},{actor.Ladder?.Step},{actor.Jump?.Step}"))
+            + ":dialogues:" + string.Join(";", process.Dialogues.Select(DialogueProgress))
+            + ":blocking-animations:" + string.Join(";", BlockingAnimationProgress(process, progress))
+            + ":owned-fade-waits:" + string.Join(";", OwnedFadeWaitProgress(process, progress));
+    }
+
+    private static IEnumerable<string> OwnedFadeWaitProgress(Ff7FieldProcess process, FieldExecutionProgress progress)
+    {
+        if (process.FadeState is not { Type: 1 or 2 or 5 or 6 or 7 or 8 or 9 or 10 or 11 or 12, Speed: > 0, Completed: false } fade)
         {
             yield break;
         }
-        foreach (FieldHostRequest request in state.Vm.PendingRequests ?? [])
+        foreach (FieldHostRequest request in progress.PendingRequests)
         {
-            if (request.Command is not FieldFadeCommand { Wait: true } || (uint)request.Entity >= state.Vm.Entities.Length)
+            if (request.Command is not FieldFadeCommand { Wait: true } || (uint)request.Entity >= progress.Entities.Length)
             {
                 continue;
             }
-            FieldEntitySnapshot owner = state.Vm.Entities[request.Entity];
+            FieldEntityProgress owner = progress.Entities[request.Entity];
             if (owner.Priority == request.Priority && owner.ProgramCounter == request.ProgramCounter)
             {
                 yield return $"{request.Entity},{request.Priority},{request.ProgramCounter},{fade.Type},{fade.Position}";
@@ -58,20 +95,20 @@ public sealed partial class Ff7AutoPlayController
         }
     }
 
-    private static IEnumerable<string> BlockingAnimationProgress(Ff7SessionSave state)
+    private static IEnumerable<string> BlockingAnimationProgress(Ff7FieldProcess process, FieldExecutionProgress progress)
     {
-        foreach (FieldHostRequest request in state.Vm.PendingRequests ?? [])
+        foreach (FieldHostRequest request in progress.PendingRequests)
         {
-            if (request.Command is not FieldAnimation { Blocking: true } animation || (uint)request.Entity >= state.Vm.Entities.Length)
+            if (request.Command is not FieldAnimation { Blocking: true } animation || (uint)request.Entity >= progress.Entities.Length)
             {
                 continue;
             }
-            FieldEntitySnapshot owner = state.Vm.Entities[request.Entity];
-            if (owner.Priority != request.Priority || owner.ProgramCounter != request.ProgramCounter || !state.Process.AnimationRequests.Any(active => active.RequestId == request.Id && active.Entity == request.Entity))
+            FieldEntityProgress owner = progress.Entities[request.Entity];
+            if (owner.Priority != request.Priority || owner.ProgramCounter != request.ProgramCounter || !process.AnimationRequests.Any(active => active.RequestId == request.Id && active.Entity == request.Entity))
             {
                 continue;
             }
-            Ff7Actor? actor = state.Process.Actors.LastOrDefault(actor => actor.EntityBound && actor.Entity == request.Entity && actor.Animation == animation.Animation);
+            Ff7Actor? actor = process.Actors.LastOrDefault(actor => actor.EntityBound && actor.Entity == request.Entity && actor.Animation == animation.Animation);
             if (actor is not null)
             {
                 yield return $"{request.Entity},{request.Priority},{request.ProgramCounter},{actor.Model},{actor.Animation},{actor.AnimationFrame16},{actor.AnimationStatus},{actor.AnimationStopped},{actor.AnimationFinished}";
@@ -184,19 +221,28 @@ internal sealed class Ff7AutoPlayMovieProgress
 
     public bool Observe(Ff7SessionSave state, object machine)
     {
-        Ff7FieldProcess process = state.Process;
-        if (state.World is not null || process.Movie is not { Playing: true, Completed: false, RequestId: long id, Frame: >= 0 } movie || process.GlobalCommand != Ff7GlobalCommand.Movie || process.GlobalRequestId != id)
+        if (state.World is not null)
         {
             Reset();
             return false;
         }
-        FieldHostRequest? request = (state.Vm.PendingRequests ?? []).SingleOrDefault(request => request.Id == id);
-        if (request is not { Command: FieldMovieCommand { Operation: FieldMovieOperation.Play }, Priority: >= 0 and < 8 } || (uint)request.Entity >= state.Vm.Entities.Length || state.Vm.Entities[request.Entity].Priority != request.Priority || state.Vm.Entities[request.Entity].ProgramCounter != request.ProgramCounter)
+        return Observe(state.Process, FieldExecutionProgress.FromSnapshot(state.Vm), machine, state.FieldGeneration, state.Vm.ProgramIdentity);
+    }
+
+    public bool Observe(Ff7FieldProcess process, FieldExecutionProgress progress, object machine, long generation, string program)
+    {
+        if (process.Movie is not { Playing: true, Completed: false, RequestId: long id, Frame: >= 0 } movie || process.GlobalCommand != Ff7GlobalCommand.Movie || process.GlobalRequestId != id)
         {
             Reset();
             return false;
         }
-        Owner current = new(machine, state.FieldGeneration, state.Vm.ProgramIdentity, id, movie.PreparedId, request.Entity, request.Priority, request.ProgramCounter);
+        FieldHostRequest? request = progress.PendingRequests.SingleOrDefault(request => request.Id == id);
+        if (request is not { Command: FieldMovieCommand { Operation: FieldMovieOperation.Play }, Priority: >= 0 and < 8 } || (uint)request.Entity >= progress.Entities.Length || progress.Entities[request.Entity].Priority != request.Priority || progress.Entities[request.Entity].ProgramCounter != request.ProgramCounter)
+        {
+            Reset();
+            return false;
+        }
+        Owner current = new(machine, generation, program, id, movie.PreparedId, request.Entity, request.Priority, request.ProgramCounter);
         if (owner != current)
         {
             owner = current;

@@ -54,6 +54,8 @@ public sealed class Ff7PlayerSaveRoutingTests
         Ff7Scene scene = CreateTitle(envelope);
         Assert.False(scene.CanSaveMemoria);
         Assert.Throws<InvalidOperationException>(() => scene.CapturePlayerSave(0));
+        using PcmAudioOutput audio = new();
+        Set(scene, "audioOutput", audio);
         Set(scene, "installation", installation);
         Set(scene, "<Session>k__BackingField", opening);
         Assert.Equal("md1stin", opening.Field.Name);

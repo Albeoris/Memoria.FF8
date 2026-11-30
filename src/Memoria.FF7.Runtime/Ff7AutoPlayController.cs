@@ -1,3 +1,4 @@
+using Memoria.FF7.Events;
 ﻿using Memoria.AutoPlay;
 using Memoria.FF7.Formats;
 
@@ -13,7 +14,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
     private readonly Ff7AutoPlayProgressWatchdog progressWatchdog = new();
     private readonly Ff7AutoPlaySemanticWatchdog semanticWatchdog = new();
     private readonly Ff7AutoPlayMovieProgress movieProgress = new();
-    private Ff7SessionSave lastSafe = session.Capture();
+    private Ff7SessionSave? lastSafe;
 
     public bool Running { get; private set; }
     public bool Paused { get; private set; }
@@ -79,133 +80,14 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
                 {
                     return;
                 }
-                if (session.Snowboard is not null || session.Host.PendingMinigame?.Command is Memoria.FF7.Events.FieldMinigameCommand { Game: 2 })
+                if (TryAdvanceMinigame())
                 {
-                    present?.Invoke();
-                    if (session.Snowboard is { } snowboard)
-                    {
-                        ObserveProgress("snowboard:" + snowboard.NativeProgress);
-                        session.SetSnowboardInput(Ff7SnowboardAutoPlay.ChooseInput(snowboard), 0);
-                    }
-                    else
-                    {
-                        lastSafe = session.Capture();
-                        ObserveProgress("snowboard:pending");
-                    }
-                    long generation = session.FieldGeneration;
-                    if (advanceTick is null)
-                    {
-                        session.AdvanceTick();
-                    }
-                    else
-                    {
-                        advanceTick();
-                    }
-                    Steps++;
-                    semanticWatchdog.NativeAdvanced();
-                    if (session.FieldGeneration != generation)
-                    {
-                        CaptureCheckpoint();
-                    }
-                    return;
-                }
-                if (session.ChocoboRace is not null || session.Host.PendingMinigame?.Command is Memoria.FF7.Events.FieldMinigameCommand { Game: 1 })
-                {
-                    present?.Invoke();
-                    lastSafe = session.Capture();
-                    if (session.ChocoboRace is { } race)
-                    {
-                        string raceProgress = $"chocobo:{race.Phase}:{race.Countdown}:{race.FadeAlpha}:{race.DisplayedFadeAlpha}:{race.RecoveryCount}:" + string.Join(';', race.Racers.Select(racer => $"{racer.Path},{racer.Position},{racer.Stamina},{racer.Placement}"));
-                        ObserveProgress(raceProgress);
-                        session.SetChocoboInput(Ff7ChocoboAutoPlay.ChooseInput(race));
-                    }
-                    else
-                    {
-                        ObserveProgress("chocobo:pending");
-                    }
-                    long generation = session.FieldGeneration;
-                    if (advanceTick is null)
-                    {
-                        session.AdvanceTick();
-                    }
-                    else
-                    {
-                        advanceTick();
-                    }
-                    Steps++;
-                    semanticWatchdog.NativeAdvanced();
-                    if (session.FieldGeneration != generation)
-                    {
-                        CaptureCheckpoint();
-                    }
-                    return;
-                }
-                if (session.Submarine is not null || session.Host.PendingMinigame?.Command is Memoria.FF7.Events.FieldMinigameCommand { Game: 4 })
-                {
-                    present?.Invoke();
-                    lastSafe = session.Capture();
-                    if (session.Submarine is { } submarine)
-                    {
-                        ObserveProgress("submarine:" + submarine.NativeProgress);
-                        ushort held = Ff7SubmarineAutoPlay.ChooseInput(submarine);
-                        session.SetSubmarineInput(held, (ushort)(held & ~submarine.PreviousInput));
-                    }
-                    else
-                    {
-                        ObserveProgress("submarine:pending");
-                    }
-                    long generation = session.FieldGeneration;
-                    if (advanceTick is null)
-                    {
-                        session.AdvanceTick();
-                    }
-                    else
-                    {
-                        advanceTick();
-                    }
-                    Steps++;
-                    semanticWatchdog.NativeAdvanced();
-                    if (session.FieldGeneration != generation)
-                    {
-                        CaptureCheckpoint();
-                    }
-                    return;
-                }
-                if (session.Condor is not null || session.Host.PendingMinigame?.Command is Memoria.FF7.Events.FieldMinigameCommand { Game: 3 })
-                {
-                    present?.Invoke();
-                    lastSafe = session.Capture();
-                    if (session.Condor is { } condor)
-                    {
-                        ObserveProgress("condor:" + condor.NativeProgress);
-                        ushort held = Ff7CondorAutoPlay.ChooseInput(condor);
-                        session.SetCondorInput(held, (ushort)(held & ~condor.Capture().PreviousInput));
-                    }
-                    else
-                    {
-                        ObserveProgress("condor:pending");
-                    }
-                    long generation = session.FieldGeneration;
-                    if (advanceTick is null)
-                    {
-                        session.AdvanceTick();
-                    }
-                    else
-                    {
-                        advanceTick();
-                    }
-                    Steps++;
-                    semanticWatchdog.NativeAdvanced();
-                    if (session.FieldGeneration != generation)
-                    {
-                        CaptureCheckpoint();
-                    }
                     return;
                 }
                 if (session.Shop is { Phase: not Ff7ShopPhase.Completed } shop)
                 {
                     present?.Invoke();
-                    lastSafe = session.Capture();
+                    RememberPreStep();
                     ObserveProgress($"shop:{shop.RequestId}:{shop.Phase}:{shop.Alpha}:{shop.DisplayedAlpha}:{shop.LastTransaction?.Transaction.Id}");
                     bool cancel = shop.Phase == Ff7ShopPhase.Interactive;
                     AutoPlayRecording.AppendRecent(recent, $"{session.Field.Name} shop {shop.ShopId}:{shop.Tick} {(cancel ? "cancel" : "native callback")}");
@@ -237,9 +119,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
                     ConfirmDefaultDialogueAndNames();
                 }
                 transitions.Observe(session);
-                Ff7SessionSave observed = session.Capture();
-                string progress = observed.World is { } world ? $"battles:{observed.Progress.CompletedBattles.Length}:{WorldProgress(world)}" : FieldProgress(observed);
-                ObserveProgress(progress, observed);
+                ObserveSessionProgress();
                 driver.BeginPlanningStep();
                 Ff7AutoplayInput input = continuingTick ? default : chooseInput(driver);
                 if (PauseCompletedSourceGoal() || session.AutoPlayState?.PendingRestore is not null)
@@ -253,21 +133,12 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
                 string action = continuingTick ? "resume native cycle" : input.ToString();
                 AutoPlayRecording.AppendRecent(recent, AutoPlayRecording.LimitActionText($"{session.Field.Name}:{session.Host.Process.Tick} {action}"));
                 long previousGeneration = session.FieldGeneration;
-                lastSafe = observed;
+                RememberPreStep();
                 if (!continuingTick)
                 {
                     driver.Apply(input);
                 }
-                if (advanceTick is null)
-                {
-                    session.AdvanceTick();
-                }
-                else
-                {
-                    advanceTick();
-                }
-                Steps++;
-                semanticWatchdog.NativeAdvanced();
+                AdvanceNativeTick();
                 if (UsesManualScene() || CompleteIfReached())
                 {
                     return;
@@ -285,7 +156,7 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
                 Running = false;
                 try
                 {
-                    CaptureCheckpoint();
+                    CaptureCheckpoint(retainPreStep: true);
                 }
                 catch (Exception checkpointError)
                 {
@@ -321,26 +192,108 @@ public sealed partial class Ff7AutoPlayController(Ff7Session session, Func<Ff7Au
         return true;
     }
 
-    private void CaptureCheckpoint()
+    private void RememberPreStep()
+    {
+        if (session.CanCaptureCheckpoint)
+        {
+            lastSafe = session.Capture();
+        }
+    }
+
+    private void CaptureCheckpoint(bool retainPreStep = false)
     {
         using IDisposable suspended = deadline.Suspend();
-        Ff7SessionSave snapshot;
-        try
+        if (!retainPreStep && session.CanCaptureCheckpoint)
         {
-            snapshot = session.Highway is null && session.Snowboard is null ? session.Capture() : lastSafe;
+            try
+            {
+                lastSafe = session.Capture();
+            }
+            catch (Exception captureError)
+            {
+                Failure ??= captureError;
+                Error += Environment.NewLine + "Checkpoint capture; retained the last safe native boundary: " + captureError;
+                Running = false;
+            }
         }
-        catch (Exception captureError)
+        else if (!retainPreStep && session.CanCaptureSnapshot)
         {
-            snapshot = lastSafe;
-            Failure ??= captureError;
-            Error += Environment.NewLine + "Checkpoint capture; retained the last safe native boundary: " + captureError;
-            Running = false;
-        }
-        if (snapshot.Battle is not null || snapshot.Process.GlobalCommand == Ff7GlobalCommand.Battle)
-        {
+            // The current native battle has no public standalone checkpoint.
             return;
         }
-        checkpoint?.Invoke(snapshot);
+
+        if (lastSafe is { } snapshot)
+        {
+            checkpoint?.Invoke(snapshot);
+        }
+    }
+
+    private void AdvanceNativeTick()
+    {
+        if (advanceTick is null)
+        {
+            session.AdvanceTick();
+        }
+        else
+        {
+            advanceTick();
+        }
+        Steps++;
+        semanticWatchdog.NativeAdvanced();
+    }
+
+    private bool TryAdvanceMinigame()
+    {
+        int? pending = (session.Host.PendingMinigame?.Command as FieldMinigameCommand)?.Game;
+        if (session.Snowboard is null && session.ChocoboRace is null && session.Submarine is null && session.Condor is null && pending is not (1 or 2 or 3 or 4))
+        {
+            return false;
+        }
+
+        present?.Invoke();
+        RememberPreStep();
+        if (session.Snowboard is { } snowboard)
+        {
+            ObserveProgress("snowboard:" + snowboard.NativeProgress);
+            session.SetSnowboardInput(Ff7SnowboardAutoPlay.ChooseInput(snowboard), 0);
+        }
+        else if (session.ChocoboRace is { } race)
+        {
+            string raceProgress = $"chocobo:{race.Phase}:{race.Countdown}:{race.FadeAlpha}:{race.DisplayedFadeAlpha}:{race.RecoveryCount}:" + string.Join(';', race.Racers.Select(racer => $"{racer.Path},{racer.Position},{racer.Stamina},{racer.Placement}"));
+            ObserveProgress(raceProgress);
+            session.SetChocoboInput(Ff7ChocoboAutoPlay.ChooseInput(race));
+        }
+        else if (session.Submarine is { } submarine)
+        {
+            ObserveProgress("submarine:" + submarine.NativeProgress);
+            ushort held = Ff7SubmarineAutoPlay.ChooseInput(submarine);
+            session.SetSubmarineInput(held, (ushort)(held & ~submarine.PreviousInput));
+        }
+        else if (session.Condor is { } condor)
+        {
+            ObserveProgress("condor:" + condor.NativeProgress);
+            ushort held = Ff7CondorAutoPlay.ChooseInput(condor);
+            session.SetCondorInput(held, (ushort)(held & ~condor.PreviousInput));
+        }
+        else
+        {
+            ObserveProgress(pending switch
+            {
+                1 => "chocobo:pending",
+                2 => "snowboard:pending",
+                3 => "condor:pending",
+                4 => "submarine:pending",
+                _ => throw new InvalidOperationException("The selected native minigame has no input owner.")
+            });
+        }
+
+        long generation = session.FieldGeneration;
+        AdvanceNativeTick();
+        if (session.FieldGeneration != generation)
+        {
+            CaptureCheckpoint();
+        }
+        return true;
     }
 
     private void ConfirmDefaultDialogueAndNames()

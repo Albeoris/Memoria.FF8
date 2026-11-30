@@ -25,6 +25,7 @@ internal static class NativeChocoboSessionTests
             firstController.Advance(1);
         }
         Check(firstController.Running && firstController.Error is null && initial.ChocoboRace is { Tick: 1024 }, $"Normal autoplay did not advance the race: {firstController.Error}");
+        Check(initial.CanCaptureCheckpoint, "The active original Chocobo race lost its restorable checkpoint eligibility.");
         Ff7SessionSave middle = RoundTrip(initial.Capture());
         Check(middle.ChocoboRace is not null, "The standalone snapshot omitted its running race.");
         using (Ff7Session legacyPresentation = Ff7Session.Restore(installation, middle with { ChocoboRace = middle.ChocoboRace! with { Camera = null, RiderAnimations = null, Scenery = null, DisplayedFadeAlpha = null, HudRacers = null } }))
