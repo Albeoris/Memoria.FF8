@@ -20,13 +20,20 @@ public sealed partial class ModRuntime
         }
 
         ModPackageInstaller.EnsureNoLinks(modsDirectory);
-        using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(modsDirectory, requestWriter: true);
-        if (!lease.IsWriter)
+        using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(modsDirectory, requestWriter: false, retainStartupForReader: true, generationReader: true);
+        using FileStream? legacy = ModDirectoryResourceLease.TryAcquireExclusiveFile(Path.Combine(ModDirectoryResourceLease.StateDirectory(modsDirectory), "runtime.lock"));
+        if (legacy is null)
         {
-            throw new InvalidOperationException("Close the game before deleting this mod.");
+            throw new InvalidOperationException("An older game or launcher is still reading this mod directory. Close it before deleting this mod.");
+        }
+        if (readGenerations is not null && package.ResourceRoot != package.RootDirectory &&
+            !ApplicationInstallation.ModPathComparer.Equals(package.ResourceRoot, readGenerations.Resolve(modsDirectory, package.RootDirectory, allowCreate: false)))
+        {
+            throw new InvalidOperationException("The selected mod changed on disk. Refresh the mod list and try again.");
         }
         ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsDirectory), modsDirectory, "");
         installer.DeleteLocalPayload(package);
+        RequestRefresh();
     }
 
     private string? LocalRemovalRoot(ModPackage package)
@@ -46,7 +53,8 @@ public sealed partial class ModRuntime
                 continue;
             }
             string formatDirectory = Path.Combine(root, package.Format.ToString());
-            bool direct = ApplicationInstallation.ModPathComparer.Equals(directory, formatDirectory);
+            bool direct = ApplicationInstallation.ModPathComparer.Equals(directory, formatDirectory) ||
+                package.Format == ModFormat.Demaster && ApplicationInstallation.ModPathComparer.Equals(directory, Path.Combine(root, "Demastered"));
             bool wrapped = junctionArchive && directory is not null && ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(directory), formatDirectory);
             if (direct || wrapped)
             {

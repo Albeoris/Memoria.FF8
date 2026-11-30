@@ -158,7 +158,8 @@ internal sealed partial class LauncherWindow
     {
         if (runningGame is { HasExited: false } || await Task.Run(IsAnotherGameRunning))
         {
-            await ShowRunningGameModInstructionsAsync();
+            launcherPages.SelectedIndex = 1;
+            await InitializeLauncherModsAsync();
             return;
         }
         await PlayAsync(openModManager: true);
@@ -180,8 +181,4 @@ internal sealed partial class LauncherWindow
         }
     }
 
-    private Task ShowRunningGameModInstructionsAsync()
-    {
-        return LauncherDialogs.ShowAsync(this, Ui.Get("Updates.ManageTitle"), Ui.Get("Updates.ManageRunning"));
-    }
 }

@@ -1,9 +1,44 @@
 namespace Memoria.FF8.Mods;
 
+public sealed record ModPackageLiveApplication(Guid TransactionId, string PackageId, string Destination);
+
 public sealed partial class ModPackageInstaller
 {
-    /// <summary>Accepts verified startup packages; restores rejected updates before consumers may retain backing paths.</summary>
-    public IReadOnlyList<ModPackageInstallResult> CompleteStartupApplications(IReadOnlyCollection<string> acceptedPackageIds)
+    /// <summary>Accepts verified startup packages and restores rejected updates.</summary>
+    public IReadOnlyList<ModPackageInstallResult> CompleteStartupApplications(IReadOnlyCollection<string> acceptedPackageIds) => CompleteApplications(acceptedPackageIds, null, null);
+
+    /// <summary>Reads the live applications in the discovery captured under the root's startup lock.</summary>
+    public IReadOnlyList<ModPackageLiveApplication> ReadPendingLiveApplications()
+    {
+        string directory = StatePath("journals", "");
+        EnsureNoLinks(directory);
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+        List<ModPackageLiveApplication> applications = [];
+        foreach (string path in Directory.EnumerateFiles(directory, "*.json"))
+        {
+            if (Read<Journal>(path) is not { LiveApplication: true, Phase: "AwaitingValidation" } journal ||
+                journal.Next is null || !MatchesTarget(journal.Next))
+            {
+                continue;
+            }
+            ValidateJournal(journal, path);
+            Receipt next = journal.Next;
+            applications.Add(new(journal.TransactionId, PackageId(next), Destination(next.SourceId, next.DestinationName)));
+        }
+        return applications.AsReadOnly();
+    }
+
+    /// <summary>Resolves the explicitly validated transactions while the caller owns the root's startup lock.</summary>
+    public IReadOnlyList<ModPackageInstallResult> CompleteLiveApplications(IReadOnlyCollection<Guid> accepted, IReadOnlyCollection<Guid> rejected)
+    {
+        using FileStream? legacy = TryAcquireLegacyWriter();
+        return legacy is null ? [] : CompleteApplications(null, accepted, rejected);
+    }
+
+    private IReadOnlyList<ModPackageInstallResult> CompleteApplications(IReadOnlyCollection<string>? acceptedPackageIds, IReadOnlyCollection<Guid>? acceptedLive, IReadOnlyCollection<Guid>? rejectedLive)
     {
         if (!Directory.Exists(StatePath("journals", "")))
         {
@@ -24,7 +59,16 @@ public sealed partial class ModPackageInstaller
                 Journal? journal = null;
                 try
                 {
-                    journal = Read<Journal>(path)!;
+                    journal = Read<Journal>(path) ?? throw new InvalidDataException("Empty installation journal.");
+                    if (acceptedPackageIds is null && (!journal.LiveApplication ||
+                        !acceptedLive!.Contains(journal.TransactionId) && !rejectedLive!.Contains(journal.TransactionId)))
+                    {
+                        continue;
+                    }
+                    if (journal.Next is { } nextReceipt && !MatchesTarget(nextReceipt))
+                    {
+                        continue;
+                    }
                     ValidateJournal(journal, path);
                     if (WasPublishedAndDeleted(journal))
                     {
@@ -42,18 +86,20 @@ public sealed partial class ModPackageInstaller
                     string packageId = PackageId(next);
                     string destination = Destination(next.SourceId, next.DestinationName);
                     VerifyFinal(next, destination);
-                    if (acceptedPackageIds.Contains(packageId, StringComparer.OrdinalIgnoreCase))
+                    if (acceptedPackageIds?.Contains(packageId, StringComparer.OrdinalIgnoreCase) ?? acceptedLive!.Contains(journal.TransactionId))
                     {
                         CommitEnable(journal);
                         if (journal.RelocateTo is not null)
                         {
                             WriteAtomic(path, journal with { Phase = "Relocating", Enable = false });
+                            MarkTransaction();
                             results.Add(Result(next, true, true));
                             continue;
                         }
                         WriteAtomic(path, journal with { Phase = "Committed" });
                         RetirePublishedTransaction(StatePath("transactions", journal.TransactionId.ToString("N")));
                         File.Delete(path);
+                        MarkTransaction();
                         results.Add(Result(next, false, true));
                         continue;
                     }
@@ -63,10 +109,12 @@ public sealed partial class ModPackageInstaller
                     {
                         throw new InvalidDataException("The verified previous backup is unavailable; recovery data has been retained.");
                     }
-                    WriteAtomic(path, journal with { Phase = "RollingBack" });
-                    Rollback(journal, path);
                     string recovery = journal.Previous is not null ? "The previous installation was restored." : journal.MissingPrevious is not null ? "The previous missing-installation state was restored." : "The rejected installation was removed.";
-                    results.Add(Result(next, false, false, "The package failed startup resource validation. " + recovery));
+                    string error = "The package failed resource validation. " + recovery;
+                    journal = journal with { Phase = "RollingBack", Failure = error };
+                    WriteAtomic(path, journal);
+                    Rollback(journal, path);
+                    results.Add(Result(next, false, false, error));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException or System.Text.Json.JsonException)
                 {
@@ -83,11 +131,14 @@ public sealed partial class ModPackageInstaller
 
     private void Rollback(Journal journal, string path)
     {
+        MarkPublication();
         string destination = Destination(journal.Next.SourceId, journal.Next.DestinationName);
         string transaction = StatePath("transactions", journal.TransactionId.ToString("N"));
         string rejected = Path.Combine(transaction, "rejected");
         string backup = Path.Combine(transaction, "previous");
-        if (Exists(destination) && Fingerprint(destination, false) == journal.Next.PayloadHash)
+        bool previousAlreadyRestored = journal.Previous is not null && Exists(rejected) && !Exists(backup) &&
+            Exists(destination) && Fingerprint(destination, false) == journal.PreviousPayloadHash;
+        if (!previousAlreadyRestored && Exists(destination) && Fingerprint(destination, false) == journal.Next.PayloadHash)
         {
             if (Exists(rejected))
             {
@@ -102,6 +153,26 @@ public sealed partial class ModPackageInstaller
                 if (!Exists(backup) || Fingerprint(backup, false) != journal.PreviousPayloadHash)
                 {
                     throw new InvalidDataException("Previous backup changed during rollback.");
+                }
+                if (journal.Previous.Folder && Exists(rejected))
+                {
+                    string rejectedSettings = Configuration(rejected, true);
+                    string restoredSettings = Configuration(backup, true);
+                    EnsureNoLinks(rejectedSettings);
+                    EnsureNoLinks(restoredSettings);
+                    string publishedSettings = journal.ExpectedSettingsHash == "missing" && journal.Next.Official is not null ? "missing" : TextHash(journal.Settings);
+                    string latestSettings = SettingsHash(rejectedSettings);
+                    if (latestSettings != publishedSettings)
+                    {
+                        if (latestSettings == "missing")
+                        {
+                            File.Delete(restoredSettings);
+                        }
+                        else
+                        {
+                            WriteTextAtomic(restoredSettings, File.ReadAllText(rejectedSettings));
+                        }
+                    }
                 }
                 Move(backup, destination);
             }
@@ -136,7 +207,12 @@ public sealed partial class ModPackageInstaller
                 File.Delete(receiptPath);
             }
         }
+        if (journal.Failure is { } failure)
+        {
+            RecordFailure(Path.GetFileNameWithoutExtension(path), journal.Next, failure);
+        }
         File.Delete(path);
+        MarkTransaction();
         RetirePublishedTransaction(transaction);
     }
 }

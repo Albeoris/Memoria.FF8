@@ -10,8 +10,12 @@ public sealed partial class ModRuntime
     private void DiscoverJunction(bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, List<string> identities, HashSet<string> visitedFiles)
     {
         HashSet<string> packageIds = new(StringComparer.OrdinalIgnoreCase);
-        IEnumerable<(string Root, string Name)> roots = ModsDirectories.Select(directory => Path.Combine(directory, "Junction")).Where(Directory.Exists).SelectMany(directory => EnumerateJunctionRoots(directory).Select(path => (Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/')))).OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase);
-        foreach ((string root, string relativeName) in roots)
+        IEnumerable<(string ModRoot, string Root, string Name)> roots = ModsDirectories.SelectMany(modRoot =>
+        {
+            string directory = Path.Combine(modRoot, "Junction");
+            return Directory.Exists(directory) ? EnumerateJunctionRoots(directory).Select(path => (modRoot, Root: path, Name: Path.GetRelativePath(directory, path).Replace('\\', '/'))) : [];
+        }).OrderBy(package => package.Name, StringComparer.OrdinalIgnoreCase);
+        foreach ((string modRoot, string root, string relativeName) in roots)
         {
             string name = Path.GetFileName(root);
             string id = $"Junction/{relativeName}";
@@ -32,16 +36,17 @@ public sealed partial class ModRuntime
                 notices.Add(new("duplicate-package", $"A preceding mod directory owns {id}; ignoring duplicate at {root}.", id));
                 continue;
             }
+            string resourceRoot = ResolveResourceRoot(modRoot, root, id, notices);
             bool? explicitEnabled = ModConfiguration.ReadBoolean(ConfigurationPath(root, ModFormat.Junction), "enabled");
             bool requested = explicitEnabled ?? nextAutoEnable;
             bool compatible = isCompatible(ModFormat.Junction);
-            identities.Add($"{id}\0{root}\0{explicitEnabled}\0{requested}\0{compatible}");
+            identities.Add($"{id}\0{resourceRoot}\0{explicitEnabled}\0{requested}\0{compatible}");
             ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
             JunctionManifestMetadata? manifestMetadata = null;
             try
             {
-                bool isFolder = Directory.Exists(root);
-                string metadataPath = isFolder ? Directory.EnumerateFiles(root).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(root, "mod.xml") : root;
+                bool isFolder = Directory.Exists(resourceRoot);
+                string metadataPath = isFolder ? Directory.EnumerateFiles(resourceRoot).FirstOrDefault(path => Path.GetFileName(path).Equals("mod.xml", StringComparison.OrdinalIgnoreCase)) ?? Path.Combine(resourceRoot, "mod.xml") : resourceRoot;
                 FileInfo metadata = new(metadataPath);
                 FileStamp metadataStamp = new(metadata.Length, metadata.LastWriteTimeUtc.Ticks);
                 IReadOnlyDictionary<string, int> optionOverrides = ModConfiguration.ReadJunctionOptions(ConfigurationPath(root, ModFormat.Junction));
@@ -49,8 +54,8 @@ public sealed partial class ModRuntime
                 {
                     identities.Add($"{id}\0option.{option}\0{value}");
                 }
-                JunctionModPackage imported = JunctionModImporter.Open(root, optionOverrides);
-                ValidateJunctionVersion(root, metadataPath, metadataStamp);
+                JunctionModPackage imported = JunctionModImporter.Open(resourceRoot, optionOverrides);
+                ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                 name = imported.Name;
                 manifestMetadata = imported.Manifest;
                 if (explicitEnabled is null && LanguagePackages.IsLanguage(new ModPackage(id, name, ModFormat.Junction, null, requested, status, root) { JunctionMetadata = manifestMetadata }))
@@ -70,7 +75,7 @@ public sealed partial class ModRuntime
                 }
                 foreach (JunctionReplacement replacement in imported.Files)
                 {
-                    string physical = isFolder ? Path.Combine(root, replacement.SourcePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)) : root;
+                    string physical = isFolder ? Path.Combine(resourceRoot, replacement.SourcePath.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar)) : resourceRoot;
                     FileInfo info = new(physical);
                     FileStamp stamp = isFolder ? new(info.Length, info.LastWriteTimeUtc.Ticks) : metadataStamp;
                     string key = id + "/" + replacement.RelativePath + "\0" + physical + "\0" + replacement.SourcePath;
@@ -79,13 +84,13 @@ public sealed partial class ModRuntime
                     {
                         void Copy(Stream destination)
                         {
-                            ValidateJunctionVersion(root, physical, stamp);
+                            ValidateJunctionVersion(resourceRoot, physical, stamp);
                             replacement.CopyTo(destination);
-                            ValidateJunctionVersion(root, physical, stamp);
+                            ValidateJunctionVersion(resourceRoot, physical, stamp);
                         }
                         ModFileSegment? ResolveSegment()
                         {
-                            ValidateJunctionVersion(root, physical, stamp);
+                            ValidateJunctionVersion(resourceRoot, physical, stamp);
                             return replacement.FileSegment;
                         }
                         byte[] Read()
@@ -115,7 +120,7 @@ public sealed partial class ModRuntime
                 notices.Add(new("junction-import-failed", exception.Message, id));
                 identities.Add(exception.Message);
             }
-            packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root) { JunctionMetadata = manifestMetadata });
+            packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root) { BackingPath = resourceRoot == root ? null : resourceRoot, JunctionMetadata = manifestMetadata });
         }
         ApplyJunctionRelationships(packages, files, notices);
     }

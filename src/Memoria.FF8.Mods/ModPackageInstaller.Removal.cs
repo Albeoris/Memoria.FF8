@@ -6,7 +6,7 @@ public sealed partial class ModPackageInstaller
 {
     private sealed record Removal(int Schema, Guid TransactionId, Receipt Receipt, string SettingsHash, string Phase);
 
-    /// <summary>Queues removal of a verified managed payload. Resource paths stay intact until startup.</summary>
+    /// <summary>Queues removal of a verified managed payload.</summary>
     public void RequestUninstall(RemoteModEntry entry)
     {
         gate.Wait();
@@ -16,7 +16,7 @@ public sealed partial class ModPackageInstaller
             string key = ManagedName(entry);
             if (File.Exists(JournalPath(key)) || File.Exists(RemovalPath(key)) || Read<RelocationReservation>(IncomingRelocationPath(key)) is not null)
             {
-                throw new InvalidOperationException("This mod already has a pending change. Restart before uninstalling it.");
+                throw new InvalidOperationException("This mod already has a pending change. Wait for it to finish before uninstalling.");
             }
             Receipt receipt = Read<Receipt>(ReceiptPath(key)) ?? throw new InvalidOperationException("Only installations owned by the mod manager can be uninstalled.");
             Removal removal = new(1, Guid.NewGuid(), receipt, SettingsHash(Configuration(Destination(receipt.SourceId, receipt.DestinationName), receipt.Folder)), "Pending");
@@ -27,6 +27,7 @@ public sealed partial class ModPackageInstaller
             }
             CheckOwnership(entry, Destination(receipt.SourceId, receipt.DestinationName), receipt);
             WriteAtomic(RemovalPath(key), removal);
+            MarkTransaction();
         }
         finally
         {
@@ -156,7 +157,7 @@ public sealed partial class ModPackageInstaller
         }
     }
 
-    // The caller holds the exclusive resource lease and resolved the path from a discovered package.
+    // The caller holds the startup lock and excludes unpinned legacy readers.
     internal void DeleteLocalPayload(ModPackage package)
     {
         using FileStream installLock = AcquireLock();
@@ -176,7 +177,7 @@ public sealed partial class ModPackageInstaller
         FileAttributes attributes = File.GetAttributes(path);
         if ((attributes & FileAttributes.ReparsePoint) != 0)
         {
-            throw new InvalidDataException("A linked mod cannot be deleted from the launcher.");
+            throw new InvalidDataException("A linked mod cannot be deleted by the mod manager.");
         }
         if ((attributes & FileAttributes.Directory) == 0)
         {
@@ -184,16 +185,21 @@ public sealed partial class ModPackageInstaller
             {
                 throw new InvalidDataException("The selected mod changed on disk. Refresh the mod list and try again.");
             }
+            MarkPublication();
             File.Delete(path);
+            ReclaimPackageBackings();
             return;
         }
 
-        if (!ApplicationInstallation.ModPathComparer.Equals(Path.GetDirectoryName(path), Path.Combine(modsRoot, package.Format.ToString())))
+        string? parent = Path.GetDirectoryName(path);
+        if (!ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(modsRoot, package.Format.ToString())) &&
+            (package.Format != ModFormat.Demaster || !ApplicationInstallation.ModPathComparer.Equals(parent, Path.Combine(modsRoot, "Demastered"))))
         {
             throw new InvalidDataException("The selected mod changed on disk. Refresh the mod list and try again.");
         }
         _ = SafeFiles(path).Count();
         string removed = StatePath("", "local-removal-" + Guid.NewGuid().ToString("N"));
+        MarkPublication();
         Directory.Move(path, removed);
         try
         {
@@ -203,6 +209,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new IOException($"The mod was removed from the list. Cleanup failed. Remaining files: {removed}", exception);
         }
+        ReclaimPackageBackings();
     }
 
     private void ValidateRemoval(Removal removal, string path)
@@ -273,6 +280,7 @@ public sealed partial class ModPackageInstaller
                                 throw new InvalidDataException("Mod settings changed after uninstall was requested. No files were removed.");
                             }
                             Directory.CreateDirectory(Path.GetDirectoryName(discarded)!);
+                            MarkPublication();
                             Move(destination, discarded);
                         }
                         if (!PathMissing(discarded) && (Fingerprint(discarded, false) != receipt.PayloadHash || SettingsHash(receipt.Folder ? Configuration(discarded, true) : settings) != removal.SettingsHash))
@@ -305,6 +313,9 @@ public sealed partial class ModPackageInstaller
                         File.Delete(discarded);
                     }
                     File.Delete(path);
+                    ClearFailure(key);
+                    MarkTransaction();
+                    ReclaimPackageBackings();
                     results.Add(Result(receipt, false, false));
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or NotSupportedException or ArgumentException or System.Text.Json.JsonException)

@@ -53,7 +53,8 @@ public sealed partial class ModRuntime
             try
             {
                 string modRoot = Path.GetDirectoryName(Path.GetDirectoryName(root))!;
-                NativeModDescriptor descriptor = NativeModDescriptor.Read(Path.Combine(root, NativeModDescriptor.FileName));
+                string resourceRoot = ResolveResourceRoot(modRoot, root);
+                NativeModDescriptor descriptor = NativeModDescriptor.Read(Path.Combine(resourceRoot, NativeModDescriptor.FileName));
                 if (descriptor.LanguageOffers.Count == 0 && !descriptor.IsLanguageDependency)
                 {
                     continue;
@@ -63,6 +64,7 @@ public sealed partial class ModRuntime
                     ?? ModConfiguration.ReadBoolean(Path.Combine(root, "mod.ini"), "enabled")) == true;
                 declarations.Add(new(descriptor.RuntimePackageId, descriptor.Name, ModFormat.Memoria, enabled, enabled, ModEffectiveStatus.Disabled, root)
                 {
+                    BackingPath = resourceRoot == root ? null : resourceRoot,
                     Descriptor = descriptor,
                     Official = receipt?.Official,
                     OfficialAvailable = receipt?.Installed == true && nativeRootUnavailable?.Invoke(modRoot) is null
@@ -187,7 +189,11 @@ public sealed partial class ModRuntime
                 if (packageId is not null && (!available.Any(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase))
                     || offer.RequiresAcquisition || offer.CanUpdate))
                 {
-                    available = Discover(out _, out _).Packages;
+                    if (!TryDiscover(out ModCatalogSnapshot discovery, out _, out _))
+                    {
+                        throw new IOException("Package publication is in progress. Try selecting the language again.");
+                    }
+                    available = discovery.Packages;
                 }
                 ModPackage? selected = packageId is null ? null : available.FirstOrDefault(package => package.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
                 if (packageId is not null && (selected is null || !LanguagePackages.IsLanguage(selected, offer.Release is null ? [] : [offer.Release])))

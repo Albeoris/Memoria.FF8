@@ -109,7 +109,7 @@ public sealed class ModPreviewDocument
         };
         this.files = files.ToDictionary(file => file.RelativePath, StringComparer.OrdinalIgnoreCase);
         this.junction = junction;
-        localization = new(() => LocalizationProjectIO.ReadForAuthoring(package.RootDirectory));
+        localization = new(() => LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot));
         List<ModPreviewEntry> entries = [];
         HashSet<int> battleStages = [];
         foreach (ModFile file in files)
@@ -166,10 +166,10 @@ public sealed class ModPreviewDocument
         if (package.Format == ModFormat.Junction)
         {
             string ini = Directory.Exists(package.RootDirectory) ? Path.Combine(package.RootDirectory, "mod.ini") : package.RootDirectory + ".ini";
-            JunctionModPackage imported = JunctionModImporter.Open(package.RootDirectory, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
+            JunctionModPackage imported = JunctionModImporter.Open(package.ResourceRoot, useInstalledOptions ? ModConfiguration.ReadJunctionOptions(ini) : null);
             junction = imported.Manifest;
             package = package with { JunctionMetadata = junction };
-            bool folder = Directory.Exists(package.RootDirectory);
+            bool folder = Directory.Exists(package.ResourceRoot);
             foreach (JunctionReplacement file in imported.Files)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -178,16 +178,16 @@ public sealed class ModPreviewDocument
                     using Stream stream = file.OpenRead();
                     return ReadSample(stream, file.Length);
                 }
-                string? absolute = folder ? Path.Combine(package.RootDirectory, file.SourcePath) : null;
+                string? absolute = folder ? Path.Combine(package.ResourceRoot, file.SourcePath) : null;
                 files.Add(new(package.Id, package.Format, file.RelativePath, files.Count, Read, false, file.CopyTo, () => file.FileSegment) { AbsolutePath = absolute });
             }
         }
         else if (package.Format == ModFormat.Memoria)
         {
-            foreach (string path in ModPackageInstaller.SafeFiles(package.RootDirectory))
+            foreach (string path in ModPackageInstaller.SafeFiles(package.ResourceRoot))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string relative = Path.GetRelativePath(package.RootDirectory, path).Replace('\\', '/');
+                string relative = Path.GetRelativePath(package.ResourceRoot, path).Replace('\\', '/');
                 if (IsPackageMetadata(relative))
                 {
                     continue;
@@ -198,8 +198,8 @@ public sealed class ModPreviewDocument
         else if (package.Format == ModFormat.Demaster)
         {
             List<(string Physical, string Relative)> discovered = [];
-            ModRuntime.EnumerateFiles(package.RootDirectory, package.RootDirectory, string.Empty, package.Id, new(StringComparer.OrdinalIgnoreCase), discovered, [], cancellationToken: cancellationToken);
-            var selected = discovered.DistinctBy(file => file.Relative, StringComparer.OrdinalIgnoreCase).Select(file => (package.RootDirectory, file.Physical, file.Relative)).ToList();
+            ModRuntime.EnumerateFiles(package.ResourceRoot, package.ResourceRoot, string.Empty, package.Id, new(StringComparer.OrdinalIgnoreCase), discovered, [], cancellationToken: cancellationToken);
+            var selected = discovered.DistinctBy(file => file.Relative, StringComparer.OrdinalIgnoreCase).Select(file => (package.ResourceRoot, file.Physical, file.Relative)).ToList();
             var layouts = ModRuntime.ReadTextureLayouts(package.Id, package.Format, selected).Entries;
             foreach (var (_, path, relative) in selected)
             {
@@ -226,7 +226,7 @@ public sealed class ModPreviewDocument
         {
             if (package.Format == ModFormat.Demaster)
             {
-                ModRuntime.ValidateContentPath(package.RootDirectory, path);
+                ModRuntime.ValidateContentPath(package.ResourceRoot, path);
             }
             using FileStream stream = File.OpenRead(path);
             if (stream.Length != length || File.GetLastWriteTimeUtc(path).Ticks != stamp)
@@ -563,7 +563,7 @@ public sealed class ModPreviewDocument
     private ModPreviewComparison CompareLocalization(ModFile file, CancellationToken cancellationToken)
     {
         LocalizationProject project = localization.Value;
-        LocalizationPayload? payload = LocalizationProjectIO.DiscoverPayloads(catalog.Packages[0].RootDirectory, project.Manifest)
+        LocalizationPayload? payload = LocalizationProjectIO.DiscoverPayloads(catalog.Packages[0].ResourceRoot, project.Manifest)
             .FirstOrDefault(item => item.Path.Equals(file.RelativePath, StringComparison.OrdinalIgnoreCase));
         if (payload is null && !file.RelativePath.Equals(LocalizationProjectIO.ManifestRelativePath, StringComparison.OrdinalIgnoreCase))
         {

@@ -92,7 +92,7 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
         {
             Hash(package.Id);
             Hash(package.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            string directory = NativeFontProfileIO.ResolveDependency(package.RootDirectory, "Encoding");
+            string directory = NativeFontProfileIO.ResolveDependency(package.ResourceRoot, "Encoding");
             if (!Directory.Exists(directory))
             {
                 continue;
@@ -104,7 +104,7 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
                 {
                     continue;
                 }
-                string profilePath = NativeFontProfileIO.ResolveDependency(package.RootDirectory, "Encoding/" + name + "/profile.json");
+                string profilePath = NativeFontProfileIO.ResolveDependency(package.ResourceRoot, "Encoding/" + name + "/profile.json");
                 string profileRoot = Path.GetDirectoryName(profilePath)!;
                 byte[] json = File.ReadAllBytes(profilePath);
                 NativeFontProfile profile = NativeFontProfileIO.Parse(System.Text.Encoding.UTF8.GetString(json));

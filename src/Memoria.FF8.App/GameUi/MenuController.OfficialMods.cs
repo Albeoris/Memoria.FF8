@@ -79,11 +79,12 @@ public sealed partial class MenuController
             OfficialModComponent component = entry.Official!;
             ModLibraryInstallation? installation = ManagedMod(entry);
             ModLibraryJob? job = EntryJob(entry);
+            ModPackageReplacement? replacement = ReplacementFor(entry);
             BehaviorModSetting? toggle = modSettings.FirstOrDefault(setting => setting.Behavior == "component" && (setting.Parameter == component.SettingsKey
                 || OfficialModCatalog.SameComponent(setting.Descriptor?.Id, component.Id) || OfficialModCatalog.SameComponent(component.Id, OfficialModCatalog.GirlNextDoor.Id) && setting.Parameter == OfficialModCatalog.LegacyGirlNextDoorSettingsKey));
             NativeModDescriptor? installed = InstalledOfficialDescriptor(component);
             bool hasToggle = toggle is not null || installed is not null;
-            if (hasToggle && installation is not { Pending: true, Available: true } && installation is not { Available: false } && installation is not { Version.Length: 0 } && !CatalogUpdateAvailable(entry))
+            if (hasToggle && job is null && installation is not ({ Pending: true } or { Available: false } or { Version.Length: 0 } or { LastChangeError: not null }) && replacement is null)
             {
                 continue;
             }
@@ -93,8 +94,8 @@ public sealed partial class MenuController
             string state = CatalogStatus(entry);
             if (job is { CanInstall: true } && installation is not { Pending: true })
             {
-                action = component.RequiresExplicitEnable ? "install" : "enable";
-                state = component.RequiresExplicitEnable ? SystemText("mods.official.install", "Install") : SystemText("mods.official.install-enable", "Install & enable");
+                action = job.Replacement is not null || component.RequiresExplicitEnable ? "install" : "enable";
+                state = action == "install" ? InstallJobLabel(job) : SystemText("mods.official.install-enable", "Install & enable");
             }
             else if (job is { CanPause: true } or { CanResume: true } or { CanRetry: true } or { CanCancel: true })
             {
@@ -109,16 +110,21 @@ public sealed partial class MenuController
                     state += " · " + SystemText("mods.official.cancel-enable", "Cancel enable request");
                 }
             }
-            else if (CanDownload(entry))
+            else if (replacement is { } replace)
+            {
+                action = replace is ModPackageReplacement.Update ? "update" : "reinstall";
+                state = ReplacementLabel(replace);
+            }
+            else if (CanDownload(entry) && (!hasToggle && installation is null || installation is { Available: false } or { Version.Length: 0 }))
             {
                 action = component.RequiresExplicitEnable || hasToggle || installation is not null ? "download" : "enable";
-                state = installation is { Available: false } or { Version.Length: 0 }
+                state = installation is { Available: false, FailedInitialInstall: false } or { Version.Length: 0 }
                     ? SystemText("mods.official.download-repair", "Download & check repair")
-                    : hasToggle || installation is not null ? SystemText("mods.official.download-update", "Download update")
+                    : hasToggle || installation is { FailedInitialInstall: false } ? SystemText("mods.official.download-update", "Download update")
                     : component.RequiresExplicitEnable ? SystemText("mods.official.download", "Download") : SystemText("mods.official.download-enable", "Download & enable");
                 state += " · " + FormatOfficialSize(entry.Official!.Latest!.Artifact.Size);
             }
-            rows.Add(new(new("official-" + component.Id, label + " · " + state, description + "\n" + (entry.CompatibilityError ?? CatalogStatus(entry)), Action: new("official-setting", CatalogIdentity(entry), Value: action), Enabled: action.Length > 0)));
+            rows.Add(new(new("official-" + component.Id, label + " · " + state, description + "\n" + (entry.CompatibilityError ?? installation?.LastChangeError ?? CatalogStatus(entry)), Action: new("official-setting", CatalogIdentity(entry), Value: action), Enabled: action.Length > 0)));
             if (HasModPreview(entry))
             {
                 rows.Add(new(new("official-preview-" + component.Id, "Preview changes · " + label, "Compare this component with the original game.", Action: new("official-setting", CatalogIdentity(entry), Value: "preview"))));
@@ -127,8 +133,8 @@ public sealed partial class MenuController
         foreach (RemoteModEntry entry in OfficialEntries.Where(entry => ManagedMod(entry) is { CanUninstall: true, Pending: false } or { PendingRemoval: true }))
         {
             bool pending = ManagedMod(entry)!.PendingRemoval;
-            string state = pending ? "Uninstall pending | Waiting to apply" : "Uninstall when available";
-            rows.Add(new(new("official-uninstall-" + entry.Official!.Id, entry.Name + " \u00b7 " + state, "Removes this managed download when its resource directory is available. Current game resources remain available until you exit.", Action: new("official-setting", CatalogIdentity(entry), Value: "uninstall"), Enabled: !pending)));
+            string state = pending ? SystemText("mods.package.waiting-to-uninstall", "Uninstall pending") : SystemText("mods.package.uninstall", "Uninstall");
+            rows.Add(new(new("official-uninstall-" + entry.Official!.Id, entry.Name + " \u00b7 " + state, SystemText("mods.package.uninstall-description", "Schedule removal of this managed package."), Action: new("official-setting", CatalogIdentity(entry), Value: "uninstall"), Enabled: !pending)));
         }
         AddBatchRow(rows, false);
         AddBatchRow(rows, true);
@@ -186,7 +192,14 @@ public sealed partial class MenuController
         {
             foreach (RemoteModEntry entry in officialDownloadSelection)
             {
-                modLibrary.Queue(entry);
+                if (ReplacementFor(entry) == ModPackageReplacement.Update)
+                {
+                    modLibrary.QueueReplacement(entry, ModPackageReplacement.Update);
+                }
+                else if (ManagedMod(entry) is null)
+                {
+                    modLibrary.Queue(entry);
+                }
             }
             officialDownloadSelection = [];
             Back();
@@ -216,7 +229,15 @@ public sealed partial class MenuController
         }
         else if (action.Value == "install" && EntryJob(selected) is { CanInstall: true } installJob)
         {
-            modLibrary.Install(installJob.Id);
+            modLibrary.Install(installJob.Id, installJob.VersionWarning is not null);
+        }
+        else if (action.Value == "update" && ReplacementFor(selected) == ModPackageReplacement.Update)
+        {
+            modLibrary.QueueReplacement(selected, ModPackageReplacement.Update);
+        }
+        else if (action.Value == "reinstall" && ReplacementFor(selected) == ModPackageReplacement.Reinstall)
+        {
+            modLibrary.QueueReplacement(selected, ModPackageReplacement.Reinstall);
         }
         else if (action.Value == "transfer" && EntryJob(selected) is { } job)
         {

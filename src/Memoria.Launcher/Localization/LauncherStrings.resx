@@ -2151,8 +2151,11 @@ Source: {4}</value>
   <data name="Mods.Updating" xml:space="preserve">
     <value>updating…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Use Mods in the game menu while the game is running.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Opening the mod library…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>The running game uses a different installation.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Use item</value>
@@ -2168,6 +2171,18 @@ Source: {4}</value>
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>View issues</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Update</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Reinstall</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Download cached</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>Awaiting validation</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>Waiting to apply</value>
@@ -2280,12 +2295,6 @@ You can keep playing during the download. You will be asked before restarting to
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Loading available releases...</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria is already running. Open Mods from the title screen or from the in-game menu to manage official mods. For another installation, close the running game first.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria — manage mods</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>A new nightly was published during download. Download {0} ({1:F1} MiB)?</value>

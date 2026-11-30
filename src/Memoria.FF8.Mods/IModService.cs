@@ -11,6 +11,8 @@ public interface IModService
     IReadOnlyList<ModDiagnostic> Diagnostics { get; }
     ModOperationResult SetEnabled(string packageId, bool enabled);
     ModOperationResult SetAutoEnableNewMods(bool enabled);
+    bool CanDeleteLocalPackage(ModPackage package) => false;
+    void DeleteLocalPackage(ModPackage package) => throw new NotSupportedException("Local package deletion is unavailable.");
     IReadOnlyList<BehaviorModSetting> ReadBehaviorSettings(string packageId) => [];
     ModOperationResult SetBehaviorSetting(string packageId, string behavior, string parameter, int value) => new(false, "Behavior settings are unavailable.");
     ModOperationResult SetBehaviorSettings(string packageId, IReadOnlyList<BehaviorModSetting> settings)

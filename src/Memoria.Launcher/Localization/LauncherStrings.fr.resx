@@ -2151,8 +2151,11 @@ Source : {4}</value>
   <data name="Mods.Updating" xml:space="preserve">
     <value>mise à jour…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Pendant la partie, ouvrez Mods dans le menu du jeu.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Ouverture de la bibliothèque de mods…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>Le jeu en cours utilise une autre installation.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Utiliser l’objet</value>
@@ -2168,6 +2171,18 @@ Source : {4}</value>
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>Voir les problèmes</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Mettre à jour</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Réinstaller</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Téléchargement en cache</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>En attente de validation</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>Application en attente</value>
@@ -2280,12 +2295,6 @@ Vous pouvez continuer à jouer pendant le téléchargement. Le lanceur demandera
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Chargement des versions disponibles…</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria est déjà en cours d’exécution. Ouvrez Mods depuis l’écran-titre ou le menu du jeu pour gérer les mods officiels. Fermez d’abord le jeu pour gérer une autre installation.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria — gérer les mods</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>Une nouvelle version nocturne a été publiée pendant le téléchargement. Télécharger {0} ({1:F1} Mio) ?</value>

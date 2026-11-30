@@ -179,6 +179,8 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
     private readonly SemaphoreSlim gate = new(1);
     private CacheMetadata? metadata;
     private string? lastGoodRawFile;
+    private DateTime observedMetadataWrite;
+    private string MetadataPath => Path.Combine(cacheDirectory, "catalog.json");
     private RemoteCatalogSnapshot snapshot = new(Array.Empty<RemoteModEntry>(), null, false, true, null);
     public RemoteCatalogSnapshot Snapshot => Volatile.Read(ref snapshot);
 
@@ -194,29 +196,12 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
         await gate.WaitAsync(cancellationToken);
         try
         {
-            string metadataPath = Path.Combine(cacheDirectory, "catalog.json");
+            string metadataPath = MetadataPath;
             if (File.Exists(metadataPath))
             {
                 try
                 {
-                    if (new FileInfo(metadataPath).Length > MaximumMetadataBytes)
-                    {
-                        throw new InvalidDataException("Catalog metadata exceeds its size limit.");
-                    }
-                    CacheMetadata saved = JsonSerializer.Deserialize<CacheMetadata>(await File.ReadAllBytesAsync(metadataPath, cancellationToken)) ?? throw new InvalidDataException("Catalog metadata is empty.");
-                    if (saved.SchemaVersion != 1 || string.IsNullOrEmpty(saved.RawSha256) || saved.RawSha256.Length != 64 || !saved.RawSha256.All(Uri.IsHexDigit) || saved.RawFile != "catalog-" + saved.RawSha256 + ".raw" || saved.Entries == null || saved.Entries.Any(entry => entry is null) || saved.LastValidatedAt == default)
-                    {
-                        throw new InvalidDataException("Catalog metadata schema is unsupported.");
-                    }
-                    byte[] raw = await ReadRawAsync(saved.RawFile, cancellationToken);
-                    if (!Digest(raw).Equals(saved.RawSha256, StringComparison.Ordinal))
-                    {
-                        throw new InvalidDataException("Catalog cache identity does not match.");
-                    }
-                    IReadOnlyList<RemoteModEntry> entries = RemoteModCatalogAdapter.Parse(raw, out int rejected, saved.Entries);
-                    metadata = saved;
-                    lastGoodRawFile = saved.RawFile;
-                    snapshot = new(entries, saved.FetchedAt, false, true, RejectionMessage(rejected, entries)) { LastValidatedAt = saved.LastValidatedAt };
+                    await LoadPublishedCacheAsync(cancellationToken, isStartup: true);
                     return;
                 }
                 catch (Exception error) when (error is IOException or XmlException or JsonException or InvalidDataException or ArgumentException)
@@ -252,6 +237,58 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
         }
     }, cancellationToken);
 
+    internal async Task ObservePublishedCacheAsync(CancellationToken cancellationToken)
+    {
+        if (!await gate.WaitAsync(0, cancellationToken))
+        {
+            return;
+        }
+        try
+        {
+            if (File.Exists(MetadataPath) && File.GetLastWriteTimeUtc(MetadataPath) > observedMetadataWrite)
+            {
+                await LoadPublishedCacheAsync(cancellationToken, isStartup: false);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or XmlException or JsonException or InvalidDataException or ArgumentException)
+        {
+            // A concurrent publication, a cache eviction or a damaged cache can retry on the next poll.
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task LoadPublishedCacheAsync(CancellationToken cancellationToken, bool isStartup)
+    {
+        string path = MetadataPath;
+        DateTime writeTime = File.GetLastWriteTimeUtc(path);
+        using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        if (file.Length > MaximumMetadataBytes)
+        {
+            throw new InvalidDataException("Catalog metadata exceeds its size limit.");
+        }
+        CacheMetadata saved = await JsonSerializer.DeserializeAsync<CacheMetadata>(file, cancellationToken: cancellationToken) ?? throw new InvalidDataException("Catalog metadata is empty.");
+        if (saved.SchemaVersion != 1 || string.IsNullOrEmpty(saved.RawSha256) || saved.RawSha256.Length != 64 || !saved.RawSha256.All(Uri.IsHexDigit) || saved.RawFile != "catalog-" + saved.RawSha256 + ".raw" || saved.Entries == null || saved.Entries.Any(entry => entry is null) || saved.LastValidatedAt == default)
+        {
+            throw new InvalidDataException("Catalog metadata schema is unsupported.");
+        }
+        if (isStartup || saved.LastValidatedAt > snapshot.LastValidatedAt || snapshot.LastValidatedAt is null)
+        {
+            byte[] raw = await ReadRawAsync(saved.RawFile, cancellationToken);
+            if (!Digest(raw).Equals(saved.RawSha256, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("Catalog cache identity does not match.");
+            }
+            IReadOnlyList<RemoteModEntry> entries = RemoteModCatalogAdapter.Parse(raw, out int rejected, saved.Entries);
+            metadata = saved;
+            lastGoodRawFile = saved.RawFile;
+            snapshot = new(entries, saved.FetchedAt, false, isStartup, RejectionMessage(rejected, entries)) { LastValidatedAt = saved.LastValidatedAt };
+        }
+        observedMetadataWrite = writeTime;
+    }
+
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         if (!await gate.WaitAsync(0, cancellationToken))
@@ -263,6 +300,29 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
         {
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            Directory.CreateDirectory(cacheDirectory);
+            using FileStream? cacheLock = await OfficialModCatalog.AcquireCacheLock(Path.Combine(cacheDirectory, "catalog.lock"), timeout.Token);
+            if (cacheLock is null)
+            {
+                snapshot = snapshot with { IsRefreshing = false };
+                return;
+            }
+            string metadataPath = MetadataPath;
+            string? publishedRawFile = null;
+            if (File.Exists(metadataPath) && new FileInfo(metadataPath).Length <= MaximumMetadataBytes)
+            {
+                try
+                {
+                    publishedRawFile = JsonSerializer.Deserialize<CacheMetadata>(await File.ReadAllBytesAsync(metadataPath, timeout.Token))?.RawFile;
+                    if (metadata?.RawFile != publishedRawFile)
+                    {
+                        metadata = null;
+                    }
+                }
+                catch (JsonException)
+                {
+                }
+            }
             bool conditional = metadata != null;
             for (int attempt = 0; attempt < 2; attempt++)
             {
@@ -317,11 +377,6 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
                 IReadOnlyList<RemoteModEntry> candidate = await Task.Run(() => RemoteModCatalogAdapter.Parse(raw, out rejected, snapshot.Entries), timeout.Token);
                 string digest = Digest(raw);
                 string rawFile = "catalog-" + digest + ".raw";
-                Directory.CreateDirectory(cacheDirectory);
-                foreach (string old in Directory.EnumerateFiles(cacheDirectory, "*.raw").Where(path => IsOwnedRaw(Path.GetFileName(path)) && Path.GetFileName(path) != lastGoodRawFile && Path.GetFileName(path) != rawFile))
-                {
-                    File.Delete(old);
-                }
                 // Content-addressed raw generations are written before the atomic metadata pointer changes.
                 // An interruption leaves the preceding metadata and raw generation usable.
                 await WriteAtomicAsync(Path.Combine(cacheDirectory, rawFile), raw, timeout.Token);
@@ -329,8 +384,9 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
                 CacheMetadata next = new(1, rawFile, digest, now, now, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, candidate);
                 await SaveMetadataAsync(next, timeout.Token);
                 metadata = next;
-                lastGoodRawFile = rawFile;
                 snapshot = new(candidate, now, false, false, RejectionMessage(rejected, candidate)) { LastValidatedAt = now };
+                PruneRawGenerations(rawFile, publishedRawFile, lastGoodRawFile);
+                lastGoodRawFile = rawFile;
                 return;
             }
         }
@@ -347,11 +403,33 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
     private async Task<byte[]> ReadRawAsync(string file, CancellationToken token)
     {
         string path = Path.Combine(cacheDirectory, file);
-        if (new FileInfo(path).Length > RemoteModCatalogAdapter.MaximumCatalogBytes)
+        using FileStream input = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.Asynchronous);
+        if (input.Length > RemoteModCatalogAdapter.MaximumCatalogBytes)
         {
             throw new InvalidDataException("Cached catalog exceeds its size limit.");
         }
-        return await File.ReadAllBytesAsync(path, token);
+        byte[] raw = new byte[input.Length];
+        await input.ReadExactlyAsync(raw, token);
+        return raw;
+    }
+
+    private void PruneRawGenerations(string current, string? previouslyPublished, string? lastKnown)
+    {
+        try
+        {
+            foreach (string path in Directory.EnumerateFiles(cacheDirectory, "*.raw"))
+            {
+                string file = Path.GetFileName(path);
+                if (IsOwnedRaw(file) && file != current && file != previouslyPublished && file != lastKnown)
+                {
+                    File.Delete(path);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A cache reader may still have the older generation open. A later refresh can remove it.
+        }
     }
 
     private async Task SaveMetadataAsync(CacheMetadata value, CancellationToken token)
@@ -366,14 +444,21 @@ public sealed class RemoteModCatalogCoordinator : IDisposable
 
     private static async Task WriteAtomicAsync(string path, byte[] data, CancellationToken token)
     {
-        string temporary = Path.Combine(Path.GetDirectoryName(path)!, "catalog-write.tmp");
-        using (FileStream output = new(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
+        string temporary = path + ".writing-" + Guid.NewGuid().ToString("N");
+        try
         {
-            await output.WriteAsync(data, token);
-            await output.FlushAsync(token);
-            output.Flush(true);
+            using (FileStream output = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await output.WriteAsync(data, token);
+                await output.FlushAsync(token);
+                output.Flush(true);
+            }
+            ModPackageInstaller.PublishAtomicFile(temporary, path);
         }
-        File.Move(temporary, path, true);
+        finally
+        {
+            File.Delete(temporary);
+        }
     }
 
     private static string Digest(byte[] data) => Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();

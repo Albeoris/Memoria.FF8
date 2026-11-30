@@ -2151,8 +2151,11 @@ Fuente: {4}</value>
   <data name="Mods.Updating" xml:space="preserve">
     <value>actualizando…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Mientras juegas, abre Mods en el menú del juego.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Abriendo la biblioteca de mods…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>El juego en ejecución usa otra instalación.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Usar objeto</value>
@@ -2168,6 +2171,18 @@ Fuente: {4}</value>
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>Ver problemas</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Actualizar</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Reinstalar</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Descarga en caché</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>Pendiente de validación</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>Pendiente de aplicar</value>
@@ -2280,12 +2295,6 @@ Puedes seguir jugando durante la descarga. Se pedirá confirmación antes de rei
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Cargando las versiones disponibles…</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria ya está en ejecución. Abre Mods desde la pantalla de título o el menú del juego para gestionar los mods oficiales. Cierra el juego antes de gestionar otra instalación.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria — gestionar mods</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>Se publicó una nueva compilación nocturna durante la descarga. ¿Descargar {0} ({1:F1} MiB)?</value>

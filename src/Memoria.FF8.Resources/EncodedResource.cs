@@ -32,7 +32,7 @@ public sealed class EncodedResource
     internal static bool IsInScope(ResourceKey key, ImmutableArray<string> prefixes) => prefixes.Any(prefix => key.Path.StartsWith(prefix, StringComparison.Ordinal));
 }
 
-public sealed class ResourceReloadRequiredException(ImmutableArray<ResourceKey> resources) : InvalidOperationException("Restart the game to apply changes to resources that are already loaded.")
+public sealed class ResourceReloadRequiredException(ImmutableArray<ResourceKey> resources) : InvalidOperationException("Resources acquired by the current host must be reopened before the changes can be published.")
 {
     public ImmutableArray<ResourceKey> Resources { get; } = resources;
 }

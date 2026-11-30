@@ -18,6 +18,7 @@ public sealed partial class MenuController
     private bool modInspectorOpen;
     private UiRect modTableBounds;
     private int modWheelDelta;
+    private Task? localModDeletion;
     private static readonly string[] ModFilters = ["All mods", "Enabled in settings", "Disabled in settings", "Needs attention"];
     private static readonly string[] ModFormats = ["All formats", "Tonberry", "Demaster", "Junction", "Memoria"];
     private IEnumerable<ModPackageView> OrdinaryModViews => (modService?.View.Packages ?? []).Where(view => !IsInstalledLanguage(view.Package));
@@ -119,22 +120,71 @@ public sealed partial class MenuController
         }
         if (modLibrary is not null)
         {
+            if (SelectedModView is { } view && InstalledCatalogEntry(view.Package) is { } entry)
+            {
+                if (EntryJob(entry) is { CanInstall: true } job)
+                {
+                    actions.Insert(2, new("package-install", InstallJobLabel(job), job.Details ?? "", Action: new("mod-package-install")));
+                }
+                else if (EntryJob(entry) is null && ReplacementFor(entry) is { } replacement)
+                {
+                    actions.Insert(2, new("package-replace", ReplacementLabel(replacement), SystemText("mods.package.replace-description", "Download and check this release before applying it."), Action: new("mod-package-replace", Value: replacement.ToString())));
+                }
+                if (ManagedMod(entry) is { CanUninstall: true, Pending: false })
+                {
+                    actions.Insert(2, new("package-uninstall", SystemText("mods.package.uninstall", "Uninstall"), SystemText("mods.package.uninstall-description", "Schedule removal of this managed package."), Action: new("mod-package-uninstall")));
+                }
+            }
             actions.Add(new("catalog", "Catalog", "Browse the saved catalog and check packages.", Destination: "mods-catalog"));
             actions.Add(new("downloads", "Downloads", "Review transfers and install checked packages.", Destination: "mods-downloads"));
         }
         return actions;
     }
 
+    private RemoteModEntry? InstalledCatalogEntry(ModPackage package)
+    {
+        return OrdinaryCatalogEntries.FirstOrDefault(entry => ManagedMod(entry)?.PackageId == package.Id &&
+            (entry.Official is { } official ? MatchesOfficialComponent(package, official) : package.JunctionMetadata?.Id == entry.Id))
+            ?? modLibrarySnapshot?.Installations.FirstOrDefault(item => item.PackageId == package.Id)?.Entry;
+    }
+
     private bool HasModReview => modService!.View.Diagnostics.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceReview");
 
     internal void RefreshModView()
     {
+        if (localModDeletion is { IsCompleted: true } deletion)
+        {
+            localModDeletion = null;
+            SetSystemMessage(() => deletion.Exception?.GetBaseException().Message ?? SystemText("mods.package.deleted", "Mod removed."));
+            _view = null;
+        }
         RefreshLibraryView();
         PollModPreview();
         if (ScreenId == "mods")
         {
             RestoreModSelection();
         }
+    }
+
+    private void ConfirmLocalModDeletion(ModPackage package)
+    {
+        if (IsFixtureContext || localModDeletion is not null || modService?.CanDeleteLocalPackage(package) != true)
+        {
+            return;
+        }
+        Register(new MenuScreenDefinition
+        {
+            Id = "mods-confirm-delete",
+            Title = SystemText("mods.package.confirm-delete", "Delete local mod"),
+            Help = FormatSystemText("mods.package.confirm-delete-description", "Permanently remove {0} from the Mods folder?", package.Name),
+            Entries = _ =>
+            [
+                new("cancel", SystemText("mods.official.cancel", "Cancel"), "", Action: new("menu-back")),
+                new("delete", SystemText("mods.package.delete", "Delete"), package.RootDirectory, Action: new("mod-delete-local", package.Id, Value: package.RootDirectory))
+            ]
+        });
+        _selections["mods-confirm-delete"] = 0;
+        Push("mods-confirm-delete");
     }
 
     private IReadOnlyList<MenuEntry> ModEntries()
@@ -299,6 +349,17 @@ public sealed partial class MenuController
                 details.Add(FormatSystemText("ui.moddetails.details.enabled.in.settings.template", "Enabled in settings: {0}", view.Package.RequestedEnabled ? SystemText("ui.moddetails.details.on", "On") : SystemText("ui.moddetails.details.off", "Off")));
             }
             details.Add(FormatSystemText("ui.moddetails.details.in.use.template", "In use: {0}", ModStatusText(view)));
+            if (InstalledCatalogEntry(view.Package) is { } entry && ManagedMod(entry) is { } managed)
+            {
+                if (managed.Pending)
+                {
+                    details.Add(ManagedPendingStatus(managed));
+                }
+                if (managed.LastChangeError is { } failure)
+                {
+                    details.Add(failure);
+                }
+            }
             if (view.Package.IsBundled && view.Package.Id.Equals(GameplayTuningPolicy.ExtendedRosterPackageId, StringComparison.OrdinalIgnoreCase))
             {
                 details.Add(SystemText("mods.extended-roster.description", "Adds Laguna, Kiros, Ward, Edea and Seifer to Switch Member when party changes are available."));
@@ -455,6 +516,36 @@ public sealed partial class MenuController
         if (IsFixtureContext)
         {
             SetSystemMessage(() => SystemText("ui.executemodaction.message.preview.fixture.live.mod.changes.are.unavailable", "Preview / Fixture: live mod changes are unavailable."));
+            return true;
+        }
+        if (action.Kind is "mod-package-install" or "mod-package-replace" or "mod-package-uninstall")
+        {
+            if (modLibrary is not null && SelectedModView is { } view && InstalledCatalogEntry(view.Package) is { } entry)
+            {
+                if (action.Kind == "mod-package-install" && EntryJob(entry) is { CanInstall: true } job)
+                {
+                    modLibrary.Install(job.Id, job.VersionWarning is not null);
+                }
+                else if (action.Kind == "mod-package-replace" && EntryJob(entry) is null && ReplacementFor(entry) is { } replacement && replacement.ToString() == action.Value)
+                {
+                    modLibrary.QueueReplacement(entry, replacement);
+                }
+                else if (action.Kind == "mod-package-uninstall" && ManagedMod(entry) is { CanUninstall: true, Pending: false })
+                {
+                    modLibrary.Uninstall(entry);
+                }
+            }
+            return true;
+        }
+        if (action.Kind == "mod-delete-local" && ScreenId == "mods-confirm-delete")
+        {
+            Back();
+            if (localModDeletion is null && modService is { } current &&
+                current.InstalledPackages.FirstOrDefault(package => package.Id == action.SubjectId && package.RootDirectory == action.Value) is { } target &&
+                current.CanDeleteLocalPackage(target))
+            {
+                localModDeletion = Task.Run(() => current.DeleteLocalPackage(target));
+            }
             return true;
         }
         IModService service = modService ?? throw new InvalidOperationException("The mod service is not connected.");

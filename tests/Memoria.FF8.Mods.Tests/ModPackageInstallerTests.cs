@@ -571,7 +571,8 @@ public sealed partial class ModPackageInstallerTests : IDisposable
         }
         else
         {
-            Assert.Null(status);
+            Assert.False(status?.Installed);
+            Assert.NotNull(status?.LastChangeError);
             Assert.False(File.Exists(settingsPath));
         }
         Assert.Empty(Installer().RecoverAndApply());

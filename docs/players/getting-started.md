@@ -17,7 +17,7 @@ To change the game's language or install a translation, use the language selecto
 
 ## Manage storage
 
-Open **Maintenance** in the launcher to see how much space Memoria uses. Expand a section to inspect locations, and use **Open folder** to browse them in the file manager. Close the game before clearing files or uninstalling mods.
+Open **Maintenance** in the launcher to see how much space Memoria uses. Expand a section to inspect locations, and use **Open folder** to browse them in the file manager. Close the game before clearing files through Maintenance. To uninstall an individual mod during play, open **Mods > Installed**.
 
 - **Disposable files** includes old logs, downloaded installers, and unused mod installation files. Clearing downloads removes the offline copies.
 - **Rebuildable caches** includes extracted resources, previews, and the Junction catalog cache. The next launch or catalog refresh may take longer.

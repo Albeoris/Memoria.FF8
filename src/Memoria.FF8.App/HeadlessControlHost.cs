@@ -162,7 +162,7 @@ internal static class HeadlessControlHost
         Console.WriteLine($"Headless control ready {session.State.FieldId}/{world.Events.Frame}");
         while (running)
         {
-            resources.Pump();
+            resources.Pump(boundaryReason: world.Battle is not null || world.HasPendingBattle ? GameResourceHost.BattlePublicationBoundary : null);
             world.SynchronizeGameplayTuning();
             queue.Poll();
             if (running)

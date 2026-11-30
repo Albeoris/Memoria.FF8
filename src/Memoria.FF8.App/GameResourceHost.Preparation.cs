@@ -51,6 +51,7 @@ internal sealed partial class GameResourceHost
     }
 
     private CandidatePreparation? candidatePreparation;
+    private bool completeResourcePreparationBatch;
 
     private void CompleteStartupPreparation(CancellationToken cancellationToken)
     {
@@ -111,7 +112,8 @@ internal sealed partial class GameResourceHost
         }
         try
         {
-            if (!job.Advance(TimeSpan.FromMilliseconds(4), maximumUnits: 64, cancellationToken: candidate.Cancellation.Token))
+            TimeSpan budget = completeResourcePreparationBatch ? TimeSpan.MaxValue : TimeSpan.FromMilliseconds(4);
+            if (!job.Advance(budget, maximumUnits: 64, cancellationToken: candidate.Cancellation.Token))
             {
                 return DeferredCandidate(candidate);
             }

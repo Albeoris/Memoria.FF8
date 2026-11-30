@@ -240,6 +240,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         UpdateAchievements();
         if (UpdateFocusPause())
         {
+            if (languageChange is null && lightingEditor is null && lightingRebinding is null && !updateSave.Paused)
+            {
+                PumpModPublications();
+            }
             return;
         }
         if (PollScene3DShortcut() || UpdateLightingAuthoring(gameTime))
@@ -258,6 +262,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (battleEntryTransition is not null)
         {
+            resourceHost?.Pump(boundaryReason: GameResourceHost.BattlePublicationBoundary);
             UpdateBattleEntry(gameTime);
             return;
         }
@@ -267,8 +272,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             SynchronizeGuardianModProfile();
             if (languageChange is null)
             {
-                resourceHost?.SetGameplayDifficulty(session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty);
-                resourceHost?.Pump();
+                PumpModPublications();
             }
             else
             {
@@ -645,6 +649,12 @@ internal sealed partial class RecreateGame : GamePresentationHost
         resourceHost?.PrepareStartupGameplayDifficulty(session.State.GameplayPreferences.Difficulty);
         var next = new GameWorld(session, options.GameDirectory, movieClock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput);
         next.PrepareSavedBattleLoadouts();
+        ConfigureWorldPresentation(next);
+        return next;
+    }
+
+    private void ConfigureWorldPresentation(GameWorld next)
+    {
         next.ConfigureMovementSpeeds(uiPreferences.FieldMovementSpeedPercent, uiPreferences.WorldMovementSpeedPercent);
         fieldAudio?.Attach(next.Events);
         drawPointNoticeSeconds = 0;
@@ -656,7 +666,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
         };
         next.WorldVehicleSound += frame => fieldAudio?.PresentWorldVehicleSounds(frame);
         resumeGameplayAudio = session.State.EventState is not null || session.State.DepartingFieldState is not null || session.State.WorldEventState is not null;
-        return next;
     }
 
     private void UpdateMovie(GameTime gameTime, InputFrame input, bool automatic = false)
@@ -2066,6 +2075,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             }
             nativeTextFont?.Dispose();
             DisposeLanguageChange();
+            DiscardResourceRebindCandidate();
             resourceHost?.Dispose();
             DisposeBattlePresentation();
             DisposeFrameRate();

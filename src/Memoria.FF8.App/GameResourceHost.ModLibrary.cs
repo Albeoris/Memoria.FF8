@@ -5,11 +5,23 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameResourceHost
 {
+    internal const string BattlePublicationBoundary = "Saved mod changes will apply after the current battle.";
+    internal const string MoviePublicationBoundary = "Saved mod changes will apply after the current movie.";
+
     private ModLibraryService? modLibrary;
     private ModPackageInstaller? modInstaller;
     private string? modLibraryCache;
     private string? modLibraryTarget;
     private bool modLibrarySupported;
+    private bool holdingStartupCaptures = true;
+    private DateTime nextLiveModValidation;
+    private readonly Dictionary<string, (string Publication, long Generation, ModUpdateOutcome Outcome)> completedLiveValidations = new(ApplicationInstallation.ModPathComparer);
+    private Task<LiveValidationResult>? liveValidation;
+    private readonly Dictionary<string, string?> recoveredTransactions = new(ApplicationInstallation.ModPathComparer);
+    private Task<LiveRecoveryResult>? liveRecovery;
+    private sealed record LiveRecoveryResult(IReadOnlyList<(ModPackageInstaller Installer, string Marker)> Recovered, IReadOnlyList<ModDiagnostic> Diagnostics);
+    private sealed record LiveValidationRequest(ModPackageInstaller Installer, string Publication, long Generation, ModUpdateOutcome Outcome);
+    private sealed record LiveValidationResult(IReadOnlyList<LiveValidationRequest> Completed, IReadOnlyList<ModDiagnostic> Diagnostics);
     private bool officialModLibrarySupported;
     private readonly List<ModPackageInstaller> previousModInstallers = [];
     private readonly List<(string Root, ModPackageInstaller Installer, IReadOnlyList<ModPackageInstallResult> Results)> modLibraryRecovery = [];
@@ -21,7 +33,30 @@ internal sealed partial class GameResourceHost
     internal IModLibraryService? ExistingModLibrary => modLibrary;
 
     // Creation starts only local worker initialization. Network access begins with a catalog command.
-    public IModLibraryService ModLibrary => modLibrary ??= new ModLibraryService(modLibraryCache!, modInstaller!, Mods, modLibraryTarget!, modLibrarySupported, unavailableReason: modLibraryUnavailableReason, openDownloadPage: OpenModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: officialModLibrarySupported, applyPendingChanges: ApplyLiveModInstallationsAsync, previousInstallers: previousModInstallers, officialDownloadsDirectory: ModLibraryProfile.OfficialDownloadsDirectory(Mods.LegacyModsDirectory, ApplicationPaths.Current));
+    public IModLibraryService ModLibrary => modLibrary ??= CreateModLibrary();
+
+    private ModLibraryService CreateModLibrary()
+    {
+        ModPackageInstaller[] eligible = previousModInstallers.Prepend(modInstaller!)
+            .Where(installer => modLibraryLeases.ContainsKey(installer.ModsRoot) && !unleasedModRoots.Contains(installer.ModsRoot))
+            .OrderBy(installer => installer.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(installer => installer.ModsRoot, StringComparer.Ordinal).ToArray();
+        return new ModLibraryService(modLibraryCache!, modInstaller!, Mods, modLibraryTarget!, modLibrarySupported, unavailableReason: modLibraryUnavailableReason, openDownloadPage: OpenModDownloadPage, officialCacheDirectory: OfficialModCatalog.DefaultCacheDirectory, officialSupported: officialModLibrarySupported, applyPendingChanges: cancellationToken => ApplyLiveModInstallationsAsync(eligible, cancellationToken), previousInstallers: previousModInstallers, officialDownloadsDirectory: ModLibraryProfile.OfficialDownloadsDirectory(Mods.LegacyModsDirectory, ApplicationPaths.Current));
+    }
+
+    internal void TransferModLibrary(GameResourceHost selected)
+    {
+        if (modLibrary is null)
+        {
+            return;
+        }
+        if (selected.modLibrary is not null || !string.Equals(modLibraryTarget, selected.modLibraryTarget, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The selected resource host already owns a mod library or uses a different library profile.");
+        }
+        modLibrary.RebindRuntime(selected.Mods);
+        selected.modLibrary = modLibrary;
+        modLibrary = null;
+    }
 
     private static void OpenModDownloadPage(Uri uri)
     {
@@ -69,7 +104,7 @@ internal sealed partial class GameResourceHost
             bool primary = ApplicationInstallation.ModPathComparer.Equals(directory, root);
             bool legacy = ApplicationInstallation.ModPathComparer.Equals(directory, legacyRoot);
             if (!primary && (ApplicationInstallation.ModPathComparer.Equals(directory, bundledRoot) || Path.GetDirectoryName(directory) is null
-                || !legacy && !Directory.Exists(ModPackageInstaller.StateDirectoryFor(directory))))
+                || !legacy && !Directory.Exists(directory) && !Directory.Exists(ModPackageInstaller.StateDirectoryFor(directory))))
             {
                 continue;
             }
@@ -80,7 +115,7 @@ internal sealed partial class GameResourceHost
             }
             try
             {
-                modLibraryLeases.Add(directory, ModDirectoryResourceLease.Acquire(directory, true));
+                modLibraryLeases.Add(directory, ModDirectoryResourceLease.Acquire(directory, requestWriter: true, retainStartupForReader: true, generationReader: true));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {
@@ -109,14 +144,17 @@ internal sealed partial class GameResourceHost
         RecoverModRelocations();
         foreach (ModPackageInstaller installer in previousModInstallers.Prepend(modInstaller))
         {
-            if (!modLibraryLeases.TryGetValue(installer.ModsRoot, out ModDirectoryResourceLease? lease) || !lease.IsWriter)
+            if (!modLibraryLeases.TryGetValue(installer.ModsRoot, out ModDirectoryResourceLease? lease))
             {
                 continue;
             }
             try
             {
-                IReadOnlyList<ModPackageInstallResult> results = installer.RecoverAndApply();
-                modLibraryRecovery.Add((installer.ModsRoot, installer, results));
+                IReadOnlyList<ModPackageInstallResult> results = lease.IsWriter ? installer.RecoverAndApply() : installer.ApplyLiveChanges();
+                if (lease.IsWriter)
+                {
+                    modLibraryRecovery.Add((installer.ModsRoot, installer, results));
+                }
                 foreach (ModPackageInstallResult result in results)
                 {
                     if (result.Error is not null)
@@ -138,24 +176,237 @@ internal sealed partial class GameResourceHost
         }
     }
 
-    private Task<bool> ApplyLiveModInstallationsAsync(CancellationToken cancellationToken)
+    private static Task<bool> ApplyLiveModInstallationsAsync(IReadOnlyList<ModPackageInstaller> installers, CancellationToken cancellationToken)
     {
         bool applied = false;
-        foreach (ModPackageInstaller installer in previousModInstallers.Prepend(modInstaller!))
+        string? failure = null;
+        foreach (ModPackageInstaller installer in installers)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!modLibraryLeases.ContainsKey(installer.ModsRoot) || unleasedModRoots.Contains(installer.ModsRoot))
+            using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(installer.ModsRoot, requestWriter: false, retainStartupForReader: true, generationReader: true);
+            IReadOnlyList<ModPackageInstallResult> results = installer.ApplyLiveChanges();
+            failure ??= results.FirstOrDefault(result => result.Error is not null)?.Error;
+            if (results.Any(result => result.Error is null))
             {
-                continue;
-            }
-            using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(installer.ModsRoot, requestWriter: false, retainStartupForReader: true);
-            if (installer.ApplyNewInstallations())
-            {
-                Mods.RequestRefresh();
                 applied = true;
             }
         }
+        if (failure is not null)
+        {
+            throw new IOException(failure);
+        }
         return Task.FromResult(applied);
+    }
+
+    private void ValidateLiveModLibraryApplications()
+    {
+        if (liveValidation is { IsCompletedSuccessfully: true } completed)
+        {
+            foreach (LiveValidationRequest item in completed.Result.Completed)
+            {
+                completedLiveValidations[item.Installer.ModsRoot] = (item.Publication, item.Generation, item.Outcome);
+            }
+            foreach (ModDiagnostic diagnostic in completed.Result.Diagnostics)
+            {
+                Mods.ReportResourceRejection(diagnostic);
+            }
+            liveValidation = null;
+        }
+        DateTime now = DateTime.UtcNow;
+        if (holdingStartupCaptures || now < nextLiveModValidation)
+        {
+            return;
+        }
+        nextLiveModValidation = now + TimeSpan.FromMilliseconds(500);
+        RecoverLiveModLibraryTransactions();
+        if (liveValidation is not null)
+        {
+            return;
+        }
+        ModServiceView view = Mods.View;
+        if (view.Outcome is not (ModUpdateOutcome.Idle or ModUpdateOutcome.PublishedWithWarnings or ModUpdateOutcome.Failed)
+            || view.Diagnostics.Any(diagnostic => diagnostic.Code is "resource-reload-required" or "resource-rebind-required"))
+        {
+            return;
+        }
+
+        ModCatalogSnapshot catalog = Mods.Catalog;
+        List<LiveValidationRequest> requests = [];
+        foreach (ModPackageInstaller installer in previousModInstallers.Prepend(modInstaller!))
+        {
+            if (!unleasedModRoots.Contains(installer.ModsRoot) && Mods.GetObservedPackagePublication(installer.ModsRoot) is { } publication
+                && completedLiveValidations.GetValueOrDefault(installer.ModsRoot) != (publication, catalog.Generation, view.Outcome))
+            {
+                requests.Add(new(installer, publication, catalog.Generation, view.Outcome));
+            }
+        }
+        if (requests.Count != 0)
+        {
+            IReadOnlyList<ModPackage> installed = Mods.InstalledPackages;
+            IReadOnlyList<string> changed = view.Outcome == ModUpdateOutcome.Failed ? Mods.ReadChangedPackageIds() : [];
+            liveValidation = Task.Run(() => CompleteLiveModLibraryApplications(requests, catalog, installed, changed, view.Diagnostics));
+        }
+    }
+
+    private static LiveValidationResult CompleteLiveModLibraryApplications(IReadOnlyList<LiveValidationRequest> requests, ModCatalogSnapshot catalog, IReadOnlyList<ModPackage> installed, IReadOnlyList<string> changed, IReadOnlyList<ModDiagnostic> notices)
+    {
+        List<LiveValidationRequest> completed = [];
+        List<ModDiagnostic> diagnostics = [];
+        foreach (LiveValidationRequest request in requests)
+        {
+            ModPackageInstaller installer = request.Installer;
+            try
+            {
+                using IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(installer.ModsRoot);
+                if (capture is null || ModRuntime.ReadPublicationMarker(installer.ModsRoot) != request.Publication)
+                {
+                    continue;
+                }
+
+                List<Guid> accepted = [];
+                List<Guid> rejected = [];
+                foreach (ModPackageLiveApplication application in installer.ReadPendingLiveApplications())
+                {
+                    ModPackage? committed = catalog.Packages.FirstOrDefault(package => MatchesApplication(package, application));
+                    if (request.Outcome == ModUpdateOutcome.Failed)
+                    {
+                        bool attributed = notices.Any(diagnostic => string.Equals(diagnostic.PackageId, application.PackageId, StringComparison.OrdinalIgnoreCase));
+                        bool soleFailedChange = changed.Count == 1 && string.Equals(changed[0], application.PackageId, StringComparison.OrdinalIgnoreCase)
+                            && notices.Any(diagnostic => diagnostic.Code == "reload-failed" && diagnostic.PackageId is null);
+                        if (attributed || soleFailedChange)
+                        {
+                            rejected.Add(application.TransactionId);
+                        }
+                        continue;
+                    }
+                    if (committed is { Status: ModEffectiveStatus.Active or ModEffectiveStatus.Disabled or ModEffectiveStatus.JunctionCompatibilityBlocked }
+                        && !notices.Any(diagnostic => string.Equals(diagnostic.PackageId, application.PackageId, StringComparison.OrdinalIgnoreCase) && diagnostic.Code is "native-availability" or "resource-rejected"))
+                    {
+                        accepted.Add(application.TransactionId);
+                    }
+                    else if (committed is not null || installed.Any(package => MatchesApplication(package, application)))
+                    {
+                        rejected.Add(application.TransactionId);
+                    }
+                }
+                if (accepted.Count == 0 && rejected.Count == 0)
+                {
+                    completed.Add(request);
+                    continue;
+                }
+                IReadOnlyList<ModPackageInstallResult> results = installer.CompleteLiveApplications(accepted, rejected);
+                if (results.Count != 0)
+                {
+                    completed.Add(request);
+                }
+                foreach (ModPackageInstallResult result in results)
+                {
+                    if (result.Error is not null)
+                    {
+                        diagnostics.Add(new("library-activation", result.Error, result.PackageId));
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or System.Text.Json.JsonException)
+            {
+                completed.Add(request);
+                diagnostics.Add(new("library-activation", exception.Message));
+            }
+        }
+        return new(completed, diagnostics);
+    }
+
+    private void RecoverLiveModLibraryTransactions()
+    {
+        if (liveRecovery is { IsCompletedSuccessfully: true } completed)
+        {
+            foreach ((ModPackageInstaller installer, string marker) in completed.Result.Recovered)
+            {
+                recoveredTransactions[installer.ModsRoot] = marker;
+            }
+            foreach (ModDiagnostic diagnostic in completed.Result.Diagnostics)
+            {
+                Mods.ReportResourceRejection(diagnostic);
+            }
+            liveRecovery = null;
+        }
+        if (liveRecovery is not null)
+        {
+            return;
+        }
+        ModPackageInstaller[] eligible = previousModInstallers.Prepend(modInstaller!)
+            .Where(installer => modLibraryLeases.ContainsKey(installer.ModsRoot) && !unleasedModRoots.Contains(installer.ModsRoot))
+            .OrderBy(installer => installer.ModsRoot, StringComparer.OrdinalIgnoreCase).ThenBy(installer => installer.ModsRoot, StringComparer.Ordinal).ToArray();
+        List<(ModPackageInstaller Installer, string Marker)> changed = [];
+        foreach (ModPackageInstaller installer in eligible)
+        {
+            try
+            {
+                string? marker = ModRuntime.ReadPublicationMarkerFile(ModPackageInstaller.TransactionMarkerFor(installer.ModsRoot));
+                if (marker is not null && marker != recoveredTransactions.GetValueOrDefault(installer.ModsRoot))
+                {
+                    changed.Add((installer, marker));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Retry a marker that was temporarily inaccessible on the next poll.
+            }
+        }
+        if (changed.Count != 0)
+        {
+            liveRecovery = Task.Run(() => RecoverLiveModLibraryTransactions(eligible, changed));
+        }
+    }
+
+    private static LiveRecoveryResult RecoverLiveModLibraryTransactions(ModPackageInstaller[] installers, IReadOnlyList<(ModPackageInstaller Installer, string Marker)> changed)
+    {
+        List<IDisposable> captures = [];
+        List<ModDiagnostic> diagnostics = [];
+        try
+        {
+            foreach (ModPackageInstaller installer in installers)
+            {
+                IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(installer.ModsRoot);
+                if (capture is null)
+                {
+                    return new([], []);
+                }
+                captures.Add(capture);
+            }
+            foreach ((ModPackageInstaller installer, _) in changed)
+            {
+                foreach (ModPackageInstallResult result in installer.ApplyLiveChanges().Where(result => result.Error is not null))
+                {
+                    diagnostics.Add(new("library-recovery", result.Error!, result.PackageId));
+                }
+            }
+            if (installers.Any(installer => installer.HasPendingRelocations()))
+            {
+                foreach (ModPackageInstallResult result in ModPackageInstaller.RecoverLiveRelocations(installers).Where(result => result.Error is not null))
+                {
+                    diagnostics.Add(new("library-relocation", result.Error!, result.PackageId));
+                }
+            }
+            return new(changed.Where(item => !item.Installer.HasPendingRelocations()).ToArray(), diagnostics);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or System.Text.Json.JsonException)
+        {
+            return new(changed, [new("library-recovery", exception.Message)]);
+        }
+        finally
+        {
+            foreach (IDisposable capture in captures)
+            {
+                capture.Dispose();
+            }
+        }
+    }
+
+    private static bool MatchesApplication(ModPackage package, ModPackageLiveApplication application)
+    {
+        return string.Equals(package.Id, application.PackageId, StringComparison.OrdinalIgnoreCase)
+            && ApplicationInstallation.ModPathComparer.Equals(package.RootDirectory, application.Destination);
     }
 
     private void ValidateModLibraryStartup(CancellationToken cancellationToken)
@@ -193,6 +444,7 @@ internal sealed partial class GameResourceHost
                     modLibraryStartupDiagnostics.Add(new("library-resource-lease", modLibraryUnavailableReason + " " + exception.Message));
                 }
             }
+            holdingStartupCaptures = false;
             if (discoveryChanged)
             {
                 Mods.Refresh();

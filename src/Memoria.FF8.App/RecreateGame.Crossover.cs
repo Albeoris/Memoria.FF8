@@ -304,6 +304,8 @@ internal sealed partial class RecreateGame
     {
         if (InFf7)
         {
+            DiscardResourceRebindCandidate();
+            resourceHost?.Pump(boundaryReason: "Saved FFVIII mod changes will apply after returning from FFVII.");
             ApplyDisplaySettings();
             UpdateAchievements();
         }

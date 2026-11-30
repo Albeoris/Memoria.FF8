@@ -118,7 +118,7 @@ internal sealed partial class GameResourceHost
             LocalizationPreview = prepared;
             return null;
         }
-        string membership = string.Join(';', order ?? []) + "\n" + string.Join('\n', candidate.Packages.Where(package => package.HasLocalization).Select(package => package.Id + ":" + package.RootDirectory + ":" + package.Status));
+        string membership = string.Join(';', order ?? []) + "\n" + string.Join('\n', candidate.Packages.Where(package => package.HasLocalization).Select(package => package.Id + ":" + package.ResourceRoot + ":" + package.Status));
         ModFile[] files = candidate.Files.Where(file => file.RelativePath.StartsWith("Localization/", StringComparison.OrdinalIgnoreCase)).ToArray();
         string identity = membership + "\n" + string.Join('\n', files.Select(file => file.PackageId + ":" + file.RelativePath + ":" + file.Revision));
         string physicalIdentity = membership + "\n" + string.Join('\n', files.Select(file => file.PackageId + ":" + file.RelativePath + ":" + (file.ContentStamp?.ToString() ?? file.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture))));

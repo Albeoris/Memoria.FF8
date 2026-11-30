@@ -1,6 +1,7 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -74,8 +75,10 @@ public sealed class JunctionStaticFilePublicationTests
         }
     }
 
-    [Fact]
-    public void RootStaticFilePublishesToMainArchiveWithUnusedConsumerDiagnosticAndReloadGuard()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RootStaticFilePublishesToMainArchiveWithUnusedConsumerDiagnosticAndReloadGuard(bool acquireAfterPreparation)
     {
         using IsolatedFieldGame game = new();
         string directory = Path.Combine(Path.GetTempPath(), "memoria-static-file-" + Guid.NewGuid().ToString("N"));
@@ -98,17 +101,37 @@ public sealed class JunctionStaticFilePublicationTests
             using GameResourceHost host = new(game.GameDirectory, Path.Combine(directory, "application"), watch: false, modsDirectory: directory);
             Assert.Equal(ModEffectiveStatus.Active, host.Mods.Catalog.Packages.Single(item => item.Id == "Junction/Tables").Status);
             Assert.Contains(host.Mods.Diagnostics, item => item.Code == "resource-unused" && item.PackageId == "Junction/Tables" && item.RelativePath == "sysfnt.tdw");
-            Assert.Equal(replacement, host.Resources.Read(main));
             Assert.Equal(menuBytes, host.Resources.Read(menu));
-            Assert.StartsWith("Junction/Tables:", host.Resources.Get(main).Provenance);
+            EncodedResource published = Assert.Single(host.Resources.CaptureEncodedResources(), item => item.Key == main);
+            Assert.StartsWith("Junction/Tables:", published.Content.Provenance);
+            if (!acquireAfterPreparation)
+            {
+                Assert.Equal(replacement, host.Resources.Read(main));
+            }
             long generation = host.Resources.Generation;
             File.WriteAllBytes(file, sourceBytes);
             host.Mods.Refresh();
 
-            Assert.False(host.Pump(true));
+            if (acquireAfterPreparation)
+            {
+                Assert.True(SpinWait.SpinUntil(() => host.Mods.PreparePending(force: true), TimeSpan.FromSeconds(5)));
+                Assert.Equal(replacement, host.Resources.Read(main));
+                Assert.False(host.Mods.CommitPending());
+            }
+            else
+            {
+                Assert.False(host.Pump(true));
+            }
             Assert.Equal(generation, host.Resources.Generation);
             Assert.Equal(replacement, host.Resources.Read(main));
             Assert.Contains(host.Mods.Diagnostics, item => item.Code == "resource-reload-required");
+            Assert.NotNull(host.PendingResourceRebind);
+
+            using GameResourceHost candidate = host.OpenResourceRebindCandidate(BattleDifficulty.Normal);
+            Assert.True(SpinWait.SpinUntil(() => candidate.Pump(force: true), TimeSpan.FromSeconds(5)));
+            candidate.FinishLanguageStartup(TestContext.Current.CancellationToken);
+            Assert.Equal(sourceBytes, candidate.Resources.Read(main));
+            Assert.Equal(replacement, host.Resources.Read(main));
         }
         finally
         {

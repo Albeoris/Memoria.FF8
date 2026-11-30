@@ -9,6 +9,107 @@ namespace Memoria.FF8.Mods.Tests;
 public sealed class ModLibraryServiceTests
 {
     [Fact]
+    public async Task SharedCatalogAndInstalledStateConvergeWithoutSharingTransfers()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-library-concurrent-" + Guid.NewGuid().ToString("N"));
+        string modsRoot = Path.Combine(root, "Mods");
+        string cache = Path.Combine(root, "cache");
+        Directory.CreateDirectory(root);
+        Guid packageId = Guid.NewGuid();
+        const string profile = "Classic/en/test";
+        RemoteModEntry first = new(RemoteModCatalogAdapter.SourceId, packageId, "Shared fixture", "1")
+        {
+            Links = ["iroj://Url/https$example.test/live.zip"]
+        };
+        try
+        {
+            string archive = Path.Combine(root, "first.zip");
+            WritePackage(archive, first);
+            byte[] package = await File.ReadAllBytesAsync(archive, TestContext.Current.CancellationToken);
+            int transfers = 0;
+            using HttpClient client = new(new Handler(request =>
+            {
+                if (request.RequestUri!.Host == "codeload.github.com")
+                {
+                    string xml = $"<Catalog><Mods><Mod><ID>{packageId}</ID><Name>{first.Name}</Name><LatestVersion><Version>{first.Version}</Version><Link>{first.Links[0]}</Link></LatestVersion></Mod></Mods></Catalog>";
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(xml)) };
+                }
+                Interlocked.Increment(ref transfers);
+                return new(HttpStatusCode.OK) { Content = new ByteArrayContent(package) };
+            }));
+            Guid previousJob;
+            using (ModDownloadCoordinator oldQueue = new(Path.Combine(cache, "downloads"), client))
+            {
+                await oldQueue.InitializeAsync(TestContext.Current.CancellationToken);
+                previousJob = oldQueue.Enqueue(first, profile);
+                await Until(() => oldQueue.Snapshot.Single().Phase == ModDownloadPhase.ReadyToInstall);
+                await oldQueue.StopAsync();
+            }
+
+            using ModRuntime gameRuntime = new(root, watch: false, modsDirectory: modsRoot);
+            using ModRuntime launcherRuntime = new(root, watch: false, modsDirectory: modsRoot);
+            ModPackageInstaller gameInstaller = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, profile);
+            ModPackageInstaller launcherInstaller = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, profile);
+            await using ModLibraryService game = new(cache, gameInstaller, gameRuntime, profile, true, client);
+            await using ModLibraryService launcher = new(cache, launcherInstaller, launcherRuntime, profile, true, client, downloadsDirectory: Path.Combine(root, "launcher-transfers"));
+            game.RefreshCatalog();
+            await Until(() => launcher.View.Catalog.Entries.Count == 1 && game.View.Jobs.SingleOrDefault()?.CanResume == true);
+            Assert.Empty(launcher.View.Jobs);
+            game.Resume(previousJob);
+            await Until(() => game.View.Jobs.Single().CanInstall);
+            Assert.Equal(1, transfers);
+            Assert.True(launcherRuntime.SetAutoEnableNewMods(false).Success);
+            game.Install(previousJob);
+            await Until(() => launcher.View.Installations.SingleOrDefault()?.Pending == true);
+            Publish();
+            await Until(() => launcher.View.Installations.SingleOrDefault()?.AwaitingValidation == true);
+            Validate(accept: true);
+            await Until(() => launcher.View.Installations.SingleOrDefault()?.CanUninstall == true && game.View.Jobs.Single().Phase == "Installed");
+            string installedPath = Path.Combine(modsRoot, launcher.View.Installations.Single().PackageId);
+            Assert.Contains("enabled=0", File.ReadAllText(Path.Combine(installedPath, "mod.ini")));
+            Assert.Empty(launcher.View.Jobs);
+
+            RemoteModEntry next = first with { Version = "2" };
+            string update = Path.Combine(root, "update.zip");
+            WritePackage(update, next);
+            await launcherInstaller.RequestInstallAsync(await launcherInstaller.InspectAsync(update, next, TestContext.Current.CancellationToken), cancellationToken: TestContext.Current.CancellationToken);
+            await Until(() => game.View.Installations.SingleOrDefault() is { Version: "2", Pending: true });
+            Publish();
+            await Until(() => game.View.Installations.SingleOrDefault() is { Version: "2", AwaitingValidation: true });
+            Validate(accept: false);
+            await Until(() => launcher.View.Installations.SingleOrDefault() is { Version: "1", LastChangeError: not null, CanUninstall: true });
+            Assert.Empty(launcher.View.Jobs);
+            Assert.Contains("failed resource validation", launcher.View.Installations.Single().LastChangeError);
+
+            launcher.Uninstall(launcher.View.Catalog.Entries.Single());
+            await Until(() => game.View.Installations.SingleOrDefault()?.PendingRemoval == true);
+            Publish();
+            await Until(() => game.View.Installations.Count == 0 && game.View.Jobs.Single().Phase == "Download cached");
+            Assert.Empty(launcher.View.Jobs);
+            Assert.Null(gameInstaller.GetStatus(first));
+            Assert.Equal(1, transfers);
+
+            void Publish()
+            {
+                using ModDirectoryResourceLease startup = ModDirectoryResourceLease.Acquire(modsRoot, false, retainStartupForReader: true, generationReader: true);
+                Assert.Null(Assert.Single(launcherInstaller.ApplyLiveChanges()).Error);
+            }
+
+            void Validate(bool accept)
+            {
+                using ModDirectoryResourceLease startup = ModDirectoryResourceLease.Acquire(modsRoot, false, retainStartupForReader: true, generationReader: true);
+                Guid transaction = Assert.Single(launcherInstaller.ReadPendingLiveApplications()).TransactionId;
+                ModPackageInstallResult result = Assert.Single(launcherInstaller.CompleteLiveApplications(accept ? [transaction] : [], accept ? [] : [transaction]));
+                Assert.Equal(accept, result.Error is null);
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public async Task StoppingReleasesQueueOwnershipBeforeAnotherLibraryStarts()
     {
         string root = Path.Combine(Path.GetTempPath(), "mod-library-stop-" + Guid.NewGuid().ToString("N"));
@@ -84,9 +185,9 @@ public sealed class ModLibraryServiceTests
         Assert.Empty(mods.Catalog.Packages);
         Assert.True(installer.GetStatus(job.Entry)!.RestartRequired);
         Assert.Equal(3, requests);
-        installer.RecoverAndApply();
+        Assert.Null(Assert.Single(installer.RecoverAndApply()).Error);
         ModPackageInstallResult installed = installer.GetStatus(job.Entry)!;
-        installer.CompleteStartupApplications([installed.PackageId]);
+        Assert.Null(Assert.Single(installer.CompleteStartupApplications([installed.PackageId])).Error);
         string destination = Path.Combine(root, "Mods", installed.PackageId.Replace('/', Path.DirectorySeparatorChar));
         Directory.Delete(destination, true);
         Assert.Null(installer.GetStatus(job.Entry));
@@ -245,7 +346,7 @@ public sealed class ModLibraryServiceTests
             Assert.False(Directory.Exists(plan.Destination));
             Volatile.Write(ref directoryAvailable, true);
             await Until(() => pending.View.Error is not null);
-            await Until(() => pending.View.Jobs.Single().Phase == "Installed" && pending.View.Installations.Single().Pending == false);
+            await Until(() => pending.View.Jobs.Single().Phase == "Awaiting validation" && pending.View.Installations.Single().AwaitingValidation);
             Assert.Null(pending.View.Error);
             Assert.False(installer.GetStatus(entry)!.RestartRequired);
             Assert.True(Directory.Exists(plan.Destination));

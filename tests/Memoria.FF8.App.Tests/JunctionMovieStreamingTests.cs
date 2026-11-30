@@ -64,7 +64,10 @@ public sealed class JunctionMovieStreamingTests(ITestOutputHelper output) : IDis
         ModFile movie = Assert.Single(host.Mods.Catalog.FindAll(ModFormat.Junction, "movies/opening.avi"));
         var segment = movie.ResolveFileSegment();
         Assert.NotNull(segment);
-        Assert.Equal(imported.FileSegment, segment);
+        Assert.Equal(imported.FileSegment.Offset, segment.Offset);
+        Assert.Equal(imported.FileSegment.Length, segment.Length);
+        Assert.Equal(archivePath, Assert.Single(host.Mods.Catalog.Packages).RootDirectory);
+        Assert.Equal(Assert.Single(host.Mods.Catalog.Packages).ResourceRoot, segment.Path);
         string resolved = host.ResolveGameFile("MOVIES\\OPENING.AVI");
         Assert.Equal(Subfile(segment.Path, segment.Offset, segment.Length), resolved);
         Assert.Equal(resolved, host.ResolveGameFile("movies/opening.avi"));
@@ -139,7 +142,7 @@ public sealed class JunctionMovieStreamingTests(ITestOutputHelper output) : IDis
         var current = Assert.Single(host.Mods.Catalog.FindAll(ModFormat.Junction, "movies/opening.avi")).ResolveFileSegment();
         Assert.NotNull(current);
         Assert.Equal(20L, current.Length);
-        Assert.Equal(Subfile(archivePath, current.Offset, current.Length), host.ResolveGameFile("movies/opening.avi"));
+        Assert.Equal(Subfile(current.Path, current.Offset, current.Length), host.ResolveGameFile("movies/opening.avi"));
         Assert.Throws<IOException>(() => stale.ResolveFileSegment());
     }
 

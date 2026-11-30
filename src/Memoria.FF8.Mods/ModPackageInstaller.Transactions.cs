@@ -10,6 +10,7 @@ public sealed partial class ModPackageInstaller
         public IReadOnlyList<OfficialModFile>? Files { get; init; }
         public string? EngineVersionRange { get; init; }
         public bool Migrated { get; init; }
+        public Guid Revision { get; init; }
         public IReadOnlyDictionary<string, long>? InternalWriteTimes { get; init; }
     }
     private sealed record Journal(int Schema, Guid TransactionId, Receipt Next, Receipt? Previous, string StageName, string ExpectedSettingsHash, string Settings, string Phase)
@@ -20,13 +21,15 @@ public sealed partial class ModPackageInstaller
         public string? RepairSourceHash { get; init; }
         public string? RelocateTo { get; init; }
         public bool LiveAddition { get; init; }
+        public bool LiveApplication { get; init; }
+        public string? Failure { get; init; }
         [System.Text.Json.Serialization.JsonIgnore]
         public bool IsAddition => Previous is null && MissingPrevious is null && RelocateTo is null && ExpectedSettingsHash == "missing";
         [System.Text.Json.Serialization.JsonIgnore]
         public string? PreviousPayloadHash => RepairSourceHash ?? Previous?.PayloadHash;
     }
 
-    public Task<ModPackageInstallResult> RequestInstallAsync(ModPackageInstallPlan plan, bool autoEnableNewMods = true, CancellationToken cancellationToken = default, bool enableOnAcceptance = false, bool repair = false, string? relocateTo = null, bool allowVersionMismatch = false)
+    public Task<ModPackageInstallResult> RequestInstallAsync(ModPackageInstallPlan plan, bool autoEnableNewMods = true, CancellationToken cancellationToken = default, bool enableOnAcceptance = false, bool repair = false, string? relocateTo = null, bool allowVersionMismatch = false, bool reinstall = false, Guid? expectedRevision = null)
     {
         return Task.Run(async () =>
         {
@@ -50,29 +53,43 @@ public sealed partial class ModPackageInstaller
                 string name = Path.GetFileName(plan.Destination);
                 string key = ManagedName(plan.Entry);
                 string receiptPath = ReceiptPath(key);
-                ForgetMissingInstallation(key);
+                if (!repair && !reinstall)
+                {
+                    ForgetMissingInstallation(key);
+                }
                 if (Read<RelocationReservation>(IncomingRelocationPath(key)) is not null)
                 {
-                    throw new InvalidOperationException("An update is moving to this directory. Restart to complete the move first.");
+                    throw new InvalidOperationException("An update is moving to this directory. Wait for the move to finish first.");
                 }
                 if (File.Exists(RemovalPath(key)))
                 {
-                    throw new InvalidOperationException("This mod is waiting to be uninstalled. Restart before installing it again.");
+                    throw new InvalidOperationException("This mod is waiting to be uninstalled. Wait for removal to finish first.");
                 }
                 Receipt? previous = Read<Receipt>(receiptPath);
                 string destination = Destination(plan.Entry.SourceId, name);
                 if (File.Exists(JournalPath(key)))
                 {
-                    throw new InvalidOperationException("This installation already has a pending transaction. Restart to apply it first.");
+                    throw new InvalidOperationException("This installation already has a pending transaction. Wait for it to finish first.");
+                }
+                if (expectedRevision is { } revision && previous?.Revision != revision ||
+                    previous is { Version.Length: > 0 } && (accepted.CompareVersion(previous.Version) < 0 || reinstall && accepted.CompareVersion(previous.Version) != 0))
+                {
+                    throw new InvalidOperationException("The installed release changed. Check its current version before installing again.");
                 }
                 string? repairSourceHash = repair && previous is not null && plan.Entry.Official is not null && Directory.Exists(destination) ? Fingerprint(destination, false, cancellationToken) : null;
                 CheckOwnership(plan.Entry, destination, previous, allowMissing: true, repairSourceHash);
                 bool previousPayloadExists = Exists(destination);
-                if (previousPayloadExists && previous?.PayloadHash == item.Hash && (repairSourceHash is null || repairSourceHash == item.Hash) && accepted.CompareVersion(previous.Version) == 0)
+                if (!reinstall && !repair && previousPayloadExists && previous is { Version.Length: > 0 } &&
+                    accepted.CompareVersion(previous.Version) == 0 && previous.PayloadHash != item.Hash)
+                {
+                    throw new InvalidOperationException("This release is already installed. Select Reinstall to replace it.");
+                }
+                if (!reinstall && previousPayloadExists && previous?.PayloadHash == item.Hash && (repairSourceHash is null || repairSourceHash == item.Hash) && accepted.CompareVersion(previous.Version) == 0)
                 {
                     Directory.Delete(item.Root, true);
                     prepared.Remove(plan.Token);
                     ReleaseInspection(plan.Token, item.Owner);
+                    ClearFailure(key);
                     return Result(previous, false, true);
                 }
                 string settingsPath = Configuration(destination, Directory.Exists(item.Payload));
@@ -92,7 +109,8 @@ public sealed partial class ModPackageInstaller
                 {
                     Official = plan.Entry.Official,
                     EngineVersionRange = plan.Entry.Official?.Latest?.EngineVersionRange,
-                    Files = item.NativeFiles
+                    Files = item.NativeFiles,
+                    Revision = plan.Token
                 };
                 string stage = StatePath("transactions", plan.Token.ToString("N"));
                 Directory.CreateDirectory(Path.GetDirectoryName(stage)!);
@@ -109,6 +127,8 @@ public sealed partial class ModPackageInstaller
                     RelocateTo = relocationRoot
                 };
                 WriteAtomic(JournalPath(key), journal);
+                ClearFailure(key);
+                MarkTransaction();
                 prepared.Remove(plan.Token);
                 ReleaseInspection(plan.Token, item.Owner);
                 return Result(next, true, false) with { PendingEnable = journal.Enable };
@@ -122,6 +142,13 @@ public sealed partial class ModPackageInstaller
 
     /// <summary>Call before constructing the runtime or allowing any discovery/resource generation.</summary>
     public IReadOnlyList<ModPackageInstallResult> RecoverAndApply() => RecoverAndApply(additionsOnly: false);
+
+    /// <summary>Recovers and publishes managed changes while the caller owns the root's startup lock.</summary>
+    public IReadOnlyList<ModPackageInstallResult> ApplyLiveChanges()
+    {
+        using FileStream? legacy = TryAcquireLegacyWriter();
+        return legacy is null ? RecoverAndApply(additionsOnly: true) : RecoverAndApply(additionsOnly: false, live: true);
+    }
 
     /// <summary>Publishes new packages while holding the startup lock. Existing readers may keep using their current files.</summary>
     public bool ApplyNewInstallations()
@@ -145,11 +172,12 @@ public sealed partial class ModPackageInstaller
         {
             return status;
         }
-        using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(modsRoot, requestWriter: true, retainStartupForReader: true);
-        return RecoverAndApply(additionsOnly: !lease.IsWriter, languagePackage: entry).SingleOrDefault() ?? GetStatus(entry);
+        using ModDirectoryResourceLease lease = ModDirectoryResourceLease.Acquire(modsRoot, requestWriter: false, retainStartupForReader: true, generationReader: true);
+        using FileStream? legacy = TryAcquireLegacyWriter();
+        return RecoverAndApply(additionsOnly: legacy is null, languagePackage: entry, live: legacy is not null).SingleOrDefault() ?? GetStatus(entry);
     }
 
-    private IReadOnlyList<ModPackageInstallResult> RecoverAndApply(bool additionsOnly, RemoteModEntry? languagePackage = null)
+    private IReadOnlyList<ModPackageInstallResult> RecoverAndApply(bool additionsOnly, RemoteModEntry? languagePackage = null, bool live = false)
     {
         IReadOnlyList<ModPackageInstallResult> removals = additionsOnly || languagePackage is not null ? [] : RecoverRemovals();
         string journals = StatePath("journals", "");
@@ -199,6 +227,10 @@ public sealed partial class ModPackageInstaller
                 {
                     EnsureNoLinks(path);
                     journal = Read<Journal>(path) ?? throw new InvalidDataException("Empty installation journal.");
+                    if (journal.Next is { } next && !MatchesTarget(next))
+                    {
+                        continue;
+                    }
                     ValidateJournal(journal, path);
                     if (WasPublishedAndDeleted(journal))
                     {
@@ -217,9 +249,13 @@ public sealed partial class ModPackageInstaller
                     {
                         if (languagePackage is not null)
                         {
-                            results.Add(Result(journal.Next, true, false, "The language package is staged. Close any game using this mod directory and retry the installation."));
+                            results.Add(Result(journal.Next, true, false, "An older game or launcher is still reading this mod directory. Close it and retry applying the language package."));
                         }
                         continue;
+                    }
+                    if (journal.Phase is not ("AwaitingValidation" or "Committed"))
+                    {
+                        MarkPublication();
                     }
                     if (journal.Phase == "RollingBack")
                     {
@@ -227,7 +263,16 @@ public sealed partial class ModPackageInstaller
                         results.Add(Result(journal.Next, false, false, "Previous installation restored during recovery."));
                         continue;
                     }
-                    // Language acquisitions publish fresh additions immediately and retain recovery data for repairs and updates.
+                    if (live && journal.Phase == "AwaitingValidation")
+                    {
+                        continue;
+                    }
+                    if (live && !journal.LiveApplication && !journal.LiveAddition && (languagePackage is null || !canPublishLive))
+                    {
+                        journal = journal with { LiveApplication = true };
+                        WriteAtomic(path, journal);
+                    }
+                    // Legacy readers may observe fresh additions without updating their existing paths.
                     Apply(journal, path, additionsOnly || languagePackage is not null && canPublishLive);
                     results.Add(Result(journal.Next, false, true));
                 }
@@ -291,12 +336,17 @@ public sealed partial class ModPackageInstaller
             }
             // Applied files can await game resource validation without requiring another file application.
             bool applied = journal.Phase is "AwaitingValidation" or "Committed";
-            return Result(journal.Next, !applied || journal.RelocateTo is not null, applied) with { PendingEnable = ShouldEnable(journal) };
+            return Result(journal.Next, !applied || journal.RelocateTo is not null, applied) with
+            {
+                PendingEnable = ShouldEnable(journal),
+                AwaitingValidation = journal.Phase == "AwaitingValidation"
+            };
         }
+        RejectedApplication? failure = ReadFailure(key, entry);
         Receipt? receipt = Read<Receipt>(ReceiptPath(key));
         if (receipt is null)
         {
-            return null;
+            return failure is null ? null : new(failure.InstallationId, failure.PackageId, failure.Version, false, false) { LastChangeError = failure.Message };
         }
         if (entry.SourceId == OfficialModCatalog.SourceId)
         {
@@ -309,7 +359,7 @@ public sealed partial class ModPackageInstaller
                 return null;
             }
             ModPackageInstallResult status = NativeResult(receipt);
-            return status with { CanUninstall = status.Installed && !receipt.Migrated && receipt.Version.Length > 0 };
+            return status with { CanUninstall = status.Installed && !receipt.Migrated && receipt.Version.Length > 0, LastChangeError = failure?.Message };
         }
         if (receipt.Schema != 1 || receipt.SourceId != entry.SourceId || receipt.ModId != entry.Id || receipt.Target != targetProfile || receipt.DestinationName != key + (receipt.Folder ? "" : ".iroj"))
         {
@@ -319,7 +369,7 @@ public sealed partial class ModPackageInstaller
         {
             return null;
         }
-        return Result(receipt, false, true) with { CanUninstall = true };
+        return Result(receipt, false, true) with { CanUninstall = true, LastChangeError = failure?.Message };
     }
 
     private void Apply(Journal journal, string journalPath, bool additionsOnly)
@@ -365,7 +415,7 @@ public sealed partial class ModPackageInstaller
             }
         }
         bool liveAddition = additionsOnly || journal.LiveAddition;
-        bool finalIsNew = journal.Phase != "PendingRestart" && Exists(destination) && (!liveAddition || !Exists(payload)) && Fingerprint(destination, false) == next.PayloadHash;
+        bool finalIsNew = journal.Phase != "PendingRestart" && Exists(destination) && !Exists(payload) && Fingerprint(destination, false) == next.PayloadHash;
         if (!finalIsNew)
         {
             if (!Exists(payload) || Fingerprint(payload, false) != next.PayloadHash)
@@ -432,6 +482,7 @@ public sealed partial class ModPackageInstaller
             // The package was verified in staging. Runtime refresh still decides whether it can become active.
             RetirePublishedTransaction(transaction);
             File.Delete(journalPath);
+            MarkTransaction();
             return;
         }
         if (!next.Folder)
@@ -451,6 +502,7 @@ public sealed partial class ModPackageInstaller
         }
         WriteAtomic(ReceiptPath(ManagedName(new(next.SourceId, next.ModId, "", next.Version))), next);
         WriteAtomic(journalPath, journal with { Next = next, Phase = "AwaitingValidation" });
+        MarkTransaction();
         // Retain transaction backups for explicit recovery; cache eviction must never delete them.
     }
 
@@ -605,6 +657,7 @@ public sealed partial class ModPackageInstaller
     private static ModPackageInstallResult Result(Receipt receipt, bool restart, bool installed, string? error = null) => new(receipt.InstallationId, PackageId(receipt), receipt.Version, restart, installed, error)
     {
         Official = receipt.Official,
+        Revision = receipt.Revision,
         NativeDestinationName = receipt.Official is null ? null : receipt.DestinationName,
         EngineVersionRange = receipt.EngineVersionRange
     };
@@ -641,7 +694,7 @@ public sealed partial class ModPackageInstaller
 
     private static void WriteAtomic<T>(string path, T value) => WriteTextAtomic(path, JsonSerializer.Serialize(value));
 
-    private static void WriteTextAtomic(string path, string value)
+    internal static void WriteTextAtomic(string path, string value)
     {
         if (System.Text.Encoding.UTF8.GetByteCount(value) > 1024 * 1024)
         {
@@ -658,11 +711,24 @@ public sealed partial class ModPackageInstaller
                 stream.Write(bytes);
                 stream.Flush(true);
             }
-            File.Move(temporary, path, true);
+            PublishAtomicFile(temporary, path);
         }
         finally
         {
             File.Delete(temporary);
+        }
+    }
+
+    internal static void PublishAtomicFile(string stagedFile, string destination)
+    {
+        if (OperatingSystem.IsWindows() && File.Exists(destination))
+        {
+            // Move with overwrite cannot replace an open destination on Windows even when readers share deletion.
+            File.Replace(stagedFile, destination, null);
+        }
+        else
+        {
+            File.Move(stagedFile, destination, overwrite: true);
         }
     }
 }

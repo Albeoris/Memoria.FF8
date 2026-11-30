@@ -633,12 +633,14 @@ internal sealed partial class LauncherWindow : Window
             start = GameInstallationSelection.CreateStartInfo(AppContext.BaseDirectory, selected.Directory, localOnly, mediaDirectory, requestedGraphicsBackend, resourceLanguage: launchLanguage, modelSourceDirectory: selectedModelSourceDirectory, redirectOutput: !detached, ff7GameDirectory: selectedFf7GameDirectory, ff7Debug: ff7Debug, openModManager: openModManager);
             if (openModManager && await Task.Run(IsAnotherGameRunning))
             {
-                await ShowRunningGameModInstructionsAsync();
+                SetBusy(false);
+                launcherPages.SelectedIndex = 1;
+                await InitializeLauncherModsAsync();
                 return;
             }
-            await StopLauncherModLibraryAsync();
             if (detached)
             {
+                await StopLauncherModLibraryAsync();
                 using Process game = Process.Start(start) ?? throw new InvalidOperationException(Ui.Get("Core.GameStartFailed"));
                 SaveSelection();
                 closeLauncher = true;
@@ -671,6 +673,7 @@ internal sealed partial class LauncherWindow : Window
             runningGameDirectory = selected.Directory;
             gameUpdateSession = control;
             SetBusy(true);
+            _ = InitializeLauncherModsAsync();
             Task capture = diagnostics.CaptureAsync(process);
             bool remembered = false;
             while (!process.HasExited)
@@ -689,7 +692,6 @@ internal sealed partial class LauncherWindow : Window
                     graphicsStatus.Text = ready;
                     Remember(selected.Directory);
                     remembered = true;
-                    WindowState = WindowState.Minimized;
                     if (resume is not null && graphicsRecovery is null)
                     {
                         if (UpdateResume.TryDelete(AppContext.BaseDirectory) is string warning)

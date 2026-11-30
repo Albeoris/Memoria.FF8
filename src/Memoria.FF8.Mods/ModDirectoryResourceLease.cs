@@ -3,50 +3,50 @@ using Memoria.FF8.Mods;
 
 namespace Memoria.FF8;
 
-/// <summary>Pins a mod directory for all lazy resource consumers, with an exclusive startup update boundary.</summary>
+/// <summary>Serializes package discovery and maintenance, retaining compatibility with older readers.</summary>
 public sealed class ModDirectoryResourceLease : IDisposable
 {
     private readonly object gate = new();
     private readonly string runtimePath;
     private FileStream? startup;
     private FileStream? runtime;
+    private FileStream? otherRuntime;
     private bool disposed;
 
-    private ModDirectoryResourceLease(string stateDirectory)
+    private ModDirectoryResourceLease(string stateDirectory, bool generationReader)
     {
-        runtimePath = Path.Combine(stateDirectory, "runtime.lock");
+        runtimePath = Path.Combine(stateDirectory, generationReader ? "runtime-generations.lock" : "runtime.lock");
     }
 
     public bool IsWriter { get; private set; }
 
     public static string StateDirectory(string modsRoot) => ModPackageInstaller.StateDirectoryFor(modsRoot);
 
-    public static ModDirectoryResourceLease Acquire(string modsRoot, bool requestWriter, bool retainStartupForReader = false)
+    public static ModDirectoryResourceLease Acquire(string modsRoot, bool requestWriter, bool retainStartupForReader = false, bool generationReader = false)
     {
         string state = StateDirectory(modsRoot);
         Directory.CreateDirectory(state);
         RejectLinks(state);
-        ModDirectoryResourceLease lease = new(state);
+        ModDirectoryResourceLease lease = new(state, generationReader);
         try
         {
             lease.startup = AcquireExclusiveFile(Path.Combine(state, "startup.lock"));
-            RejectLinks(lease.runtimePath);
-            if (!File.Exists(lease.runtimePath))
-            {
-                using FileStream initialize = new(lease.runtimePath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
-                initialize.Flush(true);
-            }
+            Initialize(lease.runtimePath);
             if (requestWriter)
             {
+                string otherPath = Path.Combine(state, generationReader ? "runtime.lock" : "runtime-generations.lock");
+                Initialize(otherPath);
                 try
                 {
                     lease.runtime = new FileStream(lease.runtimePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+                    lease.otherRuntime = new FileStream(otherPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
                     lease.IsWriter = true;
                     return lease;
                 }
                 catch (IOException exception) when (IsSharingViolation(exception))
                 {
-                    // Existing readers retain their backing paths; this startup becomes another reader.
+                    lease.runtime?.Dispose();
+                    lease.runtime = null;
                 }
             }
             lease.runtime = OpenReader(lease.runtimePath);
@@ -72,6 +72,8 @@ public sealed class ModDirectoryResourceLease : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (!IsWriter)
             {
+                startup?.Dispose();
+                startup = null;
                 return;
             }
             try
@@ -79,6 +81,8 @@ public sealed class ModDirectoryResourceLease : IDisposable
                 runtime!.Dispose();
                 runtime = null;
                 runtime = OpenReader(runtimePath);
+                otherRuntime!.Dispose();
+                otherRuntime = null;
                 IsWriter = false;
                 startup!.Dispose();
                 startup = null;
@@ -93,6 +97,36 @@ public sealed class ModDirectoryResourceLease : IDisposable
     }
 
     private static FileStream OpenReader(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+    public static IDisposable? TryAcquireGenerationCapture(string modsRoot)
+    {
+        string state = StateDirectory(modsRoot);
+        Directory.CreateDirectory(state);
+        return TryAcquireExclusiveFile(Path.Combine(state, "startup.lock"));
+    }
+
+    internal static FileStream? TryAcquireExclusiveFile(string path)
+    {
+        RejectLinks(path);
+        try
+        {
+            return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException exception) when (IsSharingViolation(exception))
+        {
+            return null;
+        }
+    }
+
+    private static void Initialize(string path)
+    {
+        RejectLinks(path);
+        if (!File.Exists(path))
+        {
+            using FileStream initialize = new(path, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            initialize.Flush(true);
+        }
+    }
 
     internal static FileStream AcquireExclusiveFile(string path)
     {
@@ -132,6 +166,8 @@ public sealed class ModDirectoryResourceLease : IDisposable
     {
         runtime?.Dispose();
         runtime = null;
+        otherRuntime?.Dispose();
+        otherRuntime = null;
         startup?.Dispose();
         startup = null;
         IsWriter = false;

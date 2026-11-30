@@ -43,13 +43,17 @@ internal sealed partial class GameResourceHost
                 {
                     ModFile owner = pending ?? active!;
                     string current = active is null ? "installed game archive" : $"{active.PackageId}/{active.RelativePath}";
-                    diagnostics.Add(new("Demaster.ExternalFileRestartRequired", $"Restart the game to apply this external path change. The current host retains {current}.", owner.PackageId, path));
+                    diagnostics.Add(new("Demaster.ExternalFileRebindRequired", $"The current host retains {current} until the next safe resource reload.", owner.PackageId, path));
                 }
             }
             if (guestFile?.AbsolutePath != startupGuestFile?.AbsolutePath || guestFile?.ContentStamp != startupGuestFile?.ContentStamp || guestFile?.PackageId != startupGuestFile?.PackageId)
             {
                 ModFile owner = guestFile ?? startupGuestFile!;
-                diagnostics.Add(new("Demaster.GuestDataRestartRequired", "Restart the game to apply changes to the guest data tables.", owner.PackageId, owner.RelativePath));
+                diagnostics.Add(new("Demaster.GuestDataRebindRequired", "The guest data tables will reopen at the next safe resource reload.", owner.PackageId, owner.RelativePath));
+            }
+            if (diagnostics.Any(diagnostic => diagnostic.Code is "Demaster.ExternalFileRebindRequired" or "Demaster.GuestDataRebindRequired"))
+            {
+                return RequireResourceRebind(catalog, diagnostics.Append(ModServiceView.ResourceRebindRequired));
             }
         }
         else if (!ReferenceEquals(preparedLooseDataCatalog, catalog))

@@ -133,7 +133,7 @@ internal static class HeadlessPlayer
         PlayerAction? attempted = null;
         for (int index = 0; index < (worldTarget is null && fieldPath is null ? actions.Length : worldBudget); index++)
         {
-            resourceHost.Pump();
+            resourceHost.Pump(boundaryReason: world.Battle is not null || world.HasPendingBattle ? GameResourceHost.BattlePublicationBoundary : null);
             world.SynchronizeGameplayTuning();
             WorldState? before = session.State.World;
             PlayerAction action;

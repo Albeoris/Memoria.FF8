@@ -195,7 +195,7 @@ public static class LanguagePackages
         }
         try
         {
-            string path = LocalizationProjectIO.Resolve(package.RootDirectory, LocalizationProjectIO.ManifestRelativePath);
+            string path = LocalizationProjectIO.Resolve(package.ResourceRoot, LocalizationProjectIO.ManifestRelativePath);
             using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (stream.Length > 16 * 1024 * 1024)
             {
@@ -231,7 +231,7 @@ public static class LanguagePackages
 
     internal static string ReadNativeTarget(ModPackage package)
     {
-        string path = LocalizationProjectIO.Resolve(package.RootDirectory, LocalizationProjectIO.ManifestRelativePath);
+        string path = LocalizationProjectIO.Resolve(package.ResourceRoot, LocalizationProjectIO.ManifestRelativePath);
         using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         if (stream.Length > 16 * 1024 * 1024)
         {

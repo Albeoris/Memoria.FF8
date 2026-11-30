@@ -6,6 +6,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -37,7 +38,7 @@ public sealed class DemasterDirectIoTests : IDisposable
     [InlineData("DEMASTER_EXP", ModRuntime.InstalledDemasterPackageId)]
     [InlineData("Mods/Demaster/Scan", "Demaster/Scan")]
     [InlineData("Mods/Demastered/Scan", "Demaster/Scan")]
-    public void MountsEachLocationAndAppliesDisableOnRestart(string directory, string id)
+    public void MountsEachLocationAndAppliesDisableUsingAnInProcessRebindCandidate(string directory, string id)
     {
         Write(directory + "/" + ScanPath, [4, 5, 6]);
         Write(directory + "/shaders/unknown.frag", [100]);
@@ -47,12 +48,21 @@ public sealed class DemasterDirectIoTests : IDisposable
             Assert.Equal(id + "/" + ScanPath, host.Resources.Get(Scan).Provenance);
             Assert.Equal(ModEffectiveStatus.Active, Assert.Single(host.Mods.Catalog.Packages, package => package.Id == id).Status);
             Assert.True(host.Mods.SetEnabled(id, false).Success);
-            host.Pump(force: true);
+            Assert.False(host.Pump(force: true));
             Assert.Equal([4, 5, 6], host.Resources.Read(Scan));
-            Assert.Contains(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "Demaster.ExternalFileRestartRequired" && diagnostic.PackageId == id);
+            Assert.NotNull(host.PendingResourceRebind);
+            Assert.Contains(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "Demaster.ExternalFileRebindRequired" && diagnostic.PackageId == id);
+
+            IModLibraryService runningLibrary = host.ModLibrary;
+            using GameResourceHost candidate = host.OpenResourceRebindCandidate(BattleDifficulty.Normal);
+            Assert.True(SpinWait.SpinUntil(() => candidate.Pump(force: true), TimeSpan.FromSeconds(5)));
+            candidate.FinishLanguageStartup(TestContext.Current.CancellationToken);
+            host.TransferModLibrary(candidate);
+            Assert.Same(runningLibrary, candidate.ModLibrary);
+            Assert.Null(host.ExistingModLibrary);
+            Assert.Equal([1, 2, 3], candidate.Resources.Read(Scan));
+            Assert.Equal([4, 5, 6], host.Resources.Read(Scan));
         }
-        using GameResourceHost restarted = Open();
-        Assert.Equal([1, 2, 3], restarted.Resources.Read(Scan));
     }
 
     [Fact]

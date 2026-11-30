@@ -335,7 +335,7 @@ public static class OfficialModCatalog
     {
         try
         {
-            string path = Path.Combine(cacheRoot, languageIndex ? "languages-v1.json" : "catalog-v1.json");
+            string path = CachePath(cacheRoot, languageIndex);
             using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (file.Length > MaximumBytes)
             {
@@ -351,6 +351,8 @@ public static class OfficialModCatalog
         }
     }
 
+    internal static string CachePath(string cacheRoot, bool languageIndex) => Path.Combine(cacheRoot, languageIndex ? "languages-v1.json" : "catalog-v1.json");
+
     public static async Task<OfficialCatalogSnapshot> RefreshAsync(string cacheRoot, HttpClient? client = null, bool force = false, CancellationToken cancellationToken = default, bool bypassDebounce = false, bool languageIndex = false)
     {
         OfficialCatalogSnapshot saved = ReadCached(cacheRoot, languageIndex);
@@ -365,7 +367,7 @@ public static class OfficialModCatalog
             using FileStream? cacheLock = await AcquireCacheLock(lockPath, cancellationToken).ConfigureAwait(false);
             if (cacheLock is null)
             {
-                return ReadCached(cacheRoot, languageIndex) with { Error = "Another process is checking official mods." };
+                return ReadCached(cacheRoot, languageIndex);
             }
             saved = ReadCached(cacheRoot, languageIndex);
             if (!bypassDebounce && DateTimeOffset.UtcNow - saved.ValidatedAt < (force ? TimeSpan.FromSeconds(20) : TimeSpan.FromHours(6)))
@@ -391,7 +393,7 @@ public static class OfficialModCatalog
             }
             byte[] raw = buffer.ToArray();
             OfficialCatalogSnapshot next = Parse(raw, DateTimeOffset.UtcNow, languageIndex);
-            string path = Path.Combine(cacheRoot, languageIndex ? "languages-v1.json" : "catalog-v1.json");
+            string path = CachePath(cacheRoot, languageIndex);
             if (next.Revision < saved.Revision || next.Revision == saved.Revision && !raw.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
             {
                 throw new InvalidDataException("The official catalog revision conflicts with saved information.");
@@ -410,7 +412,7 @@ public static class OfficialModCatalog
             try
             {
                 await File.WriteAllBytesAsync(temporary, raw, cancellationToken).ConfigureAwait(false);
-                File.Move(temporary, path, true);
+                ModPackageInstaller.PublishAtomicFile(temporary, path);
             }
             finally
             {
@@ -424,7 +426,7 @@ public static class OfficialModCatalog
         }
     }
 
-    private static async Task<FileStream?> AcquireCacheLock(string path, CancellationToken token)
+    internal static async Task<FileStream?> AcquireCacheLock(string path, CancellationToken token)
     {
         for (int attempt = 0; attempt < 12; attempt++)
         {

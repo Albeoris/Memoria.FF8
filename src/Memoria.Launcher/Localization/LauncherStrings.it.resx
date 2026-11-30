@@ -2151,8 +2151,11 @@ Origine: {4}</value>
   <data name="Mods.Updating" xml:space="preserve">
     <value>aggiornamento…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Mentre il gioco è in esecuzione, apri Mod dal menu di gioco.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Apertura della libreria delle mod…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>Il gioco in esecuzione usa un'altra installazione.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Usa oggetto</value>
@@ -2168,6 +2171,18 @@ Origine: {4}</value>
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>Mostra problemi</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Aggiorna</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Reinstalla</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Download nella cache</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>In attesa di convalida</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>In attesa di applicazione</value>
@@ -2280,12 +2295,6 @@ Puoi continuare a giocare durante il download. Verrà chiesta conferma prima del
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Caricamento delle versioni disponibili…</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria è già in esecuzione. Apri Mod dalla schermata del titolo o dal menu di gioco per gestire le mod ufficiali. Chiudi il gioco prima di gestire un’altra installazione.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria — gestisci mod</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>Durante il download è uscita una nuova build notturna. Scaricare {0} ({1:F1} MiB)?</value>

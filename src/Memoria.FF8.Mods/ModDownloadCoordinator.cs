@@ -124,7 +124,8 @@ public sealed class ModDownloadCoordinator : IDisposable
 
     internal DownloadJobSnapshot? FindMatchingJob(RemoteModEntry entry, string targetProfile)
     {
-        return jobs.Values.FirstOrDefault(job => job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0) && job.Entry.Official?.Latest?.Artifact.Sha256 == entry.Official?.Latest?.Artifact.Sha256 && job.TargetProfile == targetProfile && job.Phase != ModDownloadPhase.Cancelled);
+        return jobs.Values.FirstOrDefault(job => job.Entry.SourceId == entry.SourceId && job.Entry.Id == entry.Id && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0) && job.Entry.Links.SequenceEqual(entry.Links)
+            && job.Entry.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact && job.TargetProfile == targetProfile && job.Phase != ModDownloadPhase.Cancelled);
     }
 
     internal DownloadJobSnapshot GetJobSnapshot(Guid id) => jobs[id];

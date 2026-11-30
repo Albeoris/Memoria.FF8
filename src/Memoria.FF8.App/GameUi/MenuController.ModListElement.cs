@@ -90,10 +90,17 @@ public sealed partial class MenuController
                 }
             });
             Button("mod-settings", menus.SystemText("mods.settings.title", "Settings"), () => menus.Execute(new("mod-settings-open")));
+            Button("mod-delete-local", menus.SystemText("mods.package.delete", "Delete"), () =>
+            {
+                if (packages.ElementAtOrDefault(selected) is { Package: { } package })
+                {
+                    menus.ConfirmLocalModDeletion(package);
+                }
+            });
             Button("mod-prev", menus.SystemText("mods.list.previous", "← Previous"), () => menus.MoveModSelection(-1, true));
             Button("mod-next", menus.SystemText("mods.list.next", "Next →"), () => menus.MoveModSelection(1, true));
             Button("mod-auto", (snapshot.AutoEnableNewMods ? "☑ " : "☐ ") + menus.SystemText("mods.list.automatically.enable.new.mods", "Automatically enable new mods"), () => menus.Execute(new("mod-auto")));
-            if (menus.OrdinaryJobs.FirstOrDefault(job => job.Phase is not ("Installed" or "Cancelled")) is { } active)
+            if (menus.OrdinaryJobs.FirstOrDefault(job => !job.IsHistory) is { } active)
             {
                 hasLibraryActivity = true;
                 Button("mod-library-activity", "Downloads · " + active.Entry.Name + " · " + active.Phase, () => menus.Push("mods-downloads"));
@@ -222,6 +229,8 @@ public sealed partial class MenuController
             controls["mod-diagnostics"].Visible = showInspector;
             controls["mod-preview"].Visible = showInspector && packages.ElementAtOrDefault(selected) is { Package: { } previewPackage } && menus.HasInstalledModPreview(previewPackage);
             controls["mod-settings"].Visible = showInspector && menus.HasSelectedModSettings;
+            controls["mod-delete-local"].Visible = showInspector && menus.localModDeletion is null && packages.ElementAtOrDefault(selected) is { Package: { } localPackage }
+                && menus.modService?.CanDeleteLocalPackage(localPackage) == true;
             controls["mod-selected-toggle"].Enabled = packages.ElementAtOrDefault(selected) is { CanToggle: true } selectedPackage && menus.modService?.GetPackageLockReason(selectedPackage.Package.Id) is null;
             if (packages.ElementAtOrDefault(selected) is { } package)
             {
@@ -229,9 +238,12 @@ public sealed partial class MenuController
             }
             float actionWidth = SelectedHasComponentSettings ? 0 : Math.Min(130 * unit, inspector.Width);
             Place("mod-selected-toggle", inspector.X, inspector.Bottom - control * 2 - gap, actionWidth, control);
-            float secondaryWidth = Math.Min(180 * unit, controls["mod-preview"].Visible ? (inspector.Width - gap) * 0.5f : inspector.Width);
+            int secondaryCount = 1 + (controls["mod-preview"].Visible ? 1 : 0) + (controls["mod-delete-local"].Visible ? 1 : 0);
+            float secondaryWidth = Math.Min(180 * unit, (inspector.Width - gap * (secondaryCount - 1)) / secondaryCount);
             Place("mod-diagnostics", inspector.X, inspector.Bottom - control, secondaryWidth, control);
             Place("mod-preview", inspector.X + secondaryWidth + gap, inspector.Bottom - control, secondaryWidth, control);
+            float deleteX = inspector.X + (secondaryWidth + gap) * (controls["mod-preview"].Visible ? 2 : 1);
+            Place("mod-delete-local", deleteX, inspector.Bottom - control, secondaryWidth, control);
             Place("mod-settings", inspector.X + actionWidth + gap, inspector.Bottom - control * 2 - gap, Math.Max(0, inspector.Width - actionWidth - gap), control);
         }
 

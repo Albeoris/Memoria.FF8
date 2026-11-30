@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using Avalonia;
@@ -18,6 +20,125 @@ namespace Memoria.Launcher.Tests;
 [Collection("Incident dialog UI")]
 public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture)
 {
+    [Theory]
+    [InlineData("1", "Reinstall")]
+    [InlineData("2", "Update")]
+    public async Task ManagedReplacementAndUninstallWorkWhileLauncherChildIsRunning(string releaseVersion, string action)
+    {
+        await fixture.Session.Dispatch(async () =>
+        {
+            string root = Path.Combine(Path.GetTempPath(), "launcher-live-mod-" + Guid.NewGuid().ToString("N"));
+            string modsRoot = Path.Combine(root, "Mods");
+            Directory.CreateDirectory(root);
+            ProcessStartInfo start = new(OperatingSystem.IsWindows() ? "ping.exe" : "/bin/sleep") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
+            foreach (string argument in OperatingSystem.IsWindows() ? new[] { "-n", "45", "127.0.0.1" } : new[] { "45" })
+            {
+                start.ArgumentList.Add(argument);
+            }
+            using Process child = Process.Start(start)!;
+            LauncherWindow window = new();
+            try
+            {
+                Guid id = Guid.NewGuid();
+                RemoteModEntry original = new(RemoteModCatalogAdapter.SourceId, id, "Live fixture", "1") { Links = ["iroj://Url/https$example.test/live.zip"] };
+                string firstArchive = Path.Combine(root, "original.zip");
+                WritePackage(firstArchive, "1");
+                string releaseArchive = Path.Combine(root, "release.zip");
+                WritePackage(releaseArchive, releaseVersion);
+                byte[] release = File.ReadAllBytes(releaseArchive);
+                ModPackageInstaller installer = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/en/test");
+                ModPackageInstallResult first = await installer.RequestInstallAsync(await installer.InspectAsync(firstArchive, original));
+                installer.RecoverAndApply();
+                installer.CompleteStartupApplications([first.PackageId]);
+                string publication = File.ReadAllText(ModPackageInstaller.PublicationMarkerFor(modsRoot));
+                using ModRuntime mods = new(root, watch: false, modsDirectory: modsRoot);
+                mods.PreparePending(true);
+                mods.CommitPending();
+                using HttpClient client = new(new LivePackageHandler(request => request.RequestUri!.Host == "codeload.github.com"
+                    ? Encoding.UTF8.GetBytes($"<Catalog><Mods><Mod><ID>{id}</ID><Name>Live fixture</Name><LatestVersion><Version>{releaseVersion}</Version><Link>iroj://Url/https$example.test/live.zip</Link></LatestVersion></Mod></Mods></Catalog>")
+                    : release));
+                await using ModLibraryService library = new(Path.Combine(root, "cache"), installer, mods, "Classic/en/test", true, client, applyPendingChanges: _ =>
+                {
+                    using ModDirectoryResourceLease startup = ModDirectoryResourceLease.Acquire(modsRoot, false, retainStartupForReader: true, generationReader: true);
+                    if (installer.ApplyLiveChanges().Count == 0)
+                    {
+                        return Task.FromResult(false);
+                    }
+                    Guid[] applied = installer.ReadPendingLiveApplications().Select(application => application.TransactionId).ToArray();
+                    installer.CompleteLiveApplications(applied, []);
+                    mods.Refresh();
+                    return Task.FromResult(true);
+                }, refreshCatalogOnStartup: true);
+                using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
+                async Task Until(Func<bool> ready)
+                {
+                    while (!ready())
+                    {
+                        await Task.Delay(25, deadline.Token);
+                    }
+                }
+                await Until(() => library.View.Installations.Any(item => item.CanUninstall) && library.View.Catalog.Entries.Count == 1);
+                Set(window, "updatingInstallationSelection", true);
+                ComboBox installations = Get<ComboBox>(window, "installations");
+                installations.ItemsSource = new[] { new GameInstallation(root, "Classic") };
+                installations.SelectedIndex = 0;
+                Set(window, "launcherMods", mods);
+                Set(window, "launcherModLibrary", library);
+                Set(window, "runningGame", child);
+                Set(window, "runningGameDirectory", root);
+                typeof(LauncherWindow).GetMethod("SetBusy", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, [true]);
+                StackPanel details = Get<StackPanel>(window, "launcherModDetails");
+                Click(action);
+                await Until(() => library.View.Jobs.Any(job => job.CanInstall));
+                Render(window);
+                Click(action);
+                await Until(() => library.View.Jobs.Any(job => job.Phase == "Installed") && library.View.Installations.Any(item => item.Version == releaseVersion && item.CanUninstall));
+                Assert.NotEqual(publication, File.ReadAllText(ModPackageInstaller.PublicationMarkerFor(modsRoot)));
+                Render(window);
+                Click("Uninstall");
+                await Until(() => installer.GetStatus(original) is null && library.View.Installations.Count == 0);
+                Assert.False(child.HasExited);
+                await library.StopAsync();
+
+                void Click(string label)
+                {
+                    Button button = Assert.Single(details.GetLogicalDescendants().OfType<Button>(), candidate => Equals(candidate.Content, label));
+                    Assert.True(button.IsEnabled);
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+
+                void WritePackage(string path, string version)
+                {
+                    using ZipArchive zip = ZipFile.Open(path, ZipArchiveMode.Create);
+                    using StreamWriter manifest = new(zip.CreateEntry("mod.xml").Open());
+                    manifest.Write($"<ModInfo><ID>{id}</ID><Name>Live fixture</Name><Version>{version}</Version></ModInfo>");
+                }
+            }
+            finally
+            {
+                if (!child.HasExited)
+                {
+                    child.Kill();
+                    await child.WaitForExitAsync();
+                }
+                typeof(LauncherWindow).GetField("runningGame", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, null);
+                Set(window, "busy", false);
+                window.Close();
+                Directory.Delete(root, true);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    private sealed class LivePackageHandler(Func<HttpRequestMessage, byte[]> payload) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload(request)) });
+        }
+    }
+
     [Fact]
     public async Task PlayShowsUpdatesOnlyForTheSelectedLanguageInTheCurrentInstallation()
     {

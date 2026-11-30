@@ -45,7 +45,7 @@ public sealed class ItemOverrideMods
                 continue;
             }
             var files = group.ToDictionary(file => file.RelativePath, StringComparer.Ordinal);
-            string root = roots[group.Key].RootDirectory;
+            string root = roots[group.Key].ResourceRoot;
             HashSet<int> seen = [];
             HashSet<ModFile> validatedImages = [];
             foreach (ModFile document in documents)

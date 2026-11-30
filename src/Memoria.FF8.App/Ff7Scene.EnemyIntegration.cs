@@ -32,7 +32,7 @@ internal sealed partial class Ff7Scene
                     return new(false, Diagnostics: diagnostics);
                 }
                 return new(true, Diagnostics: diagnostics, Commit: () => enemyExtensionCatalog = prepared);
-            }, modsDirectory: enemyIntegrationModsDirectory, modLocations: enemyIntegrationModLocations);
+            }, modsDirectory: enemyIntegrationModsDirectory, modLocations: enemyIntegrationModLocations, useReadGenerations: true);
         }
         UpdateEnemyIntegrationBridge(initialLoad);
         ApplyEnemyIntegration();
@@ -77,7 +77,9 @@ internal sealed partial class Ff7Scene
 
     private void PumpEnemyIntegration()
     {
-        if (enemyIntegrationMods?.PreparePending() == true && enemyIntegrationMods.CommitPending())
+        string? boundary = Session?.Battle is null ? null : GameResourceHost.BattlePublicationBoundary;
+        enemyIntegrationMods?.ObservePackagePublications(boundary);
+        if (boundary is null && enemyIntegrationMods?.PreparePending() == true && enemyIntegrationMods.CommitPending())
         {
             ApplyEnemyIntegration();
         }

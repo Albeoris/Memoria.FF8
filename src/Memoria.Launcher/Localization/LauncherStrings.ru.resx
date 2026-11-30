@@ -2151,8 +2151,11 @@ Memoria запишет текущую игру в отдельное сохра�
   <data name="Mods.Updating" xml:space="preserve">
     <value>обновляется…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Во время игры откройте раздел «Моды» в игровом меню.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Открывается библиотека модов…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>Запущенная игра использует другую установку.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Использовать предмет</value>
@@ -2168,6 +2171,18 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>Показать проблемы</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Обновить</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Переустановить</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Загрузка в кэше</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>Ожидает проверки</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>Ожидает применения</value>
@@ -2280,12 +2295,6 @@ Memoria запишет текущую игру в отдельное сохра�
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Загрузка списка выпусков…</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria уже запущена. Для управления официальными модами откройте «Моды» на титульном экране или в меню игры. Для другой установки сначала закройте игру.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria — управление модами</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>Во время загрузки вышла новая ночная сборка. Скачать {0} ({1:F1} МиБ)?</value>

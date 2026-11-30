@@ -109,7 +109,7 @@ public sealed partial class MenuController
             });
             Button("library-primary", PrimaryLabel(), Primary);
             controls["library-primary"].Enabled = CanPrimary();
-            Button("library-secondary", Job?.CanOpenDownloadPage == true ? "Open download page" : Job?.CanPause == true ? "Pause" : Job?.CanResume == true ? "Resume" : CanUninstall ? "Uninstall when available" : "More details", Secondary);
+            Button("library-secondary", Job?.CanOpenDownloadPage == true ? "Open download page" : Job?.CanPause == true ? "Pause" : Job?.CanResume == true ? "Resume" : CanUninstall ? menus.SystemText("mods.package.uninstall", "Uninstall") : "More details", Secondary);
             Button("library-preview", "Preview changes", () => menus.OpenModPreview(Entry!));
             Button("library-cancel", Job?.CanDeleteDownload == true ? "Delete download" : "Cancel job", () =>
             {
@@ -131,11 +131,11 @@ public sealed partial class MenuController
             Children.Add(progress);
         }
 
-        private static int JobGroup(ModLibraryJob job) => job.Phase is "Installed" or "Cancelled" ? 3 : job.Error is not null || job.CanInstall || job.CanResume || job.CanRetry ? 0 : job.Phase == "Queued" ? 2 : 1;
+        private static int JobGroup(ModLibraryJob job) => job.IsHistory ? 3 : job.Error is not null || job.CanInstall || job.CanResume || job.CanRetry ? 0 : job.Phase == "Queued" ? 2 : 1;
         private static string JobGroupLabel(ModLibraryJob job) => JobGroup(job) switch { 0 => "Needs attention", 1 => "Active", 2 => "Queued", _ => "Recent" };
         private string ActivityLabel()
         {
-            ModLibraryJob? active = menus.OrdinaryJobs.FirstOrDefault(job => job.Phase is not "Installed" and not "Cancelled");
+            ModLibraryJob? active = menus.OrdinaryJobs.FirstOrDefault(job => !job.IsHistory);
             return active is null ? "No pending downloads" : active.Entry.Name + " · " + active.Phase;
         }
 
@@ -149,17 +149,21 @@ public sealed partial class MenuController
             {
                 if (job.CanInstall)
                 {
-                    return job.VersionWarning is null ? "Install" : "Install anyway";
+                    return menus.InstallJobLabel(job);
                 }
                 return job.CanRetry ? "Retry" : job.CanResume ? "Resume" : downloads ? "Full details" : "View download";
             }
-            if (Entry is { } missing && menus.ManagedRepairNeeded(missing) || Entry is { } legacy && menus.ManagedMod(legacy) is { Version.Length: 0 } && menus.CanDownload(legacy))
+            if (Entry is { } missing && menus.CanDownload(missing) && (menus.ManagedRepairNeeded(missing) || menus.ManagedMod(missing) is { Version.Length: 0 }))
             {
                 return "Download & check repair";
             }
-            if (Entry is { } update && menus.CatalogUpdateAvailable(update))
+            if (Entry is { } installed && menus.ReplacementFor(installed) is { } replacement)
             {
-                return "Download update & check";
+                return menus.ReplacementLabel(replacement);
+            }
+            if (Entry is { } failed && menus.ManagedMod(failed) is { FailedInitialInstall: true } && menus.CanDownload(failed))
+            {
+                return "Download & check";
             }
             return Entry is { } entry && menus.ManagedMod(entry) is { Pending: true } ? "View pending change" : Entry is { } local && (menus.AssociatedMod(local) is not null || menus.ManagedMod(local) is not null) ? "View installed mod" : "Download & check";
         }
@@ -209,12 +213,16 @@ public sealed partial class MenuController
                 {
                     menus.modLibrary!.Queue(entry);
                 }
-                else if (menus.AssociatedMod(entry) is { } local && !menus.CatalogUpdateAvailable(entry))
+                else if (menus.ReplacementFor(entry) is { } replacement)
+                {
+                    menus.modLibrary!.QueueReplacement(entry, replacement);
+                }
+                else if (menus.AssociatedMod(entry) is { } local)
                 {
                     menus.SelectMod(local.Package.Id);
                     menus.Push("mods");
                 }
-                else if (menus.ManagedMod(entry) is not null && (!menus.CatalogUpdateAvailable(entry) || !menus.CanDownload(entry)))
+                else if (menus.ManagedMod(entry) is { FailedInitialInstall: false })
                 {
                     menus.OpenLibraryDetails();
                 }
@@ -498,6 +506,10 @@ public sealed partial class MenuController
                 lines.Add(job.VersionWarning ?? "");
                 lines.Add(job.Details ?? "");
                 lines.Add(job.Error ?? "");
+            }
+            if (menus.ManagedMod(entry)?.LastChangeError is { } failure && Job?.Error != failure)
+            {
+                lines.Add(failure);
             }
             return string.Join("\n", lines);
         }

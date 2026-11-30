@@ -150,6 +150,89 @@ public sealed class ModCatalogUiTests
     }
 
     [Fact]
+    public async Task InstalledInspectorConfirmsLocalDeletionAndPreservesNeighborFiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-local-delete-ui-" + Guid.NewGuid().ToString("N"));
+        string junction = Path.Combine(root, "Mods", "Junction");
+        string package = Path.Combine(junction, "Local");
+        Directory.CreateDirectory(package);
+        File.WriteAllText(Path.Combine(package, "mod.xml"), $"<ModInfo><ID>{Guid.NewGuid()}</ID><Name>Local package</Name><Version>1</Version></ModInfo>");
+        string neighbor = Path.Combine(junction, "notes.txt");
+        File.WriteAllText(neighbor, "Keep this file.");
+        try
+        {
+            using ModRuntime mods = new(root, watch: false);
+            mods.PreparePending(true);
+            mods.CommitPending();
+            MenuController menu = new();
+            menu.ConnectMods(mods);
+            menu.Open("mods");
+
+            UiElement delete = Element(Arrange(menu), "mod-delete-local");
+            Assert.True(delete.Visible);
+            delete.Key(UiKey.Confirm);
+            Assert.Equal("mods-confirm-delete", menu.ScreenId);
+            menu.Navigate(MenuInput.Confirm);
+            Assert.Equal("mods", menu.ScreenId);
+            Assert.True(Directory.Exists(package));
+
+            Element(Arrange(menu), "mod-delete-local").Key(UiKey.Confirm);
+            menu.Navigate(MenuInput.Down);
+            menu.Navigate(MenuInput.Confirm);
+            using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(5));
+            while (Directory.Exists(package))
+            {
+                menu.RefreshModView();
+                await Task.Delay(20, deadline.Token);
+            }
+            Assert.Equal("Keep this file.", File.ReadAllText(neighbor));
+            menu.DisconnectMods();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
+    public void InstalledPackageActionsExposeReinstallAndUninstallDespiteAnOldDownload()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "mod-installed-actions-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(root, "Mods", "Junction", "Installed");
+        Directory.CreateDirectory(folder);
+        Library library = new();
+        RemoteModEntry entry = library.View.Catalog.Entries[0];
+        File.WriteAllText(Path.Combine(folder, "mod.xml"), $"<ModInfo><ID>{entry.Id}</ID><Name>{entry.Name}</Name><Version>{entry.Version}</Version></ModInfo>");
+        try
+        {
+            using ModRuntime mods = new(root, watch: false);
+            mods.PreparePending(true);
+            mods.CommitPending();
+            ModPackage package = Assert.Single(mods.InstalledPackages);
+            library.Managed(entry, entry.Version, packageId: package.Id);
+            library.AllowUninstall();
+            library.Publish(jobs: [Job(Guid.NewGuid(), entry, "Installed")]);
+            MenuController menu = new();
+            menu.ConnectMods(mods);
+            menu.ConnectModLibrary(library);
+            menu.Open("mods");
+            Element(Arrange(menu), "mod-actions").Key(UiKey.Confirm);
+
+            MenuEntry reinstall = Assert.Single(menu.Entries, action => action.Label == "Reinstall");
+            MenuEntry uninstall = Assert.Single(menu.Entries, action => action.Label == "Uninstall");
+            menu.Execute(reinstall.Action!);
+            menu.Execute(uninstall.Action!);
+            Assert.Equal(["Reinstall:" + entry.Name, "uninstall:" + entry.Name], library.Commands);
+            menu.DisconnectMods();
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
+    [Fact]
     public void SelectionAndConfirmationInspectWithoutDownloadingAndInstallIsSeparate()
     {
         Library service = new();
@@ -318,7 +401,7 @@ public sealed class ModCatalogUiTests
         Assert.Equal("Delete download", delete.Text);
         delete.Key(UiKey.Confirm);
         UiButton uninstall = Assert.IsType<UiButton>(Element(Arrange(menu), "library-secondary"));
-        Assert.Equal("Uninstall when available", uninstall.Text);
+        Assert.Equal("Uninstall", uninstall.Text);
         uninstall.Key(UiKey.Confirm);
         Assert.Equal(["delete:" + id, "uninstall:" + entry.Name], service.Commands);
     }
@@ -366,22 +449,25 @@ public sealed class ModCatalogUiTests
     }
 
     [Theory]
-    [InlineData("Installed")]
-    [InlineData("Paused")]
-    [InlineData("Cancelled")]
-    public void ManagedComparableUpdateDownloadsForReviewWithoutInstalling(string oldJobPhase)
+    [InlineData("Installed", "1.0", "Update")]
+    [InlineData("Paused", "1.0", "Update")]
+    [InlineData("Cancelled", "1.0", "Update")]
+    [InlineData("Installed", "2.4", "Reinstall")]
+    [InlineData("Cancelled", "2.4", "Reinstall")]
+    public void ManagedReplacementDownloadsForReviewWithoutInstalling(string oldJobPhase, string installedVersion, string action)
     {
         Library service = new();
         RemoteModEntry entry = service.View.Catalog.Entries[0];
-        service.Managed(entry, "1.0");
-        service.Publish(jobs: [Job(Guid.NewGuid(), entry with { Version = "1.0" }, oldJobPhase)]);
+        service.Managed(entry, installedVersion);
+        service.AllowUninstall();
+        service.Publish(jobs: [Job(Guid.NewGuid(), entry with { Version = installedVersion }, oldJobPhase)]);
         MenuController menu = Menu(service);
         UiView view = Arrange(menu);
         Element(view, "commands").Key(UiKey.Confirm);
         UiButton primary = Assert.IsType<UiButton>(Element(Arrange(menu), "library-primary"));
-        Assert.Equal("Download update & check", primary.Text);
+        Assert.Equal(action, primary.Text);
         primary.Key(UiKey.Confirm);
-        Assert.Equal(["queue:Package 01"], service.Commands);
+        Assert.Equal([action + ":Package 01"], service.Commands);
     }
 
     [Theory]
@@ -552,11 +638,12 @@ public sealed class ModCatalogUiTests
         public List<string> Commands { get; } = [];
         public void UseOfficialProfile() => View = View with { TargetProfile = "Classic/fr/test", OfficialSupported = true };
         public void MarkStale() => View = View with { Catalog = View.Catalog with { IsStale = true, Error = "Source unavailable" } };
-        public void Managed(RemoteModEntry entry, string version, bool available = true) => View = View with { Installations = [new(entry.SourceId, entry.Id, version, "local-package", false) { Available = available, Error = available ? null : "Synthetic missing package." }] };
+        public void Managed(RemoteModEntry entry, string version, bool available = true, string packageId = "local-package") => View = View with { Installations = [new(entry.SourceId, entry.Id, version, packageId, false) { Available = available, Error = available ? null : "Synthetic missing package." }] };
         public void AllowUninstall() => View = View with { Installations = View.Installations.Select(item => item with { CanUninstall = true }).ToArray() };
         public void Publish(IReadOnlyList<RemoteModEntry>? entries = null, IReadOnlyList<ModLibraryJob>? jobs = null) => View = View with { Revision = View.Revision + 1, Catalog = View.Catalog with { Entries = entries ?? View.Catalog.Entries }, Jobs = jobs ?? View.Jobs };
         public void RefreshCatalog() => Commands.Add("refresh");
         public void Queue(RemoteModEntry entry) => Commands.Add("queue:" + entry.Name);
+        public void QueueReplacement(RemoteModEntry entry, ModPackageReplacement replacement) => Commands.Add(replacement + ":" + entry.Name);
         public void DownloadAndEnable(RemoteModEntry entry) => Commands.Add("enable:" + entry.Name);
         public void Pause(Guid id) => Commands.Add("pause:" + id);
         public void Resume(Guid id) => Commands.Add("resume:" + id);

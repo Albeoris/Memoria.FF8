@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Mods;
 
@@ -58,11 +59,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
     private bool autoEnable = true;
     private bool disposed;
     private long fileRevision;
+    private long explicitRefreshRevision;
     private long localizationChangeEpoch;
     private string? lastIdentity;
     private string? pendingIdentity;
 
-    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null)
+    public ModRuntime(string? applicationBaseDirectory = null, Func<ModFormat, bool>? isCompatible = null, Func<ModCatalogSnapshot, ModPreparationResult>? prepare = null, bool watch = true, TimeSpan? debounce = null, IEnumerable<string>? additionalBaseDirectories = null, string? modsDirectory = null, Func<string, bool>? junctionPackageAllowed = null, Func<string, string?>? nativeRootUnavailable = null, string edition = "Classic", string language = "en", Func<string, bool>? obsoleteBundledPackage = null, ModDirectories? modLocations = null, string? remasteredGameDirectory = null, bool useReadGenerations = false, Func<string, bool>? ownsDiscoveryCapture = null)
     {
         modsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modLocations?.Primary ?? modsDirectory ?? DefaultModsDirectory(applicationBaseDirectory ?? AppContext.BaseDirectory)));
         preferenceRoot = modLocations?.Preferences ?? modsRoot;
@@ -79,6 +81,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
             roots = roots.Append(bundledModsRoot);
         }
         ModsDirectories = Array.AsReadOnly(roots.Select(directory => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))).Distinct(ApplicationInstallation.ModPathComparer).ToArray());
+        readGenerations = useReadGenerations ? new() : null;
+        this.ownsDiscoveryCapture = ownsDiscoveryCapture;
         ReadLocalizationPreferences();
         this.isCompatible = isCompatible ?? (_ => true);
         this.junctionPackageAllowed = junctionPackageAllowed;
@@ -208,7 +212,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
         {
             lock (gate)
             {
-                ModServiceView view = ModServiceView.Create(catalog, installedPackages, autoEnable, reloadRequested || pending is not null, diagnostics, updateOutcome, changedPackageIds);
+                bool updating = reloadRequested || pending is not null;
+                IReadOnlyList<ModDiagnostic> notices = updating && publicationBoundary is { } boundary
+                    ? [..diagnostics, boundary] : diagnostics;
+                ModServiceView view = ModServiceView.Create(catalog, installedPackages, autoEnable, updating, notices, updateOutcome, changedPackageIds);
                 view = view with { Packages = Array.AsReadOnly(view.Packages.Select(package => RequiredPackageReason(package.Package.Id) is not null ? package with { CanToggle = false } : package).ToArray()) };
                 return GroupMemoriaComponents(view);
             }
@@ -255,6 +262,16 @@ public sealed partial class ModRuntime : IModService, IDisposable
             {
                 return reloadRequested || pending is not null;
             }
+        }
+    }
+
+    public long ExplicitRefreshRevision => Interlocked.Read(ref explicitRefreshRevision);
+
+    public IReadOnlyList<string> ReadChangedPackageIds()
+    {
+        lock (gate)
+        {
+            return changedPackageIds.ToArray();
         }
     }
 
@@ -357,6 +374,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
         lock (gate)
         {
             ThrowIfDisposed();
+            Interlocked.Increment(ref explicitRefreshRevision);
             RequestRefreshCore(DateTime.MinValue);
         }
     }
@@ -366,6 +384,8 @@ public sealed partial class ModRuntime : IModService, IDisposable
         lock (gate)
         {
             ThrowIfDisposed();
+            Interlocked.Increment(ref explicitRefreshRevision);
+            backingValidationRevision++;
             forceRevalidate = true;
             RequestRefreshCore(DateTime.MinValue);
         }
@@ -402,12 +422,27 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
     }
 
+    public void ReportResourceRebindBoundary(string message)
+    {
+        lock (gate)
+        {
+            ThrowIfDisposed();
+            if (diagnostics.Any(diagnostic => diagnostic.Code == "resource-rebind-boundary" && diagnostic.Message == message))
+            {
+                return;
+            }
+            diagnostics = Array.AsReadOnly(diagnostics.Where(diagnostic => diagnostic.Code != "resource-rebind-boundary")
+                .Append(new ModDiagnostic("resource-rebind-boundary", message)).ToArray());
+        }
+    }
+
     /// <summary>Reconciles every file revision, including unchanged timestamps, after a lost watcher event batch.</summary>
     public void NotifyWatcherOverflow()
     {
         lock (gate)
         {
             ThrowIfDisposed();
+            backingValidationRevision++;
             forceRevalidate = true;
             RequestRefreshCore(DateTime.MinValue);
         }
@@ -424,6 +459,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 return false;
             }
             DateTime now = DateTime.UtcNow;
+            PollPackagePublications(now);
             if (!reloadRequested || (!force && (now < retryDue || now - requestedAt < debounce && now - firstRequestedAt < TimeSpan.FromSeconds(2))))
             {
                 return false;
@@ -453,7 +489,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 else
                 {
                     ConfigureWatcher();
-                    candidate = Discover(out nextAutoEnable, out identity);
+                    if (!TryDiscover(out candidate, out nextAutoEnable, out identity, captureInBackground: !force))
+                    {
+                        reloadRequested = true;
+                        retryDue = now + TimeSpan.FromMilliseconds(50);
+                        return false;
+                    }
                     changedPackageIds.Clear();
                     foreach (string id in candidate.Packages.Select(package => package.Id).Concat(catalog.Packages.Select(package => package.Id)).Distinct(StringComparer.OrdinalIgnoreCase))
                     {
@@ -667,7 +708,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             }
             catch (Exception exception) when (IsPreparationError(exception))
             {
-                diagnostics = Array.AsReadOnly(new[] { new ModDiagnostic("reload-failed", exception.Message) });
+                diagnostics = Array.AsReadOnly(new[] { exception is ResourceReloadRequiredException ? ModServiceView.ResourceRebindRequired : new ModDiagnostic("reload-failed", exception.Message) });
                 pendingPreparation?.Discard?.Invoke();
                 pending = null;
                 pendingPreparation = null;
@@ -743,6 +784,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             pendingPreparation?.Discard?.Invoke();
             pending = null;
             pendingPreparation = null;
+            DisposeGenerationCapture();
         }
     }
 
@@ -846,6 +888,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     notices.Add(new("package-link-rejected", "Package roots must be unpacked directories, not links.", id));
                     continue;
                 }
+                string resourceRoot = ResolveResourceRoot(modRoot!, root, id, notices);
                 NativeModDescriptor? descriptor = null;
                 string? descriptorFailure = null;
                 ModPackage? describedPackage = describedPackages.GetValueOrDefault(root);
@@ -872,7 +915,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     }
                     try
                     {
-                        descriptor = ReadPackageDescriptor(root, native?.Official, committedDescriptor is not null);
+                        descriptor = ReadPackageDescriptor(resourceRoot, native?.Official, committedDescriptor is not null);
                     }
                     catch (Exception exception) when (IsFileError(exception))
                     {
@@ -936,16 +979,16 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     explicitEnabled = true;
                 }
-                bool hasLocalization = format == ModFormat.Memoria && File.Exists(Path.Combine(root, "Localization", "localization.manifest.json"));
+                bool hasLocalization = format == ModFormat.Memoria && File.Exists(Path.Combine(resourceRoot, "Localization", "localization.manifest.json"));
                 bool optInLanguage = descriptor?.LanguageOffers.Count > 0 || descriptor?.Group == "Localization" && hasLocalization || native?.Official?.LanguageOffers is { Count: > 0 };
                 bool requested = RequiredPackageReason(id) is not null || (explicitEnabled ?? (!optInLanguage && descriptor?.RequiresExplicitEnable != true && nextAutoEnable));
                 if (descriptor?.IsLanguageDependency == true || native?.Official?.IsLanguageDependency == true)
                 {
                     requested = requiredLanguageDependencies.Contains(id);
                 }
-                bool hasLighting = format == ModFormat.Memoria && (File.Exists(Path.Combine(root, FieldLightingSceneIO.ComponentPath)) || bundledRoot is not null && File.Exists(Path.Combine(bundledRoot, FieldLightingSceneIO.ComponentPath)));
-                bool hasFieldScene3D = format == ModFormat.Memoria && (File.Exists(Path.Combine(root, FieldSceneDocuments.ComponentPath)) || bundledRoot is not null && File.Exists(Path.Combine(bundledRoot, FieldSceneDocuments.ComponentPath)));
-                bool localizationOnly = hasLocalization && Directory.EnumerateFileSystemEntries(root).All(path => Path.GetFileName(path).Equals("mod.ini", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Equals("Localization", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase));
+                bool hasLighting = format == ModFormat.Memoria && (File.Exists(Path.Combine(resourceRoot, FieldLightingSceneIO.ComponentPath)) || bundledRoot is not null && File.Exists(Path.Combine(bundledRoot, FieldLightingSceneIO.ComponentPath)));
+                bool hasFieldScene3D = format == ModFormat.Memoria && (File.Exists(Path.Combine(resourceRoot, FieldSceneDocuments.ComponentPath)) || bundledRoot is not null && File.Exists(Path.Combine(bundledRoot, FieldSceneDocuments.ComponentPath)));
+                bool localizationOnly = hasLocalization && Directory.EnumerateFileSystemEntries(resourceRoot).All(path => Path.GetFileName(path).Equals("mod.ini", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Equals("Localization", StringComparison.OrdinalIgnoreCase) || Path.GetFileName(path).Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase));
                 string? nativeError = native?.Error;
                 if (unavailableLanguageRoots.TryGetValue(root, out string? dependencyError))
                 {
@@ -984,7 +1027,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     }
                     notices.Add(new("native-descriptor", descriptorFailure, id, NativeModDescriptor.FileName));
                 }
-                string[] packageRoots = bundledRoot is not null && !string.Equals(root, bundledRoot, StringComparison.OrdinalIgnoreCase) ? [root, bundledRoot] : [root];
+                string[] packageRoots = bundledRoot is not null && !string.Equals(root, bundledRoot, StringComparison.OrdinalIgnoreCase) ? [resourceRoot, bundledRoot] : [resourceRoot];
                 List<(string Root, string Physical, string Relative)> packageFiles = [];
                 try
                 {
@@ -1019,7 +1062,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     packageFiles.All(file => FieldSpringBoneMods.IsSpringDocumentPath(file.Relative) || FieldSpringBoneMods.IsObsoleteSpringDocumentPath(file.Relative) || file.Relative.Equals("mod.ini", StringComparison.OrdinalIgnoreCase) || file.Relative.Equals(NativeModDescriptor.FileName, StringComparison.OrdinalIgnoreCase) || file.Relative.Equals("README.md", StringComparison.OrdinalIgnoreCase));
                 bool compatible = ((native?.Official is not null && nativeError is null) || isCompatible(format) || localizationOnly || textureContentOnly || moviePresentationOnly || fieldScenePresentationOnly || fieldSpringPresentationOnly || guardianFormContentOnly) && nativeError is null && descriptorFailure is null;
                 ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
-                identities.Add($"{id}\0{root}\0{explicitEnabled}\0{requested}\0{compatible}\0{priority}");
+                identities.Add($"{id}\0{resourceRoot}\0{explicitEnabled}\0{requested}\0{compatible}\0{priority}");
                 Dictionary<string, string> normalizedPaths = new(StringComparer.OrdinalIgnoreCase);
                 List<(string Root, string Physical, string Relative)> selectedFiles = [];
                 foreach ((string packageRoot, string physical, string relative) in packageFiles)
@@ -1069,7 +1112,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     status = ModEffectiveStatus.NoUsableEntries;
                 }
-                packages.Add(new(id, descriptor?.Name ?? native?.Official?.Name ?? name, format, explicitEnabled, requested, status, root) { IsBundled = format == ModFormat.Memoria && (bundledRoot is not null || modRoot == bundledModsRoot), Official = native?.Official, OfficialAvailable = native?.Installed == true, Descriptor = descriptor, Priority = priority, HasLocalization = hasLocalization, HasLighting = hasLighting, HasFieldScene3D = hasFieldScene3D, FieldScenePresentationOnly = fieldScenePresentationOnly, FieldSpringPresentationOnly = fieldSpringPresentationOnly, LocalizationOnly = localizationOnly, TextureContentOnly = textureContentOnly, MoviePresentationOnly = moviePresentationOnly, GuardianFormContentOnly = guardianFormContentOnly });
+                packages.Add(new(id, descriptor?.Name ?? native?.Official?.Name ?? name, format, explicitEnabled, requested, status, root) { BackingPath = resourceRoot == root ? null : resourceRoot, IsBundled = format == ModFormat.Memoria && (bundledRoot is not null || modRoot == bundledModsRoot), Official = native?.Official, OfficialAvailable = native?.Installed == true, Descriptor = descriptor, Priority = priority, HasLocalization = hasLocalization, HasLighting = hasLighting, HasFieldScene3D = hasFieldScene3D, FieldScenePresentationOnly = fieldScenePresentationOnly, FieldSpringPresentationOnly = fieldSpringPresentationOnly, LocalizationOnly = localizationOnly, TextureContentOnly = textureContentOnly, MoviePresentationOnly = moviePresentationOnly, GuardianFormContentOnly = guardianFormContentOnly });
 
                 void TrackPackageFiles(PackageTextureLayouts textureLayouts)
                 {
@@ -1371,6 +1414,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             if (!disposed)
             {
                 watcherErrors.Enqueue(args.GetException().Message);
+                backingValidationRevision++;
                 forceRevalidate = true;
                 RequestRefreshCore(DateTime.UtcNow);
             }
@@ -1472,11 +1516,11 @@ public sealed partial class ModRuntime : IModService, IDisposable
             }
             if (package.Format == ModFormat.Junction)
             {
-                ValidateJunctionVersion(package.RootDirectory, path, entry.Stamp);
+                ValidateJunctionVersion(package.ResourceRoot, path, entry.Stamp);
             }
-            else if (IsWithin(package.RootDirectory, path))
+            else if (IsWithin(package.ResourceRoot, path))
             {
-                ValidateContentPath(package.RootDirectory, path);
+                ValidateContentPath(package.ResourceRoot, path);
             }
         }
     }

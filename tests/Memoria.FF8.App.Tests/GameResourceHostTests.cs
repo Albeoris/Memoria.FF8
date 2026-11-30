@@ -348,7 +348,7 @@ public sealed class GameResourceHostTests : IDisposable
         Assert.False(host.Pump());
         Assert.Equal(BaseColor, handle.Value.Image[0, 0]);
         host.Mods.Refresh();
-        Assert.True(host.Pump(true));
+        Assert.True(host.Pump(true), $"Pending: {host.Mods.IsReloadPending}. {string.Join(Environment.NewLine, host.Mods.Diagnostics)}");
         Assert.Equal(new Rgba32(255, 0, 0), handle.Value.Image[0, 0]);
         Assert.False(host.Mods.IsReloadPending);
         Assert.DoesNotContain(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "resource-rejected");

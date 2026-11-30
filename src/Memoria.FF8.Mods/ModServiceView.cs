@@ -51,6 +51,8 @@ public sealed record ModPackageView(ModPackage Package, ModEffectiveStatus? Comm
 /// <summary>An immutable presentation snapshot. Reading it never discovers files or changes activation.</summary>
 public sealed record ModServiceView(IReadOnlyList<ModPackageView> Packages, bool AutoEnableNewMods, bool IsReloadPending, ModUpdateOutcome Outcome, IReadOnlyList<ModDiagnostic> Diagnostics)
 {
+    public static ModDiagnostic ResourceRebindRequired { get; } = new("resource-reload-required", "The selected resources need to be reopened at a safe gameplay save boundary.");
+
     public static ModServiceView Create(ModCatalogSnapshot catalog, IReadOnlyList<ModPackage> installed, bool autoEnable, bool pending, IReadOnlyList<ModDiagnostic> diagnostics, ModUpdateOutcome? outcome = null, IReadOnlySet<string>? changedPackageIds = null)
     {
         ModDiagnostic[] notices = diagnostics.Distinct().ToArray();
@@ -61,7 +63,8 @@ public sealed record ModServiceView(IReadOnlyList<ModPackageView> Packages, bool
             {
                 current = ModUpdateOutcome.ReviewRequired;
             }
-            else if (notices.Any(diagnostic => diagnostic.Code == "Memoria.GuardianForceBoundary"))
+            else if (!notices.Any(diagnostic => diagnostic.Code == "resource-rebind-failed")
+                && notices.Any(diagnostic => diagnostic.Code is "Memoria.GuardianForceBoundary" or "resource-reload-required"))
             {
                 current = ModUpdateOutcome.Blocked;
             }
@@ -131,7 +134,9 @@ public sealed record ModServiceView(IReadOnlyList<ModPackageView> Packages, bool
                 string qualifier = current == ModUpdateOutcome.ReviewRequired ? "review required" : current == ModUpdateOutcome.Blocked ? "changes blocked" : !package.RequestedEnabled && active ? "disable failed" : active ? "update failed" : "enable failed";
                 status = $"{(active ? "Active" : "Not active")} · {qualifier}";
                 presentation = current == ModUpdateOutcome.ReviewRequired ? ModPackagePresentationKind.ReviewRequired : current == ModUpdateOutcome.Blocked ? ModPackagePresentationKind.ChangesBlocked : !package.RequestedEnabled && active ? ModPackagePresentationKind.DisableFailed : active ? ModPackagePresentationKind.UpdateFailed : ModPackagePresentationKind.EnableFailed;
-                FallbackProblem(current == ModUpdateOutcome.ReviewRequired ? "Saved changes require GF review before activation." : current == ModUpdateOutcome.Blocked ? "Saved changes cannot be committed at the current gameplay boundary." : "Saved changes could not be applied. The previous runtime configuration remains in use.", current == ModUpdateOutcome.ReviewRequired ? ModPackageProblemKind.ReviewRequired : current == ModUpdateOutcome.Blocked ? ModPackageProblemKind.ChangesBlocked : ModPackageProblemKind.ApplyFailed);
+                string? boundary = notices.FirstOrDefault(diagnostic => diagnostic.Code == "resource-rebind-boundary")?.Message
+                    ?? notices.FirstOrDefault(diagnostic => diagnostic.Code == "resource-reload-required")?.Message;
+                FallbackProblem(current == ModUpdateOutcome.ReviewRequired ? "Saved changes require GF review before activation." : current == ModUpdateOutcome.Blocked ? boundary ?? "Saved changes cannot be committed at the current gameplay boundary." : "Saved changes could not be applied. The previous runtime configuration remains in use.", current == ModUpdateOutcome.ReviewRequired ? ModPackageProblemKind.ReviewRequired : current == ModUpdateOutcome.Blocked ? ModPackageProblemKind.ChangesBlocked : ModPackageProblemKind.ApplyFailed);
             }
             else if (pending && changed)
             {

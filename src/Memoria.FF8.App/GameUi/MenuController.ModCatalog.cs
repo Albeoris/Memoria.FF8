@@ -102,17 +102,31 @@ public sealed partial class MenuController
     private RemoteModEntry? SelectedCatalog => OrdinaryCatalogEntries.FirstOrDefault(entry => CatalogIdentity(entry) == selectedCatalogId) ?? (IsCatalogMemoriaSelected || retainedCatalogEntry is null || LanguagePackages.IsLanguage(retainedCatalogEntry) ? null : retainedCatalogEntry);
     private ModPackageView? AssociatedMod(RemoteModEntry entry) => OrdinaryModViews.FirstOrDefault(package => package.Package.JunctionMetadata?.Id == entry.Id);
     private ModLibraryInstallation? ManagedMod(RemoteModEntry entry) => modLibrarySnapshot?.Installations.FirstOrDefault(receipt => receipt.SourceId == entry.SourceId && receipt.Id == entry.Id);
-    private bool ManagedRepairNeeded(RemoteModEntry entry) => ManagedMod(entry) is { Pending: false, Available: false };
-    private bool CatalogUpdateAvailable(RemoteModEntry entry) => ManagedMod(entry) is { Pending: false } receipt && entry.CompareVersion(receipt.Version) is > 0;
+    private bool ManagedRepairNeeded(RemoteModEntry entry) => ManagedMod(entry) is { Pending: false, Available: false, FailedInitialInstall: false };
+    private bool CatalogUpdateAvailable(RemoteModEntry entry) => ReplacementFor(entry) == ModPackageReplacement.Update;
     private bool CatalogEntryListed(RemoteModEntry entry) => OrdinaryCatalogEntries.Any(item => CatalogIdentity(item) == CatalogIdentity(entry));
-    private ModLibraryJob? EntryJob(RemoteModEntry entry) => OrdinaryJobs.LastOrDefault(job => CatalogIdentity(job.Entry) == CatalogIdentity(entry) && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0) && job.Phase is not ("Cancelled" or "Installed"));
-    private bool CanDownload(RemoteModEntry entry) => entry.Official is null ? modLibrarySnapshot?.TargetSupported == true : modLibrarySnapshot?.OfficialSupported == true && entry.CompatibilityError is null && entry.Links.Count > 0;
+    private ModLibraryJob? EntryJob(RemoteModEntry entry) => OrdinaryJobs.LastOrDefault(job => CatalogIdentity(job.Entry) == CatalogIdentity(entry) && (job.Entry.Version == entry.Version || entry.CompareVersion(job.Entry.Version) == 0)
+        && job.Entry.Links.SequenceEqual(entry.Links) && job.Entry.Official?.Latest?.Artifact == entry.Official?.Latest?.Artifact && !job.IsHistory);
+    private bool CanDownload(RemoteModEntry entry) => !entry.IsStale && entry.CompatibilityError is null && entry.Links.Count > 0
+        && (entry.Official is null ? modLibrarySnapshot?.TargetSupported == true : modLibrarySnapshot?.OfficialSupported == true);
+    private ModPackageReplacement? ReplacementFor(RemoteModEntry entry) => CanDownload(entry) && CatalogEntryListed(entry) ? ManagedMod(entry)?.ReplacementFor(entry) : null;
+
+    private string ReplacementLabel(ModPackageReplacement replacement) => replacement is ModPackageReplacement.Update
+        ? SystemText("mods.package.update", "Update")
+        : SystemText("mods.package.reinstall", "Reinstall");
+
+    private string InstallJobLabel(ModLibraryJob job) => job.VersionWarning is not null ? SystemText("mods.package.install-anyway", "Install anyway")
+        : job.Replacement is { } replacement ? ReplacementLabel(replacement) : SystemText("mods.package.install", "Install");
 
     private string CatalogStatus(RemoteModEntry entry)
     {
-        if (ManagedMod(entry)?.PendingRemoval == true)
+        if (ManagedMod(entry) is { Pending: true } pending)
         {
-            return "Uninstall pending | Waiting to apply";
+            return ManagedPendingStatus(pending);
+        }
+        if (EntryJob(entry) is null && ManagedMod(entry) is { LastChangeError: not null })
+        {
+            return SystemText("mods.package.change-failed", "Package change failed");
         }
         if (entry.Official is null)
         {
@@ -124,10 +138,6 @@ public sealed partial class MenuController
         }
         if (ManagedMod(entry) is { } local)
         {
-            if (local.Pending)
-            {
-                return SystemText("mods.official.waiting", "Waiting to apply");
-            }
             if (!local.Available)
             {
                 return SystemText("mods.official.repair", "Repair required");
@@ -138,12 +148,19 @@ public sealed partial class MenuController
         return entry.CompatibilityError ?? SystemText("mods.official.new", "New · Download required");
     }
 
-    private string LegacyCatalogStatus(RemoteModEntry entry) => ManagedRepairNeeded(entry) && EntryJob(entry) is null or { Phase: "Installed" } ? "Managed installation missing · Repair required" : EntryJob(entry)?.Phase ?? (!CatalogEntryListed(entry) ? "No longer listed" : ManagedMod(entry) is { } receipt ? receipt.Pending ? "Waiting to apply" : CatalogUpdateAvailable(entry) ? "Update available" : "Installed" : AssociatedMod(entry) is not null ? "Installed manually" : modLibrarySnapshot?.TargetSupported == true ? "Check required" : "Unavailable for this edition");
+    private string ManagedPendingStatus(ModLibraryInstallation installation)
+    {
+        return installation.PendingRemoval ? SystemText("mods.package.waiting-to-uninstall", "Uninstall pending")
+            : installation.AwaitingValidation ? SystemText("mods.package.awaiting-validation", "Awaiting validation")
+            : SystemText("mods.official.waiting", "Waiting to apply");
+    }
+
+    private string LegacyCatalogStatus(RemoteModEntry entry) => ManagedRepairNeeded(entry) && EntryJob(entry) is null or { Phase: "Installed" } ? "Managed installation missing · Repair required" : EntryJob(entry)?.Phase ?? (!CatalogEntryListed(entry) ? "No longer listed" : ManagedMod(entry) is { Available: true } ? CatalogUpdateAvailable(entry) ? "Update available" : "Installed" : AssociatedMod(entry) is not null ? "Installed manually" : modLibrarySnapshot?.TargetSupported == true ? "Check required" : "Unavailable for this edition");
     private string[] CatalogCategories => ["All categories", .. OrdinaryCatalogEntries.Select(entry => entry.Category).Where(category => category.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(category => category, StringComparer.OrdinalIgnoreCase)];
     private RemoteModEntry[] FilteredCatalog() => OrdinaryCatalogEntries.Select(PresentCatalogEntry).Where(entry =>
         (catalogSearch.Length == 0 || (entry.Name + " " + entry.Author + " " + entry.Category + " " + entry.Description).Contains(catalogSearch, StringComparison.OrdinalIgnoreCase)) &&
         (catalogCategory == "All categories" || entry.Category.Equals(catalogCategory, StringComparison.OrdinalIgnoreCase)) &&
-        (catalogFilter switch { 1 => CanDownload(entry) && EntryJob(entry) is null && AssociatedMod(entry) is null && ManagedMod(entry) is null, 2 => AssociatedMod(entry) is not null || ManagedMod(entry) is not null, 3 => EntryJob(entry) is not null, 4 => EntryJob(entry)?.Error is not null, 5 => entry.Official is not null, _ => true }))
+        (catalogFilter switch { 1 => CanDownload(entry) && EntryJob(entry) is null && AssociatedMod(entry) is null && ManagedMod(entry) is null or { FailedInitialInstall: true }, 2 => AssociatedMod(entry) is not null || ManagedMod(entry) is { Available: true }, 3 => EntryJob(entry) is not null, 4 => EntryJob(entry)?.Error is not null || ManagedMod(entry)?.LastChangeError is not null, 5 => entry.Official is not null, _ => true }))
         .OrderBy(entry => entry.Name, StringComparer.OrdinalIgnoreCase).ThenBy(CatalogIdentity, StringComparer.Ordinal).ToArray();
 
     private CatalogRow[] CatalogRows()
@@ -207,12 +224,13 @@ public sealed partial class MenuController
         }
         if (ManagedMod(entry) is { } receipt)
         {
-            details.Add("Managed version: " + receipt.Version + (receipt.Pending ? " · Waiting to apply" : ""));
-            if (!receipt.Available)
+            details.Add("Managed version: " + receipt.Version + (receipt.Pending ? " · " + ManagedPendingStatus(receipt) : ""));
+            if (!receipt.Available && !receipt.FailedInitialInstall)
             {
                 details.Add("The managed package is missing. Download and check a repair before installing.");
             }
             details.Add(receipt.Error ?? "");
+            details.Add(receipt.LastChangeError ?? "");
         }
         details.Add(modLibrarySnapshot?.Error ?? "");
         details.Add(modLibrarySnapshot?.Catalog.Error ?? "");
@@ -314,7 +332,7 @@ public sealed partial class MenuController
         {
             RefreshModSettingsRows();
         }
-        if (IsLanguageScreen || IsLibraryScreen || ScreenId is "mods" or "mods-library-details")
+        if (IsLanguageScreen || IsLibraryScreen || ScreenId is "mods" or "mods-actions" or "mods-library-details")
         {
             _view = null;
         }

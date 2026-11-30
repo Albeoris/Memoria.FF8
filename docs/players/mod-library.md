@@ -1,27 +1,27 @@
 # Downloading mods
 
-The launcher also provides **Mods > Installed / Catalog** with search, category counts, component toggles, details, downloads and transfer controls. Select a mod in the left list to read its scrollable description on the right; drag the divider to resize the columns. **Download missing components** queues compatible missing official components. Unavailable downloads show their reason; engine-delivered components are excluded from this action. The launcher releases its download queue before starting the game; saved transfers remain resumable. Advanced configuration and load order use the in-game manager.
+The launcher also provides **Mods > Installed / Catalog** with search, category counts, component toggles, details, downloads and transfer controls. Select a mod in the left list to read its scrollable description on the right; drag the divider to resize the columns. **Download missing components** queues compatible missing official components. Unavailable downloads show their reason; engine-delivered components are excluded from this action. You can keep the launcher open during play and manage packages for the running game. Each manager displays its own transfers and reads the shared installed packages. Advanced configuration and load order use the in-game manager.
 
 Open **Mods** from the game menu. **Installed**, **Catalog**, **Downloads** and **Create** keep local configuration, online discovery, transfer progress and authoring separate.
 
-Set **Mods > Install mods in** in the launcher to choose the destination for new installations and verified updates. The in-game manager reads the same setting. A destination change leaves installed mods available where they are. On startup, an accepted update moves the managed package to the chosen destination and carries its existing settings with it. If the destination is busy or a file already occupies it, the manager keeps the source and reports what blocked the move.
+Set **Mods > Install mods in** in the launcher to choose the destination for new installations and verified updates. The in-game manager reads the same setting. A destination change leaves installed mods available where they are. An accepted update can move the managed package to the chosen destination and carries its existing settings with it. If the destination is busy or a file already occupies it, the manager keeps the source and reports what blocked the move.
 
 The Junction catalog is available for browsing independently of installed mods. Opening Catalog refreshes an old or missing saved catalog in the background. Refresh failures preserve the last good list. Installed mods work without a connection or catalog cache. Edition labels supplied by Junction describe its original client; Memoria checks packages for its own supported Classic English target.
 
-Select a catalog row to read its details, then choose **Download & check**. This downloads a pinned release and checks its identity, archive and supported layout. It does not install it. A successfully checked package offers **Install**, with the resulting plan and enablement consequence in Details. New packages can be installed during play. The game discovers them through the normal mod refresh and lists them in **Installed**, where you can enable or disable them. Updates and repairs of existing managed packages apply once the resource directory is free. Downloads shows **Waiting to apply** while checked files are staged. Activation follows the game's usual resource boundaries.
+Select a catalog row to read its details, then choose **Download & check**. This downloads a pinned release and checks its identity, archive and supported layout. It does not install it. A successfully checked package offers **Install**, with the resulting plan and enablement consequence in Details. You can install during play. The running game discovers changes from either manager automatically. Open **Installed** to enable or disable a package. Select **Update** when the catalog offers a newer compatible release or **Reinstall** to check and install the current release again. Downloads shows the progress of the selected operation.
 
-New installations follow **Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. The startup resource check can restore a previous managed installation after a rejected update. A package that fails runtime preparation is not reported as active.
+New installations follow **Automatically enable new mods**. Updates preserve explicit enablement, priority and valid existing option overrides. Resource validation can restore the previous managed installation if an update fails. The manager reports preparation failures. If the running scene has already loaded data that must be reopened, finish the current battle or interaction and close the menu where a quick save is available. The game can then restore the scene with the new resources in the same process.
 
 ## Transfers and recovery
 
 - Downloads continue when you close Mods. Pause keeps the partial file; Resume continues only when the server can prove that it is the same file. Servers without safe resume support restart that file from the beginning.
 - After exiting or a crash, recovered jobs wait for **Resume**. A complete saved download is validated locally before reuse. No network job resumes silently.
-- Downloads shows transfer, checking, inspection, ready-to-install and restart states separately. Unknown sizes show received bytes without an invented percentage. Details retains the useful failure explanation.
+- Downloads shows transfer, checking, inspection, ready-to-install and pending application states separately. Unknown sizes show received bytes without an invented percentage. Details retains the useful failure explanation.
 - Cancel removes an uncommitted download and its owned cache files. A checked package can be removed before Install. An accepted transaction remains protected until application or recovery completes.
 - Installed jobs offer **Remove cached download** to reclaim compressed download space. This leaves the installed mod and its settings intact.
 - Provider quota or sign-in requirements offer **Open download page**. This opens a recognized web address only after your action. Browser credentials are not imported. You can also place a manually downloaded `.iroj` under the selected `Mods/Junction` directory; it will be discovered as a local mod.
 
-Only one game instance can manage a given mod directory. A second instance can use local mods but cannot apply pending changes to files retained by the first instance.
+Games sharing the mod directory pick up published changes independently. A reader already using the previous version can finish with its original data.
 
 ## Local files and supported packages
 
@@ -37,11 +37,11 @@ Packages needing multiple component choices, catalog-level installation requirem
 
 ## Removing downloaded mods
 
-Both the launcher and the in-game manager provide separate actions for downloaded archives and installed mods. **Delete downloaded archive** / **Delete download** reclaims cached download space while keeping the installed mod. **Uninstall** / **Uninstall on restart** schedules removal of a manager-owned installation before resources load on the next game start. Active resources remain available until that boundary.
+Both the launcher and the in-game manager provide separate actions for downloaded archives and installed mods. **Delete downloaded archive** / **Delete download** reclaims cached download space while keeping the installed mod. **Uninstall** removes a manager-owned package. The running game refreshes its resource selection. A battle can finish with the rules it acquired at entry.
 
 Managed uninstall verifies file ownership and preserves migrated originals and locally modified payloads. A failed verification explains why removal could not proceed. Native component preferences stay in the central settings file.
 
-For manually installed packages, **Mods > Installed > Delete** in the launcher permanently removes the selected package after confirmation. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Close the game before deleting a local package. Bundled components and managed installations are protected from this action.
+For manually installed packages, **Mods > Installed > Delete** in the launcher permanently removes the selected package after confirmation. For a local IROJ, this removes the selected archive and preserves its sidecar settings and surrounding files. Bundled components and managed installations are protected from this action.
 
 ## Previewing changes
 

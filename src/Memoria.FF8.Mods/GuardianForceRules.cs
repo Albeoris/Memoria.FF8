@@ -120,7 +120,7 @@ public sealed class GuardianForceRules
         {
             throw new InvalidDataException("GF rules require a native mod descriptor.");
         }
-        if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.RootDirectory, NativeModDescriptor.FileName, file.RelativePath) != expected)
+        if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.ResourceRoot, NativeModDescriptor.FileName, file.RelativePath) != expected)
         {
             throw new InvalidDataException("The GF rules document must be inside its mod directory.");
         }

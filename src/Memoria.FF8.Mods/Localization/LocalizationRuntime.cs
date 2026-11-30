@@ -35,7 +35,7 @@ public static class LocalizationRuntime
             cancellation.ThrowIfCancellationRequested();
             try
             {
-                byte[] bytes = File.ReadAllBytes(LocalizationProjectIO.Resolve(package.RootDirectory, LocalizationProjectIO.ManifestRelativePath));
+                byte[] bytes = File.ReadAllBytes(LocalizationProjectIO.Resolve(package.ResourceRoot, LocalizationProjectIO.ManifestRelativePath));
                 LocalizationManifest manifest = JsonSerializer.Deserialize<LocalizationManifest>(bytes, LocalizationProjectIO.JsonOptions) ?? throw new InvalidDataException("Empty localization manifest.");
                 manifests[package.Id] = manifest;
             }
@@ -92,7 +92,7 @@ public static class LocalizationRuntime
 
     private static LocalizationPreparation Prepare(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, bool watchForPublication, LocalizationProjectReadCache? readCache, bool readOnly, Func<LocalizationSourceCatalog>? nativeCatalog, Func<LocalizationSourceCatalog>? keyCatalog, bool identifyPackageFailures = false)
     {
-        LocalizationInputRevision inputs = LocalizationInputRevision.Capture(candidate.Packages.Where(package => package.Status == ModEffectiveStatus.Active && package.HasLocalization).Select(package => package.RootDirectory), watchForPublication);
+        LocalizationInputRevision inputs = LocalizationInputRevision.Capture(candidate.Packages.Where(package => package.Status == ModEffectiveStatus.Active && package.HasLocalization).Select(package => package.ResourceRoot), watchForPublication);
         try
         {
             var verified = Index(nativeCatalog);
@@ -121,7 +121,7 @@ public static class LocalizationRuntime
             LocalizationProject project;
             try
             {
-                project = readOnly ? LocalizationProjectIO.ReadForAuthoring(package.RootDirectory, allowMissingPayloads, readCache) : LocalizationProjectIO.Read(package.RootDirectory, allowMissingPayloads, readCache);
+                project = readOnly ? LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot, allowMissingPayloads, readCache) : LocalizationProjectIO.Read(package.ResourceRoot, allowMissingPayloads, readCache);
             }
             catch (Exception exception) when (identifyPackageFailures && exception is InvalidDataException or JsonException or FormatException)
             {

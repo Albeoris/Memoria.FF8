@@ -136,7 +136,7 @@ public sealed class StatusMods
     private static StatusDocument Read(ModPackage package, ModFile file, HashSet<NativeStatusId> seen)
     {
         NativeModDescriptor descriptor = package.Descriptor ?? throw new InvalidDataException("A status override requires a native mod descriptor.");
-        if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.RootDirectory, NativeModDescriptor.FileName, file.RelativePath) != expected)
+        if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.ResourceRoot, NativeModDescriptor.FileName, file.RelativePath) != expected)
         {
             throw new InvalidDataException($"Status document '{file.RelativePath}' must be inside its mod directory.");
         }

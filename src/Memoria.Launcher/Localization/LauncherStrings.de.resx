@@ -2151,8 +2151,11 @@ Quelle: {4}</value>
   <data name="Mods.Updating" xml:space="preserve">
     <value>wird aktualisiert…</value>
   </data>
-  <data name="Mods.UseGameMenu" xml:space="preserve">
-    <value>Öffnen Sie bei laufendem Spiel den Menüpunkt Mods im Spielmenü.</value>
+  <data name="Mods.LibraryOpening" xml:space="preserve">
+    <value>Mod-Bibliothek wird geöffnet…</value>
+  </data>
+  <data name="Mods.OtherGameProfile" xml:space="preserve">
+    <value>Das laufende Spiel verwendet eine andere Installation.</value>
   </data>
   <data name="Mods.UseItem" xml:space="preserve">
     <value>Gegenstand verwenden</value>
@@ -2168,6 +2171,18 @@ Quelle: {4}</value>
   </data>
   <data name="Mods.ViewIssues" xml:space="preserve">
     <value>Probleme anzeigen</value>
+  </data>
+  <data name="Mods.UpdatePackage" xml:space="preserve">
+    <value>Aktualisieren</value>
+  </data>
+  <data name="Mods.ReinstallPackage" xml:space="preserve">
+    <value>Neu installieren</value>
+  </data>
+  <data name="Mods.DownloadCached" xml:space="preserve">
+    <value>Download gespeichert</value>
+  </data>
+  <data name="Mods.AwaitingValidation" xml:space="preserve">
+    <value>Validierung ausstehend</value>
   </data>
   <data name="Mods.WaitingToApply" xml:space="preserve">
     <value>Anwendung ausstehend</value>
@@ -2280,12 +2295,6 @@ Während des Downloads kannst du weiterspielen. Vor dem Neustart zur Installatio
   </data>
   <data name="Updates.Loading" xml:space="preserve">
     <value>Verfügbare Versionen werden geladen…</value>
-  </data>
-  <data name="Updates.ManageRunning" xml:space="preserve">
-    <value>Memoria läuft bereits. Öffne „Mods“ im Titelbildschirm oder im Spielmenü, um offizielle Mods zu verwalten. Schließe zuerst das laufende Spiel, wenn du eine andere Installation verwalten möchtest.</value>
-  </data>
-  <data name="Updates.ManageTitle" xml:space="preserve">
-    <value>Memoria – Mods verwalten</value>
   </data>
   <data name="Updates.NightlyPrompt" xml:space="preserve">
     <value>Während des Downloads wurde ein neuer Nightly-Build veröffentlicht. {0} ({1:F1} MiB) herunterladen?</value>

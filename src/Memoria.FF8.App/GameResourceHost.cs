@@ -19,6 +19,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly Dictionary<ModFile, string> materializedFiles = [];
     private TonberryRecognitionCache? recognition;
     private readonly string gameDirectory;
+    private readonly string? applicationBaseDirectory;
+    private readonly string? configuredModsDirectory;
+    private readonly ModDirectories? configuredModLocations;
+    private readonly bool watchModFiles;
+    private readonly bool connectEncounterMods;
     private readonly string? modelSourceDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
@@ -35,11 +40,16 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             PrepareEncounterPublication = PrepareEncounterModPublication;
         }
         this.gameDirectory = gameDirectory;
+        this.applicationBaseDirectory = applicationBaseDirectory;
+        configuredModsDirectory = modsDirectory;
+        configuredModLocations = modLocations;
+        watchModFiles = watch;
+        this.connectEncounterMods = connectEncounterMods;
         this.modelSourceDirectory = modelSourceDirectory;
         this.resourceLanguage = Memoria.FF8.Platform.GameResourceLanguages.Normalize(resourceLanguage);
         source = GameDataSourceFactory.Open(gameDirectory, modelSourceDirectory, this.resourceLanguage);
         Resources = new ResourceService(source, this.resourceLanguage);
-        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null);
+        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root));
         Resources.ReplacementFailed += (key, exception) =>
         {
             ModTextureLoadException? rejected = exception as ModTextureLoadException;
@@ -159,10 +169,30 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         Mods.ReportFailure(new(code, exception.Message, replacement.PackageId, replacement.RelativePath));
     }
 
-    public bool Pump(bool force = false)
+    public bool Pump(bool force = false, string? boundaryReason = null)
     {
-        Mods.PreparePending(force);
-        return Mods.CommitPending();
+        Mods.ObservePackagePublications(boundaryReason);
+        if (boundaryReason is not null)
+        {
+            return false;
+        }
+        bool previousBatchMode = completeResourcePreparationBatch;
+        completeResourcePreparationBatch = force;
+        try
+        {
+            Mods.PreparePending(force);
+        }
+        finally
+        {
+            completeResourcePreparationBatch = previousBatchMode;
+        }
+        bool published = Mods.CommitPending();
+        if (published)
+        {
+            PendingResourceRebind = null;
+        }
+        ValidateLiveModLibraryApplications();
+        return published;
     }
 
     private ModPreparationResult Prepare(ModCatalogSnapshot catalog)
@@ -187,6 +217,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 };
             }
             return result;
+        }
+        catch (ResourceReloadRequiredException)
+        {
+            DiscardCandidate(candidate);
+            return RequireResourceRebind(catalog, [ModServiceView.ResourceRebindRequired]);
         }
         catch
         {
@@ -497,9 +532,9 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             }
             candidate.Resources = Resources.BeginPrepare(resolver, textResources, encodedResources, ComposeAuthoringLocalization(localization!.Catalog), textAliases);
         }
-        catch (ResourceReloadRequiredException exception)
+        catch (ResourceReloadRequiredException)
         {
-            return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(fieldResourceDiagnostics).Append(new ModDiagnostic("resource-reload-required", exception.Message)).ToArray());
+            return RequireResourceRebind(catalog, encodedDiagnostics.Concat(fieldResourceDiagnostics).Append(ModServiceView.ResourceRebindRequired));
         }
         catch (InvalidDataException exception) when (!statusMods.Names.IsEmpty)
         {
@@ -512,12 +547,20 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             {
                 System.Diagnostics.Stopwatch publicationClock = System.Diagnostics.Stopwatch.StartNew();
                 localization!.InputRevision?.ValidatePublication();
-                prepared.Commit(notify: false, beforePublish: () =>
+                try
                 {
-                    guardianPublication.Commit?.Invoke();
-                    encounterPublication.Commit?.Invoke();
-                    texturePublication?.Commit();
-                });
+                    prepared.Commit(notify: false, beforePublish: () =>
+                    {
+                        guardianPublication.Commit?.Invoke();
+                        encounterPublication.Commit?.Invoke();
+                        texturePublication?.Commit();
+                    });
+                }
+                catch (ResourceReloadRequiredException)
+                {
+                    MarkResourceRebind(catalog);
+                    throw;
+                }
                 CommittedLocalizations?.InputRevision?.Dispose();
                 CommitLocalizationLanguage(localization);
                 CommittedLocalizations = localization;
@@ -547,6 +590,8 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         PersistGlobalSceneClock();
         candidatePreparation?.Dispose();
         modLibrary?.Dispose();
+        liveRecovery?.GetAwaiter().GetResult();
+        liveValidation?.GetAwaiter().GetResult();
         localizationCancellation.Cancel();
         CommittedLocalizations?.InputRevision?.Dispose();
         if (localizationTask is { } pendingLocalization)

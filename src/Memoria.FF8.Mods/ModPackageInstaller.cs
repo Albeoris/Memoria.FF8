@@ -41,12 +41,15 @@ public sealed record ModPackageInstallResult(Guid InstallationId, string Package
     public string? EngineVersionRange { get; init; }
     public bool PendingEnable { get; init; }
     public bool PendingRemoval { get; init; }
+    public bool AwaitingValidation { get; init; }
+    public string? LastChangeError { get; init; }
+    internal Guid Revision { get; init; }
     public bool CanUninstall { get; init; }
     public bool Relocated { get; init; }
     public string? NativeDestinationName { get; internal init; }
 }
 
-/// <summary>Prepares immutable payloads off-thread. Applies queued changes only before runtime discovery at startup.</summary>
+/// <summary>Prepares, verifies and publishes managed package transactions.</summary>
 public sealed partial class ModPackageInstaller
 {
     public string ModsRoot => modsRoot;

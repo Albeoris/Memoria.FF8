@@ -57,7 +57,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
                 {
                     throw new InvalidDataException("Angel Wing rules require a native mod descriptor.");
                 }
-                if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.RootDirectory, NativeModDescriptor.FileName, file.RelativePath) != expected)
+                if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.ResourceRoot, NativeModDescriptor.FileName, file.RelativePath) != expected)
                 {
                     throw new InvalidDataException("The Angel Wing rules document must be inside its mod directory.");
                 }

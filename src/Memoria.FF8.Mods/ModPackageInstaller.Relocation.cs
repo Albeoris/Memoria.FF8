@@ -6,6 +6,39 @@ public sealed partial class ModPackageInstaller
 {
     private sealed record RelocationReservation(int Schema, Guid TransactionId, string SourceRoot, Receipt Receipt, string SettingsHash, bool Publishing = false);
 
+    public bool HasPendingRelocations()
+    {
+        string directory = StatePath("journals", "");
+        EnsureNoLinks(directory);
+        return Directory.Exists(directory) && Directory.EnumerateFiles(directory, "*.json").Any(path => Read<Journal>(path) is { Next: { } next } journal && MatchesTarget(next) && IsRelocationPhase(journal));
+    }
+
+    /// <summary>Resumes moves while the caller owns the startup locks for all supplied roots in path order.</summary>
+    public static IReadOnlyList<ModPackageInstallResult> RecoverLiveRelocations(IReadOnlyList<ModPackageInstaller> installers)
+    {
+        List<FileStream> locks = [];
+        List<ModPackageInstaller> writable = [];
+        try
+        {
+            foreach (ModPackageInstaller installer in installers)
+            {
+                if (installer.TryAcquireLegacyWriter() is { } legacy)
+                {
+                    locks.Add(legacy);
+                    writable.Add(installer);
+                }
+            }
+            return writable.SelectMany(installer => installer.RecoverRelocations(writable)).ToArray();
+        }
+        finally
+        {
+            foreach (FileStream legacy in locks)
+            {
+                legacy.Dispose();
+            }
+        }
+    }
+
     /// <summary>Resumes accepted updates while the caller holds exclusive startup resource leases for the source and every supplied installer.</summary>
     public IReadOnlyList<ModPackageInstallResult> RecoverRelocations(IReadOnlyList<ModPackageInstaller> writableInstallers)
     {
@@ -27,7 +60,7 @@ public sealed partial class ModPackageInstaller
                 try
                 {
                     journal = Read<Journal>(path) ?? throw new InvalidDataException("Empty installation journal.");
-                    if (!IsRelocationPhase(journal))
+                    if (!IsRelocationPhase(journal) || journal.Next is { } next && !MatchesTarget(next))
                     {
                         continue;
                     }
@@ -141,6 +174,8 @@ public sealed partial class ModPackageInstaller
                 RequireRelocationSettings(!next.Folder && File.Exists(sourceSettings) ? sourceSettings : retiredSettings, reservation.SettingsHash);
             }
 
+            MarkPublication();
+            target.MarkPublication();
             if (!Exists(destination))
             {
                 if (!Exists(source))
@@ -269,6 +304,8 @@ public sealed partial class ModPackageInstaller
             File.Delete(reservationPath);
         }
         File.Delete(journalPath);
+        MarkTransaction();
+        target.MarkTransaction();
         RetirePublishedTransaction(Path.GetDirectoryName(retired)!);
     }
 

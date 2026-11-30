@@ -137,7 +137,7 @@ internal static class AutoPlayCommand
             {
                 try
                 {
-                    resources.Pump();
+                    resources.Pump(boundaryReason: world?.Battle is not null || world?.HasPendingBattle == true ? GameResourceHost.BattlePublicationBoundary : null);
                     world?.SynchronizeGameplayTuning();
                 }
                 catch (Exception exception)

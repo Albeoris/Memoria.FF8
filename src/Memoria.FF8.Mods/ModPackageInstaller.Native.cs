@@ -371,6 +371,7 @@ public sealed partial class ModPackageInstaller
             settings["components"] ??= new System.Text.Json.Nodes.JsonObject();
             settings["components"]![component.SettingsKey] = false;
             WriteTextAtomic(CentralSettingsPath, settings.ToJsonString());
+            MarkTransaction();
         }
     }
 
@@ -410,5 +411,10 @@ public sealed partial class ModPackageInstaller
         {
             throw new NotSupportedException(error);
         }
+    }
+
+    private bool MatchesTarget(Receipt receipt)
+    {
+        return receipt.Official is { } official ? OfficialModCatalog.TargetMatches(official.Target, edition, language) : receipt.Target == targetProfile;
     }
 }

@@ -247,7 +247,7 @@ public sealed class ModLibraryStartupTests : IDisposable
     }
 
     [Fact]
-    public async Task AnotherLiveHostCannotApplyPendingChangesToTheSameRoot()
+    public async Task AnotherLiveHostRecoversPendingInstallationWhileTheOriginalHostStaysOpen()
     {
         RemoteModEntry entry = new("synthetic", modId, "Example", "1");
         using GameResourceHost owner = Host();
@@ -257,9 +257,10 @@ public sealed class ModLibraryStartupTests : IDisposable
 
         using (GameResourceHost second = Host())
         {
-            Assert.True(second.PackageInstaller.GetStatus(entry)!.RestartRequired);
-            Assert.Empty(second.Mods.Catalog.Packages);
-            Assert.False(Directory.Exists(plan.Destination));
+            Assert.True(second.PackageInstaller.GetStatus(entry)!.Installed);
+            Assert.Single(second.Mods.Catalog.Packages);
+            Assert.Empty(owner.Mods.Catalog.Packages);
+            Assert.True(Directory.Exists(plan.Destination));
         }
 
         owner.Dispose();
@@ -302,7 +303,7 @@ public sealed class ModLibraryStartupTests : IDisposable
     }
 
     [Fact]
-    public async Task ThirdHostCannotReplaceArchivesRetainedBySecondHostAfterFirstExits()
+    public async Task ThirdHostCanPublishAnUpdateWhileTheSecondHostRetainsItsEarlierBacking()
     {
         RemoteModEntry entry = new("synthetic", modId, "Example", "1");
         using (GameResourceHost setup = Host())
@@ -320,9 +321,13 @@ public sealed class ModLibraryStartupTests : IDisposable
                 first.Dispose();
                 first = null;
                 using GameResourceHost third = Host();
-                Assert.Equal("1", Assert.Single(second.Mods.InstalledPackages).JunctionMetadata?.Version);
-                Assert.Equal("1", Assert.Single(third.Mods.InstalledPackages).JunctionMetadata?.Version);
-                Assert.True(third.PackageInstaller.GetStatus(entry)!.RestartRequired);
+                ModPackage previous = Assert.Single(second.Mods.InstalledPackages);
+                ModPackage latest = Assert.Single(third.Mods.InstalledPackages);
+                Assert.Equal("1", previous.JunctionMetadata?.Version);
+                Assert.Equal("2", latest.JunctionMetadata?.Version);
+                Assert.Equal(previous.RootDirectory, latest.RootDirectory);
+                Assert.NotEqual(previous.ResourceRoot, latest.ResourceRoot);
+                Assert.False(third.PackageInstaller.GetStatus(entry)!.RestartRequired);
                 Assert.Equal("retained media", File.ReadAllText(second.ResolveGameFile("movies/example.avi")));
             }
             using GameResourceHost next = Host();
@@ -351,7 +356,7 @@ public sealed class ModLibraryStartupTests : IDisposable
         string manual = Path.Combine(root, "Mods", "Junction", "manual");
         Directory.CreateDirectory(manual);
         await File.WriteAllTextAsync(Path.Combine(manual, "mod.xml"), "<ModInfo><Name>Manual</Name></ModInfo>", TestContext.Current.CancellationToken);
-        string runtime = Path.Combine(ModDirectoryResourceLease.StateDirectory(Path.Combine(root, "Mods")), "runtime.lock");
+        string runtime = Path.Combine(ModDirectoryResourceLease.StateDirectory(Path.Combine(root, "Mods")), "runtime-generations.lock");
         using FileStream blocked = new(runtime, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         using GameResourceHost reader = Host();
         Assert.Contains(reader.Mods.InstalledPackages, package => package.Id == "Junction/manual");

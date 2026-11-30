@@ -201,7 +201,7 @@ public sealed class GameLanguageDistributionTests : IDisposable
         using (ModDirectoryResourceLease reader = ModDirectoryResourceLease.Acquire(modsRoot, requestWriter: false))
         {
             IOException error = await Assert.ThrowsAsync<IOException>(() => library.AcquireLanguageAsync(offer, installer, Token));
-            Assert.Contains("Close any game using this mod directory", error.Message);
+            Assert.Contains("An older game or launcher", error.Message);
             Assert.True(installer.GetStatus(mediaEntry)?.RestartRequired);
             Assert.False(File.Exists(Path.Combine(mediaDirectory, "asset.txt")));
         }
@@ -456,7 +456,19 @@ public sealed class GameLanguageDistributionTests : IDisposable
         Assert.False(updated.RequiresAcquisition);
         Assert.Equal(update.Latest.Artifact.Size, updated.DownloadBytes);
         List<LanguageAcquisitionProgress> updateProgress = [];
-        Assert.Equal(packageId, await library.AcquireLanguageAsync(updated, installer, Token, update: true, progress: new ProgressListener(updateProgress.Add)));
+        using (ModDirectoryResourceLease reader = ModDirectoryResourceLease.Acquire(modsRoot, requestWriter: false, generationReader: true))
+        {
+            Assert.Equal(packageId, await library.AcquireLanguageAsync(updated, installer, Token, update: true, progress: new ProgressListener(updateProgress.Add)));
+            using IDisposable? capture = ModDirectoryResourceLease.TryAcquireGenerationCapture(modsRoot);
+            Assert.NotNull(capture);
+            ModPackageLiveApplication pending = Assert.Single(installer.ReadPendingLiveApplications());
+            ModPackageInstaller otherProfile = new(ModPackageInstaller.StateDirectoryFor(modsRoot), modsRoot, "Classic/fr/fixture");
+            Assert.Empty(otherProfile.ReadPendingLiveApplications());
+            Assert.Empty(otherProfile.RecoverAndApply());
+            Assert.Empty(otherProfile.CompleteStartupApplications([]));
+            Assert.Empty(otherProfile.CompleteLiveApplications([], [pending.TransactionId]));
+            Assert.True(Assert.Single(installer.CompleteLiveApplications([pending.TransactionId], [])).Installed);
+        }
         Assert.All(updateProgress, report => Assert.Equal(update.Name, report.MemberName));
         Assert.Equal(new(LanguageAcquisitionPhase.Installing, update.Name, update.Latest.Artifact.Size, update.Latest.Artifact.Size) { OfficialMemberId = update.Id }, updateProgress[^1]);
         Assert.Equal(1, requests[media.Latest.Artifact.Url]);
