@@ -18,6 +18,14 @@ public sealed class WorldEntryTransactionTests
         NativeWorldControlState loader = controls.WithWorldEntryMenuFlag();
         var request = new NativeWorldTransitionRequest(1, host.Events.FieldId, host.Events.Frame, NativeWorldTransitionOrigin.Script, new WorldTransition(0, 0, -1), controls, loader, loader);
         string before = JsonSerializer.Serialize(session.State);
+        NativeWorldMusicSelection? selection = host.Events.Scene.WorldMusicSelection;
+        var musicSelection = typeof(SceneEventState).GetProperty(nameof(SceneEventState.WorldMusicSelection))!;
+        musicSelection.SetValue(host.Events.Scene, null);
+        Assert.Throws<NotSupportedException>(() => host.Events.PrepareWorldTransition!(request));
+        Assert.Equal(before, JsonSerializer.Serialize(session.State));
+        Assert.Null(host.WorldScene);
+        musicSelection.SetValue(host.Events.Scene, selection);
+
         Action commit = host.Events.PrepareWorldTransition!(request)!;
         Assert.Equal(before, JsonSerializer.Serialize(session.State));
         Assert.Null(host.WorldScene);
@@ -32,8 +40,11 @@ public sealed class WorldEntryTransactionTests
         host.SetRenderSize(320, 224);
         byte[] initial = host.Render(TimeSpan.Zero);
         Assert.Equal(320 * 224 * 4, initial.Length);
+        Assert.True(host.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1, Frames: 23)).Accepted);
+        Assert.Equal(23, session.State.World!.Frame);
+        Assert.Equal(24576, session.State.World.X);
         Assert.True(host.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: 1)).Accepted);
-        Assert.Equal(1, session.State.World!.Frame);
+        Assert.Equal(24, session.State.World.Frame);
         Assert.NotEqual(24576, session.State.World.X);
     }
 

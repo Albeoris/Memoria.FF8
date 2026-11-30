@@ -282,7 +282,7 @@ internal sealed partial class WorldMapScene : IDisposable
                     restored.NativeCarRuntime!.Validate();
                     assets.ValidateNativeGroundCache(restored.NativeCarRuntime.GroundCache!, replacements);
                 }
-                else
+                else if (restored.NativeFootRuntime?.NormalObjects is null)
                 {
                     restored.NativeFootRuntime!.RequireNativeGroundState();
                     assets.ValidateNativeGroundCache(restored.NativeFootRuntime.GroundCache!, replacements);
@@ -291,10 +291,9 @@ internal sealed partial class WorldMapScene : IDisposable
                 {
                     ValidateParkedGarden(restored, arrival, inputs, battleReload);
                 }
-                EnsureContactCertificate(restored);
-                if (restored.NativeFootRuntime?.NormalObjects is not null)
+                if (!EnsureContactCertificate(restored, validateNormalFootProximity: true) && restored.NativeFootRuntime?.NormalObjects is not null)
                 {
-                    ValidateNormalFootObjects(restored, true);
+                    ValidateNormalFootObjects(restored, validateProximity: true, validateGround: true);
                 }
                 if (stationFoot)
                 {
@@ -826,7 +825,7 @@ internal sealed partial class WorldMapScene : IDisposable
         {
             return PrepareChocoboFrame(state);
         }
-        EnsureContactCertificate(state);
+        EnsureContactCertificate(state, validateNormalFootProximity: true);
         WorldCamera camera = FootCamera(state);
         NativeWorldFootCameraState? drawnCamera = state.NativeCarRuntime?.ProjectionCamera ?? state.NativeFootRuntime?.StationTrainProcess?.ProjectionCamera ?? state.NativeFootRuntime?.NormalObjects?.Camera;
         if (drawnCamera is not null)
@@ -1044,7 +1043,8 @@ internal sealed partial class WorldMapScene : IDisposable
         }
         int x = WrapCoordinate(before.X + moveX, 262144);
         int z = WrapCoordinate(before.Z - graphicsMoveZ, 196608);
-        EnsureContactCertificate(before with { X = x, Z = z, CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot });
+        // The normal-foot check uses the rail state and its projection camera. The ground query validates the input cache.
+        bool validatedNormalFootObjects = EnsureContactCertificate(before with { X = x, Z = z, CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot }, validateNormalFootGround: false);
         int previousGroundHeight = -unchecked((short)(before.NativeHeight - (before.GroundType is <= 5 ? 320 : 0)));
         if (foot.ParkedCar is { } movingParked)
         {
@@ -1062,7 +1062,10 @@ internal sealed partial class WorldMapScene : IDisposable
         }
         x = ground.X;
         z = ground.Z;
-        EnsureContactCertificate(before with { X = x, Z = z, CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot });
+        if (!validatedNormalFootObjects)
+        {
+            EnsureContactCertificate(before with { X = x, Z = z, CameraYaw = cameraYaw, CameraTargetX = targetX, CameraTargetZ = targetZ, CameraTargetNativeHeight = targetHeight, NativeFootRuntime = foot });
+        }
         WorldGround? center = ground.Center?.Ground;
         int nativeHeight = before.NativeHeight;
         byte? groundType = before.GroundType;
@@ -1111,51 +1114,52 @@ internal sealed partial class WorldMapScene : IDisposable
         return ragnarokCameraState is not null ? CompleteRagnarokFootCallback(after, ground) : gardenCameraState is not null ? CompleteGardenFootCallback(after, ground, graphicsSpeed) : after;
     }
 
-    private void EnsureContactCertificate(WorldState state)
+    /// <returns>Whether the normal-foot object certificate was selected.</returns>
+    private bool EnsureContactCertificate(WorldState state, bool validateNormalFootProximity = false, bool validateNormalFootGround = true)
     {
         if (state.NativeTrainRuntime is not null)
         {
             ValidateTrainRide(state.NativeTrainRuntime);
-            return;
+            return false;
         }
         if (state.NativeScriptedRuntime is not null)
         {
             ValidateScriptedState(state);
-            return;
+            return false;
         }
         if (state.NativeCarRuntime is not null)
         {
             EnsureCarContactCertificate(state);
-            return;
+            return false;
         }
         if (state.NativeRagnarokRuntime is not null)
         {
             state.NativeRagnarokRuntime.RequireSceneState();
             assets.ValidateNativeGroundCache(state.NativeRagnarokRuntime.GroundCache!, replacements);
-            return;
+            return false;
         }
         if (state.NativeGardenRuntime is not null)
         {
             state.NativeGardenRuntime.Validate();
             assets.ValidateNativeGroundCache(state.NativeGardenRuntime.GroundCache, replacements);
-            return;
+            return false;
         }
         if (state.NativeFootRuntime?.ParkedCar is { } parkedCar)
         {
             parkedCar.Validate();
             EnsureCarContactCertificate(state with { NativeCarRuntime = parkedCar.Car, NativeFootRuntime = null });
             assets.ValidateNativeGroundCache(state.NativeFootRuntime.GroundCache!, replacements);
-            return;
+            return false;
         }
         if (state.NativeFootRuntime?.StationTrains is not null)
         {
             ValidateStationTrainProcess(state.NativeFootRuntime);
-            return;
+            return false;
         }
         if (state.NativeFootRuntime?.NormalObjects is not null)
         {
-            ValidateNormalFootObjects(state);
-            return;
+            ValidateNormalFootObjects(state, validateNormalFootProximity, validateNormalFootGround);
+            return true;
         }
         WorldCamera camera = FootCamera(state);
         double eyeX = camera.FootFrame(new Vector3(state.X, -state.NativeHeight, state.Z)).Eye.X;
@@ -1167,6 +1171,7 @@ internal sealed partial class WorldMapScene : IDisposable
         {
             throw new NotSupportedException($"Unsupported native world contact state: {result.Reason}");
         }
+        return false;
     }
 
     private static WorldCamera FootCamera(WorldState state)

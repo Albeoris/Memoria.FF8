@@ -47,7 +47,10 @@ public sealed class NativeWorldMusicFileTests
         Assert.Null(load.InitialVolume);
         Assert.Equal(127, load.TargetVolume);
         Assert.Equal(60, load.DurationMilliseconds);
-        Assert.Equal(before with { Bank201 = (byte)(before.Bank201!.Value ^ 1) }, world.Events.Scene.MusicProcess);
+        byte selectedBank = (byte)(before.Bank201!.Value ^ 1);
+        NativeMusicProcessState expected = before.LoadBuffer(selectedBank, new NativeMusicBufferIdentity(90, NativeMusicBufferProducer.WorldFile543340)) with { Bank201 = selectedBank, SelectionAuthority = NativeMusicSelectionAuthority.World };
+        Assert.Equal(expected, world.Events.Scene.MusicProcess);
+        Assert.Equal("B2F34EC904E81C59AFA849C4D1FDEFB93FFBC1B55517FF8EADB24039EF373D29", load.Resource.Sha256);
         session.SetDepartingFieldState(world.Events.Capture());
         JsonElement receipt = world.Events.Capture();
         foreach (string property in new[] { "Index", "PayloadEnd", "InitialVolume" })

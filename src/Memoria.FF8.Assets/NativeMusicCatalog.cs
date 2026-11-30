@@ -30,27 +30,30 @@ public sealed class NativeMusicCatalog
         return ReadData(source as IGameNativeMemorySource ?? throw new NotSupportedException("The resource source has no authenticated native audio memory contract."));
     }
 
+    private const uint WorldMusicFileTable = 0xC75EA0;
+    private const int WorldMusicFileEntrySize = 16;
+
+    private static string ReadFilename(IGameNativeMemorySource memory, uint address)
+    {
+        List<byte> bytes = [];
+        for (uint offset = 0; offset < 256; offset++)
+        {
+            byte value = memory.Read(checked(address + offset), 1)[0];
+            if (value == 0)
+            {
+                return Encoding.ASCII.GetString(bytes.ToArray());
+            }
+            bytes.Add(value);
+        }
+        throw new InvalidDataException("Native audio filename has no bounded terminator.");
+    }
+
     private static CatalogData ReadData(IGameNativeMemorySource memory)
     {
-        string ReadString(uint address)
-        {
-            List<byte> bytes = [];
-            for (uint offset = 0; offset < 256; offset++)
-            {
-                byte value = memory.Read(checked(address + offset), 1)[0];
-                if (value == 0)
-                {
-                    return Encoding.ASCII.GetString(bytes.ToArray());
-                }
-                bytes.Add(value);
-            }
-            throw new InvalidDataException("Native audio filename has no bounded terminator.");
-        }
-
         byte[] musicPointers = memory.Read(0xB7F758, 117 * 4);
-        string[] musicFiles = Enumerable.Range(0, 117).Select(index => ReadString(BinaryPrimitives.ReadUInt32LittleEndian(musicPointers.AsSpan(index * 4, 4)))).ToArray();
-        byte[] worldPointers = memory.Read(0xC75EA0, 6 * 16);
-        string[] worldFiles = Enumerable.Range(0, 6).Select(index => ReadString(BinaryPrimitives.ReadUInt32LittleEndian(worldPointers.AsSpan(index * 16, 4)))).ToArray();
+        string[] musicFiles = Enumerable.Range(0, 117).Select(index => ReadFilename(memory, BinaryPrimitives.ReadUInt32LittleEndian(musicPointers.AsSpan(index * 4, 4)))).ToArray();
+        byte[] worldPointers = memory.Read(WorldMusicFileTable, 6 * WorldMusicFileEntrySize);
+        string[] worldFiles = Enumerable.Range(0, 6).Select(index => ReadFilename(memory, BinaryPrimitives.ReadUInt32LittleEndian(worldPointers.AsSpan(index * WorldMusicFileEntrySize, 4)))).ToArray();
         return new CatalogData(memory.SourceHash, memory.Read(0xB7EB10, 128 * 4), memory.Read(0xB7ED10, 128 * 4), memory.Read(0xB7F92C, 128 * 4), memory.Read(0xB8EE6C, 36), BinaryPrimitives.ReadInt32LittleEndian(memory.Read(0xB8EE68, 4)), memory.Read(0xB80F9C, 0x58), memory.Read(0xB87D28, 48), memory.Read(0xB8A418, 160 * 7 * sizeof(uint)), musicFiles, worldFiles);
     }
 
@@ -90,7 +93,19 @@ public sealed class NativeMusicCatalog
     public string WorldMusicFile(int index)
     {
         _ = NativeWorldMusicResource.FileMusic(index);
-        string original = data.WorldFiles[index];
+        return ValidateWorldMusicFilename(data.WorldFiles[index], index);
+    }
+
+    internal static string WorldMusicFile(ResourceService resources, int index)
+    {
+        _ = NativeWorldMusicResource.FileMusic(index);
+        IGameNativeMemorySource memory = resources.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("The resource source has no authenticated native audio memory contract.");
+        uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(WorldMusicFileTable + (uint)index * WorldMusicFileEntrySize, sizeof(uint)));
+        return ValidateWorldMusicFilename(ReadFilename(memory, address), index);
+    }
+
+    private static string ValidateWorldMusicFilename(string original, int index)
+    {
         string name = original.Replace('\\', '/');
         if (!name.EndsWith(";1", StringComparison.Ordinal) || name[..^2] != $"dat/music{index}.obj")
         {

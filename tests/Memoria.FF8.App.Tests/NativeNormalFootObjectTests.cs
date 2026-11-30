@@ -318,6 +318,46 @@ public sealed class NativeNormalFootObjectTests
         Assert.Equal(eventFlags265 == 1, world.State.NativeFootRuntime.NormalObjects.AlternateDistanceSquared is null);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CorruptNormalFootRailBankRefusesMovementBeforePublishing(bool alternate)
+    {
+        GameSession session = ComponentSession(story: 352, replacementFlags: 8, spawn: 8);
+        using WorldMapScene world = new(session, TestResources.GameDirectory);
+        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted);
+        NativeFootWorldRuntimeState foot = world.State.NativeFootRuntime!;
+        NativeNormalFootObjectProcess rails = foot.NormalObjects!;
+        NativeTrainRailBank invalidBank = (alternate ? rails.Alternate! : rails.Primary!) with { ChunkHash = new string('0', 64) };
+        NativeNormalFootObjectProcess invalidRails = alternate ? rails with { Alternate = invalidBank } : rails with { Primary = invalidBank };
+        WorldState valid = world.State;
+        session.SetWorldState(valid with { NativeFootRuntime = foot with { NormalObjects = invalidRails } });
+        GameState before = session.State;
+        PlayerAction move = new(PlayerActionKind.Move, Horizontal: 1);
+
+        Assert.Throws<InvalidDataException>(() => world.Apply(move));
+        Assert.Same(before, session.State);
+        session.SetWorldState(valid);
+        Assert.True(world.Apply(move).Accepted);
+    }
+
+    [Fact]
+    public void RestoringNormalFootRailRejectsACorruptRetainedDistance()
+    {
+        GameSession session = ComponentSession(story: 352, replacementFlags: 8, spawn: 8);
+        using WorldMapScene world = new(session, TestResources.GameDirectory);
+        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Wait)).Accepted);
+        NativeFootWorldRuntimeState foot = world.State.NativeFootRuntime!;
+        NativeNormalFootObjectProcess rails = foot.NormalObjects!;
+        NativeNormalFootObjectProcess invalid = rails with { PrimaryDistanceSquared = rails.PrimaryDistanceSquared!.Value ^ 1u };
+        session.SetWorldState(world.State with { NativeFootRuntime = foot with { NormalObjects = invalid } });
+        GameState before = session.State;
+
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() => new WorldMapScene(session, TestResources.GameDirectory));
+        Assert.Contains("distance-word producer", failure.Message);
+        Assert.Same(before, session.State);
+    }
+
     [Fact]
     public void DelingOrdinaryFootStillRefusesUnimplementedAuxiliaryPairsAndFollowingClause()
     {

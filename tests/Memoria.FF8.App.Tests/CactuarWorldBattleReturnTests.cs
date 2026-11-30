@@ -37,7 +37,16 @@ public sealed class CactuarWorldBattleReturnTests
             NativeCharacterVitals vitals = departure.CharacterVitals!;
             Assert.Equal(0, vitals.GuardianForces[13].Flags & 1);
             NativeCharacterVitals projected = acquired ? vitals.AcquireGuardianForce(13) : vitals;
-            Action publish = (Action)typeof(GameWorld).GetMethod("PrepareNativeWorldBattleReturn", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(world, [battle, departure.PendingBattleEncounter!, projected])!;
+            MethodInfo prepare = typeof(GameWorld).GetMethod("PrepareNativeWorldBattleReturn", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            NativeWorldMusicSelection? selection = world.Events.Scene.WorldMusicSelection;
+            var musicSelection = typeof(SceneEventState).GetProperty(nameof(SceneEventState.WorldMusicSelection))!;
+            musicSelection.SetValue(world.Events.Scene, null);
+            TargetInvocationException failure = Assert.Throws<TargetInvocationException>(() => prepare.Invoke(world, [battle, departure.PendingBattleEncounter!, projected]));
+            Assert.IsType<NotSupportedException>(failure.InnerException);
+            Assert.Same(departure, session.State);
+            Assert.Same(previous, world.WorldScene);
+            musicSelection.SetValue(world.Events.Scene, selection);
+            Action publish = (Action)prepare.Invoke(world, [battle, departure.PendingBattleEncounter!, projected])!;
             WorldMapScene prepared = Assert.Single(publish.Target!.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Select(field => field.GetValue(publish.Target)).OfType<WorldMapScene>(), scene => !ReferenceEquals(scene, previous));
             using (prepared)
             {

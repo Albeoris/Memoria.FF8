@@ -39,12 +39,11 @@ internal sealed partial class WorldMapScene
         return world with { NativeFootRuntime = world.NativeFootRuntime! with { NormalObjects = process } };
     }
 
-    private void ValidateNormalFootObjects(WorldState world, bool validateProximity = false)
+    private void ValidateNormalFootObjects(WorldState world, bool validateProximity, bool validateGround)
     {
         NativeFootWorldRuntimeState foot = world.NativeFootRuntime!;
         NativeNormalFootObjectProcess process = foot.NormalObjects ?? throw new InvalidDataException("Native normal foot world lost its executed dense object/rail allocation.");
         foot.RequireNativeGroundState();
-        process.Validate();
         WorldEntryVariables inputs = WorldEntryVariables.Read(session.State);
         NativeSavedWorldState saved = session.State.SavedWorld!;
         if (foot.EntityType == 2 && (process.GuardianForce13Flags != session.State.CharacterVitals?.GuardianForces[13].Flags || process.CactuarLoadPosition != assets.ReadFootType2CactuarLoadPosition()))
@@ -65,7 +64,10 @@ internal sealed partial class WorldMapScene
         {
             throw new InvalidDataException("Native normal foot process differs from its actual original allocation, coordinates or callback clock.");
         }
-        assets.ValidateNativeGroundCache(foot.GroundCache!, replacements);
+        if (validateGround)
+        {
+            assets.ValidateNativeGroundCache(foot.GroundCache!, replacements);
+        }
         NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(process.Camera);
         foreach (NativeTrainRailBank bank in new[] { process.Primary, process.Alternate }.OfType<NativeTrainRailBank>())
         {
@@ -168,7 +170,6 @@ internal sealed partial class WorldMapScene
 
     private IReadOnlyList<NativeWorldStaticModelDraw> ReadNormalFootObjectModels(WorldState world)
     {
-        ValidateNormalFootObjects(world, true);
         NativeNormalFootObjectProcess process = world.NativeFootRuntime!.NormalObjects!;
         NativeWorldPathProjectionCertificate context = NativeWorldPathProjectionCertificate.CreateFoot(process.Camera);
         List<NativeWorldStaticModelDraw> models = [];

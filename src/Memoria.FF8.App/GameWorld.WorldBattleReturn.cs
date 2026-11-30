@@ -39,8 +39,7 @@ internal sealed partial class GameWorld
             {
                 _ = candidate.Render(320, 224);
             }
-            using WorldAssets musicAssets = new(assets.GameDirectory);
-            publishMusic = Events.PrepareWorldMusic(departure.WorldArrival!, musicAssets.ReadMusicResource, musicAssets.ReadMusicFileResource, active.NativeMusicProcess ?? throw new NotSupportedException("World combat return requires its live music return bank."), receipt.EntityType105);
+            publishMusic = PrepareInstalledWorldMusic(departure.WorldArrival!, active.NativeMusicProcess ?? throw new NotSupportedException("World combat return requires its live music return bank."), receipt.EntityType105);
         }
         catch
         {

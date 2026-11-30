@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -22,8 +23,7 @@ internal sealed partial class GameWorld
         Action publishMusic;
         try
         {
-            using var musicAssets = new WorldAssets(assets.GameDirectory);
-            publishMusic = Events.PrepareWorldMusic(request.Transition, musicAssets.ReadMusicResource, musicAssets.ReadMusicFileResource);
+            publishMusic = PrepareInstalledWorldMusic(request.Transition);
         }
         catch
         {
@@ -48,6 +48,14 @@ internal sealed partial class GameWorld
             ticket.Dispose();
             publishMusic();
         };
+    }
+
+    private Action PrepareInstalledWorldMusic(WorldTransition transition, NativeBattleMusicProcessState? battleReturn = null, byte? battleEntityType = null)
+    {
+        // Transition music uses the installed source's default language, independently of the scene's selected resource service.
+        using IResourceSource source = GameDataSourceFactory.Open(assets.GameDirectory);
+        WorldMusicResources music = new(new ResourceService(source));
+        return Events.PrepareWorldMusic(transition, music.ReadMusicResource, music.ReadMusicFileResource, battleReturn, battleEntityType);
     }
 
     private void ConfigureWorldScene(WorldMapScene scene)

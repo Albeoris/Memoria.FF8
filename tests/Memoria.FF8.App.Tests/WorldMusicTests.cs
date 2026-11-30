@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Buffers.Binary;
-using System.Numerics;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Albeoris.Games.FF8.Jsm;
@@ -25,35 +23,33 @@ public sealed class WorldMusicTests
     {
         string game = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(game), "Installed original game corpus is required.");
+        using GameAssets assets = new(game);
+        NativeFieldRuntimeProfile profile = Assert.IsType<NativeFieldRuntimeProfile>(assets.NativeRuntimeProfile);
+        Assert.True(profile.IsVerified);
         var session = GameSession.CreateColdProcess();
         session.StartNewGame();
-        using var fixtureWorld = new GameWorld(session, game);
-        for (int input = 0; input < 100; input++)
-        {
-            fixtureWorld.EnsureField();
-            if (fixtureWorld.Events.FieldId == 180)
-            {
-                break;
-            }
-            ApplyAutomatic(fixtureWorld, session);
-        }
-        Assert.Equal(180, fixtureWorld.Events.FieldId);
-        EventEngine engine = fixtureWorld.Events;
-        engine.LoadField(100, MusicProgram(selected, expected == NativeWorldMusicOperation.Keep ? selected : 26), [], nativeRuntimeProfile: NativeFieldRuntimeProfile.FF8En);
+        session.InitializeNewGameCharacterVitals(assets.ReadNewGameCharacterVitals());
+        session.InitializeNewGameEconomy(assets.ReadNewGameEconomy());
+        session.InitializeNewGameSalaryTable(assets.ReadNativeSalaryTable());
+
+        // The synthetic field declares only its script and messages. The installed corpus supplies the native runtime profile and music payloads.
+        var engine = new EventEngine(session);
+        engine.LoadField(session.State.FieldId, MusicProgram(selected, expected == NativeWorldMusicOperation.Keep ? selected : 26), [], nativeRuntimeProfile: profile);
         engine.Step();
         engine.Step();
         Assert.Null(engine.LastFault);
         Assert.Equal((byte)selected, engine.Scene.WorldMusicSelection!.Music);
-        using var assets = new WorldAssets(game);
+        WorldMusicResources music = new(assets.Resources);
         var packet = new WorldTransition(0, 0, -1);
         if (expected is null)
         {
             JsonElement beforeAsyncRefusal = engine.Capture();
-            Assert.Throws<NotSupportedException>(() => engine.PrepareWorldMusic(packet, assets.ReadMusicResource));
+            NotSupportedException unavailable = Assert.Throws<NotSupportedException>(() => engine.PrepareWorldMusic(packet, music.ReadMusicResource));
+            Assert.Contains("requires its original native file resource loader", unavailable.Message);
             Assert.True(JsonElement.DeepEquals(beforeAsyncRefusal, engine.Capture()));
             return;
         }
-        Action commit = engine.PrepareWorldMusic(packet, assets.ReadMusicResource);
+        Action commit = engine.PrepareWorldMusic(packet, music.ReadMusicResource);
         session.RequestWorld(packet);
         commit();
         Assert.All(new[] { 201, 202, 213, 214 }, address => Assert.False(session.State.Variables.ContainsKey(address)));
@@ -90,10 +86,10 @@ public sealed class WorldMusicTests
     {
         string game = TestResources.GameDirectory;
         Assert.SkipUnless(Directory.Exists(game), "Installed original game corpus is required.");
-        var session = GameSession.CreateColdProcess();
-        session.StartNewGame();
+        // Resume from the standalone field allocation with the native exit and music selection already available.
+        string source = TestResources.FixturePath("App.Tests.WorldEntryTransactionTests.2");
+        var session = new GameSession(GameSession.Load(source));
         using var world = new GameWorld(session, game);
-        ReachGardenGate(world, session);
         world.EnsureField();
         world.SetRenderSize(320, 224);
         Assert.Equal(159, world.Events.FieldId);
@@ -176,86 +172,6 @@ public sealed class WorldMusicTests
         Console.WriteLine($"Native world music selected{loaded.RequestedMusic}, resource{loaded.Resource.Section}/track{loaded.Music}, bank{loaded.PriorBank}->{loaded.Bank}, backend0->127/60ms; cold state/pixels/nextWait and actual DirectMusic verified.");
     }
 
-    internal static void ReachGardenGate(GameWorld world, GameSession session)
-    {
-        int centering = 0;
-        for (int input = 0; input < 8000; input++)
-        {
-            world.EnsureField();
-            if (world.Field!.Id == 232 && world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable)
-            {
-                break;
-            }
-            PlayerAction next = world.Events.FieldId == 229 && world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable ? centering++ < 2 ? new PlayerAction(PlayerActionKind.Move, Horizontal: -1) : new PlayerAction(PlayerActionKind.Move, Vertical: 1) : Automatic(world, session);
-            PlayerActionResult result = world.Apply(next);
-            Assert.True(result.Accepted, $"Fresh world-music route {next} at{world.Events.FieldId}/{world.Events.Frame}: {result.Detail}, trigger{world.Events.NextTrigger}.");
-            AdvanceClosingDialogue(world, next, result);
-        }
-        Assert.Equal(232, world.Field!.Id);
-        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Move, Vertical: -1, Frames: 90)).Accepted);
-        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Move, Horizontal: -1, Frames: 30)).Accepted);
-        FinishAutomatic(world, session);
-        for (int input = 0; input < 3000 && world.Events.Actors.Where(actor => actor.ObjectId is 14 or 15 or 16).Any(actor => actor.NativeScriptMovement is { Active: true } || actor.MovementTarget is not null); input++)
-        {
-            ApplyAutomatic(world, session);
-        }
-        IfritCausalRecreationTests.WalkAdvisoryPoint(world, session, new Vector2(500, world.Events.PlayerActor!.Y));
-        IfritCausalRecreationTests.WalkAdvisoryPoint(world, session, new Vector2(650, -2850));
-        IfritCausalRecreationTests.WalkDirectToInteraction(world, session, 11);
-        Assert.True(world.Apply(new PlayerAction(PlayerActionKind.Interact, 11)).Accepted);
-        FinishAutomatic(world, session);
-        foreach (int destination in new[] { 139, 137, 172, 165, 163, 162, 161, 160, 159 })
-        {
-            IfritCausalRecreationTests.WalkGateway(world, session, destination);
-        }
-        FinishAutomatic(world, session);
-    }
-
-    private static void FinishAutomatic(GameWorld world, GameSession session)
-    {
-        for (int input = 0; input < 3000; input++)
-        {
-            world.EnsureField();
-            if (world.Events.NextTrigger.Kind == PlayerTriggerKind.Playable)
-            {
-                return;
-            }
-            ApplyAutomatic(world, session);
-        }
-        Assert.Fail("Ordinary automatic dialogue/field callbacks exceeded the bounded route.");
-    }
-
-    private static void ApplyAutomatic(GameWorld world, GameSession session)
-    {
-        PlayerAction action = Automatic(world, session);
-        PlayerActionResult result = world.Apply(action);
-        Assert.True(result.Accepted);
-        AdvanceClosingDialogue(world, action, result);
-    }
-
-    private static void AdvanceClosingDialogue(GameWorld world, PlayerAction action, PlayerActionResult result)
-    {
-        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { CanConfirm: false, IsNamePrompt: false })
-        {
-            long frame = world.Events.Frame;
-            world.AdvanceAutoPlayInputFrame();
-            Assert.Equal(frame + 1, world.Events.Frame);
-            Assert.Null(world.Events.LastFault);
-        }
-    }
-
-    private static PlayerAction Automatic(GameWorld world, GameSession session)
-    {
-        DialogueState? dialogue = world.Events.CurrentDialogue;
-        return session.IsMoviePlaying ? new PlayerAction(PlayerActionKind.SkipMovie) : dialogue?.IsNamePrompt == true ? new PlayerAction(PlayerActionKind.EnterName, Text: "Squall") : dialogue is { CanConfirm: true, FirstChoice: int first } ? new PlayerAction(PlayerActionKind.Choose, first) : dialogue is { CanConfirm: true } ? new PlayerAction(PlayerActionKind.Confirm) : new PlayerAction(PlayerActionKind.Wait);
-    }
-
-    private static string Repository()
-    {
-        DirectoryInfo? directory = new(TestResources.FixtureDirectory);
-        return directory!.FullName;
-    }
-
     private static byte[] MusicProgram(int selection, int initialMusic = 26)
     {
         (Jsm.Opcode Opcode, int Parameter)[] operations = [(Jsm.Opcode.LBL, 0), (Jsm.Opcode.PSHN_L, initialMusic), (Jsm.Opcode.MUSICLOAD, 0), (Jsm.Opcode.MUSICCHANGE, 0), (Jsm.Opcode.PSHN_L, selection), (Jsm.Opcode.POPM_B, 268), (Jsm.Opcode.PSHN_L, 64), (Jsm.Opcode.POPM_B, 197), (Jsm.Opcode.PSHN_L, 1), (Jsm.Opcode.WAIT, 0), (Jsm.Opcode.RET, 0)];
@@ -272,7 +188,4 @@ public sealed class WorldMusicTests
         }
         return bytes;
     }
-
-    [DllImport("user32.dll")]
-    private static extern nint GetDesktopWindow();
 }
