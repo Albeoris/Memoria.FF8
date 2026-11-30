@@ -111,10 +111,10 @@ public sealed class NativeBattleCurse47ResourcesTests
     {
         using GameAssets game = OpenGame();
         NativeBattleCurse47Resources resources = game.ReadNativeCurse47Resources();
-        byte[] executable = game.ReadNativeExecutable();
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
         NativeBattleEffectFileAsset original = resources.Files[2];
         NativeBattleEffectFileAsset changedUpload = original with { Data = original.Data.SetItem(56, 0) };
-        Assert.Throws<InvalidDataException>(() => NativeBattleCurse47ResourcesReader.Read(executable, resources.MainTim, resources.Files.SetItem(2, changedUpload)));
+        Assert.Throws<InvalidDataException>(() => NativeBattleCurse47ResourcesReader.Read(memory, resources.MainTim, resources.Files.SetItem(2, changedUpload)));
         NativeBattleGfAnimationSource truncated = resources.Acts[0] with { Data = resources.Acts[0].Data.RemoveAt(resources.Acts[0].Data.Length - 1) };
         Assert.Throws<InvalidDataException>(() => (resources with { Acts = resources.Acts.SetItem(0, truncated) }).Validate());
         NativeBattleGfAnimationSource invalidVertex = resources.Acts[0] with { Data = SetDword(resources.Acts[0].Data, 40, 106) };
