@@ -10,7 +10,11 @@ public static class NativeBattleDoom8ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         ImmutableArray<NativeBattleEffectFileAsset>.Builder files = ImmutableArray.CreateBuilder<NativeBattleEffectFileAsset>(5);
         for (short id = 383; id <= 387; id++)
         {
@@ -28,12 +32,16 @@ public static class NativeBattleDoom8ResourcesReader
 
     public static NativeBattleDoom8Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, files);
+    }
+
+    public static NativeBattleDoom8Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x163ACC4, 11)) != "mag007.tim\0")
         {
             throw new InvalidDataException("Doom requires its original initializer texture name.");
         }
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != names.Length || files.Where((file, index) => file is null || file.FileId != names[index].FileId || !string.Equals(file.Name, names[index].Name, StringComparison.OrdinalIgnoreCase)).Any())
         {
             throw new InvalidDataException("Doom archive resources disagree with the executable file directory.");
@@ -83,19 +91,19 @@ public static class NativeBattleDoom8ResourcesReader
         return result;
     }
 
-    private static NativeBattleDoom8StripTables ReadStripTables(NativeExecutableMemory memory)
+    private static NativeBattleDoom8StripTables ReadStripTables(IGameNativeMemorySource memory)
     {
         ImmutableArray<short> ranges = ReadWords(memory, 0x1636C40, 28);
         return new(ReadWords(memory, 0x1636C08, 4), ReadWords(memory, 0x1636C10, 18), Enumerable.Range(0, 14).Select(index => new NativeBattleDoom8StripRange(ranges[index * 2], ranges[index * 2 + 1])).ToImmutableArray());
     }
 
-    private static ImmutableArray<short> ReadWords(NativeExecutableMemory memory, uint address, int count)
+    private static ImmutableArray<short> ReadWords(IGameNativeMemorySource memory, uint address, int count)
     {
         byte[] bytes = memory.Read(address, checked(count * 2));
         return Enumerable.Range(0, count).Select(index => BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(index * 2))).ToImmutableArray();
     }
 
-    private static void ValidateNodeResources(NativeExecutableMemory memory, NativeBattleCuragaExecutableSource source)
+    private static void ValidateNodeResources(IGameNativeMemorySource memory, NativeBattleCuragaExecutableSource source)
     {
         for (int index = 0; index < 16; index++)
         {
@@ -246,12 +254,12 @@ public sealed partial class GameAssets
     {
         if (nativeDoom8Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDoom8ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleDoom8ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectInitializerAsset mainTim = new("mag007.tim", Read(magic, "mag007.tim").ToImmutableArray());
-            nativeDoom8Resources = NativeBattleDoom8ResourcesReader.Read(executable, mainTim, files);
+            nativeDoom8Resources = NativeBattleDoom8ResourcesReader.Read(memory, mainTim, files);
         }
         return nativeDoom8Resources;
     }
