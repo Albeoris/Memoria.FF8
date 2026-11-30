@@ -158,11 +158,7 @@ internal sealed partial class AutoPlayController
                 new GameSession(state).SaveCompactSnapshot(bounded);
                 file.Flush(true);
             }
-            byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
-            if (campaignStore is not null)
-            {
-                content = AutoPlayCampaignManifest.Encode(content);
-            }
+            byte[] content = SerializeOwnedManifest();
             byte[] aliasContent = campaignStore?.CreateAliasReference(Path.GetFileName(manifest), content) ?? content;
             budget.Reserve((long)content.Length + aliasContent.Length);
             string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));
@@ -212,6 +208,12 @@ internal sealed partial class AutoPlayController
         using FileStream stream = new(path, FileMode.CreateNew, FileAccess.Write);
         stream.Write(content);
         stream.Flush(true);
+    }
+
+    private byte[] SerializeOwnedManifest()
+    {
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
+        return campaignStore is null ? json : AutoPlayCampaignManifest.Encode(json);
     }
 
     private static CaptureRootSet FreezeCaptureRoots(AutoPlayRunState state) => new(CaptureDependencies(state).ToArray(), state.Snapshot);
@@ -573,7 +575,7 @@ internal sealed partial class AutoPlayController
         }
     }
 
-    private string SaveNamedBoundaryBundle(string directory, string name, GameState state, CaptureWriteBudget budget, bool interrupted)
+    internal string SaveNamedBoundaryBundle(string directory, string name, GameState state, CaptureWriteBudget budget, bool interrupted)
     {
         string snapshot = NewCaptureName(name + ".json");
         string manifest = Path.ChangeExtension(snapshot, ".run.json");
@@ -632,7 +634,15 @@ internal sealed partial class AutoPlayController
             {
                 StageFile(snapshot, stream => new GameSession(state).SaveCompactSnapshot(stream));
             }
-            StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
+            if (campaignStore is not null)
+            {
+                byte[] content = SerializeOwnedManifest();
+                StageFile(manifest, stream => stream.Write(content));
+            }
+            else
+            {
+                StageFile(manifest, stream => JsonSerializer.Serialize(stream, run, BeforeSnapshotJsonOptions));
+            }
             AutoPlayCheckpointStore.PublishStagedBlocks(staging, directory, publishedBlocks);
             foreach (string file in files)
             {

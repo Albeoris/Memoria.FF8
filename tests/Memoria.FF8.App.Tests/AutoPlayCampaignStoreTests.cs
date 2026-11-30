@@ -33,6 +33,30 @@ public sealed class AutoPlayCampaignStoreTests
         Assert.Throws<InvalidDataException>(() => AutoPlayCampaignManifest.Decode(damaged));
     }
 
+    [Fact]
+    public void NamedBoundaryUsesTheSameCompactManifestAndKeepsTheRollingAlias()
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState state = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130 };
+        using AutoPlayController controller = fixture.Controller(state);
+        controller.StartFromCurrentState();
+        controller.State.ObservedMessages.UnionWith(Enumerable.Range(0, 160).Select(n => $"{n:D3}-{new string('a', 128)}"));
+        string alias = Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"));
+        byte[] originalAlias = File.ReadAllBytes(alias);
+
+        Assert.Throws<IOException>(() => controller.SaveNamedBoundaryBundle(fixture.Store, "failure-0001", state, new CaptureWriteBudget(32), interrupted: false));
+        Assert.Empty(Directory.GetFiles(fixture.Store, "*-failure-*.run.json"));
+
+        string boundary = controller.SaveNamedBoundaryBundle(fixture.Store, "before-battle-0001", state, new CaptureWriteBudget(8192), interrupted: false);
+        Assert.True(AutoPlayCampaignManifest.IsEncoded(File.ReadAllBytes(boundary)));
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(boundary).Json, AutoPlayController.JsonOptions)!;
+        Assert.Equal(controller.State.ObservedMessages, saved.ObservedMessages);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(Path.Combine(fixture.Store, saved.Snapshot!), saved.SnapshotIndexSha256);
+        Assert.Equal(originalAlias, File.ReadAllBytes(alias));
+        Assert.Empty(Directory.GetDirectories(fixture.Store, ".failure-*"));
+    }
+
     [Theory]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
