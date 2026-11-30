@@ -5,6 +5,9 @@ public sealed record NativeBattleEntryInput(byte FormationFlags, byte EncounterA
 
 public static class NativeBattleEntryRules
 {
+    // 4868C0 reads the source formation byte before choosing results mode 5 or field return mode 100.
+    internal static bool ShowsVictoryResults(byte? formationFlags) => formationFlags is byte flags && (flags & 0x10) == 0;
+
     public static ushort MergeFlags(ushort requestedFlags, byte formationFlags)
     {
         int flags = (formationFlags & 0xE0) != 0 ? requestedFlags & 0xFF1F : requestedFlags;

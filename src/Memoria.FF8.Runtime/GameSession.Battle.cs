@@ -197,7 +197,7 @@ public sealed partial class GameSession
         NativeGlobalRandomState? globalRandom = ProjectNativeGlobalRandom(globalRandomChange);
         GameState draws = StageOriginalAchievementDraws(State, acceptedBattleObservation ?? (State.Battle is { } savedBattle ? BattleLiveObservation.FromSnapshot(savedBattle) : null));
         GameState staged = achievementDefeats is null ? draws : StageBattleAchievementFacts(draws, achievementDefeats);
-        GameState accepted = FinalizeBattleAchievementFacts(staged, encounter.OccurrenceId, achievementDefeats ?? [], achievementOutcome, achievementOutcome == BattleOutcome.Escaped || achievementOutcome == BattleOutcome.Victory && (achievementFormationFlags & 0x10) == 0);
+        GameState accepted = FinalizeBattleAchievementFacts(staged, encounter.OccurrenceId, achievementDefeats ?? [], achievementOutcome, achievementOutcome == BattleOutcome.Escaped || achievementOutcome == BattleOutcome.Victory && NativeBattleEntryRules.ShowsVictoryResults(achievementFormationFlags));
         NativeBattleStatistics? statistics = State.BattleStatistics;
         if (nativeResult is byte completedResult)
         {

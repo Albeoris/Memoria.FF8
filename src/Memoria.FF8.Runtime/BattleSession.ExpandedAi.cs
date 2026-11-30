@@ -21,6 +21,11 @@ public sealed partial class BattleSession
             {
                 actor.NativeStatus0 |= 1;
             }
+            else if (actor.IsAlive)
+            {
+                // A death callback can restore HP through opcode 60. The next lethal contact must run it again.
+                actor.AiDeathHandled = false;
+            }
         }
     }
 

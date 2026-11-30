@@ -38,7 +38,8 @@ public sealed class NativeBattleVictoryFadeRenderingTests
             Assert.Equal((ushort)1, fade.Command.Flags20);
             Assert.Equal(new uint[] { 0, 320, 216u << 16, (216u << 16) | 320 }, fade.Command.Words.Skip(1));
             byte shade = (byte)fade.Command.Words[0];
-            if (shade < 64)
+            // Above half opacity, even a channel valued at 1 darkens after GPU rounding.
+            if (shade < 96)
             {
                 continue;
             }
@@ -54,7 +55,7 @@ public sealed class NativeBattleVictoryFadeRenderingTests
                     {
                         continue;
                     }
-                    Assert.True(faded[offset] < unfaded[offset], $"Fade did not darken pixel ({pixel % width}, {pixel / width}), channel {channel}.");
+                    Assert.True(faded[offset] < unfaded[offset], $"Fade did not darken pixel ({pixel % width}, {pixel / width}), channel {channel}: {unfaded[offset]} -> {faded[offset]}.");
                     if (pixel % width >= width / 2 && pixel / width >= height / 2)
                     {
                         distantChannels++;

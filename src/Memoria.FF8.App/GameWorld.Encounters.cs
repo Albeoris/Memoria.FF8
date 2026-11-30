@@ -124,7 +124,7 @@ internal sealed partial class GameWorld
                 advanced = checked((int)(active.Frame - previous));
             }
             PublishBattleSnapshot(battle);
-            CompleteNativeDefeatIfReady();
+            CompleteNativeBattleIfReady();
         }
         return true;
     }

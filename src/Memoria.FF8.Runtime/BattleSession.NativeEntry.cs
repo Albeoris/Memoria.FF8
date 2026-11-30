@@ -5,6 +5,8 @@ public sealed partial class BattleSession
     public byte? NativeEntryAdvantage { get; private set; }
     public ushort ResolvedNativeFlags => definition.NativeEntry is { } entry ? NativeBattleEntryRules.MergeFlags(definition.NativeFlags, entry.FormationFlags) : definition.NativeFlags;
 
+    public bool ReturnsAfterVictoryWithoutResults => Outcome == BattleOutcome.Victory && definition.NativeEntry is { } entry && !NativeBattleEntryRules.ShowsVictoryResults(entry.FormationFlags);
+
     private void InitializeNativeEntry()
     {
         if (definition.NativeEntry is not { } entry)

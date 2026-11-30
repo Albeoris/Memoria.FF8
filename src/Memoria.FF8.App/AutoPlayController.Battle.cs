@@ -102,7 +102,7 @@ internal sealed partial class AutoPlayController
             }
             Status = stopAfterCurrentBattle
                 ? $"Finishing current battle {active.EncounterId} before saving and stopping."
-                : $"Battle {active.EncounterId} · frame {active.Frame} · {run.Steps} steps";
+                : $"Battle {active.EncounterId} Â· frame {active.Frame} Â· {run.Steps} steps";
             if (StrategicCombatEnabled && active.StrategicAutoPlayCompletedUses.Count != 0)
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
@@ -130,16 +130,25 @@ internal sealed partial class AutoPlayController
                 input = new(active.CanAdmitDebugOutcome ? BattleInputKind.InstantVictory : BattleInputKind.Tick);
             }
             var before = BattleProgress(active);
-            if (input.Kind == BattleInputKind.Tick && advanceBattlePresentation is not null)
+            bool renderTick = input.Kind == BattleInputKind.Tick && advanceBattlePresentation is not null;
+            if (!renderTick)
+            {
+                world.ApplyBattleInput(input);
+            }
+            bool attemptedPresentation = false;
+            if (ReferenceEquals(world.Battle, active) && advanceBattlePresentation is not null &&
+                (renderTick || input.Kind != BattleInputKind.Tick && StrategicBattleSpeedMultiplier is > 1 && active.Outcome == BattleOutcome.Active))
             {
                 advanceBattlePresentation(active);
-                TrackBattleProgress(active, !ReferenceEquals(world.Battle, active) || before != BattleProgress(active), attemptedPresentation: true);
-                return true;
+                attemptedPresentation = true;
             }
-            world.ApplyBattleInput(input);
             if (!ReferenceEquals(world.Battle, active))
             {
-                if (input.Kind == BattleInputKind.Return)
+                if (active.ReturnsAfterVictoryWithoutResults && StrategicCombatEnabled)
+                {
+                    run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
+                }
+                if (input.Kind == BattleInputKind.Return || active.ReturnsAfterVictoryWithoutResults)
                 {
                     SaveBattleReturn(world, active.Outcome);
                 }
@@ -147,19 +156,12 @@ internal sealed partial class AutoPlayController
                 ResetIdleDeadline();
                 return true;
             }
-            bool attemptedPresentation = false;
-            if (input.Kind != BattleInputKind.Tick && advanceBattlePresentation is not null && StrategicBattleSpeedMultiplier is > 1 && active.Outcome == BattleOutcome.Active)
-            {
-                advanceBattlePresentation(active);
-                attemptedPresentation = true;
-            }
-            bool progressed = !ReferenceEquals(world.Battle, active) || before != BattleProgress(active);
-            TrackBattleProgress(active, progressed, attemptedPresentation);
+            TrackBattleProgress(active, before != BattleProgress(active), attemptedPresentation);
             if (input.Kind != BattleInputKind.Tick && !battleCallbackDeadline.Active)
             {
                 ResetIdleDeadline();
             }
-            if (input.Kind != BattleInputKind.Tick || active.Outcome != BattleOutcome.Active)
+            if (renderTick || input.Kind != BattleInputKind.Tick || active.Outcome != BattleOutcome.Active)
             {
                 return true;
             }

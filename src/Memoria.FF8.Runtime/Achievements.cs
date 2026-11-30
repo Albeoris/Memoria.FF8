@@ -103,7 +103,7 @@ public sealed class AchievementRegistry
             {
                 throw new InvalidDataException("Combat achievement observation has an invalid outcome or reward policy.");
             }
-            if (fact.RewardPolicy != BattleRewardPolicy.NativeCombat || fact.Outcome == BattleOutcome.Active || remastered && fact.Outcome != BattleOutcome.Escaped && (fact.Outcome != BattleOutcome.Victory || (fact.FormationFlags & 0x10) != 0))
+            if (fact.RewardPolicy != BattleRewardPolicy.NativeCombat || fact.Outcome == BattleOutcome.Active || remastered && fact.Outcome != BattleOutcome.Escaped && (fact.Outcome != BattleOutcome.Victory || !NativeBattleEntryRules.ShowsVictoryResults(fact.FormationFlags)))
             {
                 return null;
             }

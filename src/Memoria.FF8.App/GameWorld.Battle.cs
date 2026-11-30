@@ -666,7 +666,7 @@ internal sealed partial class GameWorld
         ExecuteBattleCommand(active, input);
         int advanced = checked((int)(active.Frame - previous));
         PublishBattleSnapshot(active);
-        CompleteNativeDefeatIfReady();
+        CompleteNativeBattleIfReady();
         return advanced;
     }
     internal static int ExecuteBattleCommand(BattleSession active, BattleInput input)

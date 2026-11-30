@@ -108,7 +108,7 @@ internal sealed partial class GameWorld
         {
             SynchronizeNativeBattleHostCallbacks(active);
             session.SetLiveBattle(active);
-            CompleteNativeDefeatIfReady();
+            CompleteNativeBattleIfReady();
         }
     }
 

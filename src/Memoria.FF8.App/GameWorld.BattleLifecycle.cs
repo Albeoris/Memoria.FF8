@@ -181,14 +181,14 @@ internal sealed partial class GameWorld
         }
     }
 
-    private void CompleteNativeDefeatIfReady()
+    private void CompleteNativeBattleIfReady()
     {
         if (diagnosticBattle is not null || IsEffectComponentPreview)
         {
             return;
         }
-        if (battle is { NativeResult: 1 } active &&
-            (active.Outcome == BattleOutcome.Defeat || active.Outcome == BattleOutcome.ScriptedExit && !active.CanReturnToField))
+        if (battle is { } active &&
+            (active.ReturnsAfterVictoryWithoutResults || active.Outcome == BattleOutcome.Defeat || active.Outcome == BattleOutcome.ScriptedExit && !active.CanReturnToField))
         {
             CompleteBattle(active);
             battle = null;

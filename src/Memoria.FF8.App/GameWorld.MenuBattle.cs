@@ -81,7 +81,7 @@ internal sealed partial class GameWorld
             advanced = checked((int)(active.Frame - previous));
         }
         PublishBattleSnapshot(battle);
-        CompleteNativeDefeatIfReady();
+        CompleteNativeBattleIfReady();
         if (battle is null)
         {
             PublishEventProcess();
