@@ -19,6 +19,7 @@ public sealed class FieldMenuSealTests
     {
         NativeInputConfiguration input = new(NativeInputConfiguration.OriginalInitHash, 0x00020001 | ((uint)seals << 24), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         MenuData data = LiveMenuData.Build(new GameState { Scene = SceneKind.Field, InputConfiguration = input });
+        data.SaveAvailable = true;
         MenuController menu = new(() => data, _ => Assert.Fail("Navigation should not execute a gameplay action."));
         menu.Open("main");
 

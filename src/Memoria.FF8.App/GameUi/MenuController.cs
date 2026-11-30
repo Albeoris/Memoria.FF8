@@ -170,6 +170,10 @@ public sealed partial class MenuController
         catalogSearchEditing = false;
         screenId = ResolveSettingsAlias(screenId);
         screenId = ResolveJunctionDashboard(screenId);
+        if (!demo && screenId is "save" or "save-confirm")
+        {
+            throw new InvalidOperationException("Open Save from the main menu to access player save slots.");
+        }
         if (!_screens.ContainsKey(screenId))
         {
             throw new ArgumentException($"Unknown menu screen '{screenId}'.", nameof(screenId));

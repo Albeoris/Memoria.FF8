@@ -262,6 +262,49 @@ public sealed class MenuControllerTests
         Assert.Null(live.AtbProgress);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LiveMainSaveDispatchesDirectlyWhenAvailable(bool available)
+    {
+        MenuData data = new() { SaveAvailable = available };
+        if (available)
+        {
+            data.SupportedActions.Add("save");
+        }
+        List<MenuAction> actions = [];
+        MenuController controller = new(() => data, actions.Add);
+        controller.Open("main");
+        controller.SelectEntry("main", "save", allowDisabled: true);
+
+        Assert.Equal(available, controller.SelectedEntry!.Enabled);
+        Assert.Null(controller.SelectedEntry.Destination);
+        controller.Navigate(MenuInput.Confirm);
+
+        Assert.Equal("main", controller.ScreenId);
+        Assert.Equal("save", controller.SelectedEntry!.Id);
+        if (available)
+        {
+            Assert.Equal(new MenuAction("save"), Assert.Single(actions));
+        }
+        else
+        {
+            Assert.Empty(actions);
+        }
+    }
+
+    [Theory]
+    [InlineData("save")]
+    [InlineData("save-confirm")]
+    public void FixtureSaveScreensCannotOpenInLiveMode(string screen)
+    {
+        MenuController controller = new(() => new MenuData());
+        controller.Open("main");
+
+        Assert.Throws<InvalidOperationException>(() => controller.Open(screen));
+        Assert.Equal("main", controller.ScreenId);
+    }
+
     [Fact]
     public void SaveCancellationReturnsAndCardModConsumesExplicitFixtureRecipe()
     {

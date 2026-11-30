@@ -564,7 +564,7 @@ internal sealed partial class RecreateGame
             {
                 throw new InvalidOperationException(NativeFieldMenuSeals.BlockedMessage);
             }
-            gameMenus!.Close();
+            previousSaveMousePressed = previousUiMousePressed;
             OpenPlayerSaveMenu(PlayerSaveMenuMode.Save);
             return;
         }
@@ -758,6 +758,10 @@ internal sealed partial class RecreateGame
         bool mousePressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;
         bool mousePressEdge = mousePressed && !previousUiMousePressed;
         previousUiMousePressed = mousePressed;
+        if (saveMenu.IsOpen)
+        {
+            return false;
+        }
         bool searchOwnedInput = gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
         bool searchOwnershipChanged = false;
         if (gameMenus.IsCatalogSearchEditing && keyboard.UiTextEditRequested is { } edit)
@@ -784,17 +788,17 @@ internal sealed partial class RecreateGame
             }
         }
         bool openMenu = keyboard.GameMenuRequested && (gameMenus.IsOpen || !ControllerGameplayInput.WorldOwnsMenu(session.State));
-        if (openMenu && !saveMenu.IsOpen && (gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
+        if (openMenu && (gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
         {
             DispatchMenuInput(MenuInput.Cancel);
             return true;
         }
-        if (openMenu && !saveMenu.IsOpen && (gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsModManager))
+        if (openMenu && (gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsModManager))
         {
             DispatchMenuInput(MenuInput.Actions);
             return true;
         }
-        if (keyboard.DebugRoomRequested && !saveMenu.IsOpen && !gameMenus.IsNamePrompt)
+        if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt)
         {
             if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor)
             {
@@ -816,7 +820,7 @@ internal sealed partial class RecreateGame
             SynchronizeUiMoviePause();
             return true;
         }
-        else if (openMenu && !saveMenu.IsOpen && !gameMenus.IsNamePrompt)
+        else if (openMenu && !gameMenus.IsNamePrompt)
         {
             if (gameMenus.IsOpen)
             {
@@ -914,6 +918,10 @@ internal sealed partial class RecreateGame
         if (input.Confirm || keyboard.UiConfirmRequested)
         {
             DispatchMenuInput(MenuInput.Confirm);
+            if (saveMenu.IsOpen)
+            {
+                return true;
+            }
         }
         if (input.Cancel || keyboard.UiCancelRequested)
         {
@@ -974,7 +982,7 @@ internal sealed partial class RecreateGame
             drainUiButtons = true;
             CompleteNativeNormalMenu(nativeMainWasOpen);
         }
-        else if (!hostOnly && !gameMenus.IsNamePrompt && !gameMenus.IsDemo && !gameMenus.IsDebugRoomOpen && IsNativeGridMenuActive)
+        else if (!hostOnly && !saveMenu.IsOpen && !gameMenus.IsNamePrompt && !gameMenus.IsDemo && !gameMenus.IsDebugRoomOpen && IsNativeGridMenuActive)
         {
             UpdatePartyMenu(gameplayClock.Advance(elapsed, session.State.Scene, events?.IsScriptedInterface == true), default);
         }
@@ -1098,7 +1106,7 @@ internal sealed partial class RecreateGame
     private void DrawGameUi(Rectangle bounds)
     {
         SynchronizeMenuPresentation();
-        if (gameMenus?.IsOpen == true && uiCanvas is not null)
+        if (gameMenus?.IsOpen == true && !saveMenu.IsOpen && uiCanvas is not null)
         {
             batch.Draw(pixel, bounds, Color.Black);
             UiView view = gameMenus.BuildView();

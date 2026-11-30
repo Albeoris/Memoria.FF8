@@ -2360,7 +2360,6 @@ public static partial class SystemTextCatalog
         defaults["ui.register.entry.help.no"] = "No";
         defaults["ui.register.entry.help.off"] = "Off";
         defaults["ui.register.entry.help.on"] = "On";
-        defaults["ui.register.entry.help.open.the.authentic.host.save.flow"] = "Open the authentic host save flow.";
         defaults["ui.register.entry.help.original.test.bank.is.unsupported.isolated.demo.questions"] = "Original test bank is unsupported; isolated demo questions available.";
         defaults["ui.register.entry.help.party.changes.are.unavailable.in.this.menu"] = "Party changes are unavailable in this menu.";
         defaults["ui.register.entry.help.passive.preference.template"] = "{0} Passive preference: {1}{2}";
@@ -2438,7 +2437,6 @@ public static partial class SystemTextCatalog
         defaults["ui.register.entry.label.hp"] = "{0}   HP {1}";
         defaults["ui.register.entry.label.models"] = "Models";
         defaults["ui.register.entry.label.mods"] = "Mods";
-        defaults["ui.register.entry.label.open.save.slots"] = "Open save slots";
         defaults["ui.register.entry.label.party"] = "Party";
         defaults["ui.register.entry.label.scene"] = "Scene";
         defaults["ui.register.entry.label.selected"] = " \u00B7 Selected";

@@ -116,7 +116,7 @@ public sealed partial class MenuController
             Place(page, area, 1);
             return page;
         }
-        if (Data.SaveSlots.Count == 0 || ScreenId == "save" && !IsDemo)
+        if (Data.SaveSlots.Count == 0)
         {
             Place(page, Panel(null, SecondaryCommands()), 1);
             return page;
