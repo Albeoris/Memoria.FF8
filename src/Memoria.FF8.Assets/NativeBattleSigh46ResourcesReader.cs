@@ -10,7 +10,11 @@ public static class NativeBattleSigh46ResourcesReader
 {
     public static NativeBattleSigh46Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleSigh46Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag045.tim\0")
         {
             throw new InvalidDataException("Sigh requires its original initializer texture name.");
@@ -31,5 +35,5 @@ public static class NativeBattleSigh46ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSigh46Resources? nativeSigh46Resources;
-    public NativeBattleSigh46Resources ReadNativeSigh46Resources() => nativeSigh46Resources ??= NativeBattleSigh46ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSigh46Resources ReadNativeSigh46Resources() => nativeSigh46Resources ??= NativeBattleSigh46ResourcesReader.Read(ReadNativeMemory());
 }

@@ -8,10 +8,12 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleSigh46ResourcesTests
 {
-    [Fact]
-    public void Original_flag_one_sources_sprite_channels_and_custom_color_tables_keep_exact_fronts()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_flag_one_sources_sprite_channels_and_custom_color_tables_keep_exact_fronts(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         var resources = game.ReadNativeSigh46Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeSigh46Resources());
@@ -48,10 +50,12 @@ public sealed class NativeBattleSigh46ResourcesTests
         Assert.Throws<InvalidDataException>(() => resources.ReadStatic(MeshAAddress, MeshLength));
     }
 
-    [Fact]
-    public void Current_material_colors_and_unknown_W_survive_JSON_without_mutating_original_seeds()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Current_material_colors_and_unknown_W_survive_JSON_without_mutating_original_seeds(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         var resources = game.ReadNativeSigh46Resources();
         var state = NativeBattleSigh46State.FromColdProcess().EnsureSources(resources);
         uint faceAddress = MeshAAddress + 656;
@@ -68,10 +72,12 @@ public sealed class NativeBattleSigh46ResourcesTests
         Assert.Equal(NativeBattleSnapshotJson.Serialize(resources), NativeBattleSnapshotJson.Serialize(resourceCopy));
     }
 
-    [Fact]
-    public void Truncated_or_changed_sources_tables_meshes_camera_and_delay_fronts_fail()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Truncated_or_changed_sources_tables_meshes_camera_and_delay_fronts_fail(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         var resources = game.ReadNativeSigh46Resources();
         Assert.Throws<InvalidDataException>(() => (resources with { Executable = resources.Executable with { Data = resources.Executable.Data.SetItem(0, 0) } }).Validate());
         Assert.Throws<InvalidDataException>(() => (resources with { MeshSeeds = resources.MeshSeeds.SetItem(0, resources.MeshSeeds[0] with { Bytes = resources.MeshSeeds[0].Bytes.RemoveAt(0) }) }).Validate());
@@ -83,10 +89,10 @@ public sealed class NativeBattleSigh46ResourcesTests
         Assert.Throws<InvalidDataException>(() => (resources with { Sound = 0 }).Validate());
     }
 
-    private static GameAssets Open()
+    private static GameAssets Open(bool remastered)
     {
-        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        Assert.SkipUnless(directory is not null, "Select installed original Sigh resources.");
+        string? directory = Environment.GetEnvironmentVariable(remastered ? "MEMORIA_FF8_REMASTERED_GAME_DIR" : "MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed original Sigh resources.");
         return new(directory!);
     }
 }
