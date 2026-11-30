@@ -1,0 +1,72 @@
+using System.Runtime.CompilerServices;
+using Memoria.FF7.Formats;
+
+namespace Memoria.FF7.Runtime;
+
+public sealed partial class Ff7BattleSession
+{
+    private enum AttackRecordSelection
+    {
+        Queued,
+        ResolvedImpact,
+        Damage
+    }
+
+    private static readonly ConditionalWeakTable<KernelSection, KernelAttackRows> KernelAttacks = new();
+
+    private Ff7BattleAttack? ReadCommandAttack(Ff7BattleQueuedCommand command, AttackRecordSelection selection)
+    {
+        return command.CommandId switch
+        {
+            0x20 => Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data,
+            (byte)Ff7BattleCommand.Magic => ReadKernelAttack(SelectedAttackId(command, selection)),
+            (byte)Ff7BattleCommand.Summon when selection != AttackRecordSelection.Damage => ReadKernelAttack(SelectedAttackId(command, selection)),
+            (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
+            (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument) ?? (selection == AttackRecordSelection.Damage ? throw new InvalidDataException("FFVII action references a non-battle item.") : null),
+            (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
+            (byte)Ff7BattleCommand.Attack => null,
+            _ when selection != AttackRecordSelection.Damage => null,
+            _ => throw new NotSupportedException($"FFVII battle command {command.CommandId:X2} has no action consumer.")
+        };
+    }
+
+    private static ushort SelectedAttackId(Ff7BattleQueuedCommand command, AttackRecordSelection selection)
+    {
+        return selection == AttackRecordSelection.ResolvedImpact ? command.AttackId ?? command.Argument : command.Argument;
+    }
+
+    private Ff7BattleAttack ReadKernelAttack(int attackId)
+    {
+        KernelSection section = kernel[1];
+        int offset = attackId * Ff7BattleAttack.RecordSize;
+        ReadOnlySpan<byte> raw = section.Data.Span.Slice(offset, Ff7BattleAttack.RecordSize);
+        KernelAttackRows rows = KernelAttacks.GetValue(section, static owner => new(owner.Data.Length / Ff7BattleAttack.RecordSize));
+        return rows.Read(offset / Ff7BattleAttack.RecordSize, raw);
+    }
+
+    private Ff7BattleAttack? ReadBattleItem(ushort itemId)
+    {
+        return Ff7NativeBattleActionResolver.TryReadItem(itemId, kernel);
+    }
+
+    private sealed class KernelAttackRows(int length)
+    {
+        private readonly Row?[] rows = new Row?[length];
+
+        public Ff7BattleAttack Read(int index, ReadOnlySpan<byte> raw)
+        {
+            Row? current = Volatile.Read(ref rows[index]);
+            if (current is not null && raw.SequenceEqual(current.Raw))
+            {
+                return current.Attack;
+            }
+
+            byte[] snapshot = raw.ToArray();
+            Ff7BattleAttack attack = Ff7BattleAttack.Read(snapshot);
+            Volatile.Write(ref rows[index], new(snapshot, attack));
+            return attack;
+        }
+
+        private sealed record Row(byte[] Raw, Ff7BattleAttack Attack);
+    }
+}

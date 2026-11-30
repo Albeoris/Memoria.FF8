@@ -22,6 +22,39 @@ internal sealed partial class CrossoverGuestHostActions
 
     public IFf7BattleGuestPreparationTransaction BeginCompositePreparation(ushort ability) => new SourcePreparation(this);
 
+    public Task<string?>? PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts)
+    {
+        if (capabilityPreparation is null || selectedContinuation is not null || roster.Guests.Any(guest => encounter.GuestAt(guest.HostSlot)?.ProcessActive == true))
+        {
+            return null;
+        }
+        if (contacts.Count == 0 || contacts.Where((contact, index) => contact.Ordinal != index || contact.HitDescription.PreparedContact is null).Any())
+        {
+            return Task.FromResult<string?>("The native process requires an ordered, prepared contact stream.");
+        }
+        if (attack.Visual is not { } visual)
+        {
+            return Task.FromResult<string?>("The original caster model is not ready.");
+        }
+        try
+        {
+            BattleNativeAction original = NativeAbility(contacts[0].HitDescription.PreparedContact!.Invocation.GuestAbility);
+            foreach (Ff7BattleGuestCompositeContact contact in contacts)
+            {
+                if (SourceStatusTargetUnsupportedReason(original, contact.HitDescription.PreparedContact!.Invocation.TargetSlot) is { } unsupported)
+                {
+                    return Task.FromResult<string?>(unsupported);
+                }
+            }
+            (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, original);
+            return ScheduleDispatchProbe(original, visual.Model, targets, stream);
+        }
+        catch (Exception error) when (IsProbeFailure(error))
+        {
+            return Task.FromResult<string?>(error.Message);
+        }
+    }
+
     public string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts)
     {
         if (contacts.Count == 0 || contacts.Where((contact, index) => contact.Ordinal != index || contact.HitDescription.PreparedContact is null).Any())
@@ -66,6 +99,12 @@ internal sealed partial class CrossoverGuestHostActions
 
     private CrossoverNativeMagicPresentationState BeginCompositePresentation(NativeBattleGraphicsModel source, Ff7BattleGuestInvocation invocation, BattleNativeAction original, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, CrossoverGunbladeHostPlacement placement)
     {
+        (ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> stream) = ReadCompositePresentationContacts(contacts, original);
+        return fireProgram.Begin(source, stream[0].HostSlot, encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream);
+    }
+
+    private (ImmutableArray<CrossoverNativeMagicTarget> Targets, ImmutableArray<CrossoverNativeMagicTarget> Stream) ReadCompositePresentationContacts(IReadOnlyList<Ff7BattleGuestCompositeContact> contacts, BattleNativeAction original)
+    {
         int[] slots = contacts.Select(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot).Distinct().Order().ToArray();
         ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (slot, index) => NativeContact(contacts.First(contact => contact.HitDescription.PreparedContact!.Invocation.TargetSlot == slot), index));
         ImmutableArray<CrossoverNativeMagicTarget> stream = contacts.Select(contact =>
@@ -74,7 +113,7 @@ internal sealed partial class CrossoverGuestHostActions
             BattleModelOwner owner = targets.Single(target => target.HostSlot == slot).Contact.Recipient;
             return new CrossoverNativeMagicTarget(slot, NativeContact(contact, owner));
         }).ToImmutableArray();
-        return fireProgram.Begin(source, stream[0].HostSlot, encounter.CrtRandom, stream[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), sourceTextures: selectedContinuation?.Source.Effect.Frame.Memory.Textures, sourceMemory: selectedContinuation?.Source.Effect.Frame.Memory, targets: targets, contacts: stream);
+        return (targets, stream);
 
         NativeBattleContactHalf NativeContact(Ff7BattleGuestCompositeContact contact, BattleModelOwner owner)
         {
@@ -85,25 +124,54 @@ internal sealed partial class CrossoverGuestHostActions
         }
     }
 
-    private sealed class SourcePreparation : IFf7BattleGuestPreparationTransaction
+    private sealed class SourcePreparation : IFf7BattleGuestDeferredPreparationTransaction
     {
         private readonly CrossoverGuestHostActions owner;
+        private readonly NativeCharacterVitals originalWorking;
         private readonly NativeCharacterVitals working;
         private readonly CrossoverDrawCastReceipt? draw;
+        private NativeCharacterVitals? stagedWorking;
+        private CrossoverDrawCastReceipt? stagedDraw;
+        private bool suspended;
         private bool committed;
 
         public SourcePreparation(CrossoverGuestHostActions owner)
         {
             this.owner = owner;
-            working = owner.encounter.Working.DeepCopy();
+            originalWorking = owner.encounter.Working;
+            working = originalWorking.DeepCopy();
             draw = owner.preparedDrawCast;
         }
 
         public void Commit() => committed = true;
 
+        public bool CanResume => suspended && ReferenceEquals(originalWorking, owner.encounter.Working) && owner.preparedDrawCast == draw;
+
+        public void Suspend()
+        {
+            stagedWorking = owner.encounter.Working;
+            stagedDraw = owner.preparedDrawCast;
+            owner.encounter.Working = originalWorking;
+            owner.preparedDrawCast = draw;
+            suspended = true;
+        }
+
+        public void Resume()
+        {
+            if (!CanResume || stagedWorking is not { } prepared)
+            {
+                throw new InvalidOperationException("The original guest source changed while its prepared action was being checked.");
+            }
+            owner.encounter.Working = prepared;
+            owner.preparedDrawCast = stagedDraw;
+            stagedWorking = null;
+            stagedDraw = null;
+            suspended = false;
+        }
+
         public void Dispose()
         {
-            if (committed)
+            if (committed || suspended)
             {
                 return;
             }

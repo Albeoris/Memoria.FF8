@@ -26,62 +26,104 @@ public sealed record Ff7BattleCommandOption(Ff7BattleCommand Command, ushort Arg
     public string? DisplayName { get; init; }
     public string? Category { get; init; }
     public string? UnsupportedReason { get; init; }
+    public bool CapabilityPending { get; init; }
 }
 
 public sealed partial class Ff7BattleSession
 {
-    private GuestCommandMenuCache? guestCommandMenuCache;
-    private readonly IReadOnlyList<Ff7BattleSpell>?[] nativeBattleSpells = new IReadOnlyList<Ff7BattleSpell>?[3];
-    private readonly IReadOnlyList<Ff7NativeBattleCommandGrant>?[] nativeCommandGrants = new IReadOnlyList<Ff7NativeBattleCommandGrant>?[3];
+    private CommandMenuCache? playerMenuCache;
+    private CommandMenuCache? autoPlayMenuCache;
+    private bool useAutoPlayCommandScope;
+    private readonly NativeCommandLoadout?[] nativeCommandLoadouts = new NativeCommandLoadout?[3];
 
     public IReadOnlyList<Ff7NativeBattleCommandGrant> NativeCommandGrants(int slot)
     {
-        if ((uint)slot >= nativeCommandGrants.Length || characters[slot] is not { } character)
+        if ((uint)slot >= nativeCommandLoadouts.Length || characters[slot] is not { } character)
         {
             throw new ArgumentOutOfRangeException(nameof(slot));
         }
-        return nativeCommandGrants[slot] ??= Ff7NativeBattleCommandGrants.Read(character, kernel);
+        NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
+        return loadout.Grants ??= Ff7NativeBattleCommandGrants.Read(character, kernel);
     }
 
-    private IReadOnlyList<Ff7BattleSpell> NativeBattleSpells(int slot) => nativeBattleSpells[slot] ??= Ff7NativeBattleSpells.Read(characters[slot]!, kernel);
+    private IReadOnlyList<Ff7BattleSpell> NativeBattleSpells(int slot)
+    {
+        NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
+        return loadout.Spells ??= Ff7NativeBattleSpells.Read(characters[slot]!, kernel);
+    }
+
+    private NativeCommandLoadout ReadNativeCommandLoadout(int slot)
+    {
+        Ff7CharacterState? character = characters[slot];
+        ArgumentNullException.ThrowIfNull(character);
+        if (nativeCommandLoadouts[slot] is not { } loadout || !loadout.Matches(character))
+        {
+            nativeCommandLoadouts[slot] = loadout = new(character);
+        }
+        return loadout;
+    }
+
+    private sealed class NativeCommandLoadout(Ff7CharacterState character)
+    {
+        private readonly int characterId = character.Id;
+        private readonly byte[] characterRecord = character.NativeRecord.ToArray();
+        public IReadOnlyList<Ff7NativeBattleCommandGrant>? Grants { get; set; }
+        public IReadOnlyList<Ff7BattleSpell>? Spells { get; set; }
+        public IReadOnlyList<Ff7BattleSummon>? Summons { get; set; }
+
+        public bool Matches(Ff7CharacterState current)
+        {
+            return characterId == current.Id && characterRecord.AsSpan().SequenceEqual(current.NativeRecord);
+        }
+    }
 
     public IReadOnlyList<Ff7BattleCommandOption> Commands(int slot)
     {
-        return ReadCommands(slot, autoPlay: false);
+        return ReadCommandMenu(slot, autoPlay: false).All;
+    }
+
+    public IReadOnlyList<Ff7BattleCommandOption> PlayerMenuCommands(int slot)
+    {
+        return ReadCommandMenu(slot, autoPlay: false).Visible;
     }
 
     public IReadOnlyList<Ff7BattleCommandOption> AutoPlayCommands(int slot)
     {
-        return ReadCommands(slot, autoPlay: true);
+        return ReadCommandMenu(slot, autoPlay: true).All;
     }
 
-    private IReadOnlyList<Ff7BattleCommandOption> ReadCommands(int slot, bool autoPlay)
+    private CommandMenu ReadCommandMenu(int slot, bool autoPlay)
     {
-        if (slot != ReadyPlayer)
+        if (ReadReadyPlayer() is not { } source || source.Actor.Slot != slot)
         {
-            guestCommandMenuCache = null;
-            return [];
+            playerMenuCache = null;
+            autoPlayMenuCache = null;
+            useAutoPlayCommandScope = false;
+            return CommandMenu.Empty;
         }
         IFf7BattleGuestAttack? provider = GetGuestAttack(slot);
-        object? token = (provider as IFf7BattleGuestAbilities)?.CommandMenuState;
-        if (token is null)
+        IFf7BattleGuestAbilities? abilities = provider as IFf7BattleGuestAbilities;
+        object? token = abilities?.CommandMenuState;
+        NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
+        ref CommandMenuCache? cache = ref (autoPlay ? ref autoPlayMenuCache : ref playerMenuCache);
+        bool cacheable = provider is null || token is not null;
+        if (cacheable && cache is { } cached && cached.Matches(this, source, provider, token, loadout))
         {
-            guestCommandMenuCache = null;
-            return BuildCommands(slot, autoPlay);
+            useAutoPlayCommandScope = autoPlay && token is not null;
+            return cached.Menu;
         }
-        if (guestCommandMenuCache is { } cached && cached.AutoPlay == autoPlay && cached.Matches(this, slot, provider!, token))
-        {
-            return cached.Options;
-        }
-        IReadOnlyList<Ff7BattleCommandOption> options = Array.AsReadOnly(BuildCommands(slot, autoPlay).ToArray());
-        object? completedToken = ((IFf7BattleGuestAbilities)provider!).CommandMenuState;
-        guestCommandMenuCache = completedToken is null ? null : new(this, slot, provider!, completedToken, options, autoPlay);
-        return options;
+
+        Ff7BattleCommandOption[] options = BuildCommands(slot, autoPlay);
+        CommandMenu menu = new(Array.AsReadOnly(options), autoPlay ? [] : Array.AsReadOnly(Array.FindAll(options, static option => (option.CandidateTargets ?? option.ValidTargets) != 0 || option.UnsupportedReason is not null)));
+        object? completedToken = abilities?.CommandMenuState;
+        cache = provider is null || completedToken is not null ? new(this, source, provider, completedToken, loadout, menu) : null;
+        useAutoPlayCommandScope = autoPlay && completedToken is not null;
+        return menu;
     }
 
     private Ff7BattleCommandOption? ReadAvailableCommand(int slot, Ff7BattleCommand command, ushort argument)
     {
-        if (guestCommandMenuCache is { AutoPlay: true })
+        if (useAutoPlayCommandScope)
         {
             Ff7BattleCommandOption? scoped = AutoPlayCommands(slot).SingleOrDefault(option => option.Command == command && option.Argument == argument);
             if (scoped is not null)
@@ -92,56 +134,73 @@ public sealed partial class Ff7BattleSession
         return Commands(slot).SingleOrDefault(option => option.Command == command && option.Argument == argument);
     }
 
-    private sealed class GuestCommandMenuCache
+    private readonly record struct CommandMenu(IReadOnlyList<Ff7BattleCommandOption> All, IReadOnlyList<Ff7BattleCommandOption> Visible)
+    {
+        public static CommandMenu Empty { get; } = new([], []);
+    }
+
+    private readonly record struct CommandMenuActor(int Identity, Ff7BattleAiActor Actor, Ff7BattleGuestVitalsBinding? GuestBinding, ushort? OriginSavedStatuses, Ff7BattleParameterOperation? ParameterStatus, bool ParameterStatusInitialized)
+    {
+        public CommandMenuActor(Ff7BattleSession session, Ff7BattleActorState actor)
+            : this(actor.Identity, actor.Actor, session.GetGuestBinding(actor.Actor.Slot), actor.OriginSavedStatuses, actor.ParameterStatus, actor.ParameterStatusInitialized)
+        {
+        }
+    }
+
+    private sealed class CommandMenuCache
     {
         private readonly int slot;
-        private readonly IFf7BattleGuestAttack provider;
-        private readonly object token;
-        private readonly (int Identity, Ff7BattleAiActor Actor, bool GuestVitals, ushort OriginSavedStatuses, Ff7BattleParameterOperation? ParameterStatus, bool ParameterStatusInitialized)[] actors;
+        private readonly IFf7BattleGuestAttack? provider;
+        private readonly object? token;
+        private readonly CommandMenuActor[] actors;
         private readonly Ff7InventorySlot[] inventory;
+        private readonly NativeCommandLoadout loadout;
         private readonly byte limitGauge;
         private readonly KeyValuePair<byte, int>[] allUses;
+        private readonly KeyValuePair<byte, int>[] summonUses;
 
-        public IReadOnlyList<Ff7BattleCommandOption> Options { get; }
-        public bool AutoPlay { get; }
+        public CommandMenu Menu { get; }
 
-        public GuestCommandMenuCache(Ff7BattleSession session, int slot, IFf7BattleGuestAttack provider, object token, IReadOnlyList<Ff7BattleCommandOption> options, bool autoPlay)
+        public CommandMenuCache(Ff7BattleSession session, Ff7BattleActorState source, IFf7BattleGuestAttack? provider, object? token, NativeCommandLoadout loadout, CommandMenu menu)
         {
-            this.slot = slot;
+            slot = source.Actor.Slot;
             this.provider = provider;
             this.token = token;
-            actors = session.state.Actors.Select(actor => (actor.Identity, actor.Actor, session.IsGuestVitalsSlot(actor.Actor.Slot), session.GetOriginSavedStatuses(actor.Actor.Slot), actor.ParameterStatus, actor.ParameterStatusInitialized)).ToArray();
+            this.loadout = loadout;
+            actors = Array.ConvertAll(session.state.Actors, actor => new CommandMenuActor(session, actor));
             inventory = session.state.Inventory.ToArray();
-            Ff7BattleActorState source = session.Actor(slot);
             limitGauge = source.LimitGauge;
             allUses = source.AllUses?.ToArray() ?? [];
-            Options = options;
-            AutoPlay = autoPlay;
+            summonUses = source.SummonUses?.ToArray() ?? [];
+            Menu = menu;
         }
 
-        public bool Matches(Ff7BattleSession session, int selectedSlot, IFf7BattleGuestAttack selectedProvider, object selectedToken)
+        public bool Matches(Ff7BattleSession session, Ff7BattleActorState source, IFf7BattleGuestAttack? selectedProvider, object? selectedToken, NativeCommandLoadout currentLoadout)
         {
-            if (slot != selectedSlot || !ReferenceEquals(provider, selectedProvider) || !ReferenceEquals(token, selectedToken) || actors.Length != session.state.Actors.Length || !inventory.AsSpan().SequenceEqual(session.state.Inventory))
+            if (slot != source.Actor.Slot || !ReferenceEquals(provider, selectedProvider) || !ReferenceEquals(token, selectedToken) || !ReferenceEquals(loadout, currentLoadout) || actors.Length != session.state.Actors.Length || !inventory.AsSpan().SequenceEqual(session.state.Inventory) || limitGauge != source.LimitGauge || !SameUses(allUses, source.AllUses) || !SameUses(summonUses, source.SummonUses))
             {
                 return false;
             }
-            Ff7BattleActorState source = session.Actor(slot);
-            if (limitGauge != source.LimitGauge || allUses.Length != (source.AllUses?.Count ?? 0))
+
+            for (int index = 0; index < actors.Length; index++)
             {
-                return false;
-            }
-            foreach (KeyValuePair<byte, int> use in allUses)
-            {
-                if (source.AllUses is null || !source.AllUses.TryGetValue(use.Key, out int remaining) || remaining != use.Value)
+                if (actors[index] != new CommandMenuActor(session, session.state.Actors[index]))
                 {
                     return false;
                 }
             }
-            for (int index = 0; index < actors.Length; index++)
+            return true;
+        }
+
+        private static bool SameUses(KeyValuePair<byte, int>[] previous, Dictionary<byte, int>? current)
+        {
+            if (previous.Length != (current?.Count ?? 0))
             {
-                Ff7BattleActorState current = session.state.Actors[index];
-                var previous = actors[index];
-                if (previous.Identity != current.Identity || previous.Actor != current.Actor || previous.GuestVitals != session.IsGuestVitalsSlot(current.Actor.Slot) || previous.OriginSavedStatuses != session.GetOriginSavedStatuses(current.Actor.Slot) || previous.ParameterStatus != current.ParameterStatus || previous.ParameterStatusInitialized != current.ParameterStatusInitialized)
+                return false;
+            }
+            foreach (KeyValuePair<byte, int> use in previous)
+            {
+                if (!current!.TryGetValue(use.Key, out int remaining) || remaining != use.Value)
                 {
                     return false;
                 }
@@ -150,7 +209,7 @@ public sealed partial class Ff7BattleSession
         }
     }
 
-    private IReadOnlyList<Ff7BattleCommandOption> BuildCommands(int slot, bool autoPlay)
+    private Ff7BattleCommandOption[] BuildCommands(int slot, bool autoPlay)
     {
         Ff7BattleActorState actor = Actor(slot);
         Ff7BattlePlayerStats stats = party[slot]!.Value;
@@ -230,7 +289,7 @@ public sealed partial class Ff7BattleSession
                         {
                             reason = "No valid target is available for this ability.";
                         }
-                        guest.Insert(abilityIndex++, new(ability.Command, ability.Ability, abilityTargets, single, enemies, ability.Stock) { AllTargets = ability.AllTargets, CandidateTargets = candidates, DisplayName = ability.Name, Category = ability.Category, UnsupportedReason = reason });
+                        guest.Insert(abilityIndex++, new(ability.Command, ability.Ability, abilityTargets, single, enemies, ability.Stock) { AllTargets = ability.AllTargets, CandidateTargets = candidates, DisplayName = ability.Name, Category = ability.Category, UnsupportedReason = reason, CapabilityPending = reason is null && ability.CapabilityPending });
                     }
                 }
                 else if (guestAttack is IFf7BattleGuestMagic magic && Ff7GuestBattleStatuses.CanCastMagic(actor.Actor.Statuses))
@@ -250,7 +309,7 @@ public sealed partial class Ff7BattleSession
             {
                 guest.AddRange(GuestItemOptions(items, autoPlay));
             }
-            return guest;
+            return guest.ToArray();
         }
         foreach (Ff7NativeBattleCommandGrant grant in NativeCommandGrants(slot))
         {
@@ -412,15 +471,7 @@ public sealed partial class Ff7BattleSession
     private ushort ResolveQueuedTargets(Ff7BattleQueuedCommand command)
     {
         int slot = command.ActorSlot;
-        Ff7BattleAttack? record = command.CommandId switch
-        {
-            0x20 => Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data,
-            (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon => ReadKernelAttack(command.Argument),
-            (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
-            (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument),
-            (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
-            _ => null
-        };
+        Ff7BattleAttack? record = ReadCommandAttack(command, AttackRecordSelection.Queued);
         if (record is null && command.CommandId != (byte)Ff7BattleCommand.Attack)
         {
             return command.TargetMask;
@@ -808,14 +859,9 @@ public sealed partial class Ff7BattleSession
             : null;
         Ff7BattleAttack? record = command.CommandId switch
         {
-            0x20 => Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data,
-            (byte)Ff7BattleCommand.Magic => spell?.Attack ?? ReadKernelAttack(command.Argument),
-            (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
+            (byte)Ff7BattleCommand.Magic when spell is not null => spell.Attack,
             (byte)Ff7BattleCommand.Limit when beatRush => Ff7NativeBattleLimits.ReadBeatRush(kernel, state.BeatRush!.Reel.ReadResult(beatRushSymbols)),
-            (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
-            (byte)Ff7BattleCommand.Item => ReadBattleItem(command.Argument) ?? throw new InvalidDataException("FFVII action references a non-battle item."),
-            (byte)Ff7BattleCommand.Attack => null,
-            _ => throw new NotSupportedException($"FFVII battle command {command.CommandId:X2} has no action consumer.")
+            _ => ReadCommandAttack(command, AttackRecordSelection.Damage)
         };
         if (!command.StatusCountdown && !Ff7NativeBattleStatuses.CanUseCommand(source.Actor.Statuses, command.CommandId, command.Argument, command.CommandId == (byte)Ff7BattleCommand.Item ? 0 : record?.CastingCost ?? 0, source.Actor.Conditions))
         {
@@ -1044,16 +1090,6 @@ public sealed partial class Ff7BattleSession
             4 => enemy ? (actor.Conditions & 2) != 0 ? 2 : 0 : 1,
             _ => enemy ? 1 : (actor.Slot == 1) == (Layout == 7) ? 0 : 2
         };
-    }
-
-    private Ff7BattleAttack ReadKernelAttack(int attackId)
-    {
-        return Ff7BattleAttack.Read(kernel[1].Data.Span.Slice(attackId * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
-    }
-
-    private Ff7BattleAttack? ReadBattleItem(ushort itemId)
-    {
-        return Ff7NativeBattleActionResolver.TryReadItem(itemId, kernel);
     }
 
     internal Ff7Progress PublishVitals(Ff7Progress progress)

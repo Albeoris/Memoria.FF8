@@ -28,6 +28,8 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly Ff7BattleGuestVitalsBinding[] vitals;
     private readonly CrossoverGuestEncounter encounter;
     private readonly ImmutableArray<StatusStatModifier> statusStatModifiers;
+    private CrossoverGuestCapabilityPreparation? capabilityPreparation;
+    private bool initialCommandPreparation = true;
 
     public Ff7BattleSession Host { get; }
     public IReadOnlyList<CrossoverGuestHostActions> Guests { get; }
@@ -175,6 +177,37 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal bool Precedes(Ff7BattleSession battle) => Host.Outcome == Ff7BattleOutcome.Victory && Host.RequestId == battle.RequestId && Host.Formation.NextBattleId == battle.Formation.FormationId;
 
+    internal void EnableCapabilityPreparation(string installation)
+    {
+        capabilityPreparation = new(installation);
+        foreach (CrossoverGuestHostActions guest in Guests)
+        {
+            guest.EnableCapabilityPreparation(capabilityPreparation);
+        }
+    }
+
+    internal void PrepareCommandCapabilities()
+    {
+        int? ready = Host.Action is null && !Guests.Any(guest => guest.ProcessActive) ? Host.ReadyPlayer : null;
+        int? reserved = Host.GuestDispatchPreparationSlot;
+        initialCommandPreparation &= ready is null && Host.Action is null && !reserved.HasValue;
+        foreach (CrossoverGuestHostActions guest in Guests)
+        {
+            if (Host.Outcome == Ff7BattleOutcome.Fighting && (initialCommandPreparation || ready == guest.ActorSlot || reserved == guest.ActorSlot))
+            {
+                guest.PrepareCommandCapabilities(prioritizedOnly: reserved.HasValue);
+            }
+            else
+            {
+                guest.StopCapabilityPreparation();
+                if (Host.Outcome != Ff7BattleOutcome.Fighting)
+                {
+                    guest.StopDispatchPreparation();
+                }
+            }
+        }
+    }
+
     private void ValidateRestoredRoster(IReadOnlyList<Ff7MixedCombatBinding> bindings)
     {
         roster.Validate();
@@ -237,6 +270,12 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     public void Dispose()
     {
+        foreach (CrossoverGuestHostActions guest in Guests)
+        {
+            guest.StopCapabilityPreparation();
+            guest.StopDispatchPreparation();
+        }
+        capabilityPreparation?.Dispose();
         assets.Dispose();
         game.Dispose();
     }

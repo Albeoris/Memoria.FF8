@@ -184,6 +184,11 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     public bool TryPreflight(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, out string? reason, Func<int, CrossoverNativeForeignTarget>? readGroupForeign = null)
     {
+        return TryPreflightCaptured(source, readTargetAnchor, readTargetTransform, projection, readForeign, out reason, readGroupForeign, default);
+    }
+
+    internal bool TryPreflightCaptured(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, out string? reason, Func<int, CrossoverNativeForeignTarget>? readGroupForeign, CancellationToken cancellation)
+    {
         NativeBattleEffectPresentation? retained = source.Effect?.Fork();
         CrossoverNativeMagicPresentationState probe = source with { Cast = retained is null ? source.Cast : source.Cast with { Model = retained.Source }, Auxiliary = retained is null ? source.Auxiliary : NativeBattleEffectComponentStorage.Fork(source.Auxiliary), Modules = retained is null ? source.Modules : NativeBattleEffectComponentStorage.Fork(source.Modules), Effect = retained, Arena = retained?.Arena ?? source.Arena?.Fork(), Textures = retained?.Memory.Textures ?? NativeBattleEffectComponentStorage.Restore(NativeBattleEffectComponentStorage.Capture(source.Textures)) };
         CrossoverNativePreflightParticipants participants = new();
@@ -191,6 +196,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         {
             for (int callback = 0; callback < MaximumProbeCallbacks; callback++)
             {
+                cancellation.ThrowIfCancellationRequested();
                 probe = Advance(probe, readTargetAnchor, readTargetTransform, projection, readForeign, readGroupForeign, participants).State;
                 if (probe.Complete)
                 {

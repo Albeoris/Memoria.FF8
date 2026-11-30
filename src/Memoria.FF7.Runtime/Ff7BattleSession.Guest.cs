@@ -198,10 +198,13 @@ public sealed partial class Ff7BattleSession
         }
         Ff7BattleActorState target = Actor(invocation.TargetSlot);
         IFf7BattleGuestItems? items = command.CommandId == (byte)Ff7BattleCommand.Item ? guest as IFf7BattleGuestItems ?? throw new InvalidDataException("The guest item lost its origin inventory owner.") : null;
-        bool usable = items is null ? GuestMagicTargetIsLegal(guest, command.GuestAbility, target) : GuestItemTarget(items, command.GuestAbility, target);
-        if (!CanAct(Actor(command.ActorSlot)) || !usable)
+        if (items is not null)
         {
-            items?.CancelItem(invocation.TargetSlot, command.GuestAbility);
+            DispatchGuestItem(command, guest, items, invocation);
+            return true;
+        }
+        if (!CanAct(Actor(command.ActorSlot)) || !GuestMagicTargetIsLegal(guest, command.GuestAbility, target))
+        {
             FinishTurn(command.ActorSlot);
             return true;
         }
@@ -217,16 +220,7 @@ public sealed partial class Ff7BattleSession
             state = state with { Action = new(command, Tick, -1) { GuestLimit = new() }, GuestAttackUsed = true };
             return true;
         }
-        if (items is not null)
-        {
-            if (PrepareGuestItem(items, invocation, target) is { } reason)
-            {
-                items.CancelItem(invocation.TargetSlot, command.GuestAbility);
-                RejectGuestAbility(command, reason);
-                return true;
-            }
-        }
-        else if (!SupportsGuestAbility(guest, command.GuestAbility, targetDescription) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses))
+        if (!SupportsGuestAbility(guest, command.GuestAbility, targetDescription) || GuestAbilityRequiresMagic(guest, command.GuestAbility) && !Ff7GuestBattleStatuses.CanCastMagic(Actor(command.ActorSlot).Actor.Statuses))
         {
             FinishTurn(command.ActorSlot);
             return true;

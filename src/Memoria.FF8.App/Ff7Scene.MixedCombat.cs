@@ -133,6 +133,7 @@ internal sealed partial class Ff7Scene
             _ = BattleRenderer(battle);
             return arenaSurfaceCapture!.Resolve(material);
         });
+        mixed.EnableCapabilityPreparation(identityFf8Directory);
         previousFormation?.Dispose();
         mixedCombat = mixed;
     }

@@ -4,6 +4,39 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7BattleSession
 {
+    public object? GuestCapabilityPreparationState(int slot) => (GetGuestAttack(slot) as IFf7BattleGuestAbilities)?.CapabilityPreparationState;
+
+    public void PrioritizeGuestTargetCapability(int slot, Ff7BattleCommand command, ushort ability, int targetSlot)
+    {
+        if (!state.Actors.Any(actor => actor.Actor.Slot == targetSlot))
+        {
+            return;
+        }
+        IFf7BattleGuestAttack? guest = GetGuestAttack(slot);
+        if (command == Ff7BattleCommand.Item && guest is IFf7BattleGuestItems { HasOriginItems: true } items)
+        {
+            items.PrioritizeItemTargetCapability(ability, DescribeGuestTarget(targetSlot));
+        }
+        else if (guest is IFf7BattleGuestAbilities catalog)
+        {
+            catalog.PrioritizeTargetCapability(command, ability, DescribeGuestTarget(targetSlot));
+        }
+    }
+
+    public bool IsGuestTargetCapabilityPending(int slot, Ff7BattleCommand command, ushort ability, int targetSlot)
+    {
+        if (state.Actors.SingleOrDefault(actor => actor.Actor.Slot == targetSlot) is not { } target)
+        {
+            return false;
+        }
+        IFf7BattleGuestAttack? guest = GetGuestAttack(slot);
+        if (command == Ff7BattleCommand.Item && guest is IFf7BattleGuestItems { HasOriginItems: true } items)
+        {
+            return items.IsItemTargetCapabilityPending(ability, DescribeGuestTarget(targetSlot)) && GuestItemTargetLifeIsLegal(items, ability, target);
+        }
+        return guest is IFf7BattleGuestAbilities catalog && catalog.IsTargetCapabilityPending(command, ability, DescribeGuestTarget(targetSlot));
+    }
+
     public string? GuestAbilityTargetUnsupportedReason(int slot, Ff7BattleCommand command, ushort ability, int targetSlot)
     {
         if (GetGuestAttack(slot) is not { } guest)
@@ -17,7 +50,7 @@ public sealed partial class Ff7BattleSession
         Ff7BattleGuestAttackTarget target = DescribeGuestTarget(targetSlot);
         if (command == Ff7BattleCommand.Item && guest is IFf7BattleGuestItems { HasOriginItems: true } items)
         {
-            return GuestItemTarget(items, ability, Actor(targetSlot)) ? null : "The original item cannot be applied to this target.";
+            return items.ItemTargetUnsupportedReason(ability, target) ?? (GuestItemTargetLifeIsLegal(items, ability, Actor(targetSlot)) ? null : "The original item cannot be applied to this target.");
         }
         if (command == Ff7BattleCommand.Attack)
         {

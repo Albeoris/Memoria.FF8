@@ -7,6 +7,7 @@ public sealed record Ff7BattleGuestAbility(Ff7BattleCommand Command, ushort Abil
     public bool RequiresMagic { get; init; } = true;
     public bool CanTargetDead { get; init; }
     public bool AllTargets { get; init; }
+    public bool CapabilityPending { get; init; }
 }
 
 public interface IFf7BattleGuestAbilities
@@ -17,7 +18,10 @@ public interface IFf7BattleGuestAbilities
     Ff7BattleGuestAbility? ReadAbility(Ff7BattleCommand command, ushort ability) => Abilities.SingleOrDefault(choice => choice.Command == command && choice.Ability == ability);
     /// <summary>Opts into command menu reuse while this identity and host combat inputs remain unchanged. Replace the token when origin abilities, items, support rules or relevant presentation geometry change; return null to evaluate every read.</summary>
     object? CommandMenuState => null;
+    object? CapabilityPreparationState => null;
     bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target);
+    bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => false;
+    void PrioritizeTargetCapability(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) { }
     string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => SupportsAbility(command, ability, target) ? null : "The selected ability cannot be applied to this target.";
 }
 

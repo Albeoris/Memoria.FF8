@@ -33,7 +33,8 @@ public sealed partial class Ff7BattleSession
             {
                 continue;
             }
-            if (autoPlay)
+            ushort targets = Mask(state.Actors.Where(actor => GuestItemTarget(items, item, actor)));
+            if (autoPlay && targets != 0)
             {
                 Ff7BattleGuestItemEffect effect = items.DescribeItem(item);
                 if (effect.ReviveDivisor == 0 && effect.HitPoints <= 0 && effect.MaximumHitPointFraction <= 0)
@@ -41,10 +42,10 @@ public sealed partial class Ff7BattleSession
                     continue;
                 }
             }
-            ushort targets = Mask(state.Actors.Where(actor => GuestItemTarget(items, item, actor)));
-            if (targets != 0)
+            ushort pending = autoPlay ? (ushort)0 : Mask(state.Actors.Where(actor => items.IsItemTargetCapabilityPending(item, DescribeGuestTarget(actor.Actor.Slot)) && GuestItemTargetLifeIsLegal(items, item, actor)));
+            if ((targets | pending) != 0)
             {
-                yield return new(Ff7BattleCommand.Item, item, targets, true, false, stock);
+                yield return new(Ff7BattleCommand.Item, item, targets, true, false, stock) { CandidateTargets = (ushort)(targets | pending), CapabilityPending = targets == 0 };
             }
             else
             {
@@ -55,10 +56,11 @@ public sealed partial class Ff7BattleSession
 
     private bool GuestItemTarget(IFf7BattleGuestItems items, ushort item, Ff7BattleActorState target)
     {
-        if (!items.SupportsItem(item, DescribeGuestTarget(target.Actor.Slot)))
-        {
-            return false;
-        }
+        return items.SupportsItem(item, DescribeGuestTarget(target.Actor.Slot)) && GuestItemTargetLifeIsLegal(items, item, target);
+    }
+
+    private bool GuestItemTargetLifeIsLegal(IFf7BattleGuestItems items, ushort item, Ff7BattleActorState target)
+    {
         bool revive = items.DescribeItem(item).ReviveDivisor != 0;
         bool knockedOut = target.Actor.HitPoints == 0 || (target.Actor.Statuses & Ff7NativeBattleActionResolver.Death) != 0;
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(GetOriginSavedStatuses(target.Actor.Slot));
@@ -66,19 +68,56 @@ public sealed partial class Ff7BattleSession
         return legalLifeState && ((target.Actor.Conditions & 8) != 0 || revive && knockedOut && target.Actor.Slot < 3);
     }
 
-    private string? PrepareGuestItem(IFf7BattleGuestItems items, Ff7BattleGuestInvocation invocation, Ff7BattleActorState target)
+    private void DispatchGuestItem(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, IFf7BattleGuestItems items, Ff7BattleGuestInvocation invocation)
     {
+        int targetSlot = invocation.TargetSlot;
+        Ff7BattleActorState target = Actor(targetSlot);
+        bool Pending() => IsGuestTargetCapabilityPending(command.ActorSlot, Ff7BattleCommand.Item, command.GuestAbility, targetSlot);
+        void Retry() => DispatchGuestItem(command, guest, items, GuestInvocation(command, Tick));
+        if (CanAct(Actor(command.ActorSlot)) && Pending())
+        {
+            PrioritizeGuestTargetCapability(command.ActorSlot, Ff7BattleCommand.Item, command.GuestAbility, targetSlot);
+            deferredGuestTarget = new(Pending, Retry, () => items.CancelItem(targetSlot, command.GuestAbility));
+            return;
+        }
+        if (!CanAct(Actor(command.ActorSlot)) || !GuestItemTarget(items, command.GuestAbility, target))
+        {
+            items.CancelItem(targetSlot, command.GuestAbility);
+            FinishTurn(command.ActorSlot);
+            return;
+        }
         Ff7BattleGuestItemEffect effect = items.DescribeItem(invocation.GuestAbility);
         Ff7BattleActionVitals sourceVitals = GuestItemVitals(Actor(invocation.ActorSlot));
         Ff7BattleActionVitals targetVitals = GuestItemVitals(target);
         Ff7BattleActionReceipt receipt = Ff7NativeBattleActionResolver.ApplyGuestItem(sourceVitals, targetVitals, effect, nullifyRecovery: (target.Actor.Conditions & 0x200) != 0);
         Ff7BattleGuestPhysicalHit hit = new(default, new(0, 0, 255, Healing: true), 0) { PreparedContact = new(invocation, sourceVitals, targetVitals, receipt), ItemEffect = effect };
-        if (items.PrepareItemUnsupportedReason(hit) is { } reason)
+        if (items.PrepareItemUnsupportedReasonAsync(hit) is { } proof)
         {
-            return reason;
+            if (proof.IsCompletedSuccessfully)
+            {
+                Finish(proof.Result);
+            }
+            else
+            {
+                deferredGuestDispatch = new(proof, Finish, null, (Ff7BattleActorState[])state.Actors.Clone(), random.Capture(), Retry, () => items.CancelItem(targetSlot, command.GuestAbility));
+            }
+            return;
         }
-        items.PrepareItem(hit);
-        return null;
+        Finish(items.PrepareItemUnsupportedReason(hit));
+
+        void Finish(string? reason)
+        {
+            if (reason is not null)
+            {
+                items.CancelItem(targetSlot, command.GuestAbility);
+                RejectGuestAbility(command, reason);
+                return;
+            }
+            Ff7BattleGuestInvocation start = invocation with { StartedAt = Tick };
+            items.PrepareItem(hit with { PreparedContact = hit.PreparedContact! with { Invocation = start } });
+            guest.Begin(start, VisualPlacement(command.ActorSlot), DescribeGuestTarget(targetSlot));
+            state = state with { Action = new(command, Tick, -1), GuestAttackUsed = true };
+        }
     }
 
     private void PublishGuestItem(Ff7BattleQueuedCommand command, Ff7BattleActorState source, Ff7BattleActorState target, Ff7BattleGuestPhysicalHit hit)

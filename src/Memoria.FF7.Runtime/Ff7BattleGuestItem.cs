@@ -11,7 +11,11 @@ public sealed record Ff7BattleGuestItemEffect(ushort HitPoints, uint RemoveStatu
 public interface IFf7BattleGuestItems
 {
     string? ItemUnsupportedReason(ushort item) => null;
+    string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target) => SupportsItem(item, target) ? null : "The original item cannot be applied to this target.";
+    bool IsItemTargetCapabilityPending(ushort item, Ff7BattleGuestAttackTarget target) => false;
+    void PrioritizeItemTargetCapability(ushort item, Ff7BattleGuestAttackTarget target) { }
     string? PrepareItemUnsupportedReason(Ff7BattleGuestPhysicalHit prepared) => null;
+    Task<string?>? PrepareItemUnsupportedReasonAsync(Ff7BattleGuestPhysicalHit prepared) => null;
     bool HasOriginItems { get; }
     IReadOnlyList<ushort> ItemIds { get; }
     int ItemStock(ushort item);

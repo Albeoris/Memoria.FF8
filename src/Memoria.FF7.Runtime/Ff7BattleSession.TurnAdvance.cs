@@ -108,7 +108,7 @@ public sealed partial class Ff7BattleSession
         {
             return Ff7BattleTurnAdvanceBoundary.LimitSelection;
         }
-        if (state.Action is not null)
+        if (state.Action is not null || HasReservedGuestDispatch)
         {
             return Ff7BattleTurnAdvanceBoundary.ActiveAction;
         }

@@ -8,11 +8,13 @@ public sealed record Ff7BattleSummonPresentation(int Age = 0, bool FatChocobo = 
 
 public sealed partial class Ff7BattleSession
 {
-    private readonly IReadOnlyList<Ff7BattleSummon>?[] nativeBattleSummons = new IReadOnlyList<Ff7BattleSummon>?[3];
-
     private bool HasChocoMogResources => animations is { ActorResources.SummonCameras: not null };
 
-    private IReadOnlyList<Ff7BattleSummon> NativeBattleSummons(int slot) => nativeBattleSummons[slot] ??= Ff7NativeBattleSummons.Read(characters[slot]!, kernel);
+    private IReadOnlyList<Ff7BattleSummon> NativeBattleSummons(int slot)
+    {
+        NativeCommandLoadout loadout = ReadNativeCommandLoadout(slot);
+        return loadout.Summons ??= Ff7NativeBattleSummons.Read(characters[slot]!, kernel);
+    }
 
     private static int SummonUses(Ff7BattleActorState actor, Ff7BattleSummon summon) => actor.SummonUses?.GetValueOrDefault(summon.AttackId, summon.InitialUses) ?? summon.InitialUses;
 

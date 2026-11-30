@@ -3220,6 +3220,7 @@ var tests = new (string Name, Action Run)[]
     ("native command materia grants", NativeBattleCommandGrantTests.Run),
     ("native command passive statistics and admission", NativeCommandProjectionTests.Run),
     ("native debug victory and exactly-once rewards", NativeBattleTests.Run),
+    ("native scripted formation AI publication", NativeFormationAiPublicationTests.Run),
     ("native mutable AI experience and Gil rewards", NativeAiExperienceRewardTests.Run),
     ("FFVII Turn Based scheduling and cold continuation", NativeBattleTests.RunTurnBased),
     ("FFVII native battle speed and cold continuation", NativeBattleSpeedTests.Run),

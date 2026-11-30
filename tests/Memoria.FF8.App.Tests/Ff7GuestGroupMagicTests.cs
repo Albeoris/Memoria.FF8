@@ -8,7 +8,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class Ff7GuestGroupMagicTests
 {
     [Fact]
-    public void Reflected_disjoint_group_keeps_contact_order_and_the_first_occurrence_as_its_primary_target()
+    public void Reflected_disjoint_group_keeps_contact_order_and_the_original_selected_primary_target()
     {
         using Fixture fixture = new(reflectedTargets: 0x10);
         Ff7BattleSession battle = fixture.Battle;
@@ -18,10 +18,11 @@ public sealed class Ff7GuestGroupMagicTests
             battle.Advance(waitForCommand: true);
         }
         Assert.Equal(new[] { 5, 0 }, fixture.Guest.Prepared.Select(hit => hit.PreparedContact!.Invocation.TargetSlot));
-        Assert.Equal(5, fixture.Guest.Invocation!.TargetSlot);
+        Assert.Equal(4, fixture.Guest.Invocation!.TargetSlot);
         Ff7BattleSnapshot captured = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
-        Assert.Equal(5, captured.Action!.Command.GuestPrimaryTarget);
-        Assert.True(captured.Action.Command.Reflected);
+        Assert.Null(captured.Action!.Command.GuestPrimaryTarget);
+        Assert.False(captured.Action.Command.Reflected);
+        Assert.Equal(new[] { false, true }, captured.Action.GuestComposite!.Contacts.Select(contact => contact.Reflected));
         List<int> contacts = [];
         for (int tick = 0; tick < 1000 && !fixture.Guest.Completed; tick++)
         {
@@ -39,28 +40,29 @@ public sealed class Ff7GuestGroupMagicTests
     }
 
     [Fact]
-    public void Converging_reflected_group_rejects_without_committing_contacts_random_stock_or_ward_charges()
+    public void Converging_reflected_group_delivers_distinct_contact_occurrences_to_one_target()
     {
         using Fixture fixture = new(reflectedTargets: 0x30);
-        using Fixture control = new(reflectedTargets: 0x30);
         Assert.True(fixture.Battle.Submit(0, Ff7BattleCommand.Magic, GroupProbe.Ability, 0x30));
-        for (int tick = 0; tick < 1000 && fixture.Battle.GuestAbilityFailure is null; tick++)
+        List<int> contacts = [];
+        for (int tick = 0; tick < 1000 && !fixture.Guest.Completed; tick++)
         {
             fixture.Battle.Advance(waitForCommand: true);
-            control.Battle.Advance(waitForCommand: true);
+            if (fixture.Battle.LastHit is { Source: 0 } hit && hit.Tick == fixture.Battle.Tick)
+            {
+                contacts.Add(hit.Target);
+            }
         }
-        Assert.Contains("multiple contact occurrences", fixture.Battle.GuestAbilityFailure!.Reason);
-        Assert.Equal(0, fixture.Guest.BeginCalls);
-        Assert.Equal(0, fixture.Guest.PrepareCalls);
-        Assert.Equal(4, fixture.Guest.Stock);
-        Assert.Null(fixture.Battle.LastHit);
+        Assert.True(fixture.Guest.Completed);
+        Assert.Equal(new[] { 0, 0 }, contacts);
+        Assert.Null(fixture.Battle.GuestAbilityFailure);
+        Assert.Equal(1, fixture.Guest.BeginCalls);
+        Assert.Equal(1, fixture.Guest.PrepareCalls);
+        Assert.Equal(3, fixture.Guest.Stock);
         Assert.Null(fixture.Battle.Action);
-        Assert.Equal(0, fixture.Battle.ReadyPlayer);
-        Ff7BattleSnapshot rejected = fixture.Battle.Capture();
-        Assert.Equal(JsonSerializer.Serialize(control.Battle.Capture().Random), JsonSerializer.Serialize(rejected.Random));
-        Assert.All(rejected.Actors.Where(actor => actor.Actor.Slot >= 4), actor =>
+        Assert.All(fixture.Battle.Actors.Where(actor => actor.Actor.Slot >= 4), actor =>
         {
-            Assert.Null(actor.ReflectionCount);
+            Assert.Equal((byte)2, actor.ReflectionCount);
             Assert.NotEqual(0u, actor.Actor.Statuses & Ff7NativeBattleStatuses.Reflect);
         });
     }
@@ -198,7 +200,7 @@ public sealed class Ff7GuestGroupMagicTests
 
         InvalidDataException error = Assert.Throws<InvalidDataException>(() => fixture.Battle.Advance(waitForCommand: true));
 
-        Assert.Contains("repeated a contact", error.Message);
+        Assert.Contains("already settled contact occurrence", error.Message);
         Assert.Equal(hp, fixture.Battle.Actors.Single(actor => actor.Actor.Slot == 4).Actor.HitPoints);
         Assert.Equal(3, fixture.Guest.Stock);
     }
@@ -293,6 +295,66 @@ public sealed class Ff7GuestGroupMagicTests
         Assert.Null(battle.Action);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Deferred_composite_keeps_presenting_and_settles_only_after_exact_admission(bool supported)
+    {
+        using Fixture fixture = new(deferred: true);
+        DeferredCompositeProbe guest = Assert.IsType<DeferredCompositeProbe>(fixture.Guest);
+        Ff7BattleSession battle = fixture.Battle;
+        Assert.True(battle.Submit(0, Ff7BattleCommand.Magic, GroupProbe.Ability, 0x30));
+        for (int step = 0; step < 16 && !guest.Transaction.Suspended; step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.True(guest.Transaction.Suspended);
+        long reservedAt = battle.Tick;
+        long firstPoseFrame = battle.PresentationTick;
+        Ff7BattleRngState originalRandom = battle.Capture().Random;
+        var originalHitPoints = battle.Actors.Select(actor => actor.Actor.HitPoints).ToArray();
+        for (int step = 0; step < 24; step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.Equal(reservedAt + 24, battle.Tick);
+        Assert.True(battle.PresentationTick > firstPoseFrame);
+        Assert.Equal(battle.Tick, guest.HostTick);
+        Assert.Null(battle.Action);
+        Assert.Null(battle.LastHit);
+        Assert.Equal(4, guest.Stock);
+        Assert.Equal(originalHitPoints, battle.Actors.Select(actor => actor.Actor.HitPoints));
+        Ff7BattleRngState pendingRandom = battle.Capture().Random;
+        Assert.Equal(originalRandom.Indices, pendingRandom.Indices);
+        Assert.Equal(originalRandom.Stream, pendingRandom.Stream);
+        Assert.Equal(originalRandom.WordCounter, pendingRandom.WordCounter);
+        Assert.Equal(originalRandom.CrtSeed, pendingRandom.CrtSeed);
+        Assert.Equal(new Ff7BattleTurnAdvanceResult(Ff7BattleTurnAdvanceBoundary.ActiveAction), battle.AdvanceTurn());
+
+        guest.Proof.SetResult(supported ? null : GroupProbe.Reason);
+        for (int step = 0; step < 48 && !guest.Completed && battle.GuestAbilityFailure is null; step++)
+        {
+            battle.Advance(waitForCommand: true);
+        }
+        Assert.True(guest.Transaction.Disposed);
+        Assert.Equal(supported, guest.Transaction.Committed);
+        Assert.Equal(supported ? 3 : 4, guest.Stock);
+        Assert.Equal(supported ? 1 : 0, guest.BeginCalls);
+        if (supported)
+        {
+            Assert.True(guest.Completed);
+            Assert.Null(battle.GuestAbilityFailure);
+            Assert.False(originalHitPoints.SequenceEqual(battle.Actors.Select(actor => actor.Actor.HitPoints)));
+            Assert.NotNull(battle.LastHit);
+        }
+        else
+        {
+            Assert.Equal(GroupProbe.Reason, battle.GuestAbilityFailure?.Reason);
+            Assert.Equal(originalHitPoints, battle.Actors.Select(actor => actor.Actor.HitPoints));
+            Assert.Equal(originalRandom.Indices, battle.Capture().Random.Indices);
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly Ff7Session original;
@@ -301,7 +363,7 @@ public sealed class Ff7GuestGroupMagicTests
         public Ff7BattleSession Battle { get; }
         public GroupProbe Guest { get; }
 
-        public Fixture(bool revive = false, bool allTargets = false, bool restoreMagicPoints = false, bool reprojectTarget = false, ushort reflectedTargets = 0)
+        public Fixture(bool revive = false, bool allTargets = false, bool restoreMagicPoints = false, bool reprojectTarget = false, ushort reflectedTargets = 0, bool deferred = false)
         {
             string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the installed original FFVII resources.");
@@ -339,7 +401,7 @@ public sealed class Ff7GuestGroupMagicTests
                     }).Select(actor => restoreMagicPoints && actor.Actor.Slot < 3 ? actor with { Actor = actor.Actor with { MagicPoints = 10, MaxMagicPoints = 100 } } : actor).ToArray()
             };
             Battle = Create(snapshot);
-            Guest = new(encounter, revive, allTargets, restoreMagicPoints, reprojectTarget);
+            Guest = deferred ? new DeferredCompositeProbe(encounter) : new GroupProbe(encounter, revive, allTargets, restoreMagicPoints, reprojectTarget);
             Guest.Reflectable = reflectedTargets != 0;
             Battle.BindGuestAttack(Guest);
             Assert.Equal(0, Battle.ReadyPlayer);
@@ -355,7 +417,7 @@ public sealed class Ff7GuestGroupMagicTests
         }
     }
 
-    private sealed class GroupProbe(Guid encounter, bool revive, bool allTargets, bool restoreMagicPoints, bool reprojectTarget) : IFf7BattleGuestAttack, IFf7BattleGuestMagic, IFf7BattleGuestAbilities, IFf7BattleGuestGroupMagic
+    private class GroupProbe(Guid encounter, bool revive, bool allTargets, bool restoreMagicPoints, bool reprojectTarget) : IFf7BattleGuestAttack, IFf7BattleGuestMagic, IFf7BattleGuestAbilities, IFf7BattleGuestGroupMagic
     {
         public const ushort Ability = 57;
         public const string Reason = "The host cannot present one selected target contact.";
@@ -363,7 +425,7 @@ public sealed class Ff7GuestGroupMagicTests
         public Guid EncounterId => encounter;
         public Ff7BattleGuestInvocation? Invocation { get; private set; }
         public long HostTick { get; private set; }
-        public bool ContactPublished => false;
+        public bool ContactPublished => published != 0;
         public int Stock { get; private set; } = 4;
         public int PrepareCalls { get; private set; }
         public int BeginCalls { get; private set; }
@@ -407,10 +469,11 @@ public sealed class Ff7GuestGroupMagicTests
             BeginCalls++;
             Invocation = invocation;
             HostTick = invocation.StartedAt;
+            published = 0;
             BeginAction?.Invoke();
         }
 
-        public Ff7BattleGuestAttackUpdate Advance(long hostTick)
+        public virtual Ff7BattleGuestAttackUpdate Advance(long hostTick)
         {
             HostTick = hostTick;
             if (published < Prepared.Count)
@@ -428,5 +491,39 @@ public sealed class Ff7GuestGroupMagicTests
         {
             HostTick = hostTick;
         }
+    }
+
+    private sealed class DeferredCompositeProbe(Guid encounter) : GroupProbe(encounter, false, false, false, false), IFf7BattleGuestCompositeActions
+    {
+        public TestPreparation Transaction { get; } = new();
+        public TaskCompletionSource<string?> Proof { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public IFf7BattleGuestPreparationTransaction BeginCompositePreparation(ushort ability) => Transaction;
+        public Ff7BattleGuestCompositeAction DescribeCompositeAction(ushort ability) => new([new(DescribeMagic(ability))]);
+        public string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts) => throw new InvalidOperationException("The test requires the deferred path.");
+        public Task<string?> PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts) => Proof.Task;
+
+        public void PrepareComposite(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts)
+        {
+            PrepareGroup(contacts.Select(contact => contact.HitDescription).ToArray());
+        }
+
+        public override Ff7BattleGuestAttackUpdate Advance(long hostTick)
+        {
+            Ff7BattleGuestAttackUpdate update = base.Advance(hostTick);
+            return update with { GroupHits = [], CompositeContacts = update.GroupHits.Select(hit => Prepared.ToList().IndexOf(hit)).ToArray() };
+        }
+    }
+
+    private sealed class TestPreparation : IFf7BattleGuestDeferredPreparationTransaction
+    {
+        public bool Suspended { get; private set; }
+        public bool Committed { get; private set; }
+        public bool Disposed { get; private set; }
+        public bool CanResume => Suspended;
+
+        public void Suspend() => Suspended = true;
+        public void Resume() => Suspended = false;
+        public void Commit() => Committed = true;
+        public void Dispose() => Disposed = true;
     }
 }

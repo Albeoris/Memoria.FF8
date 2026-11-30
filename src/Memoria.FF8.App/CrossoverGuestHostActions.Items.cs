@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
@@ -29,6 +30,22 @@ internal sealed partial class CrossoverGuestHostActions
     {
         BattleNativeAction original = OriginalItem(item);
         return OriginItemUnsupportedReason(original) ?? ItemOriginStatusUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target);
+    }
+
+    public string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target) => ItemTargetUnsupportedReason(item, target, prioritize: false);
+
+    public bool IsItemTargetCapabilityPending(ushort item, Ff7BattleGuestAttackTarget target) => ItemTargetUnsupportedReason(item, target, prioritize: false) == CapabilityPreparing;
+
+    public void PrioritizeItemTargetCapability(ushort item, Ff7BattleGuestAttackTarget target)
+    {
+        _ = ItemTargetUnsupportedReason(item, target, prioritize: true);
+    }
+
+    private string? ItemTargetUnsupportedReason(ushort item, Ff7BattleGuestAttackTarget target, bool prioritize)
+    {
+        BattleNativeAction original = OriginalItem(item);
+        return OriginItemUnsupportedReason(original) ?? TargetSelectionUnsupportedReason(original.TargetFlags!.Value, target.Slot) ?? ItemOriginStatusUnsupportedReason(original, target.Slot) ??
+            PresentationUnsupportedReason(original, CrossoverGuestAbilityCatalog.Key(4, item), target.Slot, prioritize);
     }
 
     public string? ItemUnsupportedReason(ushort item)
@@ -171,6 +188,23 @@ internal sealed partial class CrossoverGuestHostActions
         prepared = value;
     }
 
+    public Task<string?>? PrepareItemUnsupportedReasonAsync(Ff7BattleGuestPhysicalHit prepared)
+    {
+        if (capabilityPreparation is null || attack.Visual is not { } visual || roster.Guests.Any(guest => encounter.GuestAt(guest.HostSlot)?.ProcessActive == true))
+        {
+            return null;
+        }
+        Ff7BattleGuestPreparedContact receipt = prepared.PreparedContact ?? throw new InvalidDataException("The native action requires its prepared host contact.");
+        Ff7BattleGuestInvocation invocation = receipt.Invocation;
+        BattleNativeAction original = OriginalItem(invocation.GuestAbility);
+        if (SourceStatusTargetUnsupportedReason(original, invocation.TargetSlot) is { } unsupported)
+        {
+            return Task.FromResult<string?>(unsupported);
+        }
+        ImmutableArray<CrossoverNativeMagicTarget> targets = [new(invocation.TargetSlot, PreparedPresentationContact(original, receipt, ReadPresentationOwner(invocation.TargetSlot)))];
+        return ScheduleDispatchProbe(original, visual.Model, targets, targets, allowSingleTargetGeometry: true, publish: reason => RecordPreparedRejection(original, invocation, item: true, reason));
+    }
+
     private BattleNativeAction OriginalItem(ushort item)
     {
         return assets.NativeActions.SingleOrDefault(action => action.Command == 4 && action.ActionId == item) ?? throw new InvalidDataException("The selected source inventory item has no original battle action record.");
@@ -185,10 +219,7 @@ internal sealed partial class CrossoverGuestHostActions
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(source.Position), source.Yaw);
         NativeBattleGraphicsModel model = attack.Visual?.Model ?? throw new InvalidDataException("The guest item has no loaded original caster.");
         BattleNativeAction original = OriginalItem(invocation.GuestAbility);
-        byte flags = PreparedContactFlags(original, receipt);
-        byte healing = receipt.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0;
-        NativeBattleContactPresentation contactPresentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, healing, original.AttackType, false);
-        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(ReadPresentationOwner(target.Slot), contactPresentation.Sequence, contactPresentation.Flags2, contactPresentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0);
+        NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(target.Slot));
         CrossoverNativeMagicPresentationState program = fireProgram.Begin(model, target.Slot, encounter.CrtRandom, contact, original, encounter.GlobalRandom, CreateArena(placement));
         encounter.Items = inventory.Complete(ActorSlot, target.Slot, invocation.GuestAbility, refund: false);
         BattlePresentationCallbackStep clock = BattlePresentationTiming.Advance(0, false, TimeSpan.FromTicks(HostTime(invocation.StartedAt)));

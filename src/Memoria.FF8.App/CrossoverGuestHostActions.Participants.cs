@@ -37,10 +37,20 @@ internal sealed partial class CrossoverGuestHostActions
             CrossoverNativeForeignTarget foreign = ReadAbilityForeign(placement, slot);
             return foreign.ToActor(owner) with { ReadGeometry = () => foreign.Anchors };
         }
+        return BuildPresentationParticipantFallback(slot, owner, placement, () => placement.ResolvePosition(host.GuestEffectTargetBone(slot, 0)));
+    }
+
+    private NativeBattleForeignActor CapturePresentationParticipantFallback(int slot, BattleModelOwner owner, CrossoverGunbladeHostPlacement placement)
+    {
+        return BuildPresentationParticipantFallback(slot, owner, placement, CaptureProbeValue(() => placement.ResolvePosition(host.GuestEffectTargetBone(slot, 0))));
+    }
+
+    private NativeBattleForeignActor BuildPresentationParticipantFallback(int slot, BattleModelOwner owner, CrossoverGunbladeHostPlacement placement, Func<NativeBattleVector> readRoot)
+    {
         NativeBattleModuleAnchor anchor = ReadAbilityAnchor(placement, slot);
         NativeBattleVector impact = new(anchor.X, anchor.Y, anchor.Z);
         bool canReact = host.CanPresentGuestReaction(slot);
-        return new(owner, ReadAbilityTransform(placement, slot), anchor, (selector, fraction) => CrossoverNativeForeignTarget.ReadSemanticBone(selector, fraction, impact, () => placement.ResolvePosition(host.GuestEffectTargetBone(slot, 0))))
+        return new(owner, ReadAbilityTransform(placement, slot), anchor, (selector, fraction) => CrossoverNativeForeignTarget.ReadSemanticBone(selector, fraction, impact, readRoot))
         {
             CanReact = canReact,
             AtStandingPose = canReact ? host.IsGuestTargetStanding(slot) : null

@@ -35,11 +35,19 @@ public interface IFf7BattleGuestPreparationTransaction : IDisposable
     void Commit();
 }
 
+public interface IFf7BattleGuestDeferredPreparationTransaction : IFf7BattleGuestPreparationTransaction
+{
+    bool CanResume { get; }
+    void Suspend();
+    void Resume();
+}
+
 /// <summary>Supplies an origin program and consumes host-prepared contacts without selecting targets or resolving damage in presentation callbacks.</summary>
 public interface IFf7BattleGuestCompositeActions
 {
     IFf7BattleGuestPreparationTransaction? BeginCompositePreparation(ushort ability) => null;
     Ff7BattleGuestCompositeAction? DescribeCompositeAction(ushort ability);
     string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts);
+    Task<string?>? PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts) => null;
     void PrepareComposite(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts);
 }

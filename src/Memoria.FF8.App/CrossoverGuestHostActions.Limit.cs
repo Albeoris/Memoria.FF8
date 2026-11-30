@@ -30,14 +30,14 @@ internal sealed partial class CrossoverGuestHostActions
     public CrossoverNativeRenzokukenTrigger? RenzokukenTrigger => limit?.Program.Trigger;
     public bool SupportsLimit(Ff7BattleGuestAttackTarget target) => LimitTargetUnsupportedReason(target) is null;
 
-    public string? LimitTargetUnsupportedReason(Ff7BattleGuestAttackTarget target)
+    public string? LimitTargetUnsupportedReason(Ff7BattleGuestAttackTarget target, bool prioritize = false)
     {
         if (!attack.Supports(target) || limitSelection is not { Crisis: > 0 } selection)
         {
             return "The original Limit source or selected target is not ready.";
         }
         _ = selection.Select(kit.FinisherFlags, out CrossoverNativeRenzokukenPlan plan);
-        return plan.Finisher is not byte finisher ? null : PresentationUnsupportedReason(SelectedFinisherAction(finisher), CrossoverGuestAbilityCatalog.Key(249, finisher), target.Slot);
+        return plan.Finisher is not byte finisher ? null : PresentationUnsupportedReason(SelectedFinisherAction(finisher), CrossoverGuestAbilityCatalog.Key(249, finisher), target.Slot, prioritize);
     }
 
     public Action? PrepareLimitReady(long hostTick, Ff7BattleAiActor source, int deadParty)

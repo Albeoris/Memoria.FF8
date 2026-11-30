@@ -162,9 +162,17 @@ public sealed partial class Ff7BattleSession
 
     private bool IsGuestVitalsSlot(int slot) => GetGuestBinding(slot) is not null;
 
-    private Ff7BattleGuestVitalsBinding? GetGuestBinding(int slot) => GetGuestSlotState(slot)?.Binding;
+    private Ff7BattleGuestVitalsBinding? GetGuestBinding(int slot)
+    {
+        return FindGuestSlotState(slot)?.Binding ?? (state.GuestVitals is { } binding && binding.HostSlot == slot ? binding : null);
+    }
 
     private Ff7BattleGuestSlotState? GetGuestSlotState(int slot)
+    {
+        return FindGuestSlotState(slot) ?? (state.GuestVitals is { } binding && binding.HostSlot == slot ? new(binding, state.GuestProjection, state.GuestBaseDexterity, state.GuestLimitReadyAt) : null);
+    }
+
+    private Ff7BattleGuestSlotState? FindGuestSlotState(int slot)
     {
         if (state.GuestSlots is { } guests)
         {
@@ -176,7 +184,7 @@ public sealed partial class Ff7BattleSession
                 }
             }
         }
-        return state.GuestVitals is { } binding && binding.HostSlot == slot ? new(binding, state.GuestProjection, state.GuestBaseDexterity, state.GuestLimitReadyAt) : null;
+        return null;
     }
 
     private void SetGuestSlotState(Ff7BattleGuestSlotState guest)

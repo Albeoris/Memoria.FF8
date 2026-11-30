@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Reflection;
 using System.Text.Json;
 using Memoria.FF7.Formats;
@@ -8,6 +9,182 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7GuestCommandMenuCacheTests
 {
+    [Fact]
+    public void NativePlayerMenuReusesItsReadOnlyViewAndRefreshesInPlaceChangesBeforeSubmission()
+    {
+        using Fixture fixture = new(bindGuest: false);
+        Ff7BattleSession battle = fixture.Battle;
+        IReadOnlyList<Ff7BattleCommandOption> menu = battle.PlayerMenuCommands(0);
+        Assert.Equal(2, Assert.Single(menu, option => option.Command == Ff7BattleCommand.Item && option.Argument == 0).Cost);
+        Assert.NotEqual(0, Assert.Single(menu, option => option.Command == Ff7BattleCommand.Attack).ValidTargets & (1 << 4));
+        battle.PlayerMenuCommands(0);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        bool reused = true;
+        for (int i = 0; i < 256; i++)
+        {
+            reused &= ReferenceEquals(menu, battle.PlayerMenuCommands(0));
+        }
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        Assert.True(reused);
+        Assert.Equal(0, allocated);
+        Assert.True(((IList<Ff7BattleCommandOption>)menu).IsReadOnly);
+
+        fixture.State.Inventory[0] = new(0, 3);
+        IReadOnlyList<Ff7BattleCommandOption> updated = battle.PlayerMenuCommands(0);
+        Assert.Equal(3, Assert.Single(updated, option => option.Command == Ff7BattleCommand.Item && option.Argument == 0).Cost);
+        Assert.Equal(2, Assert.Single(menu, option => option.Command == Ff7BattleCommand.Item && option.Argument == 0).Cost);
+        fixture.ChangeActor(4, actor => actor with { Actor = actor.Actor with { HitPoints = 0, Statuses = 1 } });
+        Assert.False(battle.Submit(0, Ff7BattleCommand.Attack, 0, 1 << 4));
+        Assert.DoesNotContain(battle.PlayerMenuCommands(0), option => option.Command == Ff7BattleCommand.Attack && (option.ValidTargets & (1 << 4)) != 0);
+        fixture.ChangeActor(4, actor => actor with { Actor = actor.Actor with { HitPoints = 100, Statuses = 0 } });
+        Assert.NotEqual(0, Assert.Single(battle.PlayerMenuCommands(0), option => option.Command == Ff7BattleCommand.Attack).ValidTargets & (1 << 4));
+        Assert.True(battle.Submit(0, Ff7BattleCommand.Attack, 0, 1 << 4));
+        Assert.Empty(battle.PlayerMenuCommands(0));
+    }
+
+    [Fact]
+    public void PlayerMenuRetainsGuestUnsupportedOptionsAcrossAutomaticQueries()
+    {
+        using Fixture fixture = new();
+        fixture.ChangeActor(0, actor => actor with { Actor = actor.Actor with { Statuses = 0x80 } });
+        IReadOnlyList<Ff7BattleCommandOption> player = fixture.Battle.PlayerMenuCommands(0);
+        Ff7BattleCommandOption unsupported = Ability(player);
+        Assert.Equal("The character's current status prevents using this ability.", unsupported.UnsupportedReason);
+        Assert.Same(unsupported, Ability(fixture.Battle.Commands(0)));
+        fixture.Battle.AutoPlayCommands(0);
+        Assert.Same(player, fixture.Battle.PlayerMenuCommands(0));
+        fixture.Guest.StateToken = new();
+        Assert.NotSame(player, fixture.Battle.PlayerMenuCommands(0));
+    }
+
+    [Fact]
+    public void LiveLearnedLimitBytesInvalidateTheNativeMenuAndSubmission()
+    {
+        using Fixture fixture = new(bindGuest: false);
+        var characters = (Ff7CharacterState?[])typeof(Ff7BattleSession).GetField("characters", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Battle)!;
+        byte[] record = characters[0]!.NativeRecord;
+        record[14] = 1;
+        record[34] = 1;
+        fixture.ChangeActor(0, actor => actor with { LimitGauge = byte.MaxValue });
+        IReadOnlyList<Ff7BattleCommandOption> learned = fixture.Battle.PlayerMenuCommands(0);
+        Assert.Equal((ushort)0x80, Assert.Single(learned, option => option.Command == Ff7BattleCommand.Limit).Argument);
+        record[34] = 0;
+        Assert.DoesNotContain(fixture.Battle.PlayerMenuCommands(0), option => option.Command == Ff7BattleCommand.Limit);
+        Assert.False(fixture.Battle.Submit(0, Ff7BattleCommand.Limit, 0x80, 1 << 4));
+    }
+
+    [Fact]
+    public void LiveEquipmentRebuildsTheSpellSummonAndCommandGrantCatalogs()
+    {
+        using Fixture fixture = new(bindGuest: false);
+        Ff7BattleSession battle = fixture.Battle;
+        var characters = (Ff7CharacterState?[])typeof(Ff7BattleSession).GetField("characters", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(battle)!;
+        byte[] record = characters[0]!.NativeRecord;
+        byte[] equipped = record.AsSpan(64, 64).ToArray();
+        IReadOnlyList<Ff7BattleCommandOption> initial = battle.PlayerMenuCommands(0);
+        Ff7BattleCommandOption spell = initial.First(option => option.Command == Ff7BattleCommand.Magic);
+        Assert.DoesNotContain(initial, option => option.Command == Ff7BattleCommand.Summon);
+        Assert.DoesNotContain(battle.NativeCommandGrants(0), grant => grant.Command == (byte)Ff7BattleCommand.Sense);
+
+        ReadOnlyMemory<byte> nativeMateria = fixture.Kernel.Single(section => section.Type == 8).Data;
+        int Materia(int category, int first)
+        {
+            return Enumerable.Range(0, nativeMateria.Length / 20).First(id => (nativeMateria.Span[id * 20 + 13] & 15) == category && nativeMateria.Span[id * 20 + 14] == first);
+        }
+        record.AsSpan(64, 64).Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), checked((uint)Materia(6, (int)Ff7BattleCommand.Sense)));
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(68), checked((uint)Materia(11, 0x38)));
+        IReadOnlyList<Ff7BattleCommandOption> changed = battle.PlayerMenuCommands(0);
+        Assert.DoesNotContain(changed, option => option.Command == Ff7BattleCommand.Magic);
+        Assert.Contains(changed, option => option.Command == Ff7BattleCommand.Sense);
+        Assert.Contains(changed, option => option.Command == Ff7BattleCommand.Summon && option.Argument == 0x38 && option.RemainingUses == 1);
+        ushort spellTarget = checked((ushort)(spell.ValidTargets & -spell.ValidTargets));
+        Assert.False(battle.Submit(0, Ff7BattleCommand.Magic, spell.Argument, spellTarget));
+
+        equipped.CopyTo(record, 64);
+        Assert.Equal(initial, battle.PlayerMenuCommands(0));
+        Assert.DoesNotContain(battle.NativeCommandGrants(0), grant => grant.Command == (byte)Ff7BattleCommand.Sense);
+    }
+
+    [Fact]
+    public void PendingGuestTargetsAreDisplayedWithoutAdmissionOrSpendingAndRefreshOnPublication()
+    {
+        using Fixture fixture = new();
+        fixture.Guest.CapabilityPending = true;
+        Ff7BattleSession battle = fixture.Battle;
+        byte[] before = JsonSerializer.SerializeToUtf8Bytes(battle.Capture());
+        IReadOnlyList<Ff7BattleCommandOption> menu = battle.PlayerMenuCommands(0);
+        Ff7BattleCommandOption option = Ability(menu);
+        Assert.True(option.CapabilityPending);
+        Assert.Null(option.UnsupportedReason);
+        Assert.NotEqual(0, option.CandidateTargets!.Value & (1 << 4));
+        Assert.Equal(0, option.ValidTargets);
+        Assert.True(battle.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, 1, 4));
+        Assert.False(battle.Submit(0, Ff7BattleCommand.Magic, 1, 1 << 4));
+        Assert.Same(menu, battle.PlayerMenuCommands(0));
+        Assert.Equal(before, JsonSerializer.SerializeToUtf8Bytes(battle.Capture()));
+        Assert.Equal(4, fixture.Guest.MagicStock(1));
+
+        fixture.Guest.CapabilityPending = false;
+        fixture.Guest.StateToken = new();
+        Assert.False(Ability(battle.PlayerMenuCommands(0)).CapabilityPending);
+        Assert.False(battle.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, 1, 4));
+        Assert.True(battle.Submit(0, Ff7BattleCommand.Magic, 1, 1 << 4));
+        Assert.False(battle.Submit(0, Ff7BattleCommand.Magic, 1, 1 << 4));
+        Assert.Single(battle.Capture().Queue.Ready, command => command is { GuestAttack: true, GuestAbility: 1 });
+    }
+
+    [Fact]
+    public void ReplacingTheGuestProviderInvalidatesTheMenuEvenWhenItsTokenIsUnchanged()
+    {
+        using Fixture fixture = new();
+        IReadOnlyList<Ff7BattleCommandOption> menu = fixture.Battle.PlayerMenuCommands(0);
+        Probe replacement = new(fixture.Guest.EncounterId) { StateToken = fixture.Guest.StateToken, AllowTarget = false };
+        var providers = (IFf7BattleGuestAttack?[])typeof(Ff7BattleSession).GetField("guestAttacks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Battle)!;
+        providers[0] = replacement;
+        IReadOnlyList<Ff7BattleCommandOption> updated = fixture.Battle.PlayerMenuCommands(0);
+        Assert.NotSame(menu, updated);
+        Assert.NotEqual(0, Ability(menu).ValidTargets);
+        Assert.Equal(0, Ability(updated).ValidTargets);
+        Assert.False(fixture.Battle.Submit(0, Ff7BattleCommand.Magic, 1, 1 << 4));
+    }
+
+    [Fact]
+    public void LoadedAttackRowsPreserveQueuedResolvedAndSpecialRecordSelection()
+    {
+        using Fixture fixture = new(bindGuest: false);
+        Ff7BattleSession battle = fixture.Battle;
+        MethodInfo lookup = typeof(Ff7BattleSession).GetMethod("ReadCommandAttack", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Type role = lookup.GetParameters()[1].ParameterType;
+        Ff7BattleAttack? Read(Ff7BattleQueuedCommand command, string selection)
+        {
+            return (Ff7BattleAttack?)lookup.Invoke(battle, [command, Enum.Parse(role, selection)]);
+        }
+        Ff7BattleAttack NativeKernel(int index)
+        {
+            return Ff7BattleAttack.Read(fixture.Kernel[1].Data.Span.Slice(index * Ff7BattleAttack.RecordSize, Ff7BattleAttack.RecordSize));
+        }
+
+        Ff7BattleQueuedCommand spell = new(2, 0, (byte)Ff7BattleCommand.Magic, 0, 0x30, AttackId: 1);
+        Assert.NotEqual(NativeKernel(0), NativeKernel(1));
+        Assert.Equal(NativeKernel(0), Read(spell, "Queued"));
+        Assert.Equal(NativeKernel(1), Read(spell, "ResolvedImpact"));
+        Assert.Same(Read(spell, "Queued"), Read(spell, "Damage"));
+        Assert.Same(Read(spell, "ResolvedImpact"), Read(spell with { Argument = 1 }, "Queued"));
+        Ff7BattleQueuedCommand summon = spell with { CommandId = (byte)Ff7BattleCommand.Summon, Argument = 0x38, AttackId = 0x39 };
+        Assert.Equal(NativeKernel(0x38), Read(summon, "Queued"));
+        Assert.Equal(NativeKernel(0x39), Read(summon, "ResolvedImpact"));
+        Assert.Equal(NativeKernel(0x48), Read(spell with { CommandId = (byte)Ff7BattleCommand.EnemySkill }, "ResolvedImpact"));
+        SceneBattleAttack enemy = battle.Data.Attacks.First();
+        Assert.Same(enemy.Data, Read(spell with { CommandId = 0x20, Argument = checked((ushort)enemy.Slot), AttackId = enemy.Id }, "Queued"));
+        Assert.Equal(Ff7NativeBattleActionResolver.ReadItem(0, fixture.Kernel), Read(spell with { CommandId = (byte)Ff7BattleCommand.Item }, "Damage"));
+        Assert.Same(fixture.Limits[0], Read(spell with { CommandId = (byte)Ff7BattleCommand.Limit, Argument = 0x80 }, "Queued"));
+        Assert.Null(Read(spell with { CommandId = (byte)Ff7BattleCommand.Attack }, "Queued"));
+        Assert.IsType<ArgumentOutOfRangeException>(Assert.Throws<TargetInvocationException>(() => Read(spell with { Argument = ushort.MaxValue }, "Queued")).InnerException);
+        Assert.Null(Read(spell with { CommandId = (byte)Ff7BattleCommand.Item, Argument = 128 }, "Queued"));
+        Assert.Equal("FFVII action references a non-battle item.", Assert.IsType<InvalidDataException>(Assert.Throws<TargetInvocationException>(() => Read(spell with { CommandId = (byte)Ff7BattleCommand.Item, Argument = 128 }, "Damage")).InnerException).Message);
+    }
+
     [Fact]
     public void ManualOffensiveSelectionAfterAutomaticQueryFallsBackToFullValidation()
     {
@@ -284,6 +461,8 @@ public sealed class Ff7GuestCommandMenuCacheTests
         private readonly LgpArchive magic;
 
         public Ff7BattleSession Battle { get; }
+        public IReadOnlyList<KernelSection> Kernel { get; }
+        public IReadOnlyList<Ff7BattleAttack> Limits { get; }
         public Probe Guest { get; }
         public Ff7BattleSnapshot State
         {
@@ -291,36 +470,43 @@ public sealed class Ff7GuestCommandMenuCacheTests
             set => StateField.SetValue(Battle, value);
         }
 
-        public Fixture(bool doubleCast = false)
+        public Fixture(bool doubleCast = false, bool bindGuest = true)
         {
             string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
             Assert.SkipUnless(!string.IsNullOrWhiteSpace(directory), "Select the installed original FFVII resources.");
             Ff7Installation installation = Ff7Installation.Discover(directory!);
             original = Ff7Session.NewGame(installation);
-            IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+            Kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+            Limits = Ff7PcExecutableData.LoadBattleLimits(installation);
             Ff7PcExecutableData executable = Ff7PcExecutableData.Load(installation);
             SceneFormation formation = SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path)).Single(item => item.FormationId == 300);
             archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
             magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
             Ff7BattleAnimationResources animations = new(archive, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
-            Ff7BattleSession initial = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, animations: animations);
+            Ff7BattleSession initial = new(formation, original.Progress, Kernel, executable.NativeMateriaStatModifiers, 1, animations: animations, limits: Limits);
             Guid encounter = Guid.NewGuid();
-            initial.BindGuestVitals(new(encounter, new('A', 64), 0, 0, 0, 0, 486, 486, 6, 14, 24, 17) { OriginBattleStatuses = doubleCast ? 0x20000u : 0 });
+            if (bindGuest)
+            {
+                initial.BindGuestVitals(new(encounter, new('A', 64), 0, 0, 0, 0, 486, 486, 6, 14, 24, 17) { OriginBattleStatuses = doubleCast ? 0x20000u : 0 });
+            }
             Ff7BattleSnapshot snapshot = initial.Capture();
             Ff7InventorySlot[] inventory = [new(0, 2)];
             snapshot = snapshot with
             {
                 Intro = null,
                 Inventory = inventory,
-                Economy = snapshot.Economy! with { Inventory = Ff7NativeBattleInventory.Create(inventory, kernel) },
+                Economy = snapshot.Economy! with { Inventory = Ff7NativeBattleInventory.Create(inventory, Kernel) },
                 Actors = snapshot.Actors.Select(actor => actor with { Gauge = actor.Actor.Slot == 0 ? ushort.MaxValue : (ushort)0, AwaitingTurn = actor.Actor.Slot == 0 }).ToArray()
             };
-            Battle = new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations);
+            Battle = new(formation, original.Progress, Kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations, limits: Limits);
             // Exercise defensive copying of a mutable host input after validating the guest save contract.
             ChangeActor(0, actor => actor with { AllUses = new() { [42] = 1 } });
             ChangeActor(4, actor => actor with { Actor = actor.Actor with { HitPoints = 100, MaxHitPoints = 100, MagicPoints = 10, MaxMagicPoints = 10, Statuses = 0, Conditions = actor.Actor.Conditions | 8u } });
             Guest = new(encounter);
-            Battle.BindGuestAttack(Guest);
+            if (bindGuest)
+            {
+                Battle.BindGuestAttack(Guest);
+            }
             Assert.Equal(0, Battle.ReadyPlayer);
         }
 
@@ -353,6 +539,7 @@ public sealed class Ff7GuestCommandMenuCacheTests
         public bool OriginItems { get; set; }
         public object? StateToken { get; set; } = new();
         public bool AllowTarget { get; set; } = true;
+        public bool CapabilityPending { get; set; }
         public bool RefreshTokenOnSupport { get; set; }
         public int AbilityReads { get; private set; }
         public int FullCatalogReads { get; private set; }
@@ -379,13 +566,18 @@ public sealed class Ff7GuestCommandMenuCacheTests
             {
                 return [new(Ff7BattleCommand.Magic, 1, "Offensive", 0x12, 4), new(Ff7BattleCommand.Magic, 2, "Healing", 0x10, 4), new(Ff7BattleCommand.Magic, 3, "Revival", 0, 4) { CanTargetDead = true }];
             }
-            return [new(Ff7BattleCommand.Magic, 1, "Ability", Recovery ? (byte)0x10 : (byte)0x12, 4)];
+            return [new(Ff7BattleCommand.Magic, 1, "Ability", Recovery ? (byte)0x10 : (byte)0x12, 4) { CapabilityPending = CapabilityPending }];
         }
 
         public IReadOnlyList<Ff7BattleGuestAbility> ReadAutoPlayAbilities() => ReadAbilityCatalog().Where(ability => Ff7BattleSession.ClassifyRecovery(DescribeMagic(ability.Ability).Attack) != Ff7BattleRecoveryKind.None).ToArray();
         public Ff7BattleGuestAbility? ReadAbility(Ff7BattleCommand command, ushort ability) => ReadAbilityCatalog().SingleOrDefault(choice => choice.Command == command && choice.Ability == ability);
 
         public bool Supports(Ff7BattleGuestAttackTarget target) => target.Native is not null;
+
+        public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
+        {
+            return CapabilityPending && command == Ff7BattleCommand.Magic && ability == 1 && target.Slot == 4;
+        }
 
         public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
         {
@@ -399,7 +591,7 @@ public sealed class Ff7GuestCommandMenuCacheTests
             {
                 return AllowTarget && (ability == 3 ? target.Slot < 3 && target.Actor.HitPoints == 0 : ability == 2 ? target.Slot < 3 && target.Actor.HitPoints > 0 : target.Slot == 4 && target.Actor.MagicPoints > 0);
             }
-            return AllowTarget && (Recovery ? target.Slot == 0 && target.Actor.HitPoints > 0 : target.Slot == 4 && target.Actor.MagicPoints > 0);
+            return !CapabilityPending && AllowTarget && (Recovery ? target.Slot == 0 && target.Actor.HitPoints > 0 : target.Slot == 4 && target.Actor.MagicPoints > 0);
         }
 
         public int MagicStock(ushort ability) => 4;

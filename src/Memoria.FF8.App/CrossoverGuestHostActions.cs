@@ -185,6 +185,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             throw new InvalidOperationException("The guest already has a host geometry owner.");
         }
         readForeignGeometry = geometry;
+        InvalidatePreparedCapabilities();
         capabilityVersion++;
     }
 

@@ -229,14 +229,6 @@ public sealed partial class Ff7BattleSession
         {
             return new(ushort.MaxValue, ushort.MaxValue);
         }
-        Ff7BattleAttack? attack = command.CommandId switch
-        {
-            0x20 => Data.Attacks.Single(attack => attack.Slot == command.Argument && attack.Id == command.AttackId).Data,
-            (byte)Ff7BattleCommand.Magic or (byte)Ff7BattleCommand.Summon => ReadKernelAttack(command.Argument),
-            (byte)Ff7BattleCommand.EnemySkill => ReadKernelAttack(0x48 + command.Argument),
-            (byte)Ff7BattleCommand.Limit => limits[command.Argument - 0x80],
-            _ => null
-        };
         if (command.CommandId == (byte)Ff7BattleCommand.Item)
         {
             return Ff7NativeBattleCamera.SelectItem(kernel[4].Data.Span.Slice(command.Argument * 28, 28));
@@ -246,6 +238,7 @@ public sealed partial class Ff7BattleSession
             int weapon = characters[command.ActorSlot]!.NativeRecord[28];
             return Ff7NativeBattleCamera.SelectWeapon(kernel[5].Data.Span.Slice(weapon * 44, 44));
         }
+        Ff7BattleAttack? attack = ReadCommandAttack(command, AttackRecordSelection.Queued);
         if (attack is null)
         {
             return new(ushort.MaxValue, ushort.MaxValue);

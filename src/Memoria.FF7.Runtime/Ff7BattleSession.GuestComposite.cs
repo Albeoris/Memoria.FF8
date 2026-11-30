@@ -5,6 +5,17 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7BattleSession
 {
     public ImmutableArray<Ff7BattleGuestCompositeContact> PresentedGuestContacts { get; private set; } = [];
+    private DeferredGuestDispatch? deferredGuestDispatch;
+    private DeferredGuestTarget? deferredGuestTarget;
+    private Ff7BattleCommandQueueState? reservedGuestQueue;
+    public int? GuestDispatchPreparationSlot { get; private set; }
+
+    private bool HasReservedGuestDispatch => deferredGuestDispatch is not null || deferredGuestTarget is not null;
+
+    private sealed record DeferredGuestTarget(Func<bool> Pending, Action Retry, Action? Cancel = null);
+
+    private sealed record DeferredGuestDispatch(Task<string?> Proof, Action<string?> Finish, IFf7BattleGuestDeferredPreparationTransaction? Preparation,
+        Ff7BattleActorState[] Actors, Ff7BattleRngState Random, Action Restart, Action? Cancel = null);
 
     private void DispatchGuestCompositeAction(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, IFf7BattleGuestCompositeActions composite, Ff7BattleGuestCompositeAction program, Ff7BattleGuestInvocation invocation, bool groupPublication = false, Ff7BattleGuestContinuationState? continuation = null)
     {
@@ -22,76 +33,178 @@ public sealed partial class Ff7BattleSession
             RejectGuestAbility(command, "The origin action has an unsupported contact schedule.");
             return;
         }
-        using IFf7BattleGuestPreparationTransaction? preparation = composite.BeginCompositePreparation(command.GuestAbility);
-        Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, random.Capture());
-        if (!magic.PrepareSource(command.GuestAbility, candidateRandom.NextByte, out string? failure))
+        IFf7BattleGuestPreparationTransaction? preparation = composite.BeginCompositePreparation(command.GuestAbility);
+        try
         {
-            random.Adopt(candidateRandom);
-            state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, failure ?? "The source action failed.") };
-            FinishTurn(command.ActorSlot);
-            return;
-        }
-        program = composite.DescribeCompositeAction(command.GuestAbility) ?? throw new InvalidDataException("The prepared source lost its composite action description.");
-        if (program.Phases.Count == 0 || program.Phases.Any(phase => phase is null || phase.Repetitions is < 1 or > 255 || !Enum.IsDefined(phase.TargetPolicy)))
-        {
-            throw new InvalidDataException("The prepared source changed to an invalid contact schedule.");
-        }
-        List<ushort> pools = [];
-        foreach (Ff7BattleGuestCompositePhase phase in program.Phases)
-        {
-            ValidateGuestMagic(command.GuestAbility, phase.Description);
-            ushort mask = phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.Source ? (ushort)(1 << command.ActorSlot) : command.TargetMask;
-            if (phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.RandomSelected)
+            Ff7BattleRngState randomBefore = random.Capture();
+            Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, randomBefore);
+            if (!magic.PrepareSource(command.GuestAbility, candidateRandom.NextByte, out string? failure))
             {
-                ushort sides = (ushort)(((mask & 7) != 0 ? 7 : 0) | ((mask & 0x3F0) != 0 ? 0x3F0 : 0));
-                mask = Mask(state.Actors.Where(actor => (sides & (1 << actor.Actor.Slot)) != 0 && GuestMagicTargetIsLegal(guest, command.GuestAbility, actor)));
-            }
-            if (mask == 0)
-            {
-                RejectGuestAbility(command, "The composite action has no eligible target pool.");
+                random.Adopt(candidateRandom);
+                state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, failure ?? "The source action failed.") };
+                FinishTurn(command.ActorSlot);
                 return;
             }
-            foreach (Ff7BattleActorState target in state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0))
+            program = composite.DescribeCompositeAction(command.GuestAbility) ?? throw new InvalidDataException("The prepared source lost its composite action description.");
+            if (program.Phases.Count == 0 || program.Phases.Any(phase => phase is null || phase.Repetitions is < 1 or > 255 || !Enum.IsDefined(phase.TargetPolicy)))
             {
-                if (continuation is null && guest is not IFf7BattleGuestAbilities && (!GuestMagicTargetIsLegal(guest, command.GuestAbility, target) || !SupportsGuestAbility(guest, command.GuestAbility, DescribeGuestTarget(target.Actor.Slot))))
+                throw new InvalidDataException("The prepared source changed to an invalid contact schedule.");
+            }
+            List<ushort> pools = [];
+            foreach (Ff7BattleGuestCompositePhase phase in program.Phases)
+            {
+                ValidateGuestMagic(command.GuestAbility, phase.Description);
+                ushort mask = phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.Source ? (ushort)(1 << command.ActorSlot) : command.TargetMask;
+                if (phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.RandomSelected)
                 {
-                    RejectGuestAbility(command, "The origin ability is unavailable for a selected target.");
+                    ushort sides = (ushort)(((mask & 7) != 0 ? 7 : 0) | ((mask & 0x3F0) != 0 ? 0x3F0 : 0));
+                    mask = Mask(state.Actors.Where(actor => (sides & (1 << actor.Actor.Slot)) != 0 && GuestMagicTargetIsLegal(guest, command.GuestAbility, actor)));
+                }
+                if (mask == 0)
+                {
+                    RejectGuestAbility(command, "The composite action has no eligible target pool.");
                     return;
                 }
-                if (continuation is null && GuestAbilityTargetUnsupportedReason(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, target.Actor.Slot) is { } unsupported)
+                foreach (Ff7BattleActorState target in state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0))
                 {
-                    RejectGuestAbility(command, unsupported);
-                    return;
+                    if (continuation is null && guest is not IFf7BattleGuestAbilities && (!GuestMagicTargetIsLegal(guest, command.GuestAbility, target) || !SupportsGuestAbility(guest, command.GuestAbility, DescribeGuestTarget(target.Actor.Slot))))
+                    {
+                        RejectGuestAbility(command, "The origin ability is unavailable for a selected target.");
+                        return;
+                    }
+                    int slot = target.Actor.Slot;
+                    if (continuation is null && IsGuestTargetCapabilityPending(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, slot))
+                    {
+                        PrioritizeGuestTargetCapability(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, slot);
+                        deferredGuestTarget = new(() => IsGuestTargetCapabilityPending(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, slot),
+                            () => DispatchGuestCompositeAction(command, guest, composite, program, GuestInvocation(command, Tick), groupPublication));
+                        return;
+                    }
+                    if (continuation is null && GuestAbilityTargetUnsupportedReason(command.ActorSlot, Ff7BattleCommand.Magic, command.GuestAbility, target.Actor.Slot) is { } unsupported)
+                    {
+                        RejectGuestAbility(command, unsupported);
+                        return;
+                    }
+                }
+                pools.Add(mask);
+            }
+            List<(int Phase, int Hit, ushort Targets)> schedule = [];
+            for (int phaseIndex = 0; phaseIndex < program.Phases.Count; phaseIndex++)
+            {
+                Ff7BattleGuestCompositePhase phase = program.Phases[phaseIndex];
+                for (int hit = 0; hit < phase.Repetitions; hit++)
+                {
+                    ushort selected = phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.RandomSelected ? Ff7NativeBattleTargets.ResolveNumericalPass(pools[phaseIndex], 0x80, 0, candidateRandom) : pools[phaseIndex];
+                    schedule.Add((phaseIndex, hit, selected));
                 }
             }
-            pools.Add(mask);
-        }
-        List<(int Phase, int Hit, ushort Targets)> schedule = [];
-        for (int phaseIndex = 0; phaseIndex < program.Phases.Count; phaseIndex++)
-        {
-            Ff7BattleGuestCompositePhase phase = program.Phases[phaseIndex];
-            for (int hit = 0; hit < phase.Repetitions; hit++)
+            ImmutableArray<Ff7BattleGuestCompositeContact> contacts = PrepareGuestCompositeContacts(command, invocation, program, schedule, candidateRandom);
+            if (contacts.Length is < 1 or > 255)
             {
-                ushort selected = phase.TargetPolicy == Ff7BattleGuestCompositeTargetPolicy.RandomSelected ? Ff7NativeBattleTargets.ResolveNumericalPass(pools[phaseIndex], 0x80, 0, candidateRandom) : pools[phaseIndex];
-                schedule.Add((phaseIndex, hit, selected));
+                RejectGuestAbility(command, "The composite action exceeds the origin contact packet capacity.");
+                return;
+            }
+            if (continuation is null && preparation is IFf7BattleGuestDeferredPreparationTransaction deferred && composite.PrepareCompositeUnsupportedReasonAsync(program, contacts) is { } proof)
+            {
+                if (proof.IsCompletedSuccessfully)
+                {
+                    Finish(proof.Result, preparation);
+                    return;
+                }
+                deferred.Suspend();
+                deferredGuestDispatch = new(proof, reason =>
+                {
+                    if (reason is null)
+                    {
+                        deferred.Resume();
+                        invocation = invocation with { StartedAt = Tick };
+                        contacts = contacts.Select(contact => contact with
+                        {
+                            HitDescription = contact.HitDescription with
+                            {
+                                PreparedContact = contact.HitDescription.PreparedContact! with
+                                {
+                                    Invocation = contact.HitDescription.PreparedContact!.Invocation with { StartedAt = Tick }
+                                }
+                            }
+                        }).ToImmutableArray();
+                    }
+                    Finish(reason, deferred);
+                }, deferred, (Ff7BattleActorState[])state.Actors.Clone(), randomBefore,
+                    () => DispatchGuestCompositeAction(command, guest, composite, program, GuestInvocation(command, Tick), groupPublication));
+                preparation = null;
+                return;
+            }
+            Finish(composite.PrepareCompositeUnsupportedReason(program, contacts), preparation);
+
+            void Finish(string? reason, IFf7BattleGuestPreparationTransaction? transaction)
+            {
+                if (reason is not null)
+                {
+                    RejectGuestAbility(command, reason);
+                    return;
+                }
+                composite.PrepareComposite(program, contacts);
+                guest.Begin(invocation, VisualPlacement(command.ActorSlot), DescribeGuestTarget(invocation.TargetSlot));
+                random.Adopt(candidateRandom);
+                transaction?.Commit();
+                state = state with { Action = new(command, Tick, -1) { GuestComposite = new(contacts) { GroupPublication = groupPublication }, GuestContinuation = continuation }, GuestAttackUsed = true };
             }
         }
-        ImmutableArray<Ff7BattleGuestCompositeContact> contacts = PrepareGuestCompositeContacts(command, invocation, program, schedule, candidateRandom);
-        if (contacts.Length is < 1 or > 255)
+        finally
         {
-            RejectGuestAbility(command, "The composite action exceeds the origin contact packet capacity.");
-            return;
+            preparation?.Dispose();
         }
-        if (composite.PrepareCompositeUnsupportedReason(program, contacts) is { } reason)
+    }
+
+    private bool ResumeGuestDispatch()
+    {
+        if (deferredGuestTarget is { } target)
         {
-            RejectGuestAbility(command, reason);
-            return;
+            if (Outcome == Ff7BattleOutcome.Fighting && target.Pending())
+            {
+                return false;
+            }
+            deferredGuestTarget = null;
+            if (Outcome == Ff7BattleOutcome.Fighting)
+            {
+                target.Retry();
+            }
+            else
+            {
+                target.Cancel?.Invoke();
+            }
+            return !HasReservedGuestDispatch;
         }
-        composite.PrepareComposite(program, contacts);
-        guest.Begin(invocation, VisualPlacement(command.ActorSlot), DescribeGuestTarget(invocation.TargetSlot));
-        random.Adopt(candidateRandom);
-        preparation?.Commit();
-        state = state with { Action = new(command, Tick, -1) { GuestComposite = new(contacts) { GroupPublication = groupPublication }, GuestContinuation = continuation }, GuestAttackUsed = true };
+        if (deferredGuestDispatch is not { } deferred || Outcome == Ff7BattleOutcome.Fighting && !deferred.Proof.IsCompleted)
+        {
+            return false;
+        }
+        deferredGuestDispatch = null;
+        bool restart = false;
+        using (deferred.Preparation)
+        {
+            if (Outcome == Ff7BattleOutcome.Fighting)
+            {
+                Ff7BattleRngState currentRandom = random.Capture();
+                restart = deferred.Preparation?.CanResume == false || !state.Actors.AsSpan().SequenceEqual(deferred.Actors) ||
+                    currentRandom.Stream != deferred.Random.Stream || currentRandom.WordCounter != deferred.Random.WordCounter ||
+                    currentRandom.CrtSeed != deferred.Random.CrtSeed || !currentRandom.Indices.AsSpan().SequenceEqual(deferred.Random.Indices);
+                if (!restart)
+                {
+                    deferred.Finish(deferred.Proof.GetAwaiter().GetResult());
+                }
+            }
+            else
+            {
+                deferred.Cancel?.Invoke();
+            }
+        }
+        if (restart)
+        {
+            deferred.Restart();
+        }
+        return deferredGuestDispatch is null;
     }
 
     private ImmutableArray<Ff7BattleGuestCompositeContact> PrepareGuestCompositeContacts(Ff7BattleQueuedCommand command, Ff7BattleGuestInvocation invocation, Ff7BattleGuestCompositeAction program, IReadOnlyList<(int Phase, int Hit, ushort Targets)> schedule, Ff7BattleRng candidateRandom)

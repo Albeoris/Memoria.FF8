@@ -1,0 +1,189 @@
+using System.Diagnostics;
+using Memoria.FF7.Events;
+using Memoria.FF7.Runtime;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
+using Microsoft.Xna.Framework.Input;
+using ButtonState = Microsoft.Xna.Framework.Input.ButtonState;
+
+namespace Memoria.FF8.App.Tests;
+
+[Collection("GPU rendering")]
+public sealed class CrossoverGuestMenuPerformanceTests
+{
+    private enum Stage { Field, Entry, Menu, Ability, Targets, Dispatch, Preparation, Contact, Done }
+
+    [Theory]
+    [InlineData(120, "Magic", 1)]
+    [InlineData(120, "GF", 65090)]
+    [InlineData(60, "Magic", 1)]
+    public void Cold_guest_menu_accepts_one_target_click_and_keeps_presenting(int fps, string category, int ability)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
+        string source = TestResources.FixturePath("App.Tests.CrossoverGuestMenuPerformanceTests.1");
+        string? ff7 = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(ff7), "Requires the original FFVII installation.");
+        CombinedSessionSave saved = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(source));
+        string directory = TestResources.ArtifactFile($"guest-menu-{fps}-{ability}");
+        Directory.CreateDirectory(directory);
+        const int width = 3440, height = 1440;
+        new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = fps, BattleFps = fps, VSync = false }.Save(new GlobalSettingsPaths(isolatedDirectory: directory).UiPreferencesPath);
+        LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, Ff7GameDirectory = ff7, MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), SettingsDirectory = directory, SavePath = Path.Combine(directory, "unused"), ControlDirectory = Path.Combine(directory, "control"), ControlExclusive = true, Width = width, Height = height, ResolutionSpecified = true, MuteAudio = true, ExitAfterSeconds = 90 };
+        MouseState mouse = default;
+        HostPhysicalInput input = new(true, () => true, () => default, () => default, () => mouse);
+        using RecreateGame game = new(options, GameSession.CreateColdProcess(), initialCrossover: saved, inputSource: input);
+        Stage stage = Stage.Field;
+        List<(Stage Stage, double Interval)> presents = new(4096);
+        long previous = 0;
+        long stageStart = 0;
+        long allocated = 0;
+        int frame = 0;
+        int clickFrame = -10;
+        int owner = -1;
+        int enemy = -1;
+        uint previousHitPoints = 0;
+        long acknowledged = 0;
+        long lastNativeTick = -1;
+        long lastNativeAdvance = 0;
+        double longestNativeHold = 0;
+
+        game.PresentedFrameObserver = (_, end, pacer, _) =>
+        {
+            if (stage == Stage.Done || game.ActiveFf7Scene is not { Session: { } session } scene)
+            {
+                return;
+            }
+            frame++;
+            if (frame == clickFrame + 2)
+            {
+                mouse = default;
+            }
+            if (stage == Stage.Field)
+            {
+                if (frame < fps)
+                {
+                    return;
+                }
+                Assert.Equal(width, game.GraphicsDevice.PresentationParameters.BackBufferWidth);
+                Assert.Equal(height, game.GraphicsDevice.PresentationParameters.BackBufferHeight);
+                Assert.Equal(fps, pacer.FrameLimit);
+                previous = stageStart = end;
+                allocated = GC.GetTotalAllocatedBytes();
+                stage = Stage.Entry;
+                session.SetFullCombatEnabled(true);
+                session.Host.StartEncounter(new(0x70001, 0, 7, 0, new FieldBattleCommand(33)), 0);
+                return;
+            }
+            Assert.Equal(fps, pacer.FrameLimit);
+            presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds));
+            previous = end;
+            Assert.True(Stopwatch.GetElapsedTime(stageStart, end) < TimeSpan.FromSeconds(45), $"Timed out waiting for {stage}.");
+            if (session.Battle is not { } battle)
+            {
+                return;
+            }
+            if (stage is Stage.Dispatch or Stage.Preparation or Stage.Contact)
+            {
+                Assert.Null(scene.BattleCommandRejectionReason);
+                if (battle.Tick != lastNativeTick)
+                {
+                    lastNativeTick = battle.Tick;
+                    lastNativeAdvance = end;
+                }
+                else
+                {
+                    longestNativeHold = Math.Max(longestNativeHold, Stopwatch.GetElapsedTime(lastNativeAdvance, end).TotalMilliseconds);
+                }
+            }
+            var rows = scene.BattlePointerRows;
+            Stage next = stage;
+            switch (stage)
+            {
+                case Stage.Entry:
+                    next = Stage.Menu;
+                    break;
+                case Stage.Menu:
+                    var command = rows.FirstOrDefault(row => row.Category is { Command: Ff7BattleCommand.Magic } page && page.Name == category && row.Argument is null);
+                    if (command.Category is not null)
+                    {
+                        owner = command.Owner;
+                        Assert.Contains(battle.GuestVitalsBindings, binding => binding.HostSlot == owner);
+                        Click(command.Bounds);
+                        next = Stage.Ability;
+                    }
+                    break;
+                case Stage.Ability when frame > clickFrame + 3:
+                    var option = rows.FirstOrDefault(row => row.Argument == ability && row.Target is null);
+                    if (option.Argument == ability)
+                    {
+                        Click(option.Bounds);
+                        next = Stage.Targets;
+                    }
+                    break;
+                case Stage.Targets when frame > clickFrame + 3:
+                    var target = rows.FirstOrDefault(row => row.Argument == ability && row.Target is { Slot: >= 4 });
+                    if (target.Target is { } selected)
+                    {
+                        enemy = selected.Slot;
+                        previousHitPoints = battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints;
+                        Click(target.Bounds);
+                        next = Stage.Dispatch;
+                    }
+                    break;
+                case Stage.Dispatch:
+                    bool dispatched = !rows.Any(row => row.Argument == ability && row.Target.HasValue);
+                    if (acknowledged == 0 && (scene.BattleTargetConfirmationPending || dispatched))
+                    {
+                        acknowledged = end;
+                        double latency = Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds;
+                        TestContext.Current.TestOutputHelper!.WriteLine($"Target click acknowledged in {latency:F2} ms.");
+                        Assert.True(latency < 500, $"Target confirmation had no visible response for {latency:F2} ms.");
+                    }
+                    if (dispatched)
+                    {
+                        next = Stage.Preparation;
+                    }
+                    break;
+                case Stage.Preparation when battle.Action is { } action && action.Command.ActorSlot == owner && action.Command.Argument == ability:
+                    next = Stage.Contact;
+                    break;
+                case Stage.Contact when battle.LastHit is { } hit && hit.Source == owner && hit.AttackId == ability && (hit.Target == enemy || battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints != previousHitPoints):
+                    next = Stage.Done;
+                    game.ExitGame();
+                    break;
+            }
+            if (next != stage)
+            {
+                long currentAllocated = GC.GetTotalAllocatedBytes();
+                TestContext.Current.TestOutputHelper!.WriteLine($"{stage} → {next}: {Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds:F2} ms, native tick {battle.Tick}, process allocations {(currentAllocated - allocated) / 1048576d:F2} MiB.");
+                allocated = currentAllocated;
+                stageStart = end;
+                stage = next;
+            }
+        };
+        game.Run();
+        Assert.Equal(Stage.Done, stage);
+        Assert.True(acknowledged > 0);
+        TestContext.Current.TestOutputHelper!.WriteLine($"Longest stationary native tick after target click was {longestNativeHold:F2} ms.");
+        Assert.True(longestNativeHold < 1000, $"Battle stopped advancing for {longestNativeHold:F2} ms after target confirmation.");
+        foreach (var group in presents.GroupBy(sample => sample.Stage))
+        {
+            double[] times = group.Select(sample => sample.Interval).Order().ToArray();
+            double Percentile(double fraction) => times[(int)Math.Ceiling(times.Length * fraction) - 1];
+            TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {1000 / Percentile(0.5):F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms.");
+            if (group.Key is Stage.Menu or Stage.Contact && times.Length >= fps / 2)
+            {
+                double medianFps = 1000 / Percentile(0.5);
+                Assert.True(medianFps >= fps * 11d / 12d, $"{group.Key} median fell to {medianFps:F2} FPS at a {fps} FPS cap.");
+            }
+            Assert.True(times[^1] < (group.Key == Stage.Entry ? 2500 : 1000), $"Cold {group.Key} blocked presentation for {times[^1]:F2} ms.");
+        }
+
+        void Click(UiRect bounds)
+        {
+            clickFrame = frame;
+            mouse = new((int)(bounds.X + bounds.Width / 2), (int)(bounds.Y + bounds.Height / 2), 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+        }
+    }
+}

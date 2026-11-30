@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
@@ -17,7 +18,9 @@ internal sealed partial class CrossoverGuestHostActions
     private long capabilityVersion;
     private long menuCapabilityVersion;
     private object? menuState;
-    private readonly Dictionary<(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, string OriginStatuses), string?> abilityCapabilities = [];
+    private readonly Dictionary<CapabilityKey, string?> abilityCapabilities = [];
+
+    private readonly record struct CapabilityKey(ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, ushort PresentTargets, ulong Statuses0To3, ulong Statuses4To7, ulong Statuses8To9);
 
     public void BindLimitProgress(GameplaySaveLimitProgress progress)
     {
@@ -103,18 +106,28 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return unsupported;
         }
+        NativeBattleContactHalf contact = PreparedPresentationContact(original, receipt, ReadPresentationOwner(receipt.Invocation.TargetSlot));
+        string? reason = ProbeAbility(original, receipt.Invocation.TargetSlot, contact);
+        RecordPreparedRejection(original, receipt.Invocation, item, reason);
+        return reason;
+    }
+
+    private static NativeBattleContactHalf PreparedPresentationContact(BattleNativeAction original, Ff7BattleGuestPreparedContact receipt, BattleModelOwner owner)
+    {
         byte flags = PreparedContactFlags(original, receipt);
         byte healing = receipt.Receipt.Damage.Damage < 0 ? (byte)1 : (byte)0;
         NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, flags, healing, original.AttackType, false);
-        NativeBattleContactHalf contact = NativeBattleContactHalf.FromScratch(ReadPresentationOwner(receipt.Invocation.TargetSlot), presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0);
-        string? reason = ProbeAbility(original, receipt.Invocation.TargetSlot, contact);
+        return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, (ushort)(receipt.Receipt.Target.Statuses & 1), Math.Abs(receipt.Receipt.Damage.Damage), 0);
+    }
+
+    private void RecordPreparedRejection(BattleNativeAction original, Ff7BattleGuestInvocation invocation, bool item, string? reason)
+    {
         if (reason is not null)
         {
-            ushort key = item ? CrossoverGuestAbilityCatalog.Key(4, original.ActionId) : receipt.Invocation.GuestAbility;
-            abilityCapabilities[AbilityCapabilityKey(key, receipt.Invocation.TargetSlot, AbilityTargetMask(original, receipt.Invocation.TargetSlot))] = reason;
+            ushort key = item ? CrossoverGuestAbilityCatalog.Key(4, original.ActionId) : invocation.GuestAbility;
+            abilityCapabilities[AbilityCapabilityKey(key, invocation.TargetSlot, AbilityTargetMask(original, invocation.TargetSlot))] = reason;
             capabilityVersion++;
         }
-        return reason;
     }
 
     public IReadOnlyList<Ff7BattleGuestAbility> Abilities => ReadAbilities(autoPlay: false);
@@ -173,6 +186,7 @@ internal sealed partial class CrossoverGuestHostActions
             }
             byte flags = choice.NativeAction?.TargetFlags ?? 0;
             string? reason = choice.RuleUnsupportedReason ?? (choice.NativeAction is { } original ? CrossoverBattleAbilityRules.UnsupportedReason(original) ?? TargetingUnsupportedReason(original) : "This ability requires its native command selection process.");
+            bool pending = false;
             if (reason is null)
             {
                 string? lastReason = null;
@@ -190,17 +204,40 @@ internal sealed partial class CrossoverGuestHostActions
                         supported = true;
                         break;
                     }
-                    lastReason = capability;
+                    if (capability == CapabilityPreparing)
+                    {
+                        pending = true;
+                    }
+                    else
+                    {
+                        lastReason = capability;
+                    }
                 }
-                reason = supported ? null : lastReason ?? "No valid target is available for this ability.";
+                pending &= !supported;
+                reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
             }
             byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-            result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, AllTargets = (flags & 0x30) == 0x20 });
+            result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending });
         }
         return result;
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
+    {
+        return TargetUnsupportedReason(command, ability, target, prioritize: false);
+    }
+
+    public void PrioritizeTargetCapability(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
+    {
+        _ = TargetUnsupportedReason(command, ability, target, prioritize: true);
+    }
+
+    public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
+    {
+        return TargetUnsupportedReason(command, ability, target, prioritize: false) == CapabilityPreparing;
+    }
+
+    private string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target, bool prioritize)
     {
         if (command == Ff7BattleCommand.Magic && IsProcessInvocation(ability))
         {
@@ -212,7 +249,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (command == Ff7BattleCommand.Limit)
         {
-            return ability == 0 ? LimitTargetUnsupportedReason(target) : "The selected native Limit process cannot target this actor.";
+            return ability == 0 ? LimitTargetUnsupportedReason(target, prioritize) : "The selected native Limit process cannot target this actor.";
         }
         CrossoverGuestAbility? choice = ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability);
         if (choice?.NativeAction?.TargetFlags is not byte flags)
@@ -223,7 +260,7 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return reason;
         }
-        return AbilityUnsupportedReason(choice, target.Slot);
+        return AbilityUnsupportedReason(choice, target.Slot, prioritize);
     }
 
     public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
@@ -301,7 +338,7 @@ internal sealed partial class CrossoverGuestHostActions
         return (flags & 0x30) == 0x30 ? "The native command uses an unsupported target selection mode." : null;
     }
 
-    private string? AbilityUnsupportedReason(CrossoverGuestAbility choice, int target)
+    private string? AbilityUnsupportedReason(CrossoverGuestAbility choice, int target, bool prioritize = false)
     {
         if (IsDrawCast(choice.Key) && !OperationAvailable((ushort)(DrawStockKey | DrawMagic(choice.Key)), DrawSource(choice.Key)))
         {
@@ -320,10 +357,10 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return unsupported;
         }
-        return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target);
+        return SourceStatusTargetUnsupportedReason(original, target) ?? PresentationUnsupportedReason(original, choice.Key, target, prioritize);
     }
 
-    private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target)
+    private string? PresentationUnsupportedReason(BattleNativeAction original, ushort ability, int target, bool prioritize = false)
     {
         ushort targets = AbilityTargetMask(original, target);
         var key = AbilityCapabilityKey(ability, target, targets);
@@ -333,6 +370,14 @@ internal sealed partial class CrossoverGuestHostActions
         }
         if (!abilityCapabilities.TryGetValue(key, out string? reason))
         {
+            if (capabilityPreparation is not null && !ProcessActive)
+            {
+                if (prioritize)
+                {
+                    PrioritizeCapability(key);
+                }
+                return CapabilityPreparing;
+            }
             reason = ProbeAbility(original, target);
             abilityCapabilities.Add(key, reason);
             capabilityVersion++;
@@ -348,17 +393,41 @@ internal sealed partial class CrossoverGuestHostActions
     private ushort ReadSceneParticipantMask()
     {
         ushort mask = 0;
-        foreach (int slot in ReadSceneParticipants())
+        foreach (Ff7BattleActorState actor in host.Actors)
         {
-            mask |= checked((ushort)(1 << slot));
+            int slot = actor.Actor.Slot;
+            if (slot != ActorSlot && (slot < 3 || (actor.Actor.Conditions & 8) != 0))
+            {
+                mask |= checked((ushort)(1 << slot));
+            }
         }
         return mask;
     }
 
-    private (ushort Ability, int Target, ushort Targets, ushort SceneParticipants, bool Geometry, string OriginStatuses) AbilityCapabilityKey(ushort ability, int target, ushort targets)
+    private CapabilityKey AbilityCapabilityKey(ushort ability, int target, ushort targets)
     {
-        string statuses = string.Join(";", host.Actors.Where(actor => (targets & (1 << actor.Actor.Slot)) != 0).OrderBy(actor => actor.Actor.Slot).Select(actor => $"{actor.Actor.Slot}:{host.GetOriginSavedStatuses(actor.Actor.Slot):X4}"));
-        return (ability, target, targets, ReadSceneParticipantMask(), readForeignGeometry is not null, statuses);
+        Span<ushort> statuses = stackalloc ushort[12];
+        statuses.Clear();
+        ushort presentTargets = 0;
+        ushort participants = 0;
+        IReadOnlyList<Ff7BattleActorState> actors = host.Actors;
+        for (int index = 0; index < actors.Count; index++)
+        {
+            Ff7BattleAiActor actor = actors[index].Actor;
+            int slot = actor.Slot;
+            ushort bit = checked((ushort)(1 << slot));
+            if (slot != ActorSlot && (slot < 3 || (actor.Conditions & 8) != 0))
+            {
+                participants |= bit;
+            }
+            if ((targets & bit) != 0)
+            {
+                presentTargets |= bit;
+                statuses[slot] = host.GetOriginSavedStatuses(slot);
+            }
+        }
+        ReadOnlySpan<ulong> packed = MemoryMarshal.Cast<ushort, ulong>(statuses);
+        return new(ability, target, targets, participants, readForeignGeometry is not null, presentTargets, packed[0], packed[1], packed[2]);
     }
 
     private string? ProbeAbility(BattleNativeAction original, int target, NativeBattleContactHalf? preparedContact = null)
@@ -369,16 +438,13 @@ internal sealed partial class CrossoverGuestHostActions
         }
         CrossoverGunbladeHostPlacement placement = new(Ff7BattlePosition.FromVector(host.VisualPlacement(ActorSlot).Position), host.VisualPlacement(ActorSlot).Yaw);
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(target));
-        NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(original.DamagePresentation, !zombie && original.AttackType is 5 or 6 ? (byte)4 : (byte)0, !zombie && original.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32 ? (byte)1 : (byte)0, original.AttackType, false);
-        NativeBattleContactHalf contact = preparedContact ?? NativeBattleContactHalf.FromScratch(ReadPresentationOwner(target), presentation.Sequence, presentation.Flags2, presentation.HitFlags3, 0, 0, 0);
+        NativeBattleContactHalf contact = preparedContact ?? NominalContact(original, ReadPresentationOwner(target), zombie);
         try
         {
             ushort mask = AbilityTargetMask(original, target);
             int[] slots = host.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0).Select(actor => actor.Actor.Slot).Order().ToArray();
             ImmutableArray<CrossoverNativeMagicTarget> targets = BindPresentationTargets(slots, (_, index) => contact with { Recipient = index });
-            ImmutableArray<CrossoverNativeMagicTarget> contacts = ((original.TargetFlags ?? throw new InvalidDataException("The original action has no target contract.")) & 2) != 0
-                ? Enumerable.Range(0, original.HitCount).Select(_ => targets.Single(selected => selected.HostSlot == target)).ToImmutableArray()
-                : Enumerable.Range(0, original.HitCount).SelectMany(_ => targets).ToImmutableArray();
+            ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(original, target, targets);
             CrossoverNativeMagicPresentationState state = fireProgram.Begin(visual.Model, target, encounter.CrtRandom, targets[0].Contact, original, encounter.GlobalRandom, CreateArena(placement), RetainedProcessOwner(original), ProcessParticipantBindings, RetainedProcessState(original), targets: targets, contacts: contacts);
             return fireProgram.TryPreflight(state,
                 () => ReadAbilityAnchor(placement, target),
@@ -391,6 +457,19 @@ internal sealed partial class CrossoverGuestHostActions
         {
             return exception.Message;
         }
+    }
+
+    private static NativeBattleContactHalf NominalContact(BattleNativeAction action, BattleModelOwner owner, bool zombie)
+    {
+        NativeBattleContactPresentation presentation = NativeBattleContactPresentations.Complete(action.DamagePresentation, !zombie && action.AttackType is 5 or 6 ? (byte)4 : (byte)0, !zombie && action.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32 ? (byte)1 : (byte)0, action.AttackType, false);
+        return NativeBattleContactHalf.FromScratch(owner, presentation.Sequence, presentation.Flags2, presentation.HitFlags3, 0, 0, 0);
+    }
+
+    private static ImmutableArray<CrossoverNativeMagicTarget> NominalContactSchedule(BattleNativeAction action, int target, ImmutableArray<CrossoverNativeMagicTarget> targets)
+    {
+        return ((action.TargetFlags ?? throw new InvalidDataException("The original action has no target contract.")) & 2) != 0
+            ? Enumerable.Range(0, action.HitCount).Select(_ => targets.Single(selected => selected.HostSlot == target)).ToImmutableArray()
+            : Enumerable.Range(0, action.HitCount).SelectMany(_ => targets).ToImmutableArray();
     }
 
     private ushort AbilityTargetMask(BattleNativeAction action, int target)

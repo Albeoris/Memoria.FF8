@@ -336,7 +336,23 @@ public sealed partial class Ff7BattleSession
         _ => state.EntryMusicTrack
     };
     public bool ResultReady => !FormationTransitionReady && Outcome != Ff7BattleOutcome.Fighting && state.TerminalFrames >= TerminalDuration && EconomyTerminalReady;
-    public int? ReadyPlayer => IntroActive || Outcome != Ff7BattleOutcome.Fighting || BeatRushSelecting ? null : state.Actors.FirstOrDefault(actor => actor.Actor.Slot < 3 && (actor.Actor.Conditions & 0x10) == 0 && actor.AwaitingTurn && CanAct(actor) && GetGuestAttack(actor.Actor.Slot) is not IFf7BattleGuestProcess { ProcessActive: true } && !HasCompelledPlayerTurn(actor))?.Actor.Slot;
+    public int? ReadyPlayer => ReadReadyPlayer()?.Actor.Slot;
+
+    private Ff7BattleActorState? ReadReadyPlayer()
+    {
+        if (IntroActive || Outcome != Ff7BattleOutcome.Fighting || BeatRushSelecting || HasReservedGuestDispatch)
+        {
+            return null;
+        }
+        foreach (Ff7BattleActorState actor in state.Actors)
+        {
+            if (actor.Actor.Slot < 3 && (actor.Actor.Conditions & 0x10) == 0 && actor.AwaitingTurn && CanAct(actor) && GetGuestAttack(actor.Actor.Slot) is not IFf7BattleGuestProcess { ProcessActive: true } && !HasCompelledPlayerTurn(actor))
+            {
+                return actor;
+            }
+        }
+        return null;
+    }
     public bool BeatRushSelecting => Outcome == Ff7BattleOutcome.Fighting && state.BeatRush is { Reel.Stopped: false };
     public Ff7BeatRushSlot? BeatRushVisible => state.BeatRush?.Reel.ReadVisibleSymbol(beatRushSymbols);
     public long RequestId => state.RequestId;
@@ -352,7 +368,7 @@ public sealed partial class Ff7BattleSession
 
     public Ff7BattleSnapshot Capture()
     {
-        return CopySnapshot(state with { Random = random.Capture() });
+        return CopySnapshot(state with { Queue = reservedGuestQueue ?? state.Queue, Random = random.Capture() });
     }
 
     public string Name(int slot)
@@ -382,6 +398,33 @@ public sealed partial class Ff7BattleSession
 
     public void Advance(bool waitForCommand = false, bool confirmLimit = false, bool escapeHeld = false, bool turnBased = false)
     {
+        if (HasReservedGuestDispatch)
+        {
+            if (Outcome != Ff7BattleOutcome.Fighting)
+            {
+                ResumeGuestDispatch();
+                reservedGuestQueue = null;
+                GuestDispatchPreparationSlot = null;
+                return;
+            }
+            state = state with { Tick = checked(state.Tick + 1) };
+            AdvanceGuestAttack();
+            if ((Tick - 1) % LogicUpdatesPerPresentation == 0)
+            {
+                BeginCameraPresentation();
+                if (ResumeGuestDispatch())
+                {
+                    reservedGuestQueue = null;
+                    GuestDispatchPreparationSlot = null;
+                    FinishBattleUpdate(waitForCommand, confirmLimit, escapeHeld, turnBased, presentationDue: true);
+                }
+                else
+                {
+                    AdvanceReservedGuestPresentation();
+                }
+            }
+            return;
+        }
         PresentedGuestContacts = [];
         CancelUnavailableMagicSequences();
         if (Outcome != Ff7BattleOutcome.Fighting)
@@ -435,6 +478,27 @@ public sealed partial class Ff7BattleSession
         if (presentationDue)
         {
             AdvancePresentation(escapeHeld);
+            if (HasReservedGuestDispatch)
+            {
+                AdvanceReservedGuestPresentation();
+                return;
+            }
+        }
+        FinishBattleUpdate(waitForCommand, confirmLimit, escapeHeld, turnBased, presentationDue);
+    }
+
+    private void AdvanceReservedGuestPresentation()
+    {
+        // The queue and numeric clocks remain reserved. Actor poses and camera scripts own their presentation callbacks.
+        AdvanceCameraPresentation();
+        PublishSoundScreenPositions();
+        FinishCameraPresentation();
+    }
+
+    private void FinishBattleUpdate(bool waitForCommand, bool confirmLimit, bool escapeHeld, bool turnBased, bool presentationDue)
+    {
+        if (presentationDue)
+        {
             AdvanceCameraPresentation();
             AdvanceBattleSounds();
             AdvancePrimaryPresentation();
@@ -496,11 +560,17 @@ public sealed partial class Ff7BattleSession
             return;
         }
         PromoteReadyCommands();
-        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(state.Queue, won || lost ? 1 : 7);
+        Ff7BattleCommandQueueState beforeDispatch = state.Queue;
+        Ff7BattleQueueSelection selection = Ff7BattleCommandQueue.TakeNext(beforeDispatch, won || lost ? 1 : 7);
         state = state with { Queue = selection.State };
         if (selection.Entry is { } entry)
         {
             Dispatch(entry.Command);
+            if (HasReservedGuestDispatch)
+            {
+                reservedGuestQueue = beforeDispatch;
+                GuestDispatchPreparationSlot = entry.Command.ActorSlot;
+            }
         }
         else if (won || lost)
         {
@@ -690,24 +760,7 @@ public sealed partial class Ff7BattleSession
             }
             state = state with { PartyAiAliases = aliases };
         }
-        ApplyNativeSaveWrites(result);
-        ApplyNativeAiTransfers(result.TransferUpdates);
-        if (callback < 8)
-        {
-            state = state with { FormationAiPending = (byte)(state.FormationAiPending | 1 << callback) };
-        }
-        PublishActorSizeChanges(actors, result.ActorUpdates);
-        foreach (Ff7BattleAiActor updated in result.ActorUpdates)
-        {
-            Ff7BattleActorState previous = Actor(updated.Slot);
-            Replace(previous with { Actor = updated, Timers = Ff7NativeBattleStatusClock.Apply(previous.Timers, previous.Actor.Statuses, updated.Statuses) });
-        }
-        foreach (Ff7BattleAiCommand command in result.Commands)
-        {
-            Ff7BattleQueuedCommand queued = Ff7BattleQueuedCommand.FromAi(command);
-            state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, queued) };
-            ApplyQueueConditions(queued);
-        }
+        PublishNativeAiResult(actors, result, callback);
     }
 
     private void PromoteReadyCommands()

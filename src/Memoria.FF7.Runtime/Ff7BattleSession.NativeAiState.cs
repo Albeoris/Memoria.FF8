@@ -105,20 +105,29 @@ public sealed partial class Ff7BattleSession
             Ff7BattleAiMasks masks = state.AiMasks!.Value;
             Ff7BattleAiResult result = Ff7BattleAi.Run(Data.FormationScripts[callback].Span, new(3, actors, masks.Targetable, masks.KnockedOut, masks.ExcludedOpponents, callback, QueuePriority: 0, GlobalMemory: state.AiGlobalMemory, SaveBank1: state.AiSaveBank1), state.FormationAiMemory ?? [], Data, random, kernel[1].Data);
             state = state with { FormationAiMemory = result.LocalMemory, AiGlobalMemory = result.GlobalMemory.ToArray() };
-            ApplyNativeSaveWrites(result);
-            ApplyNativeAiTransfers(result.TransferUpdates);
-            PublishActorSizeChanges(actors, result.ActorUpdates);
-            foreach (Ff7BattleAiActor updated in result.ActorUpdates)
-            {
-                Ff7BattleActorState previous = Actor(updated.Slot);
-                Replace(previous with { Actor = updated, Timers = Ff7NativeBattleStatusClock.Apply(previous.Timers, previous.Actor.Statuses, updated.Statuses) });
-            }
-            foreach (Ff7BattleAiCommand command in result.Commands)
-            {
-                Ff7BattleQueuedCommand queued = Ff7BattleQueuedCommand.FromAi(command);
-                state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, queued) };
-                ApplyQueueConditions(queued);
-            }
+            PublishNativeAiResult(actors, result);
+        }
+    }
+
+    private void PublishNativeAiResult(IReadOnlyList<Ff7BattleAiActor> previousActors, Ff7BattleAiResult result, byte? actorCallback = null)
+    {
+        ApplyNativeSaveWrites(result);
+        ApplyNativeAiTransfers(result.TransferUpdates);
+        if (actorCallback is byte callback && callback < 8)
+        {
+            state = state with { FormationAiPending = (byte)(state.FormationAiPending | 1 << callback) };
+        }
+        PublishActorSizeChanges(previousActors, result.ActorUpdates);
+        foreach (Ff7BattleAiActor updated in result.ActorUpdates)
+        {
+            Ff7BattleActorState previous = Actor(updated.Slot);
+            Replace(previous with { Actor = updated, Timers = Ff7NativeBattleStatusClock.Apply(previous.Timers, previous.Actor.Statuses, updated.Statuses) });
+        }
+        foreach (Ff7BattleAiCommand command in result.Commands)
+        {
+            Ff7BattleQueuedCommand queued = Ff7BattleQueuedCommand.FromAi(command);
+            state = state with { Queue = Ff7BattleCommandQueue.Enqueue(state.Queue, queued) };
+            ApplyQueueConditions(queued);
         }
     }
 

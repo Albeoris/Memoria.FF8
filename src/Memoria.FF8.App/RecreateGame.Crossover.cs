@@ -14,6 +14,7 @@ internal sealed partial class RecreateGame
     private CombinedSessionSave? crossover;
     private readonly CombinedSessionSave? initialCrossover;
     private Ff7Scene? ff7Scene;
+    internal Ff7Scene? ActiveFf7Scene => ff7Scene;
     private GameAssets? crossoverAssets;
     private CrossoverMappingMenu? crossoverSetup;
     private CharacterAppearanceMapping[]? pendingCrossoverMappings;

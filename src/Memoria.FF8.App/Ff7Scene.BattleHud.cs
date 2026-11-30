@@ -48,25 +48,25 @@ internal sealed partial class Ff7Scene
         }
         else if (battle.ReadyPlayer is int ready)
         {
-            Ff7BattleCommandOption[] commands = AvailableBattleCommands(battle, ready);
-            if (selectedBattleCommand is { } selected && commands.FirstOrDefault(option => option.Command == selected.Command && option.Argument == selected.Argument) is { } current)
+            BattleMenuView menu = ReadBattleMenu(battle, ready);
+            if (selectedBattleCommand is { } selected && menu.Options.FirstOrDefault(option => option.Command == selected.Command && option.Argument == selected.Argument) is { } current)
             {
                 DrawBattleTargets(canvas, theme, layout, textScale, sceneBounds, battle, ready, current);
             }
             else if (battleCommandPage is { } page)
             {
                 bool guest = IsMixedBattleSlot(ready);
-                Ff7BattleCommandOption[] options = commands.Where(option => BattleCategory(option) == page).ToArray();
-                BattleChoiceRow[] actions = options.Select(option => new BattleChoiceRow(CommandName(option, ready), BattleCommandValue(option, guest), option.UnsupportedReason is not null)).ToArray();
+                Ff7BattleCommandOption[] options = menu.OptionsFor(page);
+                BattleChoiceRow[] actions = options.Select(option => new BattleChoiceRow(CommandName(option, ready), option.CapabilityPending ? "Checking…" : BattleCommandValue(option, guest), option.UnsupportedReason is not null)).ToArray();
                 int index = Array.FindIndex(options, option => option.Argument == highlightedBattleArgument);
                 DrawBattleChoices(canvas, theme, layout, textScale, page.Name.ToUpperInvariant(), actions, Math.Max(0, index), page.Command == Ff7BattleCommand.Magic, (row, bounds) => battlePointerRows.Add((bounds, ready, page, options[row].Argument, null)));
             }
             else
             {
-                var groups = commands.GroupBy(BattleCategory).ToArray();
-                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Key.Command == Ff7BattleCommand.Limit && group.Count() == 1 ? CommandName(group.First(), ready) : group.Key.Name, Unsupported: group.All(option => option.UnsupportedReason is not null))).ToArray();
-                int index = Array.FindIndex(groups, group => group.Key == highlightedBattleCategory);
-                DrawBattleChoices(canvas, theme, layout, textScale, "COMMAND", categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Key, null, null)));
+                BattleMenuGroup[] groups = menu.Groups;
+                BattleChoiceRow[] categories = groups.Select(group => new BattleChoiceRow(group.Category.Command == Ff7BattleCommand.Limit && group.Options.Length == 1 ? CommandName(group.Options[0], ready) : group.Category.Name, Unsupported: group.Options.All(option => option.UnsupportedReason is not null))).ToArray();
+                int index = Array.FindIndex(groups, group => group.Category == highlightedBattleCategory);
+                DrawBattleChoices(canvas, theme, layout, textScale, "COMMAND", categories, Math.Max(0, index), onRow: (row, bounds) => battlePointerRows.Add((bounds, ready, groups[row].Category, null, null)));
             }
         }
         DrawBattleMessage(canvas, theme, layout, textScale, battle);
@@ -206,7 +206,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         int selected = Math.Max(0, Array.FindIndex(targets, target => BattleTargetIdentity(target) == highlightedBattleTarget));
-        BattleTargetRow[] rows = targets.Select(target => new BattleTargetRow(target.Actor.Slot, battle.Name(target.Actor.Slot), battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, target.Actor.Slot), target.Actor.Statuses)).ToArray();
+        BattleTargetRow[] rows = targets.Select(TargetRow).ToArray();
         bool group = battleTargetGroup && action.GroupUses > 0 || !action.SelectSingle;
         bool enemies = rows[selected].Slot >= 4;
         float viewportX = sceneBounds.Width / (float)triangles.Target.Width;
@@ -241,9 +241,11 @@ internal sealed partial class Ff7Scene
         float titleHeight = canvas.MeasureText("Mg", titleSize, float.PositiveInfinity).Height / scale;
         float titleY = panel.Y - Math.Max(18, UiTheme.DefaultCaptionFontSize * textScale * 0.75f + 8) - titleHeight - 14;
         bool canConfirmCasts = CanConfirmGuestMagicSelection(action);
+        bool checkingSelection = deferredBattleConfirmation is not null;
         float hintHeight = (displayedGuestSmartPreview is null && !multicast ? 0 : titleHeight) + (canConfirmCasts ? titleHeight : 0);
-        titleY -= hintHeight;
-        theme.Panel(canvas, layout.Rect(54, titleY, 440, titleHeight + hintHeight + 14));
+        float checkingHeight = checkingSelection ? titleHeight : 0;
+        titleY -= hintHeight + checkingHeight;
+        theme.Panel(canvas, layout.Rect(54, titleY, 440, titleHeight + hintHeight + checkingHeight + 14));
         canvas.Text(title, titleSize, layout.Rect(68, titleY + 7, 412, titleHeight), theme.Foreground);
         if (displayedGuestSmartPreview is not null)
         {
@@ -258,6 +260,22 @@ internal sealed partial class Ff7Scene
         {
             string hint = MagicUiText.Format("ConfirmCasts", sharedInput.BindingPrompt(ControlAction.Card), battleMagicTargets.Count);
             canvas.Text(hint, titleSize, layout.Rect(68, titleY + 7 + hintHeight, 412, titleHeight), theme.Foreground);
+        }
+        if (checkingSelection)
+        {
+            string cancel = sharedInput.BindingPrompt(ControlAction.Cancel);
+            canvas.Text($"Checking selection…  {cancel} to cancel", titleSize, layout.Rect(68, titleY + 7 + hintHeight + titleHeight, 412, titleHeight), theme.Foreground);
+        }
+
+        BattleTargetRow TargetRow(Ff7BattleActorState target)
+        {
+            int slot = target.Actor.Slot;
+            string name = battle.Name(slot);
+            if (battle.IsGuestTargetCapabilityPending(ready, action.Command, action.Argument, slot))
+            {
+                return new(slot, $"{name} (checking…)", Statuses: target.Actor.Statuses);
+            }
+            return new(slot, name, battle.GuestAbilityTargetUnsupportedReason(ready, action.Command, action.Argument, slot), target.Actor.Statuses);
         }
     }
 
