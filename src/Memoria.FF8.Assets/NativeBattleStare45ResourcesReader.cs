@@ -10,7 +10,11 @@ public static class NativeBattleStare45ResourcesReader
 {
     public static NativeBattleStare45Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleStare45Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag044.tim\0" || BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(EffectObjectPointer, 4)) != EffectObjectAddress)
         {
             throw new InvalidDataException("Stare requires its original initializer and actual pointed mutable-object identities.");
@@ -24,5 +28,5 @@ public static class NativeBattleStare45ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleStare45Resources? nativeStare45Resources;
-    public NativeBattleStare45Resources ReadNativeStare45Resources() => nativeStare45Resources ??= NativeBattleStare45ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleStare45Resources ReadNativeStare45Resources() => nativeStare45Resources ??= NativeBattleStare45ResourcesReader.Read(ReadNativeMemory());
 }
