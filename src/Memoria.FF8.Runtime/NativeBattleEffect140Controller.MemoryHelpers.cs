@@ -10,29 +10,13 @@ public static partial class NativeBattleEffect140Controller
 
     public static NativeBattleModulePoolTask Read(NativeBattleEffect140Frame frame, uint address)
     {
-        foreach (NativeBattleEffectTaskPool pool in frame.Effect.Pools)
-        {
-            long offset = (long)address - pool.BankAddress;
-            if (offset >= 0 && offset < (long)pool.Stride * pool.Slots.Length && offset % pool.Stride == 0)
-            {
-                return pool.Slots[(int)(offset / pool.Stride)];
-            }
-        }
-        throw new InvalidDataException("Effect140 task pointer leaves its physical banks.");
+        return NativeBattleEffectTaskMemory.ResolvePhysicalTaskSlot(frame.Effect.Pools, address, 140).Task;
     }
 
     public static NativeBattleEffect140Frame Write(NativeBattleEffect140Frame frame, uint address, NativeBattleModulePoolTask task)
     {
-        for (int index = 0; index < frame.Effect.Pools.Length; index++)
-        {
-            NativeBattleEffectTaskPool pool = frame.Effect.Pools[index];
-            long offset = (long)address - pool.BankAddress;
-            if (offset >= 0 && offset < (long)pool.Stride * pool.Slots.Length && offset % pool.Stride == 0)
-            {
-                return WithPool(frame, index, pool.WriteSlot((int)(offset / pool.Stride), task));
-            }
-        }
-        throw new InvalidDataException("Effect140 task write leaves its physical banks.");
+        NativeBattleEffectTaskSlot slot = NativeBattleEffectTaskMemory.ResolvePhysicalTaskSlot(frame.Effect.Pools, address, 140, writing: true);
+        return WithPool(frame, slot.PoolIndex, slot.WritePhysicalHeader(task));
     }
 
     public static (NativeBattleEffect140Frame Frame, uint Address) Append(NativeBattleEffect140Frame frame, uint descriptor, uint callback)
@@ -204,25 +188,7 @@ public static partial class NativeBattleEffect140Controller
     public static NativeBattleEffect140Frame Publish(NativeBattleEffect140Frame frame, NativeBattleGeometryRegisterStep step) => frame with { Memory = frame.Memory with { GeometryRegisters = step.Geometry, ScriptedColorRegisters = step.Colors } };
     public static NativeBattleEffect140Frame LoadMatrix(NativeBattleEffect140Frame frame, NativeBattlePackedMatrix32 matrix, bool rotation = true, bool translation = true)
     {
-        matrix.Validate();
-        NativeBattleGeometryRegisters geometry = frame.Memory.GeometryRegisters ?? throw new NotSupportedException("Effect140 requires current geometry registers.");
-        geometry.Validate();
-        for (int index = 0; index < 32; index++)
-        {
-            if ((rotation && index < 18 || translation && index >= 20) && !matrix.Known[index])
-            {
-                throw new NotSupportedException("Effect140 requires the selected native matrix components.");
-            }
-        }
-        if (rotation)
-        {
-            geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => matrix.Known[index] ? (byte?)matrix.Bytes[index] : null).ToImmutableArray() };
-        }
-        if (translation)
-        {
-            geometry = geometry with { Translation = [BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(20)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(24)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(28))] };
-        }
-        return frame with { Memory = frame.Memory with { GeometryRegisters = geometry } };
+        return frame with { Memory = NativeBattleGeometry.LoadStrictPackedMatrix(frame.Memory, matrix, rotation, translation, 140) };
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 matrix)
     {

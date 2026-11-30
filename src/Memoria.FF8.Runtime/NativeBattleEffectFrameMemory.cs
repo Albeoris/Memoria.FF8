@@ -25,31 +25,13 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
 
     public NativeBattleModulePoolTask Read(TFrame frame, uint address)
     {
-        foreach (NativeBattleEffectTaskPool pool in getPools(frame))
-        {
-            long offset = (long)address - pool.BankAddress;
-            if (offset >= 0 && offset < (long)pool.Stride * pool.Slots.Length && offset % pool.Stride == 0)
-            {
-                return pool.Slots[(int)(offset / pool.Stride)];
-            }
-        }
-        throw new InvalidDataException($"Effect{effect} task pointer leaves its physical banks.");
+        return NativeBattleEffectTaskMemory.ResolvePhysicalTaskSlot(getPools(frame), address, effect).Task;
     }
 
     public TFrame Write(TFrame frame, uint address, NativeBattleModulePoolTask task)
     {
-        ImmutableArray<NativeBattleEffectTaskPool> pools = getPools(frame);
-        for (int index = 0; index < pools.Length; index++)
-        {
-            NativeBattleEffectTaskPool pool = pools[index];
-            long offset = (long)address - pool.BankAddress;
-            if (offset >= 0 && offset < (long)pool.Stride * pool.Slots.Length && offset % pool.Stride == 0)
-            {
-                int slot = (int)(offset / pool.Stride);
-                return WithPool(frame, index, pool.WriteSlot(slot, task.UpdateHeader(task.Flags, task.State, pool.Slots[slot].Next, task.Callback)));
-            }
-        }
-        throw new InvalidDataException($"Effect{effect} task write leaves its physical banks.");
+        NativeBattleEffectTaskSlot slot = NativeBattleEffectTaskMemory.ResolvePhysicalTaskSlot(getPools(frame), address, effect, writing: true);
+        return WithPool(frame, slot.PoolIndex, slot.WritePreservingLink(task));
     }
 
     public (TFrame Frame, uint Address) Append(TFrame frame, uint descriptor, uint callback)
@@ -73,32 +55,28 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
         while (copied < length)
         {
             uint current = checked(address + (uint)copied);
-            int count = RegionLength(frame, current, length - copied, out int poolIndex, out bool state, out bool common);
+            NativeBattleEffectRegion region = NativeBattleEffectTaskMemory.ResolveStateFirstRegion(getPools(frame), ownedRanges, fixedPools, current, length - copied);
+            int count = region.Length;
             NativeBattleEffectArena source;
-            int offset;
-            if (poolIndex >= 0)
+            if (region.Owner == NativeBattleEffectRegionOwner.ActiveBank)
             {
-                NativeBattleEffectTaskPool pool = getPools(frame)[poolIndex];
+                NativeBattleEffectTaskPool pool = getPools(frame)[region.PoolIndex];
                 source = NativeBattleEffectTaskMemory.CaptureBank(pool);
-                offset = checked((int)(current - pool.BankAddress));
             }
-            else if (state)
+            else if (region.Owner is NativeBattleEffectRegionOwner.FixedBank or NativeBattleEffectRegionOwner.State)
             {
-                uint? bank = InactiveBank(current, count);
+                uint? bank = region.Owner == NativeBattleEffectRegionOwner.FixedBank ? region.BankAddress : null;
                 source = bank is uint bankAddress ? readBank(frame, bankAddress) : readView(frame, current, count);
-                offset = bank is uint start ? checked((int)(current - start)) : 0;
             }
-            else if (common)
+            else if (region.Owner == NativeBattleEffectRegionOwner.Common)
             {
                 source = getMemory(frame).Arena ?? throw new NotSupportedException($"Effect{effect} requires its current COMMON owner.");
-                offset = checked((int)(current - CommonAddress));
             }
             else
             {
                 source = NativeBattleTemporaryMemory.ReadView(RequireStaging(frame), current, count);
-                offset = 0;
             }
-            result = CopyBytes(source, offset, result, copied, count);
+            result = CopyBytes(source, region.Offset, result, copied, count);
             copied += count;
         }
         return result;
@@ -111,19 +89,20 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
         while (copied < length)
         {
             uint current = checked(address + (uint)copied);
-            int count = RegionLength(frame, current, length - copied, out int poolIndex, out bool state, out bool common);
+            NativeBattleEffectRegion region = NativeBattleEffectTaskMemory.ResolveStateFirstRegion(getPools(frame), ownedRanges, fixedPools, current, length - copied);
+            int count = region.Length;
             NativeBattleEffectArena part = CopyBytes(source, copied, NativeBattleEffectArena.Clear().MarkUnknown(0, count), 0, count);
-            if (poolIndex >= 0)
+            if (region.Owner == NativeBattleEffectRegionOwner.ActiveBank)
             {
-                NativeBattleEffectTaskPool pool = getPools(frame)[poolIndex];
-                frame = WithPool(frame, poolIndex, NativeBattleEffectTaskMemory.WriteBankSpan(pool, checked((int)(current - pool.BankAddress)), part, count));
+                NativeBattleEffectTaskPool pool = getPools(frame)[region.PoolIndex];
+                frame = WithPool(frame, region.PoolIndex, NativeBattleEffectTaskMemory.WriteBankSpan(pool, region.Offset, part, count));
             }
-            else if (state)
+            else if (region.Owner is NativeBattleEffectRegionOwner.FixedBank or NativeBattleEffectRegionOwner.State)
             {
-                uint? bank = InactiveBank(current, count);
+                uint? bank = region.Owner == NativeBattleEffectRegionOwner.FixedBank ? region.BankAddress : null;
                 if (bank is uint bankAddress)
                 {
-                    NativeBattleEffectArena updated = CopyBytes(part, 0, readBank(frame, bankAddress), checked((int)(current - bankAddress)), count);
+                    NativeBattleEffectArena updated = CopyBytes(part, 0, readBank(frame, bankAddress), region.Offset, count);
                     frame = withBank(frame, bankAddress, updated);
                 }
                 else
@@ -131,11 +110,11 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
                     frame = writeView(frame, current, part, count);
                 }
             }
-            else if (common)
+            else if (region.Owner == NativeBattleEffectRegionOwner.Common)
             {
                 NativeBattleEffectMemory memory = getMemory(frame);
                 NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException($"Effect{effect} requires its current COMMON owner.");
-                frame = withMemory(frame, memory with { Arena = CopyBytes(part, 0, arena, checked((int)(current - CommonAddress)), count) });
+                frame = withMemory(frame, memory with { Arena = CopyBytes(part, 0, arena, region.Offset, count) });
             }
             else
             {
@@ -144,51 +123,6 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
             copied += count;
         }
         return frame;
-    }
-
-    private uint? InactiveBank(uint address, int length)
-    {
-        foreach (NativeBattleCureFamilyPool pool in fixedPools)
-        {
-            if (address >= pool.Bank && (ulong)address + (uint)length <= (ulong)pool.Bank + (uint)(pool.Stride * pool.Capacity))
-            {
-                return pool.Bank;
-            }
-        }
-        return null;
-    }
-
-    private int RegionLength(TFrame frame, uint address, int length, out int poolIndex, out bool state, out bool common)
-    {
-        poolIndex = -1;
-        state = false;
-        common = false;
-        ImmutableArray<NativeBattleEffectTaskPool> pools = getPools(frame);
-        for (int index = 0; index < pools.Length; index++)
-        {
-            NativeBattleEffectTaskPool pool = pools[index];
-            ulong end = (ulong)pool.BankAddress + (uint)(pool.Stride * pool.Slots.Length);
-            if (address >= pool.BankAddress && address < end)
-            {
-                poolIndex = index;
-                return Math.Min(length, checked((int)(end - address)));
-            }
-        }
-        foreach ((uint start, int count) in ownedRanges.Concat(fixedPools.Select(pool => (pool.Bank, pool.Stride * pool.Capacity))))
-        {
-            ulong end = (ulong)start + (uint)count;
-            if (address >= start && address < end)
-            {
-                state = true;
-                return Math.Min(length, checked((int)(end - address)));
-            }
-        }
-        if (address >= CommonAddress && (ulong)address < (ulong)CommonAddress + NativeBattleEffectArena.Length)
-        {
-            common = true;
-            return Math.Min(length, checked((int)((ulong)CommonAddress + NativeBattleEffectArena.Length - address)));
-        }
-        return length;
     }
 
     public TFrame ClearDwords701200(TFrame frame, uint address, int count) => WriteBytes(frame, address, NativeBattleEffectArena.Clear().Write(0, new byte[checked(count * 4)]), checked(count * 4));
@@ -205,25 +139,7 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
     public TFrame Publish(TFrame frame, NativeBattleGeometryRegisterStep step) => withMemory(frame, getMemory(frame) with { GeometryRegisters = step.Geometry, ScriptedColorRegisters = step.Colors });
     public TFrame LoadMatrix(TFrame frame, NativeBattlePackedMatrix32 matrix, bool rotation = true, bool translation = true)
     {
-        matrix.Validate();
-        NativeBattleGeometryRegisters geometry = getMemory(frame).GeometryRegisters ?? throw new NotSupportedException($"Effect{effect} requires current geometry registers.");
-        geometry.Validate();
-        for (int index = 0; index < 32; index++)
-        {
-            if ((rotation && index < 18 || translation && index >= 20) && !matrix.Known[index])
-            {
-                throw new NotSupportedException($"Effect{effect} requires the selected native matrix components.");
-            }
-        }
-        if (rotation)
-        {
-            geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => matrix.Known[index] ? (byte?)matrix.Bytes[index] : null).ToImmutableArray() };
-        }
-        if (translation)
-        {
-            geometry = geometry with { Translation = [BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(20)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(24)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(28))] };
-        }
-        return withMemory(frame, getMemory(frame) with { GeometryRegisters = geometry });
+        return withMemory(frame, NativeBattleGeometry.LoadStrictPackedMatrix(getMemory(frame), matrix, rotation, translation, effect));
     }
 
     public TFrame WithPool(TFrame frame, int index, NativeBattleEffectTaskPool pool)

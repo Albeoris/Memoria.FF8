@@ -36,6 +36,7 @@ public sealed class NativeBattleEffect54LowerTests
         visualFixture.Dword(ModelBank + 0x34 + 0x30, 0);
         visualFixture.Word(ModelBank + 0x34 + 0x16, 0);
         visualFixture.Frame = visualFixture.Frame with { State = visualFixture.Frame.State.WriteWord(DrawHintGlobal, 0) };
+        visualFixture.Frame = WriteRecipientPosition(visualFixture.Frame, visualFixture.Emitters + 0x6B, 0);
         (NativeBattleEffect54Frame allocated, uint row) = AllocateDraw810EE0(visualFixture.Frame, visualFixture.Emitters, 0);
         Assert.Equal(visualFixture.Node, row);
         int emitterOffset = checked((int)(visualFixture.Emitters - 0x20DFAB8));
@@ -58,7 +59,7 @@ public sealed class NativeBattleEffect54LowerTests
         Assert.Equal(SourceAddress, BitConverter.ToUInt32(f.Resources.ReadResource(result.Staging!, NativeBattleEffect54Resources.DescriptorAddresses[0] + 0x144, 4)));
         Assert.All(result.Staging!.ReadSnapshot(SourceAddress + 12, 4).Known, value => Assert.False(value));
         f.Frame = result;
-        f.Task(task => task.WriteDword(0x10, RootBank).WriteDword(0x30, SourceAddress).WriteByte(0x2C, 3));
+        f.Task(task => task.WriteDword(0x10, RootBank).WriteDword(0x30, SourceAddress));
         NativeBattleEffect54Frame warm = Initialize80D090(f.Frame, ModelBank, f.Resources, f.Inputs);
         Assert.Equal(f.Resources.ReadBank(result.Staging!), f.Resources.ReadBank(warm.Staging!));
         Assert.Equal(new[] { 241, 241, 240, 241, 241, 240 }, f.PointCalls);
@@ -228,10 +229,12 @@ public sealed class NativeBattleEffect54LowerTests
         {
             NativeBattleEffectTaskPool models = NativeBattleEffectTaskPool.Initialize(ModelDescriptor, ModelBank, 676, 3);
             (models, int model) = models.Append(ModelCallback);
-            models = models.WriteSlot(model, models.Slots[model].WriteBytes(12, Enumerable.Repeat((byte)0xA5, 664).ToArray()).WriteDword(0x10, RootBank).WriteDword(0x30, SourceAddress).WriteWord(0x29A, 0).WriteWord(0x29C, 0).WriteWord(0x29E, 0).WriteByte(0x2A, 0).WriteByte(0x2C, 3));
+            models = models.WriteSlot(model, models.Slots[model].WriteBytes(12, Enumerable.Repeat((byte)0xA5, 664).ToArray()).WriteDword(0x10, RootBank).WriteDword(0x30, SourceAddress).WriteWord(0x29A, 0).WriteWord(0x29C, 0).WriteWord(0x29E, 0).WriteByte(0x2A, 0));
+            BattleModelOwner caster = OriginalOwner(3);
+            models.Slots[model].WriteExecutionReference(0x2C, 1, new BattleExecutionReference.Model(caster), OriginalAliases.EncodeOperand(caster, 1));
             NativeBattleEffectTaskPool roots = NativeBattleEffectTaskPool.Initialize(RootDescriptor, RootBank, 100, 2);
             (roots, int root) = roots.Append(RootCallback);
-            roots = roots.WriteSlot(root, roots.Slots[root].WriteWord(0x5A, 1));
+            roots = roots.WriteSlot(root, roots.Slots[root].WriteContactCount(0x5A, 1));
             NativeBattleActionMatrix identity = NativeBattleCuragaMatrices.Identity8DD770();
             NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear(), GeometryRegisters = NativeBattleGeometryRegisters.Unknown(), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown(), ScriptedGraphics = NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), SharedEffectView2793E58 = NativeBattlePackedMatrix32.FromMatrix(identity, 0x1234) };
             memory = NativeBattleEffectNodeContextMemory.Publish(memory, NativeBattleEffectArena.Clear().Write(0, Enumerable.Repeat((byte)0xA5, 180).ToArray()));

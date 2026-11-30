@@ -143,6 +143,50 @@ public static class NativeBattleGeometry
         return geometry;
     }
 
+    internal static NativeBattleEffectMemory LoadStrictPackedMatrix(NativeBattleEffectMemory memory, NativeBattlePackedMatrix32 matrix, bool rotation, bool translation, ushort effect)
+    {
+        matrix.Validate();
+        NativeBattleGeometryRegisters geometry = memory.GeometryRegisters ?? throw new NotSupportedException($"Effect{effect} requires current geometry registers.");
+        geometry.Validate();
+        for (int index = 0; index < 32; index++)
+        {
+            if ((rotation && index < 18 || translation && index >= 20) && !matrix.Known[index])
+            {
+                throw new NotSupportedException($"Effect{effect} requires the selected native matrix components.");
+            }
+        }
+        if (rotation)
+        {
+            geometry = geometry with { Rotation20 = ReadPackedRotation(matrix) };
+        }
+        if (translation)
+        {
+            geometry = geometry with { Translation = [BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(20)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(24)), BinaryPrimitives.ReadInt32LittleEndian(matrix.Bytes.AsSpan().Slice(28))] };
+        }
+        return memory with { GeometryRegisters = geometry };
+    }
+
+    internal static NativeBattleEffectMemory LoadPackedMatrixWithUnknownInitialState(NativeBattleEffectMemory memory, NativeBattlePackedMatrix32 matrix, bool rotation, bool translation)
+    {
+        matrix.Validate();
+        return memory with { GeometryRegisters = LoadDecodedPackedMatrix(memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), matrix, rotation, translation) };
+    }
+
+    internal static NativeBattleGeometryRegisters LoadDecodedPackedMatrix(NativeBattleGeometryRegisters current, NativeBattlePackedMatrix32 matrix, bool rotation, bool translation)
+    {
+        NativeBattleGeometryRegisters geometry = LoadMatrix(current, matrix.ReadMatrix(), rotation, translation, null);
+        if (rotation)
+        {
+            geometry = geometry with { Rotation20 = ReadPackedRotation(matrix) };
+        }
+        return geometry;
+    }
+
+    private static ImmutableArray<byte?> ReadPackedRotation(NativeBattlePackedMatrix32 matrix)
+    {
+        return Enumerable.Range(0, 20).Select(index => matrix.Known[index] ? (byte?)matrix.Bytes[index] : null).ToImmutableArray();
+    }
+
     public static NativeBattleGeometryRegisterStep LoadVector(NativeBattleGeometryRegisterStep step, int slot, NativeBattleVector vector, short? w)
     {
         Span<byte?> bytes = stackalloc byte?[8];

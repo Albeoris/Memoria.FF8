@@ -47,10 +47,7 @@ public static partial class NativeBattleSandStorm155Controller
 
     public static NativeBattleSandStorm155Frame LoadMatrix(NativeBattleSandStorm155Frame frame, NativeBattlePackedMatrix32 packed)
     {
-        packed.Validate();
-        NativeBattleGeometryRegisters geometry = NativeBattleGeometry.LoadMatrix(frame.Memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), packed.ReadMatrix(), true, true, null);
-        geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => packed.Known[index] ? (byte?)packed.Bytes[index] : null).ToImmutableArray() };
-        return frame with { Memory = frame.Memory with { GeometryRegisters = geometry } };
+        return frame with { Memory = NativeBattleGeometry.LoadPackedMatrixWithUnknownInitialState(frame.Memory, packed, true, true) };
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {

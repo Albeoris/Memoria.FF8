@@ -133,11 +133,7 @@ public static partial class NativeBattleEffect80Controller
 
     public static NativeBattleEffect80Frame LoadMatrix(NativeBattleEffect80Frame frame, NativeBattlePackedMatrix32 packed, bool rotation = true, bool translation = true)
     {
-        NativeBattleGeometryRegisters geometry = NativeBattleGeometry.LoadMatrix(Registers(frame).Geometry, packed.ReadMatrix(), rotation, translation, null);
-        if (rotation)
-        {
-            geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => packed.Known[index] ? (byte?)packed.Bytes[index] : null).ToImmutableArray() };
-        }
+        NativeBattleGeometryRegisters geometry = NativeBattleGeometry.LoadDecodedPackedMatrix(Registers(frame).Geometry, packed, rotation, translation);
         return frame with { Memory = frame.Memory with { GeometryRegisters = geometry } };
     }
 

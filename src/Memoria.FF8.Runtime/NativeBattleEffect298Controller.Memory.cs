@@ -8,30 +8,13 @@ public static partial class NativeBattleEffect298Controller
 {
     public static NativeBattleModulePoolTask Read(NativeBattleEffect298Frame frame, uint address)
     {
-        foreach (NativeBattleEffectTaskPool pool in frame.Effect.Pools)
-        {
-            uint offset = unchecked(address - pool.BankAddress);
-            if (offset < (uint)(pool.Stride * pool.Slots.Length) && offset % pool.Stride == 0)
-            {
-                return pool.Slots[(int)(offset / pool.Stride)];
-            }
-        }
-        throw new InvalidDataException("Effect298 task pointer leaves its canonical physical pools.");
+        return NativeBattleEffectTaskMemory.ResolveCanonicalTaskSlot(frame.Effect.Pools, address, 298).Task;
     }
 
     public static NativeBattleEffect298Frame Write(NativeBattleEffect298Frame frame, uint address, NativeBattleModulePoolTask task)
     {
-        for (int index = 0; index < frame.Effect.Pools.Length; index++)
-        {
-            NativeBattleEffectTaskPool pool = frame.Effect.Pools[index];
-            uint offset = unchecked(address - pool.BankAddress);
-            if (offset < (uint)(pool.Stride * pool.Slots.Length) && offset % pool.Stride == 0)
-            {
-                int slot = (int)(offset / pool.Stride);
-                return WithPool(frame, index, pool.WriteSlot(slot, task.UpdateHeader(task.Flags, task.State, pool.Slots[slot].Next, task.Callback)));
-            }
-        }
-        throw new InvalidDataException("Effect298 task write leaves its canonical physical pools.");
+        NativeBattleEffectTaskSlot slot = NativeBattleEffectTaskMemory.ResolveCanonicalTaskSlot(frame.Effect.Pools, address, 298, writing: true);
+        return WithPool(frame, slot.PoolIndex, slot.WritePreservingLink(task));
     }
 
     public static (NativeBattleEffect298Frame Frame, uint Address) Append(NativeBattleEffect298Frame frame, uint descriptor, uint callback)
@@ -105,13 +88,7 @@ public static partial class NativeBattleEffect298Controller
 
     public static NativeBattleEffect298Frame LoadMatrix(NativeBattleEffect298Frame frame, NativeBattlePackedMatrix32 packed, bool rotation = true, bool translation = true)
     {
-        packed.Validate();
-        NativeBattleGeometryRegisters geometry = NativeBattleGeometry.LoadMatrix(frame.Memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), packed.ReadMatrix(), rotation, translation, null);
-        if (rotation)
-        {
-            geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => packed.Known[index] ? (byte?)packed.Bytes[index] : null).ToImmutableArray() };
-        }
-        return frame with { Memory = frame.Memory with { GeometryRegisters = geometry } };
+        return frame with { Memory = NativeBattleGeometry.LoadPackedMatrixWithUnknownInitialState(frame.Memory, packed, rotation, translation) };
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {

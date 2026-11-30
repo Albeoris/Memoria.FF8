@@ -105,13 +105,7 @@ public static partial class NativeBattleShotgun281Controller
 
     public static NativeBattleShotgun281Frame LoadMatrix(NativeBattleShotgun281Frame frame, NativeBattlePackedMatrix32 packed, bool rotation = true, bool translation = true)
     {
-        packed.Validate();
-        NativeBattleGeometryRegisters geometry = NativeBattleGeometry.LoadMatrix(frame.Memory.GeometryRegisters ?? NativeBattleGeometryRegisters.Unknown(), packed.ReadMatrix(), rotation, translation, null);
-        if (rotation)
-        {
-            geometry = geometry with { Rotation20 = Enumerable.Range(0, 20).Select(index => packed.Known[index] ? (byte?)packed.Bytes[index] : null).ToImmutableArray() };
-        }
-        return frame with { Memory = frame.Memory with { GeometryRegisters = geometry } };
+        return frame with { Memory = NativeBattleGeometry.LoadPackedMatrixWithUnknownInitialState(frame.Memory, packed, rotation, translation) };
     }
     public static NativeBattleEffectArena PackedArena(NativeBattlePackedMatrix32 packed)
     {
