@@ -27,7 +27,7 @@ internal static class TestResources
         return Path.Combine(ArtifactDirectory, name);
     }
 
-    public static string FixturePath(string resource)
+    public static string FixturePath(string resource, string? fallbackResource = null)
     {
         if (Path.IsPathFullyQualified(resource))
         {
@@ -42,6 +42,10 @@ internal static class TestResources
             throw new OptionalTestResourceUnavailableException($"Optional external resource '{resource}' is unavailable. Set MEMORIA_FF8_TEST_FIXTURE_CATALOG to its JSON path catalog.");
         }
         Dictionary<string, string> resources = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(catalog)) ?? throw new InvalidDataException("The external fixture catalog must contain a JSON object.");
+        if (fallbackResource is not null && !resources.ContainsKey(resource))
+        {
+            resource = fallbackResource;
+        }
 #if FF8_XUNIT_RESOURCE_TESTS
         Xunit.Assert.SkipUnless(resources.ContainsKey(resource), $"The optional external fixture catalog has no resource '{resource}'.");
 #endif

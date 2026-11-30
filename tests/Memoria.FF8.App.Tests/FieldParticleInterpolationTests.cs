@@ -173,7 +173,7 @@ public sealed class FieldParticleInterpolationTests
     public void Installed_particles_render_intermediate_frames_without_advancing_native_state()
     {
         string directory = TestResources.GameDirectory;
-        string fixture = TestResources.FixturePath("App.Tests.NativeFieldParticleContinuationTests.1");
+        string fixture = TestResources.FixturePath("App.Tests.FieldParticleInterpolationTests.1", "App.Tests.NativeFieldParticleContinuationTests.1");
         Assert.SkipUnless(Directory.Exists(directory) && File.Exists(fixture), "Configured particle fixture and installed resources are required.");
         GameSession session = new(GameSession.Load(fixture));
         using GameWorld world = new(session, directory, validateWorldPresentation: false);
