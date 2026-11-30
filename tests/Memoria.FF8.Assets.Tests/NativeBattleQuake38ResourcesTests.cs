@@ -39,7 +39,7 @@ public sealed class NativeBattleQuake38ResourcesTests
         Assert.Equal(0x8D8510u, materialized.Entry);
         Assert.True(materialized.InitializerIsRet);
         Assert.Same(resources, materialized.Quake38Resources);
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        IGameNativeMemorySource image = GameDataResources.ReadNativeMemory(game.Resources);
         NativeBattleQuake38State cold = NativeBattleQuake38State.FromColdProcess();
         cold.Validate();
         Assert.Equal(image.ReadLoader(0x278C8E0, 0xD8), cold.Header.ToArray());
