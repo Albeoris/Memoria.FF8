@@ -21,7 +21,7 @@ public sealed class GameplayTuningMenuTests
         Assert.Contains(menus.Entries, row => row.Id == "UnrestrictedScanRotation");
         Assert.DoesNotContain(menus.Entries, row => row.Label.Contains("Save anywhere", StringComparison.OrdinalIgnoreCase));
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal("debug-room", menus.ScreenId);
+        Assert.Equal("debug-battle", menus.ScreenId);
     }
 
     [Theory]
@@ -163,7 +163,7 @@ public sealed class GameplayTuningMenuTests
         Assert.Equal("∞  42", magic.StockPresentation);
         MenuController menus = new();
         menus.Open("new-game-options", true);
-        Assert.Equal("Limited magic", menus.Entries.Single(row => row.Id == "Infinite magic").Label);
+        Assert.Equal("Spend spell uses instead of stock", menus.Entries.Single(row => row.Id == "Infinite magic").Label);
     }
 
     private static MenuController Create(out Func<GameplayTuning> read)
@@ -172,13 +172,17 @@ public sealed class GameplayTuningMenuTests
         MenuController menus = new();
         menus.ConnectGameplayTuning(() => saved, value => saved = value);
         read = () => saved;
-        menus.Open("debug-room", true);
+        menus.Open("debug-battle", true);
         return menus;
     }
 
     private static void Open(MenuController menus)
     {
-        menus.SelectEntry("debug-room", "gameplay-rules");
+        if (menus.ScreenId == "debug-room")
+        {
+            menus.Push("debug-battle");
+        }
+        menus.SelectEntry("debug-battle", "gameplay-rules");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("debug-gameplay-rules", menus.ScreenId);
     }

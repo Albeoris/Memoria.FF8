@@ -91,7 +91,7 @@ public sealed class QuickSaveSettingsTests
             commits++;
             return new QuickSaveCleanupResult(0, 0, null);
         });
-        controller.Open("config-exploration");
+        controller.Open("config-saves");
         controller.Execute(new MenuAction("quick-save-open"));
         UiNumericSlider slider = Assert.Single(Descendants(controller.BuildView().Root).OfType<UiNumericSlider>());
         Assert.Equal(1, slider.Min);
@@ -115,10 +115,10 @@ public sealed class QuickSaveSettingsTests
         data.Settings["Quick saves"] = value;
         data.SupportedActions.Add("config:Quick saves");
         MenuController controller = new(() => data, _ => throw new InvalidOperationException("Unexpected live write"));
-        controller.Open("config-exploration");
-        controller.SelectEntry("config-exploration", "Quick saves");
+        controller.Open("config-saves");
+        controller.SelectEntry("config-saves", "Quick saves");
         UiActionSettingRow row = Assert.Single(Descendants(controller.BuildView().Root).OfType<UiActionSettingRow>());
-        Assert.Equal(value + "…", row.Value);
+        Assert.Equal(value + " ›", row.Value);
 
         if (pointer)
         {
@@ -133,10 +133,10 @@ public sealed class QuickSaveSettingsTests
         Assert.Contains(value, controller.Entries[0].Label);
         controller.Navigate(MenuInput.Left);
         controller.Navigate(MenuInput.Cancel);
-        Assert.Equal("config-exploration", controller.ScreenId);
+        Assert.Equal("config-saves", controller.ScreenId);
         Assert.Equal(value, data.Settings["Quick saves"]);
         row = Assert.Single(Descendants(controller.BuildView().Root).OfType<UiActionSettingRow>());
-        Assert.Equal(value + "…", row.Value);
+        Assert.Equal(value + " ›", row.Value);
     }
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class QuickSaveSettingsTests
             data.Settings["Quick saves"] = "8";
             return new QuickSaveCleanupResult(0, 3, "Cleanup failed.");
         });
-        controller.Open("config-exploration");
+        controller.Open("config-saves");
         controller.Execute(new MenuAction("quick-save-open"));
         controller.Navigate(MenuInput.Left);
         controller.Execute(new MenuAction("quick-save-review"));
@@ -184,13 +184,13 @@ public sealed class QuickSaveSettingsTests
             commits++;
             return new QuickSaveCleanupResult(0, 0, null);
         });
-        controller.Open("config-exploration");
+        controller.Open("config-saves");
         controller.Execute(new MenuAction("quick-save-open"));
         UiNumericSlider slider = Assert.Single(Descendants(controller.BuildView().Root).OfType<UiNumericSlider>());
         Assert.Equal("'2147483647'", slider.ValueFormat);
         controller.Execute(new MenuAction("quick-save-review"));
         Assert.Equal(1, commits);
-        Assert.Equal("config-exploration", controller.ScreenId);
+        Assert.Equal("config-saves", controller.ScreenId);
         Assert.Empty(controller.Message);
     }
 

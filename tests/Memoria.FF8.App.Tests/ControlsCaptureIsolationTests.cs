@@ -15,17 +15,16 @@ public sealed class ControlsCaptureIsolationTests
         MenuController menus = new();
         menus.ConnectControls(() => profile, next => profile = next, inputDevice: () => lastDevice);
         menus.Open("config-controls");
-        menus.SelectEntry("config-controls", "config-controller");
-        menus.Navigate(MenuInput.Confirm);
+        menus.Push("config-controller");
         menus.SelectEntry("config-controller", nameof(ControlAction.Menu));
-        UiList controllerList = Assert.IsType<UiList>(menus.BuildView().FocusedElement);
-        Assert.Contains(controllerList.SecondaryItems, text => text.Contains("North button", StringComparison.Ordinal));
+        UiActionSettingRow controllerRow = Assert.IsType<UiActionSettingRow>(menus.BuildView().FocusedElement);
+        Assert.Contains("North button", controllerRow.Value);
         menus.Navigate(MenuInput.Cancel);
         menus.SelectEntry("config-controls", "config-keyboard");
         menus.Navigate(MenuInput.Confirm);
-        UiList keyboardList = Assert.IsType<UiList>(menus.BuildView().FocusedElement);
-        Assert.DoesNotContain(keyboardList.SecondaryItems, text => text.Contains("button", StringComparison.Ordinal));
         menus.SelectEntry("config-keyboard", nameof(ControlAction.Menu));
+        UiActionSettingRow keyboardRow = Assert.IsType<UiActionSettingRow>(menus.BuildView().FocusedElement);
+        Assert.DoesNotContain("button", keyboardRow.Value);
         menus.Navigate(MenuInput.Confirm);
         Assert.Contains(Descendants(menus.BuildView().Root).OfType<UiLabel>(), label => label.Text.EndsWith("(Keyboard)", StringComparison.Ordinal));
         menus.UpdateControlsCapture(default, default, true);
@@ -78,8 +77,8 @@ public sealed class ControlsCaptureIsolationTests
             Assert.True(menus.UpdateControlsCapture(default, held, true));
             Assert.False(menus.UpdateControlsCapture(default, held, true));
         }
-        UiList list = Assert.IsType<UiList>(menus.BuildView().FocusedElement);
-        Assert.Contains("N8", list.SecondaryItems[menus.SelectedIndex]);
+        UiActionSettingRow row = Assert.IsType<UiActionSettingRow>(menus.BuildView().FocusedElement);
+        Assert.Contains("N8", row.Value);
         Assert.Equal(Buttons.Y, Assert.Single(profile.GetBindings(ControlAction.Menu, ControlDevice.Controller)).Buttons.Single());
     }
 

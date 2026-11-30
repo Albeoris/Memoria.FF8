@@ -1,4 +1,4 @@
-﻿using System.Numerics;
+using System.Numerics;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
@@ -108,13 +108,13 @@ public sealed partial class LightingEditorController
 
     private void DrawInspectionTools(IUiCanvas canvas, UiTheme theme)
     {
-        Button(canvas, theme, InspectionGray, "Gray material", PreviewGrayMaterial);
-        Button(canvas, theme, InspectionWrap, "Wrap preview", PreviewWrapLighting);
-        Button(canvas, theme, InspectionOrbit, InspectionView ? "Game camera" : "3D inspection", InspectionView);
+        Button(canvas, theme, InspectionGray, T("lighting.editor.gray-material", "Gray material"), PreviewGrayMaterial);
+        Button(canvas, theme, InspectionWrap, T("lighting.editor.wrap-preview", "Wrap preview"), PreviewWrapLighting);
+        Button(canvas, theme, InspectionOrbit, InspectionView ? T("lighting.editor.game-camera", "Game camera") : T("lighting.editor.3d-inspection", "3D inspection"), InspectionView);
         if (InspectionView)
         {
-            Button(canvas, theme, InspectionBackdrop, "Backdrop preview", PreviewInspectionBackdrop);
-            Label(canvas, "Alt + MMB", 14, new(861, 198, 88, 28), theme.Foreground);
+            Button(canvas, theme, InspectionBackdrop, T("lighting.editor.backdrop-preview", "Backdrop preview"), PreviewInspectionBackdrop);
+            Label(canvas, T("lighting.editor.alt-mmb", "Alt + MMB"), 14, new(861, 198, 88, 28), theme.Foreground);
         }
     }
 

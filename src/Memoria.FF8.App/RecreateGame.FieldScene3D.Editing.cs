@@ -44,8 +44,8 @@ internal sealed partial class RecreateGame
         gameMenus!.Register(new MenuScreenDefinition
         {
             Id = "field-scene-3d-placement",
-            Title = "Scene placement",
-            Help = "Adjust the complete scene instance in native field units. Changes also move its camera.",
+            Title = LocalizeAuthored("scene3d.text.placement-title", "Scene placement"),
+            Help = LocalizeAuthored("scene3d.text.placement-help", "Adjust the complete scene instance in native field units. Changes also move its camera."),
             Entries = _ => Scene3DPlacementEntries(),
             Details = _ => [Scene3DTransformPrompt, Scene3DInstance is { } instance ? DescribePlacement(instance) : scene3DNotice],
             GalleryEligible = false
@@ -53,8 +53,8 @@ internal sealed partial class RecreateGame
         gameMenus.Register(new MenuScreenDefinition
         {
             Id = "field-scene-3d-modules",
-            Title = "Native background modules",
-            Help = "Checked modules are hidden when this replacement view is active.",
+            Title = LocalizeAuthored("scene3d.text.background-title", "Native background modules"),
+            Help = LocalizeAuthored("scene3d.text.background-editor-help", "Checked modules are hidden when this replacement view is active."),
             Entries = _ => Scene3DModuleEntries(),
             GalleryEligible = false
         });
@@ -120,7 +120,7 @@ internal sealed partial class RecreateGame
                     scene3DShortcut = chord;
                     SaveScene3DPreferences();
                 }
-                scene3DNotice = conflict ?? "Scene editor shortcut: " + scene3DShortcut;
+                scene3DNotice = conflict ?? FormatAuthored("scene3d.text.shortcut-selected", "Scene editor shortcut: {0}", scene3DShortcut);
             }
             keyboard.SuppressHeldUiInput();
             gameMenus?.InvalidateLiveData();
@@ -221,7 +221,7 @@ internal sealed partial class RecreateGame
         ChangeScene3DView(current => current with { FrameFit = fit });
         scene3DInspection = authoredView ? Scene3DInspectionMode.GameCamera : Scene3DInspectionMode.ImportedAuthorCamera;
         scene3DCompare = false;
-        scene3DNotice = fit == FieldSceneFrameFit.Crop ? "Crop fills the viewport using the selected camera." : $"Previewing {fit} framing.";
+        scene3DNotice = fit == FieldSceneFrameFit.Crop ? LocalizeAuthored("scene3d.text.crop-preview", "Crop fills the viewport using the selected camera.") : FormatAuthored("scene3d.text.framing-preview", "Previewing {0} framing.", Scene3DFrameFitLabel(fit));
     }
 
     private void ToggleScene3DCameraMotion()
@@ -273,7 +273,7 @@ internal sealed partial class RecreateGame
     private IReadOnlyList<MenuEntry> Scene3DModuleEntries()
     {
         IReadOnlySet<int> selected = (Scene3DView?.ReplacedModules ?? []).ToHashSet();
-        return world!.Field!.Background.Select(tile => (int)tile.AnimationId).Distinct().Order().Select(module => Scene3DEntry("module:" + module, (selected.Contains(module) ? "☑ " : "☐ ") + (module == 255 ? "Static tiles" : "Module " + module), "Toggle replacement for these native tiles.")).ToArray();
+        return world!.Field!.Background.Select(tile => (int)tile.AnimationId).Distinct().Order().Select(module => Scene3DEntry("module:" + module, (selected.Contains(module) ? "☑ " : "☐ ") + (module == 255 ? LocalizeAuthored("scene3d.text.static-tiles", "Static tiles") : FormatAuthored("scene3d.text.module-number", "Module {0}", module)), LocalizeAuthored("scene3d.text.toggle-replacement-for-these-native-tiles", "Toggle replacement for these native tiles."))).ToArray();
     }
 
     private void AlignScene3DCamera()
@@ -290,7 +290,7 @@ internal sealed partial class RecreateGame
         }
         Matrix4x4 placement = assetToCamera * Matrix4x4.CreateScale(scale.X, -scale.X, -scale.X) * cameraToField;
         ChangeScene3DInstance(instance => instance with { AssetToField = FieldSceneDocuments.Values(placement), Calibration = "Author pose aligned to native camera; scale and intrinsics require landmark verification" });
-        scene3DNotice = "Camera poses aligned. Compare native and custom framing and adjust placement against landmarks.";
+        scene3DNotice = LocalizeAuthored("scene3d.text.camera-poses-aligned-compare-native-and-custom", "Camera poses aligned. Compare native and custom framing and adjust placement against landmarks.");
     }
 
     private async Task CalibrateScene3DWithDialog()
@@ -298,7 +298,7 @@ internal sealed partial class RecreateGame
         scene3DDialogOpen = true;
         try
         {
-            string? path = await ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.OpenFileAsync(new("Choose 3D landmark pairs", Filters: [new("Landmark pairs (*.json)", ["json"])])));
+            string? path = await ModelBrowserDialogs.PathAsync(ModelBrowserDialogs.Desktop.OpenFileAsync(new(LocalizeAuthored("scene3d.text.choose-3d-landmark-pairs", "Choose 3D landmark pairs"), Filters: [new(LocalizeAuthored("scene3d.text.landmark-pairs-json", "Landmark pairs (*.json)"), ["json"])])));
             if (path is not null)
             {
                 CalibrateScene3D(path);
@@ -336,22 +336,22 @@ internal sealed partial class RecreateGame
     {
         List<MenuEntry> entries =
         [
-            Scene3DEntry("step:numeric-translate", "Move · G", "Enter an exact translation along X, Y or Z."),
-            Scene3DEntry("step:numeric-rotate", "Rotate · R", "Enter an exact rotation in degrees around X, Y or Z."),
-            Scene3DEntry("step:numeric-scale", "Scale · S", "Enter an exact uniform scale multiplier."),
-            Scene3DEntry("step:size", "Translation step: " + scene3DPlacementStep, "Cycle 1, 4, 16 and 64 native units.")
+            Scene3DEntry("step:numeric-translate", LocalizeAuthored("scene3d.text.move-g", "Move · G"), LocalizeAuthored("scene3d.text.enter-an-exact-translation-along-x-y", "Enter an exact translation along X, Y or Z.")),
+            Scene3DEntry("step:numeric-rotate", LocalizeAuthored("scene3d.text.rotate-r", "Rotate · R"), LocalizeAuthored("scene3d.text.enter-an-exact-rotation-in-degrees-around", "Enter an exact rotation in degrees around X, Y or Z.")),
+            Scene3DEntry("step:numeric-scale", LocalizeAuthored("scene3d.text.scale-s", "Scale · S"), LocalizeAuthored("scene3d.text.enter-an-exact-uniform-scale-multiplier", "Enter an exact uniform scale multiplier.")),
+            Scene3DEntry("step:size", FormatAuthored("scene3d.text.translation-step-value", "Translation step: {0}", scene3DPlacementStep), LocalizeAuthored("scene3d.text.cycle-1-4-16-and-64-native", "Cycle 1, 4, 16 and 64 native units."))
         ];
         foreach (string axis in new[] { "X", "Y", "Z" })
         {
-            entries.Add(Scene3DEntry("step:move-" + axis + "+", "Move +" + axis, "Translate the selected instance."));
-            entries.Add(Scene3DEntry("step:move-" + axis + "-", "Move −" + axis, "Translate the selected instance."));
-            entries.Add(Scene3DEntry("step:rotate-" + axis + "+", "Rotate +" + axis + " · 5°", "Rotate around the instance origin."));
-            entries.Add(Scene3DEntry("step:rotate-" + axis + "-", "Rotate −" + axis + " · 5°", "Rotate around the instance origin."));
+            entries.Add(Scene3DEntry("step:move-" + axis + "+", FormatAuthored("scene3d.text.move-axis", "Move {0}{1}", "+", axis), LocalizeAuthored("scene3d.text.translate-the-selected-instance", "Translate the selected instance.")));
+            entries.Add(Scene3DEntry("step:move-" + axis + "-", FormatAuthored("scene3d.text.move-axis", "Move {0}{1}", "−", axis), LocalizeAuthored("scene3d.text.translate-the-selected-instance", "Translate the selected instance.")));
+            entries.Add(Scene3DEntry("step:rotate-" + axis + "+", FormatAuthored("scene3d.text.rotate-axis", "Rotate {0}{1} · 5°", "+", axis), LocalizeAuthored("scene3d.text.rotate-around-the-instance-origin", "Rotate around the instance origin.")));
+            entries.Add(Scene3DEntry("step:rotate-" + axis + "-", FormatAuthored("scene3d.text.rotate-axis", "Rotate {0}{1} · 5°", "−", axis), LocalizeAuthored("scene3d.text.rotate-around-the-instance-origin", "Rotate around the instance origin.")));
         }
-        entries.Add(Scene3DEntry("step:scale+", "Increase scale · 10%", "Uniform scale about the instance origin."));
-        entries.Add(Scene3DEntry("step:scale-", "Decrease scale · 10%", "Uniform scale about the instance origin."));
-        entries.Add(Scene3DEntry("undo", "Undo", "Undo the most recent draft edit.", scene3DUndo.Count > 0));
-        entries.Add(Scene3DEntry("redo", "Redo", "Restore the most recently undone edit.", scene3DRedo.Count > 0));
+        entries.Add(Scene3DEntry("step:scale+", LocalizeAuthored("scene3d.text.increase-scale-10", "Increase scale · 10%"), LocalizeAuthored("scene3d.text.uniform-scale-about-the-instance-origin", "Uniform scale about the instance origin.")));
+        entries.Add(Scene3DEntry("step:scale-", LocalizeAuthored("scene3d.text.decrease-scale-10", "Decrease scale · 10%"), LocalizeAuthored("scene3d.text.uniform-scale-about-the-instance-origin", "Uniform scale about the instance origin.")));
+        entries.Add(Scene3DEntry("undo", LocalizeAuthored("scene3d.text.undo", "Undo"), LocalizeAuthored("scene3d.text.undo-the-most-recent-draft-edit", "Undo the most recent draft edit."), scene3DUndo.Count > 0));
+        entries.Add(Scene3DEntry("redo", LocalizeAuthored("scene3d.text.redo", "Redo"), LocalizeAuthored("scene3d.text.restore-the-most-recently-undone-edit", "Restore the most recently undone edit."), scene3DRedo.Count > 0));
         return entries;
     }
 
@@ -403,7 +403,7 @@ internal sealed partial class RecreateGame
         scene3DSaved = scene3DStore.Save(scene3DDraft.Document, scene3DSaved.Revision, scene3DImports);
         scene3DDraft = scene3DSaved.Prepared;
         resourceHost!.Mods.Refresh();
-        scene3DNotice = $"Saved {scene3DDraft.Document.Field} to {scene3DStore.Package.Name}.";
+        scene3DNotice = FormatAuthored("scene3d.text.saved-package", "Saved {0} to {1}.", scene3DDraft.Document.Field, scene3DStore.Package.Name);
     }
 
     private void ApplyScene3DPreview()

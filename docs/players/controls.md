@@ -1,10 +1,10 @@
 # Controls
 
-These are the default bindings. Remapping in **Config → Controls** changes the hints shown by the engine. Controls are shared across saves for the current user, rather than stored in each gameplay snapshot.
+These are the default bindings. Remapping in **Settings → Controls** changes the hints shown by the engine. Controls are shared across saves for the current user, rather than stored in each gameplay snapshot.
 
-Press **F7** to switch between **Vector** (default) and **Classic** presentation during play, including an open menu or paused game. **Config → Interface → UI presentation** provides the same installation-wide choice. Switching preserves the open screen, selection and navigation history. F7 is a fixed host shortcut and is suspended while capturing a control binding.
+Press **F7** to switch between **Vector** (default) and **Classic** presentation during play, including an open menu or paused game. **Settings → Interface & Language → Interface style** provides the same installation-wide choice. Switching preserves the open screen, selection and navigation history. F7 is a fixed host shortcut and is suspended while capturing a control binding.
 
-**UI presentation** is the first item in **Config → Interface**. **UI font** changes the current skin only: Vector defaults to Georgia and Classic to Arial; each remembers its own override when switching. Dialogue font remains a separate setting.
+Language, menu text scale and interface style are grouped under **Settings → Interface & Language**. **UI font** changes the current skin only: Vector defaults to Georgia and Classic to Arial; each remembers its own override when switching. Dialogue font remains a separate setting.
 
 ## Keyboard and controller
 
@@ -29,7 +29,7 @@ On-screen hints follow the last device you use. A keyboard press shows keyboard 
 | Rotate left / previous character | H | Left shoulder |
 | Rotate right / next character | G | Right shoulder |
 
-At the castle organ, play the four note keys together. If your keyboard drops simultaneous keys, hold **Right Ctrl** and tap the four displayed notes one at a time. When you hear the chord, release **Right Ctrl** and press **Pause** to leave the organ. You can rebind **Hold field action buttons** under **Config → Controls → Interaction**.
+At the castle organ, play the four note keys together. If your keyboard drops simultaneous keys, hold **Right Ctrl** and tap the four displayed notes one at a time. When you hear the chord, release **Right Ctrl** and press **Pause** to leave the organ. You can rebind **Hold field action buttons** under **Settings → Controls → Button bindings → Interaction**.
 
 During the Lunatic Pandora attack on Esthar, press **Card / detail** (default **S**, Xbox **X** / PlayStation **Square**) to show or hide the contact-point picture and caption. The countdown and progress bar remain visible when the hint is hidden.
 
@@ -37,7 +37,7 @@ Press **Confirm** to leave a car where the terrain permits, or to board it again
 
 The right stick supplies camera input in supported world contexts. In a car or while driving Garden, Card / detail accelerates and Cancel / walk reverses; left/right or the left stick steers. Up/down, including remapped direction keys such as W/S, also drives forward/backward. The separate throttle buttons take priority over these directional alternatives. The right stick's vertical axis also controls forward/reverse. These actions follow your current bindings, including the buttons shown by the driving tutorial. Tilt the left stick gently to walk on foot; the default run threshold is 50%. Input availability still depends on the current scene and script: a binding does not guarantee that an action is valid everywhere.
 
-On the world map, press **Select** (default **J**, controller **Back / View / Share**) to cycle **off → globe → mini-map → full map → off**. Release and press again for the next mode. The full map pauses travel; messages and scripted world modes can restrict opening it. The selected display is retained in the world snapshot. Maps preserve their proportions in wide or tall windows: globe and mini-map stay at the lower right, and the full map stays centered. Change the Select binding in Config → Controls to use another key or button.
+On the world map, press **Select** (default **J**, controller **Back / View / Share**) to cycle **off → globe → mini-map → full map → off**. Release and press again for the next mode. The full map pauses travel; messages and scripted world modes can restrict opening it. The selected display is retained in the world snapshot. Maps preserve their proportions in wide or tall windows: globe and mini-map stay at the lower right, and the full map stays centered. Change the Select binding in Settings → Controls to use another key or button.
 
 In supported battle contexts, Rotate right is also the gunblade / Shot trigger, and Card is the GF Boost input. Menu detail and character paging use these shared actions too.
 
@@ -51,11 +51,11 @@ Press **Left** from the battle command menu to open the **Scan** page. **Right**
 
 After a victory in which a GF learns an ability, the results open its learning menu with the completed ability highlighted in shifting colors and the cursor on it. Choose another available ability with **Confirm**, or keep the default next target. **Previous/next character** switches only among GFs that learned an ability in that battle. **Cancel** opens the next GF you have not viewed; manually visited GFs are skipped. Closing the last review completes the battle results.
 
-Set **Config → Interface → Battle cursor memory → Memory** to restore each character's last accepted battle command and each command's last accepted action during the current battle. For example, after **Draw → Blizzard → Stock**, the next turn starts on Draw; choosing a source restores Blizzard, and confirming it restores Stock. Stock/Cast choices are remembered separately for each drawn spell. Valid targets are also restored. If a remembered action or target is no longer available, the cursor starts at the first available entry. Cancelled selections and rejected commands do not replace the remembered action. **Initial**, the default, resets battle cursors. This option affects battle only; menu navigation and dialogue choices are independent. This preference is shared across saves; battle selections reset when a new battle HUD is created or a battle is loaded. Limits retain their Right-to-reveal behavior.
+Set **Settings → Interface & Language → Remember battle cursor** to restore each character's last accepted battle command and each command's last accepted action during the current battle. For example, after **Draw → Blizzard → Stock**, the next turn starts on Draw; choosing a source restores Blizzard, and confirming it restores Stock. Stock/Cast choices are remembered separately for each drawn spell. Valid targets are also restored. If a remembered action or target is no longer available, the cursor starts at the first available entry. Cancelled selections and rejected commands do not replace the remembered action. **Initial**, the default, resets battle cursors. This option affects battle only; menu navigation and dialogue choices are independent. This preference is shared across saves; battle selections reset when a new battle HUD is created or a battle is loaded. Limits retain their Right-to-reveal behavior.
 
 ## Host shortcuts
 
-These shortcuts use the defaults below. Player shortcuts, including instant victory and instant defeat, can also be assigned to controller buttons or combinations under Config → Controls. Debug Room and battle laboratory shortcuts are edited under Debug Room → Shortcuts.
+These shortcuts use the defaults below. Player shortcuts, including instant victory and instant defeat, can also be assigned to controller buttons or combinations under Settings → Controls. Debug Room and battle laboratory shortcuts are edited under Debug Room → Diagnostics → Debug shortcuts.
 
 Instant victory and instant defeat appear at the top of Debug Room only while a battle or Triple Triad session is open. They are disabled outside your turn. In Triple Triad they fill the board with cards in the winning side's color and show the normal result; confirmation continues to the applicable card trade.
 
@@ -92,15 +92,15 @@ Active Move-Find reveals hidden field draw points and save points and permits us
 
 Graphics preferences are shared by FFVIII and FFVII and remain selected when using **Switch world**. The current graphics backend and window placement also carry across the transfer. Changing the graphics backend requires a restart; the other graphics choices apply while playing.
 
-**Config → Graphics → Window mode** selects **Windowed** (the default) or **Borderless** full-screen display. **Alt+Enter** toggles the same setting. Your choice is shared across saves and saved across launches.
+**Settings → Display & Graphics → Window mode** selects **Windowed** (the default) or **Borderless** full-screen display. **Alt+Enter** toggles the same setting. Your choice is shared across saves and saved across launches.
 
-Open **Config → Graphics → Frame rate limits** to choose **Field and movies: 30 or 60** (default 60). At 60 FPS, field movement and animation interpolate between the original simulation frames. Scripts, movement rules and gameplay timing retain their original rate. Movies retain their own playback timing. **V-Sync** can limit presentation further when the display cannot reach the selected rate.
+Open **Settings → Display & Graphics → Frame rate limits** to choose **Field and movies: 30 or 60** (default 60). At 60 FPS, field movement and animation interpolate between the original simulation frames. Scripts, movement rules and gameplay timing retain their original rate. Movies retain their own playback timing. **V-Sync** can limit presentation further when the display cannot reach the selected rate.
 
-**Config → Graphics → Frame-rate counter** displays completed presentations per real second as **FPS** and visible RGB changes as **Changes/s**. A still scene can show 60 FPS and 0 Changes/s. Repeated identical frames and the overlay itself do not count as changes. Both measurements include rendering, pacing and V-Sync waits; neither is the configured limit or simulation speed.
+**Settings → Display & Graphics → FPS counter** displays completed presentations per real second as **FPS** and visible RGB changes as **Changes/s**. A still scene can show 60 FPS and 0 Changes/s. Repeated identical frames and the overlay itself do not count as changes. Both measurements include rendering, pacing and V-Sync waits; neither is the configured limit or simulation speed.
 
 ## Graphics
 
-**Config → Graphics → Anti-aliasing** offers **Off**, **MSAA 2x**, **MSAA 4x** and **MSAA 8x**. The default is **MSAA 8x**. Changes apply immediately and are shared by all saves. The graphics device uses a supported sample count when the requested quality is unavailable. The bundled MonoGame Native runtime currently caps Vulkan at four samples, so selecting **MSAA 8x** there retains that preference and renders with **MSAA 4x**.
+**Settings → Display & Graphics → Anti-aliasing** offers **Off**, **MSAA 2x**, **MSAA 4x** and **MSAA 8x**. The default is **MSAA 8x**. Changes apply immediately and are shared by all saves. The graphics device uses a supported sample count when the requested quality is unavailable. The bundled MonoGame Native runtime currently caps Vulkan at four samples, so selecting **MSAA 8x** there retains that preference and renders with **MSAA 4x**.
 
 The same setting is stored in the `Graphics` section of `%LOCALAPPDATA%/Memoria/FF8/ui-settings.json`. Set `MsaaSamples` to `0`, `2`, `4` or `8`; existing configuration files without this section retain the default. Close the game before editing the file directly.
 
@@ -112,13 +112,13 @@ The same setting is stored in the `Graphics` section of `%LOCALAPPDATA%/Memoria/
 
 ## Enemy spell names
 
-**Config → Interface → Enemy spell names** shows brief names of spells and abilities used by enemies when the original action provides a title. It defaults to **Off**. The setting applies immediately and is shared across saves and launches.
+**Settings → Interface & Language → Show enemy ability names** shows brief names of spells and abilities used by enemies when the original action provides a title. It defaults to **Off**. The setting applies immediately and is shared across saves and launches.
 
 The preference is stored as `ShowEnemySpellNames` in `ui-settings.json`; existing configurations without the property default to Off.
 
 ## Scan hints
 
-**Config → Interface → Scan hints** controls when battles show what Scan has revealed about an enemy.
+**Settings → Interface & Language → Scan hints** controls when battles show what Scan has revealed about an enemy.
 
 - **Off** hides the extra hints.
 - **Targets** (default) shows hints while selecting a target.
@@ -141,7 +141,7 @@ In **Full**, a light-blue spell name means at least one eligible enemy has a kno
 
 Achievement unlock notifications appear automatically. Progress notifications are disabled by default; achievement tracking continues while they are hidden.
 
-To show progress notifications, open **Config → Interface → Achievement progress** and select **On**. Select **Off** to hide them again. The change applies immediately and is retained across saves and launches.
+To show progress notifications, open **Settings → Interface & Language → Show achievement progress** and select **On**. Select **Off** to hide them again. The change applies immediately and is retained across saves and launches.
 
 The preference is stored as `ShowAchievementProgress` in `ui-settings.json`; existing configurations without the property default to Off.
 
@@ -153,11 +153,11 @@ When a name-entry interface accepts keyboard text, type the name and use its on-
 
 ## Remapping and device settings
 
-Open **Config → Controls** and choose Keyboard bindings or Controller bindings. Use Navigation, Interaction, Camera and battle, or Shortcuts to select a group. Each row shows an action and its current bindings. Confirm or click the row to capture a new binding: release all controls, hold the desired combination together, and release it to finish. Escape cancels capture. Press the button assigned to **Card / Details**, shown in Help, to open advanced options for the selected action: capture, clear binding or back.
+Open **Settings → Controls** and choose Keyboard bindings or Controller bindings. Use Navigation, Interaction, Camera and battle, or Shortcuts to select a group. Each row shows an action and its current bindings. Confirm or click the row to capture a new binding: release all controls, hold the desired combination together, and release it to finish. Escape cancels capture. Press the button assigned to **Card / Details**, shown in Help, to open advanced options for the selected action: capture, clear binding or back.
 
-If the exact combination already belongs to another action, choose whether to keep the current bindings or replace the conflicting bindings. Controller Confirm and Cancel must remain bound; permanent keyboard alternatives remain available even after clearing custom bindings. **Restore player bindings** affects only player actions on the selected device. **Debug Room → Shortcuts → Restore debug shortcuts** affects only its three service actions on the selected device. A conflict with the untouched group is reviewed before replacement; cancellation preserves the profile. Accepted binding changes save automatically.
+If the exact combination already belongs to another action, choose whether to keep the current bindings or replace the conflicting bindings. Controller Confirm and Cancel must remain bound; permanent keyboard alternatives remain available even after clearing custom bindings. **Restore player bindings** affects only player actions on the selected device. **Debug Room → Diagnostics → Debug shortcuts → Restore debug shortcuts** affects only its three service actions on the selected device. A conflict with the untouched group is reviewed before replacement; cancellation preserves the profile. Accepted binding changes save automatically.
 
-**Config → Controls → Controller settings** includes independent left/right radial dead zones, the run threshold, button labels and vibration. Defaults are 20% dead zones, 50% run threshold, automatic button labels and vibration enabled. **Restore controller settings** resets only these five fields, preserving all bindings. Stick directions are used for movement/camera navigation and cannot be captured as action bindings.
+**Settings → Controls → Gamepad** includes independent left/right radial dead zones, the run threshold, button labels and vibration. Defaults are 20% dead zones, 50% run threshold, automatic button labels and vibration enabled. **Restore controller settings** resets only these five fields, preserving all bindings. Stick directions are used for movement/camera navigation and cannot be captured as action bindings.
 
 The profile is stored at `%LOCALAPPDATA%/Memoria/FF8/controls.json`. A missing profile uses defaults. Settings remain independent of the installed game directory and the active save path. If a legacy settings file exists beside the configured quick-save path, it is imported only when the global destination is missing.
 

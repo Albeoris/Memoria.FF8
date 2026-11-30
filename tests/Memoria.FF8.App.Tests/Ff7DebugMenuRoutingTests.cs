@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
 
@@ -49,6 +50,74 @@ public sealed class Ff7DebugMenuRoutingTests
         Assert.False(scene.IsDebugMenuOpen);
         Sample(scene, Keys.J);
         Assert.Equal(0, continued);
+    }
+
+    [Fact]
+    public void DiagnosticsCanStartTraceFromTitleOnlyAfterSelectingTheCommand()
+    {
+        Ff7Scene scene = CreateTitle();
+        int traces = 0;
+        scene.PerformanceTraceRequested += () => traces++;
+        Sample(scene);
+        Sample(scene, Keys.F2);
+        Sample(scene);
+        Sample(scene, Keys.J);
+        Assert.Equal(0, traces);
+        Assert.True(scene.IsDebugMenuOpen);
+        Sample(scene);
+        Sample(scene, Keys.Left);
+        Sample(scene);
+        Sample(scene, Keys.Down);
+        Sample(scene);
+        Sample(scene, Keys.Down);
+        Sample(scene);
+        Sample(scene, Keys.J);
+        Assert.Equal(1, traces);
+        Assert.False(scene.IsDebugMenuOpen);
+        Assert.True(scene.IsTitle);
+    }
+
+    [Fact]
+    public void CompactDrawersCloseBeforeTheTraceCommandCanStartTheHost()
+    {
+        Ff7Scene scene = CreateTitle();
+        UiPreferences appearance = new() { TextScale = 150, UiFontSize = 32 };
+        int traces = 0;
+        scene.PerformanceTraceRequested += () => traces++;
+        Sample(scene);
+        Sample(scene, Keys.F2);
+        UiView view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-sections");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-navigation-back");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-sections");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-family-3");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-details");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-command-6");
+        Assert.Equal(0, traces);
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-inspector-back");
+        view = scene.BuildDebugMenuView(1280, 720, appearance);
+        Click(view, "ff7-debug-command-6");
+        Assert.Equal(1, traces);
+        Assert.False(scene.IsDebugMenuOpen);
+    }
+
+    private static void Click(UiView view, string id)
+    {
+        _ = view.FocusedElement;
+        UiRect bounds = Assert.IsAssignableFrom<UiElement>(Find(view.Root, id)).Bounds;
+        Assert.False(bounds.IsEmpty);
+        view.Pointer(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2, true);
+    }
+
+    private static UiElement? Find(UiElement root, string id)
+    {
+        return root.Id == id ? root : root.Children.Select(child => Find(child, id)).FirstOrDefault(element => element is not null);
     }
 
     private static void Sample(Ff7Scene scene, params Keys[] keys)

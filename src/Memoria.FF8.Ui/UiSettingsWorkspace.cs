@@ -51,19 +51,22 @@ public sealed class UiSettingsWorkspace : UiElement
     public bool InspectorOpen { get; set; }
     public bool CompactNavigation { get; private set; }
     public bool CompactInspector { get; private set; }
+    public Action<bool, bool>? CompactLayoutChanged { get; set; }
     internal bool IsDrawerOpen => _drawer != null;
 
     public override void Arrange(UiRect bounds)
     {
         Bounds = bounds;
-        float width = Math.Clamp(bounds.Width, 0, MaximumWidth);
-        float left = bounds.X + (bounds.Width - width) / 2;
+        UiRect workspace = CenteredBounds(bounds);
+        float width = workspace.Width;
+        float left = workspace.X;
         float scale = Math.Max(1, TextScale);
         float bothPanesWidth = (MinimumContentWidth + NavigationWidth + InspectorWidth) * scale + Gap * 2;
         float inspectorAndContentWidth = (MinimumContentWidth + InspectorWidth) * scale + Gap;
         float navigationAndContentWidth = (MinimumContentWidth + NavigationWidth) * scale + Gap;
         CompactNavigation = _navigation.Content.Visible && width < (_inspector.Content.Visible ? bothPanesWidth : navigationAndContentWidth);
         CompactInspector = _inspector.Content.Visible && width < inspectorAndContentWidth;
+        CompactLayoutChanged?.Invoke(CompactNavigation, CompactInspector);
         _drawer = CompactNavigation && NavigationOpen ? _navigation : CompactInspector && InspectorOpen ? _inspector : null;
 
         float height = Math.Max(0, bounds.Height);
@@ -92,6 +95,13 @@ public sealed class UiSettingsWorkspace : UiElement
         float inspectorSlotWidth = _drawer == _inspector ? Math.Min(width, 540 * scale) : inspectorWidth;
         ArrangeSlot(_navigation, new UiRect(body.X, body.Y, navigationSlotWidth, body.Height));
         ArrangeSlot(_inspector, new UiRect(body.Right - inspectorSlotWidth, body.Y, inspectorSlotWidth, body.Height));
+    }
+
+    /// <summary>Centers a settings surface without stretching its reading width across ultrawide displays.</summary>
+    public static UiRect CenteredBounds(UiRect bounds)
+    {
+        float width = Math.Clamp(bounds.Width, 0, MaximumWidth);
+        return new UiRect(bounds.X + (bounds.Width - width) / 2, bounds.Y, width, bounds.Height);
     }
 
     private static float MeasureActions(Slot slot, float width, float height, float scale)

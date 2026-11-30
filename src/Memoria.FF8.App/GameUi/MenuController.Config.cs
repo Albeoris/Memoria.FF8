@@ -7,16 +7,21 @@ public sealed partial class MenuController
 {
     internal static readonly (string Id, string Label, string Help)[] ConfigCategories =
     [
-        ("graphics", "Graphics", "Rendering quality, presentation limits and frame-rate counter."),
+        ("graphics", "Display & Graphics", "Configure display output, image quality and frame rates."),
         ("audio", "Audio", "Music, sound effects and dialogue voices. Shared across saves for this user."),
         ("controls", "Controls", "Player bindings and controller settings."),
-        ("interface", "Interface", "Interface style, text and battle cursor memory."),
-        ("gameplay", "Gameplay", "Movement and battle speed, combat, magic, exploration and saving."),
+        ("interface", "Interface & Language", "Configure language, interface style, dialogue and battle hints."),
+        ("gameplay", "Game & Battle", "Adjust rules and preferences for battles, travel and rewards."),
+        ("saves", "Saves", "Configure quick-save retention and automatic saves."),
         ("triple-triad", "Triple Triad", "Board dimensions, cards, Random redraws and move assistance for this game."),
         ("mods", "Mods", "Installed packages, requested enable state and resource status.")
     ];
     private bool IsConfigSettingsScreen => ScreenId == "config" || SettingsPlacement.Pages.ContainsKey(ScreenId) || ScreenId == "new-game-options";
-    private int ConfigRowsPerPage => Math.Max(1, (int)((ScreenId == "config-text" ? 300 : 495) / (44 * TextScale)));
+    internal bool Ff7Settings { get; set; }
+    internal Func<bool>? IsSettingsTitle { get; set; }
+
+    private IReadOnlyList<MenuEntry> PlayerSettingsCategories() => ConfigCategories.Where(category => !Ff7Settings || category.Id is not ("triple-triad" or "mods")).Select(category => new MenuEntry("config-" + category.Id,
+        SystemText("settings.section." + category.Id, category.Label), SystemText("settings.section." + category.Id + ".help", category.Help), category.Id == "mods" ? "mods" : "config-" + category.Id, Enabled: category.Id != "mods" || _screens.ContainsKey("mods"))).ToArray();
 
     private string ConfigLabel(string id) => LocalizeSettingLabel(id, id switch
     {
@@ -27,7 +32,7 @@ public sealed partial class MenuController
         "Triple Triad Random redraws" => "Random redraws",
         "Triple Triad assistance" => "Move assistance",
         "Triple Triad modified Same/Plus" => "Elemental Same/Plus",
-        "Infinite magic" => "Limited magic",
+        "Infinite magic" => "Spend spell uses instead of stock",
         "Show FPS" => "Frame-rate counter",
         "Field FPS" => "Field and movies",
         "World FPS" => "World map",
@@ -50,31 +55,48 @@ public sealed partial class MenuController
     {
         if (ScreenId == "config")
         {
-            List<MenuEntry> categories = ConfigCategories.Select(category => new MenuEntry("config-" + category.Id, SystemText("config." + category.Id, category.Label), SystemText("config." + category.Id + ".help", category.Help), category.Id == "mods" ? "mods" : "config-" + category.Id, Enabled: category.Id != "mods" || _screens.ContainsKey("mods"))).ToList();
-            if (readLanguages is not null)
-            {
-                categories.Add(new("config-language", LanguageText("title", "Language"), LanguageText("help", "Expand a language to see its available editions."), Destination: "language"));
-            }
-            return categories;
+            return PlayerSettingsCategories();
+        }
+        if (ScreenId == "config-graphics-api")
+        {
+            MenuSetting graphicsApi = MenuSettings.Definitions.Single(setting => setting.Id == "Graphics backend");
+            return graphicsApi.Values.Select(value => new MenuEntry("graphics-api-" + value, LocalizeSettingValue(graphicsApi.Id, value), LocalizeSettingHelp(graphicsApi.Id, graphicsApi.Description),
+                Action: new("config", graphicsApi.Id, Value: value), Enabled: ConfigValue(graphicsApi.Id) != value)).ToArray();
         }
         bool newGame = ScreenId == "new-game-options";
         string[] ids = newGame ? NewGameSettings.Ids : SettingsPlacement.Pages[ScreenId].Items;
+        if (Ff7Settings && ScreenId == "config-gameplay")
+        {
+            ids = IsSettingsTitle?.Invoke() == true ? ["config-speed"] : ["config-combat", "config-speed"];
+        }
         List<MenuEntry> entries = [];
         foreach (string id in ids)
         {
+            if (id == "language")
+            {
+                if (readLanguages is not null)
+                {
+                    entries.Add(new(id, SystemText("settings.language.game", "Game language"), LanguageText("help", "Expand a language to see its available editions."), Destination: id));
+                }
+                continue;
+            }
             if (SettingsPlacement.Pages.TryGetValue(id, out var child))
             {
-                entries.Add(new MenuEntry(id, SystemText("screen." + id + ".title", child.Label) + "…", SystemText("screen." + id + ".help", child.Help), id));
+                entries.Add(new MenuEntry(id, SystemText("settings.page." + id, child.Label), SystemText("settings.page." + id + ".help", child.Help), id));
                 continue;
             }
             if (id is "config-keyboard" or "config-controller" or "config-controller-settings")
             {
-                string label = id == "config-keyboard" ? SystemText("ui.configentries.label.keyboard.bindings", "Keyboard bindings") : id == "config-controller" ? SystemText("ui.configentries.label.controller.bindings", "Controller bindings") : SystemText("ui.configentries.label.controller.settings", "Controller settings");
-                entries.Add(new MenuEntry(id, label + "…", SystemText("ui.configentries.entry.help.player.controls.shared.across.saves.for.this.user", "Player controls shared across saves for this user."), id));
+                string label = id == "config-keyboard" ? SystemText("settings.controls.bindings", "Button bindings") : SystemText("settings.controls.gamepad", "Gamepad");
+                entries.Add(new MenuEntry(id, label, SystemText("ui.configentries.entry.help.player.controls.shared.across.saves.for.this.user", "Player controls shared across saves for this user."), id));
                 continue;
             }
             MenuSetting setting = ResolveConfigSetting(MenuSettings.Definitions.Single(setting => setting.Id == id));
-            if (!IsDemo && !Data.SupportedActions.Contains("config") && !Data.SupportedActions.Contains("config:" + setting.Id))
+            if (!IsDemo && !Data.SupportedActions.Contains("config:" + setting.Id) && (Ff7Settings || !Data.SupportedActions.Contains("config")))
+            {
+                continue;
+            }
+            if (id == "Native font profile" && ConfigValue("Text fonts") != "Native")
             {
                 continue;
             }
@@ -112,8 +134,14 @@ public sealed partial class MenuController
                 Memoria.FF8.Platform.GraphicsBackend backend = Memoria.FF8.Platform.GraphicsBackendSelection.Parse(value);
                 help = (Memoria.FF8.Platform.GraphicsBackendSelection.UnavailableReason(backend, Memoria.FF8.Platform.HostPlatforms.Current) is string reason ? reason + " " : "") + help;
             }
-            MenuAction action = setting.Id == "Quick saves" && !newGame ? new("quick-save-open") : setting.Id is "UI font" or "Dialogue font" ? new("font-picker-open", setting.Id) : new("config", setting.Id, Value: setting.Values[next]);
-            entries.Add(new MenuEntry(setting.Id, newGame ? LocalizeSettingLabel(setting.Id, MagicUiText.SettingLabel(setting.Id)) : ConfigLabel(setting.Id), help, Action: action, Enabled: enabled));
+            MenuAction? action = id switch
+            {
+                "Graphics backend" => null,
+                "Quick saves" when !newGame => new("quick-save-open"),
+                "UI font" or "Dialogue font" => new("font-picker-open", id),
+                _ => new("config", id, Value: setting.Values[next])
+            };
+            entries.Add(new MenuEntry(id, ConfigLabel(id), help, id == "Graphics backend" ? "config-graphics-api" : null, action, enabled) { DisabledReason = unavailableReason });
         }
         if (ScreenId == "config-chocobo")
         {
@@ -128,36 +156,23 @@ public sealed partial class MenuController
 
     private string ConfigValue(string id) => id == "UI font" ? (IsFixtureContext ? demoFontPreferences : _readPreferences?.Invoke() ?? demoFontPreferences).GetUiFontFamily(Presentation) : Data.Settings.GetValueOrDefault(id, MenuSettings.Definitions.Single(setting => setting.Id == id).Values[0]);
 
-    private bool IsConfigHardcoreLocked(string id, bool newGame) => NewGameSettings.IsLocked(id, Enum.Parse<Memoria.FF8.Runtime.BattleDifficulty>(ConfigValue("Difficulty")), newGame);
+    internal IReadOnlyList<MenuEntry> Ff7CombatSettingsEntries()
+    {
+        return HostSettingsEntries("Battle ATB mode", "Battle policy", "Random encounters").Select(entry =>
+        {
+            MenuSetting setting = MenuSettings.Definitions.Single(option => option.Id == entry.Id);
+            return entry with
+            {
+                Label = ConfigLabel(entry.Id),
+                Help = LocalizeSettingHelp(entry.Id, setting.Description),
+                Action = entry.Id == "Battle ATB mode" ? entry.Action! with { Kind = "config" } : entry.Action
+            };
+        }).ToArray();
+    }
+
+    private bool IsConfigHardcoreLocked(string id, bool newGame) => NewGameSettings.IsLocked(id, Enum.Parse<Memoria.FF8.Runtime.BattleDifficulty>(ConfigValue("Difficulty")), newGame || IsSettingsTitle?.Invoke() == true);
 
     private string HardcoreConfigLockReason() => SystemText("ui.configentries.unavailablereason.hardcore.is.permanent.and.requires.every.optional.gameplay", "Hardcore requires this gameplay rule to stay On; difficulty becomes permanent after Begin.");
-
-    private UiElement BuildConfigHelp(bool newGame)
-    {
-        MenuEntry? selected = SelectedEntry;
-        if (!newGame || selected is null || !IsConfigHardcoreLocked(selected.Id, newGame))
-        {
-            return Label(Message.Length > 0 ? Message : selected?.Help ?? CurrentScreen.Help, 18, UiTextFlow.Wrap);
-        }
-
-        UiGrid help = new() { Gap = 4 * TextScale };
-        help.RowDefinitions.Add(UiGridLength.Auto);
-        help.RowDefinitions.Add(UiGridLength.Auto);
-        help.ColumnDefinitions.Add(UiGridLength.Pixel(16 * TextScale));
-        help.ColumnDefinitions.Add(UiGridLength.Star());
-        Place(help, Label(selected.Help, 18, UiTextFlow.Wrap), 0, 0, 1, 2);
-        Place(help, new ConfigHelpLockIcon { Height = 20 * TextScale, VerticalAlignment = UiAlignment.Start }, 1);
-        Place(help, Label(HardcoreConfigLockReason(), 18, UiTextFlow.Wrap), 1, 1);
-        return help;
-    }
-
-    private sealed class ConfigHelpLockIcon : UiElement
-    {
-        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
-        {
-            UiLockGlyph.Draw(canvas, Bounds);
-        }
-    }
 
     private MenuSetting ResolveConfigSetting(MenuSetting setting)
     {
@@ -219,103 +234,134 @@ public sealed partial class MenuController
         Execute(new MenuAction("config", setting.Id, Value: closest));
     }
 
+    private static bool IsConfigSlider(string id) => id is "Music volume" or "Effect volume" or "Voice volume" or "World movement speed" or "Field movement speed" or "Battle speed" or "Fast-forward multiplier"
+        or "Additional enemies" or "Dialogue font size" or "UI font size" or "Battle roster size" or "Autosaves to keep" or "Autosave interval"
+        or "Triple Triad width" or "Triple Triad height" or "Triple Triad blocked cells" or "Triple Triad hand size" or "Triple Triad Random redraws";
+
     private UiElement BuildConfigRow(MenuEntry entry, int index)
     {
-        if (entry.Id is "Quick saves" or "Graphics backend")
+        MenuSetting? definition = MenuSettings.Definitions.FirstOrDefault(candidate => candidate.Id == entry.Id);
+        if (definition is null || entry.Id is "Quick saves" or "Graphics backend" or "UI font" or "Dialogue font")
         {
-            return new UiActionSettingRow
+            string value = entry.Id switch
             {
-                Id = entry.Id,
-                Text = entry.Label,
-                Value = ConfigValue(entry.Id) + "…",
-                FontSize = 24 * TextScale,
-                PointerSize = 20 * TextScale,
-                TextInset = 35 * TextScale,
-                LabelWidthRatio = 0.52f,
-                ColumnGap = 12 * TextScale,
-                Enabled = entry.Enabled,
-                FocusChanged = focused => SelectConfigRow(focused, index),
-                Click = () => Activate(index)
+                "UI font" or "Dialogue font" => FontDisplayValue(entry.Id) + " ›",
+                "Quick saves" or "Graphics backend" => LocalizeSettingValue(entry.Id, ConfigValue(entry.Id)) + " ›",
+                _ when entry.Destination is not null => "›",
+                _ => ""
             };
+            return BuildSettingsActionRow(entry, index, value);
         }
-        MenuSetting? setting = MenuSettings.Definitions.FirstOrDefault(candidate => candidate.Id == entry.Id);
-        if (setting is null || entry.Id is "UI font" or "Dialogue font")
-        {
-            return new UiButton
-            {
-                Id = entry.Id,
-                Text = entry.Label + (entry.Id is "UI font" or "Dialogue font" ? " · " + FontDisplayValue(entry.Id) : ""),
-                FontSize = 24 * TextScale,
-                PointerSize = 20 * TextScale,
-                DrawBackground = false,
-                HighlightSelection = false,
-                FocusChanged = focused => SelectConfigRow(focused, index),
-                Click = () => Activate(index)
-            };
-        }
-        setting = ResolveConfigSetting(setting);
-        string value = ConfigValue(setting.Id);
+
+        MenuSetting setting = ResolveConfigSetting(definition);
+        string current = entry.Action?.Kind == "host-config" ? HostSettingValue(entry.Id) : ConfigValue(setting.Id);
         UiElement row;
-        if (TryConfigNumbers(setting, out float[] numbers))
+        if (setting.Values is ["On", "Off"] or ["Off", "On"] || entry.Id == "Cursor")
         {
-            row = new UiNumericSlider
+            bool cursor = entry.Id == "Cursor";
+            string on = cursor ? "Memory" : "On";
+            string off = cursor ? "Initial" : "Off";
+            row = new UiToggleSettingRow
             {
-                Text = ScreenId == "new-game-options" ? setting.Id == "Battle ATB mode" ? SystemText("ui.buildconfigrow.text.atb.mode", "ATB mode") : LocalizeSettingLabel(setting.Id, MagicUiText.SettingLabel(setting.Id)) : ConfigLabel(setting.Id),
+                Text = entry.Label,
+                Value = current == on,
+                OnText = LocalizeSettingValue(setting.Id, on),
+                OffText = LocalizeSettingValue(setting.Id, off),
+                ReadOnly = !entry.Enabled,
+                ValueChanged = enabled => ApplySettingsValue(entry, enabled ? on : off)
+            };
+        }
+        else if (IsConfigSlider(entry.Id) && TryConfigNumbers(setting, out float[] numbers))
+        {
+            var slider = new UiNumericSlider
+            {
+                Text = entry.Label,
+                ContentMeasured = true,
                 Max = numbers[^1],
                 Min = numbers[0],
-                Step = setting.Id is "Music volume" or "Effect volume" or "Voice volume" ? 1 : numbers.Zip(numbers.Skip(1), (left, right) => right - left).Min(),
-                Value = float.TryParse(value.TrimEnd('%'), CultureInfo.InvariantCulture, out float number) ? number : numbers[0],
-                ForcedMinimum = setting.Id == "Additional enemies" ? MinimumAdditionalEnemies(FontPreferences) : 0,
+                Step = setting.Id is "Music volume" or "Effect volume" or "Voice volume" ? 1 : numbers[1] - numbers[0],
+                Value = float.TryParse(current.TrimEnd('%'), CultureInfo.InvariantCulture, out float number) ? number : numbers[0],
                 ValueFormat = setting.Id == "Fast-forward multiplier" ? "0'x'" : setting.Values[0].EndsWith('%') ? "0'%'" : "0",
-                ValueWidth = 66 * TextScale,
-                LabelWidthRatio = 0.52f,
-                ColumnGap = 12 * TextScale,
-                FontSize = 24 * TextScale,
-                PointerSize = 20 * TextScale,
-                TextInset = 35 * TextScale,
-                TrackHeight = 22 * TextScale,
+                ForcedMinimum = setting.Id == "Additional enemies" ? MinimumAdditionalEnemies(FontPreferences) : 0,
+                ValueWidth = 62 * TextScale,
+                FontSize = 21 * TextScale,
+                PointerSize = 14 * TextScale,
+                TextInset = 25 * TextScale,
+                TrackHeight = 18 * TextScale,
+                ReadOnly = !entry.Enabled,
                 ValueChanged = number => SetConfigValue(setting, number)
             };
+            row = slider;
         }
         else
         {
-            row = new UiChoiceRow
+            var choice = new UiChoiceRow
             {
-                Text = ScreenId == "new-game-options" ? setting.Id == "Battle ATB mode" ? SystemText("ui.buildconfigrow.text.atb.mode", "ATB mode") : LocalizeSettingLabel(setting.Id, MagicUiText.SettingLabel(setting.Id)) : ConfigLabel(setting.Id),
-                Items = Enumerable.Range(0, setting.Values.Length).Select(index => LocalizeSettingValue(setting, index)).ToArray(),
+                Text = entry.Label,
+                Items = Enumerable.Range(0, setting.Values.Length).Select(option => LocalizeSettingValue(setting, option)).ToArray(),
                 ReadOnly = !entry.Enabled,
-                OptionGap = 12 * TextScale,
-                SelectedIndex = Math.Max(0, Array.IndexOf(setting.Values, value)),
-                LabelWidthRatio = setting.Id == "Chocobo World" ? 0.27f : 0.52f,
-                ColumnGap = 12 * TextScale,
-                FontSize = 24 * TextScale,
-                PointerSize = 20 * TextScale,
-                TextInset = 35 * TextScale,
-                SelectionChanged = selected => Execute(new MenuAction("config", setting.Id, Value: setting.Values[selected]))
+                SelectedIndex = Math.Max(0, Array.IndexOf(setting.Values, current)),
+                SelectionChanged = selected => ApplySettingsValue(entry, setting.Values[selected])
             };
+            int hardcore = Array.IndexOf(setting.Values, "Hardcore");
+            if (setting.Id == "Difficulty" && current == "Hardcore" && hardcore >= 0)
+            {
+                choice.LockedItems.Add(hardcore);
+            }
+            row = choice;
         }
-        bool hardcore = ConfigValue("Difficulty") == "Hardcore";
+
         if (row is UiSettingRow settingRow)
         {
-            settingRow.LabelLocked = IsConfigHardcoreLocked(setting.Id, ScreenId == "new-game-options");
+            settingRow.ContentMeasured = true;
+            settingRow.FontSize = 21 * TextScale;
+            settingRow.PointerSize = 14 * TextScale;
+            settingRow.TextInset = 25 * TextScale;
+            settingRow.LabelLocked = !entry.Enabled;
         }
-        if (row is UiChoiceRow choice && setting.Id == "Difficulty" && hardcore)
-        {
-            choice.LockedItems.Add(Array.IndexOf(setting.Values, "Hardcore"));
-        }
-        if (row is UiNumericSlider slider)
-        {
-            slider.ReadOnly = !entry.Enabled;
-        }
-        row.Enabled = row is UiChoiceRow or UiNumericSlider || entry.Enabled;
         row.Id = entry.Id;
         row.FocusChanged = focused => SelectConfigRow(focused, index);
         return row;
     }
 
+    private UiElement BuildSettingsActionRow(MenuEntry entry, int index, string value = "", Action? openDetails = null)
+    {
+        return new UiActionSettingRow
+        {
+            Id = entry.Id,
+            Text = entry.Label,
+            Value = value,
+            ContentMeasured = true,
+            FontSize = 21 * TextScale,
+            PointerSize = 14 * TextScale,
+            TextInset = 25 * TextScale,
+            LabelLocked = !entry.Enabled,
+            FocusChanged = focused => SelectConfigRow(focused, index),
+            Click = () => Activate(index),
+            OpenDetails = openDetails
+        };
+    }
+
+    private void ApplySettingsValue(MenuEntry entry, string value)
+    {
+        if (entry.Action is { } action)
+        {
+            Execute(action with { Value = value });
+            SoundRequested?.Invoke(actionSound ?? MenuSound.Move);
+        }
+    }
+
     private void SelectConfigRow(bool focused, int index)
     {
-        if (focused && SelectedIndex != index)
+        if (!focused)
+        {
+            return;
+        }
+        if (settingsWorkspace is not null && settingsPaneScreen == ScreenId)
+        {
+            settingsPane = SettingsPane.Content;
+        }
+        if (SelectedIndex != index)
         {
             Select(index, Entries.Count);
         }

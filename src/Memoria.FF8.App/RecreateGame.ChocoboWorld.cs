@@ -42,7 +42,7 @@ internal sealed partial class RecreateGame
 {
     private ChocoboWorldMode DefaultChocoboWorldMode => ChocoboWorldSettings.DefaultMode(resourceHost!.Resources.Source.Edition);
     private ChocoboPresentationText? ChocoboWorldBoundaryUnavailableText => ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null ? ChocoboText.Create("chocobo.boundary.battle") : saveMenu.IsOpen ? ChocoboText.Create("chocobo.boundary.save") : session.State.PendingMagicModeReview ? ChocoboText.Create("chocobo.boundary.settings") : null;
-    private string? ChocoboWorldBoundaryUnavailableReason => ChocoboWorldBoundaryUnavailableText?.Fallback;
+    private string? ChocoboWorldBoundaryUnavailableReason => ChocoboWorldBoundaryUnavailableText?.Format(LocalizeAuthored);
 
     private bool ApplyChocoboWorldMenuAction(MenuAction action)
     {
@@ -58,7 +58,7 @@ internal sealed partial class RecreateGame
         }
         if (ChocoboWorldBoundaryUnavailableText is { } reason)
         {
-            ShowSaveNotice(() => reason.Format((id, fallback) => resourceHost is null ? fallback : SystemTextCatalog.Translate(resourceHost.Resources.Localize, id, fallback)));
+            ShowSaveNotice(() => reason.Format(LocalizeAuthored));
             return true;
         }
         session.SetGameplayPreferences((session.State.PendingGameplayPreferences ?? session.State.GameplayPreferences) with { ChocoboWorldMode = mode });

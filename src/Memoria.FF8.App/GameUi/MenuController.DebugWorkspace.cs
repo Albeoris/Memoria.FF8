@@ -1,0 +1,216 @@
+using Memoria.FF8.Ui;
+
+namespace Memoria.FF8.GameUi;
+
+public sealed partial class MenuController
+{
+    internal bool IsScene3DCanvasScreen => ScreenId is "field-scene-3d-edit" or "field-scene-3d-placement" or "field-scene-3d-modules";
+    private bool IsResourceAuthoringMenu => IsScene3DCanvasScreen || ScreenId is "field-scene-3d" or "lighting-authoring" or "lighting-shortcuts";
+    private bool IsDebugWorkspaceScreen => IsResourceAuthoringMenu || ScreenId is "debug-room" or "debug-session" or "debug-battle" or "debug-resources" or "debug-interface" or "debug-diagnostics";
+
+    internal IReadOnlyList<MenuEntry> DebugFamilies() =>
+    [
+        new("debug-session", SystemText("debug.family.session", "Session"), SystemText("debug.family.session.help", "Change names, switch worlds or leave the game."), "debug-session"),
+        new("debug-battle", SystemText("debug.family.battle", "Battle"), SystemText("debug.family.battle.help", "Set encounter rules, edit party equipment or build an isolated battle."), "debug-battle"),
+        new("debug-resources", SystemText("debug.family.resources", "Scene and resources"), SystemText("debug.family.resources.help", "Inspect fields or edit resources and packages."), "debug-resources"),
+        new("debug-interface", SystemText("debug.family.interface", "Interface and translation"), SystemText("debug.family.interface.help", "Preview game screens and open the translation workbench."), "debug-interface"),
+        new("debug-diagnostics", SystemText("debug.family.diagnostics", "Diagnostics"), SystemText("debug.family.diagnostics.help", "Record frame timings, run automation and edit developer shortcuts."), "debug-diagnostics")
+    ];
+
+    internal MenuEntry DebugTraceEntry() => new("start-fps-trace", SystemText("debug.fps-trace.start", "Start FPS trace"), SystemText("debug.fps-trace.help", "Record frame timings. Press F2 to stop and prepare a GitHub report."), Action: new("start-fps-trace"), Enabled: PerformanceTraceAvailable);
+
+    internal IReadOnlyList<MenuEntry> DebugSessionEntries() =>
+    [
+        new("debug-names", SystemText("debug.session.names", "Names"), SystemText("ui.register.entry.help.edit.supported.names.in.the.current.game.save", "Edit supported names in the current game. Save normally to retain them."), "debug-names", Enabled: NamingAvailable),
+        new("world-switch", SystemText("debug.session.switch.ff7", "Switch world: FFVII"), WorldSwitchHelp, Action: new("switch-world"), Enabled: WorldSwitchAvailable),
+        new("quit", SystemText("ui.register.entry.label.quit", "Quit"), SystemText("debug.quit.help", "Return to the title screen or exit the game."), "debug-quit", Enabled: QuitAvailable || ReturnToTitleAvailable)
+    ];
+
+    internal IReadOnlyList<MenuEntry> DebugResourceEntries() =>
+    [
+        new("scene-inspector", SystemText("debug.resources.field-inspector", "Current field inspector"), SystemText("debug.resources.field-inspector.help", "Inspect layers, objects and events. Overrides apply temporarily to the current field."), Action: new("open-scene-inspector"), Enabled: SceneInspectorAvailable),
+        new("textures", SystemText("textures.menu", "Textures"), SystemText("textures.menu.help", "Export scene, all or selected textures; import edited textures into a mod."), Action: new("open-textures"), Enabled: TexturesRequested is not null),
+        new("model-browser", SystemText("ui.register.entry.label.models", "Models"), SystemText("ui.register.entry.help.search.preview.and.explicitly.import.or.export.models", "Search, preview and explicitly import or export models."), Action: new("open-model-browser"), Enabled: ModelBrowserRequested is not null),
+        new("field-scenes-3d", SystemText("scene3d.menu", "3D field scenes"), SystemText("scene3d.menu.help", "Export a native reference or import a Blender scene into a mod."), "field-scene-3d", Enabled: Scene3DAction is not null),
+        new("field-lighting", SystemText("debug.resources.field-lighting", "Field lighting"), SystemText("lighting.edit.help", "Select a package and enable the current-scene editor hotkey."), "lighting-authoring", Enabled: lightingAuthoringAction is not null),
+        new("mods", SystemText("ui.register.entry.label.mods", "Mods"), SystemText("debug.mods.help", "Manage installed mods and open authoring tools."), "mods", Enabled: Definitions.Any(screen => screen.Id == "mods"))
+    ];
+
+    internal IReadOnlyList<MenuEntry> DebugInterfaceEntries() =>
+    [
+        new("debug-gallery", SystemText("debug.interface.gallery", "Menu gallery"), SystemText("debug.interface.gallery.help", "Preview game menus with isolated sample data."), "debug-gallery"),
+        new("localization-workbench", SystemText("localization.workbench.title", "Localization"), SystemText("localization.workbench.help", "Translate visible text, review dialogue and edit font profiles."), "localization-workbench", Enabled: LocalizationWorkbenchAvailable)
+    ];
+
+    internal IReadOnlyList<MenuEntry> DebugDiagnosticEntries() =>
+    [
+        DebugTraceEntry(),
+        new("debug-autoplay", SystemText("ui.register.entry.label.automation", "Automation"), SystemText("ui.register.entry.help.automatic.play.and.reproduction.replay", "Automatic play and reproduction replay."), "debug-autoplay", Enabled: AutoPlayAvailable),
+        new("debug-shortcuts", SystemText("ui.register.entry.help.shortcuts", "Shortcuts"), SystemText("ui.register.entry.help.edit.only.developer.shortcuts", "Edit only developer shortcuts."), "debug-shortcuts")
+    ];
+
+    private UiElement BuildDebugWorkspacePage()
+    {
+        if (IsResourceAuthoringMenu)
+        {
+            return BuildResourceAuthoringMenu();
+        }
+        IReadOnlyList<MenuEntry> families = DebugFamilies();
+        IReadOnlyList<MenuEntry> entries = Entries;
+        bool root = ScreenId == "debug-room";
+        UiStack navigation = new() { Gap = 4, UseMeasuredSizes = true };
+        for (int index = 0; index < families.Count; index++)
+        {
+            MenuEntry family = families[index];
+            int familyIndex = index;
+            UiActionSettingRow button = new()
+            {
+                Id = "settings-nav-" + family.Id,
+                Text = family.Label,
+                Value = family.Id == ScreenId ? "›" : "",
+                FontSize = 17 * TextScale,
+                TextInset = 20,
+                ContentMeasured = true,
+                Click = () => OpenDebugFamily(family, familyIndex)
+            };
+            navigation.Children.Add(button);
+        }
+
+        UiStack rows = new() { Gap = 6, UseMeasuredSizes = true };
+        for (int index = 0; index < entries.Count; index++)
+        {
+            MenuEntry entry = entries[index];
+            if (root && index == families.Count)
+            {
+                rows.Children.Add(new UiLabel { Text = SystemText("debug.quick.title", "Quick commands"), FontSize = 23 * TextScale });
+            }
+            if (ScreenId == "debug-battle" && entry.Id == "Battle policy")
+            {
+                rows.Children.Add(new UiLabel { Text = SystemText("debug.battle.encounter-rules", "Encounter rules"), FontSize = 23 * TextScale });
+            }
+            rows.Children.Add(BuildDebugCommand(entry, index));
+        }
+        UiElement content = BuildSettingsPaneScroll("content", rows);
+        MenuEntry? selected = SelectedEntry;
+        string? scope = selected is null ? null : DebugApplicationScope(selected);
+        string? branch = families.FirstOrDefault(entry => entry.Id == ScreenId)?.Label;
+        string breadcrumb = branch is null ? SystemText("debug.room.title", "Debug Room") : FormatSystemText("debug.room.path", "Debug Room / {0}", branch);
+        UiElement rail = BuildSettingsPaneScroll("navigation", navigation);
+        rail.Visible = !root;
+        UiElement? preview = selected?.Id == "world-switch" ? new UiLabel { Id = "world-switch-explanation", Text = selected.Help, FontSize = 17 * TextScale, TextFlow = UiTextFlow.Wrap } : null;
+        return BuildSettingsWorkspace(rail, content, BuildSettingsInspector(selected?.Label ?? breadcrumb, preview is null ? selected?.Help : null, scope, preview), breadcrumb: breadcrumb);
+    }
+
+    private UiElement BuildResourceAuthoringMenu()
+    {
+        UiStack commands = SettingsStack("resource-authoring-commands");
+        IReadOnlyList<MenuEntry> entries = Entries;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            commands.Children.Add(BuildDebugCommand(entries[index], index));
+        }
+        MenuEntry? selected = SelectedEntry;
+        UiStack state = SettingsStack("resource-authoring-state");
+        foreach (string line in CurrentScreen.Details(this).Where(line => !string.IsNullOrWhiteSpace(line)))
+        {
+            state.Children.Add(Label(line, 16, UiTextFlow.Wrap));
+        }
+        UiElement details = BuildSettingsInspector(selected?.Label ?? CurrentScreen.Title, selected?.Help ?? CurrentScreen.Help, selected?.DisabledReason, state);
+        string title = CurrentScreen.Title;
+        if (!IsScene3DCanvasScreen)
+        {
+            return BuildSettingsWorkspace(new UiElement { Visible = false }, BuildSettingsPaneScroll("content", commands), details, breadcrumb: title);
+        }
+
+        commands.Children.Insert(0, SettingsCommand("settings-navigation-back", SettingsText("close-pane", "Close pane"), () => FocusSettingsPane(SettingsPane.Content)));
+        if (settingsPaneScreen != ScreenId)
+        {
+            settingsPaneScreen = ScreenId;
+            settingsPane = SettingsPane.Navigation;
+        }
+        if (settingsPane == SettingsPane.Navigation && selected is not null)
+        {
+            settingsPaneControl = selected.Id;
+        }
+        return BuildSettingsWorkspace(BuildSettingsPaneScroll("navigation", commands), new UiElement(), details, breadcrumb: title);
+    }
+
+    private UiSettingRow BuildDebugCommand(MenuEntry entry, int index)
+    {
+        UiSettingRow row = entry.Id switch
+        {
+            "Battle policy" => new UiChoiceRow
+            {
+                Text = SystemText("debug.battle.encounter-policy", "Encounter execution"),
+                Items = [SystemText("debug.ff7.battle.full", "Full combat"), SystemText("ui.hostsettingsentries.entry.label.automatic.victory", "Automatic victory")],
+                SelectedIndex = HostSettingValue(entry.Id) == "Instant victory" ? 1 : 0,
+                SelectionChanged = selected => WriteEncounterSetting(entry.Id, selected == 1 ? "Instant victory" : "Full combat")
+            },
+            "Random encounters" => new UiToggleSettingRow
+            {
+                Text = SystemText("debug.battle.random-encounters", "Random encounters"),
+                Value = HostSettingValue(entry.Id) == "On",
+                OnText = SystemText("debug.addactor.value.on", "On"),
+                OffText = SystemText("debug.addactor.value.off", "Off"),
+                ValueChanged = enabled => WriteEncounterSetting(entry.Id, enabled ? "On" : "Off")
+            },
+            _ => new UiActionSettingRow { Text = entry.Label, LabelWidthRatio = 1, Click = () => Activate(index) }
+        };
+        row.Id = entry.Id;
+        row.FontSize = 18 * TextScale;
+        row.ContentMeasured = true;
+        row.LabelLocked = !entry.Enabled;
+        row.Enabled = entry.Enabled || row is UiActionSettingRow;
+        row.FocusChanged = focused => SelectConfigRow(focused, index);
+        return row;
+
+        void WriteEncounterSetting(string setting, string value)
+        {
+            SelectConfigRow(true, index);
+            Execute(new("host-config", setting, Value: value));
+            _view = null;
+        }
+    }
+
+    private void OpenDebugFamily(MenuEntry family, int index)
+    {
+        if (ScreenId == family.Id)
+        {
+            return;
+        }
+        if (ScreenId != "debug-room")
+        {
+            if (_history.TryPeek(out string? parent) && parent == "debug-room")
+            {
+                Back();
+            }
+            else
+            {
+                Push("debug-room");
+            }
+        }
+        Activate(index);
+    }
+
+    private string? DebugApplicationScope(MenuEntry entry)
+    {
+        if (!entry.Enabled)
+        {
+            return entry.DisabledReason ?? SystemText("debug.scope.unavailable", "Unavailable in this scene.");
+        }
+        return entry.Id switch
+        {
+            "debug-names" or "gameplay-rules" or "weapons-limits" => SystemText("debug.scope.game", "Current game. Save normally to keep changes."),
+            "Battle policy" or "Random encounters" => IsSettingsTitle?.Invoke() == true
+                ? SystemText("debug.scope.encounters.title", "Used for a new game.")
+                : SystemText("debug.scope.encounters.session", "Current game. Save normally to keep changes."),
+            "battle-laboratory" => SystemText("debug.scope.scenario", "Isolated scenario. Start explicitly to launch the draft."),
+            "scene-inspector" => SystemText("debug.scope.field", "Current field. Overrides are temporary."),
+            "textures" or "model-browser" or "field-scenes-3d" or "field-lighting" or "localization-workbench" => SystemText("debug.scope.package", "Authoring changes apply when you write to the selected package."),
+            "debug-gallery" => SystemText("debug.scope.gallery", "Sample data. Edits apply only inside the gallery."),
+            "debug-shortcuts" => SystemText("debug.scope.profile", "Developer bindings in this control profile."),
+            "start-fps-trace" => SystemText("debug.scope.trace", "The report is prepared locally when you stop recording."),
+            _ => null
+        };
+    }
+}

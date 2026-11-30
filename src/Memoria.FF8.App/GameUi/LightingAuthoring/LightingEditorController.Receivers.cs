@@ -104,21 +104,21 @@ public sealed partial class LightingEditorController
     {
         if (Draft.ShadowReceivers.Count >= FieldLightingSceneIO.MaximumShadowReceivers)
         {
-            Message = "This scene has reached the shadow receiver limit.";
+            Message = T("lighting.editor.this-scene-has-reached-the-shadow-receiver", "This scene has reached the shadow receiver limit.");
             return;
         }
         CancelReceiverPlacement();
         PickingPivot = false;
         receiverPlacementKind = kind;
         receiverOverlay = true;
-        Message = kind == "wall" ? "Click the first endpoint of the wall base." : "Click the first corner of the floor. The ground there sets the height.";
+        Message = kind == "wall" ? T("lighting.editor.click-the-first-endpoint-of-the-wall", "Click the first endpoint of the wall base.") : T("lighting.editor.click-the-first-corner-of-the-floor", "Click the first corner of the floor. The ground there sets the height.");
     }
 
     private void CancelReceiverPlacement()
     {
         if (receiverPlacementKind is not null)
         {
-            Message = "Receiver placement canceled.";
+            Message = T("lighting.editor.receiver-placement-canceled", "Receiver placement canceled.");
         }
         receiverPlacementKind = null;
         receiverAnchor = null;
@@ -147,12 +147,12 @@ public sealed partial class LightingEditorController
         if (receiverAnchor is not { } first)
         {
             receiverAnchor = pickGround(screen) ?? ReceiverPointAtHeight(screen, Pivot.Z);
-            Message = receiverAnchor is null ? "This ray misses the placement plane. Choose another view or scene pivot." : kind == "wall" ? "Click the other end of the wall base. Edit height in the receiver row." : "Click the opposite corner of the floor.";
+            Message = receiverAnchor is null ? T("lighting.editor.this-ray-misses-the-placement-plane-choose", "This ray misses the placement plane. Choose another view or scene pivot.") : kind == "wall" ? T("lighting.editor.click-the-other-end-of-the-wall", "Click the other end of the wall base. Edit height in the receiver row.") : T("lighting.editor.click-the-opposite-corner-of-the-floor", "Click the opposite corner of the floor.");
             return;
         }
         if (ReceiverPointAtHeight(screen, first.Z) is not { } second || BuildReceiver(kind, first, second) is not { } preview)
         {
-            Message = "Choose another point to give the receiver positive width and height or depth.";
+            Message = T("lighting.editor.choose-another-point-to-give-the-receiver", "Choose another point to give the receiver positive width and height or depth.");
             return;
         }
         FieldShadowReceiver receiver = preview with { Id = Guid.NewGuid().ToString("N") };
@@ -168,7 +168,7 @@ public sealed partial class LightingEditorController
         selectedReceiverId = receiver.Id;
         receiverPlacementKind = null;
         receiverAnchor = null;
-        Message = kind == "wall" ? "Wall receiver added. Set its height, heading or center in the receiver row." : "Floor receiver added. Adjust its dimensions, heading or center in the receiver row.";
+        Message = kind == "wall" ? T("lighting.editor.wall-receiver-added-set-its-height-heading", "Wall receiver added. Set its height, heading or center in the receiver row.") : T("lighting.editor.floor-receiver-added-adjust-its-dimensions-heading", "Floor receiver added. Adjust its dimensions, heading or center in the receiver row.");
     }
 
     private Vector3? ReceiverPointAtHeight(Vector2 screen, float height)
@@ -215,18 +215,18 @@ public sealed partial class LightingEditorController
     private void DrawReceiverTools(IUiCanvas canvas, UiTheme theme)
     {
         Panel(canvas, ReceiverToolbar);
-        Button(canvas, theme, ReceiverOverlayButton, "Receivers overlay", receiverOverlay);
-        Button(canvas, theme, AddFloorButton, "Add floor", receiverPlacementKind == "floor");
-        Button(canvas, theme, AddWallButton, "Add wall", receiverPlacementKind == "wall");
+        Button(canvas, theme, ReceiverOverlayButton, T("lighting.editor.receivers-overlay", "Receivers overlay"), receiverOverlay);
+        Button(canvas, theme, AddFloorButton, T("lighting.editor.add-floor", "Add floor"), receiverPlacementKind == "floor");
+        Button(canvas, theme, AddWallButton, T("lighting.editor.add-wall", "Add wall"), receiverPlacementKind == "wall");
         bool hasReceivers = Draft.ShadowReceivers.Count > 0;
         Button(canvas, theme, PreviousReceiverButton, "<", false, hasReceivers);
         Button(canvas, theme, NextReceiverButton, ">", false, hasReceivers);
         FieldShadowReceiver? selected = SelectedReceiver;
         int selectedIndex = selected is null ? -1 : Draft.ShadowReceivers.ToList().IndexOf(selected);
-        string caption = selected is null ? $"{Draft.ShadowReceivers.Count} patches" : $"{(selected.Kind == "wall" ? "Wall" : "Floor")} {selectedIndex + 1}/{Draft.ShadowReceivers.Count}";
+        string caption = selected is null ? F("lighting.editor.patch-count", "{0} patches", Draft.ShadowReceivers.Count) : F("lighting.editor.patch-position", "{0} {1}/{2}", selected.Kind == "wall" ? T("lighting.editor.wall", "Wall") : T("lighting.editor.floor", "Floor"), selectedIndex + 1, Draft.ShadowReceivers.Count);
         Label(canvas, caption, 13, new(614, 125, 100, 24), theme.Foreground);
-        Button(canvas, theme, ReceiverEnabledButton, selected?.Enabled == true ? "Enabled" : "Disabled", selected?.Enabled == true, selected is not null);
-        Button(canvas, theme, DeleteReceiverButton, "Remove patch", false, selected is not null);
+        Button(canvas, theme, ReceiverEnabledButton, selected?.Enabled == true ? T("lighting.editor.enabled-2", "Enabled") : T("lighting.editor.disabled", "Disabled"), selected?.Enabled == true, selected is not null);
+        Button(canvas, theme, DeleteReceiverButton, T("lighting.editor.remove-patch", "Remove patch"), false, selected is not null);
         if (!ReceiverInspectorVisible)
         {
             return;
@@ -234,12 +234,12 @@ public sealed partial class LightingEditorController
         Panel(canvas, ReceiverInspector);
         if (selected is null)
         {
-            Label(canvas, "Active walkmesh", 13, new(280, 166, 126, 20), WalkmeshReceiverColor);
-            Label(canvas, "Authored patch", 13, new(412, 166, 126, 20), AuthoredReceiverColor);
-            Label(canvas, "Disabled patch", 13, new(544, 166, 126, 20), DisabledReceiverColor);
+            Label(canvas, T("lighting.editor.active-walkmesh", "Active walkmesh"), 13, new(280, 166, 126, 20), WalkmeshReceiverColor);
+            Label(canvas, T("lighting.editor.authored-patch", "Authored patch"), 13, new(412, 166, 126, 20), AuthoredReceiverColor);
+            Label(canvas, T("lighting.editor.disabled-patch", "Disabled patch"), 13, new(544, 166, 126, 20), DisabledReceiverColor);
             return;
         }
-        string[] labels = ["Center X", "Center Y", "Center Z", "Width", selected.Kind == "wall" ? "Height" : "Depth", "Heading °"];
+        string[] labels = [T("lighting.editor.center-x", "Center X"), T("lighting.editor.center-y", "Center Y"), T("lighting.editor.center-z", "Center Z"), T("lighting.editor.width", "Width"), selected.Kind == "wall" ? T("lighting.editor.height", "Height") : T("lighting.editor.depth", "Depth"), T("lighting.editor.heading", "Heading °")];
         for (LightingProperty property = LightingProperty.ReceiverX; property <= LightingProperty.ReceiverHeading; property++)
         {
             UiRect bounds = ReceiverNumericBounds(property);

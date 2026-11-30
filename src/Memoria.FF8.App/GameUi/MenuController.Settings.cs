@@ -14,11 +14,13 @@ public sealed partial class MenuController
     private Action<bool>? _completeActiveBattle;
     private Func<bool>? hasOutcomeContext;
     private Func<bool>? canCompleteOutcome;
+    private Func<bool>? isTripleTriadOutcome;
 
-    internal void ConnectInstantOutcomes(Func<bool> hasContext, Func<bool> canComplete, Action<bool> complete)
+    internal void ConnectInstantOutcomes(Func<bool> hasContext, Func<bool> canComplete, Action<bool> complete, Func<bool>? isTripleTriad = null)
     {
         hasOutcomeContext = hasContext;
         canCompleteOutcome = canComplete;
+        isTripleTriadOutcome = isTripleTriad;
         _completeActiveBattle = complete;
     }
 
@@ -29,8 +31,13 @@ public sealed partial class MenuController
             return [];
         }
         bool enabled = canCompleteOutcome?.Invoke() ?? _hasActiveBattle?.Invoke() == true;
-        return [new("instant-victory", SystemText("ui.instantoutcomeentries.entry.label.instant.victory", "Instant victory"), SystemText("ui.instantoutcomeentries.entry.help.win.the.current.battle.or.triple.triad.match", "Win the current battle or Triple Triad match. Available only on your turn."), Action: new("battle-debug-outcome", Value: "Victory"), Enabled: enabled),
-            new("instant-defeat", SystemText("ui.instantoutcomeentries.entry.label.instant.defeat", "Instant defeat"), SystemText("ui.instantoutcomeentries.entry.help.lose.the.current.battle.or.triple.triad.match", "Lose the current battle or Triple Triad match. Available only on your turn."), Action: new("battle-debug-outcome", Value: "Defeat"), Enabled: enabled)];
+        bool cards = isTripleTriadOutcome?.Invoke() == true;
+        string unavailable = SystemText("debug.outcome.turn-required", "Available on your turn.");
+        return
+        [
+            new("instant-victory", cards ? SystemText("debug.outcome.win.cards", "Win current Triple Triad match") : SystemText("debug.outcome.win.battle", "Win current battle"), SystemText("debug.outcome.win.help", "End the current event with a victory."), Action: new("battle-debug-outcome", Value: "Victory"), Enabled: enabled) { DisabledReason = unavailable },
+            new("instant-defeat", cards ? SystemText("debug.outcome.lose.cards", "Lose current Triple Triad match") : SystemText("debug.outcome.lose.battle", "Lose current battle"), SystemText("debug.outcome.lose.help", "End the current event with a defeat."), Action: new("battle-debug-outcome", Value: "Defeat"), Enabled: enabled) { DisabledReason = unavailable }
+        ];
     }
 
     internal void ConnectBattleSettings(Func<bool> hasActiveBattle, Action<bool> completeActiveBattle)
@@ -42,6 +49,7 @@ public sealed partial class MenuController
     internal IReadOnlyList<MenuEntry> BattleSettingsEntries()
     {
         return [new MenuEntry("weapons-limits", LoadoutText("title", "Weapons & Limit Breaks"), BattleLoadoutEditorEntryHelp, Action: new("loadout-open"), Enabled: BattleLoadoutEditorAvailable), new MenuEntry("battle-laboratory", SystemText("ui.battlesettingsentries.entry.label.battle.laboratory", "Battle laboratory…"), SystemText("ui.battlesettingsentries.entry.help.edit.an.isolated.scenario.start.launches.it.explicitly", "Edit an isolated scenario; Start launches it explicitly."), Action: new("open-battle-debug"), Enabled: BattleDebugAvailable),
+            new MenuEntry("gameplay-rules", SystemText("debug.battle.game-rules", "Current game rules"), SystemText("debug.battle.game-rules.help", "Adjust Draw, rewards, magic, damage, Rare Item and Scan rules."), Action: new("gameplay-rule-open"), Enabled: GameplayTuningAvailable),
             .. HostSettingsEntries("Battle policy", "Random encounters")];
     }
 

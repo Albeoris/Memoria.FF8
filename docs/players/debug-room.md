@@ -8,16 +8,13 @@ Press **F2** to open Debug Room, or change its binding in [Controls](controls.md
 
 | Section | Purpose |
 | --- | --- |
-| [Models](../modding/model-mods.md) | Open the model catalog directly; search, compare variants and exchange GLB files. |
-| Battle | Weapons and Limit assignments, laboratory, encounter execution policy, displayed battle status and explicit Win/Lose actions. |
-| Scene | Open the inspector directly; Layers, Objects and Events remain local tabs. |
-| UI tools | Open the fixture menu gallery directly; Reset fixture data affects only previews. |
-| Session | Open the supported-name list directly. |
-| Gameplay rules | Edit numeric rewards, magic consumption, damage limits, Rare Item probabilities and Scan rotation. |
-| Automation | Start, pause, resume, stop or replay automated exploration. |
-| Shortcuts | Keyboard/controller bindings for Debug Room, battle laboratory and battle victory only. |
+| Session | Rename characters, switch worlds, return to the title screen or quit. |
+| Battle | Set encounter rules, edit party weapons and Limit Breaks, adjust current-game rules or launch an isolated laboratory scenario. |
+| Scene and resources | Inspect the current field, textures and [models](../modding/model-mods.md). Open the 3D field, lighting or mod tools. |
+| Interface and translation | Try the menu gallery or open the translation workbench. Gallery changes stay in the example. |
+| Diagnostics | Record frame timings, control automated play and edit developer shortcuts. |
 
-Player preferences belong in Config. Debug Room has no second editor for volume, fonts, difficulty, random encounters, player ATB mode or gunblade triggering. The gallery is labelled Preview / Fixture and its changes stay isolated from live owners. See [saves and settings](saves.md) for persistence boundaries.
+The root also offers frame timing capture and the outcome commands for the active battle or card match. Select a row to read its effect and where it applies. In the battle laboratory, the inspector shows the selected combatant’s starting HP and ATB from the scenario draft. Player preferences and save ownership are described in [saves and settings](saves.md).
 
 ## Recording low FPS
 

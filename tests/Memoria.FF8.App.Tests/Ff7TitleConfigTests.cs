@@ -23,7 +23,11 @@ public sealed class Ff7TitleConfigTests
         Assert.Null(scene.Session);
         MenuController menu = Assert.IsType<MenuController>(scene.ActivePlayerMenu);
         Assert.Equal("config", menu.ScreenId);
-        Assert.Equal(new[] { "config-graphics", "config-audio", "config-controls", "config-interface", "config-speed", "config-exploration" }, menu.CurrentScreen.Entries(menu).Select(entry => entry.Id));
+        Assert.Equal(new[] { "config-graphics", "config-audio", "config-controls", "config-interface", "config-gameplay", "config-saves" }, menu.CurrentScreen.Entries(menu).Select(entry => entry.Id));
+        menu.Push("config-saves");
+        Assert.Contains(menu.Entries, entry => entry.Id == "Autosaves");
+        Assert.DoesNotContain(menu.Entries, entry => entry.Id == "Quick saves");
+        menu.Back();
         Press(scene, Keys.K);
         Assert.False(scene.IsPlayerMenuOpen);
         Press(scene, Keys.J);

@@ -6,6 +6,15 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class TripleTriadSettingsTests
 {
+    [Fact]
+    public void Triple_triad_rules_in_a_playthrough_do_not_replace_new_game_defaults()
+    {
+        UiPreferences preferences = new();
+        Assert.Same(preferences, preferences.WithInstallationSetting("Triple Triad width", "5", activeGame: true));
+        Assert.Equal(5, preferences.WithInstallationSetting("Triple Triad width", "5", activeGame: false).TripleTriad.Width);
+        Assert.True(preferences.WithInstallationSetting("Rare card markers", "On", activeGame: true).RareCardMarkers);
+    }
+
     [Theory]
     [InlineData(BattleDifficulty.Normal, "config-triple-triad")]
     [InlineData(BattleDifficulty.Hardcore, "config-triple-triad")]
@@ -28,8 +37,9 @@ public sealed class TripleTriadSettingsTests
         menus.SelectEntry(screen, "Triple Triad modified Same/Plus");
         Assert.True(menus.SelectedEntry!.Enabled);
         Assert.Contains("effective ranks", menus.SelectedEntry.Help);
-        UiChoiceRow row = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiChoiceRow>(), row => row.Id == "Triple Triad modified Same/Plus");
-        Assert.Equal(["Off", "On"], row.Items);
+        UiToggleSettingRow row = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiToggleSettingRow>(), row => row.Id == "Triple Triad modified Same/Plus");
+        Assert.Equal("Off", row.OffText);
+        Assert.Equal("On", row.OnText);
         menus.Navigate(MenuInput.Right);
         Assert.True(preferences.TripleTriad.UseModifiedSamePlus);
         menus.Navigate(MenuInput.Left);

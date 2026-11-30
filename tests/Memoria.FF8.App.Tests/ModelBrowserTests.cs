@@ -188,9 +188,9 @@ public sealed class ModelBrowserTests
         ModelBrowserController browser = new([Entry("one"), Entry("two")], () => { }, (_, _) => exported++, (_, _) => { });
         UiView view = browser.BuildView();
         view.Resize(1920, 1344);
-        Click(view, 1000, 366);
+        Click(view, 200, 366);
         Assert.Equal("two", browser.Selected!.Id);
-        Click(view, 200, 400);
+        Click(view, 1400, 400);
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
         Click(view, 1000, 1100);
         Assert.Equal(ModelBrowserMode.Commands, browser.Mode);
@@ -204,7 +204,7 @@ public sealed class ModelBrowserTests
     {
         ModelBrowserController browser = Create([Entry("one"), Entry("two")]);
         UiView view = browser.BuildView();
-        Click(view, 500, 156);
+        Click(view, 100, 156);
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
         browser.OpenCommands();
         Click(view, 750, 550);
@@ -214,6 +214,23 @@ public sealed class ModelBrowserTests
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
         view.Key(UiKey.Cancel);
         Assert.Equal(ModelBrowserMode.Catalog, browser.Mode);
+    }
+
+    [Fact]
+    public void Enlarged_preview_preserves_the_model_variant_and_closes_before_the_viewer()
+    {
+        ModelBrowserController browser = Create([Entry("one")]);
+        browser.OpenViewer();
+        UiRect previous = browser.PreviewBounds;
+        browser.Navigate(MenuInput.FocusRight);
+        Assert.True(browser.PreviewExpanded);
+        Assert.True(browser.PreviewBounds.Height > previous.Height);
+        Assert.Equal("one", browser.Selected!.Id);
+        Assert.Equal("original", browser.CurrentVariant!.Id);
+        browser.Navigate(MenuInput.Cancel);
+        Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
+        Assert.False(browser.PreviewExpanded);
+        Assert.Equal(previous, browser.PreviewBounds);
     }
 
     [Theory]

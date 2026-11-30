@@ -90,6 +90,12 @@ public static class LocalizationRuntime
         return Prepare(candidate, acceptedOrder, source, cancellation, allowMissingPayloads, watchForPublication, readCache, readOnly: false, nativeCatalog, keyCatalog, identifyPackageFailures);
     }
 
+    /// <summary>Reads an installed stack for presentation previews without package recovery or migration writes.</summary>
+    public static LocalizationPreparation PrepareReadOnly(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, Func<LocalizationSourceCatalog>? nativeCatalog = null, Func<LocalizationSourceCatalog>? keyCatalog = null)
+    {
+        return Prepare(candidate, acceptedOrder, source, CancellationToken.None, allowMissingPayloads: false, watchForPublication: false, readCache: null, readOnly: true, nativeCatalog, keyCatalog);
+    }
+
     private static LocalizationPreparation Prepare(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, bool watchForPublication, LocalizationProjectReadCache? readCache, bool readOnly, Func<LocalizationSourceCatalog>? nativeCatalog, Func<LocalizationSourceCatalog>? keyCatalog, bool identifyPackageFailures = false)
     {
         LocalizationInputRevision inputs = LocalizationInputRevision.Capture(candidate.Packages.Where(package => package.Status == ModEffectiveStatus.Active && package.HasLocalization).Select(package => package.ResourceRoot), watchForPublication);

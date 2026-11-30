@@ -206,6 +206,9 @@ internal sealed partial class Ff7Scene : IDisposable
                 }
                 debugMenu = !debugMenu;
                 debugView = null;
+                debugNavigationOpen = false;
+                debugInspectorOpen = false;
+                SelectDebugFamily(0);
                 debugPointerPressed = true;
                 SetAudioPaused(debugMenu);
                 noticeWindow.Clear();
@@ -644,17 +647,38 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         if (semanticInput.Cancel)
         {
+            if (debugNavigationOpen || debugInspectorOpen)
+            {
+                debugNavigationOpen = false;
+                debugInspectorOpen = false;
+                return;
+            }
             debugMenu = false;
             movie?.Resume();
             SetAudioPaused(false);
             return;
         }
-        if (semanticInput.MenuVertical != 0)
+        if (semanticInput.MenuHorizontal != 0)
         {
-            int direction = semanticInput.MenuVertical < 0 ? -1 : 1;
-            debugSelection = (debugSelection + direction + DebugCommandCount) % DebugCommandCount;
+            SelectDebugFamily(debugFamily + Math.Sign(semanticInput.MenuHorizontal));
+            debugNavigationOpen = false;
+            debugInspectorOpen = false;
         }
-        if (semanticInput.Confirm)
+        if (debugInspectorOpen && (semanticInput.MenuVertical != 0 || semanticInput.MenuPage != 0))
+        {
+            float scroll = semanticInput.MenuPage != 0 ? semanticInput.MenuPage * 250 : semanticInput.MenuVertical * 46;
+            debugInspectorScroll?.ScrollBy(scroll);
+        }
+        else if (semanticInput.MenuVertical != 0)
+        {
+            int[] visible = DebugCommands.ToArray();
+            int direction = Math.Sign(semanticInput.MenuVertical);
+            int current = Array.IndexOf(visible, debugSelection);
+            int next = current < 0 ? direction > 0 ? 0 : visible.Length - 1 : (current + direction + visible.Length) % visible.Length;
+            debugSelection = visible[next];
+            debugInspectorOffset = 0;
+        }
+        if (semanticInput.Confirm && !debugNavigationOpen && !debugInspectorOpen)
         {
             ActivateDebugSelection();
         }
@@ -666,6 +690,10 @@ internal sealed partial class Ff7Scene : IDisposable
 
     private void ActivateDebugSelection()
     {
+        if (!DebugCommandEnabled(debugSelection))
+        {
+            return;
+        }
         if (debugSelection == PerformanceTraceDebugCommand && PerformanceTraceRequested is not null)
         {
             debugMenu = false;
@@ -680,7 +708,7 @@ internal sealed partial class Ff7Scene : IDisposable
             if (Session is { } session)
             {
                 session.SetFullCombatEnabled(!session.Progress.FullCombatEnabled);
-                ShowNotice(session.Progress.FullCombatEnabled ? "Full combat is enabled for the next battle." : "Instant victory is enabled for the next battle.");
+                ShowNotice(session.Progress.FullCombatEnabled ? DebugText("debug.ff7.battle.full.notice", "Full combat is enabled for the next battle.") : DebugText("debug.ff7.battle.automatic.notice", "Instant victory is enabled for the next battle."));
             }
             return;
         }
@@ -689,17 +717,12 @@ internal sealed partial class Ff7Scene : IDisposable
             if (Session is { } session)
             {
                 session.SetRandomEncountersEnabled(!session.Progress.RandomEncountersEnabled);
-                ShowNotice(session.Progress.RandomEncountersEnabled ? "Native random encounters are enabled." : "Random encounters are disabled. Scripted battles remain enabled.");
+                ShowNotice(session.Progress.RandomEncountersEnabled ? DebugText("debug.ff7.battle.encounters.enabled", "Native random encounters are enabled.") : DebugText("debug.ff7.battle.encounters.disabled", "Random encounters are disabled. Scripted battles remain enabled."));
             }
             return;
         }
         if (debugSelection == 3)
         {
-            if (IsTitle)
-            {
-                ShowNotice("Start or continue a game before starting auto-play.");
-                return;
-            }
             ApplyAutoPlayCommand(autoPlay?.Running == true && !autoPlay.Paused ? "pause" : "start");
             debugMenu = false;
             SetAudioPaused(false);
@@ -711,21 +734,13 @@ internal sealed partial class Ff7Scene : IDisposable
             ToggleDialoguePresentation();
             return;
         }
-        if (!CanSave)
-        {
-            ShowNotice("Available only where saving is allowed.");
-        }
-        else if (debugSelection == 0)
+        if (debugSelection == 0)
         {
             SaveRequested?.Invoke(Capture());
         }
-        else if (envelope.Ff8Payload is { Length: > 0 })
-        {
-            WorldSwitchRequested?.Invoke(Capture());
-        }
         else
         {
-            ShowNotice("No suspended FFVIII session is available.");
+            WorldSwitchRequested?.Invoke(Capture());
         }
     }
 

@@ -16,11 +16,10 @@ public sealed partial class MenuController
         private readonly CatalogTable table;
         private readonly UiScrollPanel description;
         private readonly UiLabel descriptionText;
-        private float measuredDescriptionWidth = -1;
-        private float measuredDescriptionFont;
         private UiRect inspector;
         private UiRect status;
         private UiRect activity;
+        private float descriptionBottom;
         private int selected;
         private int first;
         private int pageSize = 1;
@@ -49,7 +48,7 @@ public sealed partial class MenuController
             {
                 Select(selected, false);
             }
-            foreach ((string id, string title, string screen) in new[] { ("installed-tab", "Installed", "mods"), ("catalog-tab", "Catalog", "mods-catalog"), ("downloads-tab", "Downloads", "mods-downloads"), ("create-tab", "Create", "mods-create") })
+            foreach ((string id, string title, string screen) in new[] { ("installed-tab", Caption("installed", "Installed"), "mods"), ("catalog-tab", Caption("catalog", "Catalog"), "mods-catalog"), ("downloads-tab", Caption("downloads", "Downloads"), "mods-downloads"), ("create-tab", Caption("create", "Create"), "mods-create") })
             {
                 Button(id, title, () =>
                 {
@@ -59,7 +58,7 @@ public sealed partial class MenuController
                     }
                 });
             }
-            Button("library-refresh", snapshot.Catalog.IsRefreshing ? "Refreshing…" : "Refresh", () => menus.modLibrary!.RefreshCatalog());
+            Button("library-refresh", snapshot.Catalog.IsRefreshing ? Caption("refreshing", "Refreshing…") : Caption("refresh", "Refresh"), () => menus.modLibrary!.RefreshCatalog());
             controls["library-refresh"].Enabled = !snapshot.Catalog.IsRefreshing;
             if (menus.catalogSearchEditing && !downloads)
             {
@@ -77,12 +76,12 @@ public sealed partial class MenuController
             }
             else
             {
-                Button("library-search", menus.catalogSearch.Length == 0 ? "Search mods…" : menus.catalogSearch, menus.BeginCatalogSearch);
+                Button("library-search", menus.catalogSearch.Length == 0 ? Caption("search", "Search mods…") : menus.catalogSearch, menus.BeginCatalogSearch);
             }
             string[] categories = menus.CatalogCategories;
-            Choice("library-category", categories, Math.Max(0, Array.IndexOf(categories, menus.catalogCategory)), value => menus.catalogCategory = categories[value]);
-            Choice("library-filter", CatalogFilters, menus.catalogFilter, value => menus.catalogFilter = value);
-            Button("library-clear", "Clear filters", () =>
+            Choice("library-category", categories.Select(category => category == "All categories" ? Caption("all-categories", category) : category).ToArray(), Math.Max(0, Array.IndexOf(categories, menus.catalogCategory)), value => menus.catalogCategory = categories[value]);
+            Choice("library-filter", CatalogFilters.Select(filter => Caption("filter." + filter.Replace(' ', '-').ToLowerInvariant(), filter)).ToArray(), menus.catalogFilter, value => menus.catalogFilter = value);
+            Button("library-clear", Caption("clear-filters", "Clear filters"), () =>
             {
                 menus.catalogSearchEditing = false;
                 menus.ChangeCatalogSearch("");
@@ -94,14 +93,14 @@ public sealed partial class MenuController
             Track(table);
             controls.Add("commands", table);
             Children.Add(table);
-            description = new() { Id = "library-description", OffsetChanged = offset => menus.catalogInspectorOffset = offset };
+            description = new() { Id = "library-description", MeasureContent = true, OffsetChanged = offset => menus.catalogInspectorOffset = offset };
             descriptionText = new() { Text = InspectorDescription(), TextFlow = UiTextFlow.Wrap };
             description.Children.Add(descriptionText);
             Track(description);
             Children.Add(description);
             menus.catalogInspectorScroll = description;
-            Button("mod-inspector", "Details", OpenInspector);
-            Button("library-list", "← List", () =>
+            Button("mod-inspector", menus.SettingsText("details", "Details"), OpenInspector);
+            Button("library-list", Caption("list", "← List"), () =>
             {
                 menus.catalogInspectorOpen = false;
                 menus.modFocusedControlId = "commands";
@@ -109,9 +108,9 @@ public sealed partial class MenuController
             });
             Button("library-primary", PrimaryLabel(), Primary);
             controls["library-primary"].Enabled = CanPrimary();
-            Button("library-secondary", Job?.CanOpenDownloadPage == true ? "Open download page" : Job?.CanPause == true ? "Pause" : Job?.CanResume == true ? "Resume" : CanUninstall ? menus.SystemText("mods.package.uninstall", "Uninstall") : "More details", Secondary);
-            Button("library-preview", "Preview changes", () => menus.OpenModPreview(Entry!));
-            Button("library-cancel", Job?.CanDeleteDownload == true ? "Delete download" : "Cancel job", () =>
+            Button("library-secondary", Job?.CanOpenDownloadPage == true ? Caption("open-download-page", "Open download page") : Job?.CanPause == true ? Caption("pause", "Pause") : Job?.CanResume == true ? Caption("resume", "Resume") : CanUninstall ? menus.SystemText("mods.package.uninstall", "Uninstall") : Caption("more-details", "More details"), Secondary);
+            Button("library-preview", Caption("preview", "Preview changes"), () => menus.OpenModPreview(Entry!));
+            Button("library-cancel", Job?.CanDeleteDownload == true ? Caption("delete-download", "Delete download") : Caption("cancel-job", "Cancel job"), () =>
             {
                 if (Job is { CanDeleteDownload: true } download)
                 {
@@ -122,28 +121,30 @@ public sealed partial class MenuController
                     menus.modLibrary!.Cancel(job.Id);
                 }
             });
-            Button("library-more", "Expand details", () => menus.OpenLibraryDetails());
-            Button("library-prev", "← Previous", () => Move(-1, true));
-            Button("library-next", "Next →", () => Move(1, true));
-            Button("library-activity", "Downloads", () => menus.Push("mods-downloads"));
+            Button("library-more", Caption("expand-details", "Expand details"), () => menus.OpenLibraryDetails());
+            Button("library-prev", Caption("previous", "← Previous"), () => Move(-1, true));
+            Button("library-next", Caption("next", "Next →"), () => Move(1, true));
+            Button("library-activity", Caption("downloads", "Downloads"), () => menus.Push("mods-downloads"));
             UiProgressBar progress = new() { Id = "library-progress", Min = 0, Max = 1, Value = Job?.TotalBytes is > 0 ? (float)((double)Job.ReceivedBytes / Job.TotalBytes.Value) : 0 };
             controls.Add("library-progress", progress);
             Children.Add(progress);
         }
 
         private static int JobGroup(ModLibraryJob job) => job.IsHistory ? 3 : job.Error is not null || job.CanInstall || job.CanResume || job.CanRetry ? 0 : job.Phase == "Queued" ? 2 : 1;
-        private static string JobGroupLabel(ModLibraryJob job) => JobGroup(job) switch { 0 => "Needs attention", 1 => "Active", 2 => "Queued", _ => "Recent" };
+        private string Caption(string id, string fallback) => menus.SystemText("mods.library." + id, fallback);
+
+        private string JobGroupLabel(ModLibraryJob job) => JobGroup(job) switch { 0 => Caption("needs-attention", "Needs attention"), 1 => Caption("active", "Active"), 2 => Caption("queued", "Queued"), _ => Caption("recent", "Recent") };
         private string ActivityLabel()
         {
             ModLibraryJob? active = menus.OrdinaryJobs.FirstOrDefault(job => !job.IsHistory);
-            return active is null ? "No pending downloads" : active.Entry.Name + " · " + active.Phase;
+            return active is null ? Caption("no-pending-downloads", "No pending downloads") : active.Entry.Name + " · " + menus.LibraryJobPhase(active);
         }
 
         private string PrimaryLabel()
         {
             if (IsMemoriaPackage)
             {
-                return "Settings";
+                return menus.SystemText("mods.settings.title", "Settings");
             }
             if (Job is { } job)
             {
@@ -151,11 +152,11 @@ public sealed partial class MenuController
                 {
                     return menus.InstallJobLabel(job);
                 }
-                return job.CanRetry ? "Retry" : job.CanResume ? "Resume" : downloads ? "Full details" : "View download";
+                return job.CanRetry ? Caption("retry", "Retry") : job.CanResume ? Caption("resume", "Resume") : downloads ? Caption("full-details", "Full details") : Caption("view-download", "View download");
             }
             if (Entry is { } missing && menus.CanDownload(missing) && (menus.ManagedRepairNeeded(missing) || menus.ManagedMod(missing) is { Version.Length: 0 }))
             {
-                return "Download & check repair";
+                return Caption("repair", "Download & check repair");
             }
             if (Entry is { } installed && menus.ReplacementFor(installed) is { } replacement)
             {
@@ -163,9 +164,9 @@ public sealed partial class MenuController
             }
             if (Entry is { } failed && menus.ManagedMod(failed) is { FailedInitialInstall: true } && menus.CanDownload(failed))
             {
-                return "Download & check";
+                return Caption("download-and-check", "Download & check");
             }
-            return Entry is { } entry && menus.ManagedMod(entry) is { Pending: true } ? "View pending change" : Entry is { } local && (menus.AssociatedMod(local) is not null || menus.ManagedMod(local) is not null) ? "View installed mod" : "Download & check";
+            return Entry is { } entry && menus.ManagedMod(entry) is { Pending: true } ? Caption("view-pending", "View pending change") : Entry is { } local && (menus.AssociatedMod(local) is not null || menus.ManagedMod(local) is not null) ? Caption("view-installed", "View installed mod") : Caption("download-and-check", "Download & check");
         }
 
         private bool CanPrimary() => IsMemoriaPackage || Entry is not null && (Job is not null || menus.AssociatedMod(Entry) is not null || menus.ManagedMod(Entry) is not null || menus.CanDownload(Entry) && menus.CatalogEntryListed(Entry) && Entry.Links.Count > 0);
@@ -310,7 +311,7 @@ public sealed partial class MenuController
 
         private void Button(string id, string text, Action action)
         {
-            UiButton button = new() { Id = id, Text = text, Click = action, DrawBackground = true, TextInset = 8, FontSize = 16 * menus.TextScale };
+            UiButton button = new() { Id = id, Text = text, Click = action, DrawBackground = true, TextInset = 8, FontSize = 16 * menus.TextScale, TextFlow = UiTextFlow.Wrap };
             Track(button);
             controls.Add(id, button);
             Children.Add(button);
@@ -330,13 +331,21 @@ public sealed partial class MenuController
 
         private void Place(string id, float x, float y, float width, float height) => controls[id].Arrange(new(x, y, Math.Max(0, width), Math.Max(0, height)));
 
+        private float BarHeight(params (string Id, float Width)[] items)
+        {
+            return Math.Max(28 * scale, items.Where(item => controls[item.Id].Visible)
+                .Select(item => controls[item.Id].Measure(new UiSize(Math.Max(0, item.Width), float.PositiveInfinity)).Height)
+                .DefaultIfEmpty().Max());
+        }
+
         public override void Arrange(UiRect bounds)
         {
+            bounds = UiSettingsWorkspace.CenteredBounds(bounds);
             Bounds = bounds;
             scale = menus.TextScale;
             if (menus._view is { ViewportWidth: > 0 and < 940 } view)
             {
-                scale *= Math.Max(1, view.DesignWidth / view.ViewportWidth);
+                scale *= MathF.Sqrt(Math.Max(1, view.DesignWidth / view.ViewportWidth));
             }
             foreach (UiElement element in controls.Values)
             {
@@ -354,23 +363,25 @@ public sealed partial class MenuController
                 }
             }
             float gap = 8;
-            float control = 28 * scale;
             float x = bounds.X + 12;
             float width = Math.Max(0, bounds.Width - 24);
             float right = x + width;
             float top = bounds.Y + 8;
-            wide = width >= 920 * MathF.Sqrt(scale);
+            wide = (menus._view?.ViewportWidth ?? bounds.Width) >= 940 && width >= 920 * MathF.Sqrt(scale);
             menus.catalogNarrow = !wide;
-            float tabWidth = Math.Min(width / 4 - gap, 114 * scale);
-            int tab = 0;
-            foreach (string id in new[] { "installed-tab", "catalog-tab", "downloads-tab", "create-tab" })
+            float tabWidth = Math.Max(0, Math.Min((width - gap * 3) / 4, 176 * scale));
+            string[] tabs = ["installed-tab", "catalog-tab", "downloads-tab", "create-tab"];
+            float height = BarHeight(tabs.Select(id => (id, tabWidth)).ToArray());
+            for (int index = 0; index < tabs.Length; index++)
             {
-                Place(id, x + tab++ * (tabWidth + gap), top, tabWidth, control);
+                Place(tabs[index], x + index * (tabWidth + gap), top, tabWidth, height);
             }
-            top += control + gap;
-            Place("library-refresh", right - 112 * scale, top, 112 * scale, control);
-            status = new(x, top, Math.Max(0, width - 120 * scale), control);
-            top += control + gap;
+            top += height + gap;
+            float refreshWidth = Math.Min(width * 0.28f, 160 * scale);
+            height = BarHeight(("library-refresh", refreshWidth));
+            Place("library-refresh", right - refreshWidth, top, refreshWidth, height);
+            status = new(x, top, Math.Max(0, width - refreshWidth - gap), height);
+            top += height + gap;
             bool compact = width < 700 * scale;
             foreach (string id in new[] { "library-search", "library-category", "library-filter", "library-clear" })
             {
@@ -378,23 +389,35 @@ public sealed partial class MenuController
             }
             if (!downloads && (wide || !menus.catalogInspectorOpen))
             {
-                float searchWidth = compact ? width - 100 * scale : width * 0.4f;
-                Place("library-search", x, top, searchWidth - gap, control);
-                Place("library-clear", compact ? x + searchWidth : right - 108 * scale, top, compact ? width - searchWidth : 108 * scale, control);
+                float clearWidth = Math.Min(width * 0.28f, 142 * scale);
+                float searchWidth = compact ? width - clearWidth : width * 0.4f;
+                float categoryWidth = compact ? (width - gap) / 2 : (width - searchWidth - clearWidth - gap * 2) / 2;
+                height = compact ? BarHeight(("library-search", searchWidth - gap), ("library-clear", clearWidth))
+                    : BarHeight(("library-search", searchWidth - gap), ("library-clear", clearWidth), ("library-category", categoryWidth), ("library-filter", categoryWidth));
+                Place("library-search", x, top, searchWidth - gap, height);
+                Place("library-clear", right - clearWidth, top, clearWidth, height);
                 if (compact)
                 {
-                    top += control + gap;
+                    top += height + gap;
+                    height = BarHeight(("library-category", categoryWidth), ("library-filter", categoryWidth));
                 }
-                float categoryWidth = compact ? (width - gap) / 2 : (width - searchWidth - 108 * scale - gap * 2) / 2;
                 float categoryX = compact ? x : x + searchWidth;
-                Place("library-category", categoryX, top, categoryWidth, control);
-                Place("library-filter", categoryX + categoryWidth + gap, top, categoryWidth, control);
-                top += control + gap;
+                Place("library-category", categoryX, top, categoryWidth, height);
+                Place("library-filter", categoryX + categoryWidth + gap, top, categoryWidth, height);
+                top += height + gap;
             }
-            float footer = control * 2 + gap * 3 + 23 * scale;
+            bool showInspector = wide || menus.catalogInspectorOpen;
+            float detailWidth = Math.Min(146 * scale, width * 0.22f);
+            float previousWidth = Math.Min(width * 0.2f, 152 * scale);
+            float nextWidth = Math.Min(width * 0.2f, 146 * scale);
+            controls["library-list"].Visible = !wide && showInspector;
+            controls["mod-inspector"].Visible = !wide && !controls["library-list"].Visible;
+            float pagerHeight = BarHeight(("mod-inspector", detailWidth), ("library-list", detailWidth), ("library-prev", previousWidth), ("library-next", nextWidth));
+            float activityWidth = Math.Min(width * 0.34f, 188 * scale);
+            float activityHeight = downloads ? 0 : BarHeight(("library-activity", activityWidth));
+            float footer = pagerHeight + activityHeight + gap * 3 + 23 * scale;
             float contentHeight = Math.Max(0, bounds.Bottom - top - footer);
             float listWidth = wide ? (width - gap) * 0.42f : width;
-            bool showInspector = wide || menus.catalogInspectorOpen;
             description.Visible = showInspector;
             inspector = wide ? new(x + listWidth + gap, top, width - listWidth - gap, contentHeight) : new(x, top, width, contentHeight);
             table.Arrange(new(x, top, listWidth, contentHeight));
@@ -410,33 +433,38 @@ public sealed partial class MenuController
             controls["library-secondary"].Visible = showInspector && (Job is { CanOpenDownloadPage: true } or { CanPause: true } or { CanResume: true } || CanUninstall);
             controls["library-preview"].Visible = showInspector && Entry is { } entry && menus.HasModPreview(entry);
             controls["library-cancel"].Visible = showInspector && (Job?.CanCancel == true || Job?.CanDeleteDownload == true);
-            float actionWidth = Math.Min(230 * scale, (inspector.Width - gap) / 2);
-            Place("library-primary", inspector.X, inspector.Bottom - control * 2 - gap, actionWidth, control);
-            Place("library-secondary", inspector.X + actionWidth + gap, inspector.Bottom - control * 2 - gap, actionWidth, control);
-            float extraWidth = controls["library-cancel"].Visible && controls["library-preview"].Visible ? Math.Min(176 * scale, (inspector.Width - 2 * gap) / 3) : actionWidth;
-            Place("library-more", inspector.X, inspector.Bottom - control, extraWidth, control);
-            Place("library-preview", inspector.X + extraWidth + gap, inspector.Bottom - control, extraWidth, control);
+            float actionWidth = Math.Max(0, (inspector.Width - gap) / 2);
+            float primaryWidth = controls["library-secondary"].Visible ? actionWidth : inspector.Width;
+            float actionHeight = BarHeight(("library-primary", primaryWidth), ("library-secondary", actionWidth));
+            float extraWidth = controls["library-cancel"].Visible && controls["library-preview"].Visible ? Math.Max(0, (inspector.Width - 2 * gap) / 3) : actionWidth;
+            float extraHeight = BarHeight(("library-more", extraWidth), ("library-preview", extraWidth), ("library-cancel", extraWidth));
+            float extraY = inspector.Bottom - extraHeight;
+            float actionY = extraY - actionHeight - gap;
+            Place("library-primary", inspector.X, actionY, primaryWidth, actionHeight);
+            Place("library-secondary", inspector.X + actionWidth + gap, actionY, actionWidth, actionHeight);
+            Place("library-more", inspector.X, extraY, extraWidth, extraHeight);
+            Place("library-preview", inspector.X + extraWidth + gap, extraY, extraWidth, extraHeight);
             float cancelX = controls["library-preview"].Visible ? inspector.X + 2 * (extraWidth + gap) : inspector.X + extraWidth + gap;
-            Place("library-cancel", cancelX, inspector.Bottom - control, extraWidth, control);
+            Place("library-cancel", cancelX, extraY, extraWidth, extraHeight);
             controls["library-progress"].Visible = showInspector && Job is { Phase: "Downloading", TotalBytes: > 0 };
-            Place("library-progress", inspector.X, inspector.Bottom - control * 2 - gap - 10 * scale, inspector.Width, 5 * scale);
+            float progressY = actionY - 10 * scale;
+            Place("library-progress", inspector.X, progressY, inspector.Width, 5 * scale);
+            descriptionBottom = (controls["library-progress"].Visible ? progressY : actionY) - gap;
             float pagerY = top + contentHeight + gap;
-            Place("mod-inspector", x, pagerY, Math.Min(90 * scale, width * 0.2f), control);
-            Place("library-list", x, pagerY, Math.Min(90 * scale, width * 0.2f), control);
-            controls["library-list"].Visible = !wide && showInspector;
-            controls["mod-inspector"].Visible = !wide && !controls["library-list"].Visible;
-            Place("library-prev", right - Math.Min(width * 0.45f, 250 * scale), pagerY, Math.Min(width * 0.2f, 110 * scale), control);
-            Place("library-next", right - Math.Min(width * 0.2f, 100 * scale), pagerY, Math.Min(width * 0.2f, 100 * scale), control);
+            Place("mod-inspector", x, pagerY, detailWidth, pagerHeight);
+            Place("library-list", x, pagerY, detailWidth, pagerHeight);
+            Place("library-prev", right - previousWidth - nextWidth - gap, pagerY, previousWidth, pagerHeight);
+            Place("library-next", right - nextWidth, pagerY, nextWidth, pagerHeight);
             controls["library-prev"].Enabled = first > 0;
             controls["library-next"].Enabled = first + pageSize < Count;
-            activity = new(x, pagerY + control + gap, width, control);
-            Place("library-activity", activity.X, activity.Y, Math.Min(activity.Width, 108 * scale), activity.Height);
+            activity = new(x, pagerY + pagerHeight + gap, width, activityHeight);
+            Place("library-activity", activity.X, activity.Y, activityWidth, activity.Height);
             controls["library-activity"].Visible = !downloads;
         }
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
-            string freshness = snapshot.Catalog.IsRefreshing ? "Refreshing catalog…" : snapshot.Catalog.Error is { } sourceError ? sourceError : snapshot.Catalog.FetchedAt is null ? "Catalog not loaded · Refresh" : snapshot.Catalog.IsStale ? "Saved catalog" : "Catalog up to date";
+            string freshness = snapshot.Catalog.IsRefreshing ? Caption("refreshing-catalog", "Refreshing catalog…") : snapshot.Catalog.Error is { } sourceError ? sourceError : snapshot.Catalog.FetchedAt is null ? Caption("catalog-not-loaded", "Catalog not loaded · Refresh") : snapshot.Catalog.IsStale ? Caption("saved-catalog", "Saved catalog") : Caption("catalog-current", "Catalog up to date");
             if (snapshot.Catalog.FetchedAt is { } fetched)
             {
                 freshness += " · " + fetched.ToLocalTime().ToString("g");
@@ -455,7 +483,7 @@ public sealed partial class MenuController
                 canvas.PushClip(inspector);
                 try
                 {
-                    float available = Math.Max(0, inspector.Height - 64 * scale - 16);
+                    float available = Math.Max(0, descriptionBottom - inspector.Y - 8);
                     float previewHeight = available >= 120 * scale ? Math.Min(80 * scale, available * 0.22f) : 0;
                     UiRect preview = new(inspector.X + 10, inspector.Y + 8, Math.Max(0, inspector.Width - 20), previewHeight);
                     bool hasCover = canvas.ModPreview(previewHeight > 0 ? Entry?.PreviewUrl ?? "" : "", preview);
@@ -465,18 +493,9 @@ public sealed partial class MenuController
                         previewHeight = 0;
                     }
                     UiRect textBounds = new(inspector.X + 10, preview.Bottom + 8, Math.Max(0, inspector.Width - 20), Math.Max(0, available - previewHeight - 8));
-                    float font = 17 * scale;
-                    float width = Math.Max(1, textBounds.Width);
                     float offset = menus.catalogInspectorOffset;
+                    descriptionText.FontSize = 17 * scale;
                     description.Arrange(textBounds);
-                    if (measuredDescriptionWidth != width || measuredDescriptionFont != font)
-                    {
-                        descriptionText.FontSize = font;
-                        // Reserve scrollbar width in the measurement so its appearance cannot clip the last line.
-                        description.ContentHeight = MeasureCatalogText(canvas, descriptionText.Text, font, Math.Max(1, width - description.ScrollbarWidth));
-                        measuredDescriptionWidth = width;
-                        measuredDescriptionFont = font;
-                    }
                     description.Offset = offset;
                 }
                 finally
@@ -485,8 +504,10 @@ public sealed partial class MenuController
                 }
             }
             UiRect previous = controls["library-prev"].Bounds;
-            canvas.Text($"{(Count == 0 ? 0 : first + 1)}–{Math.Min(Count, first + pageSize)} of {Count} · {first / pageSize + 1}/{Math.Max(1, (Count + pageSize - 1) / pageSize)}", 14 * scale, new(Bounds.X + 110 * scale, previous.Y, Math.Max(0, previous.X - Bounds.X - 118 * scale), previous.Height), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
-            canvas.Text($"{menus.CurrentBindingText(ControlAction.Confirm)} Details · {menus.CurrentBindingText(ControlAction.Cancel)} Back · {menus.CurrentBindingText(ControlAction.UiTab)} Focus", 13 * scale, new(Bounds.X + 12, activity.Bottom + 4, Math.Max(0, Bounds.Width - 24), 23 * scale), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+            string page = menus.FormatSystemText("mods.library.page", "{0}–{1} of {2} · {3}/{4}", Count == 0 ? 0 : first + 1, Math.Min(Count, first + pageSize), Count, first / pageSize + 1, Math.Max(1, (Count + pageSize - 1) / pageSize));
+            canvas.Text(page, 14 * scale, new(Bounds.X + 110 * scale, previous.Y, Math.Max(0, previous.X - Bounds.X - 118 * scale), previous.Height), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+            string commandHints = menus.FormatSystemText("mods.library.hints", "{0} Details · {1} Back · {2} Focus", menus.CurrentBindingText(ControlAction.Confirm), menus.CurrentBindingText(ControlAction.Cancel), menus.CurrentBindingText(ControlAction.UiTab));
+            canvas.Text(commandHints, 13 * scale, new(Bounds.X + 12, activity.Bottom + 4, Math.Max(0, Bounds.Width - 24), 23 * scale), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
         }
 
         private string InspectorDescription()
@@ -497,12 +518,12 @@ public sealed partial class MenuController
             }
             if (Entry is not { } entry)
             {
-                return "Select a mod to see its details.";
+                return Caption("select-to-inspect", "Select a mod to see its details.");
             }
-            List<string> lines = [entry.Name, entry.Author, Job?.Phase ?? menus.CatalogStatus(entry), entry.Description, "", $"Version {entry.Version} · {entry.Category}", $"{entry.Edition} · {entry.Language}"];
+            List<string> lines = [entry.Name, entry.Author, Job is { } current ? menus.LibraryJobPhase(current) : menus.CatalogStatus(entry), entry.Description, "", menus.FormatSystemText("mods.library.release", "Version {0} · {1}", entry.Version, entry.Category), $"{entry.Edition} · {entry.Language}"];
             if (Job is { } job)
             {
-                lines.Add(DownloadProgress(job));
+                lines.Add(menus.DownloadProgress(job));
                 lines.Add(job.VersionWarning ?? "");
                 lines.Add(job.Details ?? "");
                 lines.Add(job.Error ?? "");
@@ -532,12 +553,12 @@ public sealed partial class MenuController
                         }
                         theme.RowSeparator(canvas, new(row.X, row.Bottom - 1, row.Width, 1));
                         canvas.Text(owner.downloads ? entry!.Name : owner.entries[index].Name, 17 * owner.scale, new(row.X + 8, row.Y + 4, Math.Max(0, row.Width - 16), row.Height * 0.45f), theme.Foreground, UiAlignment.Start, UiTextFlow.SingleLine);
-                        string caption = owner.downloads ? JobGroupLabel(owner.jobs[index]) + " · " + owner.jobs[index].Phase : entry is null ? owner.entries[index].Status : entry.Author + " · " + entry.Category + " · " + owner.menus.CatalogStatus(entry);
+                        string caption = owner.downloads ? owner.JobGroupLabel(owner.jobs[index]) + " · " + owner.menus.LibraryJobPhase(owner.jobs[index]) : entry is null ? owner.entries[index].Status : entry.Author + " · " + entry.Category + " · " + owner.menus.CatalogStatus(entry);
                         canvas.Text(caption, 13 * owner.scale, new(row.X + 8, row.Y + row.Height * 0.5f, Math.Max(0, row.Width - 16), row.Height * 0.4f), theme.Muted, UiAlignment.Start, UiTextFlow.SingleLine);
                     }
                     if (owner.Count == 0)
                     {
-                        string empty = owner.downloads ? "No downloads. Browse Catalog to download and check a package." : owner.menus.OrdinaryCatalogEntries.Any() ? "No matching mods · Clear filters" : "Catalog unavailable · Refresh to retry. Installed mods remain available.";
+                        string empty = owner.downloads ? owner.Caption("no-downloads", "No downloads. Browse Catalog to download and check a package.") : owner.menus.OrdinaryCatalogEntries.Any() ? owner.Caption("no-matches", "No matching mods · Clear filters") : owner.Caption("catalog-unavailable", "Catalog unavailable · Refresh to retry. Installed mods remain available.");
                         canvas.Text(empty, 17 * owner.scale, Bounds.Inset(8), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
                     }
                 }

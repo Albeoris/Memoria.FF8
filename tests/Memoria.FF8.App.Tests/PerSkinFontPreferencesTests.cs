@@ -119,7 +119,7 @@ public sealed class PerSkinFontPreferencesTests
         MenuController menu = new();
         menu.Open("config-interface", true);
         Assert.Equal("UI presentation", menu.Entries[0].Id);
-        Assert.Equal(["config-text", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints"], menu.Entries.Skip(1).Select(entry => entry.Id));
+        Assert.Equal(["Text scale", "UI presentation", "Field message", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints", "config-text"], menu.Entries.Select(entry => entry.Id));
     }
 
     private static void WithPreferencesFile(string json, Action<string> inspect)

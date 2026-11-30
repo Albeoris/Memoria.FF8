@@ -93,6 +93,10 @@ public sealed partial class MenuController
                 _view = null;
                 view = BuildView();
             }
+            if (ScreenId == "mods" && showInspector)
+            {
+                target = "installed-mod-description";
+            }
             if (IsLibraryScreen)
             {
                 catalogInspectorOpen = showInspector;

@@ -4,14 +4,10 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    private bool IsNativeSecondaryScreen => !IsHostSettingsScreen && !UseHostControls && (IsConfigSettingsScreen || ScreenId.StartsWith("config-", StringComparison.Ordinal) || ScreenId is "save" or "save-confirm" or "load" or "load-confirm" or "seed-test" || ScreenId.StartsWith("shop", StringComparison.Ordinal) || ScreenId.StartsWith("ability", StringComparison.Ordinal) || ScreenId.StartsWith("tutorial", StringComparison.Ordinal));
+    private bool IsNativeSecondaryScreen => !IsHostSettingsScreen && !UseHostControls && (ScreenId.StartsWith("config-", StringComparison.Ordinal) || ScreenId is "save" or "save-confirm" or "load" or "load-confirm" or "seed-test" || ScreenId.StartsWith("shop", StringComparison.Ordinal) || ScreenId.StartsWith("ability", StringComparison.Ordinal) || ScreenId.StartsWith("tutorial", StringComparison.Ordinal));
 
     private UiElement BuildNativeSecondary()
     {
-        if (IsConfigSettingsScreen)
-        {
-            return BuildSecondaryConfig();
-        }
         if (ScreenId is "save" or "load" or "save-confirm" or "load-confirm")
         {
             return BuildSecondarySave();
@@ -54,52 +50,6 @@ public sealed partial class MenuController
             SelectionChanged = index => Select(index, Entries.Count),
             Confirmed = Activate
         };
-    }
-
-    private UiElement BuildSecondaryConfig()
-    {
-        bool newGame = ScreenId == "new-game-options";
-        var page = Grid(ScreenId == "config-text" ? [1.7f * TextScale, 4, 3] : [1.4f * TextScale, 6.85f], [1], 8);
-        var header = Grid([1], [3.7f, 1.3f], 5);
-        Place(header, Panel(SystemText("ui.buildsecondaryconfig.panel.help", "HELP"), BuildConfigHelp(newGame)), 0);
-        Place(header, Panel(null, Label(ScreenId == "new-game-options" ? SystemText("ui.buildsecondaryconfig.label.new.game", "New Game") : SettingsPlacement.Pages.TryGetValue(ScreenId, out SettingsPage? pageDefinition) ? pageDefinition.Label : SystemText("ui.buildsecondaryconfig.label.config", "Config"), 27, UiTextFlow.Wrap)), 0, 1);
-        Place(page, header, 0);
-        int count = Math.Min(Math.Max(1, Entries.Count), ConfigRowsPerPage);
-        int first = SelectedIndex / count * count;
-        var content = Grid([1, 0.055f], [1], 4);
-        content.RowDefinitions[1] = UiGridLength.Pixel(22 * TextScale);
-        var rows = new UiGrid { Columns = 1, Gap = 0 };
-        for (int index = 0; index < count; index++)
-        {
-            rows.RowDefinitions.Add(UiGridLength.Star(1));
-        }
-        for (int index = first; index < Math.Min(first + count, Entries.Count); index++)
-        {
-            Place(rows, BuildConfigRow(Entries[index], index), index - first);
-        }
-        UiOverflowArrows overflow = new()
-        {
-            ShowUp = first > 0,
-            ShowDown = first + count < Entries.Count,
-            ArrowHeight = 10 * TextScale
-        };
-        overflow.Children.Add(rows);
-        Place(content, overflow, 0);
-        int pages = Math.Max(1, (Entries.Count + count - 1) / count);
-        Place(content, Label($"{(ScreenId == "config" ? "Categories" : CurrentScreen.Title)}     {first / count + 1} / {pages}", 15), 1);
-        Place(page, Panel(IsFixtureContext && !newGame ? SystemText("ui.buildsecondaryconfig.panel.preview.fixture", "Preview / Fixture") : null, content), 1);
-        if (ScreenId == "config-text")
-        {
-            Place(page, Panel(SystemText("ui.buildsecondaryconfig.panel.menus.dialogue.preview", "Menus / Dialogue preview"), BuildFontPreviews()), 2);
-        }
-        if (newGame)
-        {
-            UiAnchorPanel modal = new();
-            page.Anchors = new UiAnchors(0.08f, 0, 0.92f, 1);
-            modal.Children.Add(page);
-            return modal;
-        }
-        return page;
     }
 
     private UiElement BuildSecondarySave()

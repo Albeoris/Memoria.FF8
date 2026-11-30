@@ -10,7 +10,7 @@ public sealed class SceneInspectorTests
     public void Debug_room_inspector_tracks_the_loaded_scene_and_rejects_unavailable_commands()
     {
         MenuController menu = new();
-        menu.Open("debug-room", true);
+        menu.Open("debug-resources", true);
         Assert.False(menu.Entries.Single(entry => entry.Id == "scene-inspector").Enabled);
         bool available = false;
         int opened = 0;
@@ -20,7 +20,7 @@ public sealed class SceneInspectorTests
         Assert.Contains("loaded field", menu.Message);
         available = true;
         Assert.True(menu.Entries.Single(entry => entry.Id == "scene-inspector").Enabled);
-        menu.SelectEntry("debug-room", "scene-inspector");
+        menu.SelectEntry("debug-resources", "scene-inspector");
         menu.Navigate(MenuInput.Confirm);
         Assert.Equal(1, opened);
     }

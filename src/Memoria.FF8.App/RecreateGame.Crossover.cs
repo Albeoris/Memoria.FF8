@@ -150,7 +150,7 @@ internal sealed partial class RecreateGame
 
     private void ConfigureFf7Presentation(Ff7Scene scene)
     {
-        scene.ConfigureSystemTextLocalization(LocalizeUiText);
+        scene.ConfigureSystemTextLocalization(LocalizeUiResource, EffectiveUiLanguage);
         scene.PerformanceTraceRequested += StartPerformanceTrace;
         scene.ConfigureDialoguePresentation(() => uiPreferences, text, uiCanvas!, () => CreateUiTheme(), preferences =>
         {

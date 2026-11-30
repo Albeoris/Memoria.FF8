@@ -19,8 +19,12 @@ public enum ModelBrowserMode
 public sealed partial class ModelBrowserController
 {
     internal Func<string, string, string>? LocalizeText { get; set; }
+    internal Func<string?>? InterfaceLanguage { get; set; }
+    internal float TextScale { get; set; } = 1;
+    internal string ScopeDescription { get; set; } = "";
+    internal bool PreviewExpanded { get; private set; }
 
-    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original);
+    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original, InterfaceLanguage?.Invoke());
 
     internal string FormatSystemText(string id, string original, params object?[] arguments) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(SystemText(id, original), original, arguments);
 
@@ -83,7 +87,15 @@ public sealed partial class ModelBrowserController
         get => readHints?.Invoke() ?? SystemText("model.hints.default", "LMB / MMB: orbit / Shift-drag: pan / RMB: roll + zoom / Wheel: zoom\nArrows: select / rotate / Confirm: view / commands / Cancel: back");
         private set => readHints = () => value;
     }
-    public UiRect PreviewBounds => AssetsOpen ? new UiRect(18, 92, 480, 360) : Mode == ModelBrowserMode.Catalog ? new UiRect(18, 134, 390, 390) : new UiRect(18, 92, 924, 432);
+    public UiRect PreviewBounds => PreviewExpanded ? new(18, 86, 924, 522) : AssetsOpen ? new(18, 92, 480, 360) : Mode == ModelBrowserMode.Catalog ? new(548, 134, 382, 390) : new(18, 92, 924, 432);
+
+    internal void ToggleExpandedPreview()
+    {
+        if (Mode == ModelBrowserMode.Viewer)
+        {
+            PreviewExpanded = !PreviewExpanded;
+        }
+    }
 
     public UiView BuildView()
     {
@@ -385,7 +397,7 @@ public sealed partial class ModelBrowserController
 
     public void OpenCommands()
     {
-        if (Mode != ModelBrowserMode.Catalog && CurrentVariant is not null)
+        if (Mode != ModelBrowserMode.Catalog && !PreviewExpanded && CurrentVariant is not null)
         {
             Mode = ModelBrowserMode.Commands;
             CommandIndex = 0;
@@ -431,6 +443,11 @@ public sealed partial class ModelBrowserController
     public void Cancel()
     {
         SoundRequested?.Invoke(MenuSound.Cancel);
+        if (PreviewExpanded)
+        {
+            PreviewExpanded = false;
+            return;
+        }
         if (AssetsOpen)
         {
             CloseAssetPanel();
@@ -455,6 +472,16 @@ public sealed partial class ModelBrowserController
         if (input == MenuInput.Cancel)
         {
             Cancel();
+            return;
+        }
+        if (input == MenuInput.FocusRight)
+        {
+            ToggleExpandedPreview();
+            return;
+        }
+        if (PreviewExpanded && input == MenuInput.Confirm)
+        {
+            ToggleExpandedPreview();
             return;
         }
         if (AssetsOpen)

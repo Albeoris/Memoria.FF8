@@ -19,7 +19,7 @@ public sealed class DebugNameMenuTests
             names[subject] = name;
             writes++;
         });
-        menus.Open("debug-room", true);
+        menus.Open("debug-session", true);
         Assert.True(menus.Entries.Single(entry => entry.Id == "debug-names").Enabled);
         menus.Push("debug-names");
         menus.Execute(new MenuAction("name-edit", "0"));

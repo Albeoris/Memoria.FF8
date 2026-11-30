@@ -265,136 +265,125 @@ public sealed partial class MenuController
 
     private UiElement BuildNewGamePlus()
     {
-        UiGrid page = new() { Gap = 7 };
-        page.RowDefinitions.Add(UiGridLength.Pixel(Math.Min(160, 70 * TextScale)));
-        page.RowDefinitions.Add(UiGridLength.Star());
-        page.RowDefinitions.Add(UiGridLength.Pixel(Math.Min(150, 52 * TextScale)));
-        page.ColumnDefinitions.Add(UiGridLength.Star());
-        UiScrollPanel help = new() { ContentHeight = 280 * TextScale };
-        help.Children.Add(Label(Message.Length > 0 ? Message : SelectedEntry?.Help ?? NgText("title", "New Game+"), 18, UiTextFlow.Wrap));
-        Place(page, Panel(null, help), 0);
+        UiElement content;
+        MenuEntry? primary = null;
         if (ScreenId == "new-game-plus")
         {
-            bool stacked = TextScale > 1.5f;
-            float rowHeight = stacked ? 64 * TextScale : Math.Max(44, 36 * TextScale);
-            UiGrid rows = new() { Gap = 4 };
-            rows.ColumnDefinitions.Add(UiGridLength.Star());
-            foreach (MenuEntry _ in Entries)
-            {
-                rows.RowDefinitions.Add(UiGridLength.Pixel(rowHeight));
-            }
-            for (int index = 0; index < Entries.Count; index++)
-            {
-                MenuEntry entry = Entries[index];
-                int selected = index;
-                UiGrid row = stacked ? Grid([1, 1], [1], 3) : Grid([1], [1], 6);
-                UiGrid heading = Grid([1], [1], 6);
-                if (stacked && entry.Id != "begin")
-                {
-                    Place(heading, Label(entry.Label, 18, UiTextFlow.Wrap), 0);
-                }
-                if (stacked)
-                {
-                    Place(row, heading, 0);
-                }
-                UiElement control;
-                if (entry.Id is "exp" or "ap")
-                {
-                    UiNumericSlider slider = NgSlider(entry.Id, stacked ? "" : entry.Label, entry.Id == "exp" ? newGamePlusDraft!.ExperienceMultiplierTenths / 10f : newGamePlusDraft!.ApMultiplierTenths / 10f, 0, 10, 0.1f, value => SetNgReward(entry.Id, value));
-                    slider.LabelWidthRatio = stacked ? 0 : 0.48f;
-                    control = slider;
-                }
-                else if (NgLevelCategories.Contains(entry.Id))
-                {
-                    (int value, int min, int max) = NgLevelOption(entry.Id);
-                    control = NgSlider(entry.Id, entry.Label, value, min, max, 1, changed => SetNgLevelOption(entry.Id, (int)changed));
-                }
-                else if (entry.Id == "begin")
-                {
-                    control = new UiButton { Text = entry.Label, Click = () => Activate(selected), FontSize = 23 * TextScale, DrawBackground = false };
-                }
-                else
-                {
-                    NewGamePlusPreset[] choices = entry.Id is "characters" or "gf" ? [NewGamePlusPreset.Stored, NewGamePlusPreset.Native] : [NewGamePlusPreset.Stored, NewGamePlusPreset.Empty];
-                    NewGamePlusPreset current = NgCategoryPreset(entry.Id);
-                    if (current == NewGamePlusPreset.Custom)
-                    {
-                        choices = [.. choices, NewGamePlusPreset.Custom];
-                    }
-                    control = new UiChoiceRow { Text = stacked ? "" : entry.Label, Items = choices.Select(NgPreset).ToArray(), SelectedIndex = Array.IndexOf(choices, current), SelectionChanged = value => RequestNgReset(entry.Id, choices[value]), FontSize = 20 * TextScale, LabelWidthRatio = stacked ? 0 : 0.5f };
-                }
-                control.Id = entry.Id;
-                control.FocusChanged = focused => SelectConfigRow(focused, selected);
-                Place(row, control, stacked && entry.Id != "begin" ? 1 : 0, 0, stacked && entry.Id == "begin" ? 2 : 1);
-                Place(rows, row, index);
-            }
-            UiScrollPanel scroll = new() { ContentHeight = Entries.Count * (rowHeight + 4) };
-            scroll.Children.Add(rows);
-            Place(page, Panel(null, scroll), 1);
+            content = BuildNgCategories();
+            primary = Entries.LastOrDefault(entry => entry.Id == "begin");
         }
         else if (ScreenId == "new-game-plus-config" && newGamePlusCategory == "characters")
         {
-            Place(page, BuildNewGamePlusCharacters(), 1);
+            content = BuildNewGamePlusCharacters();
         }
         else
         {
-            UiGrid body = Grid([1], ScreenId == "new-game-plus-review" ? [2, 3] : [3, 2], 8);
-            UiList commands = SecondaryCommands(38, 21);
-            if (ScreenId == "new-game-plus-config" && newGamePlusCategory == "gf")
+            content = BuildNgDraftEntries();
+        }
+
+        string title = ScreenId == "new-game-plus-review" ? NgText("review.title", "Review New Game+") : SelectedEntry?.Label ?? CurrentScreen.Title;
+        string explanation = ScreenId switch
+        {
+            "new-game-plus-review" => NgSummary(),
+            "new-game-plus-magic-review" => NgMagicConversionSummary(),
+            _ => SelectedEntry?.Help ?? ""
+        };
+        if (ScreenId == "new-game-plus-config" && newGamePlusCategory == "magic" && int.TryParse(SelectedEntry?.Id, out int spell))
+        {
+            explanation += "\n" + NgRetainedMagic(spell);
+        }
+        if (Message.Length > 0)
+        {
+            explanation = Message + "\n" + explanation;
+        }
+        UiElement inspector = BuildSettingsInspector(title, explanation);
+        return BuildSettingsWorkspace(new UiElement { Visible = false }, content, inspector, BuildSpecializedSettingsFooter(primary, NgHint));
+    }
+
+    private UiElement BuildNgCategories()
+    {
+        UiStack rows = SettingsStack("ng-categories");
+        IReadOnlyList<MenuEntry> entries = Entries;
+        for (int index = 0; index < entries.Count; index++)
+        {
+            MenuEntry entry = entries[index];
+            if (entry.Id == "begin")
             {
-                commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (UiImageSource?)new UiImageSource((newGamePlusDraft!.GuardianForces.GuardianForces[id].Flags & 1) != 0 ? UiImageKind.GuardianForcePortrait : UiImageKind.GuardianForcePortraitGrayscale, id) : null).ToArray();
+                continue;
             }
-            else if (ScreenId == "new-game-plus-config" && newGamePlusCategory is "items" or "cards" or "magic")
+
+            int selected = index;
+            UiSettingRow control;
+            if (entry.Id is "exp" or "ap")
             {
-                commands.SecondaryItems = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (newGamePlusCategory == "items" ? newGamePlusDraft!.Items.Items.FirstOrDefault(item => item.ItemId == id)?.Count ?? 0 : newGamePlusCategory == "cards" ? Math.Max(0, newGamePlusDraft!.Cards.AvailableCount(id)) : newGamePlusDraft!.Magic.GetMagicCount(newGamePlusMagicRow, id)).ToString(CultureInfo.CurrentCulture) : "").ToArray();
-                commands.AutoSecondaryWidth = true;
-                if (newGamePlusCategory == "cards")
-                {
-                    commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (UiImageSource?)new UiImageSource(UiImageKind.Card, id) : null).ToArray();
-                }
-                else if (newGamePlusCategory == "items")
-                {
-                    commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? NewGamePlusItemIcon?.Invoke(id) : null).ToArray();
-                }
+                control = NgSlider(entry.Id, entry.Label, entry.Id == "exp" ? newGamePlusDraft!.ExperienceMultiplierTenths / 10f : newGamePlusDraft!.ApMultiplierTenths / 10f, 0, 10, 0.1f, value => SetNgReward(entry.Id, value));
             }
-            Place(body, Panel(null, commands), 0);
-            bool hasNumber = TryNgNumber(out float value, out float min, out float max);
-            UiGrid detail = Grid(hasNumber ? [1, 3, 1] : [1, 3], [1], 8);
-            string title = ScreenId == "new-game-plus-review" ? NgText("review.title", "Review New Game+") : ScreenId.Contains("abilit", StringComparison.Ordinal) ? NgGuardian(newGamePlusGuardian) : NgCategoryLabel(newGamePlusCategory);
-            if (TextScale > 1.5f && SelectedEntry is { } selected)
+            else if (NgLevelCategories.Contains(entry.Id))
             {
-                title = selected.Label;
-            }
-            Place(detail, Panel(null, Label(title, 24, UiTextFlow.Wrap)), 0);
-            string explanation = ScreenId == "new-game-plus-review" ? NgSummary() : ScreenId == "new-game-plus-magic-review" ? NgMagicConversionSummary() : SelectedEntry?.Help ?? "";
-            if (ScreenId == "new-game-plus-config" && newGamePlusCategory == "magic" && int.TryParse(SelectedEntry?.Id, out int selectedSpell))
-            {
-                explanation += "\n" + NgRetainedMagic(selectedSpell);
-            }
-            UiScrollPanel explanationScroll = new() { ContentHeight = Math.Max(320, explanation.Split('\n').Length * 42 + 120) * TextScale };
-            explanationScroll.Children.Add(Label(explanation, 19, UiTextFlow.Wrap));
-            Place(detail, Panel(null, explanationScroll), 1);
-            if (hasNumber)
-            {
-                Place(detail, Panel(null, NgSlider("ng-selected-value", NgText("value", "Value"), value, min, max, newGamePlusCategory is "exp" or "ap" ? 0.1f : 1, SetNgNumber)), 2);
-            }
-            if (TextScale > 1.5f)
-            {
-                UiScrollPanel detailScroll = new() { ContentHeight = 600 * TextScale };
-                detailScroll.Children.Add(detail);
-                Place(body, detailScroll, 0, 1);
+                (int value, int min, int max) = NgLevelOption(entry.Id);
+                control = NgSlider(entry.Id, entry.Label, value, min, max, 1, changed => SetNgLevelOption(entry.Id, (int)changed));
             }
             else
             {
-                Place(body, detail, 0, 1);
+                NewGamePlusPreset[] choices = entry.Id is "characters" or "gf" ? [NewGamePlusPreset.Stored, NewGamePlusPreset.Native] : [NewGamePlusPreset.Stored, NewGamePlusPreset.Empty];
+                NewGamePlusPreset current = NgCategoryPreset(entry.Id);
+                if (current == NewGamePlusPreset.Custom)
+                {
+                    choices = [.. choices, NewGamePlusPreset.Custom];
+                }
+                control = new UiChoiceRow
+                {
+                    Text = entry.Label,
+                    Items = choices.Select(NgPreset).ToArray(),
+                    SelectedIndex = Array.IndexOf(choices, current),
+                    SelectionChanged = value => RequestNgReset(entry.Id, choices[value]),
+                    FontSize = 20 * TextScale,
+                    ContentMeasured = true
+                };
             }
-            Place(page, body, 1);
+            control.Id = entry.Id;
+            control.FocusChanged = focused => SelectConfigRow(focused, selected);
+            rows.Children.Add(control);
         }
-        Place(page, Panel(null, Label(NgHint + "   ·   " + CurrentBindingText(ControlAction.Cancel) + " " + NgText("back", "Back"), 18, UiTextFlow.Wrap)), 2);
-        return page;
+        return BuildSettingsPaneScroll("content", rows);
     }
 
-    private UiNumericSlider NgSlider(string id, string label, float value, float min, float max, float step, Action<float> changed) => new() { Id = id, Text = TextScale > 1.5f ? "" : label, Min = min, Max = max, Step = step, Value = value, ValueFormat = step < 1 ? "0.0'×'" : "0", ValueWidth = 55 * TextScale, FontSize = 21 * TextScale, LabelWidthRatio = TextScale > 1.5f ? 0 : 0.48f, ValueChanged = changed };
+    private UiElement BuildNgDraftEntries()
+    {
+        UiList commands = SecondaryCommands(40, 20);
+        if (ScreenId == "new-game-plus-config" && newGamePlusCategory == "gf")
+        {
+            commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (UiImageSource?)new UiImageSource((newGamePlusDraft!.GuardianForces.GuardianForces[id].Flags & 1) != 0 ? UiImageKind.GuardianForcePortrait : UiImageKind.GuardianForcePortraitGrayscale, id) : null).ToArray();
+        }
+        else if (ScreenId == "new-game-plus-config" && newGamePlusCategory is "items" or "cards" or "magic")
+        {
+            commands.SecondaryItems = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (newGamePlusCategory == "items" ? newGamePlusDraft!.Items.Items.FirstOrDefault(item => item.ItemId == id)?.Count ?? 0 : newGamePlusCategory == "cards" ? Math.Max(0, newGamePlusDraft!.Cards.AvailableCount(id)) : newGamePlusDraft!.Magic.GetMagicCount(newGamePlusMagicRow, id)).ToString(CultureInfo.CurrentCulture) : "").ToArray();
+            commands.AutoSecondaryWidth = true;
+            if (newGamePlusCategory == "cards")
+            {
+                commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? (UiImageSource?)new(UiImageKind.Card, id) : null).ToArray();
+            }
+            else if (newGamePlusCategory == "items")
+            {
+                commands.Images = Entries.Select(entry => int.TryParse(entry.Id, out int id) ? NewGamePlusItemIcon?.Invoke(id) : null).ToArray();
+            }
+        }
+
+        if (!TryNgNumber(out float value, out float min, out float max))
+        {
+            return Panel(null, commands);
+        }
+
+        UiGrid body = new() { Gap = 8 };
+        body.ColumnDefinitions.Add(UiGridLength.Star());
+        body.RowDefinitions.Add(UiGridLength.Star());
+        body.RowDefinitions.Add(UiGridLength.Auto);
+        Place(body, commands, 0);
+        Place(body, NgSlider("ng-selected-value", NgText("value", "Value"), value, min, max, newGamePlusCategory is "exp" or "ap" ? 0.1f : 1, SetNgNumber), 1);
+        return Panel(null, body);
+    }
+
+    private UiNumericSlider NgSlider(string id, string label, float value, float min, float max, float step, Action<float> changed) => new() { Id = id, Text = label, Min = min, Max = max, Step = step, Value = value, ValueFormat = step < 1 ? "0.0'×'" : "0", ValueWidth = 55 * TextScale, FontSize = 21 * TextScale, ContentMeasured = true, ValueChanged = changed };
 
     private UiElement BuildNewGamePlusCharacters()
     {
@@ -402,9 +391,10 @@ public sealed partial class MenuController
         float rowHeight = 62 * TextScale;
         bool accessible = TextScale > 1.5f;
         UiGrid rows = new() { Gap = 5 };
-        for (int index = 0; index < 14; index++)
+        int doneRow = draft.Characters.Count + 2;
+        for (int index = 0; index <= doneRow; index++)
         {
-            rows.RowDefinitions.Add(UiGridLength.Pixel(index == 1 ? (accessible ? 112 : 72) * TextScale : accessible && index is >= 2 and <= 12 ? 128 * TextScale : rowHeight));
+            rows.RowDefinitions.Add(UiGridLength.Pixel(index == 1 ? (accessible ? 112 : 72) * TextScale : accessible && index >= 2 && index < doneRow ? 128 * TextScale : rowHeight));
         }
         rows.ColumnDefinitions.Add(UiGridLength.Star());
         UiButton world = new() { Id = "world", Click = () => Execute(new("ng-world")), FocusChanged = focused => SelectConfigRow(focused, 0) };
@@ -418,7 +408,6 @@ public sealed partial class MenuController
             draft.SetGlobalLevel((int)value);
             _view = null;
         });
-        all.LabelWidthRatio = 0;
         all.FocusChanged = focused => SelectConfigRow(focused, 1);
         Place(global, all, 1);
         Place(rows, global, 1);
@@ -446,10 +435,6 @@ public sealed partial class MenuController
                 _view = null;
             });
             level.ReadOnly = draft.GlobalLevel != 0;
-            if (accessible)
-            {
-                level.LabelWidthRatio = 0;
-            }
             level.FocusChanged = focused => SelectConfigRow(focused, levelSelection);
             Place(row, level, accessible ? 1 : 0, accessible ? 0 : 1);
             UiButton available = new()
@@ -467,11 +452,9 @@ public sealed partial class MenuController
             Place(row, available, accessible ? 2 : 0, accessible ? 0 : 2);
             Place(rows, row, index + 2);
         }
-        UiButton done = new() { Id = "done", Text = NgText("done", "Done"), FontSize = 22 * TextScale, Click = Back, FocusChanged = focused => SelectConfigRow(focused, Entries.Count - 1) };
-        Place(rows, done, 13);
-        UiScrollPanel scroll = new() { ContentHeight = (124 + (accessible ? 112 : 72) + 11 * (accessible ? 128 : 62)) * TextScale + 14 * 5 };
-        scroll.Children.Add(rows);
-        return Panel(null, scroll);
+        UiButton done = new() { Id = "done", Text = NgText("done", "Done"), FontSize = 22 * TextScale, TextFlow = UiTextFlow.Wrap, Click = Back, FocusChanged = focused => SelectConfigRow(focused, Entries.Count - 1) };
+        Place(rows, done, doneRow);
+        return BuildSettingsPaneScroll("content", rows);
     }
 
     private void AddNewGamePlusCheckbox(UiButton button, bool selected, string text)
@@ -627,7 +610,7 @@ public sealed partial class MenuController
         NewGamePlusDraft draft = newGamePlusDraft!;
         string presets = string.Join("\n", new[] { "characters", "gf", "magic", "items", "cards" }.Select(category => NgCategoryLabel(category) + ": " + NgPreset(NgCategoryPreset(category))));
         string rewards = "EXP " + (draft.ExperienceMultiplierTenths / 10m).ToString("0.0", CultureInfo.CurrentCulture) + "× · AP " + (draft.ApMultiplierTenths / 10m).ToString("0.0", CultureInfo.CurrentCulture) + "×";
-        string difficulty = NgText("difficulty", "Difficulty") + ": " + draft.Settings.Difficulty;
+        string difficulty = NgText("difficulty", "Difficulty") + ": " + LocalizeSettingValue("Difficulty", draft.Settings.Difficulty.ToString());
         string level = NgText("global-level", "Level for All Characters") + ": " + (draft.GlobalLevel == 0 ? NgText("individual", "Individual / No Override") : Math.Min(draft.GlobalLevel, draft.LevelRules.MaximumCharacterLevel).ToString(CultureInfo.CurrentCulture));
         string levelRules = string.Join("\n", NgLevelCategories.Select(category => NgCategoryLabel(category) + ": " + NgLevelOption(category).Value.ToString(CultureInfo.CurrentCulture)));
         string overflow = draft.MagicOverflow.Length == 0 ? "" : "\n" + NgText("overflow", "Magic overflow is retained in the original personal banks.") + " " + draft.MagicOverflow.Sum(move => move.Quantity);

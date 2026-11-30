@@ -177,6 +177,7 @@ public sealed class SettingsOwnershipTests
             data.Settings[setting.Id] = setting.Values[0];
             data.SupportedActions.Add("config:" + setting.Id);
         }
+        data.Settings["Text fonts"] = "Native";
         MenuController menus = new(() => data, _ => { });
         menus.ConnectPreferences(() => new UiPreferences(), _ => { });
         menus.ConnectControls(ControlsProfile.CreateDefault, _ => { });

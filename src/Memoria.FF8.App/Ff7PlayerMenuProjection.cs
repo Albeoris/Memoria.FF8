@@ -11,7 +11,7 @@ internal static class Ff7PlayerMenuProjection
     internal static MenuData Create(Ff7Progress progress, IReadOnlyList<int> party, Ff7CharacterPresentationIdentity identities, IReadOnlyDictionary<int, string> itemNames, IReadOnlyDictionary<int, string> itemDescriptions, string location, TimeSpan elapsed, bool canSave, Func<Ff7CharacterDisplayIdentity, UiImageSource> portrait, IReadOnlyList<Ff7GuestFieldVitalsView>? guests = null)
     {
         MenuData data = new() { Location = location, Currency = checked((int)progress.Gil), PlayTime = elapsed, SaveAvailable = canSave, ShowSeeDRank = false };
-        data.SupportedActions.UnionWith(["config", "ff7-save", "ff7-load", "ff7-world", "ff7-close", "ff7-materia-character", "ff7-materia-slot", "ff7-materia-equip", "ff7-character-menu-select", "ff7-order-apply", "ff7-phs-apply"]);
+        data.SupportedActions.UnionWith(["ff7-save", "ff7-load", "ff7-world", "ff7-close", "ff7-materia-character", "ff7-materia-slot", "ff7-materia-equip", "ff7-character-menu-select", "ff7-order-apply", "ff7-phs-apply"]);
         data.SupportedActions.UnionWith(["ff7-equip-slot", "ff7-equip-apply", "ff7-limit-select-level", "ff7-limit-apply", "ff7-field-item-select", "ff7-field-magic-select", "ff7-field-recovery-apply"]);
         data.SupportedActions.UnionWith(["ff7-story-party-slot", "ff7-story-party-member", "ff7-story-party-confirm"]);
         int[] partyOrder = party.Where(character => character != 255).Distinct().ToArray();

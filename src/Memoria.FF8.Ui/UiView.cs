@@ -126,7 +126,12 @@ public sealed class UiView
         }
         if (BindTextMeasurements(Root, transformed, theme) && _viewportWidth > 0 && _viewportHeight > 0)
         {
+            UiRect previousFocusBounds = _focusedElement?.Bounds ?? default;
             Root.Arrange(LayoutBounds());
+            if (_focusedElement is { } focused && focused.Bounds != previousFocusBounds)
+            {
+                RevealScrollAncestors(Root, focused, measuredOnly: true);
+            }
         }
         Root.Draw(transformed, theme);
         // Frame captions and selection pointers can extend beyond the panels' content clips.
@@ -172,6 +177,12 @@ public sealed class UiView
         {
             row.MeasurementCanvas = canvas;
             row.ThemeFontSize = theme.FontSize;
+            measured = true;
+        }
+        if (element is UiButton { TextFlow: UiTextFlow.Wrap } button)
+        {
+            button.MeasurementCanvas = canvas;
+            button.ThemeFontSize = theme.FontSize;
             measured = true;
         }
         foreach (UiElement child in element.Children)
@@ -436,7 +447,7 @@ public sealed class UiView
         element?.FocusChanged?.Invoke(true);
     }
 
-    private static bool RevealScrollAncestors(UiElement parent, UiElement target)
+    private static bool RevealScrollAncestors(UiElement parent, UiElement target, bool measuredOnly = false)
     {
         if (ReferenceEquals(parent, target))
         {
@@ -444,9 +455,9 @@ public sealed class UiView
         }
         foreach (UiElement child in parent.Children)
         {
-            if (RevealScrollAncestors(child, target))
+            if (RevealScrollAncestors(child, target, measuredOnly))
             {
-                if (parent is UiScrollPanel scroll)
+                if (parent is UiScrollPanel scroll && (!measuredOnly || scroll.MeasureContent))
                 {
                     scroll.EnsureVisible(target);
                 }

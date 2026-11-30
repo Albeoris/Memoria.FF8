@@ -138,7 +138,7 @@ internal sealed partial class RecreateGame
         {
             browser.Selection.Add(row.RelativePath);
         }
-        browser.Message = FormatAuthored("textures.review", "{0} files / {1} changed selected / {2} need matching or correction. Choose an unmatched row to assign its catalog target. Import folder again installs the checked files into {3}. Missing files leave the mod unchanged.", review.Rows.Length, browser.Selection.Count, review.Rows.Count(row => row.Target is null || row.Contract is null || row.Pixels is null), Path.GetFileName(review.Destination));
+        browser.Message = FormatAuthored("textures.review.selected", "{0} files / {1} changes selected / {2} need matching or correction. Assign unmatched rows, then import selected replacements into {3}.", review.Rows.Length, browser.Selection.Count, review.Rows.Count(row => row.Target is null || row.Contract is null || row.Pixels is null), Path.GetFileName(review.Destination));
     }
 
     private void BeginTextureManualMatch(string input)
@@ -422,9 +422,9 @@ internal sealed partial class RecreateGame
                 throw new InvalidDataException("Choose a mod folder whose name contains a short word or number.");
             }
             ModPackage package = existing ?? new(descriptor?.RuntimePackageId ?? "Memoria/" + slug, descriptor?.Name ?? Path.GetFileName(review.Destination), ModFormat.Memoria, null, true, ModEffectiveStatus.Active, review.Destination) { Descriptor = descriptor };
-            string activation = package.RequestedEnabled ? "Import and apply through the current mod priority. A higher-priority mod may still own individual targets." : "This mod is disabled. Import saves files and preserves its disabled state; enable it in Mods to use them.";
+            string activation = package.RequestedEnabled ? LocalizeAuthored("textures.import.activation.active", "The current mod priority determines which replacements are active.") : LocalizeAuthored("textures.import.activation.disabled", "This writes files to a disabled mod. Enable it in Mods to use them.");
             string warning = string.Join("\n", selected.Take(80).Select(row => row.RelativePath + " -> " + row.Target!.CanonicalPath())) + (selected.Length > 80 ? "\n..." : "") + "\n\n" + activation + "\nUnselected and unrelated mod files, enablement and priority are preserved.";
-            if (!await ModelBrowserDialogs.ConfirmAsync(Window.Handle, warning, LocalizeAuthored("textures.import.review.title", "Review texture import"), LocalizeAuthored("textures.import.review.question", "Install these selected textures?"), LocalizeUiText))
+            if (!await ModelBrowserDialogs.ConfirmAsync(Window.Handle, warning, LocalizeAuthored("textures.import.review.title", "Review texture import"), FormatAuthored("textures.import.review.destination", "Import {0} selected replacements into {1}?", selected.Length, package.Name), LocalizeUiText))
             {
                 return;
             }

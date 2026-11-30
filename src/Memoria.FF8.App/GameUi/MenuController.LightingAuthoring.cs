@@ -35,17 +35,17 @@ public sealed partial class MenuController
         Register(new MenuScreenDefinition
         {
             Id = "lighting-authoring",
-            Title = "Lighting authoring",
-            Help = "Select a lighting mod once, then open each field's light editor during gameplay.",
+            Title = SystemText("lighting.host.package-title", "Lighting authoring"),
+            Help = SystemText("lighting.host.package-help", "Select a lighting mod once, then open each field's light editor during gameplay."),
             Entries = _ => entries(),
             GalleryEligible = false
         });
         Register(new MenuScreenDefinition
         {
             Id = "lighting-create",
-            Title = "Create lighting mod",
-            Help = "Enter a package name. Creation enables authoring preview; installed activation remains separate.",
-            Entries = _ => [new("create", "Create lighting mod", "Create and select an empty lighting package.", Action: new("lighting-authoring", "create")), new("cancel", "Back", "Return without creating a package.", Destination: "lighting-authoring")],
+            Title = SystemText("lighting.host.create-lighting-mod", "Create lighting mod"),
+            Help = SystemText("lighting.host.package-create-help", "Enter a package name. Creation enables authoring preview; installed activation remains separate."),
+            Entries = _ => [new("create", SystemText("lighting.host.create-lighting-mod", "Create lighting mod"), SystemText("lighting.host.package-create-command", "Create and select an empty lighting package."), Action: new("lighting-authoring", "create")), new("cancel", "Back", SystemText("lighting.host.package-cancel-command", "Return without creating a package."), Action: new("menu-back"))],
             BuildContent = (menus, panel) => panel.Children.Add(new LightingPackageNameElement(menus)),
             GalleryEligible = false
         });
@@ -79,13 +79,25 @@ public sealed partial class MenuController
             }
             if (command.Command == UiEditCommand.Cancel)
             {
-                Open("lighting-authoring", true);
+                ReturnToLightingAuthoring();
                 break;
             }
             if (command.Command is not (UiEditCommand.LineBreak or UiEditCommand.PageBreak))
             {
                 lightingPackageName.Command(command.Command, command.Shift, command.Control);
             }
+        }
+    }
+
+    internal void ReturnToLightingAuthoring()
+    {
+        if (ScreenId == "lighting-create" && _history.TryPeek(out string? previous) && previous == "lighting-authoring")
+        {
+            Back();
+        }
+        else
+        {
+            Open("lighting-authoring", true);
         }
     }
 
@@ -111,8 +123,8 @@ public sealed partial class MenuController
         public LightingPackageNameElement(MenuController menus)
         {
             this.menus = menus;
-            create = new UiButton { Text = "Create lighting mod", FontSize = 20, Click = () => menus.createLightingPackage?.Invoke(menus.lightingPackageName.Text.Trim()) };
-            cancel = new UiButton { Text = "Back", FontSize = 20, Click = () => menus.Open("lighting-authoring", true) };
+            create = new UiButton { Text = menus.SystemText("lighting.host.create-lighting-mod", "Create lighting mod"), FontSize = 20, Click = () => menus.createLightingPackage?.Invoke(menus.lightingPackageName.Text.Trim()) };
+            cancel = new UiButton { Text = menus.SystemText("common.back", "Back"), FontSize = 20, Click = menus.ReturnToLightingAuthoring };
             Children.Add(menus.lightingPackageName);
             Children.Add(create);
             Children.Add(cancel);
@@ -129,10 +141,10 @@ public sealed partial class MenuController
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
             theme.Panel(canvas, Bounds);
-            canvas.Text("Create lighting mod", 28, new(Bounds.X + 30, Bounds.Y + 25, Bounds.Width - 60, 45), theme.Foreground);
-            canvas.Text("Mod name — type a name, then press Enter", 18, new(Bounds.X + 30, Bounds.Y + 78, Bounds.Width - 60, 32), theme.Muted);
-            canvas.Text("Destination: " + menus.lightingDestination, 17, new(Bounds.X + 30, Bounds.Y + 196, Bounds.Width - 60, 54), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
-            canvas.Text("The package starts empty and disabled for normal play. Authoring preview starts immediately. No scene lights are created until you add them.", 18, new(Bounds.X + 30, Bounds.Y + 252, Bounds.Width - 60, 65), theme.Foreground, UiAlignment.Start, UiTextFlow.Wrap);
+            canvas.Text(menus.SystemText("lighting.host.create-lighting-mod", "Create lighting mod"), 28, new(Bounds.X + 30, Bounds.Y + 25, Bounds.Width - 60, 45), theme.Foreground);
+            canvas.Text(menus.SystemText("lighting.host.package-name", "Mod name — type a name, then press Enter"), 18, new(Bounds.X + 30, Bounds.Y + 78, Bounds.Width - 60, 32), theme.Muted);
+            canvas.Text(menus.FormatSystemText("lighting.host.destination", "Destination: {0}", menus.lightingDestination), 17, new(Bounds.X + 30, Bounds.Y + 196, Bounds.Width - 60, 54), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
+            canvas.Text(menus.SystemText("lighting.host.package-preview", "The package starts empty and disabled for normal play. Authoring preview starts immediately. No scene lights are created until you add them."), 18, new(Bounds.X + 30, Bounds.Y + 252, Bounds.Width - 60, 65), theme.Foreground, UiAlignment.Start, UiTextFlow.Wrap);
             canvas.Text(menus.Message, 17, new(Bounds.X + 30, Bounds.Y + 396, Bounds.Width - 60, 90), theme.Muted, UiAlignment.Start, UiTextFlow.Wrap);
         }
     }

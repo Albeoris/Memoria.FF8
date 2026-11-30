@@ -235,7 +235,7 @@ public sealed class LightingEditorTests
         AssertVector(new(25, 15, 150), editor.Selected!.Position);
         RecordingCanvas canvas = new();
         editor.BuildView().Draw(canvas, new UiTheme());
-        Assert.DoesNotContain(canvas.Texts, text => text.StartsWith("FIELD LIGHTS", StringComparison.Ordinal));
+        Assert.DoesNotContain(canvas.Texts, text => text.StartsWith("Field lights", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(editor.Selected.Name, canvas.Texts);
         Assert.True(canvas.LineCount > 100);
 
@@ -247,7 +247,7 @@ public sealed class LightingEditorTests
         Assert.Equal(2, editor.History.CommandCount);
         canvas.Texts.Clear();
         editor.BuildView().Draw(canvas, new UiTheme());
-        Assert.Contains(canvas.Texts, text => text.StartsWith("FIELD LIGHTS", StringComparison.Ordinal));
+        Assert.Contains(canvas.Texts, text => text.StartsWith("Field lights", StringComparison.OrdinalIgnoreCase));
         editor.Undo();
         AssertVector(new(0, 0, 150), editor.Selected.Position);
     }
@@ -588,7 +588,7 @@ public sealed class LightingEditorTests
         Assert.Single(editor.Draft.Lights);
         RecordingCanvas canvas = new();
         editor.BuildView().Draw(canvas, new UiTheme());
-        Assert.Contains(canvas.Texts, text => text.Contains("FIELD LIGHTS", StringComparison.Ordinal));
+        Assert.Contains(canvas.Texts, text => text.Contains("Field lights", StringComparison.OrdinalIgnoreCase));
         Assert.True(canvas.LineCount > 100);
         editor.ToggleVisibility();
         canvas.Texts.Clear();
@@ -596,6 +596,70 @@ public sealed class LightingEditorTests
         editor.BuildView().Draw(canvas, new UiTheme());
         Assert.Empty(canvas.Texts);
         Assert.Equal(0, canvas.LineCount);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(3440, 1440)]
+    public void LargeTextControlsExposePropertiesAndWriteOnlyAfterSave(int width, int height)
+    {
+        int saves = 0;
+        LightingEditorController editor = Create(_ =>
+        {
+            saves++;
+            return null;
+        });
+        editor.TextScale = 1.5f;
+        editor.InterfaceLanguage = () => "de";
+        editor.OpenAccessibleControls();
+
+        Assert.Empty(editor.Draft.Lights);
+        Activate("lighting-add-light");
+        Assert.Single(editor.Draft.Lights);
+        Assert.Equal(0, saves);
+        editor.NavigateAccessibleControls(UiKey.Tab);
+
+        UiView view = SizedView();
+        UiScrollPanel scroll = Assert.IsType<UiScrollPanel>(Find(view.Root, "lighting-controls-scroll"));
+        Assert.True(scroll.MaximumOffset > 0);
+        editor.NavigateAccessibleControls(UiKey.PageDown);
+        Assert.True(scroll.Offset > 0);
+        Activate("lighting-property-Intensity");
+        Assert.Equal(LightingProperty.Intensity, editor.EditingProperty);
+        editor.SetPropertyText("2.5");
+        Assert.True(editor.CommitProperty());
+        Assert.Equal(2.5f, editor.Selected!.Intensity);
+        Assert.Equal(0, saves);
+        Activate("lighting-save");
+        Assert.Equal(1, saves);
+        editor.NavigateAccessibleControls(UiKey.Cancel);
+        Assert.False(editor.AccessibleControlsOpen);
+
+        UiView SizedView()
+        {
+            UiView built = editor.BuildView();
+            built.Resize(width, height);
+            _ = built.FocusedElement;
+            return built;
+        }
+
+        void Activate(string id)
+        {
+            UiView built = SizedView();
+            UiScrollPanel frame = Assert.IsType<UiScrollPanel>(Find(built.Root, "lighting-controls-scroll"));
+            UiElement item = Assert.IsAssignableFrom<UiElement>(Find(built.Root, id));
+            frame.EnsureVisible(item);
+            float scale = Math.Min(width / built.DesignWidth, height / built.DesignHeight);
+            UiRect bounds = item.Bounds;
+            Assert.True(frame.Bounds.Contains(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+            built.Pointer((bounds.X + bounds.Width / 2) * scale, (bounds.Y + bounds.Height / 2) * scale, true);
+            built.Pointer((bounds.X + bounds.Width / 2) * scale, (bounds.Y + bounds.Height / 2) * scale, false);
+        }
+    }
+
+    private static UiElement? Find(UiElement element, string id)
+    {
+        return element.Id == id ? element : element.Children.Select(child => Find(child, id)).FirstOrDefault(child => child is not null);
     }
 
     private static LightingEditorController Create(Func<FieldLightingScene, string?>? save = null, Action? close = null)

@@ -120,7 +120,7 @@ public sealed class SystemFontTests
     }
 
     [Fact]
-    public void Settings_offer_installed_families_and_both_live_unicode_previews()
+    public void Settings_offer_installed_families_and_render_the_selected_preview()
     {
         UiPreferences preferences = new() { DialogueFontFamily = SystemFontCatalog.Families.First(family => family != SystemFontCatalog.DefaultFamily) };
         MenuData data = new();
@@ -133,17 +133,15 @@ public sealed class SystemFontTests
         Assert.All(MenuSettings.Definitions.Single(setting => setting.Id == "UI font").Values, family => Assert.Contains(family, SystemFontCatalog.Families));
         menus.Execute(new MenuAction("config", "Dialogue font size", Value: "12"));
         menus.Execute(new MenuAction("config", "UI font size", Value: "28"));
-        UiView view = menus.BuildView();
-        FontPreviewElement[] previews = Descendants(view.Root).OfType<FontPreviewElement>().ToArray();
-        Assert.Equal(2, previews.Length);
-        Assert.Equal(28, previews.Single(preview => preview.Id == "ui-font-preview").FontSize);
-        Assert.Equal(36, previews.Single(preview => preview.Id == "dialogue-font-preview").FontSize);
         Assert.Equal(28 / 24f, menus.TextScale);
-        view.Resize(1920, 1344);
-        FontCanvas canvas = new();
-        view.Draw(canvas, new UiTheme());
-        Assert.Contains(canvas.Samples, sample => sample.Family == preferences.UiFontFamily && sample.Size == 56);
-        Assert.Contains(canvas.Samples, sample => sample.Family == preferences.DialogueFontFamily && sample.Size == 72);
+        foreach ((string id, string font, float size) in new[] { ("UI font size", preferences.UiFontFamily, 28f), ("Dialogue font size", preferences.DialogueFontFamily, 24f) })
+        {
+            menus.SelectEntry("config-text", id);
+            UiView view = menus.BuildView();
+            FontCanvas canvas = new();
+            view.Draw(canvas, new UiTheme());
+            Assert.Contains(canvas.Samples, sample => sample.Family == font && sample.Size == size);
+        }
     }
 
     [Fact]

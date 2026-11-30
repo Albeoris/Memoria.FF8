@@ -35,7 +35,7 @@ New projects read the original installed archives for every selected language. I
 
 ## In-game editing
 
-Use [Debug Room → Localization](localization-workbench.md) to pick displayed text, edit Target, preview, save and review the journal. The workbench keeps reference roles read-only and uses the same package validation/publication contracts.
+Use [Debug Room → Interface and translation → Translation workbench](localization-workbench.md) to pick displayed text, edit Target, preview, save and review the journal. The workbench keeps reference roles read-only and uses the same package validation/publication contracts.
 
 ## Convert and edit
 

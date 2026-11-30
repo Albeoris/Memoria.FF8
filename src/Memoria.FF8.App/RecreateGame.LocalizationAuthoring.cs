@@ -16,6 +16,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private DebugToolMenuReturn? localizationMenuReturn;
     private sealed record AuthoringHit(LocalizationTextBinding Binding, UiRect Bounds, DialogueState? Dialogue = null, bool Detached = false)
     {
         public DialogueWindow? Window { get; init; }
@@ -135,7 +136,7 @@ internal sealed partial class RecreateGame
                 {
                     localizationWorkbench.HandleCommand(UiEditCommand.Cancel);
                 }
-                gameMenus.Open("localization-workbench", true);
+                OpenLocalizationProjectMenu();
             }
         };
         localizationWorkbench.DisableCancelled += () => authoringChooseProjectRequested = false;
@@ -231,6 +232,7 @@ internal sealed partial class RecreateGame
                 localizationWorkbench.RequestDisable();
                 return;
             }
+            localizationMenuReturn ??= CaptureDebugToolMenu();
             localizationWorkbench.Enabled = true;
             authoringKeyboard.Reset(physicalInput.ReadKeyboard());
             LocalizationTextTrace.Enabled = true;
@@ -336,9 +338,22 @@ internal sealed partial class RecreateGame
         PublishAuthoringPreview();
         drainUiButtons = true;
         SynchronizeUiMoviePause();
-        if (authoringChooseProjectRequested)
+        if (authoringChooseProjectRequested || localizationMenuReturn is not null)
         {
             authoringChooseProjectRequested = false;
+            OpenLocalizationProjectMenu();
+        }
+    }
+
+    private void OpenLocalizationProjectMenu()
+    {
+        if (localizationMenuReturn is { } destination)
+        {
+            localizationMenuReturn = null;
+            RestoreDebugToolMenu(destination);
+        }
+        else if (gameMenus?.IsOpen != true || gameMenus.ScreenId != "localization-workbench")
+        {
             gameMenus?.Open("localization-workbench", true);
         }
     }
@@ -348,7 +363,7 @@ internal sealed partial class RecreateGame
         if (authoringSelection is null || authoringStore is null)
         {
             authoringNotice = "Choose an editing localization project in Debug Room → Localization.";
-            gameMenus?.Open("localization-workbench", true);
+            OpenLocalizationProjectMenu();
             return;
         }
         if (localizationWorkbench.IsEditing && (localizationWorkbench.Session!.IsDirty || localizationWorkbench.Session.Conflict is not null))
@@ -489,6 +504,7 @@ internal sealed partial class RecreateGame
                 authoringNotice = selected.Project.Manifest.TargetLanguage + " · " + selected.Package.RootDirectory + " · write access checked on save";
                 if (authoringSelectionEnableWhenReady)
                 {
+                    localizationMenuReturn ??= CaptureDebugToolMenu();
                     localizationWorkbench.Enabled = true;
                     authoringKeyboard.Reset(physicalInput.ReadKeyboard());
                     LocalizationTextTrace.Enabled = true;

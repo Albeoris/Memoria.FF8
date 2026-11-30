@@ -26,7 +26,7 @@ public sealed class AutoSaveSettingsTests
     }
 
     [Fact]
-    public void Exploration_config_edits_and_persists_autosave_preferences()
+    public void Saves_config_edits_and_persists_autosave_preferences()
     {
         string path = Path.GetTempFileName();
         try
@@ -46,16 +46,16 @@ public sealed class AutoSaveSettingsTests
                 preferences.Save(path);
             });
             controller.ConnectPreferences(() => preferences);
-            controller.Open("config-exploration");
+            controller.Open("config-saves");
 
-            Assert.Equal(["Quick saves", "Autosaves", "Autosaves to keep", "Autosave on location entry", "Autosave interval"], controller.Entries.Select(entry => entry.Id));
-            controller.SelectEntry("config-exploration", "Autosaves");
+            Assert.Equal(["Quick saves", "Autosaves", "Autosave on location entry", "Autosaves to keep", "Autosave interval"], controller.Entries.Select(entry => entry.Id));
+            controller.SelectEntry("config-saves", "Autosaves");
             controller.Navigate(MenuInput.Confirm);
-            controller.SelectEntry("config-exploration", "Autosaves to keep");
+            controller.SelectEntry("config-saves", "Autosaves to keep");
             controller.Navigate(MenuInput.Right);
-            controller.SelectEntry("config-exploration", "Autosave on location entry");
+            controller.SelectEntry("config-saves", "Autosave on location entry");
             controller.Navigate(MenuInput.Confirm);
-            controller.SelectEntry("config-exploration", "Autosave interval");
+            controller.SelectEntry("config-saves", "Autosave interval");
             controller.Navigate(MenuInput.Left);
             Assert.Equal("0", controller.Data.Settings["Autosave interval"]);
 

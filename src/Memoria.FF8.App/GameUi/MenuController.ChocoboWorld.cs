@@ -62,6 +62,10 @@ public sealed partial class MenuController
 
     private IEnumerable<MenuEntry> ChocoboWorldActions()
     {
+        if (IsFixtureContext || IsSettingsTitle?.Invoke() == true)
+        {
+            yield break;
+        }
         string mode = ConfigValue("Chocobo World");
         if (mode == "Native Import")
         {
@@ -186,7 +190,7 @@ public sealed partial class MenuController
 
     public void ShowChocoboClaim()
     {
-        if (previewChocoboClaim is null)
+        if (previewChocoboClaim is null || IsOpen && IsFixtureContext || IsSettingsTitle?.Invoke() == true)
         {
             return;
         }
@@ -223,6 +227,11 @@ public sealed partial class MenuController
         if (!action.Kind.StartsWith("chocobo-", StringComparison.Ordinal))
         {
             return false;
+        }
+        if (IsFixtureContext || IsSettingsTitle?.Invoke() == true)
+        {
+            SetSystemMessage(() => SystemText("settings.chocobo.playthrough-required", "Chocobo World reward transfers require an active playthrough."));
+            return true;
         }
         try
         {

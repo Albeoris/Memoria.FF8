@@ -54,6 +54,16 @@ public sealed partial class LightingEditorController
         MouseState oldMouse = previousMouse;
         previousKeys = keys;
         previousMouse = mouse;
+        if (AccessibleControlsOpen)
+        {
+            PollAccessibleControls(keys, oldKeys, mouse, oldMouse, leftPressed, commands);
+            return;
+        }
+        if (OverlayVisible && !DiscardConfirmation && !ShortcutsVisible && !ColorPickerVisible && commands.Count == 0 && keys.IsKeyDown(Keys.Tab) && oldKeys.IsKeyUp(Keys.Tab))
+        {
+            OpenAccessibleControls();
+            return;
+        }
         if (CapturingShortcut is not null && OverlayVisible)
         {
             CaptureKey(keys, oldKeys);
@@ -184,6 +194,69 @@ public sealed partial class LightingEditorController
             PointerPress(pointer);
         }
     }
+
+    private void PollAccessibleControls(KeyboardState keys, KeyboardState previous, MouseState mouse, MouseState oldMouse, bool clicked, IReadOnlyList<LightingEditorCommand> commands)
+    {
+        if (commands.Contains(LightingEditorCommand.ToggleVisibility))
+        {
+            CloseAccessibleControls();
+            if (!AccessibleControlsOpen)
+            {
+                ToggleVisibility();
+            }
+            return;
+        }
+        if (keys.IsKeyDown(Keys.Escape) && previous.IsKeyUp(Keys.Escape))
+        {
+            BackAccessibleControls();
+            return;
+        }
+        if (CapturingShortcut is not null)
+        {
+            CaptureKey(keys, previous);
+            if (CapturingShortcut is null)
+            {
+                RefreshAccessibleControls();
+            }
+        }
+        else if (propertyEdit is { } edit)
+        {
+            string before = edit.Text;
+            ProcessTextKeys(keys, previous, commands);
+            if (edit != propertyEdit || before != edit.Text)
+            {
+                RefreshAccessibleControls();
+            }
+        }
+        else
+        {
+            foreach ((Keys physical, UiKey semantic) in AccessibleNavigationKeys)
+            {
+                if (keys.IsKeyDown(physical) && previous.IsKeyUp(physical))
+                {
+                    NavigateAccessibleControls(semantic);
+                    break;
+                }
+            }
+        }
+        if (clicked)
+        {
+            BuildAccessibleControlsView().Pointer(mouse.X, mouse.Y, true);
+            accessibleView?.Pointer(mouse.X, mouse.Y, false);
+        }
+        int wheel = mouse.ScrollWheelValue - oldMouse.ScrollWheelValue;
+        if (wheel != 0 && accessibleScroll is not null)
+        {
+            accessibleScroll.ScrollBy(-Math.Sign(wheel) * 70 * TextScale);
+        }
+    }
+
+    private static readonly (Keys Physical, UiKey Semantic)[] AccessibleNavigationKeys =
+    [
+        (Keys.Tab, UiKey.Tab), (Keys.Up, UiKey.Up), (Keys.Down, UiKey.Down),
+        (Keys.Left, UiKey.Left), (Keys.Right, UiKey.Right), (Keys.PageUp, UiKey.PageUp),
+        (Keys.PageDown, UiKey.PageDown), (Keys.Enter, UiKey.Confirm)
+    ];
 
     public void Execute(LightingEditorCommand command)
     {
@@ -331,6 +404,11 @@ public sealed partial class LightingEditorController
             }
             return;
         }
+        if (Hit(AccessibleControlsBounds))
+        {
+            OpenAccessibleControls();
+            return;
+        }
         if (Hit(LightingEditorLayout.Cancel))
         {
             RequestClose();
@@ -397,7 +475,7 @@ public sealed partial class LightingEditorController
         else if (Hit(LightingEditorLayout.Pivot))
         {
             PickingPivot = !PickingPivot;
-            Message = "Pick a valid walkmesh ground point to reposition the scene pivot. Lamp data stays unchanged.";
+            Message = T("lighting.editor.pick-a-valid-walkmesh-ground-point-to", "Pick a valid walkmesh ground point to reposition the scene pivot. Lamp data stays unchanged.");
         }
         else if (Hit(LightingEditorLayout.ResetView))
         {
@@ -512,7 +590,7 @@ public sealed partial class LightingEditorController
             if (LightingEditorLayout.ShortcutRow(index).Contains(position.X, position.Y))
             {
                 CapturingShortcut = commands[index];
-                Message = "Press the new shortcut. The captured chord will not execute an action.";
+                Message = T("lighting.editor.press-the-new-shortcut-the-captured-chord", "Press the new shortcut. The captured chord will not execute an action.");
                 return;
             }
             if (LightingEditorLayout.ShortcutClear(index).Contains(position.X, position.Y))
@@ -565,7 +643,7 @@ public sealed partial class LightingEditorController
             }
         }
         ConfigureShortcuts(settings);
-        Message = "Lighting shortcuts saved to user preferences.";
+        Message = T("lighting.editor.lighting-shortcuts-saved-to-user-preferences", "Lighting shortcuts saved to user preferences.");
         return true;
     }
 }

@@ -248,6 +248,7 @@ public sealed class UiActionSettingRow : UiSettingRow
 {
     public string Value { get; set; } = string.Empty;
     public Action? Click { get; set; }
+    public Action? OpenDetails { get; set; }
 
     protected override float MeasureValueWidth() => MeasureText(Value, EffectiveFontSize).Width;
     protected override float MeasureValueHeight(float width) => MeasureText(Value, EffectiveFontSize, width).Height;
@@ -282,7 +283,14 @@ public sealed class UiActionSettingRow : UiSettingRow
     {
         if (Enabled && Bounds.Contains(x, y))
         {
-            Click?.Invoke();
+            if (OpenDetails is { } details && ValueBounds.Contains(x, y) && x >= ValueBounds.Right - Math.Max(24, EffectiveFontSize * 1.5f))
+            {
+                details();
+            }
+            else
+            {
+                Click?.Invoke();
+            }
         }
     }
 }
@@ -479,6 +487,7 @@ public sealed class UiToggleSettingRow : UiSettingRow
     public string OnText { get; set; } = string.Empty;
     public bool Value { get; set; }
     public bool ReadOnly { get; set; }
+    public bool ToggleFromLabel { get; set; }
     public Action<bool>? ValueChanged { get; set; }
     private float SwitchWidth => Math.Max(32, EffectiveFontSize * 2);
     private string StateText => Value ? OnText : OffText;
@@ -531,7 +540,7 @@ public sealed class UiToggleSettingRow : UiSettingRow
 
     public override void Pointer(float x, float y)
     {
-        if (Enabled && !ReadOnly && ValueBounds.Contains(x, y))
+        if (Enabled && !ReadOnly && (ToggleFromLabel ? Bounds : ValueBounds).Contains(x, y))
         {
             SetValue(!Value);
         }

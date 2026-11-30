@@ -97,7 +97,7 @@ public sealed class DebugRoomSettingsTests
         menus.Open("debug-room", true);
         Assert.DoesNotContain(menus.Entries, row => row.Id is "instant-victory" or "instant-defeat");
         active = true;
-        Assert.Equal(new[] { "instant-victory", "instant-defeat" }, menus.Entries.Take(2).Select(row => row.Id));
+        Assert.Equal(new[] { "instant-victory", "instant-defeat" }, menus.Entries.Where(row => row.Id is "instant-victory" or "instant-defeat").Select(row => row.Id));
         Assert.True(menus.Entries.Single(row => row.Id == "instant-victory").Enabled);
         Assert.True(menus.Entries.Single(row => row.Id == "instant-defeat").Enabled);
         menus.Execute(new MenuAction("battle-debug-outcome", Value: victory ? "Victory" : "Defeat"));
@@ -108,19 +108,21 @@ public sealed class DebugRoomSettingsTests
     }
 
     [Fact]
-    public void InstantOutcomesStayVisibleButCannotExecuteDuringOpponentTurn()
+    public void CardOutcomeLabelsMatchTheCurrentContextAndCannotExecuteDuringOpponentTurn()
     {
         bool playerTurn = false;
         bool active = true;
         int completions = 0;
         MenuController menus = new();
-        menus.ConnectInstantOutcomes(() => active, () => active && playerTurn, _ => completions++);
+        menus.ConnectInstantOutcomes(() => active, () => active && playerTurn, _ => completions++, () => true);
         menus.Open("debug-room", true);
-        Assert.All(menus.Entries.Take(2), row => Assert.False(row.Enabled));
+        Assert.All(menus.Entries.Where(row => row.Id is "instant-victory" or "instant-defeat"), row => Assert.False(row.Enabled));
+        Assert.Equal("Win current Triple Triad match", menus.Entries.Single(entry => entry.Id == "instant-victory").Label);
+        Assert.Equal("debug-session", menus.SelectedEntry?.Id);
         menus.Execute(new("battle-debug-outcome", Value: "Victory"));
         Assert.Equal(0, completions);
         playerTurn = true;
-        Assert.All(menus.Entries.Take(2), row => Assert.True(row.Enabled));
+        Assert.All(menus.Entries.Where(row => row.Id is "instant-victory" or "instant-defeat"), row => Assert.True(row.Enabled));
         menus.Execute(new("battle-debug-outcome", Value: "Defeat"));
         Assert.Equal(1, completions);
         active = false;
@@ -211,8 +213,9 @@ public sealed class DebugRoomSettingsTests
         MenuController menus = new();
         menus.ConnectPreferences(() => preferences, _ => writes++);
         menus.Open("debug-room", true);
-        Assert.Equal(new[] { "Start FPS trace", "Mods", "Localization", "Gameplay rules", "Textures", "Models", "Battle", "3D field scenes", "Scene", "UI tools", "Session", "Automation", "Shortcuts", "Switch world: FFVII", "Quit" }, menus.Entries.Select(entry => entry.Label));
-        menus.SelectEntry("debug-room", "debug-gallery");
+        Assert.Equal(new[] { "Session", "Battle", "Scene and resources", "Interface and translation", "Diagnostics", "Start FPS trace" }, menus.Entries.Select(entry => entry.Label));
+        menus.Push("debug-interface");
+        menus.SelectEntry("debug-interface", "debug-gallery");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("debug-gallery", menus.ScreenId);
         Assert.False(menus.IsFixtureContext);
@@ -287,11 +290,11 @@ public sealed class DebugRoomSettingsTests
         int requests = 0;
         MenuController menus = new();
         menus.QuitRequested += () => requests++;
-        menus.Open("debug-room", true);
+        menus.Open("debug-session", true);
 
         Assert.Equal("quit", menus.Entries[^1].Id);
         Assert.True(menus.Entries[^1].Enabled);
-        menus.SelectEntry("debug-room", "quit");
+        menus.SelectEntry("debug-session", "quit");
         Assert.Equal(0, requests);
         menus.Navigate(MenuInput.Confirm);
 
@@ -312,12 +315,12 @@ public sealed class DebugRoomSettingsTests
         MenuController menus = new();
         menus.ReturnToTitleRequested += () => titles++;
         menus.QuitRequested += () => exits++;
-        menus.Open("debug-room", true);
-        menus.SelectEntry("debug-room", "quit");
+        menus.Open("debug-session", true);
+        menus.SelectEntry("debug-session", "quit");
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal("title", menus.SelectedEntry?.Id);
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal("debug-room", menus.ScreenId);
+        Assert.Equal("debug-session", menus.ScreenId);
         Assert.Equal("quit", menus.SelectedEntry?.Id);
         Assert.Equal(0, titles);
         Assert.Equal(0, exits);
@@ -334,10 +337,12 @@ public sealed class DebugRoomSettingsTests
         MenuController menus = new();
         menus.SoundRequested += sounds.Add;
         menus.Open("debug-room", true);
-        menus.SelectEntry("debug-room", "debug-gallery");
+        menus.Push("debug-interface");
+        menus.Navigate(MenuInput.Down);
+        menus.Navigate(MenuInput.Up);
         menus.Navigate(MenuInput.Confirm);
         menus.Navigate(MenuInput.Cancel);
-        Assert.Equal(new[] { MenuSound.Move, MenuSound.Confirm, MenuSound.Cancel }, sounds);
+        Assert.Equal(new[] { MenuSound.Move, MenuSound.Move, MenuSound.Confirm, MenuSound.Cancel }, sounds);
         sounds.Clear();
         BattleDebugController editor = Controller();
         editor.SoundRequested += sounds.Add;

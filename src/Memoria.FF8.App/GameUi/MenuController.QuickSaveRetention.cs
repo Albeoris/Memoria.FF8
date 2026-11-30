@@ -7,7 +7,7 @@ public sealed partial class MenuController
 {
     private Func<int, int>? previewQuickSaveRetention;
     private Func<int, int, QuickSaveCleanupResult>? commitQuickSaveRetention;
-    private int quickSaveDraft;
+    private int quickSaveDraft = 9;
     private int quickSaveRemovalCount;
 
     internal void ConnectQuickSaveRetention(Func<int, int> preview, Func<int, int, QuickSaveCleanupResult> commit)
@@ -21,7 +21,7 @@ public sealed partial class MenuController
         Register(new MenuScreenDefinition
         {
             Id = "quick-save-editor",
-            Title = "Config · Quick saves to keep",
+            Title = "Quick-save retention",
             Help = "Adjust the draft, then choose Save. Cancel leaves your saved limit and files unchanged. Shared across all saves.",
             Entries = c =>
             [
@@ -41,48 +41,31 @@ public sealed partial class MenuController
                 new MenuEntry("cancel", SystemText("ui.registerquicksaveretentionscreen.entry.label.cancel", "Cancel"), SystemText("ui.registerquicksaveretentionscreen.entry.help.keep.the.saved.limit.and.every.quick.save", "Keep the saved limit and every quick save unchanged."), Action: new MenuAction("menu-back")),
                 new MenuEntry("confirm", FormatSystemText("ui.registerquicksaveretentionscreen.entry.label.remove.quick.saves", "Remove {0} quick saves", c.quickSaveRemovalCount), SystemText("ui.registerquicksaveretentionscreen.entry.help.save.the.new.limit.then.remove.these.older", "Save the new limit, then remove these older quick saves."), Action: new MenuAction("quick-save-commit"))
             ],
-            Details = c => [FormatSystemText("ui.registerquicksaveretentionscreen.details.new.limit", "New limit: {0}", c.quickSaveDraft), FormatSystemText("ui.registerquicksaveretentionscreen.details.older.quick.saves.to.remove", "Older quick saves to remove: {0}", c.quickSaveRemovalCount), SystemText("ui.registerquicksaveretentionscreen.details.your.newest.quick.saves.and.ordinary.save.slots", "Your newest quick saves and ordinary save slots are kept.")]
+            Details = c => [FormatSystemText("ui.registerquicksaveretentionscreen.details.new.limit", "New limit: {0}", c.quickSaveDraft), FormatSystemText("ui.registerquicksaveretentionscreen.details.older.quick.saves.to.remove", "Older quick saves to remove: {0}", c.quickSaveRemovalCount), SystemText("ui.registerquicksaveretentionscreen.details.your.newest.quick.saves.and.ordinary.save.slots", "Your newest quick saves and ordinary save slots are kept.")],
+            BuildContent = (c, root) => root.Children.Add(c.BuildPlayerSettingsReview())
         });
     }
 
     private UiElement BuildQuickSaveRetentionEditor()
     {
-        UiGrid grid = Grid([1, 1.2f, 1, 1, 1], [1]);
-        Place(grid, Header(), 0);
         var slider = new UiNumericSlider
         {
             Id = "quick-save-value",
             Text = SystemText("ui.buildquicksaveretentioneditor.text.quick.saves.to.keep", "Quick saves to keep"),
-            Min = 1,
             Max = 999,
+            Min = 1,
             Step = 1,
             Value = Math.Min(999, quickSaveDraft),
             ValueFormat = "'" + quickSaveDraft.ToString(CultureInfo.InvariantCulture) + "'",
             FontSize = 24 * TextScale,
+            ContentMeasured = true,
             PointerSize = 20 * TextScale,
             ValueWidth = Math.Max(66, quickSaveDraft.ToString(CultureInfo.InvariantCulture).Length * 16) * TextScale,
             LabelWidthRatio = 0.52f,
             ValueChanged = StageQuickSaveCount,
             FocusChanged = focused => SelectConfigRow(focused, 0)
         };
-        Place(grid, Panel(null, slider), 1);
-        for (int index = 1; index < 3; index++)
-        {
-            int selected = index;
-            MenuEntry entry = Entries[index];
-            var button = new UiButton
-            {
-                Id = entry.Id,
-                Text = entry.Label,
-                FontSize = 24 * TextScale,
-                PointerSize = 20 * TextScale,
-                FocusChanged = focused => SelectConfigRow(focused, selected),
-                Click = () => Activate(selected)
-            };
-            Place(grid, Panel(null, button), index + 1);
-        }
-        Place(grid, Footer(), 4);
-        return grid;
+        return BuildPlayerSettingsReview(slider);
     }
 
     private void StageQuickSaveCount(float value)
@@ -129,6 +112,7 @@ public sealed partial class MenuController
                 {
                     Push("quick-save-confirm");
                 }
+                SelectEntry("quick-save-confirm", "cancel");
                 SetSystemMessage(() => FormatSystemText("ui.executequicksaveretentionaction.message.this.will.remove.older.quick.saves", "This will remove {0} older quick saves.", removalCount));
                 return true;
             }

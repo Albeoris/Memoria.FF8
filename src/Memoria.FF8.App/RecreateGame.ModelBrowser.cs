@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private DebugToolMenuReturn? modelBrowserMenuReturn;
     private ModelBrowserController? modelBrowser;
     private GameAssets? modelBrowserAssets;
     private IEnumerator<ModelCatalogEntry>? modelCatalogReader;
@@ -34,10 +35,13 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        modelBrowserMenuReturn = CaptureDebugToolMenu();
         gameMenus?.Close();
         modelBrowser = new([], CloseModelBrowser, ExportBrowserModel, ImportBrowserModel, uiPreferences.ModelBrowserDefaultVariant, SaveModelBrowserDefaultVariant,
             (modelId, packageId) => browserInstalledModelMods.Variants.Any(variant => variant.Bank == "embedded" && variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)));
-        modelBrowser.LocalizeText = LocalizeUiText;
+        modelBrowser.LocalizeText = LocalizeUiResource;
+        modelBrowser.InterfaceLanguage = EffectiveUiLanguage;
+        modelBrowser.ScopeDescription = resourceHost.TextureAuthoringScopeDescription;
         modelBrowser.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         UpdateModelBrowserHints();
         MouseState mouse = physicalInput.ReadMouse();
@@ -87,7 +91,8 @@ internal sealed partial class RecreateGame
         modelBrowser = null;
         modelPreview = null;
         modelPreviewIdentity = null;
-        gameMenus?.Open("debug-room", true);
+        RestoreDebugToolMenu(modelBrowserMenuReturn);
+        modelBrowserMenuReturn = null;
         drainUiButtons = true;
         keyboard.SuppressHeldNameInput();
         SynchronizeUiMoviePause();
@@ -229,7 +234,7 @@ internal sealed partial class RecreateGame
         }
         if (keyboard.UiTabRequested)
         {
-            browser.Navigate(MenuInput.Tab);
+            browser.Navigate(browser.Mode == ModelBrowserMode.Viewer && !browser.AssetsOpen || browser.PreviewExpanded ? MenuInput.FocusRight : MenuInput.Tab);
         }
         if (keyboard.UiDetailRequested && !browser.AssetsOpen)
         {
@@ -339,6 +344,8 @@ internal sealed partial class RecreateGame
         {
             batch.Draw(modelPreviewGpu!.Target, ModelBrowserPreviewBounds(bounds), Color.White);
         }
+        UiPreferences preferences = ReadCurrentUiPreferences();
+        modelBrowser.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
         UiView view = modelBrowser.BuildView();
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(uiCanvas, uiTheme);
@@ -397,7 +404,9 @@ internal sealed partial class RecreateGame
             }
             if (modelBrowser is not null && command.X is float x && command.Y is float y)
             {
-                UiView view = modelBrowser.BuildView();
+                UiPreferences preferences = ReadCurrentUiPreferences();
+        modelBrowser.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+        UiView view = modelBrowser.BuildView();
                 view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
                 view.Pointer(x, y, command.Pressed && !uiControlPointerPressed);
                 uiControlPointerPressed = command.Pressed;

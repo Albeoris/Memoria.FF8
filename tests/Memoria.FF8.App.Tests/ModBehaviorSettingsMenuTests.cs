@@ -56,8 +56,14 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         using ModRuntime runtime = Runtime();
         MenuController menu = Menu(runtime);
         menu.Execute(new("mod-settings-open", PackageId));
-        UiNumericSlider slider = Assert.IsType<UiNumericSlider>(Element(menu, VitalityId));
-        slider.Pointer(slider.Bounds.X + slider.Bounds.Width * 0.72f, slider.Bounds.Y + slider.Bounds.Height / 2);
+        UiView view = menu.BuildView();
+        view.Resize(1280, 720);
+        UiNumericSlider slider = Assert.IsType<UiNumericSlider>(Assert.Single(Descendants(view.Root), element => element.Id == VitalityId));
+        float trackX = slider.ValueBounds.X + 2;
+        float trackY = slider.ValueBounds.Y + slider.ValueBounds.Height / 2;
+        Assert.Same(slider, view.Root.HitTest(trackX, trackY));
+        view.Pointer(trackX, trackY, pressed: true);
+        view.Pointer(trackX, trackY, pressed: false);
         int value = (int)Assert.IsType<UiNumericSlider>(Element(menu, VitalityId)).Value;
         Assert.NotEqual(50, value);
         Assert.Equal(value, runtime.ReadBehaviorSettings(PackageId)[0].Value);
@@ -134,18 +140,18 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Confirm);
         string toggleId = Assert.Single(menu.Entries, entry => entry.Label == "Meltdown").Id;
         Assert.Equal(toggleId, menu.SelectedEntry?.Id);
-        Assert.False(Assert.IsType<UiToggle>(Element(menu, toggleId)).Value);
+        Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Label == "Vitality reduction");
 
         menu.Navigate(MenuInput.Alternate);
-        Assert.False(Assert.IsType<UiToggle>(Element(menu, toggleId)).Value);
+        Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.Equal(toggleId, menu.SelectedEntry?.Id);
         Assert.Contains(menu.Entries, entry => entry.Label == "Spirit");
         menu.Navigate(MenuInput.Alternate);
         Assert.DoesNotContain(menu.Entries, entry => entry.Label == "Spirit");
 
         menu.Navigate(MenuInput.Confirm);
-        UiToggle toggle = Assert.IsType<UiToggle>(Element(menu, toggleId));
+        UiToggleSettingRow toggle = Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId));
         Assert.True(toggle.Value);
         string vitalityId = Assert.Single(menu.Entries, entry => entry.Label == "Vitality reduction").Id;
         UiNumericSlider vitality = Assert.IsType<UiNumericSlider>(Element(menu, vitalityId));
@@ -154,19 +160,19 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Right);
         menu.Navigate(MenuInput.Up);
         menu.Navigate(MenuInput.Alternate);
-        Assert.True(Assert.IsType<UiToggle>(Element(menu, toggleId)).Value);
+        Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == vitalityId);
         menu.Navigate(MenuInput.Alternate);
         Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, vitalityId)).Value);
 
         UiView view = menu.BuildView();
         view.Resize(1280, 768);
-        toggle = Assert.IsType<UiToggle>(view.FocusedElement);
+        toggle = Assert.IsType<UiToggleSettingRow>(view.FocusedElement);
         view.Pointer(toggle.Bounds.X + 10, toggle.Bounds.Y + 10, pressed: true);
-        Assert.False(Assert.IsType<UiToggle>(Element(menu, toggleId)).Value);
+        Assert.False(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == vitalityId);
         menu.Navigate(MenuInput.Right);
-        Assert.True(Assert.IsType<UiToggle>(Element(menu, toggleId)).Value);
+        Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, toggleId)).Value);
         Assert.Equal(51, Assert.IsType<UiNumericSlider>(Element(menu, vitalityId)).Value);
         menu.Navigate(MenuInput.Alternate);
         Assert.Equal(1, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "memoria-meltdown").Value);
@@ -196,7 +202,7 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         string meltdownId = Assert.Single(menu.Entries, entry => entry.Label == "Meltdown").Id;
         menu.SelectEntry("mod-settings", meltdownId, allowDisabled: true);
         string lockedSliderId = Assert.Single(menu.Entries, entry => entry.Label == "Vitality reduction").Id;
-        Assert.True(Assert.IsType<UiToggle>(Element(menu, meltdownId)).Value);
+        Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, meltdownId)).Value);
         menu.Navigate(MenuInput.Alternate);
         Assert.DoesNotContain(menu.Entries, entry => entry.Id == lockedSliderId);
         menu.Navigate(MenuInput.Alternate);
@@ -213,7 +219,7 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         menu.Navigate(MenuInput.Down);
         Assert.Equal(bookId, menu.SelectedEntry?.Id);
         menu.Navigate(MenuInput.Confirm);
-        Assert.True(Assert.IsType<UiToggle>(Element(menu, bookId)).Value);
+        Assert.True(Assert.IsType<UiToggleSettingRow>(Element(menu, bookId)).Value);
         Assert.Equal(1, Assert.Single(runtime.ReadBehaviorSettings(ModRuntime.MemoriaPackageId), setting => setting.Parameter == "Girl Next Door").Value);
 
         foreach (string category in new[] { "Field", "Battle", "Party", "FFVII" })
@@ -222,7 +228,7 @@ public sealed class ModBehaviorSettingsMenuTests : IDisposable
         }
         UiView view = menu.BuildView();
         view.Resize(1280, 768);
-        Assert.IsType<UiToggle>(view.FocusedElement);
+        Assert.IsType<UiToggleSettingRow>(view.FocusedElement);
         UiScrollPanel scroll = Assert.IsType<UiScrollPanel>(Descendants(view.Root).Single(element => element.Id == "mod-settings-options"));
         Assert.True(scroll.MaximumOffset > 0);
         UiRect helpBounds = Descendants(view.Root).Single(element => element.Id == "mod-settings-help").Bounds;

@@ -12,6 +12,7 @@ public sealed partial class MenuController
         private readonly ModPackageView[] packages;
         private readonly Dictionary<string, UiElement> controls = new();
         private readonly ModTable table;
+        private readonly UiScrollPanel description;
         private UiRect inspector;
         private UiRect banner;
         private bool wide;
@@ -41,8 +42,8 @@ public sealed partial class MenuController
             Button("create-tab", menus.SystemText("mods.list.create.mods", "Create Mods"), () => menus.Push("mods-create"));
             if (menus.modLibrary is not null)
             {
-                Button("catalog-tab", "Catalog", () => menus.Push("mods-catalog"));
-                Button("downloads-tab", "Downloads", () => menus.Push("mods-downloads"));
+                Button("catalog-tab", menus.SystemText("mods.library.catalog", "Catalog"), () => menus.Push("mods-catalog"));
+                Button("downloads-tab", menus.SystemText("mods.library.downloads", "Downloads"), () => menus.Push("mods-downloads"));
             }
             Button("mod-refresh", menus.SystemText("mods.list.refresh", "Refresh"), () => menus.Execute(new("mod-refresh")));
             controls["mod-refresh"].Enabled = snapshot.Outcome != ModUpdateOutcome.Updating;
@@ -75,6 +76,11 @@ public sealed partial class MenuController
             TrackFocus(table);
             controls.Add("commands", table);
             Children.Add(table);
+            description = new UiScrollPanel { Id = "installed-mod-description", MeasureContent = true, OffsetChanged = offset => menus.installedModInspectorOffset = offset };
+            description.Children.Add(menus.Label(string.Join("\n", menus.ModDetails()), 17, UiTextFlow.Wrap));
+            TrackFocus(description);
+            Children.Add(description);
+            menus.installedModInspectorScroll = description;
             Button("mod-inspector", menus.SystemText("mods.list.details", "Details"), () =>
             {
                 menus.modInspectorOpen = !menus.modInspectorOpen;
@@ -82,7 +88,7 @@ public sealed partial class MenuController
             });
             Button("mod-selected-toggle", menus.SystemText("mods.list.enable.disable", "Enable / Disable"), () => menus.Execute(new("mod-selected-toggle")));
             Button("mod-diagnostics", menus.SystemText("mods.list.view.diagnostics", "View diagnostics"), () => menus.Push("mods-diagnostics"));
-            Button("mod-preview", "Preview changes", () =>
+            Button("mod-preview", menus.SystemText("mods.library.preview", "Preview changes"), () =>
             {
                 if (packages.ElementAtOrDefault(selected) is { Package: { } package } && menus.HasInstalledModPreview(package))
                 {
@@ -103,7 +109,7 @@ public sealed partial class MenuController
             if (menus.OrdinaryJobs.FirstOrDefault(job => !job.IsHistory) is { } active)
             {
                 hasLibraryActivity = true;
-                Button("mod-library-activity", "Downloads · " + active.Entry.Name + " · " + active.Phase, () => menus.Push("mods-downloads"));
+                Button("mod-library-activity", menus.SystemText("mods.library.downloads", "Downloads") + " · " + active.Entry.Name + " · " + menus.LibraryJobPhase(active), () => menus.Push("mods-downloads"));
             }
         }
 
@@ -120,7 +126,7 @@ public sealed partial class MenuController
 
         private void Button(string id, string text, Action action)
         {
-            UiButton button = new() { Id = id, Text = text, Click = action, TextInset = 10, DrawBackground = true, FontSize = 17 * menus.TextScale };
+            UiButton button = new() { Id = id, Text = text, Click = action, TextInset = 10, DrawBackground = true, FontSize = 17 * menus.TextScale, TextFlow = UiTextFlow.Wrap };
             TrackFocus(button);
             controls.Add(id, button);
             Children.Add(button);
@@ -141,6 +147,7 @@ public sealed partial class MenuController
 
         public override void Arrange(UiRect bounds)
         {
+            bounds = UiSettingsWorkspace.CenteredBounds(bounds);
             Bounds = bounds;
             unit = menus.TextScale;
             float gap = 8;
@@ -225,6 +232,13 @@ public sealed partial class MenuController
                 inspector = menus.modTableBounds;
                 controls["commands"].Visible = false;
             }
+            description.Visible = showInspector;
+            if (showInspector)
+            {
+                float detailOffset = menus.installedModInspectorOffset;
+                description.Arrange(new UiRect(inspector.X + 10, inspector.Y + 8, Math.Max(0, inspector.Width - 20), Math.Max(0, inspector.Height - control * 2 - gap * 2 - 8)));
+                description.Offset = detailOffset;
+            }
             controls["mod-selected-toggle"].Visible = showInspector && packages.Length > 0 && !SelectedHasComponentSettings;
             controls["mod-diagnostics"].Visible = showInspector;
             controls["mod-preview"].Visible = showInspector && packages.ElementAtOrDefault(selected) is { Package: { } previewPackage } && menus.HasInstalledModPreview(previewPackage);
@@ -265,8 +279,6 @@ public sealed partial class MenuController
                 try
                 {
                     canvas.Fill(inspector, new UiColor(26, 39, 56));
-                    float actionHeight = 80 * unit + 16;
-                    canvas.Text(string.Join("\n", menus.ModDetails()), 17 * unit, new UiRect(inspector.X + 10, inspector.Y + 8, Math.Max(0, inspector.Width - 20), Math.Max(0, inspector.Height - actionHeight)), theme.Foreground, UiAlignment.Start, UiTextFlow.Wrap);
                 }
                 finally
                 {

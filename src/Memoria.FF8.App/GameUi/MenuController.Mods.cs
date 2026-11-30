@@ -16,6 +16,8 @@ public sealed partial class MenuController
     private string modFocusedControlId = "commands";
     private int modPageSize = 1;
     private bool modInspectorOpen;
+    private UiScrollPanel? installedModInspectorScroll;
+    private float installedModInspectorOffset;
     private UiRect modTableBounds;
     private int modWheelDelta;
     private Task? localModDeletion;
@@ -247,6 +249,10 @@ public sealed partial class MenuController
 
     private void SelectMod(string id)
     {
+        if (!string.Equals(selectedModId, id, StringComparison.OrdinalIgnoreCase))
+        {
+            installedModInspectorOffset = 0;
+        }
         selectedModId = id;
         modSelectedOrdinal = Math.Max(0, Array.FindIndex(FilteredModViews(), view => view.Package.Id.Equals(id, StringComparison.OrdinalIgnoreCase)));
         _selections["mods"] = Math.Max(0, ModEntries().ToList().FindIndex(entry => entry.Id.Equals(id, StringComparison.OrdinalIgnoreCase)));
@@ -284,7 +290,8 @@ public sealed partial class MenuController
             return;
         }
         var point = BuildView().ToDesignPoint(x, y);
-        if (IsLibraryScreen && catalogInspectorScroll is { Visible: true } details && details.Bounds.Contains(point.X, point.Y))
+        UiScrollPanel? activeInspector = IsLibraryScreen ? catalogInspectorScroll : ScreenId == "mods" ? installedModInspectorScroll : null;
+        if (activeInspector is { Visible: true } details && details.Bounds.Contains(point.X, point.Y))
         {
             details.ScrollBy(-delta / 120f * 48 * TextScale);
             return;

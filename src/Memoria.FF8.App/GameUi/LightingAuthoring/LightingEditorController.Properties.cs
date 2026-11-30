@@ -63,6 +63,10 @@ public sealed partial class LightingEditorController
             textUndo.Push(edit.Text);
             textRedo.Clear();
             edit.Text = value;
+        if (AccessibleControlsOpen)
+        {
+            RefreshAccessibleControls();
+        }
             selectAllText = false;
         }
     }
@@ -107,7 +111,7 @@ public sealed partial class LightingEditorController
             {
                 if (!float.TryParse(edit.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value) || !float.IsFinite(value))
                 {
-                    Message = "Enter a finite number. The pending value is retained for correction.";
+                    Message = T("lighting.editor.enter-a-finite-number-the-pending-value", "Enter a finite number. The pending value is retained for correction.");
                     return false;
                 }
                 candidate = WithProperty(Draft, edit.Property, value);
@@ -322,6 +326,10 @@ public sealed partial class LightingEditorController
         {
             target.Push(edit.Text);
             edit.Text = value;
+        if (AccessibleControlsOpen)
+        {
+            RefreshAccessibleControls();
+        }
             selectAllText = false;
         }
         else if (transform is { } active && source.TryPop(out string? numeric))

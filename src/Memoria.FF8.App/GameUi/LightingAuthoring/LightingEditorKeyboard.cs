@@ -77,24 +77,24 @@ public sealed record LightingShortcutSettings
         return first.Key == second.Key && ModifierOverlaps(first.Control, second.Control) && ModifierOverlaps(first.Shift, second.Shift) && ModifierOverlaps(first.Alt, second.Alt);
     }
 
-    public static string Label(LightingEditorCommand command)
+    public static string Label(LightingEditorCommand command, Func<string, string, string>? localizeText = null, string? language = null)
     {
         return command switch
         {
-            LightingEditorCommand.OpenEditor => "Open current scene editor",
-            LightingEditorCommand.ToggleVisibility => "Show / hide editor UI",
-            LightingEditorCommand.AddLight => "Add spotlight",
-            LightingEditorCommand.DeleteLight => "Delete selected light",
-            LightingEditorCommand.Translate => "Move light",
-            LightingEditorCommand.Rotate => "Aim light",
-            LightingEditorCommand.Orbit => "Rotate light around pivot",
-            LightingEditorCommand.AxisX => "Constrain X",
-            LightingEditorCommand.AxisY => "Constrain Y",
-            LightingEditorCommand.AxisZ => "Constrain Z (height)",
-            LightingEditorCommand.Confirm => "Confirm edit",
-            LightingEditorCommand.Undo => "Undo",
-            LightingEditorCommand.Redo => "Redo",
-            LightingEditorCommand.Save => "Save field",
+            LightingEditorCommand.OpenEditor => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.open-current-scene-editor", "Open current scene editor", language),
+            LightingEditorCommand.ToggleVisibility => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.show-hide-editor-ui", "Show / hide editor UI", language),
+            LightingEditorCommand.AddLight => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.add-spotlight", "Add spotlight", language),
+            LightingEditorCommand.DeleteLight => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.delete-selected-light", "Delete selected light", language),
+            LightingEditorCommand.Translate => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.move-light", "Move light", language),
+            LightingEditorCommand.Rotate => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.aim-light", "Aim light", language),
+            LightingEditorCommand.Orbit => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.rotate-light-around-pivot", "Rotate light around pivot", language),
+            LightingEditorCommand.AxisX => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.constrain-x", "Constrain X", language),
+            LightingEditorCommand.AxisY => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.constrain-y", "Constrain Y", language),
+            LightingEditorCommand.AxisZ => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.constrain-z-height", "Constrain Z (height)", language),
+            LightingEditorCommand.Confirm => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.confirm-edit", "Confirm edit", language),
+            LightingEditorCommand.Undo => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.undo", "Undo", language),
+            LightingEditorCommand.Redo => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.redo", "Redo", language),
+            LightingEditorCommand.Save => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(localizeText, "lighting.shortcut.save-field", "Save field", language),
             _ => throw new ArgumentOutOfRangeException(nameof(command))
         };
     }

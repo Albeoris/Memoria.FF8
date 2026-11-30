@@ -83,11 +83,11 @@ public sealed class ConfigSettingsTests
         List<MenuAction> applied = [];
         MenuController controller = new(() => data, applied.Add);
         controller.Open("config");
-        Assert.Equal(["config-graphics", "config-audio", "config-controls", "config-interface", "config-gameplay", "config-triple-triad", "config-mods"], controller.Entries.Select(entry => entry.Id));
+        Assert.Equal(["config-graphics", "config-audio", "config-controls", "config-interface", "config-gameplay", "config-saves", "config-triple-triad", "config-mods"], controller.Entries.Select(entry => entry.Id));
         controller.Open("config-interface");
         Assert.Contains(controller.Entries, entry => entry.Id == "Cursor");
         UiView view = controller.BuildView();
-        UiChoiceRow choice = Assert.Single(Descendants(view.Root).OfType<UiChoiceRow>());
+        UiToggleSettingRow choice = Assert.Single(Descendants(view.Root).OfType<UiToggleSettingRow>());
         view.Pointer(choice.ValueBounds.Right - 5, choice.Bounds.Y + choice.Bounds.Height / 2, true);
         Assert.Equal("Memory", Assert.Single(applied).Value);
         controller.Open("config-controls");
@@ -103,7 +103,8 @@ public sealed class ConfigSettingsTests
         Assert.Equal("config-graphics", controller.SelectedEntry!.Id);
         controller.Navigate(MenuInput.Confirm);
         Assert.Equal("config-graphics", controller.ScreenId);
-        Assert.Equal("Anti-aliasing", controller.Entries[0].Id);
+        Assert.Equal("Window mode", controller.Entries[0].Id);
+        controller.SelectEntry("config-graphics", "Anti-aliasing");
         Assert.Equal("MSAA 8x", controller.Data.Settings["Anti-aliasing"]);
         UiView view = controller.BuildView();
         UiChoiceRow choice = Assert.Single(Descendants(view.Root).OfType<UiChoiceRow>(), row => row.Id == "Anti-aliasing");
@@ -115,6 +116,36 @@ public sealed class ConfigSettingsTests
         Assert.Equal("MSAA 8x", controller.Data.Settings["Anti-aliasing"]);
         controller.Open("config-display", demo: true);
         Assert.DoesNotContain(controller.Entries, entry => entry.Id == "Anti-aliasing");
+    }
+
+    [Fact]
+    public void Compact_drawers_close_back_to_the_selected_setting_without_changing_it()
+    {
+        MenuController controller = new();
+        controller.Open("config-interface", demo: true);
+        controller.Execute(new("config", "UI font size", Value: "48"));
+        controller.Execute(new("config", "Text scale", Value: "150%"));
+        controller.SelectEntry("config-interface", "Text scale");
+        UiView view = controller.BuildView();
+        UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+        Assert.True(workspace.CompactNavigation);
+        Assert.True(workspace.CompactInspector);
+        Assert.Equal("Text scale", view.FocusedElement?.Id);
+
+        controller.Navigate(MenuInput.FocusRight);
+        Assert.True(workspace.InspectorOpen);
+        Assert.Contains("inspector", view.FocusedElement?.Id);
+        controller.Navigate(MenuInput.Cancel);
+        Assert.False(workspace.InspectorOpen);
+        Assert.Equal("Text scale", view.FocusedElement?.Id);
+
+        controller.Navigate(MenuInput.Tab);
+        Assert.True(workspace.NavigationOpen);
+        Assert.StartsWith("settings-nav-", view.FocusedElement?.Id);
+        controller.Back();
+        Assert.False(workspace.NavigationOpen);
+        Assert.Equal("Text scale", view.FocusedElement?.Id);
+        Assert.Equal("150%", controller.Data.Settings["Text scale"]);
     }
 
     [Fact]
@@ -149,30 +180,27 @@ public sealed class ConfigSettingsTests
     [Theory]
     [InlineData("100%", 640, 448)]
     [InlineData("150%", 1920, 1080)]
-    public void Paged_rows_align_columns_and_fit_at_supported_text_scales(string scale, int width, int height)
+    public void Measured_rows_stay_inside_the_workspace_at_supported_text_scales(string scale, int width, int height)
     {
         MenuController controller = new();
         controller.Open("config-text", demo: true);
         controller.Data.Settings["Text scale"] = scale;
-        HashSet<string> seen = [];
-        for (int index = 0; index < controller.Entries.Count; index++)
+        controller.PrepareViewport(width, height);
+        foreach (MenuEntry entry in controller.Entries.Where(entry => entry.Enabled))
         {
+            controller.SelectEntry("config-text", entry.Id);
             UiView view = controller.BuildView();
-            view.Resize(width, height);
-            Assert.Equal(controller.SelectedEntry!.Id, view.FocusedElement?.Id);
-            UiSettingRow[] rows = Descendants(view.Root).OfType<UiSettingRow>().ToArray();
-            foreach (UiSettingRow row in rows)
+            UiElement row = Assert.IsAssignableFrom<UiElement>(view.FocusedElement);
+            Assert.Equal(entry.Id, row.Id);
+            Assert.False(row.Bounds.IsEmpty);
+            if (row is UiSettingRow setting)
             {
-                seen.Add(row.Id!);
-                Assert.Equal(rows[0].ValueBounds.X, row.ValueBounds.X);
-                Assert.True(row.Bounds.Height >= row.FontSize);
-                Assert.True(row.ValueBounds.Right <= row.Bounds.Right);
-                Assert.True(row.Bounds.Width > 800);
+                Assert.True(setting.Bounds.Height >= setting.FontSize);
+                Assert.True(setting.ValueBounds.Right <= setting.Bounds.Right);
             }
-            controller.Navigate(MenuInput.Down);
         }
-        Assert.Contains("Dialogue font size", seen);
-        Assert.Contains("Field message", seen);
+        Assert.Contains(controller.Entries, entry => entry.Id == "Dialogue font size");
+        Assert.DoesNotContain(controller.Entries, entry => entry.Id == "Field message");
     }
 
     [Fact]
@@ -208,29 +236,21 @@ public sealed class ConfigSettingsTests
         MenuController controller = new();
         controller.Open("new-game-options", demo: true);
         controller.Data.Settings["Text scale"] = scale;
+        controller.PrepareViewport(width, height);
         HashSet<string> seen = [];
         for (int index = 0; index < controller.Entries.Count; index++)
         {
             UiView view = controller.BuildView();
-            view.Resize(width, height);
-            UiSettingRow[] rows = Descendants(view.Root).OfType<UiSettingRow>().ToArray();
-            foreach (UiSettingRow row in rows)
-            {
-                seen.Add(row.Id!);
-                Assert.True(row.Bounds.Height >= 24 * controller.TextScale);
-                Assert.True(row.Bounds.Y >= view.Root.Bounds.Y);
-                Assert.True(row.Bounds.Bottom <= view.Root.Bounds.Bottom);
-            }
-            for (int row = 1; row < rows.Length; row++)
-            {
-                Assert.True(rows[row - 1].Bounds.Bottom <= rows[row].Bounds.Y + 0.01f);
-            }
-            UiElement selected = Assert.Single(Descendants(view.Root), element => element.Id == controller.SelectedEntry!.Id);
-            Assert.True(selected.Bounds.Bottom <= view.Root.Bounds.Bottom);
+            UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+            UiElement selected = Assert.IsAssignableFrom<UiElement>(view.FocusedElement);
+            Assert.Equal(controller.SelectedEntry!.Id, selected.Id);
+            Assert.True(seen.Add(selected.Id!));
+            UiElement pane = selected.Id == "begin" ? workspace.Footer : workspace.Content;
+            Assert.True(selected.Bounds.Y >= pane.Bounds.Y - 0.01f);
+            Assert.True(selected.Bounds.Bottom <= pane.Bounds.Bottom + 0.01f);
             controller.Navigate(MenuInput.Down);
         }
-        Assert.Equal(NewGameSettings.Ids.Order(), seen.Order());
-        Assert.Contains(controller.Entries, entry => entry.Id == "begin");
+        Assert.Equal(NewGameSettings.Ids.Append("begin").Order(), seen.Order());
     }
 
     [Fact]
@@ -354,7 +374,7 @@ public sealed class ConfigSettingsTests
         controller.Navigate(MenuInput.Confirm);
         Assert.Empty(actions);
         UiView view = controller.BuildView();
-        UiChoiceRow choice = Assert.Single(Descendants(view.Root).OfType<UiChoiceRow>());
+        UiToggleSettingRow choice = Assert.Single(Descendants(view.Root).OfType<UiToggleSettingRow>());
         Assert.True(choice.Enabled);
         Assert.True(choice.ReadOnly);
         Assert.Same(choice, view.FocusedElement);

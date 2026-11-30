@@ -21,31 +21,34 @@ internal static class SettingsPlacement
 {
     internal static readonly IReadOnlyDictionary<string, SettingsPage> Pages = new Dictionary<string, SettingsPage>(StringComparer.Ordinal)
     {
-        ["config-graphics"] = new("Graphics", "Presentation preferences shared across saves.",
-            ["Anti-aliasing", "Graphics backend", "Window mode", "V-Sync", "config-frame-limits", "Native field shadows", "Show FPS"]),
+        ["config-graphics"] = new("Display & Graphics", "Configure display output, image quality and frame rates.",
+            ["Window mode", "V-Sync", "Anti-aliasing", "Native field shadows", "Show FPS", "config-frame-limits", "Graphics backend"]),
         ["config-frame-limits"] = new("Frame rate limits", "Presentation caps; simulation speed is unchanged. V-Sync can limit output further.",
             ["Field FPS", "World FPS", "Battle FPS", "Menu FPS"]),
+        ["config-graphics-api"] = new("Graphics API", "Choose an available graphics API. It applies after restarting.", []),
         ["config-audio"] = new("Audio", "Output levels shared across saves.",
             ["Music volume", "Effect volume", "Voice volume"]),
         ["config-controls"] = new("Controls", "Player bindings and controller preferences.",
-            ["config-keyboard", "config-controller", "config-controller-settings"]),
-        ["config-interface"] = new("Interface", "Interface style, fonts and battle cursor memory.",
-            ["UI presentation", "config-text", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints"]),
-        ["config-text"] = new("Text and fonts", "Menus: design pixels multiplied by text scale. Dialogue: field pixels.",
-            ["Text fonts", "Text layout", "Native font profile", "Text scale", "UI font", "UI font size", "Dialogue font", "Dialogue font size", "Field message"]),
-        ["config-gameplay"] = new("Gameplay", "Game rules apply to the current game; save normally to retain them. Title edits new-game defaults or session choices.",
-            ["config-speed", "config-combat", "config-magic", "config-exploration", "config-chocobo"]),
-        ["config-speed"] = new("Speed", "Speed preferences shared across saves. F1 multiplies configured speeds; battle sound effects remain synchronized.",
+            ["config-keyboard", "config-controller-settings"]),
+        ["config-interface"] = new("Interface & Language", "Configure language, interface style, dialogue and battle hints.",
+            ["language", "Text scale", "UI presentation", "Field message", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints", "config-text"]),
+        ["config-text"] = new("Advanced text and fonts", "Menu text uses design pixels multiplied by text scale. Dialogue uses field pixels.",
+            ["Text fonts", "Text layout", "Native font profile", "UI font", "UI font size", "Dialogue font", "Dialogue font size"]),
+        ["config-gameplay"] = new("Game & Battle", "Adjust rules and preferences for battles, travel and rewards.",
+            ["config-combat", "config-speed", "config-magic", "config-exploration", "config-chocobo"]),
+        ["config-speed"] = new("Game speed", "Fast-forward multiplies the configured speeds. Battle sound effects stay synchronized.",
             ["World movement speed", "Field movement speed", "Battle speed", "Fast-forward multiplier"]),
         ["config-chocobo"] = new("Chocobo World", "Choose a reward provider; acquired rewards remain recorded when switching modes.", ["Chocobo World"]),
-        ["config-combat"] = new("Combat", "Rules for this game; Title sets new-game defaults.",
-            ["Difficulty", "Battle ATB mode", "Battle roster size", "Additional enemies", "Limit once per turn", "Selphie card Slots", "Gunblade trigger", "Invincibility once per battle"]),
+        ["config-combat"] = new("Battle rules", "Choose battle timing, party capacity and optional combat rules.",
+            ["Difficulty", "Battle ATB mode", "Gunblade trigger", "Limit once per turn", "Selphie card Slots", "Invincibility once per battle", "Battle roster size", "Additional enemies"]),
         ["config-magic"] = new("Magic and Guardian Forces", "Changes can require review or remain pending until a safe boundary. Save the game to retain game rules.",
             ["Draw once per spell", "Shared magic stock", "Infinite magic", "GF Transformations"]),
         ["config-triple-triad"] = new("Triple Triad", "Rules apply to this game; Title sets new-game defaults. Rare-card markers are shared across saves.",
-            [.. UiPreferences.TripleTriadSettingKeys, "Rare card markers"]),
-        ["config-exploration"] = new("Exploration and saving", "Exploration item rules, quick-save retention and autosave preferences.",
-            ["Card Mod once", "Weapon magazine required", "Weapon upgrade order", "Quick saves", .. UiPreferences.AutoSaveSettingKeys])
+            ["Triple Triad width", "Triple Triad height", "Triple Triad blocked cells", "Triple Triad hand size", "Triple Triad Random redraws", "Triple Triad assistance", "Triple Triad modified Same/Plus", "Rare card markers"]),
+        ["config-exploration"] = new("Weapons and items", "Choose weapon upgrade and card conversion rules.",
+            ["Weapon magazine required", "Weapon upgrade order", "Card Mod once"]),
+        ["config-saves"] = new("Saves", "Configure quick-save retention and automatic saves.",
+            ["Quick saves", "Autosaves", "Autosave on location entry", "Autosaves to keep", "Autosave interval"])
     };
 
     internal static readonly IReadOnlyList<SettingPlacement> All = Create();
@@ -148,8 +151,8 @@ internal static class SettingsPlacement
             string scope = setting.Id switch
             {
                 _ when UiPreferences.TripleTriadSettingKeys.Contains(setting.Id) => "Game / Title default",
-                "Shared magic stock" or "Infinite magic" => "Game / Title session",
-                "Chocobo World" or "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Battle roster size" or "Additional enemies" or "GF Transformations" or "Gunblade trigger" or "Battle policy" or "Random encounters" => "Game / Title default",
+                "Shared magic stock" or "Infinite magic" or "Chocobo World" => "Game / Title session",
+                "Weapon magazine required" or "Weapon upgrade order" or "Card Mod once" or "Draw once per spell" or "Limit once per turn" or "Invincibility once per battle" or "Selphie card Slots" or "Difficulty" or "Battle ATB mode" or "Battle roster size" or "Additional enemies" or "GF Transformations" or "Gunblade trigger" or "Battle policy" or "Random encounters" => "Game / Title default",
                 _ => audience is SettingsAudience.Excluded or SettingsAudience.Fixture ? "Fixture" : "Global"
             };
             string target = setting.Id switch

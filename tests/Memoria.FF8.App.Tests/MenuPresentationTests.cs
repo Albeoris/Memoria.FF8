@@ -91,9 +91,12 @@ public sealed class MenuPresentationTests
         menu.Presentation = MenuPresentation.Classic;
         UiView classic = menu.BuildView();
         classic.Resize(width, height);
-        Assert.Equal(UiViewportMode.Fit, classic.ViewportMode);
-        Assert.Equal(classic.DesignWidth, classic.Root.Bounds.Width);
-        Assert.Equal(classic.DesignHeight, classic.Root.Bounds.Height);
+        Assert.Equal(menu.UsesSettingsWorkspace ? UiViewportMode.Expand : UiViewportMode.Fit, classic.ViewportMode);
+        if (!menu.UsesSettingsWorkspace)
+        {
+            Assert.Equal(classic.DesignWidth, classic.Root.Bounds.Width);
+            Assert.Equal(classic.DesignHeight, classic.Root.Bounds.Height);
+        }
         float classicScale = Math.Min(width / classic.DesignWidth, height / classic.DesignHeight);
         Assert.True(classic.Root.Bounds.Width * classicScale <= width);
     }
@@ -112,7 +115,7 @@ public sealed class MenuPresentationTests
             MenuEntry[] entries = menu.Entries.ToArray();
             string navigation = JsonSerializer.Serialize(menu.CaptureNavigation());
             bool junction = menu.ScreenId == "junction-dashboard";
-            bool modViewport = menu.ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
+            bool modViewport = menu.UsesSettingsWorkspace || menu.ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
             bool expanded = modViewport || menu.ScreenId is "item-image" or "gf-ability-editor";
             foreach (MenuPresentation presentation in new[] { MenuPresentation.Vector, MenuPresentation.Classic })
             {

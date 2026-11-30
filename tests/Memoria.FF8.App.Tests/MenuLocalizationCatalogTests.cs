@@ -53,6 +53,73 @@ public sealed class MenuLocalizationCatalogTests
         Assert.Equal("Native", HostLookup("$fr_0000_0000", "Native"));
     }
 
+    [Theory]
+    [InlineData("en", "Clipboard unavailable: ")]
+    [InlineData("ru", "Буфер обмена недоступен: ")]
+    public void EmbeddedClipboardPrefixPreservesItsExplicitlyEscapedJoiningSpace(string language, string expected)
+    {
+        string prefix = SystemTextCatalog.Translate(null, "localization.workbench.clipboard.failed", "Clipboard unavailable:", language);
+        Assert.Equal(expected, prefix);
+    }
+
+    [Theory]
+    [InlineData("lighting.editor.no-lights-in-this-field-n-nadd", "\n\n")]
+    [InlineData("lighting.editor.select-a-light-in-the-list-or", "\n\n")]
+    [InlineData("scene3d.text.this-view-replaces-every-listed-background-state", "\n")]
+    public void EmbeddedEnglishHelpDecodesLineBreaks(string id, string lineBreaks)
+    {
+        string text = SystemTextCatalog.Translate(null, id, "Fallback", "en");
+        Assert.Contains(lineBreaks, text);
+        Assert.DoesNotContain(@"\n", text);
+    }
+
+    [Theory]
+    [InlineData("ru")]
+    [InlineData("ja")]
+    [InlineData("fr")]
+    [InlineData("de")]
+    [InlineData("it")]
+    [InlineData("es")]
+    [InlineData("en")]
+    public void PlayerSettingRegistryUsesAuthoredLabelsAndHelp(string language)
+    {
+        MenuController menu = new(() => new MenuData());
+        menu.ConnectLocalizationText((_, original) => original, () => language);
+        foreach (SettingPlacement item in SettingsPlacement.All.Where(item => item.Audience == SettingsAudience.Player))
+        {
+            MenuSetting definition = MenuSettings.Definitions.Single(setting => setting.Id == item.LegacyKey);
+            string key = "setting." + item.Identity;
+            string englishLabel = SystemTextCatalog.Defaults.GetValueOrDefault(key, definition.Id);
+            string englishHelp = SystemTextCatalog.Defaults.GetValueOrDefault(key + ".help", definition.Description);
+            string label = menu.SystemText(key, definition.Id);
+            string help = menu.SystemText(key + ".help", definition.Description);
+            Assert.False(string.IsNullOrWhiteSpace(label), $"{item.Identity} label in {language}");
+            Assert.False(string.IsNullOrWhiteSpace(help), $"{item.Identity} help in {language}");
+            if (language is "ru" or "ja")
+            {
+                Assert.False(label == englishLabel || label == definition.Id, $"{item.Identity} label in {language}: {label}");
+                Assert.False(help == englishHelp || help == definition.Description, $"{item.Identity} help in {language}: {help}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("language.download-apply", "Download and apply", "Скачать и применить", "ダウンロードして適用")]
+    [InlineData("mods.library.downloads", "Downloads", "Загрузки", "ダウンロード")]
+    [InlineData("settings.workspace.sections", "Sections", "Разделы", "カテゴリ")]
+    [InlineData("debug.family.battle", "Battle", "Бой", "バトル")]
+    public void PlayerAndDeveloperSurfacesReadTheCurrentResourceLanguage(string id, string original, string russian, string japanese)
+    {
+        string? activeLanguage = "ru";
+        string Localize(string key, string fallback) => SystemTextCatalog.TranslateCatalogKey(null, key, fallback, activeLanguage);
+        MenuController menu = new(() => new MenuData());
+        menu.ConnectLocalizationText(Localize, () => activeLanguage);
+
+        Assert.Equal(russian, menu.SystemText(id, original));
+        activeLanguage = "jp";
+        Assert.Equal(japanese, menu.SystemText(id, original));
+    }
+
     [Fact]
     public void MenuCatalogsSupplyExportableEnglishAndPreserveFormatArgumentsAcrossLanguages()
     {
@@ -74,9 +141,10 @@ public sealed class MenuLocalizationCatalogTests
 
                 string[] fields = line.Split('\t');
                 Assert.Equal(8, fields.Length);
+                Assert.All(fields, value => Assert.False(string.IsNullOrWhiteSpace(value), fields[0]));
                 Assert.Contains(SystemTextCatalog.Key(fields[0]), sources);
                 Assert.True(LocalizationCompositeFormatValidation.TryReadSource(fields[1], out var format), fields[0]);
-                foreach (string translation in fields.Skip(2).Where(text => text.Length > 0))
+                foreach (string translation in fields.Skip(2))
                 {
                     LocalizationCompositeFormatValidation.Validate(format, translation, fields[0]);
                 }

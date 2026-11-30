@@ -377,7 +377,13 @@ internal sealed partial class RecreateGame
             return;
         }
         IReadOnlyList<string> conflicts = plan.GetConflicts(root, destination);
-        if (conflicts.Count != 0 && !await ModelBrowserDialogs.ConfirmAsync(Window.Handle, FormatAuthored("model.import.existing-replacements", "{0} selected replacement files already exist. Unselected files and package settings will be retained.", conflicts.Count), LocalizeAuthored("model.import.replace-content", "Replace selected mod content"), LocalizeAuthored("model.import.replace-question", "Replace these files?"), LocalizeUiText))
+        string package = Path.GetFileName(destination);
+        string review = FormatAuthored("model.import.write-summary", "Write {0} selected model and animation files to {1}.", plan.Files.Count, package);
+        if (conflicts.Count != 0)
+        {
+            review += "\n" + FormatAuthored("model.import.overwrite-count", "{0} selected files will replace existing files in this package.", conflicts.Count);
+        }
+        if (!await ModelBrowserDialogs.ConfirmAsync(Window.Handle, review, LocalizeAuthored("model.import.review-package", "Review model replacements"), LocalizeAuthored("model.import.write-selected", "Import selected replacements?"), LocalizeUiText))
         {
             return;
         }

@@ -134,7 +134,7 @@ public sealed partial class MenuController
         }
         if (EntryJob(entry) is { } job)
         {
-            return job.Phase;
+            return LibraryJobPhase(job);
         }
         if (ManagedMod(entry) is { } local)
         {
@@ -142,7 +142,7 @@ public sealed partial class MenuController
             {
                 return SystemText("mods.official.repair", "Repair required");
             }
-            string installed = string.IsNullOrEmpty(local.Version) ? SystemText("mods.official.legacy", "Installed · Legacy copy") : $"Installed {local.Version}";
+            string installed = string.IsNullOrEmpty(local.Version) ? SystemText("mods.official.legacy", "Installed · Legacy copy") : FormatSystemText("mods.library.installed-version", "Installed {0}", local.Version);
             return CatalogUpdateAvailable(entry) ? installed + " · " + (entry.CompatibilityError ?? SystemText("mods.official.update", "Update available")) : installed;
         }
         return entry.CompatibilityError ?? SystemText("mods.official.new", "New · Download required");
@@ -155,7 +155,34 @@ public sealed partial class MenuController
             : SystemText("mods.official.waiting", "Waiting to apply");
     }
 
-    private string LegacyCatalogStatus(RemoteModEntry entry) => ManagedRepairNeeded(entry) && EntryJob(entry) is null or { Phase: "Installed" } ? "Managed installation missing · Repair required" : EntryJob(entry)?.Phase ?? (!CatalogEntryListed(entry) ? "No longer listed" : ManagedMod(entry) is { Available: true } ? CatalogUpdateAvailable(entry) ? "Update available" : "Installed" : AssociatedMod(entry) is not null ? "Installed manually" : modLibrarySnapshot?.TargetSupported == true ? "Check required" : "Unavailable for this edition");
+    private string LegacyCatalogStatus(RemoteModEntry entry)
+    {
+        ModLibraryJob? job = EntryJob(entry);
+        if (ManagedRepairNeeded(entry) && job is null or { Phase: "Installed" })
+        {
+            return SystemText("mods.library.repair-required", "Managed installation missing · Repair required");
+        }
+        if (job is not null)
+        {
+            return LibraryJobPhase(job);
+        }
+        if (!CatalogEntryListed(entry))
+        {
+            return SystemText("mods.library.delisted", "No longer listed");
+        }
+        if (ManagedMod(entry) is { Available: true })
+        {
+            return CatalogUpdateAvailable(entry) ? SystemText("mods.official.update", "Update available")
+                : SystemText("mods.library.installed", "Installed");
+        }
+        if (AssociatedMod(entry) is not null)
+        {
+            return SystemText("mods.library.installed-manually", "Installed manually");
+        }
+        return modLibrarySnapshot?.TargetSupported == true ? SystemText("mods.library.check-required", "Check required") : SystemText("mods.library.unavailable", "Unavailable for this edition");
+    }
+
+    private string LibraryJobPhase(ModLibraryJob job) => SystemText("mods.library.phase." + job.Phase.Replace(' ', '-').ToLowerInvariant(), job.Phase);
     private string[] CatalogCategories => ["All categories", .. OrdinaryCatalogEntries.Select(entry => entry.Category).Where(category => category.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(category => category, StringComparer.OrdinalIgnoreCase)];
     private RemoteModEntry[] FilteredCatalog() => OrdinaryCatalogEntries.Select(PresentCatalogEntry).Where(entry =>
         (catalogSearch.Length == 0 || (entry.Name + " " + entry.Author + " " + entry.Category + " " + entry.Description).Contains(catalogSearch, StringComparison.OrdinalIgnoreCase)) &&
@@ -176,7 +203,7 @@ public sealed partial class MenuController
     }
 
     private IReadOnlyList<MenuEntry> LibraryEntries() => IsDownloads
-        ? OrdinaryJobs.Select(job => new MenuEntry(job.Id.ToString(), job.Entry.Name, job.Phase)).ToArray()
+        ? OrdinaryJobs.Select(job => new MenuEntry(job.Id.ToString(), job.Entry.Name, LibraryJobPhase(job))).ToArray()
         : CatalogRows().Select(row => new MenuEntry(row.Id, row.Name, row.Status)).ToArray();
 
     private IReadOnlyList<string> LibraryDetails()
@@ -189,32 +216,42 @@ public sealed partial class MenuController
         RemoteModEntry? entry = job?.Entry ?? SelectedCatalog;
         if (entry is null)
         {
-            return ["Select a mod to inspect its requirements."];
+            return [SystemText("mods.library.select-requirements", "Select a mod to inspect its requirements.")];
         }
         entry = PresentCatalogEntry(entry);
-        List<string> details = [entry.Name, entry.Author, "Available version: " + entry.Version, "Category: " + entry.Category, "Source: " + entry.SourceId, "Upstream edition: " + entry.Edition, "Language: " + entry.Language, "Engine support: package check required", entry.Description];
+        List<string> details =
+        [
+            entry.Name, entry.Author,
+            FormatSystemText("mods.library.available-version", "Available version: {0}", entry.Version),
+            FormatSystemText("mods.library.category", "Category: {0}", entry.Category),
+            FormatSystemText("mods.library.source", "Source: {0}", entry.SourceId),
+            FormatSystemText("mods.library.origin-edition", "Upstream edition: {0}", entry.Edition),
+            FormatSystemText("mods.library.language", "Language: {0}", entry.Language),
+            SystemText("mods.library.engine-check", "Engine support: package check required"),
+            entry.Description
+        ];
         if (entry.CompatibilityError is not null)
         {
             details.Add(entry.CompatibilityError);
         }
         if (!CatalogEntryListed(entry))
         {
-            details.Add("No longer listed in the catalog. Existing local installations and jobs are preserved.");
+            details.Add(SystemText("mods.library.delisted-help", "No longer listed in the catalog. Existing local installations and jobs are preserved."));
         }
         if (job is not null)
         {
-            details.Add(job.Phase + " · " + DownloadProgress(job));
+            details.Add(LibraryJobPhase(job) + " · " + DownloadProgress(job));
             details.Add(job.VersionWarning ?? "");
             details.Add(job.Details ?? "");
             details.Add(job.Error ?? "");
             if (job.CanOpenDownloadPage)
             {
-                details.Add("This provider needs an interactive download. Open download page explicitly; a standalone .iroj can be installed in Mods/Junction afterward.");
+                details.Add(SystemText("mods.library.interactive-download", "This provider needs an interactive download. Open download page explicitly; a standalone .iroj can be installed in Mods/Junction afterward."));
             }
         }
         if (AssociatedMod(entry) is { } local)
         {
-            details.Add("Local match: " + local.Package.Name + " · " + ModStatusText(local));
+            details.Add(FormatSystemText("mods.library.local-match", "Local match: {0} · {1}", local.Package.Name, ModStatusText(local)));
             details.Add("Installed version: " + (local.Package.JunctionMetadata?.Version ?? "unknown"));
             details.Add("Enabled in settings: " + (local.Package.RequestedEnabled ? "On" : "Off"));
             if (ManagedMod(entry) is null)
@@ -338,17 +375,20 @@ public sealed partial class MenuController
         }
     }
 
-    private static string DownloadProgress(ModLibraryJob job)
+    private string DownloadProgress(ModLibraryJob job)
     {
         static string Bytes(double value) => value >= 1073741824 ? $"{value / 1073741824:0.00} GiB" : $"{value / 1048576:0.0} MiB";
-        string progress = job.TotalBytes is > 0 ? $"{Bytes(job.ReceivedBytes)} / {Bytes(job.TotalBytes.Value)}" : Bytes(job.ReceivedBytes) + " received · total unknown";
+        string progress = job.TotalBytes is > 0 ? $"{Bytes(job.ReceivedBytes)} / {Bytes(job.TotalBytes.Value)}"
+            : FormatSystemText("mods.library.received-unknown", "{0} received · total unknown", Bytes(job.ReceivedBytes));
         if (job.BytesPerSecond > 0)
         {
             progress += " · " + Bytes(job.BytesPerSecond) + "/s";
             if (job.Phase == "Downloading" && job.TotalBytes is { } total && total > job.ReceivedBytes)
             {
                 double remaining = (total - job.ReceivedBytes) / job.BytesPerSecond;
-                progress += remaining < 60 ? " · less than a minute remaining" : $" · about {Math.Ceiling(remaining / 60):0} min remaining";
+                string timing = remaining < 60 ? SystemText("mods.library.less-than-minute", "less than a minute remaining")
+                    : FormatSystemText("mods.library.minutes-remaining", "about {0:0} min remaining", Math.Ceiling(remaining / 60));
+                progress += " · " + timing;
             }
         }
         return progress;

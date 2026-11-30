@@ -34,10 +34,15 @@ public sealed partial class MenuController
         {
             return _view;
         }
+        if (IsPlayerWorkspaceScreen)
+        {
+            RestorePlayerSettingsSelection();
+        }
         var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel();
+        settingsWorkspace = null;
         root.Children.Add(anchored);
-        anchored.Children.Add(IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : PresentationProvider.Compose(this));
+        anchored.Children.Add(IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)
         {
             anchored.Children.Add(junctionModal);
@@ -46,9 +51,15 @@ public sealed partial class MenuController
         {
             anchored.Children.Add(tutorialMessage);
         }
-        bool useModViewport = ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
+        bool useModViewport = UsesSettingsWorkspace || ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
         _view = new UiView(root) { ViewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : IsBattleLoadoutEditor ? UiViewportMode.Fit : PresentationProvider.ViewportMode, DesignWidth = useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
-        _view.Resize(_view.DesignWidth, _view.DesignHeight);
+        _view.Resize(UsesSettingsWorkspace ? junctionViewportWidth : _view.DesignWidth, UsesSettingsWorkspace ? junctionViewportHeight : _view.DesignHeight);
+        if (settingsWorkspace is not null)
+        {
+            UiView settingsView = _view;
+            RestoreSettingsWorkspaceFocus(settingsView);
+            return settingsView;
+        }
         if (IsBattleLoadoutEditor)
         {
             FocusBattleLoadoutView(_view);

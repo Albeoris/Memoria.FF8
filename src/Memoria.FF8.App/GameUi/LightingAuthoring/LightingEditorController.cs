@@ -59,6 +59,7 @@ public sealed partial class LightingEditorController
     public Func<LightingEditorCommand, AuthoringKeyChord, string?>? ShortcutConflict { get; set; }
     public FieldLightingScene Draft { get; private set; }
     public string ModName { get; }
+    internal string? DisplayFieldName { get; set; }
     public LightingEditorHistory History { get; }
     public LightingShortcutSettings Shortcuts { get; private set; }
     public string? SelectedId { get; private set; }
@@ -77,7 +78,21 @@ public sealed partial class LightingEditorController
     internal bool IsDraggingLight => OverlayVisible && wasFocused && transform is { Dragging: true };
     public string NumericInput => transform?.Numeric ?? propertyEdit?.Text ?? "";
     public LightingProperty? EditingProperty => propertyEdit?.Property;
-    public string Message { get; private set; } = "Insert adds a spotlight. No lamps means no model illumination.";
+    internal Func<string, string, string>? LocalizeText { get; set; }
+    internal Func<string?>? InterfaceLanguage { get; set; }
+    internal float TextScale { get; set; } = 1;
+
+    private string T(string key, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, key, original, InterfaceLanguage?.Invoke());
+    private string F(string key, string original, params object?[] values) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(T(key, original), original, values);
+    private string ShortcutLabel(LightingEditorCommand command) => LightingShortcutSettings.Label(command, LocalizeText, InterfaceLanguage?.Invoke());
+    private string DescribeShortcut(LightingEditorCommand command) => Shortcuts.Bindings.ContainsKey(command) ? Shortcuts.Describe(command) : T("lighting.shortcut.unassigned", "Unassigned");
+
+    private string? message;
+    public string Message
+    {
+        get => message ?? T("lighting.editor.initial", "Insert adds a spotlight. No lamps means no model illumination.");
+        private set => message = value;
+    }
     public string RendererStatus { get; set; } = "";
     public string? SelectionLocationNotice
     {
@@ -90,11 +105,11 @@ public sealed partial class LightingEditorController
             Vector2? location = project(light.Position);
             if (location is not { } point || point.X < 0 || point.X > DesignWidth || point.Y < 0 || point.Y > DesignHeight)
             {
-                return "Selected light is outside this camera view.\nEdit Position, or use " + Shortcuts.Describe(LightingEditorCommand.Translate) + " with an axis and a signed distance.";
+                return F("lighting.editor.selected-light-is-outside-this-camera-view", "Selected light is outside this camera view.\nEdit Position, or use {0} with an axis and a signed distance.", DescribeShortcut(LightingEditorCommand.Translate));
             }
             if (LightingEditorLayout.Sources.Contains(point.X, point.Y) || LightingEditorLayout.Properties.Contains(point.X, point.Y) || LightingEditorLayout.Header.Contains(point.X, point.Y) || LightingEditorLayout.Footer.Contains(point.X, point.Y))
             {
-                return "Selected light is behind an editor panel.\nEdit Position, or use " + Shortcuts.Describe(LightingEditorCommand.Translate) + " with an axis and a signed distance.";
+                return F("lighting.editor.selected-light-is-behind-an-editor-panel", "Selected light is behind an editor panel.\nEdit Position, or use {0} with an axis and a signed distance.", DescribeShortcut(LightingEditorCommand.Translate));
             }
             return null;
         }
@@ -107,7 +122,7 @@ public sealed partial class LightingEditorController
 
     public UiView BuildView()
     {
-        return view;
+        return AccessibleControlsOpen ? BuildAccessibleControlsView() : view;
     }
 
     /// <summary>All screen points use the same 1280x720 fitted design coordinates as BuildView.</summary>
@@ -164,7 +179,7 @@ public sealed partial class LightingEditorController
         AddLight(new FieldLight
         {
             Id = Guid.NewGuid().ToString("N"),
-            Name = "Sunlight",
+            Name = T("lighting.editor.sunlight", "Sunlight"),
             Type = FieldLight.SunlightType,
             Direction = Vector3.Normalize(new Vector3(0.45f, 0.3f, -1))
         }, primaryIfFirst: true);
@@ -177,7 +192,7 @@ public sealed partial class LightingEditorController
         AddLight(new FieldLight
         {
             Id = Guid.NewGuid().ToString("N"),
-            Name = fill ? "Fill light" : "Spotlight",
+            Name = fill ? T("lighting.editor.fill-light", "Fill light") : T("lighting.editor.spotlight", "Spotlight"),
             Position = position,
             Direction = fill ? Vector3.Normalize(ground + Vector3.UnitZ * actorScale * 0.6f - position) : -Vector3.UnitZ,
             Intensity = fill ? 0.35f : 1,
@@ -195,17 +210,16 @@ public sealed partial class LightingEditorController
         }
         if (Draft.Lights.Count >= FieldLightingSceneIO.MaximumLights)
         {
-            Message = "This field has reached the document's lamp-entry limit.";
+            Message = T("lighting.editor.this-field-has-reached-the-document-s", "This field has reached the document's lamp-entry limit.");
             return;
         }
         bool enabled = Draft.Lights.Count(existing => existing.Enabled) < 8;
-        string kind = light.Name;
-        string name = kind + " " + (Draft.Lights.Count + 1).ToString(CultureInfo.InvariantCulture);
+        string name = F("lighting.editor.numbered-light", "{0} {1}", light.Name, Draft.Lights.Count + 1);
         light = light with { Name = name, Enabled = enabled };
         ApplyCommand(Draft with { Lights = [.. Draft.Lights, light], PrimaryLightId = primaryIfFirst && Draft.Lights.Count == 0 ? light.Id : Draft.PrimaryLightId });
         SelectedId = light.Id;
         ListOffset = Math.Max(0, Draft.Lights.Count - LightingEditorLayout.VisibleLights);
-        Message = enabled ? kind + (light.IsSunlight ? " added. Use Aim to change its direction." : " added. Drag its marker to move it.") : "Eight enabled lamps is the limit. Disable another lamp to enable the new source.";
+        Message = enabled ? F(light.IsSunlight ? "lighting.editor.sunlight-added" : "lighting.editor.light-added", light.IsSunlight ? "{0} added. Use Aim to change its direction." : "{0} added. Drag its marker to move it.", light.Name) : T("lighting.editor.eight-enabled-limit", "Eight enabled lamps is the limit. Disable another lamp to enable the new source.");
     }
 
     public void DeleteSelected()
@@ -227,7 +241,7 @@ public sealed partial class LightingEditorController
         }
         if (!selected.Enabled && Draft.Lights.Count(light => light.Enabled) >= 8)
         {
-            Message = "At most eight scene lamps can be enabled. Disable another lamp first.";
+            Message = T("lighting.editor.at-most-eight-scene-lamps-can-be", "At most eight scene lamps can be enabled. Disable another lamp first.");
             return;
         }
         ApplyCommand(ReplaceLight(Draft, selected with { Enabled = !selected.Enabled }));
@@ -287,12 +301,12 @@ public sealed partial class LightingEditorController
             }
             History.MarkSaved(Draft);
             dirty = false;
-            Message = "Saved this field. The editor remains frozen; Cancel closes it. Authoring stays enabled.";
+            Message = T("lighting.editor.saved-this-field-the-editor-remains-frozen", "Saved this field. The editor remains frozen; Cancel closes it. Authoring stays enabled.");
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
         {
-            Message = "Save failed: " + exception.Message;
+            Message = F("lighting.editor.save-error", "Save failed: {0}", exception.Message);
             return false;
         }
     }

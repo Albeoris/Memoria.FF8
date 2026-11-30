@@ -69,9 +69,9 @@ public sealed class ModsInputAndAuthoringTests
             using ModRuntime runtime = new(root, watch: false);
             MenuController menu = new();
             menu.ConnectMods(runtime);
-            menu.Open("debug-room", true);
+            menu.Open("debug-resources", true);
             Assert.True(menu.Entries.Single(entry => entry.Id == "mods").Enabled);
-            menu.SelectEntry("debug-room", "mods");
+            menu.SelectEntry("debug-resources", "mods");
             menu.Navigate(MenuInput.Confirm);
             Assert.Equal("mods", menu.ScreenId);
             menu.Push("mods-search");

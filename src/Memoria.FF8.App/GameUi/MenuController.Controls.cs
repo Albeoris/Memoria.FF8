@@ -56,8 +56,9 @@ public sealed partial class MenuController
         ControlDevice device = _controlsDevice;
         string advancedBinding = ControlsBindingText(ControlAction.Card, device);
         string advancedHelp = advancedBinding == "Unbound" ? SystemText("ui.buildcontrolspage.advancedhelp.card.details.is.unbound.assign.it.to.open", "Card / Details is unbound. Assign it to open advanced options.") : FormatSystemText("ui.buildcontrolspage.advancedhelp.press.for.advanced.options", "Press {0} for advanced options.", advancedBinding);
-        advancedHelp = $"{(IsDemoControls ? "Preview / Fixture" : "Global preferences")}. {advancedHelp}";
-        string help = IsControlsBindingList ? advancedHelp : ScreenId == "config-controls-conflict" && _pendingBindingsReset ? FormatSystemText("ui.buildcontrolspage.help.default.bindings.conflict.with.replace.only.after.reviewing", "Default bindings conflict with {0}. Replace only after reviewing this scope.", string.Join(", ", CurrentControls.FindResetConflicts(_controlsDevice, _developerControls).Select(ControlsConflictLabel))) : ScreenId == "config-controls-conflict" && _pendingChord is not null ? FormatSystemText("ui.buildcontrolspage.help.is.assigned.to", "{0} is assigned to {1}.", _pendingChord.FormatPrompt(CurrentControllerPresentation), string.Join(", ", CurrentControls.FindConflicts(_controlsAction, _controlsDevice, _pendingChord).Select(ControlsConflictLabel))) : SelectedEntry?.Help ?? CurrentScreen.Help;
+        string scope = IsDemoControls ? SystemText("settings.controls.fixture", "Preview / Fixture") : SystemText("settings.controls.global", "Global preferences");
+        advancedHelp = scope + ". " + advancedHelp;
+        string help = IsControlsBindingList ? advancedHelp : ScreenId == "config-controls-conflict" && _pendingBindingsReset ? FormatSystemText("ui.buildcontrolspage.help.default.bindings.conflict.with.replace.only.after.reviewing", "Default bindings conflict with {0}. Replace only after reviewing this scope.", string.Join(", ", CurrentControls.FindResetConflicts(_controlsDevice, _developerControls).Select(ControlsConflictLabel))) : ScreenId == "config-controls-conflict" && _pendingChord is not null ? FormatSystemText("ui.buildcontrolspage.help.is.assigned.to", "{0} is assigned to {1}.", _pendingChord.FormatPrompt(CurrentControllerPresentation, SystemText), string.Join(", ", CurrentControls.FindConflicts(_controlsAction, _controlsDevice, _pendingChord).Select(ControlsConflictLabel))) : SelectedEntry?.Help ?? CurrentScreen.Help;
         string title = ScreenId == "config-controls-conflict" && _pendingBindingsReset ? FormatSystemText("ui.buildcontrolspage.title.restore", "Restore {0} ({1})", ControlsOwnerName, ControlsDeviceName) : ScreenId.EndsWith("-choice", StringComparison.Ordinal) || ScreenId == "config-controls-conflict" ? $"{ControlsActionName} ({ControlsDeviceName})" : IsControlsBindingList && !_developerControls ? $"{CurrentScreen.Title} / {ControlsGroupLabel(_controlsGroup)}" : CurrentScreen.Title;
         Place(page, SecondaryHeader(_developerControls ? SystemText("ui.buildcontrolspage.header.debug.room", "Debug Room") : SystemText("ui.buildcontrolspage.header.config", "Config"), title, help), 0);
         UiList commands = SecondaryCommands();
@@ -152,6 +153,13 @@ public sealed partial class MenuController
     };
 
     private string ControlsConflictLabel(ControlAction action) => FormatSystemText("controls.conflict.action", "{0} ({1})", ControlsLabel(action), ControlsProfile.IsDeveloperAction(action) ? SystemText("controls.owner.debug-room", "Debug Room") : SystemText("controls.owner.config", "Config"));
+
+    private void OpenBindingOptions(MenuAction action)
+    {
+        Execute(action);
+        Push(ControlsChoiceScreen);
+        SoundRequested?.Invoke(MenuSound.Confirm);
+    }
 
     internal void RegisterControlsScreens()
     {
@@ -265,7 +273,7 @@ public sealed partial class MenuController
     {
         if (_captureControls)
         {
-            return [ControlsActionName, _captureArmed ? SystemText("ui.controlschoicedetails.details.press.the.new.key.buttons", "Press the new key / buttons.") : SystemText("ui.controlschoicedetails.details.release.all.keys.and.buttons.first", "Release all keys and buttons first."), SystemText("ui.controlschoicedetails.details.hold.combination.buttons.together", "Hold combination buttons together."), SystemText("ui.controlschoicedetails.details.release.all.to.finish.capture", "Release all to finish capture."), _capturedChord?.FormatPrompt(CurrentControllerPresentation) ?? SystemText("ui.controlschoicedetails.details.waiting.for.input", "Waiting for input..."), SystemText("ui.controlschoicedetails.details.gameplay.input.is.paused", "Gameplay input is paused.")];
+            return [ControlsActionName, _captureArmed ? SystemText("ui.controlschoicedetails.details.press.the.new.key.buttons", "Press the new key / buttons.") : SystemText("ui.controlschoicedetails.details.release.all.keys.and.buttons.first", "Release all keys and buttons first."), SystemText("ui.controlschoicedetails.details.hold.combination.buttons.together", "Hold combination buttons together."), SystemText("ui.controlschoicedetails.details.release.all.to.finish.capture", "Release all to finish capture."), _capturedChord?.FormatPrompt(CurrentControllerPresentation, SystemText) ?? SystemText("ui.controlschoicedetails.details.waiting.for.input", "Waiting for input..."), SystemText("ui.controlschoicedetails.details.gameplay.input.is.paused", "Gameplay input is paused.")];
         }
         return [ControlsActionName, FormatSystemText("ui.controlschoicedetails.details.device", "Device: {0}", ControlsDeviceName), FormatSystemText("ui.controlschoicedetails.details.current", "Current: {0}", ControlsMapping), SystemText("ui.controlschoicedetails.details.capture.replaces.this.action.s.bindings", "Capture replaces this action's bindings."), SystemText("ui.controlschoicedetails.details.hold.combination.buttons.together", "Hold combination buttons together."), SystemText("ui.controlschoicedetails.details.confirm.and.cancel.must.stay.bound", "Confirm and Cancel must stay bound."), IsDemoControls ? SystemText("ui.controlschoicedetails.details.changes.stay.in.this.menu.demo", "Changes stay in this menu demo.") : SystemText("ui.controlschoicedetails.details.changes.save.automatically", "Changes save automatically.")];
     }
@@ -276,18 +284,18 @@ public sealed partial class MenuController
         {
             return [FormatSystemText("ui.controlsconflictdetails.details.restore", "Restore {0} ({1})", ControlsOwnerName, ControlsDeviceName), SystemText("ui.controlsconflictdetails.details.default.bindings.conflict.with", "Default bindings conflict with:"), .. CurrentControls.FindResetConflicts(_controlsDevice, _developerControls).Select(ControlsConflictLabel), SystemText("ui.controlsconflictdetails.details.replace.removes.only.conflicting.chords", "Replace removes only conflicting chords."), SystemText("ui.controlsconflictdetails.details.keep.current.bindings.to.cancel", "Keep current bindings to cancel.")];
         }
-        return [ControlsActionName, FormatSystemText("ui.controlsconflictdetails.details.new", "New: {0}", _pendingChord?.FormatPrompt(CurrentControllerPresentation)), SystemText("ui.controlsconflictdetails.details.already.assigned.to", "Already assigned to:"), .. _pendingChord is null ? [] : CurrentControls.FindConflicts(_controlsAction, _controlsDevice, _pendingChord).Select(action => ControlsConflictLabel(action)), SystemText("ui.controlsconflictdetails.details.keep.current.bindings.to.cancel", "Keep current bindings to cancel.")];
+        return [ControlsActionName, FormatSystemText("ui.controlsconflictdetails.details.new", "New: {0}", _pendingChord?.FormatPrompt(CurrentControllerPresentation, SystemText)), SystemText("ui.controlsconflictdetails.details.already.assigned.to", "Already assigned to:"), .. _pendingChord is null ? [] : CurrentControls.FindConflicts(_controlsAction, _controlsDevice, _pendingChord).Select(action => ControlsConflictLabel(action)), SystemText("ui.controlsconflictdetails.details.keep.current.bindings.to.cancel", "Keep current bindings to cancel.")];
     }
 
     private string BindingText(ControlAction action, ControlDevice device)
     {
         IReadOnlyList<InputChord> bindings = CurrentControls.GetBindings(action, device);
-        return bindings.Count == 0 ? SystemText("ui.bindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings.Select(binding => binding.FormatPrompt(CurrentControllerPresentation)));
+        return bindings.Count == 0 ? SystemText("ui.bindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings.Select(binding => binding.FormatPrompt(CurrentControllerPresentation, SystemText)));
     }
 
     private string ControlsBindingText(ControlAction action, ControlDevice device)
     {
-        string[] bindings = CurrentControls.GetBindings(action, device).Concat(ControlsProfile.GetPermanentBindings(action, device)).Select(binding => binding.FormatPrompt(CurrentControllerPresentation)).Distinct().ToArray();
+        string[] bindings = CurrentControls.GetBindings(action, device).Concat(ControlsProfile.GetPermanentBindings(action, device)).Select(binding => binding.FormatPrompt(CurrentControllerPresentation, SystemText)).Distinct().ToArray();
         return bindings.Length == 0 ? SystemText("ui.controlsbindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings);
     }
 
@@ -307,7 +315,7 @@ public sealed partial class MenuController
                 bindings = ControlsProfile.GetPermanentBindings(action, ControlDevice.Keyboard);
             }
         }
-        return bindings.Count == 0 ? SystemText("ui.currentbindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings.Select(binding => binding.FormatPrompt(CurrentControllerPresentation)));
+        return bindings.Count == 0 ? SystemText("ui.currentbindingtext.details.unbound", "Unbound") : string.Join(" / ", bindings.Select(binding => binding.FormatPrompt(CurrentControllerPresentation, SystemText)));
     }
 
     private string ControlsLabel(ControlAction action)
@@ -342,12 +350,14 @@ public sealed partial class MenuController
                     string restore = _controlsGroupSelection.GetValueOrDefault(_controlsGroup, selectedAction ?? "device");
                     int selectedIndex = Entries.ToList().FindIndex(entry => entry.Id == restore);
                     _selections[ScreenId] = Math.Max(0, selectedIndex);
+                    RememberSettingsEntry(_selections[ScreenId]);
                 }
                 _view = null;
                 return true;
             case "controls-group":
                 _controlsGroup = (_controlsGroup + 1) % ControlsGroups.Length;
                 _selections[ScreenId] = 1;
+                RememberSettingsEntry(1);
                 _view = null;
                 return true;
             case "controls-settings-reset":

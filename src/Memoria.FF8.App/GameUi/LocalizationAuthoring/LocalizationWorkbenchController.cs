@@ -849,11 +849,12 @@ public sealed class LocalizationWorkbenchController : IDisposable
             string query = Search;
             LocalizationSearchMode mode = SearchMode;
             bool caseSensitive = SearchCaseSensitive;
+            string timeoutMessage = T("search.timeout", "Search time limit reached; narrow the search.");
             searchAfter = 0;
-            searchTask = Task.Run(() => SearchSnapshot(dialogueSnapshot, changeSnapshot, languageSnapshot, query, mode, caseSensitive, token), token);
+            searchTask = Task.Run(() => SearchSnapshot(dialogueSnapshot, changeSnapshot, languageSnapshot, query, mode, caseSensitive, timeoutMessage, token), token);
         }
     }
-    private static JournalSearchResult SearchSnapshot(LocalizationObservation[] dialogues, LocalizationChange[] saved, string[][]? languageValues, string query, LocalizationSearchMode mode, bool caseSensitive, CancellationToken token)
+    private static JournalSearchResult SearchSnapshot(LocalizationObservation[] dialogues, LocalizationChange[] saved, string[][]? languageValues, string query, LocalizationSearchMode mode, bool caseSensitive, string timeoutMessage, CancellationToken token)
     {
         Stopwatch timer = Stopwatch.StartNew();
         try
@@ -864,7 +865,7 @@ public sealed class LocalizationWorkbenchController : IDisposable
                 token.ThrowIfCancellationRequested();
                 if (timer.ElapsedMilliseconds > 250)
                 {
-                    throw new TimeoutException("Search time limit reached; narrow the search.");
+                    throw new TimeoutException(timeoutMessage);
                 }
                 return query.Length == 0 || values.Any(value => value is not null && (regex is null ? value.Contains(query, caseSensitive ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) : regex.IsMatch(value)));
             }
@@ -967,7 +968,8 @@ public sealed class LocalizationWorkbenchController : IDisposable
                 string mode = T(compatibility.PresentationMode == "Native" ? "compatibility.native" : "compatibility.system", compatibility.PresentationMode);
                 string layout = T(compatibility.LayoutMode == "Original" ? "compatibility.original" : "compatibility.modern", compatibility.LayoutMode);
                 string presentation = compatibility.CanPreview ? T("compatibility.renderable", "renderable") : string.Join("; ", compatibility.PresentationDiagnostics.Select(error => error.Message));
-                Label(T("compatibility.presentation", "Presentation") + ": " + mode + " / " + layout + " · " + compatibility.Role + " " + compatibility.Dataset + " · " + (compatibility.ProfileId ?? "—") + " · " + presentation, new(x, actionsY - 112, width - 20, 36), wrap: true);
+                string role = T("compatibility.role." + compatibility.Role.ToLowerInvariant(), compatibility.Role);
+                Label(T("compatibility.presentation", "Presentation") + ": " + mode + " / " + layout + " · " + role + " " + compatibility.Dataset + " · " + (compatibility.ProfileId ?? "—") + " · " + presentation, new(x, actionsY - 112, width - 20, 36), wrap: true);
                 string encoding = compatibility.NativeEncodingCompatible ? T("compatibility.compatible", "compatible (byte encoding only)") : T("compatibility.incompatible", "incompatible") + ": " + string.Join("; ", compatibility.EncodingDiagnostics.Select(error => error.Position < 0 ? error.Message : "[" + error.Position + ":" + error.Length + "] " + error.Message));
                 Label(T("compatibility.encoding", "Native encoding (advisory)") + ": " + encoding, new(x, actionsY - 74, width - 20, 36), wrap: true);
                 Label(T("compatibility.deployment", "Original deployment") + ": " + (compatibility.Deployment == "MemoriaOnly" ? T("compatibility.memoria", "Memoria-only UI") : T("compatibility.unverified", "unverified — resource limits and offsets have not been checked")), new(x, actionsY - 36, width - 20, 34), true, wrap: true);

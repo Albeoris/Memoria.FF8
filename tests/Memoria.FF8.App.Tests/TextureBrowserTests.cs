@@ -86,18 +86,51 @@ public sealed class TextureBrowserTests
     }
 
     [Fact]
-    public void View_routes_pointer_activation_to_rows_and_ignores_empty_rows()
+    public void Pointer_selection_leaves_the_draft_unchanged_until_the_user_marks_the_target()
     {
-        TextureBrowserController browser = new(() => { }, _ => { });
+        int writes = 0;
+        TextureBrowserController browser = new(() => { }, _ => writes++);
         browser.SetRows([new("weapon/1", "Revolver", "Squall", "Shared")]);
         ExpandAll(browser);
         var view = browser.BuildView();
-        view.Resize(960, 672);
-        view.Pointer(100, 214, true);
+        _ = view.FocusedElement;
+        int target = browser.Rows.ToList().FindIndex(row => row.Id == "weapon/1");
+        Hit(view, $"texture-target-{target}");
+        Assert.Equal("weapon/1", browser.Selected!.Id);
+        Assert.Empty(browser.Selection);
+        Hit(browser.BuildView(), "texture-act-on-target");
         Assert.Contains("weapon/1", browser.Selection);
-        view.Pointer(100, 214, false);
-        view.Pointer(100, 270, true);
-        Assert.Contains("weapon/1", browser.Selection);
+        Assert.Equal(0, writes);
+    }
+
+    [Fact]
+    public void Compact_commands_reach_mods_and_the_inspector_expands_and_restores_selection()
+    {
+        int modRequests = 0;
+        TextureBrowserController browser = new(() => { }, _ => { })
+        {
+            TextScale = 1.5f,
+            PreviewAvailable = true,
+            ManageMods = () => modRequests++
+        };
+        browser.SetRows([new("texture", "Preview texture", "Sample", "Original source")]);
+        ExpandAll(browser);
+        SelectLeaf(browser, "texture");
+        var view = browser.BuildView();
+        view.Resize(1280, 720);
+        Assert.True(Assert.IsType<UiSettingsWorkspace>(Assert.Single(view.Root.Children)).CompactNavigation);
+        for (int index = 0; index < 10; index++)
+        {
+            browser.Navigate(MenuInput.PageRight);
+        }
+        browser.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, modRequests);
+        browser.Navigate(MenuInput.Alternate);
+        browser.Navigate(MenuInput.Confirm);
+        Assert.NotNull(Find(browser.BuildView().Root, "texture-close-preview"));
+        browser.Navigate(MenuInput.Cancel);
+        Assert.Equal("texture", browser.Selected!.Id);
+        Assert.IsType<UiSettingsWorkspace>(Assert.Single(browser.BuildView().Root.Children));
     }
 
     [Fact]
@@ -239,17 +272,27 @@ public sealed class TextureBrowserTests
         ExpandAll(browser);
         SelectLeaf(browser, "candidate");
         browser.Message = "Compare the imported image with the selected original or resolved candidate.";
+        UiView view = browser.BuildView();
         using Bitmap bitmap = new(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
         using (BattlePreviewCanvas canvas = new(bitmap))
         {
             canvas.RegisterHostImage(TextureBrowserController.PreviewImageId, new(1, 1, [new Albeoris.Games.FF8.Imaging.Rgba32(30, 60, 200, 255)]));
             canvas.RegisterHostImage(TextureBrowserController.ImportedPreviewImageId, new(1, 1, [new Albeoris.Games.FF8.Imaging.Rgba32(12, 200, 60, 255)]));
-            var view = browser.BuildView();
             view.Resize(width, height);
             view.Draw(canvas, new UiTheme());
         }
-        Assert.Equal(new SkiaSharp.SKColor(30, 60, 200), bitmap.GetPixel((int)(638 * width / 960f), (int)(270 * height / 672f)));
-        Assert.Equal(new SkiaSharp.SKColor(12, 200, 60), bitmap.GetPixel((int)(838 * width / 960f), (int)(270 * height / 672f)));
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+        AssertColor("texture-candidate-image", new SkiaSharp.SKColor(30, 60, 200));
+        AssertColor("texture-imported-image", new SkiaSharp.SKColor(12, 200, 60));
+
+        void AssertColor(string id, SkiaSharp.SKColor expected)
+        {
+            UiRect image = Assert.IsType<UiImage>(Find(view.Root, id)).Bounds;
+            Assert.False(image.IsEmpty);
+            int x = (int)((image.X + image.Width / 2) * scale);
+            int y = (int)((image.Y + image.Height / 2) * scale);
+            Assert.Equal(expected, bitmap.GetPixel(x, y));
+        }
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_TEXTURE_BROWSER_UI_OUTPUT");
         if (!string.IsNullOrWhiteSpace(output))
         {
@@ -280,6 +323,20 @@ public sealed class TextureBrowserTests
             Marshal.FreeHGlobal(paths);
         }
     }
+    private static void Hit(UiView view, string id)
+    {
+        _ = view.FocusedElement;
+        UiRect bounds = Assert.IsAssignableFrom<UiElement>(Find(view.Root, id)).Bounds;
+        Assert.False(bounds.IsEmpty);
+        view.Pointer(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2, true);
+        view.Pointer(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2, false);
+    }
+
+    private static UiElement? Find(UiElement root, string id)
+    {
+        return root.Id == id ? root : root.Children.Select(child => Find(child, id)).FirstOrDefault(element => element is not null);
+    }
+
     private static void SelectLeaf(TextureBrowserController browser, string id)
     {
         browser.Select(browser.Rows.ToList().FindIndex(row => row.Id == id));

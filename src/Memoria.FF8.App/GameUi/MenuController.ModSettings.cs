@@ -227,7 +227,23 @@ public sealed partial class MenuController
                 break;
             case MenuInput.PageUp:
             case MenuInput.PageDown:
-                editor.Page(view, input == MenuInput.PageUp ? -1 : 1);
+                if (ReferenceEquals(view.FocusedElement, editor.HelpScroll))
+                {
+                    editor.HelpScroll.Key(input == MenuInput.PageUp ? UiKey.PageUp : UiKey.PageDown);
+                }
+                else
+                {
+                    editor.Page(view, input == MenuInput.PageUp ? -1 : 1);
+                }
+                break;
+            case MenuInput.FocusRight:
+                if (editor.HelpScroll.MaximumOffset > 0)
+                {
+                    view.Focus(editor.HelpScroll);
+                }
+                break;
+            case MenuInput.FocusLeft:
+                view.Focus(editor.NavigationControls.FirstOrDefault(control => control.Enabled && control.Id == SelectedEntry?.Id));
                 break;
             case MenuInput.Left:
             case MenuInput.Right:
@@ -263,9 +279,10 @@ public sealed partial class MenuController
     private void HandleModSettingsWheel(int x, int y, int delta)
     {
         var point = BuildView().ToDesignPoint(x, y);
-        if (modSettingsEditor?.Scroll is { } scroll && scroll.Bounds.Contains(point.X, point.Y))
+        if (modSettingsEditor is { } editor)
         {
-            scroll.ScrollBy(-delta / 120f * 45 * TextScale);
+            UiScrollPanel? scroll = new[] { editor.Scroll, editor.HelpScroll }.FirstOrDefault(candidate => candidate.Bounds.Contains(point.X, point.Y));
+            scroll?.ScrollBy(-delta / 120f * 45 * TextScale);
         }
     }
 

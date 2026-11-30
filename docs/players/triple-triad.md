@@ -1,6 +1,6 @@
 # Triple Triad
 
-Config → Triple Triad stores board dimensions, hand size, blocked cells, Random redraws, assistance and Elemental Same/Plus with the current game. At Title these settings apply to new games. Settings cannot change during a match.
+Settings → Triple Triad stores board dimensions, hand size, blocked cells, Random redraws, assistance and Elemental Same/Plus with the current game. At Title these settings apply to new games. Settings cannot change during a match.
 
 Boards range from 2×2 to 5×5, with width and height independently editable. The default is 3×3 with five cards per hand. Each hand needs at least half the number of playable cells, rounded up; increasing the board raises the hand size when needed. You can deal up to 50 cards per hand, including more cards than fit on the board. Large hands use multiple columns. Unplayed cards still count toward their owner's score. A bounded pool determines which cards participate in the trade.
 

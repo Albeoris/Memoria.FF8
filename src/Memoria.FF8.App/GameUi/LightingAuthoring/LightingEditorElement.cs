@@ -37,42 +37,48 @@ public sealed partial class LightingEditorController
         Panel(canvas, LightingEditorLayout.Sources);
         Panel(canvas, LightingEditorLayout.Properties);
         Panel(canvas, LightingEditorLayout.Footer);
-        Label(canvas, "FIELD LIGHTS  /  " + Draft.FieldName + (IsDirty ? "  * unsaved" : "  saved"), 20, new(26, 20, 700, 26), theme.Foreground);
-        Label(canvas, ModName + "  •  Authoring preview  •  Simulation frozen", 13, new(26, 47, 700, 18), AccentColor);
-        Button(canvas, theme, LightingEditorLayout.Undo, "Undo", false, History.CanUndo);
-        Button(canvas, theme, LightingEditorLayout.Redo, "Redo", false, History.CanRedo);
-        Button(canvas, theme, LightingEditorLayout.Settings, "Shortcuts");
-        Button(canvas, theme, LightingEditorLayout.Save, "Save field", true);
-        Button(canvas, theme, LightingEditorLayout.Cancel, "Cancel / Close");
-        Button(canvas, theme, LightingEditorLayout.Move, "Move", ActiveTool == LightingTransformTool.Translate, SupportsTransform(LightingTransformTool.Translate));
-        Button(canvas, theme, LightingEditorLayout.Rotate, "Aim", ActiveTool == LightingTransformTool.Rotate);
-        Button(canvas, theme, LightingEditorLayout.Orbit, "Rotate light around pivot", ActiveTool == LightingTransformTool.Orbit, SupportsTransform(LightingTransformTool.Orbit));
-        Button(canvas, theme, LightingEditorLayout.Pivot, "Pick scene pivot", PickingPivot);
-        Button(canvas, theme, LightingEditorLayout.ResetView, "Reset view");
+        Label(canvas, F("lighting.editor.field-lights-0-1", "Field lights / {0} · {1}", DisplayFieldName ?? Draft.FieldName, T("lighting.editor.draft-state." + (IsDirty ? "unsaved" : "saved"), IsDirty ? "Unsaved" : "Saved")), 20, new(26, 20, 560, 26), theme.Foreground);
+        Label(canvas, F("lighting.editor.0-authoring-preview-simulation-paused", "{0} · Authoring preview · Simulation paused", ModName), 13, new(26, 47, 560, 18), AccentColor);
+        Button(canvas, theme, AccessibleControlsBounds, T("lighting.editor.accessible.controls", "Controls"));
+        Button(canvas, theme, LightingEditorLayout.Undo, T("lighting.editor.undo", "Undo"), false, History.CanUndo);
+        Button(canvas, theme, LightingEditorLayout.Redo, T("lighting.editor.redo", "Redo"), false, History.CanRedo);
+        Button(canvas, theme, LightingEditorLayout.Settings, T("lighting.editor.shortcuts", "Shortcuts"));
+        Button(canvas, theme, LightingEditorLayout.Save, T("lighting.editor.save-field", "Save field"), true);
+        Button(canvas, theme, LightingEditorLayout.Cancel, T("lighting.editor.cancel-close", "Cancel / Close"));
+        Button(canvas, theme, LightingEditorLayout.Move, T("lighting.editor.move", "Move"), ActiveTool == LightingTransformTool.Translate, SupportsTransform(LightingTransformTool.Translate));
+        Button(canvas, theme, LightingEditorLayout.Rotate, T("lighting.editor.aim", "Aim"), ActiveTool == LightingTransformTool.Rotate);
+        Button(canvas, theme, LightingEditorLayout.Orbit, T("lighting.editor.rotate-light-around-pivot", "Rotate light around pivot"), ActiveTool == LightingTransformTool.Orbit, SupportsTransform(LightingTransformTool.Orbit));
+        Button(canvas, theme, LightingEditorLayout.Pivot, T("lighting.editor.pick-scene-pivot", "Pick scene pivot"), PickingPivot);
+        Button(canvas, theme, LightingEditorLayout.ResetView, T("lighting.editor.reset-view", "Reset view"));
         DrawReceiverTools(canvas, theme);
         DrawInspectionTools(canvas, theme);
         DrawSources(canvas, theme);
         DrawProperties(canvas, theme);
-        string moveHint = SupportsTransform(LightingTransformTool.Translate) ? "Drag marker / " + Shortcuts.Describe(LightingEditorCommand.Translate) + " move  ·  " : "";
+        string moveHint = SupportsTransform(LightingTransformTool.Translate) ? F("lighting.editor.drag-marker-0-move", "Drag marker / {0} move · ", DescribeShortcut(LightingEditorCommand.Translate)) : "";
         string hints = transform is null
-            ? moveHint + Shortcuts.Describe(LightingEditorCommand.Rotate) + " aim  ·  Wheel zoom  ·  Middle-drag pan  ·  " + Shortcuts.Describe(LightingEditorCommand.ToggleVisibility) + " hide UI"
-            : Shortcuts.Describe(LightingEditorCommand.AxisX) + "/" + Shortcuts.Describe(LightingEditorCommand.AxisY) + "/" + Shortcuts.Describe(LightingEditorCommand.AxisZ) + " constrain  ·  " + Shortcuts.Describe(LightingEditorCommand.Confirm) + " confirm  ·  Right click cancel";
+            ? F("lighting.editor.0-1-aim-wheel-zoom-middle-drag", "{0}{1} aim · Wheel zoom · Middle-drag pan · {2} hide UI", moveHint, DescribeShortcut(LightingEditorCommand.Rotate), DescribeShortcut(LightingEditorCommand.ToggleVisibility))
+            : F("lighting.editor.0-1-2-constrain-3-confirm-right", "{0}/{1}/{2} constrain · {3} confirm · Right click cancel", DescribeShortcut(LightingEditorCommand.AxisX), DescribeShortcut(LightingEditorCommand.AxisY), DescribeShortcut(LightingEditorCommand.AxisZ), DescribeShortcut(LightingEditorCommand.Confirm));
         Label(canvas, Message, 14, new(24, 656, 1232, 21), ErrorColor);
         Label(canvas, hints, 13, new(24, 682, 1232, 18), theme.Muted);
         if (transform is not null || propertyEdit is not null)
         {
-            Button(canvas, theme, LightingEditorLayout.CancelEdit, "Cancel edit");
+            Button(canvas, theme, LightingEditorLayout.CancelEdit, T("lighting.editor.cancel-edit", "Cancel edit"));
         }
         if (transform is { } active)
         {
-            string constraint = active.Axis == LightingAxis.None ? active.Tool == LightingTransformTool.Translate ? "camera plane" : active.Tool == LightingTransformTool.Rotate ? "camera axis" : "world Z" : "world " + active.Axis;
-            string numeric = active.Numeric.Length == 0 ? "mouse" : active.Numeric + (active.Tool == LightingTransformTool.Translate ? " units" : "°");
+            string constraint = active.Axis != LightingAxis.None ? F("lighting.editor.world-axis", "World {0}", active.Axis) : active.Tool switch
+            {
+                LightingTransformTool.Translate => T("lighting.editor.camera-plane", "Camera plane"),
+                LightingTransformTool.Rotate => T("lighting.editor.camera-axis", "Camera axis"),
+                _ => T("lighting.editor.world-z", "World Z")
+            };
+            string numeric = active.Numeric.Length == 0 ? T("lighting.editor.mouse", "Mouse") : active.Tool == LightingTransformTool.Translate ? F("lighting.editor.units", "{0} units", active.Numeric) : active.Numeric + "°";
             Panel(canvas, new(270, 566, 675, 34));
             string tool = active.Tool switch
             {
-                LightingTransformTool.Translate => "Move",
-                LightingTransformTool.Rotate => "Aim",
-                _ => "Rotate light around pivot"
+                LightingTransformTool.Translate => T("lighting.editor.move", "Move"),
+                LightingTransformTool.Rotate => T("lighting.editor.aim", "Aim"),
+                _ => T("lighting.editor.rotate-light-around-pivot", "Rotate light around pivot")
             };
             Label(canvas, tool + "  /  " + constraint + "  /  " + numeric, 17, new(281, 574, 650, 24), theme.Foreground);
         }
@@ -102,11 +108,11 @@ public sealed partial class LightingEditorController
 
     private void DrawSources(IUiCanvas canvas, UiTheme theme)
     {
-        Label(canvas, "SCENE SOURCES", 16, new(24, 94, 216, 22), theme.Foreground);
-        Button(canvas, theme, LightingEditorLayout.Add, "Add light");
-        Button(canvas, theme, LightingEditorLayout.AddFill, "Add fill");
-        Button(canvas, theme, LightingEditorLayout.AddSunlight, "Add sunlight");
-        Button(canvas, theme, LightingEditorLayout.Delete, "Delete", false, Selected is not null);
+        Label(canvas, T("lighting.editor.scene-sources", "Scene sources"), 16, new(24, 94, 216, 22), theme.Foreground);
+        Button(canvas, theme, LightingEditorLayout.Add, T("lighting.editor.add-light", "Add light"));
+        Button(canvas, theme, LightingEditorLayout.AddFill, T("lighting.editor.add-fill", "Add fill"));
+        Button(canvas, theme, LightingEditorLayout.AddSunlight, T("lighting.editor.add-sunlight", "Add sunlight"));
+        Button(canvas, theme, LightingEditorLayout.Delete, T("lighting.editor.delete", "Delete"), false, Selected is not null);
         for (int row = 0; row < LightingEditorLayout.VisibleLights && ListOffset + row < Draft.Lights.Count; row++)
         {
             FieldLight light = Draft.Lights[ListOffset + row];
@@ -121,20 +127,20 @@ public sealed partial class LightingEditorController
         }
         if (Draft.Lights.Count == 0)
         {
-            canvas.Text("No lights in this field.\n\nAdd light places a spotlight above the ground pivot. Add sunlight lights the scene from a single direction.", 15, new(28, 202, 208, 200), theme.Muted);
+            canvas.Text(T("lighting.editor.no-lights-in-this-field-n-nadd", "No lights in this field.\n\nAdd light places a spotlight above the ground pivot. Add sunlight lights the scene from a single direction."), 15, new(28, 202, 208, 200), theme.Muted);
         }
-        Label(canvas, Draft.Lights.Count(light => light.Enabled) + " / 8 enabled  •  " + Draft.Lights.Count + " total", 13, new(24, 550, 218, 24), theme.Muted);
-        Label(canvas, "P = Primary shadow source", 13, new(24, 575, 218, 23), theme.Muted);
-        Label(canvas, "Mouse wheel scrolls sources", 12, new(24, 604, 218, 21), theme.Muted);
+        Label(canvas, F("lighting.editor.0-8-enabled-1-total", "{0} / 8 enabled · {1} total", Draft.Lights.Count(light => light.Enabled), Draft.Lights.Count), 13, new(24, 550, 218, 24), theme.Muted);
+        Label(canvas, T("lighting.editor.p-primary-shadow-source", "P = Primary shadow source"), 13, new(24, 575, 218, 23), theme.Muted);
+        Label(canvas, T("lighting.editor.mouse-wheel-scrolls-sources", "Mouse wheel scrolls sources"), 12, new(24, 604, 218, 21), theme.Muted);
     }
 
     private void DrawProperties(IUiCanvas canvas, UiTheme theme)
     {
         string title = Selected switch
         {
-            { IsSunlight: true } => "SUNLIGHT PROPERTIES",
-            not null => "SPOTLIGHT PROPERTIES",
-            _ => "LIGHT PROPERTIES"
+            { IsSunlight: true } => T("lighting.editor.sunlight-properties", "SUNLIGHT PROPERTIES"),
+            not null => T("lighting.editor.spotlight-properties", "SPOTLIGHT PROPERTIES"),
+            _ => T("lighting.editor.light-properties", "Light properties")
         };
         Label(canvas, title, 16, new(972, 94, 282, 22), theme.Foreground);
         if (Selected is { } selected)
@@ -142,16 +148,16 @@ public sealed partial class LightingEditorController
             DrawNumeric(canvas, theme, LightingProperty.Name);
             canvas.Fill(LightingEditorLayout.ColorSwatch, LightColor(selected));
             Label(canvas, "RGB", 12, LightingEditorLayout.ColorSwatch.Inset(6), selected.Color.LengthSquared() > 1 ? InputColor : theme.Foreground);
-            Button(canvas, theme, LightingEditorLayout.Enabled, selected.Enabled ? "✓ Enabled" : "Disabled", selected.Enabled);
-            Button(canvas, theme, LightingEditorLayout.Primary, Draft.PrimaryLightId == selected.Id ? "✓ Primary shadow" : "Primary shadow", Draft.PrimaryLightId == selected.Id);
+            Button(canvas, theme, LightingEditorLayout.Enabled, selected.Enabled ? "✓ " + T("lighting.editor.enabled", "Enabled") : T("lighting.editor.disabled", "Disabled"), selected.Enabled);
+            Button(canvas, theme, LightingEditorLayout.Primary, Draft.PrimaryLightId == selected.Id ? "✓ " + T("lighting.editor.primary-shadow", "Primary shadow") : T("lighting.editor.primary-shadow", "Primary shadow"), Draft.PrimaryLightId == selected.Id);
             if (!selected.IsSunlight)
             {
-                Label(canvas, "Position: X / Y / Z (height)", 13, new(972, 188, 282, 20), theme.Muted);
+                Label(canvas, T("lighting.editor.position-x-y-z-height", "Position: X / Y / Z (height)"), 13, new(972, 188, 282, 20), theme.Muted);
                 DrawNumeric(canvas, theme, LightingProperty.PositionX);
                 DrawNumeric(canvas, theme, LightingProperty.PositionY);
                 DrawNumeric(canvas, theme, LightingProperty.PositionZ);
             }
-            Label(canvas, "Outward aim: X / Y / Z (normalized)", 13, new(972, 240, 282, 20), theme.Muted);
+            Label(canvas, T("lighting.editor.outward-aim-x-y-z-normalized", "Outward aim: X / Y / Z (normalized)"), 13, new(972, 240, 282, 20), theme.Muted);
             DrawNumeric(canvas, theme, LightingProperty.DirectionX);
             DrawNumeric(canvas, theme, LightingProperty.DirectionY);
             DrawNumeric(canvas, theme, LightingProperty.DirectionZ);
@@ -162,13 +168,13 @@ public sealed partial class LightingEditorController
         }
         else
         {
-            canvas.Text("Select a light in the list or click a spotlight marker.\n\nXY is ground. Positive Z is height.", 15, new(977, 130, 272, 290), theme.Muted);
+            canvas.Text(T("lighting.editor.select-a-light-in-the-list-or", "Select a light in the list or click a spotlight marker.\n\nXY is ground. Positive Z is height."), 15, new(977, 130, 272, 290), theme.Muted);
         }
-        Label(canvas, "GROUND SHADOW", 13, new(972, 501, 282, 20), AccentColor);
+        Label(canvas, T("lighting.editor.ground-shadow", "GROUND SHADOW"), 13, new(972, 501, 282, 20), AccentColor);
         DrawSlider(canvas, theme, LightingProperty.ShadowOpacity);
         DrawSlider(canvas, theme, LightingProperty.ShadowSoftness);
-        Label(canvas, "RGB: sRGB 0–255 • strength: relative", 12, new(972, 588, 282, 19), theme.Muted);
-        Label(canvas, "Drag sliders or click values and type.", 12, new(972, 610, 282, 19), theme.Muted);
+        Label(canvas, T("lighting.editor.rgb-srgb-0-255-strength-relative", "RGB: sRGB 0–255 • strength: relative"), 12, new(972, 588, 282, 19), theme.Muted);
+        Label(canvas, T("lighting.editor.drag-sliders-or-click-values-and-type", "Drag sliders or click values and type."), 12, new(972, 610, 282, 19), theme.Muted);
     }
 
     private void DrawNumeric(IUiCanvas canvas, UiTheme theme, LightingProperty property)
@@ -184,19 +190,7 @@ public sealed partial class LightingEditorController
     private void DrawSlider(IUiCanvas canvas, UiTheme theme, LightingProperty property)
     {
         UiRect bounds = LightingEditorLayout.Slider(property);
-        string name = property switch
-        {
-            LightingProperty.Red => "Red",
-            LightingProperty.Green => "Green",
-            LightingProperty.Blue => "Blue",
-            LightingProperty.Intensity => "Intensity",
-            LightingProperty.Range => "Range",
-            LightingProperty.InnerCone => "Inner °",
-            LightingProperty.OuterCone => "Outer °",
-            LightingProperty.ShadowOpacity => "Opacity",
-            LightingProperty.ShadowSoftness => "Softness",
-            _ => property.ToString()
-        };
+        string name = LightingPropertyLabel(property);
         UiColor color = property switch
         {
             LightingProperty.Red => AxisColors[0],
@@ -224,6 +218,20 @@ public sealed partial class LightingEditorController
         DrawNumeric(canvas, theme, property);
     }
 
+    private string LightingPropertyLabel(LightingProperty property) => property switch
+        {
+            LightingProperty.Red => T("lighting.editor.red", "Red"),
+            LightingProperty.Green => T("lighting.editor.green", "Green"),
+            LightingProperty.Blue => T("lighting.editor.blue", "Blue"),
+            LightingProperty.Intensity => T("lighting.editor.intensity", "Intensity"),
+            LightingProperty.Range => T("lighting.editor.range", "Range"),
+            LightingProperty.InnerCone => T("lighting.editor.inner", "Inner °"),
+            LightingProperty.OuterCone => T("lighting.editor.outer", "Outer °"),
+            LightingProperty.ShadowOpacity => T("lighting.editor.opacity", "Opacity"),
+            LightingProperty.ShadowSoftness => T("lighting.editor.softness", "Softness"),
+            _ => property.ToString()
+        };
+
     private void DrawSceneGuides(IUiCanvas canvas, UiTheme theme)
     {
         if (!IsDraggingLight)
@@ -234,7 +242,7 @@ public sealed partial class LightingEditorController
         {
             canvas.Line(pivotScreen.X - 11, pivotScreen.Y, pivotScreen.X + 11, pivotScreen.Y, AccentColor, 2);
             canvas.Line(pivotScreen.X, pivotScreen.Y - 11, pivotScreen.X, pivotScreen.Y + 11, AccentColor, 2);
-            Label(canvas, "scene pivot", 13, new(pivotScreen.X + 13, pivotScreen.Y + 3, 110, 22), AccentColor);
+            Label(canvas, T("lighting.editor.scene-pivot", "scene pivot"), 13, new(pivotScreen.X + 13, pivotScreen.Y + 3, 110, 22), AccentColor);
         }
         foreach (FieldLight light in Draft.Lights)
         {
@@ -317,7 +325,7 @@ public sealed partial class LightingEditorController
         }
         if (project(light.Position + light.Direction * light.Range) is { } endPoint)
         {
-            Label(canvas, "range " + light.Range.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture), 12, new(endPoint.X + 6, endPoint.Y, 140, 20), color);
+            Label(canvas, F("lighting.editor.range-0-0", "Range {0:0.##}", light.Range), 12, new(endPoint.X + 6, endPoint.Y, 140, 20), color);
         }
     }
 
@@ -333,44 +341,44 @@ public sealed partial class LightingEditorController
     {
         canvas.Fill(new(0, 0, DesignWidth, DesignHeight), new UiColor(0, 0, 0, 165));
         Panel(canvas, new(350, 92, 572, 560));
-        Label(canvas, "LIGHTING SHORTCUTS", 20, new(372, 108, 520, 28), theme.Foreground);
-        Label(canvas, CapturingShortcut is { } capture ? "Press a chord for: " + LightingShortcutSettings.Label(capture) : "Click an action to rebind. Changes are saved in user preferences.", 13, new(372, 138, 520, 20), AccentColor);
+        Label(canvas, T("lighting.editor.lighting-shortcuts", "LIGHTING SHORTCUTS"), 20, new(372, 108, 520, 28), theme.Foreground);
+        Label(canvas, CapturingShortcut is { } capture ? F("lighting.editor.press-a-chord-for-0", "Press a chord for {0}", ShortcutLabel(capture)) : T("lighting.editor.click-an-action-to-rebind-changes-are", "Click an action to rebind. Changes are saved in user preferences."), 13, new(372, 138, 520, 20), AccentColor);
         LightingEditorCommand[] commands = Enum.GetValues<LightingEditorCommand>();
         for (int index = 0; index < commands.Length; index++)
         {
             LightingEditorCommand command = commands[index];
             UiRect bounds = LightingEditorLayout.ShortcutRow(index);
-            Button(canvas, theme, bounds, LightingShortcutSettings.Label(command), CapturingShortcut == command);
-            Label(canvas, Shortcuts.Describe(command), 13, new(bounds.Right - 155, bounds.Y + 5, 150, 22), ErrorColor);
+            Button(canvas, theme, bounds, ShortcutLabel(command), CapturingShortcut == command);
+            Label(canvas, DescribeShortcut(command), 13, new(bounds.Right - 155, bounds.Y + 5, 150, 22), ErrorColor);
             if (command is not (LightingEditorCommand.OpenEditor or LightingEditorCommand.ToggleVisibility))
             {
-                Button(canvas, theme, LightingEditorLayout.ShortcutClear(index), "Clear");
+                Button(canvas, theme, LightingEditorLayout.ShortcutClear(index), T("lighting.editor.clear", "Clear"));
             }
         }
-        Button(canvas, theme, LightingEditorLayout.Defaults, "Restore defaults");
-        Button(canvas, theme, LightingEditorLayout.SettingsClose, CapturingShortcut is null ? "Done" : "Cancel capture");
+        Button(canvas, theme, LightingEditorLayout.Defaults, T("lighting.editor.restore-defaults", "Restore defaults"));
+        Button(canvas, theme, LightingEditorLayout.SettingsClose, CapturingShortcut is null ? T("lighting.editor.done", "Done") : T("lighting.editor.cancel-capture", "Cancel capture"));
     }
 
     private void DrawDiscardDialog(IUiCanvas canvas, UiTheme theme)
     {
         canvas.Fill(new(0, 0, DesignWidth, DesignHeight), new UiColor(0, 0, 0, 170));
         Panel(canvas, new(408, 270, 460, 172));
-        canvas.Text("Discard unsaved lighting changes?", 21, new(432, 291, 412, 46), theme.Foreground);
-        canvas.Text("Previous saves remain. Closing this scene editor keeps authoring enabled.", 14, new(432, 337, 412, 34), theme.Muted);
-        Button(canvas, theme, LightingEditorLayout.Discard, "Discard changes");
-        Button(canvas, theme, LightingEditorLayout.Continue, "Continue editing", true);
+        canvas.Text(T("lighting.editor.discard-unsaved-lighting-changes", "Discard unsaved lighting changes?"), 21, new(432, 291, 412, 46), theme.Foreground);
+        canvas.Text(T("lighting.editor.previous-saves-remain-closing-this-scene-editor", "Previous saves remain. Closing this scene editor keeps authoring enabled."), 14, new(432, 337, 412, 34), theme.Muted);
+        Button(canvas, theme, LightingEditorLayout.Discard, T("lighting.editor.discard-changes", "Discard changes"));
+        Button(canvas, theme, LightingEditorLayout.Continue, T("lighting.editor.continue-editing", "Continue editing"), true);
     }
 
     private void DrawColorPicker(IUiCanvas canvas, UiTheme theme)
     {
         Panel(canvas, new(600, 202, 330, 230));
-        Label(canvas, "LIGHT COLOR", 19, new(618, 218, 296, 28), theme.Foreground);
+        Label(canvas, T("lighting.editor.light-color", "Light color"), 19, new(618, 218, 296, 28), theme.Foreground);
         for (int index = 0; index < ColorPalette.Length; index++)
         {
             canvas.Fill(LightingEditorLayout.ColorChoice(index), ColorPalette[index]);
         }
-        Label(canvas, "Use RGB sliders / values for any custom color.", 12, new(618, 362, 296, 20), theme.Muted);
-        Button(canvas, theme, LightingEditorLayout.ColorClose, "Close picker");
+        Label(canvas, T("lighting.editor.use-rgb-sliders-values-for-any-custom", "Use RGB sliders / values for any custom color."), 12, new(618, 362, 296, 20), theme.Muted);
+        Button(canvas, theme, LightingEditorLayout.ColorClose, T("lighting.editor.close-picker", "Close picker"));
     }
 
     private static UiColor LightColor(FieldLight light)

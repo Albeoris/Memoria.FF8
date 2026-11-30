@@ -11,7 +11,18 @@ internal sealed partial class GameWorld
     internal PreparedFieldScene? Scene3DPreview { get; set; }
     internal bool Scene3DCompareNative { get; set; }
     internal float? Scene3DPreviewTime { get; set; }
-    internal string? Scene3DStatus { get; private set; }
+    private (string Key, string Text, object?[] Arguments)? scene3DStatus;
+    internal string? Scene3DStatus => ReadScene3DStatus((_, text, arguments) => string.Format(System.Globalization.CultureInfo.InvariantCulture, text, arguments));
+
+    internal string? ReadScene3DStatus(Func<string, string, object?[], string> format)
+    {
+        return scene3DStatus is { } status ? format(status.Key, status.Text, status.Arguments) : null;
+    }
+
+    private void SetScene3DStatus(string key, string text, params object?[] arguments)
+    {
+        scene3DStatus = (key, text, arguments);
+    }
     internal Vector2 Scene3DNativeScroll => lastLightingPresentationFrame?.Scroll.ActorOffset ?? Vector2.Zero;
 
     internal (float Rms, float Maximum) MeasureScene3DReprojection(IReadOnlyList<FieldSceneLandmark> points, Matrix4x4 placement)
@@ -42,7 +53,7 @@ internal sealed partial class GameWorld
         renderer!.CustomSceneInstances = [];
         renderer.CustomSceneCamera = null;
         renderer.CustomSceneOwnsNativeShadows = false;
-        Scene3DStatus = null;
+        scene3DStatus = null;
         if (Scene3DCompareNative || Field is not { } current || session.State.Scene != Runtime.SceneKind.Field)
         {
             return null;
@@ -62,7 +73,7 @@ internal sealed partial class GameWorld
         }
         if (backend is null)
         {
-            Scene3DStatus = "3D field scenes require the GPU triangle renderer. Native field presentation is active.";
+            SetScene3DStatus("scene3d.text.requires-gpu", "3D field scenes require the GPU triangle renderer. Native field presentation is active.");
             return null;
         }
 
@@ -74,14 +85,14 @@ internal sealed partial class GameWorld
             if (view.Background == FieldSceneBackgroundMode.Replace && current.Background.Any(tile => tile.AnimationId != 255 && !view.CoversNativeModule(tile.AnimationId)) ||
                 view.Background == FieldSceneBackgroundMode.SelectedModules && view.ReplacedModules!.Any(module => !current.Background.Any(tile => tile.AnimationId == module)))
             {
-                Scene3DStatus = $"Package '{resolved.Scene.PackageId}', view '{view.Id}' has incomplete native background coverage.";
+                SetScene3DStatus("scene3d.text.uncovered-background", "Package '{0}', view '{1}' has incomplete native background coverage.", resolved.Scene.PackageId, view.Id);
                 continue;
             }
             if (view.Projection == FieldSceneProjection.Authored && inspectionCamera is null)
             {
                 if (frame.FieldParticleSprites is { Count: > 0 })
                 {
-                    Scene3DStatus = $"Package '{resolved.Scene.PackageId}', view '{view.Id}' has a native screen-space effect incompatible with its authored camera.";
+                    SetScene3DStatus("scene3d.text.native-screen-effect", "Package '{0}', view '{1}' has a native screen-space effect incompatible with its authored camera.", resolved.Scene.PackageId, view.Id);
                     continue;
                 }
                 FieldSceneInstance owner = view.Instances.Single(instance => instance.Id == view.CameraInstance);
@@ -89,14 +100,14 @@ internal sealed partial class GameWorld
                 FieldSceneCamera? camera = asset.Cameras.FirstOrDefault(candidate => candidate.Id == view.CameraId);
                 if (camera is null)
                 {
-                    Scene3DStatus = $"View '{view.Id}' needs its imported camera remapped.";
+                    SetScene3DStatus("scene3d.text.remap-camera", "View '{0}' needs its imported camera remapped.", view.Id);
                     continue;
                 }
                 (int cameraAnimation, float cameraTime) = SampleScene3DPlayback(owner, asset, elapsed);
                 Matrix4x4 cameraToField = asset.SampleTransforms(cameraAnimation, cameraTime)[camera.Node] * FieldSceneDocuments.Matrix(owner.AssetToField);
                 if (!Matrix4x4.Decompose(cameraToField, out Vector3 scale, out Quaternion rotation, out Vector3 origin) || scale.X <= 0 || MathF.Abs(scale.X - scale.Y) > scale.X * 0.001f || MathF.Abs(scale.X - scale.Z) > scale.X * 0.001f || !Matrix4x4.Invert(Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.CreateTranslation(origin), out Matrix4x4 fieldToCamera))
                 {
-                    Scene3DStatus = $"Package '{resolved.Scene.PackageId}', camera '{camera.Id}' needs a positive uniform scale without shear.";
+                    SetScene3DStatus("scene3d.text.camera-scale", "Package '{0}', camera '{1}' needs a positive uniform scale without shear.", resolved.Scene.PackageId, camera.Id);
                     continue;
                 }
                 renderer.CustomSceneCamera = new(fieldToCamera * Matrix4x4.CreateScale(1, -1, -1), camera.Orthographic, camera.Orthographic ? scale.X * camera.YMagnitude : MathF.Tan(camera.VerticalFieldOfView / 2), camera.AspectRatio, scale.X * camera.NearPlane, camera.FarPlane * scale.X)
@@ -136,9 +147,9 @@ internal sealed partial class GameWorld
         }
         renderer.CustomSceneInstances = instances;
         renderer.CustomSceneOwnsNativeShadows = replacement?.Background == FieldSceneBackgroundMode.Replace;
-        if (Scene3DStatus is null && instances.Count > 0)
+        if (scene3DStatus is null && instances.Count > 0)
         {
-            Scene3DStatus = $"{instances.Count} 3D scene instance(s), camera slot {frame.CameraIndex}";
+            SetScene3DStatus("scene3d.text.instance-count", "3D scene instances: {0} · Camera slot {1}", instances.Count, frame.CameraIndex);
         }
         if (!ReferenceEquals(customSceneReplacement, replacement))
         {

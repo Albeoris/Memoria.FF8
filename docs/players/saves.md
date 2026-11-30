@@ -35,7 +35,7 @@ Default keyboard bindings are:
 | F6 | Save menu |
 | F10 | Load menu |
 
-Quick Save keeps nine snapshots by default. **Config → Gameplay → Exploration and saving → Quick saves to keep** edits the shared retention limit (at least one). Adjusting the draft leaves files unchanged. Choose Save to review the exact number of older quick saves that would be removed, then confirm deletion. Cancel preserves both the saved limit and files. Increasing the limit, or reducing it without removing files, needs no deletion confirmation. The accepted limit is saved before cleanup; a cleanup failure reports what was removed and what remains while the new limit stays saved. The next quick save applies that limit. Manual slots and explicit checkpoints are preserved. Quick Load opens a picker containing quick saves and autosaves, newest first, with the newest selected each time. Up/Down selects a save, PageUp/PageDown changes page, Confirm loads and Cancel closes.
+Quick Save keeps nine snapshots by default. **Settings → Saves → Quick saves to keep** edits the shared retention limit (at least one). Adjusting the draft leaves files unchanged. Choose Save to review the exact number of older quick saves that would be removed, then confirm deletion. Cancel preserves both the saved limit and files. Increasing the limit, or reducing it without removing files, needs no deletion confirmation. The accepted limit is saved before cleanup; a cleanup failure reports what was removed and what remains while the new limit stays saved. The next quick save applies that limit. Manual slots and explicit checkpoints are preserved. Quick Load opens a picker containing quick saves and autosaves, newest first, with the newest selected each time. Up/Down selects a save, PageUp/PageDown changes page, Confirm loads and Cancel closes.
 
 **Autosaves** are enabled by default. The game requests a save on location entry and every ten minutes of play. It keeps three of each kind by default and rotates each kind independently on its next successful save. The settings are under **Exploration and saving**, alongside Quick Save in FFVIII Config and in the FFVII Config menu. Set the interval to zero to disable timed autosaves. Only one request waits for a Quick Save boundary. Further triggers leave that request in place, even across location changes. Writing an autosave has no on-screen notification. Both load shortcuts list autosaves alongside quick saves.
 
@@ -118,7 +118,7 @@ Developer entry points are [GameState](../../src/Memoria.FF8.Runtime/GameState.c
 
 ## Card Mod once
 
-**Card Mod once** defaults to **Off**. Enable it before **Begin** in New Game, or under **Config → Gameplay → Exploration and saving**. Each save keeps its own setting; Title changes the default for future games.
+**Card Mod once** defaults to **Off**. Enable it before **Begin** in New Game, or under **Settings → Game & Battle → Weapons and items**. Each save keeps its own setting; Title changes the default for future games.
 
 When enabled, Card Mod produces one normal recipe batch per unique card ID during the entire game and keeps the cards. You still need the learned ability, the recipe's normal card quantity and room for the complete item result. Extra copies do not grant extra conversions.
 
@@ -128,7 +128,7 @@ The enabled option or any recorded conversion requires a Memoria save slot. Orig
 
 ## Weapon upgrade restrictions
 
-**Weapon magazine required** and **Weapon upgrade order** default to **Off**. Enable either before **Begin** in New Game or under **Config → Gameplay → Exploration and saving**. The choices are stored in each game; Title sets defaults for future games. Hardcore enables and locks both.
+**Weapon magazine required** and **Weapon upgrade order** default to **Off**. Enable either before **Begin** in New Game or under **Settings → Game & Battle → Weapons and items**. The choices are stored in each game; Title sets defaults for future games. Hardcore enables and locks both.
 
 The magazine restriction uses the same saved known-recipe flag that normally makes a weapon visible without enough materials. While enabled, materials alone cannot discover or unlock a recipe. Recipes already discovered before enabling the restriction remain known.
 

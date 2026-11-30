@@ -22,8 +22,9 @@ public sealed record BattleDebugCatalog
 public sealed class BattleDebugController
 {
     internal Func<string, string, string>? LocalizeText { get; set; }
+    internal Func<string?>? InterfaceLanguage { get; set; }
 
-    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original);
+    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original, InterfaceLanguage?.Invoke());
 
     internal string FormatSystemText(string id, string original, params object?[] arguments) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(SystemText(id, original), original, arguments);
 
@@ -41,6 +42,9 @@ public sealed class BattleDebugController
     private readonly List<BattleCombatantDefinition> party;
     private readonly List<BattleCombatantDefinition> enemies;
     private readonly UiView view;
+    private readonly UiSettingsWorkspace workspace;
+    private static readonly string[] Panels = ["Scenario", "Participants", "Presets"];
+    private static readonly string[] Groups = ["Identity", "Vitals and stats", "Equipment and abilities", "Status effects"];
     private readonly List<BattleDebugRow> rows = [];
     private int? stageId;
     private int presetSlot;
@@ -58,9 +62,20 @@ public sealed class BattleDebugController
         party = this.initial.Combatants.Where(actor => actor.IsPlayer).ToList();
         enemies = this.initial.Combatants.Where(actor => !actor.IsPlayer).ToList();
         Mode = mode;
-        view = new UiView(new BattleDebugElement(this)) { DesignWidth = 960, DesignHeight = 672, Cancel = () => Navigate(MenuInput.Cancel) };
+        workspace = new UiSettingsWorkspace
+        {
+            Navigation = new BattleDebugElement(this, BattleDebugRegion.Navigation),
+            Content = new BattleDebugElement(this, BattleDebugRegion.Content),
+            Inspector = new BattleDebugElement(this, BattleDebugRegion.Inspector),
+            Header = new BattleDebugElement(this, BattleDebugRegion.Header),
+            Footer = new BattleDebugElement(this, BattleDebugRegion.Footer)
+        };
+        UiPanel root = new() { Padding = 18, DrawBackground = false };
+        root.Children.Add(workspace);
+        view = new UiView(root) { DesignWidth = 1280, DesignHeight = 720, ViewportMode = UiViewportMode.Expand, Cancel = () => Navigate(MenuInput.Cancel) };
         RebuildRows();
-        view.Resize(960, 672);
+        SelectedIndex = FirstEditableRow();
+        view.Resize(1280, 720);
     }
 
     public BattleAtbMode Mode { get; private set; }
@@ -82,23 +97,27 @@ public sealed class BattleDebugController
     {
         messageText = text;
     }
-    internal IReadOnlyList<BattleDebugRow> Rows => rows.Select(row => row with { Label = row.ReadLabel?.Invoke() ?? row.Label, Value = row.ReadValue?.Invoke() ?? row.Value, Help = row.ReadHelp?.Invoke() ?? row.Help }).ToArray();
+    internal IReadOnlyList<BattleDebugRow> Rows => rows.Select(row => row with { ConfirmOnly = !row.CanAdjust, Label = row.ReadLabel?.Invoke() ?? row.Label, Value = row.ReadValue?.Invoke() ?? row.Value, Help = row.ReadHelp?.Invoke() ?? row.Help }).ToArray();
     internal string PageTitle => actorKey is null ? PanelLabel : FormatSystemText("debug.page.actor", "Participants · {0} · {1}", displayActorKey?.Invoke() ?? actorKey, ActorGroupLabel);
-    private string PanelLabel => panel switch
+    internal string PanelLabel => ReadPanelLabel(panel);
+
+    private string ReadPanelLabel(string name) => name switch
     {
         "Scenario" => SystemText("debug.page.scenario", "Scenario"),
         "Participants" => SystemText("debug.page.participants", "Participants"),
         "Presets" => SystemText("debug.page.presets", "Presets"),
-        _ => panel
+        _ => name
     };
 
-    private string ActorGroupLabel => actorGroup switch
+    private string ActorGroupLabel => ReadGroupLabel(actorGroup);
+
+    private string ReadGroupLabel(string name) => name switch
     {
         "Identity" => SystemText("debug.group.identity", "Identity"),
         "Vitals and stats" => SystemText("debug.group.vitals", "Vitals and stats"),
         "Equipment and abilities" => SystemText("debug.group.equipment", "Equipment and abilities"),
         "Status effects" => SystemText("debug.group.status", "Status effects"),
-        _ => actorGroup
+        _ => name
     };
 
     private string AbilityLabel(BattleAbility ability) => ability switch
@@ -127,6 +146,109 @@ public sealed class BattleDebugController
 
     private string DisplayActorPrefix(bool player, int index) => FormatSystemText("debug.actor.prefix", "{0} · ", DisplayActorKey(player, index));
 
+    internal float TextScale
+    {
+        get => workspace.TextScale;
+        set
+        {
+            if (workspace.TextScale != value)
+            {
+                workspace.TextScale = value;
+                view.InvalidateLayout();
+            }
+        }
+    }
+
+    internal int Revision { get; private set; }
+
+    internal int ActivePanel => Array.IndexOf(Panels, panel);
+    internal int ActiveGroup => Array.IndexOf(Groups, actorGroup);
+    internal bool IsEditingActor => actorKey is not null;
+    internal bool IsNavigationOpen => workspace.NavigationOpen;
+    internal bool IsInspectorOpen => workspace.InspectorOpen;
+
+    internal void ShowNavigation()
+    {
+        workspace.InspectorOpen = false;
+        workspace.NavigationOpen = true;
+        Revision++;
+    }
+
+    internal void HideNavigation()
+    {
+        workspace.NavigationOpen = false;
+        Revision++;
+    }
+
+    internal void ShowInspector()
+    {
+        workspace.NavigationOpen = false;
+        workspace.InspectorOpen = !workspace.InspectorOpen;
+        Revision++;
+    }
+    internal bool IsEditingPresets => panel == "Presets";
+    internal bool IsEditingParticipants => panel == "Participants";
+    internal int PresetSlot => presetSlot;
+    internal string[] PanelLabels => Panels.Select(ReadPanelLabel).ToArray();
+    internal string[] GroupLabels => Groups.Select(ReadGroupLabel).ToArray();
+    internal string[] PresetLabels => Enumerable.Range(0, 3).Select(slot => FormatSystemText("debug.preset.summary", "{0} · {1}", slot + 1, presets.Read(slot) is null ? SystemText("debug.preset.empty", "Empty") : SystemText("debug.preset.saved", "Saved"))).ToArray();
+    internal BattleCombatantDefinition? PreviewActor => FindPreviewActor(party, enemies);
+
+    internal BattleCombatantDefinition? OpeningPreviewActor => FindPreviewActor(defaults.Combatants.Where(actor => actor.IsPlayer), defaults.Combatants.Where(actor => !actor.IsPlayer));
+
+    private BattleCombatantDefinition? FindPreviewActor(IEnumerable<BattleCombatantDefinition> allies, IEnumerable<BattleCombatantDefinition> opponents)
+    {
+        if (panel != "Participants" || (actorKey ?? rows.ElementAtOrDefault(SelectedIndex)?.Label) is not { } key)
+        {
+            return null;
+        }
+        return allies.Where((_, index) => DisplayActorId(true, index) == key).FirstOrDefault() ??
+            opponents.Where((_, index) => DisplayActorId(false, index) == key).FirstOrDefault();
+    }
+
+    internal int[] VisibleRowIndices => Enumerable.Range(0, rows.Count)
+        .Where(index => rows[index].Label is not ("Editor panel" or "Actor details" or "Preset slot" or "Start scenario" or "Return"))
+        .Concat([0, rows.Count - 1]).ToArray();
+
+    internal void OpenPanel(int index)
+    {
+        panel = Panels[Math.Clamp(index, 0, Panels.Length - 1)];
+        actorKey = null;
+        workspace.NavigationOpen = false;
+        RebuildRows();
+        SelectedIndex = FirstEditableRow();
+        SoundRequested?.Invoke(MenuSound.Move);
+    }
+
+    internal void OpenGroup(int index)
+    {
+        actorGroup = Groups[Math.Clamp(index, 0, Groups.Length - 1)];
+        RebuildRows();
+        SelectedIndex = FirstEditableRow();
+        SoundRequested?.Invoke(MenuSound.Move);
+    }
+
+    internal void ChoosePreset(int index)
+    {
+        presetSlot = Math.Clamp(index, 0, 2);
+        RebuildRows();
+        SoundRequested?.Invoke(MenuSound.Move);
+    }
+
+    internal string DisplayRowLabel(string label)
+    {
+        if (actorKey is null || displayActorKey is null)
+        {
+            return label;
+        }
+        string prefix = FormatSystemText("debug.actor.prefix", "{0} · ", displayActorKey());
+        return label.StartsWith(prefix, StringComparison.Ordinal) ? label[prefix.Length..] : label;
+    }
+
+    private int FirstEditableRow() => VisibleRowIndices[0];
+
+    private static string DisplayActorId(bool player, int index) => $"{(player ? "Party" : "Enemy")} {index + 1}";
+
     public BattleDefinition Definition => initial with { Name = "Debug battle", StageId = stageId, Combatants = [.. party.Select((actor, index) => actor with { Id = $"party-{index}", IsPlayer = true }), .. enemies.Select((actor, index) => actor with { Id = $"enemy-{index}", IsPlayer = false })] };
 
     public static BattleDefinition InitializeParty(BattleDefinition scenario, IReadOnlyList<BattleCombatantDefinition> currentParty, BattleSession? currentBattle = null)
@@ -148,13 +270,61 @@ public sealed class BattleDebugController
 
     public UiView BuildView()
     {
+        bool changed = false;
+        foreach (BattleDebugElement element in new[] { workspace.Navigation, workspace.Content, workspace.Inspector, workspace.Header, workspace.Footer }.OfType<BattleDebugElement>())
+        {
+            changed |= element.Refresh();
+        }
+        if (changed)
+        {
+            view.InvalidateLayout();
+            _ = view.FocusedElement;
+            if (!(workspace.CompactNavigation && workspace.NavigationOpen || workspace.CompactInspector && workspace.InspectorOpen))
+            {
+                view.Focus(((BattleDebugElement)workspace.Content).FocusedRow());
+            }
+        }
         return view;
     }
 
     public void Navigate(MenuInput input)
     {
-        if (input == MenuInput.Cancel)
+        if (input == MenuInput.Tab)
         {
+            OpenPanel((ActivePanel + 1) % Panels.Length);
+        }
+        else if (input is MenuInput.PageLeft or MenuInput.PageRight)
+        {
+            int direction = input == MenuInput.PageLeft ? -1 : 1;
+            if (IsEditingActor)
+            {
+                OpenGroup((ActiveGroup + direction + Groups.Length) % Groups.Length);
+            }
+            else if (IsEditingPresets)
+            {
+                ChoosePreset((PresetSlot + direction + 3) % 3);
+            }
+            else
+            {
+                OpenPanel((ActivePanel + direction + Panels.Length) % Panels.Length);
+            }
+        }
+        else if (input == MenuInput.Alternate)
+        {
+            ShowInspector();
+        }
+        else if (input == MenuInput.Cancel)
+        {
+            if (workspace.InspectorOpen)
+            {
+                ShowInspector();
+                return;
+            }
+            if (workspace.NavigationOpen)
+            {
+                HideNavigation();
+                return;
+            }
             if (actorKey is not null)
             {
                 actorKey = null;
@@ -168,11 +338,32 @@ public sealed class BattleDebugController
         }
         else if (input is MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown)
         {
+            if (workspace.InspectorOpen)
+            {
+                ((BattleDebugElement)workspace.Inspector).ScrollInspector(input);
+                return;
+            }
+            if (workspace.NavigationOpen)
+            {
+                BuildView().Key(input is MenuInput.Up or MenuInput.PageUp ? UiKey.Up : UiKey.Down);
+                return;
+            }
             int step = input is MenuInput.PageUp or MenuInput.PageDown ? 12 : 1;
-            Select(SelectedIndex + (input is MenuInput.Up or MenuInput.PageUp ? -step : step), false);
+            int[] visible = VisibleRowIndices;
+            int current = Math.Max(0, Array.IndexOf(visible, SelectedIndex));
+            int next = Math.Clamp(current + (input is MenuInput.Up or MenuInput.PageUp ? -step : step), 0, visible.Length - 1);
+            Select(visible[next], false);
         }
         else if (input is MenuInput.Left or MenuInput.Right or MenuInput.Confirm)
         {
+            if (workspace.NavigationOpen || workspace.InspectorOpen)
+            {
+                if (input == MenuInput.Confirm)
+                {
+                    BuildView().Key(UiKey.Confirm);
+                }
+                return;
+            }
             Adjust(input == MenuInput.Left ? -1 : 1, input == MenuInput.Confirm);
         }
     }
@@ -183,6 +374,7 @@ public sealed class BattleDebugController
         if (SelectedIndex != next)
         {
             SoundRequested?.Invoke(MenuSound.Move);
+            Revision++;
         }
         SelectedIndex = next;
         if (adjust)
@@ -214,10 +406,11 @@ public sealed class BattleDebugController
     private void Adjust(int direction, bool toggleDetails = true)
     {
         BattleDebugRow selected = rows[SelectedIndex];
-        if (!toggleDetails && selected.Label is "Start scenario" or "Save preset" or "Load preset" or "Current party + last enemy" or "Return")
+        if (selected.ReadOnly || !toggleDetails && (!selected.CanAdjust || selected.ToggleValue == (direction > 0)))
         {
             return;
         }
+        string? previousActor = actorKey;
         try
         {
             selected.Adjust(direction);
@@ -232,17 +425,17 @@ public sealed class BattleDebugController
             Console.Error.WriteLine(error);
         }
         RebuildRows();
-        SelectedIndex = Math.Clamp(SelectedIndex, 0, rows.Count - 1);
+        SelectedIndex = previousActor is null && actorKey is not null ? FirstEditableRow() : Math.Clamp(SelectedIndex, 0, rows.Count - 1);
     }
 
     private void RebuildRows()
     {
+        Revision++;
         rows.Clear();
         rows.Add(new("Start scenario", "Start", "Create a fresh battle from this scenario. Existing game state is preserved.", _ => Start()) { ReadLabel = () => SystemText("debug.rebuildrows.label.start.scenario", "Start scenario"), ReadValue = () => SystemText("debug.rebuildrows.value.start", "Start"), ReadHelp = () => SystemText("debug.rebuildrows.help.create.a.fresh.battle.from.this.scenario.existing", "Create a fresh battle from this scenario. Existing game state is preserved.") });
         rows.Add(new("Editor panel", panel, "Choose Scenario, Participants or Presets. All edits belong only to this laboratory scenario.", direction =>
         {
-            string[] panels = ["Scenario", "Participants", "Presets"];
-            panel = panels[(Array.IndexOf(panels, panel) + direction + panels.Length) % panels.Length];
+            panel = Panels[(ActivePanel + direction + Panels.Length) % Panels.Length];
             actorKey = null;
         }) { ReadLabel = () => SystemText("debug.rebuildrows.label.editor.panel", "Editor panel"), ReadValue = () => PanelLabel, ReadHelp = () => SystemText("debug.rebuildrows.help.choose.scenario.participants.or.presets.all.edits.belong", "Choose Scenario, Participants or Presets. All edits belong only to this laboratory scenario.") });
         if (panel == "Presets")
@@ -286,7 +479,7 @@ public sealed class BattleDebugController
                 }
                 int current = Array.IndexOf(catalog.StageIds, stageId ?? -1);
                 stageId = catalog.StageIds[(Math.Max(0, current) + direction + catalog.StageIds.Length) % catalog.StageIds.Length];
-            }) { ReadLabel = () => SystemText("debug.rebuildrows.label.battle.stage", "Battle stage"), ReadValue = () => stageId?.ToString() ?? "None", ReadHelp = () => SystemText("debug.rebuildrows.help.cycle.installed.battle.stage.identities", "Cycle installed battle stage identities.") });
+            }) { ReadLabel = () => SystemText("debug.rebuildrows.label.battle.stage", "Battle stage"), ReadValue = () => stageId?.ToString() ?? SystemText("debug.addactor.value.none", "None"), ReadHelp = () => SystemText("debug.rebuildrows.help.cycle.installed.battle.stage.identities", "Cycle installed battle stage identities.") });
             AddCount("Party members", party, catalog.Players, true, 3, readLabel: () => SystemText("debug.actor.label.party.members", "Party members"));
             AddCount("Enemies", enemies, catalog.Enemies, false, 8, readLabel: () => SystemText("debug.actor.label.enemies", "Enemies"));
         }
@@ -350,7 +543,7 @@ public sealed class BattleDebugController
     private void AddActor(List<BattleCombatantDefinition> actors, int index, BattleCombatantDefinition[] choices, string side)
     {
         BattleCombatantDefinition actor = actors[index];
-        string key = $"{side} {index + 1}";
+        string key = DisplayActorId(actor.IsPlayer, index);
         if (actorKey is null)
         {
             rows.Add(new(key, actor.Name, $"{actor.Name} · HP {actor.CurrentHp}/{actor.MaximumHp}. Open Identity, Vitals and stats, Equipment and abilities, or Status effects.", _ =>
@@ -359,7 +552,7 @@ public sealed class BattleDebugController
                 actorKey = key;
                 displayActorKey = () => DisplayActorKey(actor.IsPlayer, index);
                 actorGroup = "Identity";
-            }) { ReadLabel = () => DisplayActorKey(actor.IsPlayer, index), ReadValue = () => actor.Name, ReadHelp = () => FormatSystemText("debug.addactor.help.0.hp.1.2.open.identity.vitals.and", "{0} \u00B7 HP {1}/{2}. Open Identity, Vitals and stats, Equipment and abilities, or Status effects.", actor.Name, actor.CurrentHp, actor.MaximumHp) });
+            }) { ConfirmOnly = true, ReadLabel = () => DisplayActorKey(actor.IsPlayer, index), ReadValue = () => actor.Name, ReadHelp = () => FormatSystemText("debug.addactor.help.0.hp.1.2.open.identity.vitals.and", "{0} \u00B7 HP {1}/{2}. Open Identity, Vitals and stats, Equipment and abilities, or Status effects.", actor.Name, actor.CurrentHp, actor.MaximumHp) });
             return;
         }
         if (actorKey != key)
@@ -368,8 +561,7 @@ public sealed class BattleDebugController
         }
         rows.Add(new("Actor details", actorGroup, "Choose a group for this actor. Back returns to the compact participants list.", direction =>
         {
-            string[] groups = ["Identity", "Vitals and stats", "Equipment and abilities", "Status effects"];
-            actorGroup = groups[(Array.IndexOf(groups, actorGroup) + direction + groups.Length) % groups.Length];
+            actorGroup = Groups[(ActiveGroup + direction + Groups.Length) % Groups.Length];
         }) { ReadLabel = () => SystemText("debug.addactor.label.actor.details", "Actor details"), ReadValue = () => ActorGroupLabel, ReadHelp = () => SystemText("debug.addactor.help.choose.a.group.for.this.actor.back.returns", "Choose a group for this actor. Back returns to the compact participants list.") });
         int firstDetail = rows.Count;
         string prefix = $"{side} {index + 1} · ";
@@ -398,7 +590,7 @@ public sealed class BattleDebugController
             }) { ReadLabel = () => FormatSystemText("debug.addactor.label.0.costume", "{0}Costume", DisplayActorPrefix(actor.IsPlayer, index)), ReadValue = () => actor.Costume.ToString(), ReadHelp = () => SystemText("debug.addactor.help.cycle.installed.costume.indices.for.this.character.these", "Cycle installed costume indices for this character. These indices identify asset choices, without inferring native save mappings.") });
         }
         AddNumber(prefix + "Maximum HP", actor.MaximumHp, 10, 9999, 10, value => actors[index] = actors[index] with { MaximumHp = value, CurrentHp = Math.Min(actors[index].CurrentHp, value) }, readLabel: () => FormatSystemText("debug.actor.label.0.maximum.hp", "{0}Maximum HP", DisplayActorPrefix(actor.IsPlayer, index)));
-        AddNumber(prefix + "Current HP", actor.CurrentHp, 1, actor.MaximumHp, 10, value => actors[index] = actors[index] with { CurrentHp = value }, readLabel: () => FormatSystemText("debug.actor.label.0.current.hp", "{0}Current HP", DisplayActorPrefix(actor.IsPlayer, index)));
+        AddNumber(prefix + "Current HP", actor.CurrentHp, 1, actor.MaximumHp, 10, value => actors[index] = actors[index] with { CurrentHp = value }, readLabel: () => FormatSystemText("debug.actor.label.starting-hp", "{0}HP at battle start", DisplayActorPrefix(actor.IsPlayer, index)));
         AddNumber(prefix + "Speed", actor.Speed, 1, 255, 5, value => actors[index] = actors[index] with { Speed = value }, readLabel: () => FormatSystemText("debug.actor.label.0.speed", "{0}Speed", DisplayActorPrefix(actor.IsPlayer, index)));
         AddNumber(prefix + "Attack", actor.Attack, 1, 255, 5, value => actors[index] = actors[index] with { Attack = value }, readLabel: () => FormatSystemText("debug.actor.label.0.attack", "{0}Attack", DisplayActorPrefix(actor.IsPlayer, index)));
         AddNumber(prefix + "Defense", actor.Defense, 0, 255, 5, value => actors[index] = actors[index] with { Defense = value }, readLabel: () => FormatSystemText("debug.actor.label.0.defense", "{0}Defense", DisplayActorPrefix(actor.IsPlayer, index)));
@@ -431,19 +623,30 @@ public sealed class BattleDebugController
                 {
                     actors[index] = actor with { WeaponId = weapon?.Id, WeaponName = weapon?.Name };
                 }
-            }) { ReadLabel = () => FormatSystemText("debug.addactor.label.0.weapon", "{0}Weapon", DisplayActorPrefix(actor.IsPlayer, index)), ReadValue = () => actor.WeaponName ?? actor.WeaponId?.ToString() ?? "None", ReadHelp = () => SystemText("debug.addactor.help.choose.a.weapon.for.this.character.adjust.attack", "Choose an effective weapon and combat style for this isolated scenario. Native initialized actors use the weapon contributions while retaining recipient stats.") });
+            }) { ReadLabel = () => FormatSystemText("debug.addactor.label.0.weapon", "{0}Weapon", DisplayActorPrefix(actor.IsPlayer, index)), ReadValue = () => actor.WeaponName ?? actor.WeaponId?.ToString() ?? SystemText("debug.addactor.value.none", "None"), ReadHelp = () => SystemText("debug.addactor.help.choose.a.weapon.for.this.character.adjust.attack", "Choose an effective weapon and combat style for this isolated scenario. Native initialized actors use the weapon contributions while retaining recipient stats.") });
         }
         if (actor.IsPlayer && catalog.LimitFamilies.Length > 0)
         {
             BattleNativeLimitFamilyDefinition[] assigned = actor.NativeLimitFamilies ?? catalog.LimitFamilies.Where(entry => BattleLimitFamilyRules.NativeFamilies(actor.ModelId).Contains(entry.Family)).ToArray();
-            rows.Add(new(prefix + "Remove all Limits", "Stage empty set", "Laboratory only. Keeps learned progress and the live playthrough unchanged.", _ => actors[index] = actor with { NativeLimitFamilies = [] }));
+            rows.Add(new(prefix + "Remove all Limits", "", "", _ => actors[index] = actor with { NativeLimitFamilies = [] })
+            {
+                ConfirmOnly = true,
+                ReadLabel = () => SystemText("debug.laboratory.clear-limits", "Clear assigned limit families"),
+                ReadHelp = () => SystemText("debug.laboratory.clear-limits.help", "Clear the limit families for this scenario participant. Learned progress is preserved.")
+            });
             foreach (BattleNativeLimitFamilyDefinition family in catalog.LimitFamilies)
             {
                 bool enabled = assigned.Any(entry => entry.Family == family.Family);
                 rows.Add(new(prefix + "Limit: " + BattleLoadoutLabels.Family(family.Family, LocalizeText), enabled ? "Assigned" : "Absent", "Toggle this family in the isolated scenario. Native unlock and weapon requirements still apply.", _ =>
                 {
                     actors[index] = actor with { NativeLimitFamilies = enabled ? assigned.Where(entry => entry.Family != family.Family).ToArray() : [.. assigned, family] };
-                }));
+                })
+                {
+                    ToggleValue = enabled,
+                    ReadLabel = () => FormatSystemText("debug.laboratory.limit-family", "Limit family · {0}", BattleLoadoutLabels.Family(family.Family, LocalizeText)),
+                    ReadValue = () => enabled ? SystemText("debug.addactor.value.on", "On") : SystemText("debug.addactor.value.off", "Off"),
+                    ReadHelp = () => SystemText("debug.laboratory.limit-family.help", "Toggle this family in the isolated scenario. Native unlock and weapon requirements still apply.")
+                });
             }
             foreach (BattleNativeLimitFamilyDefinition family in assigned)
             {
@@ -454,7 +657,11 @@ public sealed class BattleDebugController
                     BattleNativeLimitFamilyDefinition[] reordered = assigned.ToArray();
                     (reordered[source], reordered[target]) = (reordered[target], reordered[source]);
                     actors[index] = actor with { NativeLimitFamilies = reordered };
-                }));
+                })
+                {
+                    ReadLabel = () => FormatSystemText("debug.laboratory.limit-order", "Limit order · {0}", BattleLoadoutLabels.Family(family.Family, LocalizeText)),
+                    ReadHelp = () => SystemText("debug.laboratory.limit-order.help", "Change this family’s position in the scenario’s Limit Break menu.")
+                });
             }
         }
         rows.Add(new(prefix + "Equipment", actor.EquipmentIds.Length == 0 ? "None" : string.Join(", ", actor.EquipmentIds.Select(id => catalog.Equipment.FirstOrDefault(item => item.Id == id)?.Name ?? id.ToString())), "Select scenario equipment metadata. Adjust battle statistics explicitly above.", direction =>
@@ -473,7 +680,7 @@ public sealed class BattleDebugController
                 {
                     actors[index] = actor with { Abilities = enabled ? actor.Abilities.Where(item => item != selected).ToArray() : [.. actor.Abilities, selected] };
                 }
-            }) { ReadLabel = () => FormatSystemText("debug.addactor.label.0.ability.1", "{0}Ability: {1}", DisplayActorPrefix(actor.IsPlayer, index), AbilityLabel(ability)), ReadValue = () => enabled ? SystemText("debug.addactor.value.on", "On") : SystemText("debug.addactor.value.off", "Off"), ReadHelp = () => ability == BattleAbility.Attack ? SystemText("debug.addactor.help.attack.is.required.by.this.battle.dispatcher", "Attack is required by this battle dispatcher.") : SystemText("debug.addactor.help.toggle.this.explicit.scenario.command.magic.and.item", "Toggle this explicit scenario command. Magic and Item require owned stock; GF requires junction and availability.") });
+            }) { ToggleValue = enabled, ReadOnly = ability == BattleAbility.Attack, ReadLabel = () => FormatSystemText("debug.addactor.label.0.ability.1", "{0}Ability: {1}", DisplayActorPrefix(actor.IsPlayer, index), AbilityLabel(ability)), ReadValue = () => enabled ? SystemText("debug.addactor.value.on", "On") : SystemText("debug.addactor.value.off", "Off"), ReadHelp = () => ability == BattleAbility.Attack ? SystemText("debug.addactor.help.attack.is.required.by.this.battle.dispatcher", "Attack is required by this battle dispatcher.") : SystemText("debug.addactor.help.toggle.this.explicit.scenario.command.magic.and.item", "Toggle this explicit scenario command. Magic and Item require owned stock; GF requires junction and availability.") });
         }
         AddStatus(BattleStatusKind.Poison, 2, 0);
         AddStatus(BattleStatusKind.Regen, 0, 16);
@@ -491,7 +698,7 @@ public sealed class BattleDebugController
                 ushort saved = (ushort)(actor.NativeStatus0 ^ savedMask);
                 uint battle = actor.NativeStatus1 ^ battleMask;
                 actors[index] = actor with { NativeStatus0 = saved, NativeStatus1 = battle };
-            }) { ReadLabel = () => DisplayActorPrefix(actor.IsPlayer, index) + StatusLabel(kind), ReadValue = () => enabled ? SystemText("debug.addactor.value.on", "On") : SystemText("debug.addactor.value.off", "Off"), ReadHelp = () => SystemText("debug.addactor.help.set.the.actors.starting.battle.status", "Set the actor's starting battle status.") });
+            }) { ToggleValue = enabled, ReadLabel = () => DisplayActorPrefix(actor.IsPlayer, index) + StatusLabel(kind), ReadValue = () => enabled ? SystemText("debug.addactor.value.on", "On") : SystemText("debug.addactor.value.off", "Off"), ReadHelp = () => SystemText("debug.addactor.help.set.the.actors.starting.battle.status", "Set the actor's starting battle status.") });
         }
     }
 
@@ -508,7 +715,7 @@ public sealed class BattleDebugController
 
     private void AddNumber(string label, int value, int min, int max, int step, Action<int> apply, Func<string>? readLabel = null)
     {
-        rows.Add(new(label, value.ToString(), "Adjust the explicit debug scenario value.", direction => apply(Math.Clamp(value + direction * step, min, max))) { ReadLabel = () => readLabel?.Invoke() ?? label, ReadValue = () => value.ToString(), ReadHelp = () => SystemText("debug.addnumber.help.adjust.the.explicit.debug.scenario.value", "Adjust the explicit debug scenario value.") });
+        rows.Add(new(label, value.ToString(), "Adjust the explicit debug scenario value.", direction => apply(Math.Clamp(value + direction * step, min, max))) { ReadLabel = () => readLabel?.Invoke() ?? label, ReadValue = () => value.ToString(), ReadHelp = () => FormatSystemText("debug.number.range", "Range {0}–{1}. Step {2}. Applied at scenario start.", min, max, step) });
     }
 
 
@@ -516,6 +723,10 @@ public sealed class BattleDebugController
 
 internal sealed record BattleDebugRow(string Label, string Value, string Help, Action<int> Adjust)
 {
+    internal bool ConfirmOnly { get; init; }
+    internal bool ReadOnly { get; init; }
+    internal bool? ToggleValue { get; init; }
+    internal bool CanAdjust => !ConfirmOnly && Label is not ("Start scenario" or "Save preset" or "Load preset" or "Current party + last enemy" or "Return");
     internal Func<string>? ReadLabel { get; init; }
     internal Func<string>? ReadValue { get; init; }
     internal Func<string>? ReadHelp { get; init; }

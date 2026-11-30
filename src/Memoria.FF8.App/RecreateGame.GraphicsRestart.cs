@@ -16,7 +16,9 @@ internal sealed partial class RecreateGame
         graphicsRestartPromptOpen = true;
         try
         {
-            bool restart = await ShowGameConfirmationAsync(new GameConfirmationRequest("Restart game now to apply?\n\nMemoria will preserve your current game in a separate standalone save and resume it in the selected graphics backend. Choose Later to keep playing.", "Graphics backend - requires restart", "Later", "Restart now", ""));
+            bool restart = await ShowGameConfirmationAsync(new GameConfirmationRequest(
+                LocalizeAuthored("settings.graphics.restart-prompt", "Restart now to apply the selected graphics API? Memoria will save and resume your current game. Choose Later to keep playing."),
+                LocalizeAuthored("settings.graphics.restart-required", "Graphics API · Restart required"), LocalizeAuthored("settings.graphics.restart-later", "Later"), LocalizeAuthored("settings.graphics.restart-now", "Restart now"), ""));
             if (restart)
             {
                 gameMenus?.Close();
@@ -27,7 +29,9 @@ internal sealed partial class RecreateGame
         catch (Exception exception)
         {
             Console.Error.WriteLine(exception);
-            await ShowGameConfirmationAsync(new GameConfirmationRequest("The game could not restart safely. Your game is still running.\n\n" + exception.Message + "\n\nContinue to a supported save boundary and try again, or save and restart manually.", "Graphics restart unavailable", "Continue playing", "Continue playing", ""));
+            string resume = LocalizeAuthored("settings.graphics.resume-playing", "Continue playing");
+            string message = LocalizeAuthored("settings.graphics.restart-failed", "Your game is still running. Try again when you can save, or save and restart manually.");
+            await ShowGameConfirmationAsync(new GameConfirmationRequest(message + "\n\n" + exception.Message, LocalizeAuthored("settings.graphics.restart-unavailable", "Graphics restart unavailable"), resume, resume, ""));
         }
         finally
         {

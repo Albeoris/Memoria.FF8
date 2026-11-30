@@ -20,10 +20,12 @@ internal sealed partial class Ff7Scene
     private double enemyScanIdleDelay;
     private GpuTriangleRenderer? enemyScanRenderer;
     private Func<string, string, string>? localizeSystemText;
+    private Func<string?>? systemTextLanguage;
 
-    internal void ConfigureSystemTextLocalization(Func<string, string, string> localize)
+    internal void ConfigureSystemTextLocalization(Func<string, string, string> localize, Func<string?>? language = null)
     {
-        localizeSystemText = localize;
+        localizeSystemText = (key, original) => SystemTextCatalog.TranslateCatalogKey(localize, key, original, language?.Invoke());
+        systemTextLanguage = language;
     }
 
     private bool UpdateEnemyScan(Ff7BattleSession battle, double seconds)

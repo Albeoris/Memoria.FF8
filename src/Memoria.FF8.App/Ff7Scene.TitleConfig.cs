@@ -13,16 +13,9 @@ internal sealed partial class Ff7Scene
     {
         if (titleConfigMenu is null)
         {
-            titleConfigMenu = new(ReadTitleConfigData, ApplyTitleConfigAction);
+            titleConfigMenu = new(ReadTitleConfigData, ApplyTitleConfigAction) { Ff7Settings = true, IsSettingsTitle = () => true };
             titleConfigMenu.ConnectPreferences(() => PresentationPreferences, ApplyTitleConfigAction);
             ConnectMenuControls(titleConfigMenu);
-            titleConfigMenu.Register(new()
-            {
-                Id = "config",
-                Title = "Config",
-                Help = "Shared presentation, control and autosave preferences.",
-                Entries = menu => [.. menu.ConfigEntries().Where(entry => entry.Id is "config-graphics" or "config-audio" or "config-interface" or "config-controls"), new("config-speed", "Speed", "Movement and fast-forward preferences.", "config-speed"), new("config-exploration", "Exploration and saving", "Automatic save preferences.", "config-exploration")]
-            });
         }
         titleConfigMenu.Presentation = PresentationPreferences.MenuPresentation;
         titleConfigMenu.Open("config");

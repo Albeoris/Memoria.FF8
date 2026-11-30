@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Play
 
-Enable **GF Transformations: On** under **Config → Gameplay → Magic and Guardian Forces** or in New Game options. It defaults to Off. During a playthrough the choice belongs to that save and can be changed between battles. Original-game saves load with it Off; enabled saves use Memoria's format.
+Enable **GF Transformations: On** under **Settings → Game & Battle → Magic and Guardian Forces** or in New Game options. It defaults to Off. During a playthrough the choice belongs to that save and can be changed between battles. Original-game saves load with it Off; enabled saves use Memoria's format.
 
 Choose **Commands → GF**, highlight a living, junctioned Ifrit or Brothers, then choose **Right → Summon** to transform. Confirming directly on the GF performs its ordinary full summon. Left or Cancel returns to the GF list. The built-in Guardian Forms package supplies the available forms.
 

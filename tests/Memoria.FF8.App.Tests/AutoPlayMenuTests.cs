@@ -72,7 +72,7 @@ public sealed class AutoPlayMenuTests
     public void UnconnectedHostDisablesAutomaticPlay()
     {
         MenuController menus = new();
-        menus.Open("debug-room", true);
+        menus.Open("debug-diagnostics", true);
         Assert.False(menus.Entries.Single(entry => entry.Id == "debug-autoplay").Enabled);
         menus.Open("debug-autoplay", true);
         Assert.All(menus.Entries, entry => Assert.False(entry.Enabled));

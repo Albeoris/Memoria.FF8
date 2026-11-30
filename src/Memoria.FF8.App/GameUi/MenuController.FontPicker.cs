@@ -58,6 +58,19 @@ public sealed partial class MenuController
         return entries;
     }
 
+    private UiElement BuildFontPickerWorkspace()
+    {
+        UiList families = Commands(42, 19);
+        UiPreferences preferences = FontPreferences;
+        string currentFamily = fontPickerKey == "Dialogue font" ? preferences.DialogueFontFamily : preferences.GetUiFontFamily(Presentation);
+        string candidate = SelectedEntry?.Action is { Kind: "font-picker-select", Value: { Length: > 0 } family } ? family : currentFamily;
+        float sampleSize = fontPickerKey == "Dialogue font" ? preferences.DialogueFontSize * 3 : preferences.UiFontSize * preferences.TextScale / 100f;
+        var sample = new FontPreviewElement(candidate, sampleSize) { Id = "font-picker-sample", Height = Math.Max(46, sampleSize * 2.5f) };
+        string summary = string.Join("\n", CurrentScreen.Details(this).Take(2));
+        var inspector = BuildSettingsInspector(ResolvedFontDisplay(candidate), summary, CurrentScreen.Help, sample);
+        return BuildSettingsWorkspace(new UiElement { Visible = false }, Panel(null, families), inspector, BuildSpecializedSettingsFooter());
+    }
+
     public bool EnterFontSearchCharacter(char character)
     {
         if (!IsOpen || ScreenId != "font-search")

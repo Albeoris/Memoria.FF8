@@ -14,7 +14,7 @@ public sealed partial class MenuController
         _view = null;
     }
 
-    internal string SystemText(string id, string original) => SystemTextCatalog.Translate(localizeInterface, id, original);
+    internal string SystemText(string id, string original) => SystemTextCatalog.Translate(localizeInterface, id, original, interfaceLanguage?.Invoke());
 
     internal string FormatSystemText(string id, string original, params object?[] arguments)
     {
@@ -103,16 +103,26 @@ public sealed partial class MenuController
 
     private string LocalizeSettingValue(string setting, string original)
     {
+        if (setting == "Graphics backend")
+        {
+            return original == "Auto" ? SystemText("settings.graphics.api-auto", "Auto") : original;
+        }
         string? identity = SettingsPlacement.All.FirstOrDefault(item => item.LegacyKey == setting)?.Identity;
         MenuSetting? definition = MenuSettings.Definitions.FirstOrDefault(item => item.Id == setting);
         int index = definition is null ? -1 : Array.IndexOf(definition.Values, original);
-        return identity is null || index < 0 ? original : SystemText("setting." + identity + ".option." + index.ToString(System.Globalization.CultureInfo.InvariantCulture), original);
+        string fallback = original switch
+        {
+            "On" => SystemText("setting.value.on", "On"),
+            "Off" => SystemText("setting.value.off", "Off"),
+            _ => original
+        };
+        return identity is null || index < 0 ? fallback : SystemText("setting." + identity + ".option." + index.ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);
     }
 
     private string LocalizeSettingLabel(string setting, string original)
     {
         string? identity = SettingsPlacement.All.FirstOrDefault(item => item.LegacyKey == setting)?.Identity;
-        return identity is not null && SystemTextCatalog.Defaults.ContainsKey("setting." + identity) ? SystemText("setting." + identity, original) : original;
+        return identity is null ? original : SystemText("setting." + identity, original);
     }
 
     private IReadOnlyList<MenuEntry> LocalizeSystemEntries(IReadOnlyList<MenuEntry> entries)
@@ -147,11 +157,6 @@ public sealed partial class MenuController
                 "save" => "main.save",
                 "mods" => "main.mods", _ => null
             };
-        }
-        if (screen == "config" || screen.StartsWith("config-", StringComparison.Ordinal))
-        {
-            string id = "config." + entry.Replace("config-", "", StringComparison.Ordinal);
-            return SystemTextCatalog.Defaults.ContainsKey(id) ? id : null;
         }
         if (screen is "mods" or "mods-actions" or "mods-create")
         {

@@ -24,7 +24,7 @@ internal sealed partial class RecreateGame
         gameMenus.ConnectLocalizationText(resourceHost.Resources.Localize, () => resourceHost.EffectiveContentLanguage);
         if (saveMenu is not null)
         {
-            saveMenu.LocalizeText = resourceHost.Resources.Localize;
+            saveMenu.LocalizeText = LocalizeUiText;
         }
         gameMenus.ConnectLocalizationStack(() =>
         {

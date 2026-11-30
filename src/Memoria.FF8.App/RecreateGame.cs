@@ -1744,7 +1744,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         authoringHits.Clear();
         authoringDrawGroup = 0;
         uiCanvas?.BeginFrame(gameTime.TotalGameTime);
-        if (modelBrowser is not null || textureBrowser is not null)
+        if (modelBrowser is not null || textureBrowser is not null && !textureModsOpen)
         {
             RenderModelBrowserPreview(gameTime.TotalGameTime);
             BeginMeasuredFrame();

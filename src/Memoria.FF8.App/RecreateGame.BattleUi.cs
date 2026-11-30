@@ -53,6 +53,10 @@ internal sealed partial class RecreateGame
         {
             return false;
         }
+        if (keyboard.UiTabRequested)
+        {
+            battleDebug.Navigate(MenuInput.Tab);
+        }
         NavigateBattleView(battleDebug.Navigate, input);
         if (battleDebug is not null)
         {
@@ -574,7 +578,8 @@ internal sealed partial class RecreateGame
         BattleDefinition initial = BattleDebugDefaults.Create(currentParty, lastEnemy ?? catalog.Enemies.First(), stageId, world?.Battle, actions, items) with { LimitProgress = session.State.LimitProgress, NativeShotAvailability = session.State.ShotAvailability, NativeSavedBattleFlags = session.State.SavedBattleFlags?.Value, NativeSavedBattleFlagsKnownMask = session.State.SavedBattleFlags?.EffectiveKnownMask ?? 0 };
         battleDebugPresets ??= new BattleDebugPresets(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "battle-presets.json"));
         battleDebug = new BattleDebugController(initial, catalog, ReadCurrentUiPreferences().AtbMode, StartDebugBattle, CloseBattleDebug, battleDebugPresets);
-        battleDebug.LocalizeText = LocalizeUiText;
+        battleDebug.LocalizeText = LocalizeUiResource;
+        battleDebug.InterfaceLanguage = EffectiveUiLanguage;
         battleDebug.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         gameMenus?.Close();
         SynchronizeUiMoviePause();
@@ -805,6 +810,8 @@ internal sealed partial class RecreateGame
         if (battleDebug is not null)
         {
             batch.Draw(pixel, bounds, new Color(0, 0, 0, 225));
+            UiPreferences preferences = ReadCurrentUiPreferences();
+            battleDebug.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
             UiView view = battleDebug.BuildView();
             view.Resize(bounds.Width, bounds.Height);
             view.Draw(uiCanvas!, uiTheme);

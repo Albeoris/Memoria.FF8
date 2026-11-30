@@ -18,8 +18,15 @@ internal sealed partial class RecreateGame
     private float scene3DInspectionAngle;
 
     private string Scene3DTransformPrompt => scene3DTransformMode is { } mode
-        ? $"{mode} {(mode == Scene3DTransformMode.Scale ? "uniform" : scene3DTransformAxis)} · {scene3DTransformText}  |  Enter apply · Esc cancel"
+        ? FormatAuthored("scene3d.text.transform-prompt", "{0} {1} · {2} | Enter apply · Esc cancel", Scene3DTransformLabel(mode), mode == Scene3DTransformMode.Scale ? LocalizeAuthored("scene3d.text.transform-uniform", "Uniform") : scene3DTransformAxis.ToString(), scene3DTransformText)
         : "";
+
+    private string Scene3DTransformLabel(Scene3DTransformMode mode) => mode switch
+    {
+        Scene3DTransformMode.Translate => LocalizeAuthored("scene3d.text.transform-move", "Move"),
+        Scene3DTransformMode.Rotate => LocalizeAuthored("scene3d.text.transform-rotate", "Rotate"),
+        _ => LocalizeAuthored("scene3d.text.transform-scale", "Scale")
+    };
 
     private void BeginScene3DTransform(Scene3DTransformMode mode)
     {
@@ -32,9 +39,9 @@ internal sealed partial class RecreateGame
         scene3DTransformText = "";
         scene3DNotice = mode switch
         {
-            Scene3DTransformMode.Translate => "Choose X, Y or Z and enter a translation in native field units.",
-            Scene3DTransformMode.Rotate => "Choose X, Y or Z and enter a rotation in degrees around the instance origin.",
-            _ => "Enter a positive uniform scale multiplier."
+            Scene3DTransformMode.Translate => LocalizeAuthored("scene3d.text.transform-translate-help", "Choose X, Y or Z and enter a translation in native field units."),
+            Scene3DTransformMode.Rotate => LocalizeAuthored("scene3d.text.transform-rotate-help", "Choose X, Y or Z and enter a rotation in degrees around the instance origin."),
+            _ => LocalizeAuthored("scene3d.text.transform-scale-help", "Enter a positive uniform scale multiplier.")
         };
         gameMenus?.InvalidateLiveData();
     }
@@ -60,7 +67,7 @@ internal sealed partial class RecreateGame
             if (Pressed(Keys.Escape))
             {
                 scene3DTransformMode = null;
-                scene3DNotice = "Placement edit cancelled.";
+                scene3DNotice = LocalizeAuthored("scene3d.text.placement-edit-cancelled", "Placement edit cancelled.");
             }
             else if (Pressed(Keys.Enter))
             {
@@ -79,7 +86,7 @@ internal sealed partial class RecreateGame
                 }
                 else
                 {
-                    scene3DNotice = "Enter a finite value within the supported placement range.";
+                    scene3DNotice = LocalizeAuthored("scene3d.text.enter-a-finite-value-within-the-supported", "Enter a finite value within the supported placement range.");
                 }
             }
             else if (Pressed(Keys.Back) && scene3DTransformText.Length != 0)

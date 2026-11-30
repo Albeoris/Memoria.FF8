@@ -16,12 +16,15 @@ internal sealed partial class Ff7Scene
     private readonly Dictionary<int, int> menuPortraits = [];
     private Action<ControlsProfile>? writeSharedControls;
     private bool menuPointerPressed;
+    private int? menuWheelPosition;
     private bool playerMenuClockChanged;
     private bool pendingPlayerMenuRequest;
     private bool nativePlayerMenuActive;
     private long? storyPlayerMenuRequest;
     private bool IsStoryPlayerMenuPending => Session?.Host.PendingStoryPlayerMenu is not null;
-    private static readonly IReadOnlySet<string> PlayerPreferenceKeys = new[] { "config-graphics", "config-frame-limits", "config-audio", "config-interface", "config-text", "config-speed" }.SelectMany(page => SettingsPlacement.Pages[page].Items).Where(key => !key.StartsWith("config-", StringComparison.Ordinal)).Concat(UiPreferences.AutoSaveSettingKeys).Concat(["Battle ATB mode", "Battle policy", "Random encounters"]).ToHashSet(StringComparer.Ordinal);
+    private static readonly IReadOnlySet<string> PlayerPreferenceKeys = SettingsPlacement.All.Where(setting => setting.Page is "config-graphics" or "config-frame-limits" or "config-audio" or "config-interface" or "config-text" or "config-speed")
+        .Select(setting => setting.LegacyKey).Except(["Native field shadows", "Achievement progress", "Enemy spell names", "Scan hints", "Native font profile"]).Concat(UiPreferences.AutoSaveSettingKeys)
+        .Concat(["Battle ATB mode", "Battle policy", "Random encounters"]).ToHashSet(StringComparer.Ordinal);
 
     internal MenuController? ActivePlayerMenu => titleConfigMenu?.IsOpen == true ? titleConfigMenu : guestPlayerMenu?.IsOpen == true ? guestPlayerMenu : playerMenu?.IsOpen == true ? playerMenu : null;
     internal bool IsPlayerMenuOpen => ActivePlayerMenu is not null;
@@ -33,7 +36,7 @@ internal sealed partial class Ff7Scene
         {
             return;
         }
-        playerMenu = new(ReadPlayerMenuData, ApplyPlayerMenuAction) { ShowMainScreenTitle = true };
+        playerMenu = new(ReadPlayerMenuData, ApplyPlayerMenuAction) { ShowMainScreenTitle = true, Ff7Settings = true };
         playerMenu.ConnectPreferences(() => PresentationPreferences, ApplyPlayerMenuAction);
         ConnectMenuControls(playerMenu);
         playerMenu.Register(new()
@@ -67,18 +70,23 @@ internal sealed partial class Ff7Scene
         RegisterNativeCharacterMenus(playerMenu);
         RegisterStoryPartyMenu(playerMenu);
         RegisterNativeSaveMenu(playerMenu);
-        playerMenu.Register(new()
-        {
-            Id = "config",
-            Title = "Config",
-            Help = "Shared presentation, control and autosave preferences.",
-            Entries = menu => [.. menu.ConfigEntries().Where(entry => entry.Id is "config-graphics" or "config-audio" or "config-interface" or "config-controls"), new("config-speed", "Speed", "Movement and fast-forward preferences.", "config-speed"), new("config-combat", "Combat", "Battle timing and encounter settings for the current game.", "config-combat"), new("config-exploration", "Exploration and saving", "Automatic save preferences.", "config-exploration")]
-        });
         RegisterPlayerCombatSettings(playerMenu);
     }
 
     private void ConnectMenuControls(MenuController menu)
     {
+        if (localizeSystemText is not null)
+        {
+            menu.ConnectLocalizationText(localizeSystemText, systemTextLanguage);
+        }
+        if (device is not null)
+        {
+            menu.ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, requested);
+        }
+        if (audioEnabled)
+        {
+            menu.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
+        }
         if (writeSharedControls is not null)
         {
             menu.ConnectControls(() => sharedInput.Profile, profile =>
@@ -100,7 +108,7 @@ internal sealed partial class Ff7Scene
             Id = "config-combat",
             Title = "Combat",
             Help = "Battle timing and encounter settings for the current game. Save normally to retain changes.",
-            Entries = controller => controller.HostSettingsEntries("Battle ATB mode", "Battle policy", "Random encounters")
+            Entries = controller => controller.Ff7CombatSettingsEntries()
         });
     }
 
@@ -298,6 +306,22 @@ internal sealed partial class Ff7Scene
     {
         if (!menu.UpdateControlsCapture(keys, pad, acceptsInput))
         {
+            if (device is not null)
+            {
+                menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
+            }
+            if (menu.UsesSettingsWorkspace && sharedInput.UiPaneFocus != 0)
+            {
+                menu.Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
+            }
+            if (menu.UsesSettingsWorkspace && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
+            {
+                menu.Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
+            }
+            if (menu.UsesSettingsWorkspace && sharedInput.UiDetailRequested)
+            {
+                menu.Navigate(MenuInput.Alternate);
+            }
             if (semanticInput.MenuVertical != 0)
             {
                 menu.Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
@@ -324,11 +348,20 @@ internal sealed partial class Ff7Scene
             }
             MouseState mouse = pointerState;
             bool pressed = mouse.LeftButton == ButtonState.Pressed;
-            if (pressed && !pointerPressed && menu.View is { } view)
+            if (device is not null && menu.IsOpen && (menu.UsesSettingsWorkspace || menu.View is not null))
             {
+                UiView view = menu.BuildView();
                 view.Resize(device.Viewport.Width, device.Viewport.Height);
-                view.Pointer(mouse.X, mouse.Y, true);
+                if (pressed && !pointerPressed)
+                {
+                    view.Pointer(mouse.X, mouse.Y, true);
+                }
+                if (menu.UsesSettingsWorkspace && menuWheelPosition is int wheel)
+                {
+                    menu.HandleSettingsWheel(mouse.X, mouse.Y, mouse.ScrollWheelValue - wheel);
+                }
             }
+            menuWheelPosition = mouse.ScrollWheelValue;
             pointerPressed = pressed;
         }
     }

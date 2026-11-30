@@ -217,6 +217,7 @@ public sealed partial class MenuController
         }
         IsOpen = true;
         ScreenId = screenId;
+        settingsPaneScreen = null;
         PrepareControlsScreen(screenId);
         InitializeScreenCursor(screenId);
         if (screenId.StartsWith("config-controller", StringComparison.Ordinal))
@@ -299,6 +300,10 @@ public sealed partial class MenuController
         {
             return;
         }
+        if (NavigateSettingsPanes(input))
+        {
+            return;
+        }
         if (NavigateNewGamePlus(input))
         {
             return;
@@ -365,18 +370,9 @@ public sealed partial class MenuController
             return;
         }
         var entries = Entries;
-        if (IsConfigSettingsScreen && input is MenuInput.PageUp or MenuInput.PageDown or MenuInput.PageLeft or MenuInput.PageRight)
-        {
-            Select(Math.Clamp(SelectedIndex + (input is MenuInput.PageUp or MenuInput.PageLeft ? -ConfigRowsPerPage : ConfigRowsPerPage), 0, Math.Max(0, entries.Count - 1)), entries.Count);
-            return;
-        }
-        if ((IsConfigSettingsScreen || IsHostSettingsScreen) && input is MenuInput.Up or MenuInput.Down)
+        if (IsHostSettingsScreen && input is MenuInput.Up or MenuInput.Down)
         {
             Select(SelectedIndex + (input == MenuInput.Up ? -1 : 1), entries.Count);
-            return;
-        }
-        if (IsConfigSettingsScreen && input == MenuInput.Confirm && SelectedEntry?.Action?.Kind == "config" && MenuSettings.Definitions.FirstOrDefault(setting => setting.Id == SelectedEntry?.Id) is { } numericSetting && TryConfigNumbers(ResolveConfigSetting(numericSetting), out _))
-        {
             return;
         }
         if (input is MenuInput.Left or MenuInput.Right && ChangeControlsSetting(input == MenuInput.Left ? -1 : 1))
@@ -478,9 +474,7 @@ public sealed partial class MenuController
                 }
                 else if (IsControlsBindingList && SelectedEntry?.Action is { Kind: "controls-select" } controlsAction)
                 {
-                    Execute(controlsAction);
-                    Push(ControlsChoiceScreen);
-                    SoundRequested?.Invoke(MenuSound.Confirm);
+                    OpenBindingOptions(controlsAction);
                 }
                 else if (ScreenId.StartsWith("status", StringComparison.Ordinal))
                 {
@@ -564,6 +558,10 @@ public sealed partial class MenuController
 
     public void Back()
     {
+        if (CloseSettingsDrawer())
+        {
+            return;
+        }
         if (BackFromLanguage())
         {
             return;
@@ -692,6 +690,10 @@ public sealed partial class MenuController
             SoundRequested?.Invoke(MenuSound.Move);
         }
         _selections[ScreenId] = next;
+        if (IsPlayerWorkspaceScreen)
+        {
+            RememberSettingsEntry(next);
+        }
         RememberControlsSelection();
         if (ScreenId == "font-picker" && SelectedEntry?.Id.StartsWith("family:", StringComparison.Ordinal) == true)
         {
@@ -829,6 +831,10 @@ public sealed partial class MenuController
         }
         _selections[ScreenId] = index;
         var entry = entries[index];
+        if (IsPlayerWorkspaceScreen)
+        {
+            settingsEntryFocus[ScreenId] = entry.Id;
+        }
         bool captureBinding = IsControlsBindingList && entry.Action?.Kind == "controls-select";
         if (!entry.Enabled)
         {
@@ -1021,9 +1027,14 @@ public sealed partial class MenuController
                 }
                 return;
             case "start-fps-trace":
-                if (IsOpen && ScreenId == "debug-room" && PerformanceTraceRequested is not null)
+                if (IsOpen && ScreenId is ("debug-room" or "debug-diagnostics") && PerformanceTraceRequested is not null)
                 {
+                    bool fromDiagnostics = ScreenId == "debug-diagnostics";
                     Back();
+                    if (fromDiagnostics && IsOpen && ScreenId == "debug-room")
+                    {
+                        Back();
+                    }
                     PerformanceTraceRequested.Invoke();
                 }
                 return;

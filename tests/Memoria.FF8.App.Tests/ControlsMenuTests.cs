@@ -9,7 +9,7 @@ public sealed class ControlsMenuTests
     [Theory]
     [InlineData("config-keyboard")]
     [InlineData("config-controller")]
-    public void Bindings_use_full_width_rows_with_right_aligned_buttons_and_only_help_above(string screen)
+    public void Bindings_show_device_tabs_and_measured_action_rows(string screen)
     {
         ControlsProfile profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Card, ControlDevice.Keyboard, new([Keys.K], []));
         MenuController menus = Connected(() => profile, next => profile = next);
@@ -17,17 +17,11 @@ public sealed class ControlsMenuTests
         menus.SelectEntry(screen, nameof(ControlAction.Confirm));
         UiView view = menus.BuildView();
         view.Resize(960, 672);
-        UiList commands = Assert.IsType<UiList>(view.FocusedElement);
-        Assert.True(commands.Bounds.Width > 850);
-        Assert.Equal(UiAlignment.End, commands.SecondaryAlignment);
-        Assert.Equal(menus.Entries.Count, commands.SecondaryItems.Count);
-        int confirm = menus.Entries.ToList().FindIndex(entry => entry.Id == nameof(ControlAction.Confirm));
-        Assert.Contains(screen == "config-keyboard" ? "Enter" : "South button", commands.SecondaryItems[confirm]);
-        Assert.Equal(screen == "config-keyboard" ? 2 : 1, ButtonPromptText.Runs(commands.SecondaryItems[confirm]).Count(run => run.IsButton));
-        Assert.False(commands.AutoSecondaryWidth);
-        Assert.Equal(0.3f, commands.SecondaryWidth);
-        Assert.True(commands.AutoRowHeight);
-        Assert.Equal(UiTextFlow.Wrap, commands.TextFlow);
+        UiActionSettingRow command = Assert.IsType<UiActionSettingRow>(view.FocusedElement);
+        Assert.Equal(nameof(ControlAction.Confirm), command.Id);
+        Assert.True(command.ContentMeasured);
+        Assert.Contains(screen == "config-keyboard" ? "Enter" : "South button", command.Value);
+        Assert.Equal(screen == "config-keyboard" ? 2 : 1, ButtonPromptText.Runs(command.Value).Count(run => run.IsButton));
         menus.SelectEntry(screen, nameof(ControlAction.QuickSave));
         menus.Navigate(MenuInput.Alternate);
         Assert.False(menus.IsCapturingControls);
@@ -85,11 +79,29 @@ public sealed class ControlsMenuTests
         ControlsProfile profile = ControlsProfile.CreateDefault();
         MenuController menus = Connected(() => profile, next => profile = next);
         menus.Open("config-keyboard");
+        menus.SelectEntry("config-keyboard", nameof(ControlAction.MoveUp));
         UiView view = menus.BuildView();
-        UiList commands = Assert.IsType<UiList>(view.FocusedElement);
-        view.Pointer(commands.Bounds.Right - 12, commands.Bounds.Y + commands.RowHeight * 2 + 12, true);
+        UiActionSettingRow command = Assert.IsType<UiActionSettingRow>(view.FocusedElement);
+        view.Pointer(command.Bounds.X + 32, command.Bounds.Y + command.Bounds.Height / 2, true);
         Assert.True(menus.IsCapturingControls);
         Assert.Equal("config-keyboard-choice", menus.ScreenId);
+    }
+
+    [Fact]
+    public void Clicking_binding_disclosure_opens_clear_or_assign_without_starting_capture()
+    {
+        ControlsProfile profile = ControlsProfile.CreateDefault();
+        MenuController menus = Connected(() => profile, next => profile = next);
+        menus.Open("config-keyboard");
+        menus.SelectEntry("config-keyboard", nameof(ControlAction.Menu));
+        UiView view = menus.BuildView();
+        UiActionSettingRow command = Assert.IsType<UiActionSettingRow>(view.FocusedElement);
+        view.Pointer(command.ValueBounds.Right - 2, command.ValueBounds.Y + command.ValueBounds.Height / 2, true);
+        Assert.False(menus.IsCapturingControls);
+        Assert.Equal("config-keyboard-choice", menus.ScreenId);
+        Assert.Contains(menus.Entries, entry => entry.Id == "capture" && entry.Enabled);
+        Assert.Contains(menus.Entries, entry => entry.Id == "clear" && entry.Enabled);
+        Assert.Equal(Keys.V, Assert.Single(profile.GetBindings(ControlAction.Menu, ControlDevice.Keyboard)).Keys.Single());
     }
 
     [Theory]
@@ -105,8 +117,8 @@ public sealed class ControlsMenuTests
         if (click)
         {
             UiView view = menus.BuildView();
-            UiList commands = Assert.IsType<UiList>(view.FocusedElement);
-            view.Pointer(commands.Bounds.Right - 12, commands.Bounds.Y + commands.RowHeight * menus.SelectedIndex + 12, true);
+            UiActionSettingRow command = Assert.IsType<UiActionSettingRow>(view.FocusedElement);
+            view.Pointer(command.Bounds.X + 32, command.Bounds.Y + command.Bounds.Height / 2, true);
         }
         else
         {

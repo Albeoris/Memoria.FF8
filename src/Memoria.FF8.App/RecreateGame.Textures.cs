@@ -10,6 +10,8 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private DebugToolMenuReturn? texturesMenuReturn;
+    private bool textureModsOpen;
     private TextureBrowserController? textureBrowser;
     private IReadOnlyList<TextureSourceSnapshot> textureScene = [];
     private Func<TextureAuthoringSession>? textureSceneOriginalFactory;
@@ -105,6 +107,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        texturesMenuReturn = CaptureDebugToolMenu();
         gameMenus?.Close();
         textureSceneSelectionInitialized = false;
         TextureToolPreferences preferences = ReadTextureToolPreferences();
@@ -112,7 +115,7 @@ internal sealed partial class RecreateGame
         textureImportDirectory = preferences.ImportDirectory;
         textureDestination = preferences.Destination;
         textureImportFiles = preferences.ImportFiles?.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        textureBrowser = new(CloseTextureBrowser, ExecuteTextureCommand) { LocalizeText = LocalizeUiText, ScopeDescription = resourceHost.TextureAuthoringScopeDescription, ManageMods = OpenTextureMods, ExpandSourceRequested = ExpandTextureSource };
+        textureBrowser = new(CloseTextureBrowser, ExecuteTextureCommand) { LocalizeText = LocalizeUiResource, InterfaceLanguage = EffectiveUiLanguage, WriteDestination = () => textureDestination is null ? null : Path.GetFileName(textureDestination), ScopeDescription = resourceHost.TextureAuthoringScopeDescription, ManageMods = OpenTextureMods, ExpandSourceRequested = ExpandTextureSource, HasImportReview = () => textureReview is not null };
         textureBrowser.RestoreSourceModes(preferences.SourceModes ?? new Dictionary<int, bool> { [preferences.Scope] = preferences.Resolved });
         previousTextureMouse = physicalInput.ReadMouse().LeftButton == ButtonState.Pressed;
         previousTextureWheel = physicalInput.ReadMouse().ScrollWheelValue;
@@ -201,16 +204,18 @@ internal sealed partial class RecreateGame
 
     private void OpenTextureMods()
     {
-        if (textureBrowser?.Busy == true)
+        if (textureBrowser is null || textureBrowser.Busy || gameMenus is null)
         {
             return;
         }
-        if (textureBrowser is not null)
+        if (textureBrowser.SearchFocused)
         {
-            textureBrowser.Matching = false;
+            textureBrowser.FocusSearch();
         }
-        CloseTextureBrowser();
-        gameMenus?.Open("mods", true);
+        textureModsOpen = true;
+        gameMenus.Open("mods", true);
+        drainUiButtons = true;
+        SynchronizeUiMoviePause();
     }
 
     private void CloseTextureBrowser()
@@ -232,7 +237,9 @@ internal sealed partial class RecreateGame
         textureBrowser = null;
         textureReview = null;
         texturePreviewIdentity = null;
-        gameMenus?.Open("debug-room", true);
+        textureModsOpen = false;
+        RestoreDebugToolMenu(texturesMenuReturn);
+        texturesMenuReturn = null;
         drainUiButtons = true;
         keyboard.SuppressHeldNameInput();
         SynchronizeUiMoviePause();
@@ -530,6 +537,15 @@ internal sealed partial class RecreateGame
         {
             return false;
         }
+        if (textureModsOpen)
+        {
+            if (gameMenus?.IsOpen == true)
+            {
+                return false;
+            }
+            textureModsOpen = false;
+            textureDialogDrain = true;
+        }
         browser.AdvanceFiltering();
         UpdateTexturePreview();
         MouseState mouse = physicalInput.ReadMouse();
@@ -627,6 +643,8 @@ internal sealed partial class RecreateGame
             return;
         }
         batch.Draw(pixel, bounds, new Color(12, 14, 20));
+        UiPreferences preferences = ReadCurrentUiPreferences();
+        textureBrowser.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
         var view = textureBrowser.BuildView();
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(uiCanvas, uiTheme);

@@ -27,7 +27,7 @@ public sealed class TextureBrowserController
     public const int ImportedPreviewImageId = 93002;
     private readonly Action close;
     private readonly Action<int> command;
-    private readonly UiView view;
+    private readonly TextureBrowserWorkspace workspace;
     private readonly Dictionary<string, Group> groups = new(StringComparer.Ordinal);
     private readonly HashSet<string> collapsed = new(StringComparer.Ordinal);
     private Group root = new("", "", -1);
@@ -40,6 +40,7 @@ public sealed class TextureBrowserController
     private Dictionary<string, int>? pendingGroups;
     private int filterCursor;
     private string? filterSelection;
+    internal string FormatText(string key, string fallback, params object?[] values) => Resources.Localization.SystemTextCatalog.Format(Text(key, fallback), fallback, values);
     public bool Filtering => pendingMatches is not null;
     private TextureBrowserRow[] catalog = [];
     private TextureBrowserRow[] visible = [];
@@ -51,11 +52,14 @@ public sealed class TextureBrowserController
     {
         this.close = close;
         this.command = command;
-        view = new(new TextureBrowserElement(this) { Focusable = true, Id = "texture-browser" }) { DesignWidth = 960, DesignHeight = 672, Cancel = Cancel };
+        workspace = new(this);
     }
 
     public Func<string, string, string>? LocalizeText { get; set; }
-    public string Text(string id, string text) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, text);
+    public string Text(string id, string text) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, text, InterfaceLanguage?.Invoke());
+    internal Func<string?>? InterfaceLanguage { get; set; }
+    internal Func<string?>? WriteDestination { get; set; }
+    internal float TextScale { get; set; } = 1;
     public HashSet<string> Selection { get; } = new(StringComparer.Ordinal);
     public IReadOnlyList<TextureBrowserRow> Rows => visible;
     public IReadOnlyList<TextureBrowserRow> Leaves => catalog;
@@ -98,6 +102,7 @@ public sealed class TextureBrowserController
     }
     public bool Busy { get; set; }
     public bool Matching { get; set; }
+    public Func<bool>? HasImportReview { get; set; }
     public bool PreviewAvailable { get; set; }
     public bool ImportedPreviewAvailable { get; set; }
     public Action<string>? Match { get; set; }
@@ -110,7 +115,7 @@ public sealed class TextureBrowserController
     public bool SearchFocused { get; private set; }
     public int CommandIndex { get; private set; }
     public bool CommandsFocused { get; private set; }
-    public UiView BuildView() => view;
+    public UiView BuildView() => workspace.BuildView();
 
     public void SetRows(IEnumerable<TextureBrowserRow> rows)
     {
@@ -372,6 +377,11 @@ public sealed class TextureBrowserController
             CancelWork?.Invoke();
             return;
         }
+        if (index == 10)
+        {
+            ManageMods?.Invoke();
+            return;
+        }
         command(index);
     }
 
@@ -420,6 +430,10 @@ public sealed class TextureBrowserController
 
     public void Navigate(MenuInput input)
     {
+        if (workspace.HandleModalInput(input))
+        {
+            return;
+        }
         if (SearchFocused && input is not (MenuInput.Tab or MenuInput.Cancel or MenuInput.Confirm))
         {
             return;
@@ -436,7 +450,7 @@ public sealed class TextureBrowserController
                 SelectFiltered();
                 break;
             case MenuInput.Alternate:
-                ManageMods?.Invoke();
+                workspace.ToggleInspector();
                 break;
             case MenuInput.Left:
             case MenuInput.Right:
@@ -449,8 +463,9 @@ public sealed class TextureBrowserController
             case MenuInput.PageLeft:
             case MenuInput.PageRight:
                 CommandsFocused = true;
+                workspace.FocusCommands();
                 SearchFocused = false;
-                CommandIndex = (CommandIndex + (input is MenuInput.Right or MenuInput.PageRight ? 1 : 9)) % 10;
+                CommandIndex = (CommandIndex + (input is MenuInput.Right or MenuInput.PageRight ? 1 : 10)) % 11;
                 break;
             case MenuInput.Up:
             case MenuInput.Down:
@@ -484,6 +499,10 @@ public sealed class TextureBrowserController
 
     public void Cancel()
     {
+        if (workspace.CloseModal())
+        {
+            return;
+        }
         if (Busy)
         {
             CancelWork?.Invoke();
@@ -496,121 +515,5 @@ public sealed class TextureBrowserController
         {
             close();
         }
-    }
-}
-
-internal sealed class TextureBrowserElement(TextureBrowserController controller) : UiElement
-{
-    private float fontScale = 1;
-    private static UiRect CommandBounds(int index) => new(18 + index % 5 * 184, 76 + index / 5 * 40, 176, 34);
-    protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
-    {
-        fontScale = theme.FontSize / 16;
-        theme.Panel(canvas, new(10, 10, 940, 652));
-        Label(canvas, controller.Text("textures.title", "FFVIII \u00b7 Textures"), new(24, 22, 200, 30), theme.Foreground, 22);
-        Button(canvas, theme, new(250, 20, 680, 34), controller.Search.Length == 0 ? controller.Text("textures.search", "Search names, categories and targets (Tab)") : controller.Search, controller.SearchFocused);
-        Label(canvas, controller.ScopeDescription, new(24, 54, 906, 18), theme.Muted, 11);
-        string[] commands = [controller.Text("textures.scope.scene", "Current scene"), controller.Text("textures.scope.all", "All textures"), controller.Text("textures.scope.selected", "Selected"), controller.Resolved ? controller.Text("textures.source.resolved", "Resolved") : controller.Text("textures.source.original", "Original"), controller.Text("textures.export", "Export folder"), controller.Text("textures.import", "Import folder"), controller.Text("textures.refresh", "Reimport"), controller.Text("textures.open.folder", "Open working folder"), controller.Text("textures.import.files", "Import files"), controller.Text("textures.open.mod", "Open mod folder")];
-        for (int index = 0; index < commands.Length; index++)
-        {
-            Button(canvas, theme, CommandBounds(index), commands[index], controller.CommandsFocused && controller.CommandIndex == index || index < 3 && index == controller.Scope);
-        }
-        int start = controller.Page * TextureBrowserController.RowsPerPage;
-        for (int index = start; index < Math.Min(start + TextureBrowserController.RowsPerPage, controller.Rows.Count); index++)
-        {
-            TextureBrowserRow row = controller.Rows[index];
-            Button(canvas, theme, new(18, 166 + (index - start) * 34, controller.Matching ? 514 : 714, 32), controller.RowLabel(row), index == controller.Index);
-        }
-        if (controller.PreviewAvailable)
-        {
-            canvas.Image(new(UiImageKind.HostArtwork, TextureBrowserController.PreviewImageId), new(controller.Matching ? 548 : 748, 180, 180, 180));
-        }
-        if (controller.Matching)
-        {
-            Label(canvas, controller.Resolved ? controller.Text("textures.match.resolved", "Candidate: Resolved") : controller.Text("textures.match.original", "Candidate: Original"), new(548, 154, 180, 24), theme.Foreground, 13);
-            Label(canvas, controller.Text("textures.match.imported", "Imported image"), new(748, 154, 180, 24), theme.Foreground, 13);
-            if (controller.ImportedPreviewAvailable)
-            {
-                canvas.Image(new(UiImageKind.HostArtwork, TextureBrowserController.ImportedPreviewImageId), new(748, 180, 180, 180));
-            }
-        }
-        Button(canvas, theme, new(748, 376, 56, 32), controller.Text("textures.select.all", "All"));
-        Button(canvas, theme, new(810, 376, 56, 32), controller.Text("textures.select.clear", "Clear"));
-        Button(canvas, theme, new(872, 376, 56, 32), controller.Text("textures.select.filtered", "Filter"));
-        Label(canvas, $"{controller.Leaves.Count} targets / {controller.Selection.Count} checked\nPage {controller.Page + 1} / {Math.Max(1, (controller.Rows.Count + TextureBrowserController.RowsPerPage - 1) / TextureBrowserController.RowsPerPage)}", new(748, 420, 180, 48), theme.Muted, 12);
-        Button(canvas, theme, new(830, 566, 100, 32), controller.Text("textures.mods", "Mods"));
-        Label(canvas, controller.Selected?.Detail ?? "", new(24, 474, 906, 44), theme.Muted, 13);
-        Label(canvas, controller.Filtering ? controller.Text("textures.filtering", "Filtering catalog...") : controller.Message, new(24, 522, 790, 70), theme.Foreground, 14);
-        Label(canvas, controller.Text("textures.hints", "Arrows: rows / branches | Space: checkbox | Confirm: expand / select\nShoulders: commands | Tab: search | Detail: Mods | Back: cancel"), new(24, 606, 780, 44), theme.Muted, 12);
-        Button(canvas, theme, new(830, 610, 100, 32), controller.Busy ? controller.Text("textures.cancel", "Cancel") : controller.Text("common.back", "Back"));
-    }
-    public override void Pointer(float x, float y)
-    {
-        if (new UiRect(250, 20, 680, 34).Contains(x, y))
-        {
-            controller.FocusSearch();
-            return;
-        }
-        for (int index = 0; index < 10; index++)
-        {
-            if (CommandBounds(index).Contains(x, y))
-            {
-                controller.Execute(index);
-                return;
-            }
-        }
-        if (y >= 166 && y < 472 && x >= 18 && x <= (controller.Matching ? 532 : 732))
-        {
-            int row = controller.Page * TextureBrowserController.RowsPerPage + (int)((y - 166) / 34);
-            if (row < controller.Rows.Count)
-            {
-                controller.Select(row);
-                if (controller.Selected?.GroupNode == true && x > 72 + controller.Selected.Depth * 8)
-                {
-                    controller.ToggleExpansion();
-                }
-                else
-                {
-                    controller.Toggle();
-                }
-            }
-        }
-        if (new UiRect(748, 376, 56, 32).Contains(x, y))
-        {
-            controller.SelectAll();
-        }
-        if (new UiRect(810, 376, 56, 32).Contains(x, y))
-        {
-            controller.ClearSelection();
-        }
-        if (new UiRect(872, 376, 56, 32).Contains(x, y))
-        {
-            controller.SelectFiltered();
-        }
-        if (new UiRect(830, 566, 100, 32).Contains(x, y))
-        {
-            controller.ManageMods?.Invoke();
-        }
-        if (new UiRect(830, 610, 100, 32).Contains(x, y))
-        {
-            controller.Cancel();
-        }
-    }
-    private void Label(IUiCanvas canvas, string text, UiRect bounds, UiColor color, float size)
-    {
-        canvas.PushClip(bounds);
-        try
-        {
-            canvas.Text(text, size * fontScale, bounds, color);
-        }
-        finally
-        {
-            canvas.PopClip();
-        }
-    }
-    private void Button(IUiCanvas canvas, UiTheme theme, UiRect bounds, string text, bool selected = false)
-    {
-        canvas.Fill(bounds, selected ? theme.Highlight : new UiColor(50, 50, 54));
-        Label(canvas, text, new(bounds.X + 6, bounds.Y + 6, bounds.Width - 12, bounds.Height - 6), theme.Foreground, 13);
     }
 }

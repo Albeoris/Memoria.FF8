@@ -9,6 +9,22 @@ namespace Memoria.FF8.App.Tests;
 public sealed class ChocoboWorldUiTests
 {
     [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Title_and_fixture_can_choose_a_provider_without_calling_live_transfer_owners(bool title, bool fixture)
+    {
+        MenuController menus = CreateMenus(() => throw new InvalidOperationException("The transfer owner must not run."));
+        menus.IsSettingsTitle = () => title;
+        menus.ConnectChocoboWorld(() => throw new InvalidOperationException(), () => throw new InvalidOperationException(), _ => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => throw new InvalidOperationException());
+        menus.Open("config-chocobo", demo: fixture);
+        Assert.Contains(menus.Entries, entry => entry.Id == "Chocobo World");
+        Assert.DoesNotContain(menus.Entries, entry => entry.Id is "chocobo-claim" or "chocobo-import");
+        menus.Execute(new("chocobo-import-open"));
+        menus.Execute(new("chocobo-claim-open"));
+        Assert.Equal("config-chocobo", menus.ScreenId);
+    }
+
+    [Theory]
     [InlineData(GameDataEdition.Classic, ChocoboWorldMode.NativeImport)]
     [InlineData(GameDataEdition.Remastered, ChocoboWorldMode.AngeloSearch)]
     public void Legacy_mode_is_initialized_once_from_assets(GameDataEdition edition, ChocoboWorldMode expected)

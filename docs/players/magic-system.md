@@ -1,6 +1,6 @@
 # Magic rules and Smart Attack
 
-Choose these three independent options before **Begin** on the New Game screen, or under **Config → Gameplay → Magic and Guardian Forces** during a game. All three default to **Off**. Each save restores its own choices; loading a save does not replace its rules with installation defaults.
+Choose these three independent options before **Begin** on the New Game screen, or under **Settings → Game & Battle → Magic and Guardian Forces** during a game. All three default to **Off**. Each save restores its own choices; loading a save does not replace its rules with installation defaults.
 
 | Option | Behavior |
 | --- | --- |
@@ -14,7 +14,7 @@ Any combination works. With Shared off, characters retain personal inventories a
 
 **Draw once per spell** defaults to Off. When enabled, a successful Draw Stock or Draw Cast exhausts that spell on the source enemy for the whole party until the battle ends. Failed Draw attempts leave the spell available. Other spells and other enemies remain available. Smart Attack respects the same exhausted entries. A new encounter starts with fresh Draw availability; saving and loading during battle preserves exhaustion.
 
-This option belongs to the save. Change it outside battles under **Config → Gameplay → Magic and Guardian Forces**; active and pending battles lock the option. Changing it at Title sets the default for future New Games. Enabled saves require Memoria format. The rule works independently of Shared magic stock and Infinite magic.
+This option belongs to the save. Change it outside battles under **Settings → Game & Battle → Magic and Guardian Forces**; active and pending battles lock the option. Changing it at Title sets the default for future New Games. Enabled saves require Memoria format. The rule works independently of Shared magic stock and Infinite magic.
 
 ## Shared stock and Junction owners
 

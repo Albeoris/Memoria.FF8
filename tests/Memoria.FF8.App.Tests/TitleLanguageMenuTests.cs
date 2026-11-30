@@ -213,8 +213,8 @@ public sealed class TitleLanguageMenuTests
         Assert.Equal("language", menus.ScreenId);
         Assert.Equal(1, applications);
 
-        menus.Open("config");
-        menus.SelectEntry("config", "config-language");
+        menus.Open("config-interface");
+        menus.SelectEntry("config-interface", "language");
         menus.Navigate(MenuInput.Confirm);
         menus.SelectEntry("language", "language-group-en");
         menus.Navigate(MenuInput.Down);
@@ -224,7 +224,8 @@ public sealed class TitleLanguageMenuTests
         Assert.True(menus.LanguageChangeFromConfig);
         Assert.True(current.IsOriginal);
         menus.FinishLanguageChange(null);
-        Assert.Equal("config", menus.ScreenId);
+        Assert.Equal("config-interface", menus.ScreenId);
+        Assert.Equal("language", menus.SelectedEntry?.Id);
         Assert.Equal("Language applied.", menus.Message);
         Assert.Equal(2, applications);
     }

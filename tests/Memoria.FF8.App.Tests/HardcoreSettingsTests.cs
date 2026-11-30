@@ -34,7 +34,7 @@ public sealed class HardcoreSettingsTests
         menus.Execute(new("hardcore-confirm"));
         Assert.Empty(applied);
         UiChoiceRow difficulty = Descendants(menus.BuildView().Root).OfType<UiChoiceRow>().Single(row => row.Id == "Difficulty");
-        difficulty.Pointer(difficulty.ValueBounds.Right - 1, difficulty.Bounds.Y + 1);
+        difficulty.Pointer(difficulty.ValueBounds.Right - 1, difficulty.ValueBounds.Y + difficulty.ValueBounds.Height / 2);
         Assert.Equal("hardcore-confirm", menus.ScreenId);
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal(screen, menus.ScreenId);
@@ -65,27 +65,24 @@ public sealed class HardcoreSettingsTests
         menus.Data.Settings["Text scale"] = textScale + "%";
         menus.Execute(new("config", "UI font size", Value: fontSize.ToString()));
         menus.Execute(new("config", "Difficulty", Value: "Hardcore"));
+        menus.PrepareViewport(1280, 896);
         UiView view = menus.BuildView();
         using SkiaSharp.SKBitmap bitmap = new(1280, 896);
         using BattlePreviewCanvas canvas = new(bitmap);
-        UiLabel[] labels = Descendants(view.Root).OfType<UiLabel>().ToArray();
+        view.Draw(canvas, menus.CreateTheme());
+        UiScrollPanel scroll = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), pane => pane.Id == "settings-scroll-review");
+        UiLabel[] labels = Descendants(scroll).OfType<UiLabel>().ToArray();
         Assert.Equal(GameplayPreferences.NewGameOptions.Count(option => option.RequiredOnHardcore) + 1, labels.Length);
-        UiCompactColumns columns = Assert.Single(Descendants(view.Root).OfType<UiCompactColumns>());
-        UiLabel[] rules = columns.Children.OfType<UiLabel>().ToArray();
-        Assert.All(rules, rule => Assert.Equal(UiTextFlow.SingleLine, rule.TextFlow));
-        Assert.Equal(columns.Bounds.X + columns.Bounds.Width / 2, (rules.Min(rule => rule.Bounds.X) + rules.Max(rule => rule.Bounds.Right)) / 2, 2);
+        Assert.All(labels, rule => Assert.Equal(UiTextFlow.Wrap, rule.TextFlow));
         foreach (UiLabel label in labels)
         {
             UiSize measured = canvas.MeasureText(label.Text, label.FontSize, label.Bounds.Width, menus.CreateTheme().FontFamily);
-            if (rules.Contains(label))
-            {
-                UiSize unwrapped = canvas.MeasureText(label.Text, label.FontSize, float.PositiveInfinity, menus.CreateTheme().FontFamily);
-                Assert.True(unwrapped.Width <= label.Bounds.Width + 1, label.Text);
-            }
-            Assert.True(measured.Height <= label.Bounds.Height, $"{label.Text}: {measured.Height} > {label.Bounds.Height}");
+            Assert.True(measured.Height <= label.Bounds.Height + 1, $"{label.Text}: {measured.Height} > {label.Bounds.Height}");
         }
-        UiList commands = Descendants(view.Root).OfType<UiList>().Single();
-        Assert.True(commands.VisibleRows >= commands.Items.Count);
+        scroll.Offset = scroll.MaximumOffset;
+        Assert.True(labels[^1].Bounds.Bottom <= scroll.Bounds.Bottom);
+        Assert.Equal("no", view.FocusedElement?.Id);
+        Assert.Equal(new[] { "no", "yes" }, Descendants(view.Root).OfType<UiActionSettingRow>().Select(row => row.Id));
     }
 
     [Fact]
@@ -98,11 +95,11 @@ public sealed class HardcoreSettingsTests
         List<MenuAction> applied = [];
         MenuController menus = new(() => data, applied.Add);
         menus.Open("config-combat");
-        foreach (string id in new[] { "Difficulty", "Battle ATB mode", "Battle roster size", "Additional enemies", "Limit once per turn", "Selphie card Slots", "Gunblade trigger", "Invincibility once per battle" })
+        foreach (string id in new[] { "Difficulty", "Battle ATB mode", "Gunblade trigger", "Limit once per turn", "Selphie card Slots", "Invincibility once per battle", "Battle roster size", "Additional enemies" })
         {
             Assert.Equal(id, menus.SelectedEntry!.Id);
             UiView view = menus.BuildView();
-            UiSettingRow row = Assert.Single(Descendants(view.Root).OfType<UiSettingRow>(), row => row.Id == id);
+            UiElement row = Assert.Single(Descendants(view.Root), row => row.Id == id);
             Assert.Same(row, view.FocusedElement);
             if (row is UiChoiceRow { ReadOnly: true } choice)
             {
@@ -110,6 +107,13 @@ public sealed class HardcoreSettingsTests
                 menus.Navigate(MenuInput.Right);
                 menus.Navigate(MenuInput.Confirm);
                 choice.Pointer(choice.ValueBounds.Right - 1, choice.Bounds.Y + 1);
+            }
+            else if (row is UiToggleSettingRow { ReadOnly: true } toggle)
+            {
+                menus.Navigate(MenuInput.Left);
+                menus.Navigate(MenuInput.Right);
+                menus.Navigate(MenuInput.Confirm);
+                toggle.Pointer(toggle.ValueBounds.Right - 1, toggle.ValueBounds.Y + toggle.ValueBounds.Height / 2);
             }
             menus.Navigate(MenuInput.Down);
         }

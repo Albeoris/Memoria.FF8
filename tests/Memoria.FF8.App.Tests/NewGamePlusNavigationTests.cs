@@ -63,16 +63,24 @@ public sealed class NewGamePlusNavigationTests
             view.Resize(960, 672);
             view.Draw(canvas, menus.CreateTheme());
             UiElement focused = view.FocusedElement!;
-            UiScrollPanel scroll = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), panel => Descendants(panel).Contains(focused));
-            Assert.True(focused.Bounds.Y >= scroll.Bounds.Y - 1);
-            Assert.True(focused.Bounds.Bottom <= scroll.Bounds.Bottom + 1);
-            foreach (UiButton button in Descendants(view.Root).OfType<UiButton>().Where(button => button.Text.Length > 0))
+            UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+            if (menus.SelectedEntry!.Id == "begin")
             {
-                UiSize measured = canvas.MeasureText(button.Text, button.FontSize, float.PositiveInfinity, menus.CreateTheme().FontFamily);
+                Assert.Contains(focused, Descendants(workspace.Footer));
+            }
+            else
+            {
+                UiScrollPanel scroll = Assert.Single(Descendants(workspace.Content).OfType<UiScrollPanel>(), panel => Descendants(panel).Contains(focused));
+                Assert.True(focused.Bounds.Y >= scroll.Bounds.Y - 1);
+                Assert.True(focused.Bounds.Bottom <= scroll.Bounds.Bottom + 1);
+            }
+            foreach (UiButton button in Descendants(view.Root).OfType<UiButton>().Where(button => button.Visible && !button.Bounds.IsEmpty && button.Text.Length > 0))
+            {
+                UiSize measured = canvas.MeasureText(button.Text, button.FontSize, button.Bounds.Width - button.TextInset - 8, menus.CreateTheme().FontFamily);
                 Assert.True(measured.Width <= button.Bounds.Width - button.TextInset - 8 + 1, button.Text);
                 Assert.True(measured.Height <= button.Bounds.Height + 1, button.Text);
             }
-            if (menus.SelectedEntry!.Id is "enemy-level-cap" or "character-level-cap" or "party-level-bonus")
+            if (!workspace.CompactInspector && menus.SelectedEntry!.Id is "enemy-level-cap" or "character-level-cap" or "party-level-bonus")
             {
                 UiLabel heading = Assert.Single(Descendants(view.Root).OfType<UiLabel>(), element => element.Text == menus.SelectedEntry.Label);
                 UiSize measured = canvas.MeasureText(heading.Text, heading.FontSize, heading.Bounds.Width, menus.CreateTheme().FontFamily);

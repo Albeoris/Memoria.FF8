@@ -171,8 +171,9 @@ This host advances through queue commands rather than a timed simulation loop. I
 | `--ui vector\|classic` | Presentation; default `vector`. |
 | `--resolution WIDTHxHEIGHT` | Default `960x540` for Vector, `960x672` for Classic; width `320..4096`, height `240..4096`. |
 | `--character MENU_ID` | Select a menu character. |
-| `--text-scale PERCENT` | Text scale for menu-controller, player-save and party-selection screens: `100`, `125` or `150`; default `100`. |
-| `--font-size 6..48` | UI font size for menu-controller, player-save and party-selection screens; default `24`. |
+| `--text-scale PERCENT` | Text scale for menu-controller, battle laboratory, player-save and party-selection screens. Use `100`, `125` or `150`. The default is `100`. |
+| `--font-size 6..48` | UI font size for menu-controller, battle laboratory, player-save and party-selection screens. The default is `24`. |
+| `--language CODE` | Authored interface language for shared menus and the battle laboratory. Use `en`, `fr`, `de`, `it`, `es`, `ja` (`jp`) or `ru`. The default follows the active translation when available and uses English for fixtures. |
 | `--time SECONDS` | Capture text overflow animation after `0..86400` seconds; default `0`. |
 | `--expanded` | Expand supported fixture views. |
 | `--name-subject NUMBER` | Naming subject; default `0`. |

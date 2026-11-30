@@ -15,18 +15,19 @@ public sealed partial class MenuController
 
         internal IEnumerable<UiElement> NavigationControls => navigationControls;
         internal UiScrollPanel Scroll { get; }
+        internal UiScrollPanel HelpScroll { get; }
 
         public ModSettingsEditor(MenuController menus)
         {
             this.menus = menus;
-            float scale = menus.TextScale;
             IReadOnlyList<ModSettingsRow> rows = menus.ModSettingsRows();
-            title = menus.Label(menus.CurrentScreen.Title, 25, UiTextFlow.SingleLine);
+            title = menus.Label(menus.CurrentScreen.Title, 25, UiTextFlow.Wrap);
             options = new UiGrid { Columns = 1, Gap = 4, Padding = new UiThickness(8) };
             Scroll = new UiScrollPanel
             {
                 Id = "mod-settings-options",
                 ScrollbarWidth = 12,
+                MeasureContent = true,
                 OffsetChanged = offset => menus.modSettingsScrollOffset = offset
             };
             Scroll.Children.Add(options);
@@ -50,7 +51,7 @@ public sealed partial class MenuController
                 }
                 TrackControl(control, index);
                 Place(options, item, index);
-                options.RowDefinitions.Add(!ReferenceEquals(item, control) ? UiGridLength.Auto : UiGridLength.Pixel(32 * scale));
+                options.RowDefinitions.Add(UiGridLength.Auto);
             }
             string helpText = menus.Message.Length > 0 ? menus.Message : menus.CurrentScreen.Help;
             if (menus.Message.Length == 0 && menus.modSettings.All(setting => menus.ModSettingLockReason(setting) is not null))
@@ -60,7 +61,9 @@ public sealed partial class MenuController
             help = menus.Label(helpText, 15, UiTextFlow.Wrap);
             help.Id = "mod-settings-help";
             help.Muted = true;
-            Children.Add(help);
+            HelpScroll = new UiScrollPanel { Id = "mod-settings-help-scroll", MeasureContent = true };
+            HelpScroll.Children.Add(help);
+            Children.Add(HelpScroll);
         }
 
         private UiButton ActionButton(MenuEntry entry, int index, string text)
@@ -72,6 +75,7 @@ public sealed partial class MenuController
                 Enabled = entry.Enabled,
                 TextInset = 16,
                 FontSize = 17 * menus.TextScale,
+                TextFlow = UiTextFlow.Wrap,
                 Click = () => menus.Activate(index)
             };
         }
@@ -89,7 +93,7 @@ public sealed partial class MenuController
             float scale = menus.TextScale;
             if (setting.Control == "toggle")
             {
-                return new UiToggle
+                return new UiToggleSettingRow
                 {
                     Id = entry.Id,
                     Text = row.Expanded switch
@@ -101,11 +105,10 @@ public sealed partial class MenuController
                     OnText = menus.SystemText("ui.moddetails.details.on", "On"),
                     OffText = menus.SystemText("ui.moddetails.details.off", "Off"),
                     FontSize = 18 * scale,
-                    ValueWidth = 72 * scale,
                     Value = setting.Value != 0,
                     Enabled = entry.Enabled || row.Expanded.HasValue,
                     ReadOnly = !entry.Enabled,
-                    DrawBackground = row.Expanded.HasValue,
+                    ToggleFromLabel = true,
                     ValueChanged = value => menus.ApplyModSetting(index, value ? 1 : 0, row.Expanded.HasValue)
                 };
             }
@@ -123,7 +126,7 @@ public sealed partial class MenuController
                 FontSize = 18 * scale,
                 PointerSize = 12 * scale,
                 ValueWidth = 72 * scale,
-                LabelWidthRatio = 0.52f,
+                ContentMeasured = true,
                 ValueChanged = value => menus.ApplyModSetting(index, (int)value)
             };
         }
@@ -137,7 +140,7 @@ public sealed partial class MenuController
                 Gap = 0,
                 Padding = new UiThickness(row.Depth * 16 * scale, 0, 8, 5)
             };
-            grid.RowDefinitions.Add(UiGridLength.Pixel(32 * scale));
+            grid.RowDefinitions.Add(UiGridLength.Auto);
             Place(grid, control, 0);
             if (!string.IsNullOrWhiteSpace(row.Entry.Help))
             {
@@ -153,27 +156,22 @@ public sealed partial class MenuController
 
         public override void Arrange(UiRect bounds)
         {
+            bounds = UiSettingsWorkspace.CenteredBounds(bounds);
             Bounds = bounds;
             float scale = menus.TextScale;
             float x = bounds.X + 14;
             float width = Math.Max(0, bounds.Width - 28);
             float top = bounds.Y + 10;
             float gap = 8;
-            float titleHeight = 36 * scale;
+            float titleHeight = Math.Max(36 * scale, title.Measure(new UiSize(width, bounds.Height / 4)).Height);
             title.Arrange(new UiRect(x, top, width, titleHeight));
             top += titleHeight + gap;
 
             float helpHeight = help.Measure(new UiSize(width, bounds.Height / 4)).Height;
             float helpTop = Math.Max(top, bounds.Bottom - 10 - helpHeight);
-            help.Arrange(new UiRect(x, helpTop, width, helpHeight));
+            HelpScroll.Arrange(new UiRect(x, helpTop, width, helpHeight));
             float viewportHeight = Math.Max(0, helpTop - gap - top);
             float offset = menus.modSettingsScrollOffset;
-            float contentHeight = options.Measure(new UiSize(width, float.MaxValue)).Height;
-            if (contentHeight > viewportHeight)
-            {
-                contentHeight = options.Measure(new UiSize(Math.Max(0, width - Scroll.ScrollbarWidth), float.MaxValue)).Height;
-            }
-            Scroll.ContentHeight = contentHeight;
             Scroll.Arrange(new UiRect(x, top, width, viewportHeight));
             Scroll.Offset = offset;
         }

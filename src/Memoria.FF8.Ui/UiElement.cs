@@ -211,26 +211,32 @@ public sealed class UiLabel : UiElement
     public override UiSize Measure(UiSize available)
     {
         float width = TextFlow == UiTextFlow.SingleLine ? float.PositiveInfinity : Math.Min(Width ?? available.Width, available.Width);
-        if (MeasurementCanvas != null)
+        UiSize measured = MeasureText(MeasurementCanvas, Text, FontSize, width, TextFlow == UiTextFlow.Wrap);
+        return ResolveDesiredSize(measured.Width, measured.Height, available);
+    }
+
+    internal static UiSize MeasureText(IUiCanvas? canvas, string text, float fontSize, float width, bool wrap)
+    {
+        if (canvas != null)
         {
             try
             {
-                UiSize measured = MeasurementCanvas.MeasureText(Text, FontSize, width);
-                return ResolveDesiredSize(measured.Width, measured.Height, available);
+                return canvas.MeasureText(text, fontSize, width);
             }
             catch (NotSupportedException)
             {
                 // Renderer-neutral canvases may omit glyph measurement.
             }
         }
-        string[] lines = Text.Split('\n');
-        float lineWidth = lines.Max(line => line.Length) * FontSize * 0.6f;
+        string[] lines = text.Split('\n');
+        float lineWidth = lines.Max(line => line.Length) * fontSize * 0.6f;
         float lineCount = lines.Length;
-        if (TextFlow == UiTextFlow.Wrap && width > 0)
+        if (wrap && width > 0)
         {
-            lineCount = lines.Sum(line => Math.Max(1, MathF.Ceiling(line.Length * FontSize * 0.6f / width)));
+            lineCount = lines.Sum(line => Math.Max(1, MathF.Ceiling(line.Length * fontSize * 0.6f / width)));
         }
-        return ResolveDesiredSize(lineWidth, lineCount * FontSize * 1.5f, available);
+
+        return new UiSize(lineWidth, lineCount * fontSize * 1.5f);
     }
 
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
@@ -267,9 +273,22 @@ public sealed class UiButton : UiElement
     public float TextInset { get; set; } = 24;
     public float FontSize { get; set; }
     public float PointerSize { get; set; } = 10;
+    /// <summary>Wrap gives localized commands a measured width and height.</summary>
+    public UiTextFlow TextFlow { get; set; } = UiTextFlow.SingleLine;
+    internal IUiCanvas? MeasurementCanvas { get; set; }
+    internal float ThemeFontSize { get; set; } = 16;
 
     public override UiSize Measure(UiSize available)
     {
+        if (TextFlow == UiTextFlow.Wrap)
+        {
+            float fontSize = FontSize > 0 ? FontSize : ThemeFontSize;
+            float inset = TextInset + 8;
+            float textWidth = Math.Max(0, Math.Min(Width ?? available.Width, available.Width) - inset);
+            UiSize text = UiLabel.MeasureText(MeasurementCanvas, Text, fontSize, textWidth, true);
+            return ResolveDesiredSize(Math.Max(80, text.Width + inset), Math.Max(40, text.Height + Math.Max(12, fontSize / 3)), available);
+        }
+
         return ResolveDesiredSize(Math.Max(80, Text.Length * 10 + 32), 40, available);
     }
 
@@ -284,7 +303,7 @@ public sealed class UiButton : UiElement
             theme.Selection(canvas, Bounds.Inset(3));
         }
 
-        canvas.Text(Text, FontSize > 0 ? FontSize : theme.FontSize, new UiRect(Bounds.X + TextInset, Bounds.Y, Math.Max(0, Bounds.Width - TextInset - 8), Bounds.Height), Enabled ? theme.Foreground : theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+        canvas.Text(Text, FontSize > 0 ? FontSize : theme.FontSize, new UiRect(Bounds.X + TextInset, Bounds.Y, Math.Max(0, Bounds.Width - TextInset - 8), Bounds.Height), Enabled ? theme.Foreground : theme.Muted, UiAlignment.Center, TextFlow);
     }
 
     protected override void DrawPointer(IUiCanvas canvas, UiTheme theme)

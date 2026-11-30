@@ -61,10 +61,15 @@ internal sealed partial class GameResourceHost
 
     private void CommitLocalizationLanguage(LocalizationPreparation localization)
     {
+        activeLocalizationLanguage = SelectedLocalizationLanguage(localization, Mods.LocalizationPrimaryTarget);
+    }
+
+    internal static string? SelectedLocalizationLanguage(LocalizationPreparation localization, string? preferredLanguage)
+    {
         var layers = localization.Layers.ToDictionary(layer => layer.PackageId, StringComparer.OrdinalIgnoreCase);
         var languages = localization.RequestedOrder.Select(id => layers[id].Project.Manifest.TargetLanguage).ToArray();
-        string? selected = CanonicalTarget(Mods.LocalizationPrimaryTarget);
-        activeLocalizationLanguage = languages.LastOrDefault(language => string.Equals(CanonicalTarget(language), selected, StringComparison.OrdinalIgnoreCase)) ?? languages.LastOrDefault();
+        string? selected = CanonicalTarget(preferredLanguage);
+        return languages.LastOrDefault(language => string.Equals(CanonicalTarget(language), selected, StringComparison.OrdinalIgnoreCase)) ?? languages.LastOrDefault();
     }
 
     private static string? CanonicalTarget(string? language)

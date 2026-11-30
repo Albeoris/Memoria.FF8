@@ -38,7 +38,7 @@ public sealed partial class LightingEditorController
     {
         if (!SupportsTransform(tool))
         {
-            Message = "Use Aim to change sunlight direction.";
+            Message = T("lighting.editor.use-aim-to-change-sunlight-direction", "Use Aim to change sunlight direction.");
             return;
         }
         if (!CommitProperty() || Selected is not { } selected)
@@ -55,7 +55,7 @@ public sealed partial class LightingEditorController
         transform = new LightingTransform(Draft, selected, tool, axis, startPointer) { Dragging = dragging };
         textUndo.Clear();
         textRedo.Clear();
-        Message = tool == LightingTransformTool.Translate ? "Choose an axis or type a signed distance." : "Choose an axis or type signed degrees.";
+        Message = tool == LightingTransformTool.Translate ? T("lighting.editor.choose-an-axis-or-type-a-signed", "Choose an axis or type a signed distance.") : T("lighting.editor.choose-an-axis-or-type-signed-degrees", "Choose an axis or type signed degrees.");
     }
 
     private bool SupportsTransform(LightingTransformTool tool)
@@ -85,7 +85,7 @@ public sealed partial class LightingEditorController
         History.Commit(Draft);
         transform = null;
         interactionPointerOffset = Vector2.Zero;
-        Message = "Transform committed.";
+        Message = T("lighting.editor.transform-committed", "Transform committed.");
         return true;
     }
 
@@ -106,7 +106,7 @@ public sealed partial class LightingEditorController
         transform = null;
         interactionPointerOffset = Vector2.Zero;
         SetDraft(active.Before);
-        Message = "Transform cancelled.";
+        Message = T("lighting.editor.transform-cancelled", "Transform cancelled.");
     }
 
     public void SetTransformNumeric(string numeric)
@@ -132,7 +132,7 @@ public sealed partial class LightingEditorController
         float amount = 0;
         if (numeric && (!float.TryParse(active.Numeric, NumberStyles.Float, CultureInfo.InvariantCulture, out amount) || !float.IsFinite(amount)))
         {
-            Message = "Enter a finite signed number before confirming or saving.";
+            Message = T("lighting.editor.enter-a-finite-signed-number-before-confirming", "Enter a finite signed number before confirming or saving.");
             return false;
         }
         FieldLight edited = active.Light;
@@ -153,7 +153,7 @@ public sealed partial class LightingEditorController
                 }
                 else if (!numeric && projectedAxis.LengthSquared() < 0.000001f)
                 {
-                    Message = "This axis points into the camera. Type a signed distance for an exact move.";
+                    Message = T("lighting.editor.this-axis-points-into-the-camera-type", "This axis points into the camera. Type a signed distance for an exact move.");
                     return true;
                 }
                 else if (!numeric)

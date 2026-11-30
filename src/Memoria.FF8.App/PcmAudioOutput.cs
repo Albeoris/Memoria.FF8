@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Audio;
 
 namespace Memoria.FF8;
@@ -8,6 +9,7 @@ internal sealed class PcmAudioOutput : IDisposable
     private readonly object gate = new();
     private readonly PcmMixer? offlineMixer;
     private SdlAudioOutput? output;
+    private Buffer? referenceSample;
     private bool disposed;
 
     public PcmAudioOutput()
@@ -42,6 +44,30 @@ internal sealed class PcmAudioOutput : IDisposable
         lock (gate)
         {
             return new Buffer(PlaybackMixer().Create(pcm, rate, channels, bus ?? Effects));
+        }
+    }
+
+    internal void PlayReferenceSample(int percent)
+    {
+        const int rate = 22050;
+        const int frames = rate / 3;
+        lock (gate)
+        {
+            referenceSample?.Dispose();
+            referenceSample = null;
+            if (percent <= 0)
+            {
+                return;
+            }
+            byte[] wave = new byte[frames * sizeof(short)];
+            for (int frame = 0; frame < frames; frame++)
+            {
+                double envelope = Math.Sin(Math.PI * frame / frames);
+                short sample = (short)(4200 * percent / 100d * envelope * Math.Sin(2 * Math.PI * 440 * frame / rate));
+                BinaryPrimitives.WriteInt16LittleEndian(wave.AsSpan(frame * sizeof(short)), sample);
+            }
+            referenceSample = new(PlaybackMixer().Create(wave, rate, 1));
+            referenceSample.Play(loop: false);
         }
     }
 
@@ -87,6 +113,7 @@ internal sealed class PcmAudioOutput : IDisposable
                 return;
             }
             disposed = true;
+            referenceSample?.Dispose();
         }
         output?.Dispose();
     }

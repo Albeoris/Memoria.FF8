@@ -1,3 +1,4 @@
+using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
 
@@ -8,14 +9,17 @@ public sealed class EncounterPreferenceTests
     [Fact]
     public void EnablingEncountersBeforeFullCombatOnTheWorldMapInitializesTheCurrentProcessClock()
     {
+        string game = InstalledGame();
+        using GameAssets assets = new(game);
         GameSession initialized = GameSession.CreateColdProcess();
         GameSession session = new(initialized.State with
         {
             Scene = SceneKind.WorldMap,
+            CharacterVitals = assets.ReadNewGameCharacterVitals(),
             WorldArrival = new WorldTransition(0, 0, 0),
             WorldProcess = initialized.State.WorldProcess!.AdvanceMainLoopCallbacks(371)
         });
-        using GameWorld world = new(session, InstalledGame());
+        using GameWorld world = new(session, game);
         world.ApplyBattleInput(new BattleInput(BattleInputKind.ConfigureEncounters, RandomEncounters: true));
         Assert.True(session.State.RandomEncounters!.Enabled);
         Assert.False(session.State.RandomEncounters.Native.WorldInitialized);

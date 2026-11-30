@@ -8,6 +8,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private DebugToolMenuReturn? sceneInspectorMenuReturn;
     private SceneInspectorController? sceneInspector;
     private bool previousSceneInspectorMouse;
     private int previousSceneInspectorWheel;
@@ -25,6 +26,7 @@ internal sealed partial class RecreateGame
         {
             return;
         }
+        sceneInspectorMenuReturn = CaptureDebugToolMenu();
         gameMenus?.Close();
         sceneInspector = new SceneInspectorController(ReadSceneInspectorSnapshot, command => world!.ApplySceneInspection(command), CloseSceneInspector);
         sceneInspector.LocalizeText = LocalizeUiText;
@@ -38,7 +40,8 @@ internal sealed partial class RecreateGame
     private void CloseSceneInspector()
     {
         sceneInspector = null;
-        gameMenus?.Open("debug-room", true);
+        RestoreDebugToolMenu(sceneInspectorMenuReturn);
+        sceneInspectorMenuReturn = null;
         drainUiButtons = true;
         SynchronizeUiMoviePause();
     }

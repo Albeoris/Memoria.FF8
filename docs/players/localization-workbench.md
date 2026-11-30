@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Players
 
-Open **Debug Room → Localization** to edit an existing translation project while viewing its text in the game. The workbench uses keyboard and mouse. Its authoring mode starts **Off** each time the application starts; remembering a project does not enable the mode.
+Open **Debug Room → Interface and translation → Translation workbench** to edit an existing translation project while viewing its text in the game. The workbench uses keyboard and mouse. Its authoring mode starts **Off** each time the application starts; remembering a project does not enable the mode.
 
 Choose **Editing mod** and check its package/project identity, location, Target and writable state. Disabled localization packages can be selected. Saving always writes that selected project. If the project is read-only, use the existing localization patch/copy workflow; saves are not redirected to another package.
 
@@ -65,7 +65,7 @@ Changing the selected project, turning the mode off or closing with an unfinishe
 | Alt+1 / 2 / 3 | Select the focused surface's first three language tabs. |
 | F10 | Switch Pick text / Navigate while authoring is enabled. |
 
-**Debug Room → Localization → Editor shortcuts** shows configurable editor bindings, including page break and picking. Choose a command, release the current key, then press the new chord. Overlapping shortcuts are rejected. Saved workspace settings retain the bindings. Caret movement and deletion repeat after an initial delay; Preview/Save and Cancel do not repeat.
+**Debug Room → Interface and translation → Translation workbench → Editor shortcuts** shows configurable editor bindings, including page break and picking. Choose a command, release the current key, then press the new chord. Overlapping shortcuts are rejected. Saved workspace settings retain the bindings. Caret movement and deletion repeat after an initial delay; Preview/Save and Cancel do not repeat.
 
 **Copy raw** retains control tags. **Copy text + key** includes the identity needed to discuss an edit. Clicking the full key copies it. Keys and raw text remain available in Edit and Preview. Clipboard initialization or ownership failures are shown; a failed paste preserves the draft.
 
@@ -95,7 +95,7 @@ Workbook locks, validation failures and interrupted writes keep the draft availa
 
 ## System fonts, native fonts and encoding profiles
 
-Open **Config → Interface → Text and fonts** for text presentation. System fonts and adaptive layout provide ordinary Unicode presentation. Native fonts and **Original-compatible** layout use the selected profile's original metrics and limits. **Auto** selects the applicable installed/profile assignment; a named profile selects its own namespace. Unsupported glyphs, native encodings or context-specific controls are diagnostics, rather than silent shrinking or substitution.
+Open **Settings → Interface & Language → Advanced text and fonts** for text presentation. System fonts and adaptive layout provide ordinary Unicode presentation. Native fonts and **Original-compatible** layout use the selected profile's original metrics and limits. **Auto** selects the applicable installed/profile assignment; a named profile selects its own namespace. Unsupported glyphs, native encodings or context-specific controls are diagnostics, rather than silent shrinking or substitution.
 
 The Windows launcher's **Tools: Encoding Editor** manages named profiles externally. Glyph images, Unicode aliases and atlas metrics are separate from native byte mappings. One profile may use several atlas pages, while several enabled profiles retain independent namespaces. Edition, resource family, field, dictionary language and Target/reference role select the applicable mappings; codepages are not merged. Export each enabled profile with its dependencies into a mod and retain its notices. Other hosts can use profile files and the localization CLI. See [font and encoding profiles](../modding/encoding-profiles.md) for format, import/export and validation details.
 

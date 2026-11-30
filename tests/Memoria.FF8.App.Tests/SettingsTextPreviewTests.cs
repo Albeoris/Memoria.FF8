@@ -21,15 +21,25 @@ public sealed class SettingsTextPreviewTests
             MenuController menus = new(() => data);
             menus.ConnectPreferences(() => preferences, _ => throw new InvalidOperationException("Preview must not write preferences."));
             menus.Presentation = presentation;
-            menus.Open("config-text");
-            UiView view = menus.BuildView();
-            view.Resize(width, height);
-            FontPreviewElement[] previews = Descendants(view.Root).OfType<FontPreviewElement>().ToArray();
-            Assert.Equal(2, previews.Length);
-            foreach (FontPreviewElement preview in previews)
+            data.Settings["Text scale"] = "150%";
+            menus.PrepareViewport(width, height);
+            foreach ((string page, string row, string previewId, int fontSize) in new[]
             {
-                Assert.Equal(48, preview.FontSize);
-                float lineHeight = SystemTextLayout.LineHeight(preview.FontSize, preview.FontFamily);
+                ("config-interface", "Text scale", "ui-font-preview", 48),
+                ("config-text", "Dialogue font size", "dialogue-font-preview", 32)
+            })
+            {
+                menus.Open(page);
+                menus.SelectEntry(page, row);
+                UiView view = menus.BuildView();
+                UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+                if (workspace.CompactInspector)
+                {
+                    menus.Navigate(MenuInput.FocusRight);
+                    Assert.True(workspace.InspectorOpen);
+                }
+                UiElement preview = Assert.Single(Descendants(workspace.Inspector), element => element.Id == previewId);
+                float lineHeight = SystemTextLayout.LineHeight(fontSize, family);
                 Assert.True(preview.Bounds.Height >= lineHeight, $"{presentation} {width}x{height}: {preview.Id} has {preview.Bounds.Height}px; actual font needs {lineHeight}px.");
             }
         }

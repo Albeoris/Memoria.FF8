@@ -182,7 +182,7 @@ internal sealed partial class RecreateGame
         }, false, true, "Reactivate supported native documents over the observed opaque baseline after fresh reconciliation.") { IntentText = GuardianForceAbilityText.Create("guardian.editor.review.reactivate") };
     }
 
-    private string LocalizeGuardianEditorText(string id, string original) => SystemTextCatalog.Translate((key, fallback) => resourceHost?.Resources.Localize(key, fallback) ?? fallback, id, original);
+    private string LocalizeGuardianEditorText(string id, string original) => LocalizeAuthored(id, original);
 
     private string? GuardianMutationUnavailableReason
     {

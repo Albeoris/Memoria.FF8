@@ -25,6 +25,12 @@ internal static class GraphicsDeviceSettings
 #endif
     }
 
+    internal static int EffectiveSceneMsaaSamples(GraphicsDevice device, int requested)
+    {
+        device.Adapter.QueryRenderTargetFormat(device.GraphicsProfile, SurfaceFormat.Color, DepthFormat.Depth24, LimitSceneMsaaSamples(requested), out _, out _, out int samples);
+        return samples;
+    }
+
     private static void RememberSceneQuality(GraphicsDevice device, int samples)
     {
         sceneQuality.GetValue(device, static _ => new()).Samples = LimitSceneMsaaSamples(samples);

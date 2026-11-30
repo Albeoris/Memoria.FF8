@@ -191,13 +191,13 @@ Windowed commands `debug-room`, `ui-open`, `ui-close`, `ui-input` and `ui-status
 
 `Ui.Screen` defaults to `debug-room`; `Demo` defaults to true. Use `Demo:false` for live projection, subject to that screen's supported operations. `Ui.Input` accepts `Up`, `Down`, `Left`, `Right`, `Confirm`, `Cancel`, `PageLeft`, `PageRight`, `Alternate`, `Tab`, `PageUp`, `PageDown`. Pointer `X/Y` are physical viewport coordinates and must be supplied together. Include release events; held presses do not repeatedly confirm.
 
-Canonical Config screen IDs are `config-graphics`, `config-frame-limits`, `config-audio`, `config-controls`, `config-interface`, `config-text`, `config-gameplay`, `config-combat`, `config-magic`, `config-exploration` and `mods`. Use the same page identities as player navigation:
+The eight player sections open through `config-graphics`, `config-audio`, `config-controls`, `config-interface`, `config-gameplay`, `config-saves`, `config-triple-triad` and `mods`. Nested screens include `config-frame-limits`, `config-text`, `config-speed`, `config-combat`, `config-magic`, `config-exploration` (weapons and items) and `config-chocobo`. The available rows depend on the active game and host permissions.
 
 ```json
 {"Id":"046-frame-limits","Command":"ui-open","Ui":{"Screen":"config-frame-limits","Demo":false}}
 {"Id":"047-fonts","Command":"ui-open","Ui":{"Screen":"config-text","Demo":false}}
 {"Id":"048-magic","Command":"ui-open","Ui":{"Screen":"config-magic","Demo":false}}
-{"Id":"049-saving","Command":"ui-open","Ui":{"Screen":"config-exploration","Demo":false}}
+{"Id":"049-saving","Command":"ui-open","Ui":{"Screen":"config-saves","Demo":false}}
 ```
 
 Opening projects current values without applying changes. Player preferences are edited in Config; `debug-battle` contains service encounter execution and active battle actions. Gallery previews remain fixture-owned throughout nested navigation and cannot dispatch writes to live preference, mod or game owners. `IsDemo` describes projection mode; service callbacks still require their explicit live/fixture editing context.

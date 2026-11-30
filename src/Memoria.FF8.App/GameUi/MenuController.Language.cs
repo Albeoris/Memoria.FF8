@@ -56,7 +56,7 @@ public sealed partial class MenuController
     }
 
     internal bool IsLanguageScreen => ScreenId is "language" or "language-confirm";
-    internal bool LanguageChangeFromConfig => ScreenId == "language-confirm" && _history.Count == 2 && _history.Last() == "config";
+    internal bool LanguageChangeFromConfig => ScreenId == "language-confirm" && _history.Contains("config-interface");
     private bool LanguageChangeInProgress => ScreenId == "language-confirm" && languageChangeProgress is not null;
 
     private string LanguageConfirmationTitle()
@@ -73,6 +73,41 @@ public sealed partial class MenuController
     private string LanguageText(string key, string fallback)
     {
         return SystemText(key == "title" ? "title.language" : "language." + key, fallback);
+    }
+
+    private UiElement BuildLanguageWorkspace()
+    {
+        UiList actions = Commands(42, 19);
+        string title = LanguageChangeInProgress ? LanguageText("changing", "Changing language") : CurrentScreen.Title;
+        if (LanguageChangeInProgress)
+        {
+            UiGrid progress = new() { Gap = 12 };
+            progress.ColumnDefinitions.Add(UiGridLength.Star());
+            progress.RowDefinitions.Add(UiGridLength.Auto);
+            progress.RowDefinitions.Add(UiGridLength.Auto);
+            progress.RowDefinitions.Add(UiGridLength.Star());
+            Place(progress, Label(LanguageChangeStatus(), 19, UiTextFlow.Wrap), 0);
+            Place(progress, BuildLanguageChangeDetails(), 1);
+            Place(progress, actions, 2);
+            return BuildSettingsWorkspace(new UiElement { Visible = false }, Panel(null, progress),
+                BuildSettingsInspector(title, SelectedEntry?.Help), BuildSpecializedSettingsFooter(), title);
+        }
+
+        string? selected = SelectedEntry?.Label;
+        string information = languageFailure ?? string.Join("\n", LanguageDetails());
+        UiElement details = BuildSettingsInspector(string.IsNullOrEmpty(selected) ? title : selected, information);
+        UiElement content = actions;
+        if (Message.Length > 0)
+        {
+            UiGrid feedback = new() { Gap = 8 };
+            feedback.ColumnDefinitions.Add(UiGridLength.Star());
+            feedback.RowDefinitions.Add(UiGridLength.Auto);
+            feedback.RowDefinitions.Add(UiGridLength.Star());
+            Place(feedback, Label(Message, 18, UiTextFlow.Wrap), 0);
+            Place(feedback, actions, 1);
+            content = feedback;
+        }
+        return BuildSettingsWorkspace(new UiElement { Visible = false }, Panel(null, content), details, BuildSpecializedSettingsFooter(), title);
     }
 
     private void RefreshLanguagesOnOpen(string screen)

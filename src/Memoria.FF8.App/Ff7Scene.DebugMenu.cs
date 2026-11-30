@@ -13,10 +13,16 @@ internal sealed partial class Ff7Scene
     private const int BattlePolicyDebugCommand = 4;
     private const int RandomEncountersDebugCommand = 5;
     private const int PerformanceTraceDebugCommand = 6;
-    private int DebugCommandCount => PerformanceTraceRequested is null ? PerformanceTraceDebugCommand : PerformanceTraceDebugCommand + 1;
+    private static readonly int[][] DebugFamilies = [[0, 1], [4, 5], [2], [3, 6]];
+    private int debugFamily;
+    private IEnumerable<int> DebugCommands => DebugFamilies[debugFamily].Where(index => index != PerformanceTraceDebugCommand || PerformanceTraceRequested is not null);
     public event Action? PerformanceTraceRequested;
     private UiView? debugView;
     private bool debugPointerPressed;
+    private bool debugNavigationOpen;
+    private bool debugInspectorOpen;
+    private float debugInspectorOffset;
+    private UiScrollPanel? debugInspectorScroll;
 
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
@@ -30,52 +36,168 @@ internal sealed partial class Ff7Scene
         return dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector ? new VectorUiTheme { FontFamily = preferences.UiFontFamily } : new UiTheme { FontFamily = preferences.UiFontFamily });
     }
 
+    private string DebugText(string key, string fallback) => SystemTextCatalog.Translate(localizeSystemText, key, fallback, systemTextLanguage?.Invoke());
+
+    private string DebugValue(string key, string fallback, string value) => SystemTextCatalog.Format(DebugText(key, fallback), fallback, value);
+
+    private bool DebugCommandEnabled(int index) => index switch
+    {
+        0 => CanSave,
+        1 => CanSave && envelope.Ff8Payload is { Length: > 0 },
+        2 => true,
+        3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => !IsTitle,
+        PerformanceTraceDebugCommand => PerformanceTraceRequested is not null,
+        _ => false
+    };
+
+    private (string Title, string Help) DebugCommandText(int index) => index switch
+    {
+        0 => (DebugText("debug.ff7.save", "Save"), DebugText("debug.ff7.save.help", "Save the current session where the game allows saving.")),
+        1 => (DebugText("debug.ff7.switch.ff8", "Switch world: FFVIII"), DebugText("debug.ff7.switch.help", "Continue the suspended FFVIII game from a valid save location.")),
+        2 => (DebugValue("debug.ff7.dialogue", "Dialogue presentation · {0}", UseNativeDialogue ? DebugText("debug.ff7.dialogue.original", "Original FFVII") : DebugText("debug.ff7.dialogue.common", "Common")), DebugText("debug.ff7.dialogue.help", "Choose which interface presents FFVII dialogue.")),
+        3 => (DebugValue("debug.ff7.automation", "Auto-play · {0}", autoPlay?.Running == true && !autoPlay.Paused ? DebugText("debug.ff7.pause", "Pause") : DebugText("debug.ff7.start", "Start")), DebugText("debug.ff7.automation.help", "Start or pause automation for the current game.")),
+        BattlePolicyDebugCommand => (DebugValue("debug.ff7.battle.policy", "Battle policy · {0}", Session?.Progress.FullCombatEnabled == true ? DebugText("debug.ff7.battle.full", "Full combat") : DebugText("debug.ff7.battle.automatic", "Instant victory")), DebugText("debug.ff7.battle.policy.help", "Choose how the next encounter runs in the current game. This also applies in Config.")),
+        RandomEncountersDebugCommand => (DebugValue("debug.ff7.battle.encounters", "Random encounters · {0}", Session?.Progress.RandomEncountersEnabled == false ? DebugText("debug.addactor.value.off", "Off") : DebugText("debug.addactor.value.on", "On")), DebugText("debug.ff7.battle.encounters.help", "Set native random encounters for the current game. Scripted battles remain enabled.")),
+        PerformanceTraceDebugCommand => (DebugText("debug.fps-trace.start", "Start FPS trace"), DebugText("debug.fps-trace.help", "Record frame timings. Press F2 to stop and prepare a GitHub report.")),
+        _ => (DebugText("debug.room.title", "Debug Room"), DebugText("debug.ff7.navigation.help", "Choose a section, then select an action. Use Left and Right to switch sections."))
+    };
+
+    private string DebugUnavailableReason(int index) => index switch
+    {
+        0 => DebugText("debug.ff7.save.unavailable", "Saving is unavailable here."),
+        1 when envelope.Ff8Payload is not { Length: > 0 } => DebugText("debug.ff7.switch.unavailable", "There is no suspended FFVIII game."),
+        1 => DebugText("debug.ff7.switch.boundary", "Switch worlds from a place where saving is allowed."),
+        3 or BattlePolicyDebugCommand or RandomEncountersDebugCommand => DebugText("debug.ff7.start-game-first", "Start or continue a game to use this action."),
+        _ => DebugText("debug.scope.unavailable", "Unavailable in this scene.")
+    };
+
+    private void SelectDebugFamily(int index)
+    {
+        debugFamily = (index + DebugFamilies.Length) % DebugFamilies.Length;
+        debugSelection = -1;
+        debugInspectorOffset = 0;
+    }
+
     private void DrawSharedDebugMenu(Rectangle bounds)
     {
         if (dialogueCanvas is null)
         {
             throw new InvalidOperationException("FFVII debug menus require the shared presentation context.");
         }
-        UiPreferences preferences = PresentationPreferences;
-        float scale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
-        UiAnchorPanel root = new();
-        UiPanel panel = new() { Caption = "Debug menu", Anchors = new UiAnchors(0.06f, 0.12f, 0.94f, 0.88f), Padding = 18, CaptionHeight = 40 };
-        UiAnchorPanel content = new();
-        UiPanel choices = new() { Anchors = new UiAnchors(0, 0, 0.64f, 1), Padding = 8 };
-        UiPanel preview = new() { Caption = "Selection", Anchors = new UiAnchors(0.66f, 0, 1, 1), Padding = 14, CaptionHeight = 32 };
-        List<string> labels = ["Save", "Switch world: FFVIII", "Dialogue: " + (UseNativeDialogue ? "Original FFVII" : "Common"), "Auto-play: " + (autoPlay?.Running == true && !autoPlay.Paused ? "Pause" : "Start"), "Battle policy: " + (Session?.Progress.FullCombatEnabled == true ? "Full combat" : "Instant victory"), "Random encounters: " + (Session?.Progress.RandomEncountersEnabled == false ? "Off" : "On")];
-        List<bool> enabled = [CanSave, CanSave && envelope.Ff8Payload is { Length: > 0 }, true, !IsTitle, !IsTitle, !IsTitle];
-        if (PerformanceTraceRequested is not null)
-        {
-            labels.Add(SystemTextCatalog.Translate(localizeSystemText, "debug.fps-trace.start", "Start FPS trace"));
-            enabled.Add(true);
-        }
-        UiList commands = new()
-        {
-            Items = labels,
-            EnabledItems = enabled,
-            SelectedIndex = debugSelection,
-            SelectionChanged = index => debugSelection = index,
-            Confirmed = index =>
-            {
-                debugSelection = index;
-                ActivateDebugSelection();
-            },
-            FontSize = 24 * scale,
-            RowHeight = 52 * scale
-        };
-        choices.Children.Add(commands);
-        content.Children.Add(choices);
-        string details = debugSelection == PerformanceTraceDebugCommand ? SystemTextCatalog.Translate(localizeSystemText, "debug.fps-trace.help", "Record frame timings. Press F2 to stop and prepare a GitHub report.") : noticeWindow.Text ?? "World switching and saving use the original game's available boundaries.";
-        preview.Children.Add(new UiLabel { Text = details, FontSize = 18 * scale });
-        content.Children.Add(preview);
-        panel.Children.Add(content);
-        root.Children.Add(panel);
-        UiView view = new(root) { DesignWidth = 960, DesignHeight = 720, ViewportMode = preferences.MenuPresentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit };
-        view.Resize(bounds.Width, bounds.Height);
-        view.Focus(commands);
+        UiView view = BuildDebugMenuView(bounds.Width, bounds.Height);
         view.Draw(dialogueCanvas, SharedTheme());
         debugView = view;
+    }
+
+    internal UiView BuildDebugMenuView(int width, int height, UiPreferences? appearance = null)
+    {
+        UiPreferences preferences = appearance ?? PresentationPreferences;
+        float scale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+        string[] families =
+        [
+            DebugText("debug.family.session", "Session"),
+            DebugText("debug.family.battle", "Battle"),
+            DebugText("debug.family.interface", "Interface and translation"),
+            DebugText("debug.family.diagnostics", "Diagnostics")
+        ];
+        UiStack navigation = new() { Gap = 4, UseMeasuredSizes = true };
+        for (int index = 0; index < families.Length; index++)
+        {
+            int family = index;
+            navigation.Children.Add(new UiActionSettingRow
+            {
+                Id = $"ff7-debug-family-{family}",
+                Text = families[index],
+                Value = index == debugFamily ? "›" : "",
+                FontSize = 17 * scale,
+                ContentMeasured = true,
+                LabelWidthRatio = 0.9f,
+                Click = () =>
+                {
+                    SelectDebugFamily(family);
+                    debugNavigationOpen = false;
+                }
+            });
+        }
+        if (debugNavigationOpen)
+        {
+            navigation.Children.Add(new UiActionSettingRow { Id = "ff7-debug-navigation-back", Text = DebugText("common.back", "Back"), FontSize = 17 * scale, ContentMeasured = true, Click = () => debugNavigationOpen = false });
+        }
+        UiStack commands = new() { Gap = 6, UseMeasuredSizes = true };
+        commands.Children.Add(new UiLabel { Text = families[debugFamily], FontSize = 21 * scale, TextFlow = UiTextFlow.Wrap });
+        UiElement? selected = null;
+        foreach (int index in DebugCommands)
+        {
+            (string title, _) = DebugCommandText(index);
+            UiActionSettingRow command = new()
+            {
+                Id = $"ff7-debug-command-{index}",
+                Text = title,
+                FontSize = 19 * scale,
+                ContentMeasured = true,
+                LabelWidthRatio = 1,
+                LabelLocked = !DebugCommandEnabled(index),
+                Click = () =>
+                {
+                    debugSelection = index;
+                    ActivateDebugSelection();
+                }
+            };
+            commands.Children.Add(command);
+            if (index == debugSelection && command.Enabled)
+            {
+                selected = command;
+            }
+        }
+        (string selectedTitle, string help) = DebugCommandText(debugSelection);
+        UiStack description = new() { Gap = 12, UseMeasuredSizes = true };
+        if (debugInspectorOpen)
+        {
+            description.Children.Add(new UiActionSettingRow { Id = "ff7-debug-inspector-back", Text = DebugText("common.back", "Back"), FontSize = 17 * scale, ContentMeasured = true, Click = () => debugInspectorOpen = false });
+        }
+        description.Children.Add(new UiLabel { Text = selectedTitle, FontSize = 22 * scale, TextFlow = UiTextFlow.Wrap });
+        description.Children.Add(new UiLabel { Text = help, FontSize = 17 * scale, TextFlow = UiTextFlow.Wrap });
+        if (debugSelection >= 0 && !DebugCommandEnabled(debugSelection))
+        {
+            description.Children.Add(new UiLabel { Text = DebugUnavailableReason(debugSelection), FontSize = 17 * scale, TextFlow = UiTextFlow.Wrap });
+        }
+        UiPanel inspector = new() { Padding = 12, CaptionHeight = 0 };
+        UiScrollPanel detailsScroll = new() { Id = "ff7-debug-inspector-scroll", MeasureContent = true, Focusable = false };
+        detailsScroll.Children.Add(description);
+        inspector.Children.Add(detailsScroll);
+
+        UiButton sectionButton = new() { Id = "ff7-debug-sections", Text = DebugText("debug.ff7.sections", "Sections"), FontSize = 16 * scale, GridColumn = 1, Click = () => debugNavigationOpen = !debugNavigationOpen };
+        UiButton detailsButton = new() { Id = "ff7-debug-details", Text = DebugText("debug.ff7.details", "Details"), FontSize = 16 * scale, GridColumn = 2, Click = () => debugInspectorOpen = !debugInspectorOpen };
+        UiGrid header = new() { Columns = 3, Gap = 8 };
+        header.ColumnDefinitions.Add(UiGridLength.Star(3));
+        header.ColumnDefinitions.Add(UiGridLength.Star(1));
+        header.ColumnDefinitions.Add(UiGridLength.Star(1));
+        header.Children.Add(new UiLabel { Text = DebugText("debug.ff7.title", "Debug Room · FFVII"), FontSize = 22 * scale });
+        header.Children.Add(sectionButton);
+        header.Children.Add(detailsButton);
+        UiSettingsWorkspace workspace = new()
+        {
+            Navigation = navigation,
+            Content = commands,
+            Inspector = inspector,
+            Header = header,
+            Footer = new UiLabel { Text = noticeWindow.Text ?? "", FontSize = 17 * scale },
+            TextScale = scale,
+            NavigationOpen = debugNavigationOpen,
+            InspectorOpen = debugInspectorOpen
+        };
+        UiPanel root = new() { DrawBackground = false, Padding = 28, CaptionHeight = 0 };
+        root.Children.Add(workspace);
+        UiView view = new(root) { DesignWidth = 1280, DesignHeight = 720, ViewportMode = UiViewportMode.Expand };
+        view.Resize(width, height);
+        _ = view.FocusedElement;
+        sectionButton.Visible = workspace.CompactNavigation;
+        detailsButton.Visible = workspace.CompactInspector;
+        view.Focus(selected);
+        detailsScroll.Offset = debugInspectorOffset;
+        detailsScroll.OffsetChanged = offset => debugInspectorOffset = offset;
+        debugInspectorScroll = detailsScroll;
+        return view;
     }
 
     private void UpdateDebugPointer()

@@ -240,7 +240,7 @@ public sealed partial class MenuController
             string next = CurrentBindingText(ControlAction.RotateRight);
             string controls = battleLoadoutExpandedType.HasValue
                 ? LoadoutFormat("scene.dropdown-controls", "{0} Choose weapon   ·   {1} / {2} Change character   ·   {3} Collapse list", confirm, previous, next, cancel)
-                : LoadoutFormat("scene.controls", "{0} Select   ·   {1} / {2} Change character   ·   {3} Apply and return", confirm, previous, next, cancel);
+                : LoadoutFormat("scene.apply-controls", "{0} Select   ·   {1} / {2} Change character   ·   {3} Apply changes and exit", confirm, previous, next, cancel);
             Place(content, JunctionLabel(controls, 15, true), 0);
             Dictionary<string, string> help = BattleLoadoutEntries().ToDictionary(entry => entry.Id, entry => entry.Help);
             Place(content, new BattleLoadoutDrawing((canvas, theme, bounds) =>

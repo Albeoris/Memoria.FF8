@@ -85,7 +85,11 @@ internal sealed partial class RecreateGame
     private void InitializeSessionMenus()
     {
         gameMenus?.DisconnectMods();
-        gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation };
+        gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
+        if (options.AudioEnabled)
+        {
+            gameMenus.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
+        }
         InitializeChocoboWorldIntegration();
         InitializeAutoPlayUi();
         ConnectNativeTutorialUi();
@@ -137,7 +141,7 @@ internal sealed partial class RecreateGame
         gameMenus.ConnectEncounterPolicyConsequence(() => world?.HasPendingBattle == true || world?.Battle?.Outcome == BattleOutcome.Active);
         gameMenus.ConnectBattleSource(() => ActiveBattle is null ? "No active battle" : debugBattle is not null ? "Laboratory battle" : "Game battle");
         gameMenus.ConnectBattleSettings(() => ActiveBattle?.Outcome == BattleOutcome.Active, victory => ApplyBattleCommand(new BattleInput(victory ? BattleInputKind.InstantVictory : BattleInputKind.InstantDefeat)));
-        gameMenus.ConnectInstantOutcomes(() => ActiveBattle is not null || world?.ActiveTripleTriad is not null, () => CanCompleteInstantOutcome, CompleteInstantOutcome);
+        gameMenus.ConnectInstantOutcomes(() => ActiveBattle is not null || world?.ActiveTripleTriad is not null, () => CanCompleteInstantOutcome, CompleteInstantOutcome, () => ActiveBattle is null && world?.ActiveTripleTriad is not null);
         gameMenus.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         gameMenus.ConnectControls(() => keyboard.Profile, profile =>
         {
@@ -588,7 +592,7 @@ internal sealed partial class RecreateGame
                 keyboard.Profile = profile;
                 return;
             }
-            bool allowDifficultyChange = gameMenus?.ScreenId == "new-game-options";
+            bool allowDifficultyChange = session.State.Scene == SceneKind.Title || gameMenus?.ScreenId == "new-game-options";
             UiPreferences nextPreferences = ReadCurrentUiPreferences().WithSetting(action.SubjectId, action.Value, allowDifficultyChange);
             ApplyCurrentBattleSettings(nextPreferences, action.SubjectId);
             UiPreferences installationPreferences = uiPreferences.WithInstallationSetting(action.SubjectId, action.Value, session.State.Scene != SceneKind.Title, allowDifficultyChange);
@@ -871,17 +875,14 @@ internal sealed partial class RecreateGame
             return true;
         }
         bool wasTypingName = gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing;
+        gameMenus.PrepareViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         if (keyboard.UiSwitchColumnRequested && gameMenus.IsGuardianAbilityEditor)
         {
             DispatchMenuInput(MenuInput.SwitchColumn);
         }
-        if (keyboard.UiPaneFocus != 0 && (gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor))
+        if (keyboard.UiPaneFocus != 0 && (gameMenus.UsesSettingsWorkspace || gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor))
         {
             DispatchMenuInput(keyboard.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
-        }
-        if (keyboard.UiPaneFocus != 0 && gameMenus.ScreenId == "new-game-options")
-        {
-            DispatchMenuInput(keyboard.UiPaneFocus < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
         }
         if (input.MenuVertical < 0)
         {
@@ -938,7 +939,7 @@ internal sealed partial class RecreateGame
             view.Resize(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
             if ((keyboard.UiTabRequested || keyboard.UiReverseTabRequested) && !gameMenus.IsEditingName)
             {
-                if (gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard)
+                if (gameMenus.UsesSettingsWorkspace || gameMenus.IsGuardianAbilityEditor || gameMenus.IsModManager || gameMenus.IsJunctionDashboard)
                 {
                     DispatchMenuInput(keyboard.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
                 }
@@ -971,6 +972,10 @@ internal sealed partial class RecreateGame
             if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.IsBattleLoadoutEditor && wheelDelta != 0)
             {
                 gameMenus.HandleBattleLoadoutWheel(mouse.X, mouse.Y, wheelDelta);
+            }
+            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.UsesSettingsWorkspace && wheelDelta != 0)
+            {
+                gameMenus.HandleSettingsWheel(mouse.X, mouse.Y, wheelDelta);
             }
         }
         if (wasTypingName != (gameMenus.IsTypingName || gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing))
@@ -1108,7 +1113,10 @@ internal sealed partial class RecreateGame
         SynchronizeMenuPresentation();
         if (gameMenus?.IsOpen == true && !saveMenu.IsOpen && uiCanvas is not null)
         {
-            batch.Draw(pixel, bounds, Color.Black);
+            if (!gameMenus.IsScene3DCanvasScreen)
+            {
+                batch.Draw(pixel, bounds, Color.Black);
+            }
             UiView view = gameMenus.BuildView();
             uiCanvas.UseNativeFonts = NativeGameFonts && !gameMenus.IsLanguageScreen;
             view.Resize(bounds.Width, bounds.Height);
