@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -9,6 +10,65 @@ public sealed class CampaignStoreEnvironmentCollection;
 [Collection("Campaign store environment")]
 public sealed class AutoPlayCampaignStoreTests
 {
+    [Fact]
+    public void CampaignManifestEncodingPreservesContentAndRejectsDamagedHeaders()
+    {
+        string original = JsonSerializer.Serialize(new { Value = new string('ó', 2048) });
+        byte[] plain = Encoding.UTF8.GetBytes(original);
+        byte[] encoded = AutoPlayCampaignManifest.Encode(plain);
+        Assert.True(AutoPlayCampaignManifest.IsEncoded(encoded));
+        Assert.True(encoded.Length < plain.Length / 2);
+        Assert.Equal(original, AutoPlayCampaignManifest.Decode(encoded));
+        Assert.Equal(original, AutoPlayCampaignManifest.Decode(plain));
+        Assert.Equal(original, AutoPlayCampaignManifest.Decode([0xef, 0xbb, 0xbf, .. plain]));
+
+        byte[] damaged = encoded.ToArray();
+        damaged[8] = 2;
+        Assert.Throws<InvalidDataException>(() => AutoPlayCampaignManifest.Decode(damaged));
+        damaged = encoded.ToArray();
+        damaged[16] ^= 1;
+        Assert.Throws<InvalidDataException>(() => AutoPlayCampaignManifest.Decode(damaged));
+        damaged = encoded.ToArray();
+        Array.Clear(damaged, 12, 4);
+        Assert.Throws<InvalidDataException>(() => AutoPlayCampaignManifest.Decode(damaged));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void ForwardPublicationReleasesTheUnpinnedSourceOnlyAfterPreservingItsResults(bool advanced, bool preservesResults, bool retainsSource)
+    {
+        using CaptureFixture fixture = new();
+        fixture.ConfigureOwner();
+        GameState source = GameSession.CreateColdProcess().State with { Scene = SceneKind.Field, FieldId = 130, AppliedBattleResultIds = ["earned-before"] };
+        string initial;
+        using (AutoPlayController controller = fixture.Controller(source))
+        {
+            controller.StartFromCurrentState();
+            controller.State.ForwardOnlyDialogue = true;
+            initial = controller.SaveBundle("entry-initial", source);
+            controller.MaintainCapture();
+        }
+
+        using AutoPlayController next = fixture.Controller();
+        next.ResumeFrom(initial);
+        Assert.True(File.Exists(initial));
+        Assert.True(AutoPlayCampaignManifest.IsEncoded(File.ReadAllBytes(next.LatestCheckpoint!)));
+        if (advanced)
+        {
+            next.State.Steps++;
+        }
+        GameState forward = source with { AppliedBattleResultIds = preservesResults ? ["earned-before", "earned-after"] : ["earned-after"] };
+        string written = next.SaveBundle("entry-next", forward);
+        next.MaintainCapture();
+
+        Assert.Equal(retainsSource, File.Exists(initial));
+        Assert.Equal(written, AutoPlayCampaignStore.ReadManifest(Assert.Single(Directory.GetFiles(fixture.Store, "*-latest.run.json"))).Path);
+        AutoPlayRunState manifest = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(written).Json, AutoPlayController.JsonOptions)!;
+        Assert.Equal(forward.AppliedBattleResultIds, AutoPlayCheckpointStore.Load(Path.Combine(fixture.Store, manifest.Snapshot!)).AppliedBattleResultIds);
+    }
+
     [Fact]
     public void OneWriterOwnsTheFreshDirectoryAndCannotAdoptAnExistingCapture()
     {
@@ -261,7 +321,7 @@ public sealed class AutoPlayCampaignStoreTests
             controller.MaintainCapture();
         }
 
-        AutoPlayRunState bundle = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(next), AutoPlayController.JsonOptions)!;
+        AutoPlayRunState bundle = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(next).Json, AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(fixture.Store, bundle.Snapshot!);
         Assert.Equal(AutoPlayCheckpointStore.IndexSha256(snapshot), bundle.SnapshotIndexSha256);
         Assert.True(AutoPlayCheckpointStore.IsStored(snapshot));
@@ -302,7 +362,7 @@ public sealed class AutoPlayCampaignStoreTests
         using AutoPlayCampaignStore store = fixture.Open();
         string active = Publish(fixture, store, "resume-start", indexed: true);
         string activePath = Path.Combine(fixture.Store, active);
-        AutoPlayRunState state = JsonSerializer.Deserialize<AutoPlayRunState>(File.ReadAllBytes(activePath), AutoPlayController.JsonOptions)!;
+        AutoPlayRunState state = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(activePath).Json, AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(fixture.Store, state.Snapshot!);
         if (checksumSupplied)
         {
@@ -479,20 +539,29 @@ public sealed class AutoPlayCampaignStoreTests
         byte[] preserved = File.ReadAllBytes(alias);
         long existing = Directory.EnumerateFiles(fixture.Store, "*", SearchOption.AllDirectories).Sum(path => new FileInfo(path).Length);
         long namedBytes = new FileInfo(first).Length;
-        long required = namedBytes + preserved.Length + new FileInfo(index).Length;
+        string originalJson = AutoPlayCampaignStore.ReadManifest(first).Json;
+        string[] originalName = Path.GetFileName(index).Split('-', 3);
+        int sequence = int.Parse(originalName[1], System.Globalization.CultureInfo.InvariantCulture);
+        long Required(int attempt)
+        {
+            string snapshot = $"{originalName[0]}-{sequence + attempt:D10}-entry-0002.json";
+            string json = originalJson.Replace(Path.GetFileName(index), snapshot, StringComparison.Ordinal);
+            return AutoPlayCampaignManifest.Encode(Encoding.UTF8.GetBytes(json)).LongLength + preserved.Length + new FileInfo(index).Length;
+        }
         Assert.InRange(preserved.Length, 128, 256);
-        Assert.True(required < 2 * namedBytes);
+        Assert.True(Required(1) < 2 * namedBytes);
 
-        fixture.Grant(existing + required - 1, existing + required + 1000);
+        fixture.Grant(existing + Required(1) - 1, existing + Required(1) + 1000);
         Assert.Throws<IOException>(() => controller.SaveBundle("entry-0002", state));
         Assert.Equal(preserved, File.ReadAllBytes(alias));
         Assert.Equal(first, AutoPlayCampaignStore.ReadManifest(alias).Path);
         Assert.Empty(Directory.GetDirectories(fixture.Store, ".bundle-*"));
 
+        long required = Required(2);
         fixture.Grant(existing + required, existing + required + 1000);
         string second = controller.SaveBundle("entry-0002", state);
         Assert.Equal(second, AutoPlayCampaignStore.ReadManifest(alias).Path);
-        Assert.Equal(namedBytes, new FileInfo(second).Length);
+        Assert.Equal(required - preserved.Length - new FileInfo(index).Length, new FileInfo(second).Length);
         Assert.Equal(preserved.Length, new FileInfo(alias).Length);
     }
 

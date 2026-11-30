@@ -40,6 +40,8 @@ internal sealed partial class AutoPlayController
     private readonly record struct OwnedCaptureConfiguration(long Ceiling, string Root, string Grant);
     private AutoPlayCampaignStore? campaignStore;
     private string? campaignSource;
+    private long campaignSourceStep;
+    private string[] campaignSourceResults = [];
     private string CaptureAlias => campaignStore?.Alias ?? "latest.run.json";
 
     private string NewCaptureName(string name) => campaignStore?.NextName(name) ?? name;
@@ -54,6 +56,7 @@ internal sealed partial class AutoPlayController
     {
         Dispose();
         campaignSource = null;
+        campaignSourceResults = [];
         string? shared = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_STORE");
         if (shared is null)
         {
@@ -156,6 +159,10 @@ internal sealed partial class AutoPlayController
                 file.Flush(true);
             }
             byte[] content = JsonSerializer.SerializeToUtf8Bytes(run, BeforeSnapshotJsonOptions);
+            if (campaignStore is not null)
+            {
+                content = AutoPlayCampaignManifest.Encode(content);
+            }
             byte[] aliasContent = campaignStore?.CreateAliasReference(Path.GetFileName(manifest), content) ?? content;
             budget.Reserve((long)content.Length + aliasContent.Length);
             string stagedManifest = Path.Combine(stage, Path.GetFileName(manifest));

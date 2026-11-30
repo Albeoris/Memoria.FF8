@@ -506,6 +506,11 @@ internal sealed partial class AutoPlayController : IDisposable
         ReproductionPath = manifest;
         Status = $"Resumed at step {run.Steps}.";
         ResetIdleDeadline();
+        if (campaignSource is not null && run.ForwardOnlyDialogue)
+        {
+            campaignSourceStep = run.Steps;
+            campaignSourceResults = session.State.AppliedBattleResultIds.ToArray();
+        }
         SaveBundle("resume-start", session.State);
         MaintainCapture();
     }
@@ -2958,6 +2963,14 @@ internal sealed partial class AutoPlayController : IDisposable
         bundleCaptureRoots = roots;
         latestBattleSource = state.PendingBattleEncounter is { } encounter ? (encounter.OccurrenceId, run.Steps, ReadBattleRecoveryFrame(state)) : null;
         RetainFireCavernRecovery(name, manifest, state, roots);
+        // Only a published forward entry that preserves the earned result prefix supersedes the launch source.
+        if (campaignSource is not null && run.ForwardOnlyDialogue && run.Steps > campaignSourceStep &&
+            (name.StartsWith("entry-", StringComparison.Ordinal) || name.StartsWith("battle-return-", StringComparison.Ordinal)) &&
+            state.AppliedBattleResultIds.Take(campaignSourceResults.Length).SequenceEqual(campaignSourceResults))
+        {
+            campaignSource = null;
+            campaignSourceResults = [];
+        }
         pendingLocationCheckpoint = false;
         captureDirty = true;
         return manifest;

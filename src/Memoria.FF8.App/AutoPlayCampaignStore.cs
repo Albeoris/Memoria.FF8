@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -141,7 +140,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         string alias = Path.GetFileName(path);
         if (!IsOwnedAlias(alias))
         {
-            return (path, File.ReadAllText(path));
+            return (path, AutoPlayCampaignManifest.Decode(File.ReadAllBytes(path)));
         }
 
         CheckLocalFile(path);
@@ -186,8 +185,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
         {
             throw new InvalidDataException("The campaign checkpoint alias checksum does not match its named checkpoint. Select a verified named checkpoint to recover.");
         }
-        using StreamReader reader = new(new MemoryStream(content, writable: false), Encoding.UTF8);
-        return (named, reader.ReadToEnd());
+        return (named, AutoPlayCampaignManifest.Decode(content));
     }
 
     private static bool IsOwnedAlias(string name) => name.EndsWith(AliasSuffix, StringComparison.Ordinal) && OwnedName.IsMatch(name);
@@ -242,7 +240,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
             }
             manifests.Add(manifest);
             string path = Path.Combine(Directory, manifest);
-            if (checkedJson is null && IsOwnedAlias(manifest))
+            if (checkedJson is null)
             {
                 var (resolved, json) = ReadManifest(path);
                 string actual = Path.GetFileName(resolved);
@@ -253,8 +251,7 @@ internal sealed class AutoPlayCampaignStore : IDisposable
                 }
                 checkedJson = json;
             }
-            using FileStream? file = checkedJson is null ? File.OpenRead(path) : null;
-            using JsonDocument document = checkedJson is null ? JsonDocument.Parse(file!) : JsonDocument.Parse(checkedJson);
+            using JsonDocument document = JsonDocument.Parse(checkedJson);
             AutoPlayRunState state = document.RootElement.Deserialize<AutoPlayRunState>(AutoPlayController.JsonOptions) ?? throw new InvalidDataException("Empty campaign run manifest.");
             if (document.RootElement.GetProperty("Version").GetInt32() != 1 || document.RootElement.GetProperty("Seed").GetInt32() != 1 ||
                 !document.RootElement.TryGetProperty("Coverage", out _) || state.Snapshot is not { } snapshot || !snapshot.EndsWith(".json", StringComparison.Ordinal))
