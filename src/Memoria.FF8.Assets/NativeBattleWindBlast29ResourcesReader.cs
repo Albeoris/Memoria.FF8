@@ -9,7 +9,11 @@ public static class NativeBattleWindBlast29ResourcesReader
 {
     public static NativeBattleWindBlast29Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleWindBlast29Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x160E094, 11)) != "mag028.tim\0")
         {
             throw new InvalidDataException("Wind Blast requires its original initializer texture name.");
@@ -145,6 +149,6 @@ public sealed partial class GameAssets
 
     public NativeBattleWindBlast29Resources ReadNativeWindBlast29Resources()
     {
-        return nativeWindBlast29Resources ??= NativeBattleWindBlast29ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeWindBlast29Resources ??= NativeBattleWindBlast29ResourcesReader.Read(ReadNativeMemory());
     }
 }
