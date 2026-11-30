@@ -59,10 +59,10 @@ public class UiElement
         canvas.PushClip(Bounds);
         try
         {
-            if (this is UiSettingRow)
+            if (this is UiSettingRow row)
             {
                 theme.RowSeparator(canvas, Bounds);
-                if (theme.AlwaysHighlightSelection && IsFocused && Enabled)
+                if ((row.ContentMeasured || theme.AlwaysHighlightSelection) && IsFocused && Enabled)
                 {
                     theme.Selection(canvas, Bounds.Inset(1));
                 }

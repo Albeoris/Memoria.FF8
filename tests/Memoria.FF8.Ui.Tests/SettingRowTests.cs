@@ -5,6 +5,62 @@ namespace Memoria.FF8.Ui.Tests;
 public sealed class SettingRowTests
 {
     [Fact]
+    public void ContentMeasuredRowsShareABoundedRightColumnAndWrapIndependently()
+    {
+        UiActionSettingRow first = new() { ContentMeasured = true, Text = "A label wide enough to occupy several lines", Value = "Compact", FontSize = 20 };
+        UiActionSettingRow second = new() { ContentMeasured = true, Text = "Short", Value = "B", FontSize = 20 };
+        UiActionSettingRow third = new() { ContentMeasured = true, Text = "Short", Value = "A value long enough to need its own line", FontSize = 20 };
+        UiStack stack = new() { UseMeasuredSizes = true };
+        stack.Children.Add(first);
+        stack.Children.Add(second);
+        stack.Children.Add(third);
+        UiView view = new(stack);
+        view.Resize(330, 400);
+        RecordingCanvas canvas = new() { SupportsMeasurement = true };
+        view.Draw(canvas, new UiTheme());
+
+        Assert.Equal(first.ValueBounds.X, second.ValueBounds.X);
+        Assert.Equal(first.ValueBounds.Right, second.ValueBounds.Right);
+        Assert.True(first.LabelBounds.Right < first.ValueBounds.X);
+        Assert.True(first.Bounds.Height > second.Bounds.Height);
+        Assert.True(third.ValueBounds.Y > third.LabelBounds.Bottom);
+        Assert.True(third.ValueBounds.Bottom < third.Bounds.Bottom);
+        Assert.Equal(second.ValueBounds.Right, Assert.Single(canvas.Texts, text => text.Text == "B").Bounds.Right);
+    }
+
+    [Fact]
+    public void CompactControlsKeepPointerActivationOnTheirDisplayedValues()
+    {
+        UiChoiceRow choice = new() { ContentMeasured = true, Text = "Choices", Items = ["Low", "High"] };
+        UiToggleSettingRow toggle = new() { Text = "Toggle", OffText = "No", OnText = "Yes" };
+        UiNumericSlider slider = new() { ContentMeasured = true, Text = "Slider", Max = 100, Step = 1, Value = 50 };
+        choice.Arrange(new(0, 0, 400, 44));
+        toggle.Arrange(new(0, 50, 400, 44));
+        slider.Arrange(new(0, 100, 400, 44));
+
+        choice.Pointer(choice.ValueBounds.X + choice.ValueBounds.Width / 2, 22);
+        toggle.Pointer(toggle.LabelBounds.X + 1, 72);
+        slider.Pointer(slider.ValueBounds.Right - 1, 122);
+        Assert.Equal(0, choice.SelectedIndex);
+        Assert.False(toggle.Value);
+        Assert.Equal(50, slider.Value);
+
+        choice.Pointer(choice.ValueBounds.Right - 1, 22);
+        toggle.Pointer(toggle.ValueBounds.Right - 1, 72);
+        slider.Pointer(slider.ValueBounds.X + 1, 122);
+        Assert.Equal(1, choice.SelectedIndex);
+        Assert.True(toggle.Value);
+        Assert.InRange(slider.Value, 0, 2);
+
+        Assert.True(toggle.Key(UiKey.Left));
+        Assert.False(toggle.Value);
+        toggle.ReadOnly = true;
+        Assert.False(toggle.Key(UiKey.Confirm));
+        toggle.Pointer(toggle.ValueBounds.Right - 1, 72);
+        Assert.False(toggle.Value);
+    }
+
+    [Fact]
     public void Locked_labels_and_choices_preserve_bright_values_and_reserve_padlock_space()
     {
         UiChoiceRow row = new() { Text = "Rules", LabelLocked = true, FontSize = 20, Items = ["Normal", "Hardcore"], SelectedIndex = 1, LockedItems = new HashSet<int> { 1 } };
@@ -276,7 +332,9 @@ public sealed class SettingRowTests
             {
                 throw new NotSupportedException();
             }
-            return new UiSize(text.Length * fontSize * 0.5f, fontSize);
+            float width = text.Length * fontSize * 0.5f;
+            float lines = Math.Max(1, MathF.Ceiling(width / maximumWidth));
+            return new UiSize(Math.Min(width, maximumWidth), fontSize * lines);
         }
 
         public void Fill(UiRect bounds, UiColor color)

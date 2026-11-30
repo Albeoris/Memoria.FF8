@@ -4,7 +4,9 @@ namespace Memoria.FF8.Ui;
 public sealed class UiScrollPanel : UiElement
 {
     private float contentHeight;
+    private float measuredContentHeight;
     private float offset;
+    private bool reserveMeasuredScrollbar;
 
     public UiScrollPanel()
     {
@@ -13,7 +15,7 @@ public sealed class UiScrollPanel : UiElement
 
     public float ContentHeight
     {
-        get => contentHeight;
+        get => MeasureContent ? measuredContentHeight : contentHeight;
         set
         {
             ArgumentOutOfRangeException.ThrowIfNegative(value);
@@ -25,6 +27,9 @@ public sealed class UiScrollPanel : UiElement
             Arrange(Bounds);
         }
     }
+
+    /// <summary>Measures the visible children at viewport width and again at content width when a scrollbar is needed.</summary>
+    public bool MeasureContent { get; set; }
 
     public float Offset
     {
@@ -82,7 +87,16 @@ public sealed class UiScrollPanel : UiElement
 
     public override void Arrange(UiRect bounds)
     {
-        base.Arrange(bounds);
+        Bounds = bounds;
+        if (MeasureContent)
+        {
+            measuredContentHeight = MeasureHeight(bounds.Width);
+            reserveMeasuredScrollbar = measuredContentHeight > bounds.Height;
+            if (reserveMeasuredScrollbar)
+            {
+                measuredContentHeight = MeasureHeight(bounds.Width - Math.Clamp(ScrollbarWidth, 0, bounds.Width));
+            }
+        }
         float previous = offset;
         offset = Math.Clamp(offset, 0, MaximumOffset);
         ArrangeContent();
@@ -92,9 +106,18 @@ public sealed class UiScrollPanel : UiElement
         }
     }
 
+    private float MeasureHeight(float width)
+    {
+        return Children.Where(child => child.Visible)
+            .Select(child => UiLayout.MeasureOuter(child, new UiSize(width, float.PositiveInfinity)).Height)
+            .DefaultIfEmpty()
+            .Max();
+    }
+
     private void ArrangeContent()
     {
-        float scrollbar = MaximumOffset > 0 ? Math.Clamp(ScrollbarWidth, 0, Bounds.Width) : 0;
+        bool reserveScrollbar = MeasureContent ? reserveMeasuredScrollbar : MaximumOffset > 0;
+        float scrollbar = reserveScrollbar ? Math.Clamp(ScrollbarWidth, 0, Bounds.Width) : 0;
         UiRect content = new(Bounds.X, Bounds.Y - Offset, Math.Max(0, Bounds.Width - scrollbar), Math.Max(Bounds.Height, ContentHeight));
         foreach (UiElement child in Children)
         {
@@ -144,7 +167,7 @@ public sealed class UiScrollPanel : UiElement
         {
             return null;
         }
-        if (MaximumOffset > 0 && x >= Bounds.Right - Math.Clamp(ScrollbarWidth, 0, Bounds.Width))
+        if (IsScrollbarPoint(x, y))
         {
             return this;
         }
@@ -153,12 +176,17 @@ public sealed class UiScrollPanel : UiElement
 
     public override void Pointer(float x, float y)
     {
-        if (MaximumOffset > 0 && Bounds.Contains(x, y) && x >= Bounds.Right - Math.Clamp(ScrollbarWidth, 0, Bounds.Width))
+        if (Enabled && IsScrollbarPoint(x, y))
         {
             float height = Math.Min(Bounds.Height, Math.Max(12, Bounds.Height * Bounds.Height / ContentHeight));
             float travel = Bounds.Height - height;
             Offset = travel <= 0 ? 0 : (y - Bounds.Y - height / 2) / travel * MaximumOffset;
         }
+    }
+
+    internal bool IsScrollbarPoint(float x, float y)
+    {
+        return MaximumOffset > 0 && Bounds.Contains(x, y) && x >= Bounds.Right - Math.Clamp(ScrollbarWidth, 0, Bounds.Width);
     }
 
     private bool IsDescendant(UiElement element)

@@ -124,7 +124,7 @@ public sealed class UiView
         {
             transformed = new UiFontCanvas(transformed, fontFamily);
         }
-        if (BindTextMeasurements(Root, transformed) && _viewportWidth > 0 && _viewportHeight > 0)
+        if (BindTextMeasurements(Root, transformed, theme) && _viewportWidth > 0 && _viewportHeight > 0)
         {
             Root.Arrange(LayoutBounds());
         }
@@ -160,7 +160,7 @@ public sealed class UiView
         return changed;
     }
 
-    private static bool BindTextMeasurements(UiElement element, IUiCanvas canvas)
+    private static bool BindTextMeasurements(UiElement element, IUiCanvas canvas, UiTheme theme)
     {
         bool measured = false;
         if (element is UiLabel label)
@@ -168,9 +168,15 @@ public sealed class UiView
             label.MeasurementCanvas = canvas;
             measured = true;
         }
+        if (element is UiSettingRow { ContentMeasured: true } row)
+        {
+            row.MeasurementCanvas = canvas;
+            row.ThemeFontSize = theme.FontSize;
+            measured = true;
+        }
         foreach (UiElement child in element.Children)
         {
-            measured |= BindTextMeasurements(child, canvas);
+            measured |= BindTextMeasurements(child, canvas, theme);
         }
         return measured;
     }
@@ -200,6 +206,13 @@ public sealed class UiView
         if (key != UiKey.Tab && _focusedElement?.Key(key) == true)
         {
             return true;
+        }
+
+        if (key is UiKey.PageUp or UiKey.PageDown && _focusedElement is { } origin)
+        {
+            List<UiElement> ancestors = [];
+            FindAncestors(Root, origin, ancestors);
+            return ancestors.OfType<UiScrollPanel>().Reverse().Any(scroll => scroll.MeasureContent && scroll.Key(key));
         }
 
         if (key is UiKey.Up or UiKey.Down or UiKey.Left or UiKey.Right)
@@ -307,6 +320,15 @@ public sealed class UiView
             return;
         }
 
+        if (hit is UiScrollPanel { MeasureContent: true } scroll && scroll.IsScrollbarPoint(designX, designY))
+        {
+            if (activate)
+            {
+                scroll.Pointer(designX, designY);
+            }
+            return;
+        }
+
         UiElement? focusTarget = FindFocusableAncestor(Root, hit, null);
         if (focusTarget != null)
         {
@@ -324,6 +346,11 @@ public sealed class UiView
 
     private static UiElement? FindFocusableAncestor(UiElement node, UiElement target, UiElement? ancestor)
     {
+        if (node is UiSettingsWorkspace { IsDrawerOpen: true })
+        {
+            ancestor = null;
+        }
+
         UiElement? current = node.Focusable ? node : ancestor;
         if (ReferenceEquals(node, target))
         {

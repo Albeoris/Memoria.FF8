@@ -47,11 +47,15 @@ public sealed class UiStack : UiElement
     public UiOrientation Orientation { get; set; } = UiOrientation.Vertical;
     public float Gap { get; set; } = 4;
     public UiThickness Padding { get; set; }
+    /// <summary>Allocates each child its measured size along the stacking axis.</summary>
+    public bool UseMeasuredSizes { get; set; }
 
     public override UiSize Measure(UiSize available)
     {
         UiSize inner = new(Math.Max(0, available.Width - Padding.Horizontal), Math.Max(0, available.Height - Padding.Vertical));
-        UiSize[] sizes = Children.Where(child => child.Visible).Select(child => UiLayout.MeasureOuter(child, inner)).ToArray();
+        UiElement[] children = Children.Where(child => child.Visible).ToArray();
+        SetValueColumnWidths(children, inner.Width);
+        UiSize[] sizes = children.Select(child => UiLayout.MeasureOuter(child, inner)).ToArray();
         float gaps = Math.Max(0, Gap) * Math.Max(0, sizes.Length - 1);
         float width = Orientation == UiOrientation.Horizontal ? sizes.Sum(size => size.Width) + gaps : sizes.Select(size => size.Width).DefaultIfEmpty().Max();
         float height = Orientation == UiOrientation.Vertical ? sizes.Sum(size => size.Height) + gaps : sizes.Select(size => size.Height).DefaultIfEmpty().Max();
@@ -68,15 +72,41 @@ public sealed class UiStack : UiElement
         }
 
         UiRect content = UiLayout.Inset(bounds, Padding);
+        SetValueColumnWidths(children, content.Width);
         float gap = Math.Max(0, Gap);
         float available = Orientation == UiOrientation.Vertical ? content.Height : content.Width;
-        float size = Math.Max(0, (available - gap * (children.Length - 1)) / children.Length);
+        float uniformSize = Math.Max(0, (available - gap * (children.Length - 1)) / children.Length);
+        float position = 0;
+        var inner = new UiSize(content.Width, content.Height);
         for (int index = 0; index < children.Length; index++)
         {
+            float size = uniformSize;
+            if (UseMeasuredSizes)
+            {
+                UiSize desired = UiLayout.MeasureOuter(children[index], inner);
+                size = Orientation == UiOrientation.Vertical ? desired.Height : desired.Width;
+            }
+            float offset = UseMeasuredSizes ? position : index * (size + gap);
             UiRect childBounds = Orientation == UiOrientation.Vertical
-                ? new UiRect(content.X, content.Y + index * (size + gap), content.Width, size)
-                : new UiRect(content.X + index * (size + gap), content.Y, size, content.Height);
+                ? new UiRect(content.X, content.Y + offset, content.Width, size)
+                : new UiRect(content.X + offset, content.Y, size, content.Height);
             UiLayout.ArrangeChild(children[index], childBounds);
+            position += size + gap;
+        }
+    }
+
+    private void SetValueColumnWidths(UiElement[] children, float width)
+    {
+        if (!UseMeasuredSizes || Orientation != UiOrientation.Vertical)
+        {
+            return;
+        }
+
+        UiSettingRow[] rows = children.OfType<UiSettingRow>().Where(row => row.ContentMeasured).ToArray();
+        float columnWidth = rows.Select(row => row.GetBoundedValueWidth(width - row.Margin.Horizontal)).DefaultIfEmpty().Max();
+        foreach (UiSettingRow row in rows)
+        {
+            row.SharedValueWidth = columnWidth;
         }
     }
 }
