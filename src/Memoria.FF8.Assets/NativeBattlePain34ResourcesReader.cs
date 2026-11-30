@@ -8,7 +8,11 @@ public static class NativeBattlePain34ResourcesReader
 {
     public static NativeBattlePain34Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattlePain34Resources Read(IGameNativeMemorySource memory)
+    {
         NativeBattleGfAnimationSource glow = new(0x15E7040, Read(0x15E7040, 0x32A8));
         NativeBattleGfAnimationSource model = new(0x15EA2E8, Read(0x15EA2E8, 0xFAC));
         _ = new NativeBattleGfAnimationWorkspace(new byte[2056].ToImmutableArray()).Initialize7016B0(glow, 2056);
@@ -29,5 +33,5 @@ public static class NativeBattlePain34ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattlePain34Resources? nativePain34Resources;
-    public NativeBattlePain34Resources ReadNativePain34Resources() => nativePain34Resources ??= NativeBattlePain34ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattlePain34Resources ReadNativePain34Resources() => nativePain34Resources ??= NativeBattlePain34ResourcesReader.Read(ReadNativeMemory());
 }
