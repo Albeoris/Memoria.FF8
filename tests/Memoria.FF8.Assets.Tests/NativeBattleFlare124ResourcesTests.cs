@@ -7,10 +7,14 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleFlare124ResourcesTests
 {
-    [Fact]
-    public void Both_original_layouts_complete_at88_and_resume_each_live_frame_from_json()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Both_original_layouts_complete_at88_and_resume_each_live_frame_from_json(bool remastered)
     {
-        using GameAssets game = new(TestResources.GameDirectory);
+        string? directory = Environment.GetEnvironmentVariable(remastered ? "MEMORIA_FF8_REMASTERED_GAME_DIR" : "MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed original Flare resources.");
+        using GameAssets game = new(directory!);
         NativeBattleFlare124Resources resources = game.ReadNativeFlare124Resources();
         Assert.Equal(0x49460u, resources.Sound);
         Assert.Equal(0x2020FFu, resources.Red);
