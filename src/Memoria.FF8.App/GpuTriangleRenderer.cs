@@ -84,7 +84,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         return new GpuTriangleRenderer(device, MaximumCachedTextures, MaximumBattleCachedTextureBytes);
     }
 
-    internal GpuTriangleRenderer(GraphicsDevice device, int maximumCachedTextures, long maximumCachedTextureBytes)
+    internal GpuTriangleRenderer(GraphicsDevice device, int maximumCachedTextures, long maximumCachedTextureBytes, TimeProvider? terrainClock = null)
     {
         if (maximumCachedTextures < 1)
         {
@@ -97,6 +97,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         this.device = device;
         this.maximumCachedTextures = maximumCachedTextures;
         this.maximumCachedTextureBytes = maximumCachedTextureBytes;
+        this.terrainClock = terrainClock ?? TimeProvider.System;
         using Stream stream = typeof(GpuTriangleRenderer).Assembly.GetManifestResourceStream("Memoria.FF8.Shaders.Triangles.mgfxo") ?? throw new InvalidOperationException("The GPU triangle effect resource is missing.");
         using MemoryStream bytes = new();
         stream.CopyTo(bytes);
@@ -151,7 +152,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         FrameDrawCalls = 0;
         FrameTextureUploads = 0;
         FrameTerrainUploads = 0;
-        terrainFrame++;
+        terrainTimestamp = terrainClock.GetTimestamp();
+        TrimTerrainBuffers();
         terrainView = null;
         previousTargets = device.GetRenderTargets();
         previousViewport = device.Viewport;
@@ -627,7 +629,6 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         (target, workingTarget) = (workingTarget, target);
         PresentationVersion++;
-        TrimTerrainBuffers();
         for (LinkedListNode<CachedTexture>? node = recentTextures.First; node is not null;)
         {
             LinkedListNode<CachedTexture>? next = node.Next;

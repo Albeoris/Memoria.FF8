@@ -8,12 +8,13 @@ public sealed partial class GpuTriangleRenderer
 {
     private const int MaximumCachedTerrainMeshes = 4096;
     private const int MaximumCachedTerrainVertices = 2097152;
-    private const int TerrainRetentionFrames = 600;
+    private static readonly TimeSpan TerrainRetention = TimeSpan.FromSeconds(10);
+    private readonly TimeProvider terrainClock;
     private readonly Dictionary<object, LinkedListNode<TerrainBuffer>> terrainBuffers = [];
     private readonly LinkedList<TerrainBuffer> terrainRecency = new();
     private int cachedTerrainVertices;
     private int cachedTerrainBytes;
-    private long terrainFrame;
+    private long terrainTimestamp;
     private WorldTerrainView? terrainView;
     private VertexBuffer? boundTerrain;
 
@@ -117,7 +118,7 @@ public sealed partial class GpuTriangleRenderer
     {
         if (terrainBuffers.TryGetValue(mesh.CacheIdentity, out LinkedListNode<TerrainBuffer>? node))
         {
-            node.Value.LastFrame = terrainFrame;
+            node.Value.LastTimestamp = terrainTimestamp;
             terrainRecency.Remove(node);
             terrainRecency.AddLast(node);
             return node.Value.Buffer;
@@ -166,7 +167,7 @@ public sealed partial class GpuTriangleRenderer
         FrameTerrainUploads++;
         if (retained)
         {
-            node = terrainRecency.AddLast(new TerrainBuffer(mesh.CacheIdentity, source.Length, buffer, terrainFrame));
+            node = terrainRecency.AddLast(new TerrainBuffer(mesh.CacheIdentity, source.Length, buffer, terrainTimestamp));
             terrainBuffers.Add(mesh.CacheIdentity, node);
             cachedTerrainVertices += source.Length;
             cachedTerrainBytes += source.Length * buffer.VertexDeclaration.VertexStride;
@@ -176,7 +177,7 @@ public sealed partial class GpuTriangleRenderer
 
     private void TrimTerrainBuffers()
     {
-        while (terrainRecency.First is { } oldest && terrainFrame - oldest.Value.LastFrame >= TerrainRetentionFrames)
+        while (terrainRecency.First is { } oldest && terrainClock.GetElapsedTime(oldest.Value.LastTimestamp, terrainTimestamp) >= TerrainRetention)
         {
             RemoveOldestTerrainBuffer();
         }
@@ -204,12 +205,12 @@ public sealed partial class GpuTriangleRenderer
         }
     }
 
-    private sealed class TerrainBuffer(object cacheIdentity, int vertexCount, VertexBuffer buffer, long lastFrame)
+    private sealed class TerrainBuffer(object cacheIdentity, int vertexCount, VertexBuffer buffer, long lastTimestamp)
     {
         public object CacheIdentity { get; } = cacheIdentity;
         public int VertexCount { get; } = vertexCount;
         public VertexBuffer Buffer { get; } = buffer;
-        public long LastFrame { get; set; } = lastFrame;
+        public long LastTimestamp { get; set; } = lastTimestamp;
     }
 
     private readonly struct WorldGpuVertex : IVertexType

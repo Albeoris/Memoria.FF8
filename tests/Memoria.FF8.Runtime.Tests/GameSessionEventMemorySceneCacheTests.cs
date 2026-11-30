@@ -82,6 +82,49 @@ public sealed class GameSessionEventMemorySceneCacheTests
         session.SetExamTimer(session.ExamTimer!);
     }
 
+    [Fact]
+    public void WorldActionCommitsReuseSavedOwnersAcrossCallbacksAndAcrossFieldReturn()
+    {
+        GameSession session = new(new GameState { Scene = SceneKind.WorldMap, WorldArrival = new WorldTransition(0, 0, 0), World = new WorldState(), WorldProcess = NativeWorldProcess.FromColdProcess(), ExamTimer = NativeExamTimerState.FromColdProcess() });
+        NativeEventMemory memory = NativeEventMemory.Empty.Write(205, 2, 7);
+        JsonElement departure = Snapshot(2, new { }, memory);
+        session.SetDepartingFieldState(departure);
+
+        for (int callback = 1; callback <= 3; callback++)
+        {
+            GameState before = session.State;
+            NativeWorldSalaryState salary = NativeWorldSalaryState.Begin(before).Advance(null, null, null, 0, 1);
+            session.CommitWorldAction(before.World! with { Frame = callback }, salary);
+        }
+
+        GameState inWorld = session.State;
+        Assert.Equal(3, inWorld.World!.Frame);
+        Assert.Throws<InvalidDataException>(() => session.Restore(inWorld with { ExamTimer = inWorld.ExamTimer!.SetRemaining(60) }));
+        Assert.Same(inWorld, session.State);
+        Assert.Equal(departure, session.State.DepartingFieldState);
+
+        GameState inField = inWorld with { Scene = SceneKind.Field, WorldArrival = null, World = null, DepartingFieldState = null, EventState = Snapshot(1, new { MusicProcess = new { } }, NativeEventMemory.Empty) };
+        session.Restore(inField);
+        Assert.Throws<InvalidDataException>(() => session.SetEventMemory(NativeEventMemory.Empty.Write(201, 1, 0)));
+        Assert.Same(inField, session.State);
+    }
+
+    [Fact]
+    public void WorldActionRejectsADisposedBorrowedSnapshotEvenAfterAValidCommit()
+    {
+        using JsonDocument document = JsonDocument.Parse(Snapshot(2, new { }, NativeEventMemory.Empty).GetRawText());
+        GameSession session = new(new GameState { Scene = SceneKind.WorldMap, WorldArrival = new WorldTransition(0, 0, 0), World = new WorldState(), WorldProcess = NativeWorldProcess.FromColdProcess(), DepartingFieldState = document.RootElement });
+        GameState before = session.State;
+        NativeWorldSalaryState salary = NativeWorldSalaryState.Begin(before).Advance(null, null, null, 0, 1);
+        session.CommitWorldAction(before.World! with { Frame = 1 }, salary);
+        document.Dispose();
+
+        before = session.State;
+        salary = NativeWorldSalaryState.Begin(before).Advance(null, null, null, 0, 1);
+        Assert.Throws<ObjectDisposedException>(() => session.CommitWorldAction(before.World! with { Frame = 2 }, salary));
+        Assert.Same(before, session.State);
+    }
+
     private static JsonElement Snapshot(int role, object scene, NativeEventMemory memory)
     {
         return role == 0

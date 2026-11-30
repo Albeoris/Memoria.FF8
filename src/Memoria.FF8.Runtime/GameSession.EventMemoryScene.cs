@@ -49,15 +49,16 @@ public sealed partial class GameSession
 
     private static NativeEventSceneMemoryOwners CapturedEventMemorySceneOwners(JsonElement snapshot, IReadOnlyList<NativeEventMemoryRegion> rootRegions, CapturedEventSceneProjectionCache? cache, int slot)
     {
+        // Read ValueKind even on cache hits so a disposed caller-owned JsonDocument is still rejected.
+        if (snapshot.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException("Captured event memory requires its canonical Scene owner registrations.");
+        }
         CapturedEventSceneProjection? projection = cache?.Entries[slot];
         // JsonElement equality identifies the same immutable element. The root owner layout can still change.
         if (projection is not null && projection.Snapshot.Equals(snapshot) && projection.RootRegions.SequenceEqual(rootRegions))
         {
             return projection.Owners;
-        }
-        if (snapshot.ValueKind != JsonValueKind.Object)
-        {
-            throw new InvalidDataException("Captured event memory requires its canonical Scene owner registrations.");
         }
         if (!snapshot.TryGetProperty("Scene", out JsonElement scene))
         {
@@ -88,6 +89,11 @@ public sealed partial class GameSession
     private sealed class CapturedEventSceneProjectionCache
     {
         internal CapturedEventSceneProjection?[] Entries { get; } = new CapturedEventSceneProjection?[3];
+
+        internal void Clear()
+        {
+            Array.Clear(Entries);
+        }
 
         internal void ReleaseAbsentSnapshots(GameState state)
         {

@@ -201,6 +201,7 @@ public sealed partial class GameSession : IEventServices
     private void ResetTransientGameplayState()
     {
         battleLoadoutSessionEpoch++;
+        capturedEventSceneProjections.Clear();
         liveFieldMemory = null;
         preparedFieldMemory = null;
         liveBattle = null;
@@ -372,7 +373,7 @@ public sealed partial class GameSession : IEventServices
         GameState candidate = salary.ApplyTo(departure with { World = state, SavedWorld = PrepareScriptedWorldSave(departure, state), WorldConfiguration = PrepareScriptedWorldConfiguration(departure, state), ExamTimer = AdvanceWorldTimer(departure, state), WorldProcess = PrepareWorldProcess(departure, state) }, state);
         candidate = StageOriginalAchievementNativeMutations(candidate, salary.Payments > 0);
         candidate = AdvanceNativePlaytime(candidate);
-        Validate(candidate);
+        Validate(candidate, capturedEventSceneProjections);
         State = candidate;
     }
 
@@ -818,7 +819,7 @@ public sealed partial class GameSession : IEventServices
         StateChanged?.Invoke(state);
     }
 
-    private static void Validate(GameState state)
+    private static void Validate(GameState state, CapturedEventSceneProjectionCache? savedSceneProjections = null)
     {
         state.OriginalSave?.Validate();
         state.FieldLoadContext?.Validate();
@@ -957,7 +958,7 @@ public sealed partial class GameSession : IEventServices
         {
             throw new InvalidDataException("Native appearance and character vitals have different New Game template identities.");
         }
-        ValidateEventMemoryOwners(state, state.EventMemory);
+        ValidateEventMemoryOwners(state, state.EventMemory, NativeEventSceneMemoryOwners.None, savedSceneProjections);
         state.DebugView?.Validate();
         if (state.DebugView is not null && state.DebugView.FieldId != state.FieldId)
         {

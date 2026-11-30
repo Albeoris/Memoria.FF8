@@ -142,6 +142,57 @@ public sealed class WorldTerrainMeshTests
     }
 
     [Fact]
+    public void Retained_terrain_ages_by_idle_time_even_without_new_render_passes()
+    {
+        using GpuTestDevice device = new();
+        TerrainClock clock = new();
+        using GpuTriangleRenderer renderer = new(device.Device, 16, 1024 * 1024, clock);
+        (WorldTerrainMesh recent, WorldTerrainView view, float far) = Scene(0);
+        WorldTerrainMesh idle = new(recent.Vertices.ToArray());
+        TriangleMaterial material = Material(new PixelImage(1, 1, [new Rgba32(220, 80, 30, 255)]), far);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(recent, view, material);
+        renderer.DrawTerrain(idle, view, material);
+        renderer.End();
+        Assert.Equal(2, renderer.FrameTerrainUploads);
+        int retainedBytes = renderer.CachedTerrainBytes;
+
+        clock.Elapsed = TimeSpan.FromMilliseconds(9999);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(recent, view, material);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameTerrainUploads);
+        Assert.Equal(retainedBytes, renderer.CachedTerrainBytes);
+        Color[] first = GpuTestDevice.Read(renderer.Target);
+
+        clock.Elapsed = TimeSpan.FromSeconds(10);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(recent, view, material);
+        renderer.End();
+        Assert.Equal(0, renderer.FrameTerrainUploads);
+        Assert.Equal(retainedBytes / 2, renderer.CachedTerrainBytes);
+
+        clock.Elapsed = TimeSpan.FromSeconds(20);
+        renderer.Begin(Size, Size, Vector4.UnitW, 0);
+        renderer.DrawTerrain(recent, view, material);
+        renderer.End();
+        Assert.Equal(1, renderer.FrameTerrainUploads);
+        Assert.Equal(retainedBytes / 2, renderer.CachedTerrainBytes);
+        AssertImages(first, GpuTestDevice.Read(renderer.Target), renderer, "elapsed-idle-time");
+    }
+
+    private sealed class TerrainClock : TimeProvider
+    {
+        public TimeSpan Elapsed { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp()
+        {
+            return Elapsed.Ticks;
+        }
+    }
+
+    [Fact]
     public void Retained_sea_geometry_matches_continuous_projection_while_crossing_an_integer_square_boundary()
     {
         using GpuTestDevice device = new();
