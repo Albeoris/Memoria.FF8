@@ -181,11 +181,13 @@ public sealed class ModCatalogUiTests
             menu.Navigate(MenuInput.Confirm);
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             deadline.CancelAfter(TimeSpan.FromSeconds(5));
-            while (Directory.Exists(package))
+            while (menu.Message.Length == 0)
             {
                 menu.RefreshModView();
                 await Task.Delay(20, deadline.Token);
             }
+            Assert.Equal("Mod removed.", menu.Message);
+            Assert.False(Directory.Exists(package));
             Assert.Equal("Keep this file.", File.ReadAllText(neighbor));
             menu.DisconnectMods();
         }
