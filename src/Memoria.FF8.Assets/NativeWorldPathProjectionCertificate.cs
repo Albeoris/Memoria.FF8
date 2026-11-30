@@ -12,16 +12,31 @@ public sealed partial class NativeWorldPathProjectionCertificate
         public static Range Exact(int value) => new(value, value);
     }
 
+    private readonly record struct AxisRanges(Range X, Range Y, Range Z)
+    {
+        public bool Unique => X.Unique && Y.Unique && Z.Unique;
+        public AxisRanges Negated() => new(Negate(X), Negate(Y), Negate(Z));
+    }
+
+    private readonly record struct MatrixRanges(AxisRanges First, AxisRanges Second, AxisRanges Third)
+    {
+        public bool Unique => First.Unique && Second.Unique && Third.Unique;
+
+        public MatrixRanges Transposed()
+        {
+            return new(new(First.X, Second.X, Third.X), new(First.Y, Second.Y, Third.Y), new(First.Z, Second.Z, Third.Z));
+        }
+    }
+
     // Original B6B980 float bits3AC90FDB, B695F8=1/4096, B69540=4096.
     private const double RadiansPerUnit = 0.0015339808305725455;
     private readonly int focal;
     private const int CurveThreshold = 5216;
     private readonly int curveThreshold;
-    private readonly Range[,] rotation;
-    private readonly Range[,] view;
-    private readonly Range[] translation;
-    private readonly Range[] offset;
-    private readonly Range[] proximity;
+    private readonly MatrixRanges view;
+    private readonly AxisRanges translation;
+    private readonly AxisRanges offset;
+    private readonly AxisRanges proximity;
     private readonly int originSector;
     private readonly NativeWorldPathPosition sectorBase;
 
@@ -63,30 +78,19 @@ public sealed partial class NativeWorldPathProjectionCertificate
         Range sy = Trig(yaw, false);
         Range cy = Trig(yaw, true);
         // 56CE30 starts native identity and left-multiplies Z0, Xpitch, Yyaw.
-        rotation = new Range[3, 3]
-        {
-            { cy, Product(sy, sp), Product(sy, cp) },
-            { Range.Exact(0), cp, Negate(sp) },
-            { Negate(sy), Product(cy, sp), Product(cy, cp) }
-        };
-        view = new Range[3, 3];
-        for (int row = 0; row < 3; row++)
-        {
-            for (int column = 0; column < 3; column++)
-            {
-                view[row, column] = rotation[column, row];
-            }
-        }
+        MatrixRanges rotation = new(
+            new(cy, Product(sy, sp), Product(sy, cp)),
+            new(Range.Exact(0), cp, Negate(sp)),
+            new(Negate(sy), Product(cy, sp), Product(cy, cp)));
+        view = rotation.Transposed();
         NativeWorldPathWords targetLocal = Relative(camera.Target);
-        Range[] eyeLocal = Rotate(rotation, [Range.Exact(0), Range.Exact(offsetY), Range.Exact(offsetZ)]);
-        eyeLocal[0] = Add(eyeLocal[0], Range.Exact(targetLocal.X));
-        eyeLocal[1] = Add(eyeLocal[1], Range.Exact(targetLocal.Y));
-        eyeLocal[2] = Add(eyeLocal[2], Range.Exact(targetLocal.Z));
-        translation = Rotate(view, eyeLocal).Select(Negate).ToArray();
+        AxisRanges eyeLocal = Rotate(rotation, new(Range.Exact(0), Range.Exact(offsetY), Range.Exact(offsetZ)));
+        eyeLocal = new(Add(eyeLocal.X, Range.Exact(targetLocal.X)), Add(eyeLocal.Y, Range.Exact(targetLocal.Y)), Add(eyeLocal.Z, Range.Exact(targetLocal.Z)));
+        translation = Rotate(view, eyeLocal).Negated();
         // 552AD0→56C800 rotates the view translation through the transposed view.
         offset = Rotate(rotation, translation);
         // 544490 uses56C600's stored row-dot matrix and packed(0,0,-6144).
-        proximity = Rotate(view, [Range.Exact(0), Range.Exact(0), Range.Exact(-6144)]);
+        proximity = Rotate(view, new(Range.Exact(0), Range.Exact(0), Range.Exact(-6144)));
     }
 
     public NativeWorldPathCamera Camera { get; }
@@ -94,7 +98,9 @@ public sealed partial class NativeWorldPathProjectionCertificate
     public string? UnsupportedReason { get; private set; }
     public NativeWorldPathPosition? ViewTranslation => UniquePosition(translation);
     public NativeWorldPathPosition? CameraRelativeOffset => UniquePosition(offset);
-    public IReadOnlyList<short>? ViewRotation => view.Cast<Range>().All(value => value.Unique) ? view.Cast<Range>().Select(value => checked((short)value.Low)).ToArray() : null;
+    public IReadOnlyList<short>? ViewRotation => view.Unique
+        ? [checked((short)view.First.X.Low), checked((short)view.First.Y.Low), checked((short)view.First.Z.Low), checked((short)view.Second.X.Low), checked((short)view.Second.Y.Low), checked((short)view.Second.Z.Low), checked((short)view.Third.X.Low), checked((short)view.Third.Y.Low), checked((short)view.Third.Z.Low)]
+        : null;
 
     public static NativeWorldPathProjectionCertificate Create(NativeWorldPathCamera camera, NativeWorldPathPosition callbackEntityOrigin, byte entityType)
     {
@@ -138,15 +144,15 @@ public sealed partial class NativeWorldPathProjectionCertificate
     {
         UnsupportedReason = null;
         NativeWorldPathWords relative = Relative(node);
-        Range[] point = [Word(Add(Range.Exact(relative.X), offset[0])), Word(Add(Range.Exact(relative.Y), offset[1])), Word(Add(Range.Exact(relative.Z), offset[2]))];
-        Range[] transformed = Rotate(view, point);
+        AxisRanges point = OffsetPoint(relative);
+        Range projectedDepth = RotateRow(view.Third, point);
         // 45FAA0 depth is unsigned0..65535 before its focal/2 denominator clamp.
-        Range depth = new(Math.Clamp(transformed[2].Low, 0, ushort.MaxValue), Math.Clamp(transformed[2].High, 0, ushort.MaxValue));
+        Range depth = new(Math.Clamp(projectedDepth.Low, 0, ushort.MaxValue), Math.Clamp(projectedDepth.High, 0, ushort.MaxValue));
         if (depth.High - depth.Low > 512)
         {
             return Unsupported("Native depth interval exceeds the bounded curve proof.");
         }
-        HashSet<short> heights = [];
+        short outputHeight = 0;
         for (int value = depth.Low; value <= depth.High; value++)
         {
             int curve = (value >> 2) - curveThreshold;
@@ -156,17 +162,17 @@ public sealed partial class NativeWorldPathProjectionCertificate
                 //5470E0 divides twice toward zero and narrows back to WORD before reprojection.
                 height = unchecked(height * (4096 - curve)) / 2 / 2048 + (curve >> 6) * (curve >> 6);
             }
-            heights.Add(unchecked((short)height));
+            short heightWord = unchecked((short)height);
+            if (value != depth.Low && outputHeight != heightWord)
+            {
+                return Unsupported("Native camera rounding interval reaches different transformed node WORD heights.");
+            }
+            outputHeight = heightWord;
         }
-        if (heights.Count != 1)
-        {
-            return Unsupported("Native camera rounding interval reaches different transformed node WORD heights.");
-        }
-        short outputHeight = heights.Single();
-        point[1] = Word(Add(Range.Exact(outputHeight), offset[1]));
-        Range[] curved = Rotate(view, point);
-        Range x = Project(curved[0], curved[2], 160);
-        Range y = Project(curved[1], curved[2], 112);
+        point = point with { Y = Word(Add(Range.Exact(outputHeight), offset.Y)) };
+        AxisRanges curved = Rotate(view, point);
+        Range x = Project(curved.X, curved.Z, 160);
+        Range y = Project(curved.Y, curved.Z, 112);
         bool allScreenVisible = x.Low > -1600 && x.High < 4160 && y.Low > -240;
         bool allScreenHidden = x.High <= -1600 || x.Low >= 4160 || y.High <= -240;
         (bool allNear, bool allFar) = Proximity(node);
@@ -236,16 +242,16 @@ public sealed partial class NativeWorldPathProjectionCertificate
 
     private (bool AllNear, bool AllFar) Proximity(NativeWorldPathPosition node)
     {
-        if (proximity[0].High - proximity[0].Low > 32 || proximity[2].High - proximity[2].Low > 32)
+        if (proximity.X.High - proximity.X.Low > 32 || proximity.Z.High - proximity.Z.Low > 32)
         {
             return (false, false);
         }
         int sector = Sector(node);
         bool near = true;
         bool far = true;
-        for (int x = proximity[0].Low; x <= proximity[0].High; x++)
+        for (int x = proximity.X.Low; x <= proximity.X.High; x++)
         {
-            for (int z = proximity[2].Low; z <= proximity[2].High; z++)
+            for (int z = proximity.Z.Low; z <= proximity.Z.High; z++)
             {
                 //544490 adds its Z component to RAW playerZ, not graphicsZ.
                 int reference = Sector(new NativeWorldPathPosition(Origin.X + x, 0, Origin.Z - z));
@@ -274,65 +280,74 @@ public sealed partial class NativeWorldPathProjectionCertificate
         return new NativeWorldPathWords((short)(position.X & 2047), unchecked((short)position.Y), (short)(z == 0 ? 0 : z - 2048));
     }
 
-    private Range Trig(short angle, bool cosine) => Round((cosine ? Math.Cos(angle * RadiansPerUnit) : Math.Sin(angle * RadiansPerUnit)) * 4096);
+    private AxisRanges OffsetPoint(NativeWorldPathWords point)
+    {
+        return new(Word(Add(Range.Exact(point.X), offset.X)), Word(Add(Range.Exact(point.Y), offset.Y)), Word(Add(Range.Exact(point.Z), offset.Z)));
+    }
+
+    private static Range Trig(short angle, bool cosine) => Round((cosine ? Math.Cos(angle * RadiansPerUnit) : Math.Sin(angle * RadiansPerUnit)) * 4096);
     private static Range Negate(Range value) => new(-value.High, -value.Low);
     private static Range Add(Range first, Range second) => new(checked(first.Low + second.Low), checked(first.High + second.High));
-    private Range Product(Range first, Range second)
+
+    private static Range Product(Range first, Range second)
     {
-        long[] values = [(long)first.Low * second.Low, (long)first.Low * second.High, (long)first.High * second.Low, (long)first.High * second.High];
-        return Round(values.Min() / 4096d, values.Max() / 4096d);
+        (long low, long high) = ProductBounds(first, second);
+        return Round(low / 4096d, high / 4096d);
     }
+
+    private static (long Low, long High) ProductBounds(Range first, Range second)
+    {
+        long a = (long)first.Low * second.Low;
+        long b = (long)first.Low * second.High;
+        long c = (long)first.High * second.Low;
+        long d = (long)first.High * second.High;
+        return (Math.Min(Math.Min(a, b), Math.Min(c, d)), Math.Max(Math.Max(a, b), Math.Max(c, d)));
+    }
+
     private static Range Word(Range value)
     {
         short low = unchecked((short)value.Low);
         short high = unchecked((short)value.High);
         return value.High - value.Low <= ushort.MaxValue && high - low == value.High - value.Low ? new Range(low, high) : new Range(short.MinValue, short.MaxValue);
     }
-    private Range[] Rotate(Range[,] matrix, Range[] point)
+
+    private static AxisRanges Rotate(MatrixRanges matrix, AxisRanges point)
     {
-        Range[] result = new Range[3];
-        for (int row = 0; row < 3; row++)
-        {
-            long low = 0;
-            long high = 0;
-            for (int column = 0; column < 3; column++)
-            {
-                Range coefficient = matrix[row, column];
-                Range coordinate = point[column];
-                long a = (long)coefficient.Low * coordinate.Low;
-                long b = (long)coefficient.Low * coordinate.High;
-                long c = (long)coefficient.High * coordinate.Low;
-                long d = (long)coefficient.High * coordinate.High;
-                low += Math.Min(Math.Min(a, b), Math.Min(c, d));
-                high += Math.Max(Math.Max(a, b), Math.Max(c, d));
-            }
-            result[row] = Round(low / 4096d, high / 4096d);
-        }
-        return result;
+        return new(RotateRow(matrix.First, point), RotateRow(matrix.Second, point), RotateRow(matrix.Third, point));
     }
-    private Range Round(double value) => Round(value, value);
-    private Range Round(double low, double high)
+
+    private static Range RotateRow(AxisRanges row, AxisRanges point)
+    {
+        var x = ProductBounds(row.X, point.X);
+        var y = ProductBounds(row.Y, point.Y);
+        var z = ProductBounds(row.Z, point.Z);
+        return Round((x.Low + y.Low + z.Low) / 4096d, (x.High + y.High + z.High) / 4096d);
+    }
+
+    private static Range Round(double value) => Round(value, value);
+    private static Range Round(double low, double high)
     {
         // Each endpoint uses the original magic-double conversion. Matrix row dots
         // are exact Q12 binary64 values; do not invent neighboring integer results.
         return new Range(NativePrecision53.RoundInteger(low), NativePrecision53.RoundInteger(high));
     }
+
     private Range Project(Range coordinate, Range rawDepth, int center)
     {
-        int low = int.MaxValue;
-        int high = int.MinValue;
-        foreach (int value in new[] { coordinate.Low, coordinate.High })
-        {
-            foreach (int z in new[] { rawDepth.Low, rawDepth.High })
-            {
-                int depth = Math.Max(focal / 2, Math.Clamp(z, 0, ushort.MaxValue));
-                int screen = unchecked(NativePrecision53.RoundInteger(unchecked(8 * value) * (focal / (double)depth)) + 8 * center);
-                int clamped = Math.Clamp(screen, -8192, 8184);
-                low = Math.Min(low, clamped);
-                high = Math.Max(high, clamped);
-            }
-        }
-        return new Range(low, high);
+        int near = Math.Max(focal / 2, Math.Clamp(rawDepth.Low, 0, ushort.MaxValue));
+        int far = Math.Max(focal / 2, Math.Clamp(rawDepth.High, 0, ushort.MaxValue));
+        int a = ProjectEndpoint(coordinate.Low, near, center);
+        int b = ProjectEndpoint(coordinate.Low, far, center);
+        int c = ProjectEndpoint(coordinate.High, near, center);
+        int d = ProjectEndpoint(coordinate.High, far, center);
+        return new Range(Math.Min(Math.Min(a, b), Math.Min(c, d)), Math.Max(Math.Max(a, b), Math.Max(c, d)));
     }
-    private static NativeWorldPathPosition? UniquePosition(Range[] values) => values.All(value => value.Unique) ? new NativeWorldPathPosition(values[0].Low, values[1].Low, values[2].Low) : null;
+
+    private int ProjectEndpoint(int coordinate, int depth, int center)
+    {
+        int screen = unchecked(NativePrecision53.RoundInteger(unchecked(8 * coordinate) * (focal / (double)depth)) + 8 * center);
+        return Math.Clamp(screen, -8192, 8184);
+    }
+
+    private static NativeWorldPathPosition? UniquePosition(AxisRanges values) => values.Unique ? new NativeWorldPathPosition(values.X.Low, values.Y.Low, values.Z.Low) : null;
 }

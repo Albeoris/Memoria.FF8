@@ -30,4 +30,15 @@ public sealed class NativeTerrainCellOcclusionTests
         WorldNativeTerrainOcclusionResult result = assets.CertifyNativeTerrainCameraOcclusion(camera, -448, WorldTerrainSelection.Replacements(321), 0);
         Assert.True(result.Occluded == true, result.Reason);
     }
+
+    [Fact]
+    public void NativeFastPolygonExclusionKeepsUnprovedOcclusionUnknown()
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        NativeWorldFootCameraState camera = new(59618, 244, -20, 59698, 194, -276, 1956, -112, -341, -7168);
+        WorldNativeTerrainOcclusionResult result = assets.CertifyNativeTerrainCameraOcclusion(camera, -20, WorldTerrainSelection.Replacements(285), 0);
+        Assert.Null(result.Occluded);
+        Assert.Contains("map375/block13/polygon26", result.Reason);
+        Assert.Contains("polygonFilter=False", result.Reason);
+    }
 }

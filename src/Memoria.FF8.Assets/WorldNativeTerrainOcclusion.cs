@@ -27,8 +27,8 @@ public sealed partial class NativeWorldPathProjectionCertificate
     private NativeTerrainScreenBounds? ProjectTerrainOcclusionUncached(NativeWorldPathPosition position, bool groundReference, bool fast)
     {
         NativeWorldPathWords relative = Relative(position);
-        Range[] point = [Word(Add(Range.Exact(relative.X), offset[0])), Word(Add(Range.Exact(relative.Y), offset[1])), Word(Add(Range.Exact(relative.Z), offset[2]))];
-        Range initialDepth = Rotate(view, point)[2];
+        AxisRanges point = OffsetPoint(relative);
+        Range initialDepth = RotateRow(view.Third, point);
         int minimumHeight;
         int maximumHeight;
         if (groundReference)
@@ -61,40 +61,33 @@ public sealed partial class NativeWorldPathProjectionCertificate
                 maximumHeight = Math.Max(maximumHeight, wrappedHeight);
             }
         }
-        point[1] = Word(Add(new Range(minimumHeight, maximumHeight), offset[1]));
+        point = point with { Y = Word(Add(new Range(minimumHeight, maximumHeight), offset.Y)) };
         if (fast)
         {
             return ProjectFastTerrain(point);
         }
-        Range[] curved = Rotate(view, point);
-        Range x = Project(curved[0], curved[2], 160);
-        Range y = Project(curved[1], curved[2], 112);
-        return new NativeTerrainScreenBounds(x.Low, x.High, y.Low, y.High, Math.Clamp(curved[2].Low, 0, ushort.MaxValue), Math.Clamp(curved[2].High, 0, ushort.MaxValue));
+        AxisRanges curved = Rotate(view, point);
+        Range x = Project(curved.X, curved.Z, 160);
+        Range y = Project(curved.Y, curved.Z, 112);
+        return new NativeTerrainScreenBounds(x.Low, x.High, y.Low, y.High, Math.Clamp(curved.Z.Low, 0, ushort.MaxValue), Math.Clamp(curved.Z.High, 0, ushort.MaxValue));
     }
 
-    private NativeTerrainScreenBounds? ProjectFastTerrain(Range[] point)
+    private NativeTerrainScreenBounds? ProjectFastTerrain(AxisRanges point)
     {
-        foreach (Range value in point)
+        if (!point.Unique || !view.Unique)
         {
-            if (!value.Unique)
-            {
-                return null;
-            }
+            return null;
         }
-        foreach (Range value in view)
+        static double Dot(AxisRanges row, AxisRanges point)
         {
-            if (!value.Unique)
-            {
-                return null;
-            }
+            return ((double)row.Z.Low * point.Z.Low + (double)row.Y.Low * point.Y.Low + (double)row.X.Low * point.X.Low) / 4096;
         }
-        double Dot(int row) => ((double)view[row, 2].Low * point[2].Low + (double)view[row, 1].Low * point[1].Low + (double)view[row, 0].Low * point[0].Low) / 4096;
         //4023D0 stores its X/Y accumulations as FLOAT before perspective.
         //The depth accumulation stays PC53 double; B693E0=0.125 cancels
         //the input*8 while B693E4=8 scales the zero renderer translation.
-        float x = (float)(8 * Dot(0));
-        float y = (float)(8 * Dot(1));
-        double depth = Dot(2);
+        float x = (float)(8 * Dot(view.First, point));
+        float y = (float)(8 * Dot(view.Second, point));
+        double depth = Dot(view.Third, point);
         int roundedDepth = NativePrecision53.RoundInteger(depth);
         int screenX;
         int screenY;
@@ -125,17 +118,17 @@ public sealed partial class NativeWorldPathProjectionCertificate
         //53DDA0 generates only this proximity-centered inclusive rectangle.
         //Outside even its widest rounding envelope is a proved exclusion;
         //inside the narrower envelope is a proved generated cell.
-        if (x < (int)Math.Floor((Origin.X + 131072d + proximity[0].Low - 10239) / 2048)
-            || x > (int)Math.Floor((Origin.X + 131072d + proximity[0].High + 10239) / 2048)
-            || z < (int)Math.Floor((-Origin.Z + 98304d + proximity[2].Low - 10239) / 2048)
-            || z > (int)Math.Floor((-Origin.Z + 98304d + proximity[2].High + 10239) / 2048))
+        if (x < (int)Math.Floor((Origin.X + 131072d + proximity.X.Low - 10239) / 2048)
+            || x > (int)Math.Floor((Origin.X + 131072d + proximity.X.High + 10239) / 2048)
+            || z < (int)Math.Floor((-Origin.Z + 98304d + proximity.Z.Low - 10239) / 2048)
+            || z > (int)Math.Floor((-Origin.Z + 98304d + proximity.Z.High + 10239) / 2048))
         {
             return false;
         }
-        bool generated = x >= (int)Math.Floor((Origin.X + 131072d + proximity[0].High - 10239) / 2048)
-            && x <= (int)Math.Floor((Origin.X + 131072d + proximity[0].Low + 10239) / 2048)
-            && z >= (int)Math.Floor((-Origin.Z + 98304d + proximity[2].High - 10239) / 2048)
-            && z <= (int)Math.Floor((-Origin.Z + 98304d + proximity[2].Low + 10239) / 2048);
+        bool generated = x >= (int)Math.Floor((Origin.X + 131072d + proximity.X.High - 10239) / 2048)
+            && x <= (int)Math.Floor((Origin.X + 131072d + proximity.X.Low + 10239) / 2048)
+            && z >= (int)Math.Floor((-Origin.Z + 98304d + proximity.Z.High - 10239) / 2048)
+            && z <= (int)Math.Floor((-Origin.Z + 98304d + proximity.Z.Low + 10239) / 2048);
         return generated ? true : null;
     }
 
@@ -158,37 +151,47 @@ public sealed partial class NativeWorldPathProjectionCertificate
         //flat/vertical bound triangles has an admitted X and SZ3>>2 depth.
         //The projected buffer is pipelined; the second triangle does not
         //belong to the next list cell even though its coordinates are prepared early.
-        (int X, int Y, int Z)[][] triangles =
-        [
-            [(0, 0, 0), (2048, 0, 0), (2048, 0, -2048)],
-            [(0, 0, -2048), (1024, 0, -1024), (1024, -2048, -1024)]
-        ];
-        bool uncertain = false;
-        foreach ((int X, int Y, int Z)[] triangle in triangles)
+        int originX = dx * 2048;
+        int originZ = -dz * 2048;
+        int maximumDepth = entityType == 50 ? 8191 : 6144;
+        var flat = TerrainCellTriangleAdmission(
+            ProjectTerrainCellBound(unchecked((short)originX), 0, unchecked((short)originZ)),
+            ProjectTerrainCellBound(unchecked((short)(originX + 2048)), 0, unchecked((short)originZ)),
+            ProjectTerrainCellBound(unchecked((short)(originX + 2048)), 0, unchecked((short)(originZ - 2048))), maximumDepth);
+        if (flat.Admitted)
         {
-            NativeTerrainScreenBounds[] points = triangle.Select(point => ProjectTerrainCellBound(unchecked((short)(dx * 2048 + point.X)), checked((short)point.Y), unchecked((short)(-dz * 2048 + point.Z)))).ToArray();
-            int maximumDepth = entityType == 50 ? 8191 : 6144;
-            if (points.Any(point => point.MinimumX >= 0 && point.MaximumX <= 0xA00) && points[2].MaximumDepth >> 2 <= maximumDepth)
-            {
-                return generated;
-            }
-            //Only a proved failure of both native bound triangles excludes a cell.
-            //Intervals crossing an admission boundary must remain unknown.
-            bool excluded = points.All(point => point.MaximumX < 0 || point.MinimumX > 0xA00) || points[2].MinimumDepth >> 2 > maximumDepth;
-            uncertain |= !excluded;
+            return generated;
         }
-        return uncertain ? null : false;
+
+        var upright = TerrainCellTriangleAdmission(
+            ProjectTerrainCellBound(unchecked((short)originX), 0, unchecked((short)(originZ - 2048))),
+            ProjectTerrainCellBound(unchecked((short)(originX + 1024)), 0, unchecked((short)(originZ - 1024))),
+            ProjectTerrainCellBound(unchecked((short)(originX + 1024)), -2048, unchecked((short)(originZ - 1024))), maximumDepth);
+        if (upright.Admitted)
+        {
+            return generated;
+        }
+        return flat.Excluded && upright.Excluded ? false : null;
+    }
+
+    private static (bool Admitted, bool Excluded) TerrainCellTriangleAdmission(NativeTerrainScreenBounds a, NativeTerrainScreenBounds b, NativeTerrainScreenBounds c, int maximumDepth)
+    {
+        static bool AdmittedX(NativeTerrainScreenBounds point) => point.MinimumX >= 0 && point.MaximumX <= 0xA00;
+        static bool ExcludedX(NativeTerrainScreenBounds point) => point.MaximumX < 0 || point.MinimumX > 0xA00;
+
+        bool admitted = (AdmittedX(a) || AdmittedX(b) || AdmittedX(c)) && c.MaximumDepth >> 2 <= maximumDepth;
+        // Only a proved failure of both native bound triangles excludes a cell.
+        // Intervals crossing an admission boundary must remain unknown.
+        bool excluded = ExcludedX(a) && ExcludedX(b) && ExcludedX(c) || c.MinimumDepth >> 2 > maximumDepth;
+        return (admitted, excluded);
     }
 
     private NativeTerrainScreenBounds ProjectTerrainCellBound(short x, short y, short z)
     {
-        Range[] transformed = Rotate(view, [Range.Exact(x), Range.Exact(y), Range.Exact(z)]);
-        for (int index = 0; index < transformed.Length; index++)
-        {
-            transformed[index] = Add(transformed[index], translation[index]);
-        }
-        Range screenX = Project(transformed[0], transformed[2], 160);
-        return new(screenX.Low, screenX.High, 0, 0, Math.Clamp(transformed[2].Low, 0, ushort.MaxValue), Math.Clamp(transformed[2].High, 0, ushort.MaxValue));
+        AxisRanges point = new(Range.Exact(x), Range.Exact(y), Range.Exact(z));
+        Range depth = Add(RotateRow(view.Third, point), translation.Z);
+        Range screenX = Project(Add(RotateRow(view.First, point), translation.X), depth, 160);
+        return new(screenX.Low, screenX.High, 0, 0, Math.Clamp(depth.Low, 0, ushort.MaxValue), Math.Clamp(depth.High, 0, ushort.MaxValue));
     }
 
 }
@@ -220,7 +223,7 @@ public sealed partial class WorldAssets
         int blocks = 0;
         int polygons = 0;
         string? uncertain = null;
-        NativeTerrainScreenBounds[] points = new NativeTerrainScreenBounds[3];
+        Span<NativeTerrainScreenBounds> points = stackalloc NativeTerrainScreenBounds[3];
         //544490's6144 displacement spans3 cells; renderer proximity spans5.
         //One extra cell covers the current signed-WORD movement at a cell edge.
         //This superset may refuse an irrelevant triangle, but cannot certify a missed latch.
@@ -265,20 +268,10 @@ public sealed partial class WorldAssets
                     points[2] = c.Value;
                     //The fast renderer compares eighth-depth buckets against a
                     //halved quarter-depth threshold, including its lost low bit.
-                    bool depthExcluded = direct ? points.Max(point => point.MinimumDepth) >> 2 >= threshold : points.Max(point => point.MinimumDepth) >> 3 >= threshold >> 1;
-                    if (depthExcluded)
+                    int nearDepth = Math.Max(a.Value.MinimumDepth, Math.Max(b.Value.MinimumDepth, c.Value.MinimumDepth));
+                    bool depthExcluded = direct ? nearDepth >> 2 >= threshold : nearDepth >> 3 >= threshold >> 1;
+                    if (depthExcluded || PolygonClippingExcluded(points, direct))
                     {
-                        continue;
-                    }
-                    if (direct && (points.All(point => MinimumUnsigned(point.MinimumX, point.MaximumX) > 0xA00) || points.All(point => MinimumUnsigned(point.MinimumY, point.MaximumY) > 0x780)))
-                    {
-                        continue;
-                    }
-                    if (!direct && (points.Any(point => point.MaximumDepth <= 0 || point.MinimumDepth >= 0x8000) || points.All(point => MinimumUnsignedDword(point.MinimumX, point.MaximumX) >= 0xA00) || points.All(point => MinimumUnsignedDword(point.MinimumY, point.MaximumY) >= 0x700)))
-                    {
-                        //4023D0 emits vertex admission bits consumed by552380:
-                        //OR bit0/1 must both exist, AND bit2 must exist, and no
-                        //vertex may carry the nonpositive-depth high byte.
                         continue;
                     }
                     bool? frontFace = FacesCamera(points);
@@ -296,10 +289,9 @@ public sealed partial class WorldAssets
                     {
                         continue;
                     }
-                    bool depthAdmitted = direct ? points.Max(point => point.MaximumDepth) >> 2 < minimumThreshold : points.Max(point => point.MaximumDepth) >> 3 < minimumThreshold >> 1;
-                    bool clippingAdmitted = direct
-                        ? points.Any(point => MaximumUnsigned(point.MinimumX, point.MaximumX) <= 0xA00) && points.Any(point => MaximumUnsigned(point.MinimumY, point.MaximumY) <= 0x780)
-                        : points.All(point => point.MinimumDepth > 0 && point.MaximumDepth < 0x8000) && points.Any(point => point.MinimumX >= 0 && point.MaximumX < 0xA00) && points.Any(point => point.MinimumY >= 0 && point.MaximumY < 0x700);
+                    int farDepth = Math.Max(a.Value.MaximumDepth, Math.Max(b.Value.MaximumDepth, c.Value.MaximumDepth));
+                    bool depthAdmitted = direct ? farDepth >> 2 < minimumThreshold : farDepth >> 3 < minimumThreshold >> 1;
+                    bool clippingAdmitted = PolygonClippingAdmitted(points, direct);
                     //552380 has original per-polygon exclusions for a finite
                     //set of railway cells; no positive claim bypasses those.
                     bool polygonFilterKnown = direct || !NativeFastTerrainHasPolygonFilter(cell);
@@ -334,7 +326,58 @@ public sealed partial class WorldAssets
         return high < 0 ? high + 65536 : low < 0 ? 65535 : high;
     }
 
-    private static bool? FacesCamera(IReadOnlyList<NativeTerrainScreenBounds> points)
+    private static bool PolygonClippingExcluded(ReadOnlySpan<NativeTerrainScreenBounds> points, bool direct)
+    {
+        bool allOutsideX = true;
+        bool allOutsideY = true;
+        foreach (NativeTerrainScreenBounds point in points)
+        {
+            if (direct)
+            {
+                allOutsideX &= MinimumUnsigned(point.MinimumX, point.MaximumX) > 0xA00;
+                allOutsideY &= MinimumUnsigned(point.MinimumY, point.MaximumY) > 0x780;
+            }
+            else
+            {
+                //4023D0 emits vertex admission bits consumed by552380:
+                //OR bit0/1 must both exist, AND bit2 must exist, and no
+                //vertex may carry the nonpositive-depth high byte.
+                if (point.MaximumDepth <= 0 || point.MinimumDepth >= 0x8000)
+                {
+                    return true;
+                }
+                allOutsideX &= MinimumUnsignedDword(point.MinimumX, point.MaximumX) >= 0xA00;
+                allOutsideY &= MinimumUnsignedDword(point.MinimumY, point.MaximumY) >= 0x700;
+            }
+        }
+        return allOutsideX || allOutsideY;
+    }
+
+    private static bool PolygonClippingAdmitted(ReadOnlySpan<NativeTerrainScreenBounds> points, bool direct)
+    {
+        bool anyInsideX = false;
+        bool anyInsideY = false;
+        foreach (NativeTerrainScreenBounds point in points)
+        {
+            if (direct)
+            {
+                anyInsideX |= MaximumUnsigned(point.MinimumX, point.MaximumX) <= 0xA00;
+                anyInsideY |= MaximumUnsigned(point.MinimumY, point.MaximumY) <= 0x780;
+            }
+            else
+            {
+                if (point.MinimumDepth <= 0 || point.MaximumDepth >= 0x8000)
+                {
+                    return false;
+                }
+                anyInsideX |= point.MinimumX >= 0 && point.MaximumX < 0xA00;
+                anyInsideY |= point.MinimumY >= 0 && point.MaximumY < 0x700;
+            }
+        }
+        return anyInsideX && anyInsideY;
+    }
+
+    private static bool? FacesCamera(ReadOnlySpan<NativeTerrainScreenBounds> points)
     {
         Span<(int Low, int High)> x = stackalloc (int, int)[3];
         Span<(int Low, int High)> y = stackalloc (int, int)[3];
@@ -375,7 +418,7 @@ public sealed partial class WorldAssets
         return (long)high - low <= ushort.MaxValue && last - first == (long)high - low ? (first, last) : (short.MinValue, short.MaxValue);
     }
 
-    private static bool? Straddles(IReadOnlyList<NativeTerrainScreenBounds> points, int threshold, bool horizontal, bool direct)
+    private static bool? Straddles(ReadOnlySpan<NativeTerrainScreenBounds> points, int threshold, bool horizontal, bool direct)
     {
         Span<(int Low, int High)> values = stackalloc (int, int)[3];
         for (int index = 0; index < 3; index++)

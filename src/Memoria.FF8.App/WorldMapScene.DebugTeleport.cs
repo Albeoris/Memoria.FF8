@@ -11,16 +11,6 @@ internal sealed partial class WorldMapScene
     private GameState? autoPlayEntranceState;
     private AutoPlayTerrain? autoPlayTerrain;
 
-    private sealed class AutoPlayTerrain(int entityType)
-    {
-        public int EntityType { get; } = entityType;
-        public List<(WorldTriangle Triangle, NativeWorldGroundIdentity Identity)> Polygons { get; } = [];
-        public Dictionary<NativeWorldGroundIdentity, int> Indices { get; } = [];
-        public Dictionary<(Vector3 A, Vector3 B), List<int>> Edges { get; } = [];
-        public HashSet<int> LoadedSegments { get; } = [];
-        public HashSet<int> ExpandedSegments { get; } = [];
-    }
-
     /// <summary>Native active entrances in the current owner's connected terrain component become automatic frontiers.</summary>
     public IReadOnlyList<WorldAutoPlayTarget> DiscoverAutoPlayEntrances()
     {
@@ -42,7 +32,6 @@ internal sealed partial class WorldMapScene
         }
         AutoPlayTerrain topology = autoPlayTerrain;
         var terrain = topology.Polygons;
-        var edges = topology.Edges;
         NativeWorldGroundCacheState groundCache = before.NativeFootRuntime?.GroundCache ?? before.NativeCarRuntime?.GroundCache ?? throw new InvalidOperationException("World discovery requires the controlled owner's native ground cache.");
         NativeWorldGroundIdentity[] currentGround = groundCache.Alternatives.Select(alternative => alternative.CurrentGround).Distinct().ToArray();
         if (currentGround.Length != 1)
@@ -51,7 +40,7 @@ internal sealed partial class WorldMapScene
         }
         NativeWorldGroundIdentity start = currentGround[0];
         LoadSegment(start.MapId);
-        if (!topology.Indices.TryGetValue(start, out int startIndex))
+        if (!topology.Indices.TryGetValue(AutoPlayTerrain.PolygonIdentity.FromNative(start), out int startIndex))
         {
             throw new NotSupportedException($"The controlled world polygon {start} at ({before.X}, {before.Z}) is outside entity {entityType}'s traversable discovery component.");
         }
@@ -80,39 +69,27 @@ internal sealed partial class WorldMapScene
                     }
                 }
             }
-            WorldTriangle triangle = terrain[index].Triangle;
-            foreach ((Vector3 a, Vector3 b) in new[] { (triangle.A, triangle.B), (triangle.B, triangle.C), (triangle.C, triangle.A) })
-            {
-                var crossing = Crossing(a, b);
-                if (avoidedCrossings?.Contains(crossing) == true)
-                {
-                    continue;
-                }
-                foreach (int adjacent in edges[Edge(a, b)])
-                {
-                    if (!component.Contains(adjacent) && parents.TryAdd(adjacent, (index, crossing)))
-                    {
-                        pending.Enqueue(adjacent);
-                    }
-                }
-            }
+            AutoPlayTerrain.Polygon polygon = terrain[index];
+            VisitSide(index, polygon.FirstEdge);
+            VisitSide(index, polygon.SecondEdge);
+            VisitSide(index, polygon.ThirdEdge);
         }
         List<(WorldAutoPlayTarget Target, int Triangle)> reachable = [];
         foreach (int index in component.Order())
         {
-            WorldTriangle triangle = terrain[index].Triangle;
-            if (!triangle.FieldEntrance)
+            AutoPlayTerrain.Polygon polygon = terrain[index];
+            if (!polygon.FieldEntrance)
             {
                 continue;
             }
-            int x = (int)MathF.Round((triangle.A.X + triangle.B.X + triangle.C.X) / 3);
-            int z = (int)MathF.Round((triangle.A.Z + triangle.B.Z + triangle.C.Z) / 3);
+            int x = polygon.EntranceX;
+            int z = polygon.EntranceZ;
             if (avoidedCrossings?.Contains((x, z)) == true)
             {
                 continue;
             }
             WorldGroundSelection? native = assets.LookupNativeGround(x, z, replacements, []);
-            if (native is null || native.Identity != terrain[index].Identity)
+            if (native is null || AutoPlayTerrain.PolygonIdentity.FromNative(native.Identity) != polygon.Identity)
             {
                 continue;
             }
@@ -129,7 +106,7 @@ internal sealed partial class WorldMapScene
             {
                 candidate = PrepareAutoPlayFootPlacement(before, native, x, z);
             }
-            WorldFieldSelection? selection = SelectAutoPlayEntrance(candidate, triangle.TextureFlags, story, entityType);
+            WorldFieldSelection? selection = SelectAutoPlayEntrance(candidate, polygon.TextureFlags, story, entityType);
             if (selection is null)
             {
                 continue;
@@ -186,27 +163,39 @@ internal sealed partial class WorldMapScene
 
         void LoadSegment(int mapId)
         {
-            if (!topology.LoadedSegments.Add(mapId))
+            if (!topology.LoadedSegments.Contains(mapId))
+            {
+                topology.AddSegment(assets.GetSegment(mapId, replacements));
+            }
+        }
+
+        void VisitSide(int index, AutoPlayTerrain.Side side)
+        {
+            if (avoidedCrossings?.Contains(side.Crossing) == true)
             {
                 return;
             }
-            WorldSegment segment = assets.GetSegment(mapId, replacements);
-            foreach (WorldTriangle triangle in segment.Triangles.Where(item => AutoPlayCanTraverse(item, entityType)))
+
+            AutoPlayTerrain.Neighbors neighbors = topology.Adjacency[side.EdgeIndex];
+            VisitNeighbor(neighbors.First, index, side.Crossing);
+            if (neighbors.Second >= 0)
             {
-                int index = terrain.Count;
-                NativeWorldGroundIdentity identity = new(segment.MapId, segment.SourceId, triangle.NativeBlockIndex, triangle.NativePolygonIndex);
-                terrain.Add((triangle, identity));
-                topology.Indices.TryAdd(identity, index);
-                foreach ((Vector3 a, Vector3 b) in new[] { (triangle.A, triangle.B), (triangle.B, triangle.C), (triangle.C, triangle.A) })
+                VisitNeighbor(neighbors.Second, index, side.Crossing);
+            }
+            if (neighbors.Additional is { } additional)
+            {
+                foreach (int adjacent in additional)
                 {
-                    var edge = Edge(a, b);
-                    if (!edges.TryGetValue(edge, out List<int>? neighbors))
-                    {
-                        neighbors = [];
-                        edges.Add(edge, neighbors);
-                    }
-                    neighbors.Add(index);
+                    VisitNeighbor(adjacent, index, side.Crossing);
                 }
+            }
+        }
+
+        void VisitNeighbor(int adjacent, int index, (int X, int RawZ) crossing)
+        {
+            if (!component.Contains(adjacent) && parents.TryAdd(adjacent, (index, crossing)))
+            {
+                pending.Enqueue(adjacent);
             }
         }
     }
