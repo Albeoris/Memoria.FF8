@@ -11,7 +11,11 @@ public static class NativeBattleEffect345ResourcesReader
 {
     public static NativeBattleEffect345Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    public static NativeBattleEffect345Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, TextureName.Length + 1)) != TextureName + "\0")
         {
             throw new InvalidDataException("Effect345 requires its original initializer texture name.");
@@ -93,7 +97,7 @@ public sealed partial class GameAssets
         {
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectInitializerAsset mainTim = new(TextureName, Read(magic, TextureName).ToImmutableArray());
-            nativeEffect345Resources = NativeBattleEffect345ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), mainTim);
+            nativeEffect345Resources = NativeBattleEffect345ResourcesReader.Read(ReadNativeMemory(), mainTim);
         }
         return nativeEffect345Resources;
     }
