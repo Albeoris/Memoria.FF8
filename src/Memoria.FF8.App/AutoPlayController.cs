@@ -48,6 +48,7 @@ internal sealed partial class AutoPlayRunState
     public AutoPlayTravelGoal? ActiveTravelGoal { get; set; }
     public int? TravelStory { get; set; }
     public HashSet<AutoPlayJourneyHop> JourneyHops { get; set; } = [];
+    public bool TravelAfterBalambAdmission { get; set; }
     public string? ActiveBeforeCheckpoint { get; set; }
     public string? ActiveTargetId { get; set; }
     public string? ActiveAbsenceGuardKey { get; set; }
@@ -2065,7 +2066,8 @@ internal sealed partial class AutoPlayController : IDisposable
         int laboratoryProgress = session.State.WorldEntryMemory?.StoryWord == 1750 ? session.State.EventMemory.Read(684, 1).RequireExact() : 0;
         bool sphinxDefeated = session.State.WorldEntryMemory?.StoryWord == 4050 && (session.State.EventMemory.Read(372, 1).RequireExact() & 1) != 0;
         bool inTrainingClothes = session.State.WorldEntryMemory?.StoryWord == 155 && session.State.EventMemory.Read(720, 1).Values is [0];
-        return AutoPlayTraversalPolicy.ProgressionEntryOrder(visit, item, keys, hasIntroductionLetter, laboratoryProgress, sphinxDefeated, inTrainingClothes);
+        bool admittedToOccupiedBalamb = visit.Key == "107:750" && HasOccupiedBalambAdmission(ReadStoryWord(session.State));
+        return AutoPlayTraversalPolicy.ProgressionEntryOrder(visit, item, keys, hasIntroductionLetter, laboratoryProgress, sphinxDefeated, inTrainingClothes, admittedToOccupiedBalamb);
     }
 
     private AutoPlayPlanStep? AvailableProgressionPassage(string visit, string? departure)

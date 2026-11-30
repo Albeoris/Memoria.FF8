@@ -39,11 +39,20 @@ internal sealed partial class AutoPlayController
     private int ResetJourneyOnStoryChange()
     {
         int story = session.State.Variables.GetValueOrDefault(256);
-        if (run.TravelStory != story)
-        {
-            run.TravelStory = story;
-            run.JourneyHops.Clear();
-        }
+        RefreshJourneyProgress(run, story, HasOccupiedBalambAdmission(story));
         return story;
+    }
+
+    // NG-045: The original admission completion also advances the route phase at the same story word.
+    private bool HasOccupiedBalambAdmission(int story) => story == 750 && session.State.EventMemory.Read(641, 1).Values is [int flags] && (flags & 8) != 0;
+
+    internal static void RefreshJourneyProgress(AutoPlayRunState state, int story, bool admittedToOccupiedBalamb)
+    {
+        if (state.TravelStory != story || admittedToOccupiedBalamb && !state.TravelAfterBalambAdmission)
+        {
+            state.TravelStory = story;
+            state.TravelAfterBalambAdmission = admittedToOccupiedBalamb;
+            state.JourneyHops.Clear();
+        }
     }
 }

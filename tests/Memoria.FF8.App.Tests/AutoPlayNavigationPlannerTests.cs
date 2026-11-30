@@ -5,6 +5,48 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayNavigationPlannerTests
 {
     [Theory]
+    [InlineData(false, "122:gateway:0")]
+    [InlineData(true, "122:line:18")]
+    public void OccupiedBalambAdmissionOnlyPreemptsAnOrdinaryTravelGoalBeforeTheGuardAdmitsTheParty(bool admitted, string expected)
+    {
+        AutoPlayPlanner planner = new(progressionOrder: (visit, item) => AutoPlayTraversalPolicy.ProgressionEntryOrder(visit, item, 0, false, 0, admittedToOccupiedBalamb: admitted));
+        AutoPlayEvent back = new("122:gateway:0", AutoPlayEventKind.Transition, ConditionSignature: "return");
+        AutoPlayEvent harbor = new("122:line:18", AutoPlayEventKind.Transition, ConditionSignature: "approach");
+        AutoPlayEvent entrance = new("107:gateway:0", AutoPlayEventKind.Transition, ConditionSignature: "admission");
+        planner.Observe(new("122:750", "balamb"), [back, harbor]);
+        planner.ObserveNavigation("122:750", "harbor-nav", [back, harbor]);
+        planner.Observe(new("107:750", "balamb"), [entrance]);
+        planner.ObserveNavigation("107:750", "entrance-nav", [entrance]);
+        Connect(planner, "122:750", back.Id, "107:750", "harbor-nav", "entrance-nav");
+
+        AutoPlayPlanStep plan = Assert.IsType<AutoPlayPlanStep>(planner.PlanNavigation("harbor-nav", preferredGoal: new("harbor-nav", harbor.Id, harbor.ConditionSignature)));
+
+        Assert.Equal(expected, plan.Event.Id);
+    }
+
+    [Fact]
+    public void RecognizingSavedOccupiedBalambAdmissionRearmsPriorJourneyHopsExactlyOnce()
+    {
+        AutoPlayRunState state = new() { TravelStory = 750 };
+        AutoPlayJourneyHop hop = new("town-nav", "122:750", "route", "route-condition", new("harbor-nav", "frontier", "condition"));
+        state.JourneyHops.Add(hop);
+
+        AutoPlayController.RefreshJourneyProgress(state, 750, admittedToOccupiedBalamb: false);
+        Assert.Contains(hop, state.JourneyHops);
+        AutoPlayController.RefreshJourneyProgress(state, 750, admittedToOccupiedBalamb: true);
+        Assert.Empty(state.JourneyHops);
+        Assert.True(state.TravelAfterBalambAdmission);
+
+        state = JsonSerializer.Deserialize<AutoPlayRunState>(JsonSerializer.Serialize(state))!;
+        state.JourneyHops.Add(hop);
+        AutoPlayController.RefreshJourneyProgress(state, 750, admittedToOccupiedBalamb: true);
+        Assert.Contains(hop, state.JourneyHops);
+        AutoPlayController.RefreshJourneyProgress(state, 760, admittedToOccupiedBalamb: false);
+        Assert.Empty(state.JourneyHops);
+        Assert.False(state.TravelAfterBalambAdmission);
+    }
+
+    [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
     public void EquallyRankedLocalGatewaysPreferAnUnvisitedDestinationThenTheNearerApproach(bool visitedNearerDestination, int preferred)

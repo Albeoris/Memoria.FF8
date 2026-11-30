@@ -13,7 +13,7 @@ internal static class AutoPlayTraversalPolicy
         return ProgressionEntryOrder(visit, item, 0, false, 0);
     }
 
-    public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item, int galbadiaKeys, bool hasIntroductionLetter, int laboratoryProgress, bool sphinxDefeated = false, bool inTrainingClothes = false)
+    public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item, int galbadiaKeys, bool hasIntroductionLetter, int laboratoryProgress, bool sphinxDefeated = false, bool inTrainingClothes = false, bool admittedToOccupiedBalamb = false)
     {
         if (visit.Key.EndsWith(":894", StringComparison.Ordinal) && GalbadiaKeyRouteOrder(galbadiaKeys, item.Id) is int keyOrder)
         {
@@ -199,10 +199,10 @@ internal static class AutoPlayTraversalPolicy
             ("254:743", "254:talk:6") => -7,
             ("257:743", "257:talk:8") => -8,
             // NG-045: Learn the guard's refusal, then approach the two native contact lines in order.
-            ("107:750", "107:talk:10") => -4,
-            ("107:750", "107:line:13") => -3,
-            ("107:750", "107:line:12") => -2,
-            ("107:750", "107:gateway:0" or "107:gateway:1") => -1,
+            ("107:750", "107:talk:10") when !admittedToOccupiedBalamb => -4,
+            ("107:750", "107:line:13") when !admittedToOccupiedBalamb => -3,
+            ("107:750", "107:line:12") when !admittedToOccupiedBalamb => -2,
+            ("107:750", "107:gateway:0" or "107:gateway:1") when !admittedToOccupiedBalamb => -1,
             // NG-048: Follow the battle orders to the quad, then meet Zell and return by the native bridge event.
             ("173:852", "173:gateway:0" or "173:gateway:1" or "173:gateway:2") => -1,
             ("166:852", "166:gateway:3") => -2,
