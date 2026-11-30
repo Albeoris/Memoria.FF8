@@ -72,16 +72,18 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         return OpenTriplet(stem);
     }
 
-    private IFlArchive OpenTriplet(string stem)
+    private IFlArchive OpenTriplet(string stem) => OpenTriplet(stem, Open);
+
+    private static IFlArchive OpenTriplet(string stem, Func<string, Stream> open)
     {
         Stream? listing = null;
         Stream? metrics = null;
         Stream? content = null;
         try
         {
-            listing = Open(stem + ".fl");
-            metrics = Open(stem + ".fi");
-            content = Open(stem + ".fs");
+            listing = open(stem + ".fl");
+            metrics = open(stem + ".fi");
+            content = open(stem + ".fs");
             return FlArchive.Open(listing, metrics, content, false, FlArchiveRepresentation.Files);
         }
         catch

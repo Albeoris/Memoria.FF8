@@ -132,7 +132,7 @@ public sealed partial class RemasteredGameDataSource
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         string name = Path.GetFileNameWithoutExtension(owner.Path);
-        BattleModel model = BattleResourceReader.ReadModel(Path.GetFileName(owner.Path), content);
+        BattleModel model = BattleResourceReader.ReadModel(Path.GetFileName(owner.Path), SelectBattleModelBytes(owner, content));
         ClearBattleImageBindings(owner);
         BindBattleMonsterImages(owner, name, model);
         if (name.Length == 6 && name[0] == 'd' && name[2] == 'c')

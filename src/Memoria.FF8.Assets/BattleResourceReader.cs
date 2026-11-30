@@ -227,6 +227,10 @@ internal static partial class BattleResourceReader
 
     private static TimFile ReadTim(byte[] bytes, int offset)
     {
+        if (offset < 0 || offset > bytes.Length - 8)
+        {
+            throw new InvalidDataException($"Original TIM pointer 0x{offset:X} exceeds the resource.");
+        }
         using BinaryReader reader = Reader(bytes);
         reader.BaseStream.Position = offset;
         if (reader.ReadUInt32() != 16)
@@ -236,12 +240,25 @@ internal static partial class BattleResourceReader
         uint flags = reader.ReadUInt32();
         if ((flags & 8) != 0)
         {
-            int paletteSize = reader.ReadInt32();
-            reader.BaseStream.Position += paletteSize - 4;
+            SkipBlock();
         }
-        int imageSize = reader.ReadInt32();
-        reader.BaseStream.Position += imageSize - 4;
+        SkipBlock();
         return TimFile.Read(bytes.AsSpan(offset, checked((int)reader.BaseStream.Position - offset)));
+
+        void SkipBlock()
+        {
+            long start = reader.BaseStream.Position;
+            if (start > bytes.Length - 12)
+            {
+                throw new InvalidDataException($"Original TIM at 0x{offset:X} lacks its block header.");
+            }
+            int length = reader.ReadInt32();
+            if (length < 12 || length > bytes.Length - start)
+            {
+                throw new InvalidDataException($"Original TIM at 0x{offset:X} has a block exceeding the resource.");
+            }
+            reader.BaseStream.Position = start + length;
+        }
     }
 
     private static IReadOnlyList<BattleAnimation> Animations(BinaryReader reader, int offset, int bones)

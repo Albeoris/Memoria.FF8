@@ -2,6 +2,7 @@ using Albeoris.Games.FF8.TextEncoding;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Assets.Remastered;
 
 namespace Memoria.FF8.Assets;
 
@@ -349,7 +350,12 @@ public sealed partial class BattleAssets : IDisposable
             {
                 return cached;
             }
-            byte[] bytes = resources.Read(new ResourceKey("battle/" + name));
+            ResourceKey key = new("battle/" + name);
+            byte[] bytes = resources.Read(key);
+            if (resources.GetSource<RemasteredGameDataSource>() is { } remastered)
+            {
+                bytes = remastered.SelectBattleModelBytes(key, bytes);
+            }
             resourceBytes.Add(name, bytes);
             return bytes;
         }
