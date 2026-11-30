@@ -160,3 +160,56 @@ screen.config-controls-conflict.title	Binding in use	Affectation déjà utilisé
 screen.config-controls-conflict.help	Replacing removes this same combination from the other actions.	Le remplacement supprime cette combinaison des autres actions.	Beim Ersetzen wird dieselbe Kombination aus den anderen Aktionen entfernt.	La sostituzione rimuove la combinazione dalle altre azioni.	Al sustituir, se quita esta combinación de las demás acciones.	置き換えると、他の操作から同じ組み合わせが解除されます。	Замена снимет эту комбинацию с других команд.
 screen.config-controls-reset.title	Restore defaults	Rétablir les valeurs par défaut	Standardeinstellungen wiederherstellen	Ripristina valori predefiniti	Restaurar valores predeterminados	初期設定に戻す	Восстановить значения по умолчанию
 screen.config-controls-reset.help	Restore only the selected owner's bindings on this device. Conflicts require a separate review.	Rétablissez uniquement les affectations de ce profil sur cet appareil. Vérifiez séparément les conflits.	Setze auf diesem Gerät nur die Belegungen des gewählten Profils zurück. Konflikte werden separat geprüft.	Ripristina solo i comandi del profilo scelto su questo dispositivo. I conflitti vanno verificati a parte.	Restaura solo las asignaciones del perfil elegido en este dispositivo. Revisa los conflictos por separado.	この入力機器で選んだ操作区分だけを初期化します。重複は別に確認します。	Восстановите только назначения выбранной группы на этом устройстве. Конфликты проверяются отдельно.
+controls.prompt.south-button	South button	Bouton du bas	Untere Taste	Pulsante in basso	Botón inferior	下ボタン	Нижняя кнопка
+controls.prompt.east-button	East button	Bouton de droite	Rechte Taste	Pulsante destro	Botón derecho	右ボタン	Правая кнопка
+controls.prompt.west-button	West button	Bouton de gauche	Linke Taste	Pulsante sinistro	Botón izquierdo	左ボタン	Левая кнопка
+controls.prompt.north-button	North button	Bouton du haut	Obere Taste	Pulsante in alto	Botón superior	上ボタン	Верхняя кнопка
+controls.prompt.leftshoulder	LeftShoulder	Gâchette haute gauche	Linke Schultertaste	Dorsale sinistro	Botón superior izquierdo	左ショルダー	Верхний левый курок
+controls.prompt.rightshoulder	RightShoulder	Gâchette haute droite	Rechte Schultertaste	Dorsale destro	Botón superior derecho	右ショルダー	Верхний правый курок
+controls.prompt.lefttrigger	LeftTrigger	Gâchette gauche	Linker Trigger	Grilletto sinistro	Gatillo izquierdo	左トリガー	Левый триггер
+controls.prompt.righttrigger	RightTrigger	Gâchette droite	Rechter Trigger	Grilletto destro	Gatillo derecho	右トリガー	Правый триггер
+controls.prompt.leftstick	LeftStick	Stick gauche	Linker Stick	Levetta sinistra	Palanca izquierda	左スティック	Левый стик
+controls.prompt.rightstick	RightStick	Stick droit	Rechter Stick	Levetta destra	Palanca derecha	右スティック	Правый стик
+controls.prompt.dpadup	DPadUp	Croix haut	Steuerkreuz oben	Croce su	Cruceta arriba	方向キー上	Крестовина вверх
+controls.prompt.dpaddown	DPadDown	Croix bas	Steuerkreuz unten	Croce giù	Cruceta abajo	方向キー下	Крестовина вниз
+controls.prompt.dpadleft	DPadLeft	Croix gauche	Steuerkreuz links	Croce sinistra	Cruceta izquierda	方向キー左	Крестовина влево
+controls.prompt.dpadright	DPadRight	Croix droite	Steuerkreuz rechts	Croce destra	Cruceta derecha	方向キー右	Крестовина вправо
+controls.prompt.back	Back	Retour	Zurück	Indietro	Atrás	戻る	Назад
+controls.prompt.start	Start	Démarrer	Start	Avvio	Inicio	スタート	Старт
+controls.prompt.up	Up	Haut	Oben	Su	Arriba	上	Вверх
+controls.prompt.down	Down	Bas	Unten	Giù	Abajo	下	Вниз
+controls.prompt.left	Left	Gauche	Links	Sinistra	Izquierda	左	Влево
+controls.prompt.right	Right	Droite	Rechts	Destra	Derecha	右	Вправо
+controls.prompt.enter	Enter	Entrée	Eingabe	Invio	Intro	Enter	Enter
+controls.prompt.escape	Escape	Échap	Escape	Esc	Esc	Esc	Esc
+controls.prompt.space	Space	Espace	Leertaste	Spazio	Espacio	スペース	Пробел
+controls.prompt.tab	Tab	Tab	Tab	Tab	Tab	Tab	Tab
+controls.prompt.pageup	PageUp	Page préc.	Bild ↑	Pag ↑	Re Pág	Page Up	Page Up
+controls.prompt.pagedown	PageDown	Page suiv.	Bild ↓	Pag ↓	Av Pág	Page Down	Page Down
+controls.prompt.left-ctrl	Left Ctrl	Ctrl gauche	Strg links	Ctrl sinistro	Ctrl izquierdo	左Ctrl	Левый Ctrl
+controls.prompt.right-ctrl	Right Ctrl	Ctrl droit	Strg rechts	Ctrl destro	Ctrl derecho	右Ctrl	Правый Ctrl
+controls.prompt.left-shift	Left Shift	Maj gauche	Umschalt links	Maiusc sinistro	Mayús izquierdo	左Shift	Левый Shift
+controls.prompt.right-shift	Right Shift	Maj droit	Umschalt rechts	Maiusc destro	Mayús derecho	右Shift	Правый Shift
+controls.prompt.left-alt	Left Alt	Alt gauche	Alt links	Alt sinistro	Alt izquierdo	左Alt	Левый Alt
+controls.prompt.right-alt	Right Alt	Alt droit	Alt rechts	Alt destro	Alt derecho	右Alt	Правый Alt
+settings.workspace.input-hints-basic	{0} / {1} Move   {2} Select	{0} / {1} Naviguer   {2} Choisir	{0} / {1} Bewegen   {2} Auswählen	{0} / {1} Sposta   {2} Seleziona	{0} / {1} Mover   {2} Elegir	{0} / {1} 移動   {2} 決定	{0} / {1} Навигация   {2} Выбрать
+screen.quick-save-editor.title	Quick-save retention	Conservation des sauvegardes rapides	Schnellspeicherstände aufbewahren	Conservazione salvataggi rapidi	Conservación de guardados rápidos	クイックセーブの保持	Хранение быстрых сохранений
+screen.quick-save-editor.help	Adjust the draft, then choose Save. Cancel leaves your saved limit and files unchanged. Shared across all saves.	Modifiez la limite et choisissez Enregistrer. Elle s’applique à toutes les sauvegardes.	Ändere die vorgeschlagene Grenze und wähle Speichern. Sie gilt für alle Spielstände.	Regola la bozza, poi scegli Salva. La modifica vale per tutti i salvataggi.	Ajusta el valor y elige Guardar. Se aplica a todas las partidas.	上限を調整し、「保存」を選びます。全セーブに適用されます。	Измените лимит и нажмите «Сохранить». Настройка общая для всех сохранений.
+screen.quick-save-confirm.title	Remove older quick saves?	Supprimer les anciennes sauvegardes rapides ?	Ältere Schnellspeicherstände löschen?	Rimuovere i salvataggi rapidi più vecchi?	¿Eliminar guardados rápidos antiguos?	古いクイックセーブを削除しますか？	Удалить старые быстрые сохранения?
+screen.quick-save-confirm.help	Deletion cannot be undone. Ordinary save slots are preserved.	La suppression est définitive. Les sauvegardes normales sont conservées.	Das Löschen ist endgültig. Normale Spielstände bleiben erhalten.	La rimozione è definitiva. I salvataggi normali restano.	La eliminación es definitiva. Los guardados normales se conservan.	削除は取り消せません。通常セーブは維持します。	Удаление необратимо. Обычные сохранения останутся.
+settings.graphics.restart-prompt	Restart now to apply the selected graphics API? Memoria will save and resume your current game. Choose Later to keep playing.	Redémarrer pour appliquer l’API graphique choisie ? Memoria sauvegardera et reprendra votre partie. Choisissez Plus tard pour continuer à jouer.	Jetzt neu starten und die gewählte Grafik-API verwenden? Memoria speichert und lädt dein Spiel. Wähle Später, um weiterzuspielen.	Riavviare ora per applicare l’API grafica scelta? Memoria salverà e riprenderà la partita. Scegli Più tardi per continuare.	¿Reiniciar para aplicar la API gráfica elegida? Memoria guardará y reanudará tu partida. Elige Más tarde para seguir jugando.	選択したグラフィックスAPIを適用するため再起動しますか？Memoriaが現在のゲームを保存して再開します。「あとで」を選ぶとそのまま続けられます。	Перезапустить игру с выбранным графическим API? Memoria сохранит и возобновит текущую игру. Чтобы продолжить без перезапуска, выберите «Позже».
+settings.graphics.restart-required	Graphics API · Restart required	API graphique · Redémarrage requis	Grafik-API · Neustart erforderlich	API grafica · Riavvio richiesto	API gráfica · Requiere reinicio	グラフィックスAPI・再起動が必要	Графический API · Требуется перезапуск
+settings.graphics.restart-later	Later	Plus tard	Später	Più tardi	Más tarde	あとで	Позже
+settings.graphics.restart-now	Restart now	Redémarrer	Neu starten	Riavvia ora	Reiniciar ahora	今すぐ再起動	Перезапустить сейчас
+settings.graphics.resume-playing	Continue playing	Continuer à jouer	Weiterspielen	Continua a giocare	Seguir jugando	ゲームを続ける	Продолжить игру
+settings.graphics.restart-failed	Your game is still running. Try again when you can save, or save and restart manually.	Votre partie est toujours en cours. Réessayez quand vous pourrez sauvegarder ou sauvegardez et redémarrez manuellement.	Dein Spiel läuft weiter. Versuche es erneut, sobald du speichern kannst, oder speichere und starte das Spiel manuell neu.	La partita è ancora in corso. Riprova quando potrai salvare, oppure salva e riavvia manualmente.	Tu partida sigue en curso. Inténtalo cuando puedas guardar, o guarda y reinicia manualmente.	ゲームは続行中です。セーブできる場所で再試行するか、セーブして手動で再起動してください。	Игра продолжается. Повторите попытку, когда станет доступно сохранение, либо сохраните игру и перезапустите её вручную.
+settings.graphics.restart-unavailable	Graphics restart unavailable	Redémarrage graphique indisponible	Neustart für Grafik-API nicht verfügbar	Riavvio dell’API grafica non disponibile	Reinicio gráfico no disponible	再起動できません	Не удалось перезапустить игру
+settings.graphics.api-auto	Auto	Auto	Automatisch	Auto	Automático	自動	Авто
+setting.atb-mode.option.0	Classic	Classique	Klassisch	Classico	Clásico	クラシック	Классический
+setting.triple-triad-assistance.option.1	Direct	Prises directes	Direkt	Prese dirette	Captura directa	直接取り	Прямой захват
+setting.triple-triad-assistance.option.2	Rules	Règles	Regeln	Regole	Reglas	ルール	Правила
+setting.triple-triad-assistance.option.3	Combo	Combo	Kombination	Combo	Combo	コンボ	Комбо
+setting.triple-triad-assistance.option.4	Hand	Main	Hand	Mano	Mano	手札	Рука
+setting.encounter-execution.option.0	Instant victory	Victoire instantanée	Sofortsieg	Vittoria immediata	Victoria instantánea	即時勝利	Мгновенная победа
+setting.encounter-execution.option.1	Full combat	Combat complet	Vollständiger Kampf	Combattimento completo	Combate completo	通常のバトル	Полный бой
+settings.controls.active-labels	Active labels: {0}	Icônes utilisées : {0}	Aktive Tastensymbole: {0}	Icone in uso: {0}	Iconos activos: {0}	現在の表示：{0}	Активные обозначения: {0}

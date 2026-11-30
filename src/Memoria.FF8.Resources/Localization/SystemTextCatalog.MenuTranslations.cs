@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Memoria.FF8.Resources.Localization;
 
@@ -63,13 +64,30 @@ public static partial class SystemTextCatalog
                     {
                         throw new InvalidDataException($"Invalid menu localization row at {name}:{lineNumber}.");
                     }
-                    if (!entries.TryAdd(parts[0], parts[1..]))
+                    string[] translations = parts.Skip(1).Select(Decode).ToArray();
+                    if (!entries.TryAdd(parts[0], translations))
                     {
                         throw new InvalidDataException($"Duplicate menu localization identity '{parts[0]}' at {name}:{lineNumber}.");
                     }
                 }
             }
             return entries;
+        }
+
+        private static string Decode(string text)
+        {
+            if (!text.Contains('\\'))
+            {
+                return text;
+            }
+
+            // A doubled backslash quotes a literal escape, while other unrecognized sequences stay literal.
+            return Regex.Replace(text, @"\\(?:u0020|n|\\)", match => match.Value switch
+            {
+                @"\u0020" => " ",
+                @"\n" => "\n",
+                _ => @"\"
+            });
         }
 
         private static Dictionary<string, string> ReadSourceLookup(int index)

@@ -20,7 +20,7 @@ settings.preview.scan	Weak against fire	Vulnérable au feu	Schwach gegen Feuer	D
 settings.preview.achievement	Achievement progress  3 / 10	Progression du succès  3 / 10	Erfolgsfortschritt  3 / 10	Avanzamento obiettivo  3 / 10	Progreso del logro  3 / 10	実績の進行状況  3 / 10	Прогресс достижения  3 / 10
 settings.preview.cursor	Previous target	Cible précédente	Vorheriges Ziel	Bersaglio precedente	Objetivo anterior	前のターゲット	Предыдущая цель
 settings.preview.selected	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓
-settings.preview.off	Off	Non	Aus	No	No	オフ	Выкл.
-settings.preview.on	On	Oui	Ein	Sì	Sí	オン	Вкл.
+setting.value.off	Off	Non	Aus	No	No	オフ	Выкл.
+setting.value.on	On	Oui	Ein	Sì	Sí	オン	Вкл.
 settings.preview.audio	Play reference sound	Écouter le son de référence	Testton abspielen	Riproduci suono di prova	Reproducir sonido de prueba	テスト音を再生	Воспроизвести тестовый звук
 settings.preview.audio-unavailable	The reference sound could not be played.	Le son de référence n’a pas pu être lu.	Der Testton konnte nicht abgespielt werden.	Impossibile riprodurre il suono di prova.	No se pudo reproducir el sonido de prueba.	テスト音を再生できませんでした。	Не удалось воспроизвести тестовый звук.

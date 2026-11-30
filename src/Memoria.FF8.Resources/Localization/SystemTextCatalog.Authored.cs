@@ -2630,6 +2630,8 @@ public static partial class SystemTextCatalog
 
     private static string? AuthoredPrimaryId(string id) => id switch
     {
+        "debug.ff7.sections" => "settings.workspace.sections",
+        "debug.ff7.details" => "settings.workspace.details",
         "debug.rebuildrows.value.back" => "common.back",
         "inspector.ui.modelbrowserelement.drawself.back" => "common.back",
         "inspector.ui.sceneinspectorelement.drawself.back" => "common.back",

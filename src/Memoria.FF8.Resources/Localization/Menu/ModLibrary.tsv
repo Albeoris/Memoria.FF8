@@ -1,0 +1,91 @@
+id	en	fr	de	it	es	ja	ru
+mods.library.installed	Installed	Installés	Installiert	Installate	Instalados	インストール済み	Установленные
+mods.library.catalog	Catalog	Catalogue	Katalog	Catalogo	Catálogo	カタログ	Каталог
+mods.library.downloads	Downloads	Téléchargements	Downloads	Download	Descargas	ダウンロード	Загрузки
+mods.library.create	Create	Créer	Erstellen	Crea	Crear	作成	Создать
+mods.library.refreshing	Refreshing…	Actualisation…	Aktualisierung…	Aggiornamento…	Actualizando…	更新中…	Обновление…
+mods.library.refresh	Refresh	Actualiser	Aktualisieren	Aggiorna	Actualizar	更新	Обновить
+mods.library.search	Search mods…	Rechercher des mods…	Mods suchen…	Cerca mod…	Buscar mods…	MODを検索…	Искать моды…
+mods.library.clear-filters	Clear filters	Effacer les filtres	Filter zurücksetzen	Azzera filtri	Borrar filtros	絞り込みを解除	Сбросить фильтры
+mods.library.list	← List	← Liste	← Liste	← Elenco	← Lista	← 一覧	← Список
+mods.library.open-download-page	Open download page	Ouvrir la page de téléchargement	Downloadseite öffnen	Apri la pagina di download	Abrir la página de descarga	ダウンロードページを開く	Открыть страницу загрузки
+mods.library.pause	Pause	Mettre en pause	Pausieren	Metti in pausa	Pausar	一時停止	Пауза
+mods.library.resume	Resume	Reprendre	Fortsetzen	Riprendi	Reanudar	再開	Возобновить
+mods.library.uninstall	Uninstall when available	Désinstaller si possible	Wenn möglich deinstallieren	Disinstalla quando possibile	Desinstalar cuando sea posible	可能になったらアンインストール	Удалить, когда возможно
+mods.library.more-details	More details	Plus de détails	Weitere Details	Altri dettagli	Más detalles	詳細情報	Подробнее
+mods.library.preview	Preview changes	Aperçu des changements	Änderungsvorschau	Anteprima modifiche	Vista previa de cambios	変更をプレビュー	Предпросмотр изменений
+mods.library.delete-download	Delete download	Supprimer le téléchargement	Download löschen	Elimina il download	Eliminar descarga	ダウンロードを削除	Удалить загрузку
+mods.library.cancel-job	Cancel job	Annuler la tâche	Vorgang abbrechen	Annulla operazione	Cancelar tarea	処理をキャンセル	Отменить операцию
+mods.library.expand-details	Expand details	Agrandir les détails	Details vergrößern	Espandi dettagli	Ampliar detalles	詳細を拡大	Развернуть подробности
+mods.library.previous	← Previous	← Précédent	← Zurück	← Precedente	← Anterior	← 前へ	← Назад
+mods.library.next	Next →	Suivant →	Weiter →	Successivo →	Siguiente →	次へ →	Далее →
+mods.library.needs-attention	Needs attention	À vérifier	Aktion nötig	Richiede attenzione	Requiere atención	要確認	Требует внимания
+mods.library.active	Active	En cours	Aktiv	In corso	En curso	実行中	В работе
+mods.library.queued	Queued	En attente	In Warteschlange	In coda	En cola	待機中	В очереди
+mods.library.recent	Recent	Récents	Kürzlich	Recenti	Recientes	最近	Недавние
+mods.library.no-pending-downloads	No pending downloads	Aucun téléchargement en attente	Keine ausstehenden Downloads	Nessun download in attesa	No hay descargas pendientes	保留中のダウンロードはありません	Нет ожидающих загрузок
+mods.library.install	Install	Installer	Installieren	Installa	Instalar	インストール	Установить
+mods.library.install-anyway	Install anyway	Installer quand même	Trotzdem installieren	Installa comunque	Instalar de todos modos	そのままインストール	Всё равно установить
+mods.library.retry	Retry	Réessayer	Erneut versuchen	Riprova	Reintentar	再試行	Повторить
+mods.library.full-details	Full details	Tous les détails	Alle Details	Tutti i dettagli	Todos los detalles	すべての詳細	Все подробности
+mods.library.view-download	View download	Voir le téléchargement	Download ansehen	Mostra download	Ver descarga	ダウンロードを表示	Открыть загрузку
+mods.library.repair	Download & check repair	Télécharger et vérifier la réparation	Reparatur laden und prüfen	Scarica e verifica la riparazione	Descargar y verificar la reparación	修復用データをダウンロードして確認	Скачать и проверить восстановление
+mods.library.update	Download update & check	Télécharger et vérifier la mise à jour	Aktualisierung laden und prüfen	Scarica e verifica l’aggiornamento	Descargar y verificar la actualización	更新をダウンロードして確認	Скачать и проверить обновление
+mods.library.view-pending	View pending change	Voir le changement en attente	Ausstehende Änderung ansehen	Mostra modifica in attesa	Ver cambio pendiente	保留中の変更を表示	Открыть ожидающее изменение
+mods.library.view-installed	View installed mod	Voir le mod installé	Installierten Mod ansehen	Mostra mod installata	Ver mod instalado	インストール済みのMODを表示	Открыть установленный мод
+mods.library.download-and-check	Download & check	Télécharger et vérifier	Laden und prüfen	Scarica e verifica	Descargar y verificar	ダウンロードして確認	Скачать и проверить
+mods.library.refreshing-catalog	Refreshing catalog…	Actualisation du catalogue…	Katalog wird aktualisiert…	Aggiornamento del catalogo…	Actualizando el catálogo…	カタログを更新中…	Обновление каталога…
+mods.library.catalog-not-loaded	Catalog not loaded · Refresh	Catalogue indisponible · Actualiser	Katalog nicht geladen · Aktualisieren	Catalogo non caricato · Aggiorna	Catálogo sin cargar · Actualizar	カタログ未取得 · 更新	Каталог не загружен · Обновить
+mods.library.saved-catalog	Saved catalog	Catalogue enregistré	Gespeicherter Katalog	Catalogo salvato	Catálogo guardado	保存済みカタログ	Сохранённый каталог
+mods.library.catalog-current	Catalog up to date	Catalogue à jour	Katalog ist aktuell	Catalogo aggiornato	Catálogo actualizado	カタログは最新です	Каталог актуален
+mods.library.select-to-inspect	Select a mod to see its details.	Sélectionnez un mod pour voir ses détails.	Wähle einen Mod, um seine Details anzuzeigen.	Seleziona una mod per vederne i dettagli.	Selecciona un mod para ver sus detalles.	MODを選ぶと詳細を表示します。	Выберите мод, чтобы увидеть подробности.
+mods.library.no-downloads	No downloads. Browse Catalog to download and check a package.	Aucun téléchargement. Parcourez le catalogue pour télécharger et vérifier un pack.	Keine Downloads. Wähle im Katalog ein Paket zum Laden und Prüfen.	Nessun download. Sfoglia il catalogo per scaricare e verificare un pacchetto.	No hay descargas. Abre el catálogo para descargar y verificar un paquete.	ダウンロードはありません。カタログからパッケージをダウンロードして確認できます。	Загрузок нет. В каталоге можно скачать и проверить пакет.
+mods.library.no-matches	No matching mods · Clear filters	Aucun mod correspondant · Effacer les filtres	Keine passenden Mods · Filter zurücksetzen	Nessuna mod corrispondente · Azzera filtri	No hay coincidencias · Borrar filtros	一致するMODなし · 絞り込みを解除	Подходящих модов нет · Сбросить фильтры
+mods.library.catalog-unavailable	Catalog unavailable · Refresh to retry. Installed mods remain available.	Catalogue indisponible. Actualisez pour réessayer. Les mods installés restent accessibles.	Katalog nicht verfügbar. Aktualisiere, um es erneut zu versuchen. Installierte Mods sind verfügbar.	Catalogo non disponibile. Aggiorna per riprovare. Le mod installate restano disponibili.	Catálogo no disponible. Actualiza para reintentar. Los mods instalados siguen disponibles.	カタログを取得できません。更新で再試行できます。インストール済みのMODは利用できます。	Каталог недоступен. Обновите, чтобы повторить попытку. Установленные моды доступны.
+mods.library.page	{0}–{1} of {2} · {3}/{4}	{0}–{1} sur {2} · {3}/{4}	{0}–{1} von {2} · {3}/{4}	{0}–{1} di {2} · {3}/{4}	{0}–{1} de {2} · {3}/{4}	{0}～{1}件／全{2}件 · {3}/{4}	{0}–{1} из {2} · {3}/{4}
+mods.library.hints	{0} Details · {1} Back · {2} Focus	{0} Détails · {1} Retour · {2} Déplacer le focus	{0} Details · {1} Zurück · {2} Fokus wechseln	{0} Dettagli · {1} Indietro · {2} Sposta il focus	{0} Detalles · {1} Atrás · {2} Cambiar foco	{0} 詳細 · {1} 戻る · {2} フォーカス移動	{0} Подробности · {1} Назад · {2} Сменить фокус
+mods.library.release	Version {0} · {1}	Version {0} · {1}	Version {0} · {1}	Versione {0} · {1}	Versión {0} · {1}	バージョン {0} · {1}	Версия {0} · {1}
+mods.library.uninstall-pending	Uninstall pending | Waiting to apply	Désinstallation en attente	Deinstallation steht aus	Disinstallazione in attesa	Desinstalación pendiente	アンインストール適用待ち	Удаление ожидает применения
+mods.library.installed-version	Installed {0}	Version {0} installée	Version {0} installiert	Versione {0} installata	Versión {0} instalada	{0} をインストール済み	Установлена версия {0}
+mods.library.repair-required	Managed installation missing · Repair required	Installation gérée introuvable · Réparation requise	Verwaltete Installation fehlt · Reparatur nötig	Installazione gestita mancante · Riparazione necessaria	Falta la instalación gestionada · Hay que repararla	管理対象のインストールがありません · 修復が必要です	Управляемая установка отсутствует · Требуется восстановление
+mods.library.delisted	No longer listed	Retiré du catalogue	Nicht mehr gelistet	Rimosso dal catalogo	Retirado del catálogo	掲載終了	Удалён из каталога
+mods.library.installed-manually	Installed manually	Installé manuellement	Manuell installiert	Installata manualmente	Instalado manualmente	手動インストール済み	Установлен вручную
+mods.library.check-required	Check required	Vérification nécessaire	Prüfung nötig	Verifica necessaria	Hay que verificarlo	確認が必要です	Требуется проверка
+mods.library.unavailable	Unavailable for this edition	Indisponible pour cette édition	Für diese Ausgabe nicht verfügbar	Non disponibile per questa edizione	No disponible para esta edición	このエディションでは利用できません	Недоступно для этого издания
+mods.library.select-requirements	Select a mod to inspect its requirements.	Sélectionnez un mod pour voir ses prérequis.	Wähle einen Mod, um seine Anforderungen zu sehen.	Seleziona una mod per vederne i requisiti.	Selecciona un mod para ver sus requisitos.	MODを選んで要件を確認します。	Выберите мод, чтобы увидеть его требования.
+mods.library.available-version	Available version: {0}	Version disponible : {0}	Verfügbare Version: {0}	Versione disponibile: {0}	Versión disponible: {0}	利用可能なバージョン：{0}	Доступная версия: {0}
+mods.library.category	Category: {0}	Catégorie : {0}	Kategorie: {0}	Categoria: {0}	Categoría: {0}	カテゴリ：{0}	Категория: {0}
+mods.library.source	Source: {0}	Source : {0}	Quelle: {0}	Fonte: {0}	Fuente: {0}	配布元：{0}	Источник: {0}
+mods.library.origin-edition	Upstream edition: {0}	Édition d’origine : {0}	Ursprüngliche Ausgabe: {0}	Edizione di origine: {0}	Edición de origen: {0}	配布元のエディション：{0}	Исходное издание: {0}
+mods.library.language	Language: {0}	Langue : {0}	Sprache: {0}	Lingua: {0}	Idioma: {0}	言語：{0}	Язык: {0}
+mods.library.engine-check	Engine support: package check required	Compatibilité du moteur à vérifier	Motor-Kompatibilität muss geprüft werden	Compatibilità del motore da verificare	Hay que verificar la compatibilidad con el motor	エンジン互換性の確認が必要です	Требуется проверить совместимость с движком
+mods.library.delisted-help	No longer listed in the catalog. Existing local installations and jobs are preserved.	Retiré du catalogue. Les installations locales et les tâches existantes sont conservées.	Nicht mehr im Katalog gelistet. Lokale Installationen und Vorgänge bleiben erhalten.	Rimosso dal catalogo. Le installazioni locali e le operazioni esistenti vengono conservate.	Retirado del catálogo. Se conservan las instalaciones locales y las tareas existentes.	カタログの掲載が終了しました。既存のインストールと処理は保持されます。	Мод удалён из каталога. Установленные копии и существующие операции сохранены.
+mods.library.interactive-download	This provider needs an interactive download. Open download page explicitly; a standalone .iroj can be installed in Mods/Junction afterward.	Ce fournisseur nécessite un téléchargement manuel. Ouvrez sa page puis installez le fichier .iroj dans Mods/Junction.	Dieser Anbieter erfordert einen manuellen Download. Öffne die Downloadseite und installiere die .iroj-Datei anschließend in Mods/Junction.	Questo fornitore richiede un download manuale. Apri la pagina e poi installa il file .iroj in Mods/Junction.	Este proveedor requiere una descarga manual. Abre su página y después instala el archivo .iroj en Mods/Junction.	この配布元では手動でダウンロードします。配布ページを開き、取得した .iroj を Mods/Junction にインストールできます。	У этого поставщика нужна ручная загрузка. Откройте страницу загрузки, затем установите файл .iroj в Mods/Junction.
+mods.library.local-match	Local match: {0} · {1}	Correspondance locale : {0} · {1}	Lokale Übereinstimmung: {0} · {1}	Corrispondenza locale: {0} · {1}	Coincidencia local: {0} · {1}	ローカルの一致：{0} · {1}	Локальное совпадение: {0} · {1}
+mods.library.received-unknown	{0} received · total unknown	{0} reçus · total inconnu	{0} empfangen · Gesamtgröße unbekannt	{0} ricevuti · totale sconosciuto	{0} recibidos · total desconocido	{0} 受信済み · 合計は不明	Получено {0} · общий размер неизвестен
+mods.library.less-than-minute	less than a minute remaining	moins d’une minute restante	weniger als eine Minute verbleibend	resta meno di un minuto	queda menos de un minuto	残り1分未満	осталось меньше минуты
+mods.library.minutes-remaining	about {0:0} min remaining	environ {0:0} min restantes	noch etwa {0:0} Min.	restano circa {0:0} min	quedan unos {0:0} min	残り約{0:0}分	осталось около {0:0} мин
+mods.library.phase.queued	Queued	En attente	In Warteschlange	In coda	En cola	待機中	В очереди
+mods.library.phase.resolving	Resolving	Recherche de la source	Quelle wird gesucht	Ricerca della fonte	Buscando la fuente	配布元を確認中	Поиск источника
+mods.library.phase.downloading	Downloading	Téléchargement	Download läuft	Download in corso	Descargando	ダウンロード中	Загрузка
+mods.library.phase.checking-download	Checking download	Vérification du téléchargement	Download wird geprüft	Verifica del download	Verificando la descarga	ダウンロードを確認中	Проверка загрузки
+mods.library.phase.paused	Paused	En pause	Pausiert	In pausa	En pausa	一時停止中	Приостановлено
+mods.library.phase.waiting-to-retry	Waiting to retry	Nouvel essai en attente	Warten auf erneuten Versuch	In attesa di riprovare	Esperando para reintentar	再試行待ち	Ожидает повторной попытки
+mods.library.phase.provider-action-required	Provider action required	Action requise sur le site	Aktion auf Anbieterseite nötig	Richiesta un’azione sul sito	Hay que actuar en el sitio del proveedor	配布元での操作が必要です	Требуется действие на сайте поставщика
+mods.library.phase.failed	Failed	Échec	Fehlgeschlagen	Non riuscito	Fallido	失敗	Сбой
+mods.library.phase.cancelled	Cancelled	Annulé	Abgebrochen	Annullato	Cancelado	キャンセル済み	Отменено
+mods.library.phase.needs-attention	Needs attention	À vérifier	Aktion nötig	Richiede attenzione	Requiere atención	要確認	Требует внимания
+mods.library.phase.installed	Installed	Installé	Installiert	Installata	Instalado	インストール済み	Установлен
+mods.library.phase.waiting-to-apply	Waiting to apply	En attente d’application	Wartet auf Anwendung	In attesa di applicazione	Pendiente de aplicar	適用待ち	Ожидает применения
+mods.library.phase.preparing-installation	Preparing installation	Préparation de l’installation	Installation wird vorbereitet	Preparazione dell’installazione	Preparando la instalación	インストールを準備中	Подготовка к установке
+mods.library.phase.ready-to-install	Ready to install	Prêt à installer	Bereit zur Installation	Pronta per l’installazione	Listo para instalar	インストール可能	Готово к установке
+mods.library.phase.inspecting-package	Inspecting package	Vérification du pack	Paket wird geprüft	Controllo del pacchetto	Revisando el paquete	パッケージを確認中	Проверка пакета
+mods.library.phase.downloaded	Downloaded	Téléchargé	Heruntergeladen	Scaricato	Descargado	ダウンロード済み	Загружено
+mods.settings.screen-title	Mods · Settings	Mods · Paramètres	Mods · Einstellungen	Mod · Impostazioni	Mods · Ajustes	MOD · 設定	Моды · Настройки
+mods.settings.package-title	Mods · {0} · Settings	Mods · {0} · Paramètres	Mods · {0} · Einstellungen	Mod · {0} · Impostazioni	Mods · {0} · Ajustes	MOD · {0} · 設定	Моды · {0} · Настройки
+mods.settings.auto-apply	Changes are applied automatically.	Les changements sont appliqués automatiquement.	Änderungen werden automatisch angewendet.	Le modifiche si applicano automaticamente.	Los cambios se aplican automáticamente.	変更は自動で適用されます。	Изменения применяются автоматически.
+mods.settings.range	Range: {0}{3}–{1}{3} · Step: {2}{3}	Plage : {0}{3}–{1}{3} · Pas : {2}{3}	Bereich: {0}{3}–{1}{3} · Schritt: {2}{3}	Intervallo: {0}{3}–{1}{3} · Incremento: {2}{3}	Intervalo: {0}{3}–{1}{3} · Paso: {2}{3}	範囲：{0}{3}～{1}{3} · 刻み：{2}{3}	Диапазон: {0}{3}–{1}{3} · Шаг: {2}{3}
+mods.settings.collapse	Collapse	Replier	Einklappen	Comprimi	Contraer	閉じる	Свернуть
+mods.settings.expand	Expand	Déplier	Ausklappen	Espandi	Expandir	開く	Развернуть
+mods.settings.save-failed	The mod settings could not be saved.	Impossible d’enregistrer les paramètres du mod.	Die Mod-Einstellungen konnten nicht gespeichert werden.	Impossibile salvare le impostazioni della mod.	No se pudieron guardar los ajustes del mod.	MODの設定を保存できませんでした。	Не удалось сохранить настройки мода.
+mods.settings.configure-components	Open Settings to configure Memoria components.	Ouvrez les paramètres pour configurer les composants de Memoria.	Öffne die Einstellungen, um Memoria-Komponenten anzupassen.	Apri le impostazioni per configurare i componenti di Memoria.	Abre Ajustes para configurar los componentes de Memoria.	設定を開くとMemoriaのコンポーネントを調整できます。	Откройте настройки, чтобы настроить компоненты Memoria.
