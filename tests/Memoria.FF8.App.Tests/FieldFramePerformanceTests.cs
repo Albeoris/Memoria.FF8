@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Numerics;
 using System.Text.Json;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -6,8 +7,10 @@ using System.Security.Cryptography;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Events;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -61,28 +64,102 @@ public sealed class FieldFramePerformanceTests
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_HOST_PERFORMANCE") == "1" && source is not null && File.Exists(source) && output is not null, "An optional standalone, output directory and interactive graphics diagnostic opt-in are required.");
         output = Path.Combine(output!, $"host-x{speed}");
         Directory.CreateDirectory(output);
-        GameSession session = new(GameSession.Load(source!));
-        using GameWorld initial = new(new GameSession(GameSession.Load(source!)), TestResources.GameDirectory);
-        initial.EnsureField();
-        long initialFrame = initial.Events.Frame;
-        int initialField = initial.Field!.Id;
-        string directory = TestResources.ArtifactFile("field-host");
-        Directory.CreateDirectory(directory);
-        (int width, int height) = PerformanceResolution();
-        bool audio = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_AUDIO") == "1";
-        LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), InitialState = session.State, StatePath = source, SavePath = Path.Combine(directory, "unused.json"), MuteAudio = !audio, ExitAfterSeconds = 12, ResolutionSpecified = true, Width = width, Height = height, CaptureFramePath = Path.Combine(output, "host.png"), CaptureAfterSeconds = 8 };
-        using RecreateGame game = new(options, session);
-        // Keep the diagnostic GPU workload at the requested size even on a smaller desktop.
-        Get<Microsoft.Xna.Framework.GraphicsDeviceManager>(game, "graphics").PreparingDeviceSettings += (_, settings) =>
+        string installation = TestResources.GameDirectory;
+        using GameAssets assets = new(installation);
+        GameSession session = new(PlayerStateLoader.Load(source!, installation, sharedAssets: assets));
+        Assert.Equal(SceneKind.Field, session.State.Scene);
+        int initialField;
+        long initialFrame;
+        using (GameWorld initial = new(new GameSession(session.State), installation, sharedAssets: assets))
         {
-            settings.GraphicsDeviceInformation.PresentationParameters.BackBufferWidth = width;
-            settings.GraphicsDeviceInformation.PresentationParameters.BackBufferHeight = height;
+            initial.EnsureField();
+            initialField = initial.Field!.Id;
+            initialFrame = initial.Events.Frame;
+        }
+        string directory = TestResources.ArtifactFile($"field-host-x{speed}");
+        (int width, int height) = PerformanceResolution();
+        string fpsSetting = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_FPS") ?? "60";
+        Assert.True(int.TryParse(fpsSetting, out int fieldFps) && fieldFps is 30 or 60 or 120, "MEMORIA_FF8_FIELD_PERFORMANCE_FPS must be 30, 60 or 120.");
+        bool audio = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_AUDIO") == "1";
+        bool movingShadows = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_MOVING_SHADOWS") == "1";
+        bool vsync = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_VSYNC") == "1";
+        GlobalSettingsPaths settings = new(isolatedDirectory: directory);
+        new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = fieldFps, ShowFps = !movingShadows, VSync = vsync, TextScale = 125, UiFontSize = 24, DialogueFontFamily = "Arial", DialogueFontSize = 8 }.Save(settings.UiPreferencesPath);
+        string modsDirectory = Path.Combine(directory, "Mods");
+        if (movingShadows)
+        {
+            CreateSunlightPackage(modsDirectory, assets.LoadField(initialField).Name);
+        }
+        LaunchOptions options = new()
+        {
+            GameDirectory = installation,
+            MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"),
+            InitialState = session.State,
+            StatePath = source,
+            SavePath = Path.Combine(directory, "unused.json"),
+            SettingsDirectory = directory,
+            ControlDirectory = movingShadows && !audio ? Path.Combine(directory, "control") : null,
+            ControlExclusive = movingShadows,
+            ModsDirectory = movingShadows ? modsDirectory : null,
+            ModLocations = movingShadows ? new(modsDirectory, [modsDirectory], modsDirectory, modsDirectory) : null,
+            MuteAudio = !audio,
+            ExitAfterSeconds = movingShadows ? 25 : 12,
+            ResolutionSpecified = true,
+            Width = width,
+            Height = height,
+            CaptureFramePath = movingShadows ? null : Path.Combine(output, "host.png"),
+            CaptureAfterSeconds = 8
         };
-        Set(game, "globalSettings", new GlobalSettingsPaths(directory));
-        Set(game, "uiPreferences", new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = 60, ShowFps = true, VSync = Environment.GetEnvironmentVariable("MEMORIA_FF8_FIELD_PERFORMANCE_VSYNC") == "1", TextScale = 125, UiFontSize = 24, DialogueFontFamily = "Arial", DialogueFontSize = 8 });
+        GameWorld? liveWorld = null;
+        HostPhysicalInput? input = movingShadows ? new(true, () => true, () => new KeyboardState(((liveWorld?.Events.Frame ?? initialFrame) - initialFrame) / 5 % 2 == 0 ? Keys.Right : Keys.Left), () => default, () => default) : null;
+        using RecreateGame game = new(options, session, inputSource: input);
         if (speed == 3)
         {
             Get<GameplayClock>(game, "gameplayClock").ToggleSpeed();
+        }
+        List<double> intervals = [];
+        List<double> draws = [];
+        HashSet<(float X, float Y)> positions = [];
+        int shadowSamples = 0;
+        int silhouetteSamples = 0;
+        long firstSample = 0;
+        long lastPresent = 0;
+        if (movingShadows)
+        {
+            Assert.True(Environment.GetEnvironmentVariable("MEMORIA_DIAGNOSTIC_PACING") == "1", "Set MEMORIA_DIAGNOSTIC_PACING=1 to measure CPU draw time in the graphics host.");
+            game.PresentedFrameObserver = (_, end, _, phases) =>
+            {
+                liveWorld ??= Get<GameWorld?>(game, "world");
+                if (liveWorld is null || liveWorld.Events.FieldId != initialField || session.State.Scene != SceneKind.Field || liveWorld.Events.Frame < initialFrame + 120)
+                {
+                    return;
+                }
+                Assert.True(phases.HasValue);
+                if (lastPresent == 0)
+                {
+                    firstSample = liveWorld.Events.Frame;
+                }
+                else
+                {
+                    intervals.Add(Stopwatch.GetElapsedTime(lastPresent, end).TotalMilliseconds);
+                    draws.Add(1000d * phases.Value.Draw / Stopwatch.Frequency);
+                    if (intervals.Count % 12 == 0)
+                    {
+                        shadowSamples++;
+                        if (liveWorld.LightingShadowStates.Values.Contains(FieldActorShadowState.Silhouette))
+                        {
+                            silhouetteSamples++;
+                        }
+                        var player = liveWorld.Events.PlayerActor!;
+                        positions.Add((player.X, player.Y));
+                    }
+                }
+                lastPresent = end;
+                if (liveWorld.Events.Frame >= firstSample + 180)
+                {
+                    game.ExitGame();
+                }
+            };
         }
         game.Run();
         GameWorld world = Get<GameWorld>(game, "world");
@@ -90,21 +167,47 @@ public sealed class FieldFramePerformanceTests
         VisualFrameRate? rate = Get<VisualFrameRate?>(game, "visualFrameRate");
         rate?.ResolveCompletedPresentations();
         var presentation = game.GraphicsDevice.PresentationParameters;
-        session.SetEventState(world.Events.Capture());
-        session.Save(Path.Combine(output!, "host-after.json"));
-        File.WriteAllText(Path.Combine(output!, "host-measurement.json"), JsonSerializer.Serialize(new { Field = initialField, Width = width, Height = height, FieldFps = 60, Speed = speed, Audio = audio, InitialFrame = initialFrame, FinalFrame = world.Events.Frame, Sample = sample, ActualWidth = presentation.BackBufferWidth, ActualHeight = presentation.BackBufferHeight, presentation.MultiSampleCount, game.GraphicsDevice.Adapter.Description, PresentationFps = rate?.PresentationsPerSecond, VisualChangesPerSecond = rate?.FramesPerSecond }, new JsonSerializerOptions { WriteIndented = true }));
+        if (!movingShadows)
+        {
+            session.SetEventState(world.Events.Capture());
+            session.Save(Path.Combine(output, "host-after.json"));
+        }
+        File.WriteAllText(Path.Combine(output, "host-measurement.json"), JsonSerializer.Serialize(new
+        {
+            Field = initialField, Width = width, Height = height, FieldFps = fieldFps, Speed = speed, Audio = audio, VSync = vsync, InitialFrame = initialFrame, FinalFrame = world.Events.Frame, Sample = sample,
+            ActualWidth = presentation.BackBufferWidth, ActualHeight = presentation.BackBufferHeight, presentation.MultiSampleCount, game.GraphicsDevice.Adapter.Description,
+            PresentationFps = rate?.PresentationsPerSecond, VisualChangesPerSecond = rate?.FramesPerSecond,
+            MovingShadows = movingShadows && intervals.Count > 0 ? new
+            {
+                FirstSampleFrame = firstSample, Presentations = intervals.Count, MovingPositions = positions.Count, ShadowSamples = shadowSamples, SilhouetteSamples = silhouetteSamples,
+                MedianFps = 1000 / Percentile(intervals, 0.5), AverageFps = intervals.Count * 1000 / intervals.Sum(), PresentP95Milliseconds = Percentile(intervals, 0.95), DrawP95Milliseconds = Percentile(draws, 0.95)
+            } : null
+        }, new JsonSerializerOptions { WriteIndented = true }));
         Assert.NotNull(sample);
         Assert.Equal(width, presentation.BackBufferWidth);
         Assert.Equal(height, presentation.BackBufferHeight);
-        Assert.True(rate!.PresentationsPerSecond is > 0);
-        Assert.InRange(Math.Abs(rate.PresentationsPerSecond.Value - sample.DrawsPerSecond), 0, 5);
+        if (movingShadows)
+        {
+            Assert.True(firstSample >= initialFrame + 120 && world.Events.Frame >= firstSample + 180);
+            Assert.True(positions.Count >= 4, $"Only {positions.Count} distinct player positions were sampled.");
+            Assert.Equal(shadowSamples, silhouetteSamples);
+            Assert.True(shadowSamples > 0);
+        }
+        else
+        {
+            Assert.True(rate!.PresentationsPerSecond is > 0);
+            Assert.InRange(Math.Abs(rate.PresentationsPerSecond.Value - sample.DrawsPerSecond), 0, 5);
+            Assert.True(world.Events.Frame > initialFrame + 100 * speed);
+        }
         Assert.False(Get<bool>(game, "fieldFaulted"), Get<string?>(game, "error"));
         if (audio)
         {
-            Assert.Null(Get<FieldAudioPresentation>(game, "fieldAudio").Error);
+            FieldAudioPresentation? fieldAudio = Get<FieldAudioPresentation?>(game, "fieldAudio");
+            Assert.NotNull(fieldAudio);
+            Assert.Null(fieldAudio.Error);
         }
         Assert.Equal(initialField, world.Field!.Id);
-        Assert.True(world.Events.Frame > initialFrame + 100 * speed);
+        Assert.Null(world.Events.LastFault);
     }
 
     private static (int Width, int Height) PerformanceResolution()
@@ -124,9 +227,18 @@ public sealed class FieldFramePerformanceTests
         return (T)typeof(RecreateGame).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(game)!;
     }
 
-    private static void Set(RecreateGame game, string name, object value)
+    private static void CreateSunlightPackage(string modsDirectory, string fieldName)
     {
-        typeof(RecreateGame).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(game, value);
+        FieldLightingPackageStore store = FieldLightingPackageStore.Create(modsDirectory, "Field performance lighting");
+        FieldLight light = new() { Id = "sun", Name = "Sun", Type = FieldLight.SunlightType, Direction = Vector3.Normalize(new(0.3f, 0.2f, -1)) };
+        store.SaveScene(new FieldLightingScene { FieldName = fieldName, Lights = [light], PrimaryLightId = light.Id, GroundShadow = new() { Opacity = 1, Softness = 1 } }, FieldLightingPackageStore.AbsentRevision);
+        File.WriteAllText(Path.Combine(store.Package.RootDirectory, "mod.ini"), "[Mod]\nenabled=1\n");
+    }
+
+    private static double Percentile(List<double> samples, double percentile)
+    {
+        double[] ordered = samples.Order().ToArray();
+        return ordered[(int)Math.Ceiling(percentile * ordered.Length) - 1];
     }
 
     [Theory]
