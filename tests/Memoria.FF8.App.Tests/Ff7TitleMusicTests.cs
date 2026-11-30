@@ -23,7 +23,7 @@ public sealed class Ff7TitleMusicTests
         using PcmAudioOutput output = new(mixer);
         using AudioDecodeQueue decoder = new(exception => throw exception);
         PcmAudio music = new(new byte[44100 * sizeof(short)], 44100, 1);
-        PreparedPcmMusic prepared = new(music, new(0, music.Bytes.Length), PcmMusicRepeat.SeparateLoop);
+        PreparedPcmMusic prepared = new(music, new(0, music.Bytes.Length), repeats: true);
         object owner = typeof(Ff7Scene).GetField("MusicDecodeOwner", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         MethodInfo start = typeof(Ff7Scene).GetMethod("StartTitleMusic", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Set("audioEnabled", true);
@@ -32,14 +32,14 @@ public sealed class Ff7TitleMusicTests
         decoder.Queue(owner, _ => Task.FromResult(prepared), track => start.Invoke(scene, [track]));
         Assert.True(SpinWait.SpinUntil(() => decoder.ReadyCount == 1, TimeSpan.FromSeconds(5)));
         Update();
-        using PcmLoopPlayback playback = Assert.IsType<PcmLoopPlayback>(Get("musicPlayback"));
+        using PcmMusicPlayback playback = Assert.IsType<PcmMusicPlayback>(Get("musicPlayback"));
         Assert.False(decoder.IsPending(owner));
         Assert.Null(Get("musicSource"));
         mixer.Render(new short[20]);
-        var position = playback.CapturePosition(0, 0);
+        var position = playback.CaptureFramePosition(0);
         Update();
         Assert.Same(playback, Get("musicPlayback"));
-        Assert.Equal(position, playback.CapturePosition(0, 0));
+        Assert.Equal(position, playback.CaptureFramePosition(0));
         Assert.False(decoder.IsPending(owner));
         Assert.Null(Get("musicSource"));
 
@@ -53,12 +53,12 @@ public sealed class Ff7TitleMusicTests
     {
         PcmMixer mixer = new();
         using PcmAudioOutput output = new(mixer);
-        using PcmLoopPlayback playback = Ff7Scene.CreateTitleMusicPlayback(output, new(Music(), new(2, 6), PcmMusicRepeat.SeparateLoop), 0, false);
+        using PcmMusicPlayback playback = Ff7Scene.CreateTitleMusicPlayback(output, new(Music(), new(2, 6), repeats: true), 0, false);
         AssertFrame(mixer, 0);
-        Assert.Equal((2, false), playback.CapturePosition(0, 2));
+        Assert.Equal((1d, false), playback.CaptureFramePosition(0));
         playback.SetGain(0);
         AssertFrame(mixer, 2000);
-        Assert.Equal((4, false), playback.CapturePosition(0, 2));
+        Assert.Equal((2d, false), playback.CaptureFramePosition(0));
     }
 
     [Fact]
@@ -66,20 +66,19 @@ public sealed class Ff7TitleMusicTests
     {
         PcmMixer mixer = new();
         using PcmAudioOutput output = new(mixer);
-        using PcmLoopPlayback playback = Ff7Scene.CreateTitleMusicPlayback(output, new(Music(), new(2, 6), PcmMusicRepeat.SeparateLoop), 100, true);
+        using PcmMusicPlayback playback = Ff7Scene.CreateTitleMusicPlayback(output, new(Music(), new(2, 6), repeats: true), 100, true);
         AssertFrame(mixer, 0);
-        Assert.Equal((0, false), playback.CapturePosition(0, 2));
+        Assert.Equal((0d, false), playback.CaptureFramePosition(0));
         playback.Pause(false);
         AssertFrame(mixer, 1000);
         AssertFrame(mixer, 2000);
         AssertFrame(mixer, 3000);
-        playback.UpdateAt(3 / 44100d);
-        Assert.True(playback.LoopStarted);
+        Assert.Equal((1d, true), playback.CaptureFramePosition(0));
         AssertFrame(mixer, 2000);
         playback.Pause(true);
-        var position = playback.CapturePosition(0, 2);
+        var position = playback.CaptureFramePosition(0);
         AssertFrame(mixer, 0);
-        Assert.Equal(position, playback.CapturePosition(0, 2));
+        Assert.Equal(position, playback.CaptureFramePosition(0));
         playback.Pause(false);
         AssertFrame(mixer, 3000);
         AssertFrame(mixer, 2000);

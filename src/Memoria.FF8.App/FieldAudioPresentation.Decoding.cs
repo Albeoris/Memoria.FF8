@@ -1,5 +1,4 @@
 using Memoria.FF8.Audio;
-using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -41,43 +40,25 @@ internal sealed partial class FieldAudioPresentation
         musicIds[slot] = track;
         streamVolume = volume;
         streamRamp = null;
-        streamedMusicPaused = false;
         nativeMidiPaused = false;
         try
         {
-            Decoder.Queue(MusicKind.Stream, token => DecodeAsync(path, null, token), pcm =>
+            Decoder.Queue(MusicKind.Stream, async token =>
             {
+                if (Path.GetExtension(path).Equals(".ogg", StringComparison.OrdinalIgnoreCase))
+                {
+                    byte[] encoded = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                    PcmAudio decoded = await DecodeAsync("pipe:0", encoded, token).ConfigureAwait(false);
+                    return PreparedPcmMusic.FromVorbis(decoded, encoded, PcmMusicRepeat.OnlyTagged);
+                }
+                PcmAudio pcm = await DecodeAsync(path, null, token).ConfigureAwait(false);
+                return new PreparedPcmMusic(pcm, new(0, pcm.Bytes.Length), repeats: true);
+            }, prepared =>
+            {
+                int gain = OutputGain(Catalog.SoundVolume(Math.Clamp((int)streamVolume, 0, 127)), musicPreference);
                 streamedMusic?.Dispose();
-                PcmAudioOutput.Buffer buffer = Sound.Create(pcm.Bytes, pcm.SampleRate, pcm.Channels, Sound.Music);
-                try
-                {
-                    buffer.Volume(OutputGain(Catalog.SoundVolume(Math.Clamp((int)streamVolume, 0, 127)), musicPreference));
-                    string fingerprint = PcmFingerprint(pcm, 0, pcm.Bytes.Length);
-                    GameplaySaveAudioPosition? savedPosition = ResumeMusicPosition(slot, track, 0, "pcm16-v1", fingerprint);
-                    if (ValidPcmPosition(savedPosition, pcm, 0, pcm.Bytes.Length))
-                    {
-                        buffer.PositionFrames(savedPosition!.Position + savedPosition.FractionalFrame);
-                    }
-                    buffer.Play(true);
-                    musicPositionCaptures[slot] = queued => [CapturePcmPosition(buffer, null, false, pcm, fingerprint, 0, pcm.Bytes.Length, queued)];
-                    if (nativeMidiPaused)
-                    {
-                        buffer.Stop();
-                        streamedMusicPaused = true;
-                    }
-                    else if (focusPaused)
-                    {
-                        buffer.Pause();
-                    }
-                }
-                catch
-                {
-                    buffer.Dispose();
-                    throw;
-                }
-                streamedMusic = buffer;
-                DiscardMusicResumePosition(slot);
-                Console.WriteLine($"field-music=Playing track={track} slot={slot} file={Path.GetFileName(path)}");
+                streamedMusic = StartPcmMusic(prepared, slot, track, gain, 100);
+                Console.WriteLine($"field-music=Playing track={track} slot={slot} file={Path.GetFileName(path)} loop={prepared.Loop.StartByte}:{prepared.Loop.EndByte} repeats={prepared.Repeats}");
             }, exception => MusicDecodeFailed(slot, exception));
         }
         catch

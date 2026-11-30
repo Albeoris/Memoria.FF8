@@ -23,9 +23,9 @@ public sealed class NativeBattleMusicSessionPresentationTests
         Assert.Same(definition.NativeMusicProcess.Buffers, battle.NativeMusicProcess.Buffers);
         Assert.DoesNotContain(battle.Events, entry => entry.NativeMusicCommand is not null);
 
-        BattleSnapshot source = battle.Capture();
+        BattleSnapshot source = battle.CaptureForContinuation();
         source = source with { NativeMusicProcess = battle.NativeMusicProcess.QueueGain501B10(60, 92) };
-        BattleSession restored = Restore(source);
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(source);
         Assert.True(restored.NativeMusicProcess!.Commands!.Pending);
         Assert.Equal(60, restored.NativeMusicProcess.Commands.Duration);
         Assert.Equal(92, restored.NativeMusicProcess.Commands.TargetGain);
@@ -45,9 +45,9 @@ public sealed class NativeBattleMusicSessionPresentationTests
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession ready = Ready(CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphicsResources), graphicsResources);
         BattleSnapshot source = ready.CaptureForContinuation();
-        source = (source with { NativeMusicProcess = ready.NativeMusicProcess!.QueueGain501B10(0, 92)}).WithFixturePresentation(facts => facts with { NativeGraphics = source.ReadFixturePresentation().NativeGraphics! with { Flags = flags } });
-        BattleSession first = Restore(source);
-        BattleSession independent = Restore(source);
+        source = (source with { NativeMusicProcess = ready.NativeMusicProcess!.QueueGain501B10(0, 92) }).WithFixturePresentation(facts => facts with { NativeGraphics = source.ReadFixturePresentation().NativeGraphics! with { Flags = flags } });
+        BattleSession first = NativeBattleTypedFixture.RestoreBattle(source);
+        BattleSession independent = NativeBattleTypedFixture.RestoreBattle(source);
         List<NativeBattleMusicCommandReceipt> heard = [];
         BattleAudioPresentation audio = BattleAudioTestOutput.Create(playMusicCommand: heard.Add);
         audio.Update(first);
@@ -68,7 +68,7 @@ public sealed class NativeBattleMusicSessionPresentationTests
         audio.Update(first);
         Assert.Single(heard);
 
-        BattleSession restored = Restore(first.Capture());
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(first.CaptureForContinuation());
         BattleAudioPresentation attached = BattleAudioTestOutput.Create(playMusicCommand: _ => Assert.Fail("Restoring a committed receipt must not replay device output."));
         attached.Update(restored);
         restored.AdvanceNativeGraphicsPresentation(Callback);
@@ -82,8 +82,8 @@ public sealed class NativeBattleMusicSessionPresentationTests
         using GameAssets game = OpenGame();
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession ready = Ready(CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphicsResources), graphicsResources);
-        BattleSnapshot source = ready.Capture() with { NativeMusicProcess = null };
-        BattleSession restored = Restore(source);
+        BattleSnapshot source = ready.CaptureForContinuation() with { NativeMusicProcess = null };
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(source);
         Assert.Null(restored.NativeMusicProcess);
         Assert.Contains("restore does not execute501C60", Assert.Throws<NotSupportedException>(() => restored.AdvanceNativeGraphicsPresentation(Callback)).Message);
         Assert.Null(restored.NativeMusicProcess);
@@ -96,14 +96,14 @@ public sealed class NativeBattleMusicSessionPresentationTests
         using GameAssets game = OpenGame();
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession ready = Ready(CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphicsResources), graphicsResources);
-        BattleSnapshot source = ready.Capture() with { NativeGlobalSoundProcess = null };
-        BattleSession idle = Restore(source);
+        BattleSnapshot source = ready.CaptureForContinuation() with { NativeGlobalSoundProcess = null };
+        BattleSession idle = NativeBattleTypedFixture.RestoreBattle(source);
         idle.AdvanceNativeGraphicsPresentation(Callback);
         Assert.Null(idle.NativeGlobalSoundProcess);
         Assert.DoesNotContain(idle.Events, entry => entry.NativeMusicCommand is not null);
 
         NativeBattleMusicProcessState music = source.NativeMusicProcess! with { Commands = new(true, 255, null, null, null, null) };
-        BattleSession nativeDefault = Restore(source with { NativeMusicProcess = music });
+        BattleSession nativeDefault = NativeBattleTypedFixture.RestoreBattle(source with { NativeMusicProcess = music });
         nativeDefault.AdvanceNativeGraphicsPresentation(Callback);
         Assert.Null(nativeDefault.NativeGlobalSoundProcess);
         Assert.False(nativeDefault.NativeMusicProcess!.Commands!.Pending);
@@ -116,8 +116,8 @@ public sealed class NativeBattleMusicSessionPresentationTests
         using GameAssets game = OpenGame();
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession ready = Ready(CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphicsResources), graphicsResources);
-        BattleSnapshot source = ready.Capture() with { NativeMusicProcess = ready.NativeMusicProcess!.QueuePlay501A70() };
-        BattleSession restored = Restore(source);
+        BattleSnapshot source = ready.CaptureForContinuation() with { NativeMusicProcess = ready.NativeMusicProcess!.QueuePlay501A70() };
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(source);
         string music = JsonSerializer.Serialize(restored.NativeMusicProcess);
         Assert.Throws<NotSupportedException>(() => restored.AdvanceNativeGraphicsPresentation(Callback));
         Assert.Equal(music, JsonSerializer.Serialize(restored.NativeMusicProcess));
@@ -131,7 +131,7 @@ public sealed class NativeBattleMusicSessionPresentationTests
         using GameAssets game = OpenGame();
         using BattleAssets assets = new(game.GameDirectory);
         BattleDefinition definition = CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphicsResources);
-        Assert.Throws<NotSupportedException>(() => NativeBattleTypedFixture.CreateBattle(definition with { NativeMusicProcess = null }, BattleAtbMode.TurnBased, graphicsResources));
+        Assert.Contains("music", Assert.Throws<InvalidDataException>(() => NativeBattleTypedFixture.CreateBattle(definition with { NativeMusicProcess = null }, BattleAtbMode.TurnBased, graphicsResources)).Message);
         Assert.Throws<NotSupportedException>(() => NativeBattleTypedFixture.CreateBattle(definition with { NativeMusicProcess = definition.NativeMusicProcess! with { ReturnBank = null } }, BattleAtbMode.TurnBased, graphicsResources));
     }
 
@@ -191,11 +191,6 @@ public sealed class NativeBattleMusicSessionPresentationTests
         Assert.True(battle.Combatants.Single(actor => actor.Id == "party").IsReady);
         Assert.DoesNotContain(battle.Events, entry => entry.NativeMusicCommand is not null);
         return battle;
-    }
-
-    private static BattleSession Restore(BattleSnapshot source)
-    {
-        return BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(source))!);
     }
 
     private static GameAssets OpenGame()

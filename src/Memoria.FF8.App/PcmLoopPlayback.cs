@@ -2,16 +2,8 @@ using System.Diagnostics;
 
 namespace Memoria.FF8;
 
-internal interface IExternalMusicOutput : IDisposable
-{
-    int Volume { get; }
-    void Update();
-    void SetGain(int gain);
-    void Pause(bool paused);
-}
-
-/// <summary>Shared PCM intro-to-loop playback; game adapters retain track identity and saved logical time.</summary>
-internal sealed class PcmLoopPlayback(PcmAudioOutput.Buffer primary, PcmAudioOutput.Buffer? loop, int volume, double initialSeconds, int bytesPerSecond, int loopBytes, bool restoredLoop = false, int blockAlignment = 4, Func<double>? elapsedSeconds = null) : IExternalMusicOutput
+/// <summary>Plays sound buffers whose loop handoff is scheduled by a native timer.</summary>
+internal sealed class PcmLoopPlayback(PcmAudioOutput.Buffer primary, PcmAudioOutput.Buffer? loop, int volume, double initialSeconds, int bytesPerSecond, int loopBytes, bool restoredLoop = false, int blockAlignment = 4, Func<double>? elapsedSeconds = null) : IDisposable
 {
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly double externalClockOrigin = elapsedSeconds?.Invoke() ?? 0;

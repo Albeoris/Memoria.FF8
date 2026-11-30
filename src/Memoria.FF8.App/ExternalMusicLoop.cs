@@ -8,6 +8,11 @@ internal sealed record ExternalMusicLoop(int StartByte, int EndByte)
 {
     internal static ExternalMusicLoop Read(byte[] ogg, PcmAudio pcm)
     {
+        return Read(ogg, pcm, out _);
+    }
+
+    internal static ExternalMusicLoop Read(byte[] ogg, PcmAudio pcm, out bool authored)
+    {
         List<byte[]> packets = [];
         using MemoryStream packet = new();
         for (int page = 0; page < ogg.Length && packets.Count < 2;)
@@ -99,6 +104,7 @@ internal sealed record ExternalMusicLoop(int StartByte, int EndByte)
                 }
             }
         }
+        authored = tags.Count != 0;
         int alignment = checked(pcm.Channels * sizeof(short));
         int ToByte(long samples)
         {

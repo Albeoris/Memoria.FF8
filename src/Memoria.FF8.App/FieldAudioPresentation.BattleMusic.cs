@@ -8,11 +8,7 @@ internal sealed partial class FieldAudioPresentation
     {
         nativeMidiPaused = true;
         PauseExternalMusic(true);
-        if (streamedMusic is not null && !streamedMusicPaused)
-        {
-            streamedMusic.Stop();
-            streamedMusicPaused = true;
-        }
+        streamedMusic?.Pause(true);
         music?.Pause();
     }
 
@@ -20,11 +16,7 @@ internal sealed partial class FieldAudioPresentation
     {
         nativeMidiPaused = false;
         PauseExternalMusic(focusPaused);
-        if (streamedMusic is not null && streamedMusicPaused)
-        {
-            streamedMusic.Play(true);
-            streamedMusicPaused = false;
-        }
+        streamedMusic?.Pause(focusPaused);
         if (!focusPaused)
         {
             music?.Resume();

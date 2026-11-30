@@ -110,6 +110,28 @@ internal sealed partial class FieldAudioPresentation
         };
     }
 
+    private PcmMusicPlayback StartPcmMusic(PreparedPcmMusic prepared, int slot, int track, int gain, int volume, double positionFrames = 0)
+    {
+        PcmAudio pcm = prepared.Pcm;
+        ExternalMusicLoop loop = prepared.Loop;
+        string fingerprint = PcmFingerprint(pcm, loop.StartByte, loop.EndByte);
+        GameplaySaveAudioPosition? saved = ResumeMusicPosition(slot, track, 0, "pcm16-v1", fingerprint);
+        bool restoreLoop = false;
+        if (ValidPcmPosition(saved, pcm, loop.StartByte, loop.EndByte, allowEnd: !prepared.Repeats))
+        {
+            positionFrames = saved!.Position + saved.FractionalFrame;
+            restoreLoop = saved.StartPoint == 1;
+        }
+        PcmMusicPlayback output = prepared.Start(Sound, positionFrames, restoreLoop, gain, volume, focusPaused || nativeMidiPaused);
+        DiscardMusicResumePosition(slot);
+        musicPositionCaptures[slot] = queued =>
+        {
+            (double frames, bool repeating) = output.CaptureFramePosition(queued);
+            return [CreatePcmPosition(frames, repeating && loop.StartByte > 0, pcm, fingerprint, loop.StartByte, loop.EndByte)];
+        };
+        return output;
+    }
+
     private static GameplaySaveAudioPosition CapturePcmPosition(PcmAudioOutput.Buffer primary, PcmAudioOutput.Buffer? loop, bool loopStarted, PcmAudio pcm, string fingerprint, int loopStart, int loopEnd, int queued)
     {
         bool repeating = loopStarted && loop?.HasStartedBeforeQueuedFrames(queued) == true;
@@ -123,9 +145,18 @@ internal sealed partial class FieldAudioPresentation
         return new("pcm16-v1", fingerprint, "source-frames", whole, pcm.SampleRate, pcm.Channels, loopStart / (pcm.Channels * 2), loopEnd / (pcm.Channels * 2), repeating ? 1 : 0) { FractionalFrame = frames - whole };
     }
 
-    private static bool ValidPcmPosition(GameplaySaveAudioPosition? saved, PcmAudio pcm, int loopStart, int loopEnd)
+    private static bool ValidPcmPosition(GameplaySaveAudioPosition? saved, PcmAudio pcm, int loopStart, int loopEnd, bool allowEnd = false)
     {
-        int frameBytes = pcm.Channels * 2;
-        return saved is not null && double.IsFinite(saved.FractionalFrame) && saved.FractionalFrame is >= 0 and < 1 && saved.SampleRate == pcm.SampleRate && saved.Channels == pcm.Channels && saved.Position < loopEnd / frameBytes && saved.LoopStart == loopStart / frameBytes && saved.LoopEnd == loopEnd / frameBytes && saved.StartPoint is 0 or 1 && (saved.StartPoint == 0 || loopStart > 0 && saved.Position >= loopStart / frameBytes);
+        int frameBytes = pcm.Channels * sizeof(short);
+        int endFrames = loopEnd / frameBytes;
+        if (saved is null || !double.IsFinite(saved.FractionalFrame) || saved.FractionalFrame is < 0 or >= 1 || saved.SampleRate != pcm.SampleRate || saved.Channels != pcm.Channels || saved.LoopStart != loopStart / frameBytes || saved.LoopEnd != endFrames)
+        {
+            return false;
+        }
+        if (allowEnd && saved.Position == endFrames)
+        {
+            return saved.StartPoint == 0 && saved.FractionalFrame == 0;
+        }
+        return saved.Position < endFrames && (saved.StartPoint == 0 || saved.StartPoint == 1 && loopStart > 0 && saved.Position >= loopStart / frameBytes);
     }
 }

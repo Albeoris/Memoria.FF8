@@ -11,7 +11,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private static readonly object MusicDecodeOwner = new();
-    private PcmLoopPlayback? musicPlayback;
+    private PcmMusicPlayback? musicPlayback;
     private readonly Ff7SoundChannels soundChannels = new();
     private readonly Dictionary<int, (PcmAudio Pcm, bool Streamed, bool Loop, int LoopStart, int LoopEnd, string Fingerprint, int NativeRate, double? LoopDelay)> soundCache = [];
     private Ff7PcExecutableData? audioNative;
@@ -87,13 +87,12 @@ internal sealed partial class Ff7Scene
                     throw new InvalidDataException("FFVII music state exceeds the admitted native table.");
                 }
                 Ff7NativeMusicTimeline timeline = session.Host.DescribeNativeMusic(track);
-                PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.SeparateLoop : PcmMusicRepeat.None;
+                PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
                 BeginMusicDecode(audioNative.MusicNames[track], repeat, (prepared, fingerprint) => StartFieldMusic(track, timeline, prepared, fingerprint));
                 Console.WriteLine($"ff7-music={audioNative.MusicNames[track]} nativeTrack={track}");
             }
         }
         musicDecoder?.Pump();
-        musicPlayback?.Update();
         musicPlayback?.SetGain(FieldMusicGain(state));
         soundChannels.RetireFinished(audioPaused);
         audioOutput.ThrowIfFailed();

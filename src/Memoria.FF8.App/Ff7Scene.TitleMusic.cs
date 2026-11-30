@@ -13,12 +13,11 @@ internal sealed partial class Ff7Scene
         if (musicPlayback is null && musicDecoder?.IsPending(MusicDecodeOwner) != true)
         {
             audioNative ??= Ff7PcExecutableData.Load(installation);
-            BeginMusicDecode(audioNative.MusicNames[ResolveTitleMusicTrack(audioNative.MusicNames)], PcmMusicRepeat.SeparateLoop, (prepared, _) => StartTitleMusic(prepared));
+            BeginMusicDecode(audioNative.MusicNames[ResolveTitleMusicTrack(audioNative.MusicNames)], PcmMusicRepeat.WholeTrackIfUntagged, (prepared, _) => StartTitleMusic(prepared));
         }
         musicDecoder?.Pump();
         int volume = dialoguePreferences?.Invoke().MusicVolume ?? 100;
         musicPlayback?.SetGain(FieldAudioPresentation.OutputGain(0, volume));
-        musicPlayback?.Update();
         audioOutput.ThrowIfFailed();
     }
 
@@ -41,7 +40,7 @@ internal sealed partial class Ff7Scene
         throw new NotSupportedException("The selected FFVII music catalog has no Anxious Heart track (kurai).");
     }
 
-    internal static PcmLoopPlayback CreateTitleMusicPlayback(PcmAudioOutput output, PreparedPcmMusic music, int volume, bool paused)
+    internal static PcmMusicPlayback CreateTitleMusicPlayback(PcmAudioOutput output, PreparedPcmMusic music, int volume, bool paused)
     {
         return music.Start(output, 0, false, FieldAudioPresentation.OutputGain(0, volume), 100, paused);
     }

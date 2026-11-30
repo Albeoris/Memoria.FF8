@@ -117,12 +117,20 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
         private double frequencyRatio = 1;
         private double leftPan = 1;
         private double rightPan = 1;
-        private readonly AudioPlaybackTimeline startedTimeline = new();
-        private bool hasStarted;
+        private readonly AudioPlaybackTimeline stateTimeline = new();
+        private PlaybackState state;
         private bool playing;
         private bool paused;
         private bool loop;
+        private int loopStartFrame;
         private bool disposed;
+
+        [Flags]
+        private enum PlaybackState
+        {
+            Started = 1,
+            Repeating = 2
+        }
 
         internal Voice(PcmMixer owner, byte[] pcm, int rate, int channels, PcmMixBus? bus)
         {
@@ -160,7 +168,7 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
         {
             lock (owner.gate)
             {
-                return startedTimeline.PositionBeforeQueuedFrames(queuedFrames) != 0;
+                return (stateTimeline.PositionBeforeQueuedFrames(queuedFrames) & (long)PlaybackState.Started) != 0;
             }
         }
 
@@ -180,8 +188,28 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
             }
         }
 
+        public (double PositionFrames, bool Repeating) CaptureLoopPosition(int queuedFrames)
+        {
+            lock (owner.gate)
+            {
+                double position = BitConverter.Int64BitsToDouble(cursorTimeline.PositionBeforeQueuedFrames(queuedFrames));
+                bool repeating = (stateTimeline.PositionBeforeQueuedFrames(queuedFrames) & (long)PlaybackState.Repeating) != 0;
+                return (position, repeating);
+            }
+        }
+
         public void Play(bool repeat)
         {
+            Play(repeat, 0, false, false);
+        }
+
+        /// <summary>Plays from the current cursor and wraps to the specified source frame at the end of the buffer.</summary>
+        public void Play(bool repeat, int repeatStartFrame, bool repeating, bool startPaused)
+        {
+            if ((uint)repeatStartFrame >= pcm.Length / (channels * 2))
+            {
+                throw new ArgumentOutOfRangeException(nameof(repeatStartFrame));
+            }
             lock (owner.gate)
             {
                 ObjectDisposedException.ThrowIf(disposed, this);
@@ -190,13 +218,14 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
                     cursor = 0;
                 }
                 loop = repeat;
+                loopStartFrame = repeatStartFrame;
                 playing = true;
-                hasStarted = true;
-                if (startedTimeline.RecordedFrames == 0)
+                state = repeating ? PlaybackState.Started | PlaybackState.Repeating : PlaybackState.Started;
+                if (stateTimeline.RecordedFrames == 0)
                 {
-                    startedTimeline.Reset(1);
+                    stateTimeline.Reset((long)state);
                 }
-                paused = false;
+                paused = startPaused;
             }
         }
 
@@ -321,7 +350,7 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
         {
             // Retain the exact interpolation cursor in the existing bounded 64-bit timeline.
             cursorTimeline.Record(BitConverter.DoubleToInt64Bits(cursor));
-            startedTimeline.Record(hasStarted ? 1 : 0);
+            stateTimeline.Record((long)state);
         }
 
         internal void Mix(ref double left, ref double right)
@@ -340,7 +369,7 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
             }
             double playbackCursor = cursor * frames / originalFrames;
             int first = Math.Min((int)playbackCursor, frames - 1);
-            int second = first + 1 < frames ? first + 1 : loop ? 0 : first;
+            int second = first + 1 < frames ? first + 1 : loop ? (int)((long)loopStartFrame * frames / originalFrames) : first;
             double fraction = playbackCursor - first;
             double l = Read(first, 0) * (1 - fraction) + Read(second, 0) * fraction;
             double r = channels == 1 ? l : Read(first, 1) * (1 - fraction) + Read(second, 1) * fraction;
@@ -352,7 +381,8 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
             {
                 if (loop)
                 {
-                    cursor %= originalFrames;
+                    cursor = loopStartFrame + (cursor - originalFrames) % (originalFrames - loopStartFrame);
+                    state |= PlaybackState.Repeating;
                 }
                 else
                 {

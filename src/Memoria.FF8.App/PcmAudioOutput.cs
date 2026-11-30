@@ -102,9 +102,11 @@ internal sealed class PcmAudioOutput : IDisposable
         internal int PanValue { get; private set; }
         internal int GainValue { get; private set; }
         internal bool IsDisposed { get; private set; }
-        public void Play(bool loop)
+        internal (double PositionFrames, bool Repeating) CaptureLoopPosition(int queuedFrames) => voice.CaptureLoopPosition(queuedFrames);
+
+        public void Play(bool loop, int repeatStartFrame = 0, bool repeating = false, bool startPaused = false)
         {
-            voice.Play(loop);
+            voice.Play(loop, repeatStartFrame, repeating, startPaused);
         }
         public void FrequencyRatio(double ratio)
         {

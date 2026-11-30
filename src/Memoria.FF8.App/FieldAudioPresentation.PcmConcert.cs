@@ -91,10 +91,6 @@ internal sealed partial class FieldAudioPresentation
             attached = true;
         }
 
-        public void Update()
-        {
-        }
-
         public void SetGain(int gain)
         {
             source.SetGain(gain);

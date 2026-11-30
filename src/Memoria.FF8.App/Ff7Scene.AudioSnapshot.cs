@@ -38,7 +38,7 @@ internal sealed partial class Ff7Scene
             Ff7MusicVoicePosition? music = pendingMusic;
             if (musicPlayback is not null && musicSource is Ff7MusicVoicePosition source)
             {
-                (double positionFrames, bool repeating) = musicPlayback.CaptureFramePosition(queued, source.LoopStartFrames);
+                (double positionFrames, bool repeating) = musicPlayback.CaptureFramePosition(queued);
                 long frames = (long)positionFrames;
                 if (frames >= source.LoopEndFrames)
                 {

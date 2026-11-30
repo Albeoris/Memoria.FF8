@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Memoria.FF8.Audio;
 
 namespace Memoria.FF8.App.Tests;
@@ -56,10 +57,10 @@ public sealed class ExternalMusicPcmTests
     {
         using PcmAudioOutput output = new(new PcmMixer());
         PcmAudio pcm = new(new byte[400], 44100, 2);
-        PreparedPcmMusic music = new(pcm, new(loopStart, 320), PcmMusicRepeat.TaggedRange);
-        using PcmLoopPlayback playback = music.Start(output, 13.5, repeating, 0, 100, false);
+        PreparedPcmMusic music = new(pcm, new(loopStart, 320), repeats: true);
+        using PcmMusicPlayback playback = music.Start(output, 13.5, repeating, 0, 100, false);
         Assert.Equal(320, music.Pcm.Bytes.Length);
-        Assert.Equal((13.5, repeating), playback.CaptureFramePosition(0, music.LoopStartFrames));
+        Assert.Equal((13.5, repeating), playback.CaptureFramePosition(0));
     }
 
     [Fact]
@@ -68,12 +69,44 @@ public sealed class ExternalMusicPcmTests
         PcmMixer mixer = new();
         using PcmAudioOutput output = new(mixer);
         PcmAudio pcm = new(Enumerable.Repeat((byte)0x11, 400).ToArray(), 44100, 2);
-        PreparedPcmMusic music = new(pcm, new(20, 320), PcmMusicRepeat.None);
-        using PcmLoopPlayback playback = music.Start(output, 80, false, 0, 100, false);
+        PreparedPcmMusic music = new(pcm, new(20, 320), repeats: false);
+        using PcmMusicPlayback playback = music.Start(output, 80, false, 0, 100, false);
         short[] samples = new short[2];
         mixer.Render(samples);
         Assert.Equal(new short[2], samples);
-        Assert.Equal((80d, false), playback.CaptureFramePosition(0, music.LoopStartFrames));
+        Assert.Equal((80d, false), playback.CaptureFramePosition(0));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UntaggedMusicFollowsTheSelectedSourcePolicy(bool expected)
+    {
+        PcmMusicRepeat repeat = expected ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.OnlyTagged;
+        PcmAudio pcm = new(new byte[400], 44100, 2);
+        Assert.Equal(expected, PreparedPcmMusic.FromVorbis(pcm, Ogg(44100), repeat).Repeats);
+    }
+
+    [Fact]
+    public void TaggedMusicWrapsInsideOneMixerBufferAndTracksTheQueuedPhase()
+    {
+        PcmMixer mixer = new(4);
+        using PcmAudioOutput output = new(mixer);
+        byte[] bytes = new byte[10];
+        for (int i = 0; i < 5; i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(i * 2), (short)((i + 1) * 1000));
+        }
+        PcmAudio pcm = new(bytes, 2, 1);
+        PreparedPcmMusic music = PreparedPcmMusic.FromVorbis(pcm, Ogg(2, "LoopStart=1", "LoopEnd=4"), PcmMusicRepeat.OnlyTagged);
+        using PcmMusicPlayback playback = music.Start(output, 0, false, 0, 100, false);
+
+        short[] samples = new short[24];
+        mixer.Render(samples);
+        Assert.Equal(new short[] { 1000, 1500, 2000, 2500, 3000, 3500, 4000, 3000, 2000, 2500, 3000, 3500 }, samples.Where((_, index) => index % 2 == 0).ToArray());
+        Assert.Equal((3.5, false), playback.CaptureFramePosition(5));
+        Assert.Equal((1d, true), playback.CaptureFramePosition(4));
+        Assert.Equal((3d, true), playback.CaptureFramePosition(0));
     }
 
     internal static byte[] Ogg(int sourceRate, params string[] tags)

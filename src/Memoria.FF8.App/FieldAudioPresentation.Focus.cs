@@ -54,7 +54,7 @@ internal sealed partial class FieldAudioPresentation
         }
         if (streamedMusic is not null)
         {
-            TryOutput(() => SetBufferPaused(streamedMusic, paused));
+            TryOutput(() => streamedMusic.Pause(paused || nativeMidiPaused));
         }
     }
 

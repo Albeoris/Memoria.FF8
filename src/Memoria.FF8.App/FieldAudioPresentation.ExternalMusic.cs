@@ -1,5 +1,4 @@
 ﻿using Memoria.FF8.Mods;
-using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
@@ -40,7 +39,6 @@ internal sealed partial class FieldAudioPresentation
         {
             streamVolume = volume;
             streamRamp = null;
-            streamedMusicPaused = false;
         }
         try
         {
@@ -54,7 +52,7 @@ internal sealed partial class FieldAudioPresentation
                 byte[] encoded = selection.File.ReadBytes();
                 token.ThrowIfCancellationRequested();
                 PcmAudio decoded = await DecodeAsync("pipe:0", encoded, token).ConfigureAwait(false);
-                PreparedPcmMusic music = PreparedPcmMusic.FromVorbis(decoded, encoded, PcmMusicRepeat.TaggedRange);
+                PreparedPcmMusic music = PreparedPcmMusic.FromVorbis(decoded, encoded, PcmMusicRepeat.WholeTrackIfUntagged);
                 int offset = ExternalMusicPcm.OffsetBytes(decoded, selection.OffsetSeconds);
                 if (offset >= music.Loop.EndByte)
                 {
@@ -74,36 +72,19 @@ internal sealed partial class FieldAudioPresentation
 
     private void StartExternalMusic(ExternalMusicSelection selection, MusicKind kind, int slot, int track, PreparedPcmMusic prepared, int offset)
     {
-        PcmAudio pcm = prepared.Pcm;
         ExternalMusicLoop loop = prepared.Loop;
-        double positionFrames = offset / (pcm.Channels * sizeof(short));
-        string fingerprint = PcmFingerprint(pcm, loop.StartByte, loop.EndByte);
-        GameplaySaveAudioPosition? savedPosition = ResumeMusicPosition(slot, track, 0, "pcm16-v1", fingerprint);
-        bool restoreLoop = false;
-        if (ValidPcmPosition(savedPosition, pcm, loop.StartByte, loop.EndByte))
-        {
-            positionFrames = savedPosition!.Position + savedPosition.FractionalFrame;
-            restoreLoop = savedPosition.StartPoint == 1;
-        }
+        double positionFrames = offset / (prepared.Pcm.Channels * sizeof(short));
         int volume = Math.Clamp((int)(kind == MusicKind.Midi ? midiVolume : streamVolume), 0, 127);
         if (kind == MusicKind.Stream)
         {
             streamedMusic?.Dispose();
             streamedMusic = null;
         }
-        PcmLoopPlayback output = prepared.Start(Sound, positionFrames, restoreLoop, ExternalGain(kind, volume, selection.Volume), selection.Volume, focusPaused || nativeMidiPaused);
         externalMusic[(int)kind]?.Dispose();
-        externalMusic[(int)kind] = output;
-        DiscardMusicResumePosition(slot);
-        musicPositionCaptures[slot] = queued =>
-        {
-            (double frames, bool repeating) = output.CaptureFramePosition(queued, prepared.LoopStartFrames);
-            return [CreatePcmPosition(frames, repeating, pcm, fingerprint, loop.StartByte, loop.EndByte)];
-        };
+        externalMusic[(int)kind] = StartPcmMusic(prepared, slot, track, ExternalGain(kind, volume, selection.Volume), selection.Volume, positionFrames);
         musicKinds[slot] = kind;
         musicIds[slot] = track;
         Console.WriteLine($"field-music=Playing track={track} slot={slot} package={selection.File.PackageId} file={selection.File.RelativePath} offset={selection.OffsetSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture)} loop={loop.StartByte}:{loop.EndByte}");
-
     }
 
     private int ExternalGain(MusicKind kind, int volume, int percentage)

@@ -142,7 +142,7 @@ internal sealed partial class Ff7Scene
         }
         audioNative ??= Ff7PcExecutableData.Load(installation);
         Ff7NativeMusicTimeline timeline = session.Host.DescribeNativeMusic(EndingCreditMusicTrack);
-        PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.SeparateLoop : PcmMusicRepeat.None;
+        PcmMusicRepeat repeat = timeline.Loops ? PcmMusicRepeat.WholeTrackIfUntagged : PcmMusicRepeat.None;
         BeginMusicDecode(audioNative.MusicNames[EndingCreditMusicTrack], repeat, (prepared, _) =>
         {
             musicPlayback = prepared.Start(audioOutput, 0, false, EndingMusicGain(127), 100, audioPaused);
@@ -155,7 +155,6 @@ internal sealed partial class Ff7Scene
     {
         musicDecoder?.Pump();
         musicPlayback?.SetGain(EndingMusicGain(volume));
-        musicPlayback?.Update();
     }
 
     private void DrawEndingPresentation(SpriteBatch batch, Rectangle bounds)
