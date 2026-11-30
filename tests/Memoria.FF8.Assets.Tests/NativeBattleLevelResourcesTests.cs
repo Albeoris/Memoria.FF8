@@ -6,10 +6,19 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleLevelResourcesTests
 {
-    [Theory]
-    [InlineData(271, 18216, 0x4A0)]
-    [InlineData(272, 18232, 0x4D0)]
-    public void Original_programme_closes_all_five_meshes_and36_frames_with_its_actual_workspace_and_camera(int effect, int length, int workspaceBytes)
+    [Fact]
+    public void Original_level271_programme_closes_with_its_actual_workspace_and_camera()
+    {
+        CheckProgramme(271, 18216, 0x4A0);
+    }
+
+    [Fact]
+    public void Original_level272_programme_closes_with_its_actual_workspace_and_camera()
+    {
+        CheckProgramme(272, 18232, 0x4D0);
+    }
+
+    private static void CheckProgramme(int effect, int length, int workspaceBytes)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleLevelResources resources = game.ReadNativeLevelResources(effect);
