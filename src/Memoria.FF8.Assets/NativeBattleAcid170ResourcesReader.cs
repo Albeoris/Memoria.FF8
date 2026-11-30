@@ -10,7 +10,11 @@ public static class NativeBattleAcid170ResourcesReader
 {
     public static NativeBattleAcid170Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleAcid170Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag169.tim\0")
         {
             throw new InvalidDataException("Acid170 requires its original initializer texture name.");
@@ -26,5 +30,5 @@ public static class NativeBattleAcid170ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleAcid170Resources? nativeAcid170Resources;
-    public NativeBattleAcid170Resources ReadNativeAcid170Resources() => nativeAcid170Resources ??= NativeBattleAcid170ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleAcid170Resources ReadNativeAcid170Resources() => nativeAcid170Resources ??= NativeBattleAcid170ResourcesReader.Read(ReadNativeMemory());
 }
