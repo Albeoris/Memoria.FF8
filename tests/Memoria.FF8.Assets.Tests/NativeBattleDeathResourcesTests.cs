@@ -89,7 +89,7 @@ public sealed class NativeBattleDeathResourcesTests
             if (now is 14 or 60)
             {
                 string json = NativeBattleSnapshotJson.Serialize(frame);
-                frame = NativeBattleSnapshotJson.Deserialize<NativeBattleDeathFrame>(json)!;
+                frame = NativeBattleStorageSnapshots.Fork(frame);
                 Assert.Equal(json, NativeBattleSnapshotJson.Serialize(frame));
             }
         }

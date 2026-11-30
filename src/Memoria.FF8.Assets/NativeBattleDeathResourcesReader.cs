@@ -8,7 +8,11 @@ public static class NativeBattleDeathResourcesReader
 {
     public static NativeBattleDeathResources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleDeathResources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> bytes = NativeBattleEffectStaticResourcesReader.Read(memory, 0x162C95C, 0x3FCC);
         int[] sections = Enumerable.Range(0, 5).Select(index => BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan().Slice(4 + index * 4))).ToArray();
         if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan()) != 4 || !sections.SequenceEqual(new[] { 0x18, 0x568, 0x2E28, 0x3FCC, 0x3FCC }))
@@ -48,6 +52,6 @@ public sealed partial class GameAssets
 
     public NativeBattleDeathResources ReadNativeDeathResources()
     {
-        return nativeDeathResources ??= NativeBattleDeathResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeDeathResources ??= NativeBattleDeathResourcesReader.Read(ReadNativeMemory());
     }
 }
