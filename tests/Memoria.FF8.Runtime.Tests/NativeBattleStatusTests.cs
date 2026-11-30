@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -15,10 +16,9 @@ public sealed class NativeBattleStatusTests
     {
         BattleNativeAction native = Action(0, 0, 0) with { AttackType = 1, Power = 20, AttackFlags = attackClass, Hit = 0, Critical = 0 };
         BattleSession battle = CreateBattle(native, initialBattle: 0x4021);
-        BattleSnapshot snapshot = battle.Capture();
-        BattleCombatantSnapshot enemy = snapshot.Combatants.Single(actor => actor.Id == "enemy");
-        enemy.NativeStatus!.Timers[0] = timer;
-        battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(snapshot))!);
+        BattleCombatant enemy = battle.Combatants.Single(actor => actor.Id == "enemy");
+        int initialHp = enemy.CurrentHp;
+        enemy.NativeStatusTimers[0] = timer;
 
         Hit(battle);
 
@@ -28,7 +28,7 @@ public sealed class NativeBattleStatusTests
         if (attackClass == 0 && timer != -1111)
         {
             Assert.Contains(battle.Events, item => item.Kind == "Miss");
-            Assert.Equal(enemy.CurrentHp, battle.Combatants.Single(actor => actor.Id == "enemy").CurrentHp);
+            Assert.Equal(initialHp, enemy.CurrentHp);
         }
         if ((expected & 1) == 0 || timer == -1111)
         {
@@ -41,12 +41,12 @@ public sealed class NativeBattleStatusTests
     [Fact]
     public void TimerExpiryQueuesOriginalStatusDescriptorWithActorPointerAndSurvivesJson()
     {
-        BattleSession battle = CreateBattle(Action(0, 0, 0), initialBattle: 8);
+        BattleSession battle = CreateBattle(Action(0, 0, 0), initialBattle: 8, hosted: false);
         BattleSnapshot snapshot = battle.Capture();
         snapshot.Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[3] = 0;
         battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(snapshot))!);
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        typeof(BattleSession).GetMethod("DispatchNativeStatusTimers", flags)!.Invoke(battle, null);
+        DispatchNativeStatusTimers(battle);
 
         BattleSnapshot expired = JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
         Assert.Equal("enemy", Assert.Single(expired.PendingNativeStatusRefreshes!));
@@ -114,13 +114,8 @@ public sealed class NativeBattleStatusTests
     [InlineData(8u, 4u, 25)]
     public void AppliedTimeStatusReplacesPreviousStatusAndControlsRawAtbAfterJsonRestore(uint previous, uint applied, int gain)
     {
-        BattleSession battle = CreateBattle(Action(0, applied, 255), initialBattle: previous, nativeClock: true, enemySpeed: 20);
+        BattleSession battle = CreateBattle(Action(0, applied, 255), initialBattle: previous, enemySpeed: 20);
         Hit(battle);
-        for (int tick = 0; battle.ActiveAction is not null && tick < 100; tick++)
-        {
-            battle.Tick();
-        }
-        Assert.Null(battle.ActiveAction);
         Assert.Equal(0u, battle.Capture().NativeClock!.ActionPause);
         BattleSnapshot snapshot = battle.Capture();
         BattleCombatantSnapshot enemy = snapshot.Combatants.Single(actor => actor.Id == "enemy");
@@ -134,7 +129,7 @@ public sealed class NativeBattleStatusTests
     [InlineData(8u, 3, 0, 2)]
     public void TimeStatusExpiryResumesNormalRawAtbWithoutResettingAccumulatedGauge(uint status, int bit, int gain, short decrement)
     {
-        BattleSnapshot snapshot = CreateBattle(Action(0, 0, 255), initialBattle: status, nativeClock: true, enemySpeed: 20).Capture();
+        BattleSnapshot snapshot = CreateBattle(Action(0, 0, 255), initialBattle: status, enemySpeed: 20, hosted: false).Capture();
         AssertTimeStatusGain(snapshot, gain);
         BattleCombatantSnapshot[] actors = snapshot.Combatants.ToArray();
         int enemyIndex = Array.FindIndex(actors, actor => actor.Id == "enemy");
@@ -144,12 +139,12 @@ public sealed class NativeBattleStatusTests
         actors[enemyIndex].NativeStatus!.Timers[bit] = decrement;
         BattleSession battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(snapshot))!);
         int before = battle.Combatants.Single(actor => actor.Id == "enemy").NativeAtb!.Current;
-        battle.Tick();
+        AdvanceStatusClock(battle);
         Assert.Equal(before + gain, battle.Combatants.Single(actor => actor.Id == "enemy").NativeAtb!.Current);
         Assert.Equal(0, battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[bit]);
         Assert.Equal(status, battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Battle & 0xE);
         battle = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
-        battle.Tick();
+        AdvanceStatusClock(battle);
         Assert.Equal(before + 2 * gain, battle.Combatants.Single(actor => actor.Id == "enemy").NativeAtb!.Current);
         Assert.Equal(0u, battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Battle & 0xE);
         AssertTimeStatusGain(battle.Capture(), 50);
@@ -162,8 +157,8 @@ public sealed class NativeBattleStatusTests
         int before = battle.Combatants.Single(actor => actor.Id == "enemy").NativeAtb!.Current;
         Assert.InRange(before, 0, 3999 - gain);
         int otherBefore = battle.Combatants.Single(actor => actor.Id == "party").NativeAtb!.Current;
-        battle.Tick();
-        restored.Tick();
+        AdvanceStatusClock(battle);
+        AdvanceStatusClock(restored);
         Assert.Equal(Math.Min(4000, before + gain), battle.Combatants.Single(actor => actor.Id == "enemy").NativeAtb!.Current);
         Assert.Equal(Math.Min(4000, otherBefore + 130), battle.Combatants.Single(actor => actor.Id == "party").NativeAtb!.Current);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
@@ -220,19 +215,28 @@ public sealed class NativeBattleStatusTests
     [InlineData(0x2000u, 13, 2)]
     [InlineData(0x20u, 5, 2)]
     [InlineData(2u, 1, 3)]
-    public void Native_action_pause_freezes_new_status_timer_through_dispatch_and_releases_one_status_pass(uint mask, int bit, int decrement)
+    public void Native_action_pause_freezes_the_new_timer_until_the_next_admitted_status_pass(uint mask, int bit, int decrement)
     {
-        BattleSession battle = CreateBattle(Action(0, mask, 255), nativeClock: true);
-        Hit(battle);
+        BattleSession battle = CreateBattle(Action(0, mask, 255));
+        BattleCombatant enemy = battle.Combatants.Single(actor => actor.Id == "enemy");
+        battle.QueueAction("party", "enemy", BattleAbility.Magic, 1);
+        for (int frame = 0; frame < 100 && enemy.NativeStatusTimers[bit] == -1111; frame++)
+        {
+            StepHosted(battle);
+        }
         BattleSnapshot paused = battle.Capture();
         Assert.Equal(1u, paused.NativeClock!.ActionPause);
         Assert.Equal(120, paused.Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[bit]);
-        BattleSession cold = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(paused))!);
+        BattleSession cold = battle.ForkForContinuation();
+        DispatchNativeStatusTimers(battle);
+        DispatchNativeStatusTimers(cold);
+        Assert.Equal(120, enemy.NativeStatusTimers[bit]);
+        Assert.Equal(120, cold.Combatants.Single(actor => actor.Id == "enemy").NativeStatusTimers[bit]);
         int ticks = 0;
         while (battle.Capture().NativeClock!.ActionPause != 0 && ticks++ < 100)
         {
-            battle.Tick();
-            cold.Tick();
+            StepHosted(battle);
+            StepHosted(cold);
             Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(cold.Capture()));
             if (battle.Capture().NativeClock!.ActionPause != 0)
             {
@@ -240,26 +244,45 @@ public sealed class NativeBattleStatusTests
             }
         }
         Assert.True(ticks < 100);
+        AdvanceStatusClock(battle);
+        AdvanceStatusClock(cold);
         Assert.Equal(120 - decrement, battle.Capture().Combatants.Single(actor => actor.Id == "enemy").NativeStatus!.Timers[bit]);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(cold.Capture()));
     }
 
     private static void Hit(BattleSession battle)
     {
         battle.QueueAction("party", "enemy", BattleAbility.Magic, 1);
-        for (int frame = 0; frame < 1200 && !(battle.Events.Any(item => item.Kind == "EffectContact")); frame++)
+        for (int frame = 0; frame < 100 && (battle.ActiveAction is not null || battle.QueuedActions.Count > 0); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
-        Assert.Equal(BattleActionPhase.Recovery, battle.ActiveAction!.Phase);
+        Assert.Empty(battle.QueuedActions);
+        Assert.Null(battle.ActiveAction);
+        Assert.Contains(battle.Events, item => item.Kind == "EffectContact");
     }
 
-    private static BattleSession CreateBattle(BattleNativeAction native, byte resistance = 0, ushort initialSaved = 0, uint initialBattle = 0, bool nativeClock = false, int enemySpeed = 100)
+    private static void AdvanceStatusClock(BattleSession battle)
+    {
+        battle.ActivateExpandedHostedClock();
+        battle.AdvanceExpandedUiAtbService(NativeBattleUiServices.Initialize());
+        Assert.Equal((byte)1, battle.Capture().NativeClock!.AtbAdmitted);
+        DispatchNativeStatusTimers(battle);
+    }
+
+    private static void DispatchNativeStatusTimers(BattleSession battle)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        typeof(BattleSession).GetMethod("DispatchNativeStatusTimers", flags)!.Invoke(battle, null);
+    }
+
+    private static BattleSession CreateBattle(BattleNativeAction native, byte resistance = 0, ushort initialSaved = 0, uint initialBattle = 0, int enemySpeed = 100, bool hosted = true)
     {
         BattleDefinition definition = new()
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
-            NativeClockRules = nativeClock ? new(10) : null,
-            NativeBattleSpeed = nativeClock ? (byte)0 : null,
+            NativeClockRules = new(10),
+            NativeBattleSpeed = 0,
             Name = "Native status component",
             NativeStatusRules = new(0, Enumerable.Repeat((byte)30, 14).ToImmutableArray()),
             Combatants =
@@ -269,7 +292,7 @@ public sealed class NativeBattleStatusTests
             ],
             ActionDefinitions = [new(BattleAbility.Magic, 1, "Native status", BattleActionEffect.Status, 0, false) { NativeAction = native }]
         };
-        return new(definition, BattleAtbMode.Normal);
+        return hosted ? CreateHosted(definition, BattleAtbMode.Normal, atbSpeedMultiplier: 10) : new(definition, BattleAtbMode.Normal);
     }
 
     private static BattleNativeAction Action(ushort saved, uint battle, byte chance)

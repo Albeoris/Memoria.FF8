@@ -41,9 +41,9 @@ public sealed class ExpandedBattleHostTests
 
         world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.Normal, NativeSeed: 4));
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
-        Assert.NotNull(battle.Presentation);
-        Assert.Null(battle.Presentation?.Graphics);
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
+        Assert.Equal((byte)0, process.Graphics.EntryLifecycle);
+        Assert.Null(process.Graphics.UiServices);
         BattleDefinition definition = battle.ReadDefinition();
         NativeBattleClockRules rules = world.BattleResources.ReadNativeClockRules();
         byte configuredSpeed = (session.State.InputConfiguration?.NativeBattleSpeedByte ?? assets.ReadNewGameInputConfiguration().NativeBattleSpeedByte)!.Value;

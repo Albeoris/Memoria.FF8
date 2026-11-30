@@ -4,13 +4,13 @@ namespace Memoria.FF8.Runtime.Tests;
 
 internal static class NativeBattleLogicalHostFixture
 {
-    internal static BattleSession CreateHosted(BattleDefinition definition, BattleAtbMode mode = BattleAtbMode.TurnBased, Func<BattleSession, BattleModelOwner, BattleRosterSlot, NativeBattleGraphicsBinding>? prepareModelBinding = null)
+    internal static BattleSession CreateHosted(BattleDefinition definition, BattleAtbMode mode = BattleAtbMode.TurnBased, Func<BattleSession, BattleModelOwner, BattleRosterSlot, NativeBattleGraphicsBinding>? prepareModelBinding = null, byte atbSpeedMultiplier = 5)
     {
         int sceneSlot = 0;
         definition = definition with
         {
             Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? actor : actor with { SceneSlot = sceneSlot++, Information246 = 0 }).ToArray(),
-            NativeClockRules = new(5),
+            NativeClockRules = new(atbSpeedMultiplier),
             NativeBattleSpeed = 0,
             NativeMessageSpeed = definition.NativeMessageSpeed ?? 1,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,

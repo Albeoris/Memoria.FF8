@@ -5,6 +5,7 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattleCombatant
 {
     public BattleNativePlayerStatRules? NativePlayerStatRules => definition.NativePlayerStatRules;
+    private IReadOnlyList<NativeMagicStock> NativePlayerStatStocks => MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicSlots;
 
     public void ReprojectNativePlayerStatistics()
     {
@@ -12,7 +13,7 @@ public sealed partial class BattleCombatant
         {
             return;
         }
-        IReadOnlyList<NativeMagicStock> stock = MagicOwner is not null && MagicRecordId is int row ? MagicOwner().GetMagicInventory(row) : NativeMagicSlots;
+        IReadOnlyList<NativeMagicStock> stock = NativePlayerStatStocks;
         if (MagicOwner is not null && MagicRecordId is int record)
         {
             NativeCharacterVitals owner = MagicOwner();
@@ -23,7 +24,7 @@ public sealed partial class BattleCombatant
         System.Collections.Immutable.ImmutableArray<byte> resistance = rules.ProjectStatusResistances(stock);
         BattleNativeAction? attack = definition.NativeAttack is { } source ? rules.ProjectAttack(source, stock, stats) : null;
         definition = definition with { MaximumHp = stats.MaximumHp, Attack = stats.Strength, Defense = stats.Vitality, Magic = stats.Magic, Spirit = stats.Spirit, Speed = Math.Max(1, stats.Speed), Luck = stats.Luck, Hit = stats.Hit, Evasion = stats.Evasion, ElementDefenses = stats.ElementDefenses.ToArray(), ElementAttack = stats.ElementAttack, ElementAttackPercent = stats.ElementAttackPercent, NativeAttack = attack };
-        RefreshNativeAtbSpeed();
+        nativePlayerAtbSpeed = checked((byte)stats.Speed);
         MutableNativeStatusResistances = resistance.ToArray();
         if (CurrentHp > MaximumHp)
         {

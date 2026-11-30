@@ -549,7 +549,6 @@ public sealed partial class BattleCombatant
         Untargetable = definition.InitialUntargetable;
         Suspended = definition.InitialSuspended;
         ResolvedNativeLevel = definition.NativeTemplate is not null && definition.InitialActive ? definition.Level : null;
-        RefreshNativeAtbSpeed();
     }
 
     public string Id => definition.Id;

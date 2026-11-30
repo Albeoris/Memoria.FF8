@@ -52,14 +52,15 @@ public sealed partial class BattleCombatant
     {
         get
         {
-            int speed = NativePlayerStatRules is not null ? nativePlayerAtbSpeed ?? throw new NotSupportedException("Native ATB requires the current player's projected speedBYTE193.") : Speed;
+            if (NativePlayerStatRules is { } rules)
+            {
+                // The live stock owner is bound after combatant construction.
+                BattleNativeCharacterGrowth growth = NativeGrowth ?? throw new NotSupportedException("Native ATB requires the current player's projected speedBYTE193.");
+                return nativePlayerAtbSpeed ??= checked((byte)rules.Project(NativePlayerStatStocks, growth).Speed);
+            }
+            int speed = Speed;
             return speed is >= 0 and <= 255 ? (byte)speed : throw new NotSupportedException("Native ATB requires its actual speedBYTE193 rather than a scaffold frame gain.");
         }
-    }
-
-    private void RefreshNativeAtbSpeed()
-    {
-        nativePlayerAtbSpeed = NativePlayerStatRules is { } rules && NativeGrowth is { } growth ? checked((byte)rules.Project(NativeMagicSlots, growth).Speed) : null;
     }
 }
 
