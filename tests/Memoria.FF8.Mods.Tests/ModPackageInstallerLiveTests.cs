@@ -2,6 +2,28 @@ namespace Memoria.FF8.Mods.Tests;
 
 public sealed partial class ModPackageInstallerTests
 {
+    [Fact]
+    public async Task WindowsStatusRetriesAFileTemporarilyHeldDuringPublication()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Exercises Windows metadata sharing violations.");
+        CancellationToken cancellation = TestContext.Current.CancellationToken;
+        ModPackageInstaller installer = Installer();
+        ModPackageInstallPlan plan = await installer.InspectAsync(Zip(("mod.xml", Manifest())), Entry(), cancellation);
+        await installer.RequestInstallAsync(plan, cancellationToken: cancellation);
+        string journal = Assert.Single(Directory.GetFiles(Path.Combine(State, "journals")));
+        using FileStream publication = new(journal, FileMode.Open, FileAccess.Read, FileShare.None);
+        TaskCompletionSource reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<ModPackageInstallResult?> status = Task.Run(() =>
+        {
+            reading.SetResult();
+            return installer.GetStatus(Entry());
+        }, cancellation);
+        await reading.Task.WaitAsync(cancellation);
+        await Task.Delay(20, cancellation);
+        publication.Dispose();
+        Assert.True((await status)?.RestartRequired);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -280,6 +280,38 @@ public sealed class RemoteModCatalogDownloadTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task RefreshPublishesWhileAnotherManagerReadsThePreviousMetadata()
+    {
+        Guid id = Guid.NewGuid();
+        int requests = 0;
+        using HttpClient client = new(new Handler(_ =>
+        {
+            string document = Document(id);
+            if (Interlocked.Increment(ref requests) > 1)
+            {
+                document = document.Replace("<Version>1.10</Version>", "<Version>2.00</Version>", StringComparison.Ordinal);
+            }
+            return Response(Encoding.UTF8.GetBytes(document));
+        }));
+        using RemoteModCatalogCoordinator writer = new(root, client);
+        using RemoteModCatalogCoordinator reader = new(root, client);
+        await writer.RefreshAsync(TestContext.Current.CancellationToken);
+        await reader.InitializeAsync(TestContext.Current.CancellationToken);
+        string metadata = Path.Combine(root, "catalog.json");
+        using FileStream previous = new(metadata, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        await writer.RefreshAsync(TestContext.Current.CancellationToken);
+        Assert.False(writer.Snapshot.IsStale);
+        Assert.Null(writer.Snapshot.Error);
+        Assert.Equal("2.00", Assert.Single(writer.Snapshot.Entries).Version);
+
+        using StreamReader held = new(previous);
+        Assert.Contains("\"Version\":\"1.10\"", await held.ReadToEndAsync(TestContext.Current.CancellationToken));
+        await reader.InitializeAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("2.00", Assert.Single(reader.Snapshot.Entries).Version);
+        Assert.Equal(2, requests);
+    }
+
+    [Fact]
     public async Task NotModifiedWithMissingRawRetriesWithoutConditions()
     {
         int requests = 0;

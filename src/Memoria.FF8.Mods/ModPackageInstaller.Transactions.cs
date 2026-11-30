@@ -676,19 +676,28 @@ public sealed partial class ModPackageInstaller
 
     private static T? Read<T>(string path) where T : class
     {
-        EnsureNoLinks(path);
-        try
+        const int sharingRetries = 10;
+        for (int attempt = 0; ; attempt++)
         {
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (stream.Length > 1024 * 1024)
+            try
             {
-                throw new InvalidDataException("Installation metadata exceeds its size limit.");
+                EnsureNoLinks(path);
+                using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                if (stream.Length > 1024 * 1024)
+                {
+                    throw new InvalidDataException("Installation metadata exceeds its size limit.");
+                }
+                return JsonSerializer.Deserialize<T>(stream) ?? throw new InvalidDataException("Invalid installation metadata.");
             }
-            return JsonSerializer.Deserialize<T>(stream) ?? throw new InvalidDataException("Invalid installation metadata.");
-        }
-        catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return null;
+            catch (IOException exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                return null;
+            }
+            catch (IOException exception) when (OperatingSystem.IsWindows() && attempt < sharingRetries && (exception.HResult & 0xffff) is 32 or 33)
+            {
+                // ReplaceFile can briefly hold the metadata between its atomic rename steps.
+                Thread.Sleep(10);
+            }
         }
     }
 
