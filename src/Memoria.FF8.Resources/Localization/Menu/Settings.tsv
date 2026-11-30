@@ -1,0 +1,64 @@
+id	en	fr	de	it	es	ja	ru
+setting.window-mode	Window mode	Mode d’affichage	Anzeigemodus	Modalità schermo	Modo de pantalla	画面モード	Режим окна
+setting.vsync	V-Sync	Synchronisation verticale	Vertikale Synchronisation	Sincronizzazione verticale	Sincronización vertical	垂直同期	Вертикальная синхронизация
+setting.msaa	Anti-aliasing	Anticrénelage	Kantenglättung	Antialiasing	Antialiasing	アンチエイリアス	Сглаживание
+setting.native-field-shadows	Field character shadows	Ombres des personnages sur le terrain	Figurenschatten in Gebieten	Ombre dei personaggi nelle aree	Sombras de personajes en escenarios	フィールドのキャラクターの影	Тени персонажей на локациях
+setting.graphics-backend	Graphics API	API graphique	Grafik-API	API grafica	API gráfica	グラフィックスAPI	Графический API
+setting.frame-counter	FPS counter	Compteur d’IPS	FPS-Anzeige	Contatore FPS	Contador de FPS	FPS表示	Счётчик FPS
+setting.field-cap	Field and movies	Terrain et cinématiques	Gebiete und Videos	Aree e filmati	Escenarios y vídeos	フィールド・ムービー	Локации и видеоролики
+setting.world-cap	World map	Carte du monde	Weltkarte	Mappa del mondo	Mapamundi	ワールドマップ	Карта мира
+setting.battle-cap	Battle	Combat	Kampf	Battaglia	Combate	バトル	Бой
+setting.menu-cap	Menus and title screen	Menus et écran titre	Menüs und Titelbildschirm	Menu e schermata del titolo	Menús y pantalla de título	メニュー・タイトル画面	Меню и титульный экран
+setting.music-volume	Music volume	Volume de la musique	Musiklautstärke	Volume musica	Volumen de la música	BGM音量	Громкость музыки
+setting.effects-volume	Sound effects volume	Volume des effets sonores	Effektlautstärke	Volume effetti sonori	Volumen de los efectos	効果音音量	Громкость эффектов
+setting.voice-volume	Voice volume	Volume des voix	Sprachlautstärke	Volume voci	Volumen de las voces	ボイス音量	Громкость речи
+setting.controller-vibration	Vibration	Vibrations	Vibration	Vibrazione	Vibración	振動	Вибрация
+setting.menu-scale	Menu text scale	Échelle du texte des menus	Textskalierung im Menü	Scala del testo nei menu	Escala del texto de los menús	メニューテキストの倍率	Масштаб текста меню
+setting.interface-style	Interface style	Style de l’interface	Oberflächenstil	Stile dell’interfaccia	Estilo de la interfaz	インターフェースのスタイル	Стиль интерфейса
+setting.dialogue-speed	Dialogue text speed	Vitesse du texte des dialogues	Dialogtextgeschwindigkeit	Velocità del testo dei dialoghi	Velocidad del texto de los diálogos	メッセージ速度	Скорость текста диалогов
+setting.cursor-memory	Remember battle cursor	Mémoriser le curseur en combat	Kampf-Cursor merken	Memorizza cursore in battaglia	Recordar el cursor en combate	バトルカーソル記憶	Запоминать курсор в бою
+setting.achievement-progress	Show achievement progress	Afficher la progression des succès	Erfolgsfortschritt anzeigen	Mostra progressi degli obiettivi	Mostrar progreso de los logros	実績の進捗を表示	Показывать прогресс достижений
+setting.enemy-spell-names	Show enemy ability names	Afficher le nom des attaques ennemies	Namen gegnerischer Aktionen anzeigen	Mostra nomi delle abilità nemiche	Mostrar nombres de habilidades enemigas	敵の技名を表示	Показывать названия приёмов врагов
+setting.scan-hints	Scan hints	Aide après Scan	Tipps nach Analyse	Suggerimenti dopo Scan	Ayuda tras Libra	ライブラ後のヒント	Подсказки после Сканирования
+setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов
+setting.text-layout	Text layout	Mise en page du texte	Textlayout	Impaginazione del testo	Distribución del texto	テキストのレイアウト	Компоновка текста
+setting.native-font-profile	Original font profile	Profil de police d’origine	Original-Schriftprofil	Profilo dei caratteri originali	Perfil de la fuente original	オリジナルフォント設定	Профиль оригинального шрифта
+setting.menu-font	Menu font	Police des menus	Menüschriftart	Carattere dei menu	Fuente de los menús	メニューのフォント	Шрифт меню
+setting.menu-font-size	Menu font size	Taille de la police des menus	Menüschriftgröße	Dimensione dei caratteri dei menu	Tamaño de letra de los menús	メニューの文字サイズ	Размер шрифта меню
+setting.dialogue-font	Dialogue font	Police des dialogues	Dialogschriftart	Carattere dei dialoghi	Fuente de los diálogos	会話のフォント	Шрифт диалогов
+setting.dialogue-font-size	Dialogue font size	Taille de la police des dialogues	Dialogschriftgröße	Dimensione dei caratteri dei dialoghi	Tamaño de letra de los diálogos	会話の文字サイズ	Размер шрифта диалогов
+setting.difficulty	Difficulty	Difficulté	Schwierigkeitsgrad	Difficoltà	Dificultad	難易度	Сложность
+setting.atb-mode	ATB mode	Mode ATB	ATB-Modus	Modalità ATB	Modo ATB	ATBモード	Режим ATB
+setting.gunblade	Gunblade trigger	Gâchette de la gunblade	Gunblade-Abzug	Grilletto del gunblade	Gatillo del sable pistola	ガンブレードのトリガー	Спуск ганблейда
+setting.battle-roster-size	Maximum party size	Taille maximale de l’équipe	Maximale Gruppengröße	Dimensione massima del gruppo	Tamaño máximo del grupo	パーティ人数の上限	Максимальный размер отряда
+setting.additional-enemies	Additional enemies	Ennemis supplémentaires	Zusätzliche Gegner	Nemici aggiuntivi	Enemigos adicionales	追加の敵の数	Дополнительные враги
+setting.limit-once-per-turn	One Limit Break check per turn	Une vérification de Limit Break par tour	Eine Limit-Prüfung pro Zug	Una verifica del Limit Break per turno	Una comprobación de límite por turno	特殊技の判定はターンに1回	Одна проверка лимита за ход
+setting.selphie-card-slots	Choose Selphie’s Slots from cards	Choisir les résultats de Slot de Selphie parmi des cartes	Selphies Tombola per Karten wählen	Scegli le Slot di Selphie dalle carte	Elegir con cartas la ruleta de Selphie	セルフィのスロットをカードから選ぶ	Выбирать результат «Слотов» Сельфи из карт
+setting.invincibility-once-per-battle	Invincibility once per fighter per battle	Invincibilité une fois par combattant et par combat	Unverwundbarkeit einmal pro Figur und Kampf	Invincibilità una volta per personaggio a battaglia	Invulnerabilidad una vez por personaje y combate	無敵は1戦につき各キャラ1回	Неуязвимость один раз за бой на персонажа
+setting.world-movement-speed	World map movement speed	Vitesse sur la carte du monde	Geschwindigkeit auf der Weltkarte	Velocità sulla mappa del mondo	Velocidad en el mapamundi	ワールドマップでの移動速度	Скорость движения на карте мира
+setting.field-movement-speed	Field movement speed	Vitesse de déplacement sur le terrain	Bewegungsgeschwindigkeit in Gebieten	Velocità di movimento nelle aree	Velocidad de movimiento en escenarios	フィールドでの移動速度	Скорость движения на локациях
+setting.battle-speed	Battle speed	Vitesse de combat	Kampfgeschwindigkeit	Velocità di battaglia	Velocidad de combate	バトルスピード	Скорость боя
+setting.fast-forward-multiplier	Fast-forward multiplier	Multiplicateur d’accélération	Zeitrafferfaktor	Moltiplicatore avanzamento rapido	Multiplicador de avance rápido	高速モードの倍率	Множитель ускорения
+setting.draw-once-per-spell	Draw each spell once per enemy	Voler chaque sort une fois par ennemi	Jeden Zauber pro Gegner einmal ziehen	Assimila ogni magia una volta per nemico	Extraer cada magia una vez por enemigo	各敵から同じ魔法をドローできるのは1回	Извлекать каждое заклинание у врага один раз
+setting.shared-magic	Shared magic stock	Réserve de magie commune	Gemeinsamer Magievorrat	Riserva di magie condivisa	Reserva de magia compartida	魔法のストックを共有	Общий запас магии
+setting.infinite-magic	Spend spell uses instead of stock	Dépenser des utilisations à la place du stock de magie	Anwendungen statt Magievorrat verbrauchen	Consuma utilizzi al posto delle unità di magia	Gastar usos en lugar de unidades de magia	魔法のストックの代わりに使用回数を消費	Тратить применения заклинаний вместо запаса
+setting.guardian-forms	Allow GF transformations	Autoriser les transformations en G-Force	G.F.-Verwandlungen erlauben	Consenti trasformazioni in G.F.	Permitir transformaciones en G. F.	G.F.への変身を許可	Разрешить превращения GF
+setting.weapon-magazine-required	Require magazines for weapon upgrades	Exiger les magazines pour améliorer les armes	Waffenmagazine zum Aufrüsten voraussetzen	Richiedi riviste per potenziare le armi	Exigir revistas para mejorar armas	武器の改造に雑誌が必要	Требовать журнал для улучшения оружия
+setting.weapon-upgrade-order	Upgrade weapons in order	Améliorer les armes dans l’ordre	Waffen der Reihe nach aufrüsten	Potenzia le armi in ordine	Mejorar las armas en orden	武器を順番に改造	Улучшать оружие по порядку
+setting.card-mod-once	Refine each card type once	Transformer chaque type de carte une seule fois	Jede Kartenart einmal wandeln	Transcard una volta per tipo di carta	Transformar cada tipo de carta una vez	各種カードの変化は1回のみ	Преобразовывать каждый вид карт один раз
+setting.chocobo-world	Reward source	Source des récompenses	Belohnungsquelle	Fonte delle ricompense	Origen de las recompensas	報酬の入手方法	Источник наград
+setting.quick-save-retention	Quick saves to keep	Sauvegardes rapides à conserver	Anzahl der Schnellspeicherstände	Salvataggi rapidi da conservare	Guardados rápidos que conservar	クイックセーブの保持数	Число быстрых сохранений
+setting.autosaves	Autosave	Sauvegarde automatique	Automatisches Speichern	Salvataggio automatico	Guardado automático	オートセーブ	Автосохранение
+setting.autosave-on-location-entry	Save on entering an area	Sauvegarder à l’entrée d’une zone	Beim Betreten eines Gebiets speichern	Salva all’ingresso in un’area	Guardar al entrar en una zona	エリアに入るとセーブ	Сохранять при входе в локацию
+setting.autosave-retention	Autosaves per category	Sauvegardes automatiques par catégorie	Automatische Speicherstände je Kategorie	Salvataggi automatici per categoria	Guardados automáticos por categoría	種類ごとのオートセーブ保持数	Число копий в каждой категории
+setting.autosave-interval	Autosave interval	Intervalle de sauvegarde automatique	Autospeicherintervall	Intervallo di salvataggio automatico	Intervalo de guardado automático	オートセーブの間隔	Интервал автосохранения
+setting.triple-triad-width	Board width	Largeur du plateau	Breite des Spielfelds	Larghezza del tabellone	Anchura del tablero	盤面の横幅	Ширина поля
+setting.triple-triad-height	Board height	Hauteur du plateau	Höhe des Spielfelds	Altezza del tabellone	Altura del tablero	盤面の高さ	Высота поля
+setting.triple-triad-blocked-cells	Blocked cells	Cases bloquées	Gesperrte Felder	Caselle bloccate	Casillas bloqueadas	使用できないマス	Заблокированные клетки
+setting.triple-triad-hand-size	Hand size	Cartes en main	Handkarten	Carte in mano	Cartas en la mano	手札の枚数	Карт в руке
+setting.triple-triad-random-redraws	Redraws with Random	Redistributions avec Aléatoire	Neuziehungen bei Zufall	Nuove mani con la regola Mano a Caso	Cambios de mano con la regla Mano mezclada	ランダムハンドの引き直し回数	Пересдачи при правиле Random
+setting.triple-triad-assistance	Move hints	Aide au choix des coups	Zughilfe	Suggerimenti sulle mosse	Ayuda para elegir jugada	手のヒント	Подсказки хода
+setting.triple-triad-modified-same-plus	Elemental Same and Plus	Éléments pour Identique et Plus	Elemente bei Same und Plus	Elementi per Coppia e Plus	Elementos en Igual y Suma	セイム・プラスに属性を適用	Учитывать стихии в правилах Same и Plus
+setting.rare-card-markers	Mark rare-card opponents	Signaler les adversaires aux cartes rares	Gegner mit seltenen Karten markieren	Segnala gli avversari con carte rare	Marcar rivales con cartas raras	レアカード所持者を表示	Отмечать соперников с редкими картами
+setting.encounter-execution	Encounter outcome	Résultat des rencontres	Kampfausgang	Esito degli scontri	Resultado de los encuentros	エンカウント時の処理	Исход столкновения
+setting.random-encounters	Random encounters	Combats aléatoires	Zufallskämpfe	Incontri casuali	Encuentros aleatorios	ランダムエンカウント	Случайные бои

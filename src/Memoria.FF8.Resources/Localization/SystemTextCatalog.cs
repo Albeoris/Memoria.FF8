@@ -162,6 +162,10 @@ public static partial class SystemTextCatalog
         AddWorkbenchDefaults(defaults);
         InitializeChocoboDefaults(defaults);
         InitializeNewGamePlusDefaults(defaults);
+        foreach (var (id, text) in MenuTranslations.English)
+        {
+            defaults.TryAdd(id, text);
+        }
         return defaults;
     }
 
@@ -171,21 +175,35 @@ public static partial class SystemTextCatalog
 
     public static IReadOnlyList<string>? KeysForCatalogKey(string key) => catalogAliases.TryGetValue(key, out IReadOnlyList<string>? keys) ? keys : null;
 
-    public static string Translate(Func<string, string, string>? localize, string id, string original)
+    public static string Translate(Func<string, string, string>? localize, string id, string original, string? language = null)
     {
-        if (localize is null)
+        if (localize != null)
         {
-            return original;
-        }
-        foreach (string key in KeysForSemanticId(id))
-        {
-            string translated = localize(key, MissingTranslation);
-            if (translated != MissingTranslation)
+            foreach (string key in KeysForSemanticId(id))
             {
-                return translated;
+                string translated = localize(key, MissingTranslation);
+                if (translated != MissingTranslation)
+                {
+                    return translated;
+                }
             }
         }
-        return LocalizationTextTrace.Attach(original, new(Key(id), original, original, original));
+
+        string source = original == MissingTranslation ? Defaults.GetValueOrDefault(id, original) : original;
+        string fallback = language is null ? original : MenuTranslations.Resolve(id, source, language) ?? original;
+        return localize is null && language is null ? fallback : LocalizationTextTrace.Attach(fallback, new(Key(id), source, fallback, fallback));
+    }
+
+    /// <summary>Resolves interface keys in a resource callback that can also receive native text keys.</summary>
+    public static string TranslateCatalogKey(Func<string, string, string>? localize, string key, string original, string? language)
+    {
+        const string prefix = "$en_" + File + "_";
+        if (key.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return Translate(localize, key[prefix.Length..], original, language);
+        }
+
+        return localize?.Invoke(key, original) ?? original;
     }
 
     public static string Format(string template, string original, params object?[] arguments)

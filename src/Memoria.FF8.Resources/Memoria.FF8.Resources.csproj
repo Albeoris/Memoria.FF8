@@ -7,4 +7,7 @@
     <PackageReference Include="BCnEncoder.Net" />
     <ProjectReference Include="../../vendor/Albeoris.Frameworks/Albeoris.Games.FF8.Imaging/Albeoris.Games.FF8.Imaging.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Localization/Menu/*.tsv" />
+  </ItemGroup>
 </Project>

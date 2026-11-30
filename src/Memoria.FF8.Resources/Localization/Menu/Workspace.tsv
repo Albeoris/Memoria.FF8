@@ -1,0 +1,58 @@
+id	en	fr	de	it	es	ja	ru
+settings.workspace.sections	Sections	Rubriques	Bereiche	Sezioni	Secciones	カテゴリ	Разделы
+settings.workspace.details	Details	Détails	Details	Dettagli	Detalles	詳細	Подробнее
+settings.workspace.close-pane	Close pane	Fermer le panneau	Bereich schließen	Chiudi pannello	Cerrar panel	パネルを閉じる	Закрыть панель
+settings.workspace.input-hints	{0} / {1} Move   {2} Select   {3} Sections	{0} / {1} Naviguer   {2} Choisir   {3} Rubriques	{0} / {1} Bewegen   {2} Auswählen   {3} Bereiche	{0} / {1} Sposta   {2} Seleziona   {3} Sezioni	{0} / {1} Mover   {2} Elegir   {3} Secciones	{0} / {1} 移動   {2} 決定   {3} カテゴリ	{0} / {1} Навигация   {2} Выбрать   {3} Разделы
+settings.workspace.back-binding	{0} Back	{0} Retour	{0} Zurück	{0} Indietro	{0} Atrás	{0} 戻る	{0} Назад
+settings.workspace.new-game-rules	Playthrough rules	Règles de la partie	Spielregeln	Regole della partita	Reglas de la partida	プレイルール	Правила прохождения
+settings.section.graphics	Display & Graphics	Affichage et graphismes	Anzeige und Grafik	Schermo e grafica	Pantalla y gráficos	画面とグラフィックス	Экран и графика
+settings.section.audio	Audio	Audio	Audio	Audio	Sonido	サウンド	Звук
+settings.section.controls	Controls	Commandes	Steuerung	Comandi	Controles	操作	Управление
+settings.section.interface	Interface & Language	Interface et langue	Oberfläche und Sprache	Interfaccia e lingua	Interfaz e idioma	インターフェースと言語	Интерфейс и язык
+settings.section.gameplay	Game & Battle	Jeu et combat	Spiel und Kampf	Gioco e battaglia	Juego y combate	ゲームとバトル	Игра и бой
+settings.section.saves	Saves	Sauvegardes	Speicherstände	Salvataggi	Guardado	セーブ	Сохранения
+settings.section.triple-triad	Triple Triad	Triple Triad	Triple Triad	Triple Triad	Triple Triad	トリプルトライアド	Triple Triad
+settings.section.mods	Mods	Mods	Mods	Mod	Mods	MOD	Моды
+settings.section.graphics.help	Configure display output, image quality and frame rates.	Réglez l’affichage, la qualité d’image et la fréquence d’images.	Passe Anzeige, Bildqualität und Bildrate an.	Regola schermo, qualità dell’immagine e frequenza dei fotogrammi.	Ajusta la pantalla, la calidad de imagen y la tasa de fotogramas.	画面の表示方法、画質、フレームレートを設定します。	Настройте вывод изображения, качество графики и частоту кадров.
+settings.section.audio.help	Music, sound effects and dialogue voices. Shared across saves for this user.	Le volume de la musique, des effets et des voix s’applique à toutes vos sauvegardes.	Die Lautstärke für Musik, Effekte und Stimmen gilt für alle deine Spielstände.	Il volume di musica, effetti e voci vale per tutti i tuoi salvataggi.	El volumen de la música, los efectos y las voces se aplica a todas tus partidas.	BGM・効果音・ボイスの音量を設定します。設定はすべてのセーブデータに共通です。	Громкость музыки, эффектов и озвучки одинакова для всех ваших сохранений.
+settings.section.controls.help	Player bindings and controller settings.	Configurez les touches, les boutons et la manette.	Passe Tastenbelegung und Controller-Einstellungen an.	Configura i tasti, i pulsanti e il controller.	Configura la asignación de teclas, los botones y el mando.	キー・ボタンの割り当てとコントローラーを設定します。	Назначьте клавиши и кнопки, настройте геймпад.
+settings.section.interface.help	Configure language, interface style, dialogue and battle hints.	Réglez la langue, l’interface, les dialogues et les aides au combat.	Passe Sprache, Oberfläche, Dialoge und Kampftipps an.	Configura lingua, interfaccia, dialoghi e suggerimenti di battaglia.	Ajusta el idioma, la interfaz, los diálogos y las ayudas de combate.	言語、画面のスタイル、会話とバトルのヒントを設定します。	Выберите язык, оформление меню и параметры отображения диалогов и боевых подсказок.
+settings.section.gameplay.help	Adjust rules and preferences for battles, travel and rewards.	Réglez les règles de combat, de déplacement et de récompense.	Passe Regeln für Kämpfe, Bewegung und Belohnungen an.	Regola le opzioni per battaglie, spostamenti e ricompense.	Ajusta las reglas de combate, desplazamiento y recompensas.	バトル・移動・報酬のルールを設定します。	Настройте правила боёв, передвижения и получения наград.
+settings.section.saves.help	Configure quick-save retention and automatic saves.	Réglez le nombre de sauvegardes rapides et les sauvegardes automatiques.	Passe die Anzahl der Schnellspeicherstände und das automatische Speichern an.	Configura il numero di salvataggi rapidi e il salvataggio automatico.	Ajusta el número de guardados rápidos y las opciones de guardado automático.	クイックセーブの保持数とオートセーブを設定します。	Задайте число быстрых сохранений и параметры автосохранения.
+settings.section.triple-triad.help	Board dimensions, cards, Random redraws and move assistance for this game.	Réglez le plateau, la main, les redistributions et l’aide au jeu pour cette partie.	Passe Brettgröße, Handkarten, Neuziehungen und Zughilfe für dieses Spiel an.	Regola tabellone, carte, nuove mani e suggerimenti per questa partita.	Configura el tablero, las cartas, los cambios de mano y la ayuda para esta partida.	このプレイで使う盤面・手札・引き直し・手のヒントを設定します。	Настройте поле, карты, пересдачи и подсказки для текущей игры.
+settings.section.mods.help	Installed packages, requested enable state and resource status.	Consultez les paquets installés, leur activation et l’état des ressources.	Überprüfe installierte Pakete, Aktivierung und Ressourcenstatus.	Controlla i pacchetti installati, l’attivazione e lo stato delle risorse.	Consulta los paquetes instalados, su activación y el estado de los recursos.	インストール済みのパッケージ、有効化設定、リソースの状態を確認します。	Просмотрите установленные пакеты, их состояние и доступность ресурсов.
+settings.page.config-frame-limits	Frame rate limits	Limites de fréquence d’images	Bildratenbegrenzung	Limiti della frequenza fotogrammi	Límites de fotogramas	フレームレート上限	Лимиты частоты кадров
+settings.page.config-text	Advanced text and fonts	Texte et polices avancés	Erweiterte Texteinstellungen	Testo e caratteri avanzati	Opciones avanzadas de texto	テキストとフォントの詳細設定	Дополнительные настройки текста
+settings.page.config-combat	Battle rules	Règles de combat	Kampfregeln	Regole di battaglia	Reglas de combate	バトルルール	Боевые правила
+settings.page.config-speed	Game speed	Vitesse de jeu	Spielgeschwindigkeit	Velocità di gioco	Velocidad del juego	ゲーム速度	Скорость игры
+settings.page.config-magic	Magic and Guardian Forces	Magie et G-Forces	Magie und Guardian Forces	Magie e Guardian Force	Magia y Guardianes de la Fuerza	魔法とG.F.	Магия и GF
+settings.page.config-exploration	Weapons and items	Armes et objets	Waffen und Gegenstände	Armi e oggetti	Armas y objetos	武器とアイテム	Оружие и предметы
+settings.page.config-chocobo	Chocobo World	Chocobo World	Chocobo World	Chocobo World	Chocobo World	おでかけチョコボRPG	Chocobo World
+settings.language.game	Game language	Langue du jeu	Spielsprache	Lingua del gioco	Idioma del juego	ゲームの言語	Язык игры
+settings.controls.bindings	Button bindings	Affectation des touches	Tastenbelegung	Assegnazione dei tasti	Asignación de botones	ボタン割り当て	Назначения кнопок
+settings.controls.gamepad	Gamepad	Manette	Controller	Controller	Mando	ゲームパッド	Геймпад
+config.title	Settings	Paramètres	Einstellungen	Impostazioni	Ajustes	設定	Настройки
+common.back	Back	Retour	Zurück	Indietro	Atrás	戻る	Назад
+common.cancel	Cancel	Annuler	Abbrechen	Annulla	Cancelar	キャンセル	Отмена
+common.apply	Apply	Appliquer	Anwenden	Applica	Aplicar	適用	Применить
+common.unavailable	Unavailable	Indisponible	Nicht verfügbar	Non disponibile	No disponible	利用不可	Недоступно
+common.on	On	Activé	Ein	Attivo	Sí	オン	Вкл.
+common.off	Off	Désactivé	Aus	Disattivo	No	オフ	Выкл.
+setting.window-mode.option.0	Windowed	Fenêtré	Fenster	In finestra	Ventana	ウィンドウ	В окне
+setting.window-mode.option.1	Borderless	Sans bordure	Randlos	Senza bordi	Sin bordes	ボーダーレス	Без рамки
+setting.interface-style.option.0	Vector	Vectoriel	Vektor	Vettoriale	Vectorial	ベクター	Векторный
+setting.interface-style.option.1	Classic	Classique	Klassisch	Classico	Clásico	クラシック	Классический
+setting.difficulty.option.0	Normal	Normal	Normal	Normale	Normal	ノーマル	Обычная
+setting.difficulty.option.1	Hard	Difficile	Schwer	Difficile	Difícil	ハード	Высокая
+setting.difficulty.option.2	Hardcore	Hardcore	Hardcore	Hardcore	Extremo	ハードコア	Хардкор
+setting.atb-mode.option.1	Turn Based	Au tour par tour	Rundenbasiert	A turni	Por turnos	ターン制	Пошаговый
+setting.gunblade.option.0	Automatic	Automatique	Automatisch	Automatico	Automático	自動	Автоматически
+setting.gunblade.option.1	Manual	Manuel	Manuell	Manuale	Manual	手動	Вручную
+setting.cursor-memory.option.0	Initial	Réinitialiser	Zurücksetzen	Reimposta	Restablecer	初期位置	Сбрасывать
+setting.cursor-memory.option.1	Memory	Mémoriser	Merken	Memorizza	Recordar	記憶	Запоминать
+setting.scan-hints.option.1	Targets	Choix de la cible	Bei Zielwahl	Selezione bersaglio	Al elegir objetivo	対象選択時	При выборе цели
+setting.scan-hints.option.2	Full	Cibles et sorts	Bei Ziel- und Zauberwahl	Bersagli e magie	Objetivos y magia	対象・魔法選択時	При выборе цели и магии
+setting.text-font-source.option.0	System	Système	System	Sistema	Sistema	システム	Системный
+setting.text-font-source.option.1	Native	D’origine	Original	Originale	Original	オリジナル	Оригинальный
+setting.text-layout.option.0	Adaptive	Adaptative	Adaptiv	Adattiva	Adaptable	自動調整	Адаптивная
+setting.text-layout.option.1	Original-compatible	Fidèle à l’original	Originalgetreu	Come l’originale	Compatible con el original	オリジナル準拠	Как в оригинале

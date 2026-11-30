@@ -1,0 +1,75 @@
+id	en	fr	de	it	es	ja	ru
+debug.laboratory.path	Battle laboratory / {0}	Laboratoire de combat / {0}	Kampflabor / {0}	Laboratorio di battaglia / {0}	Laboratorio de combate / {0}	戦闘ラボ / {0}	Боевая лаборатория / {0}
+debug.laboratory.property-group	Property group	Groupe de propriétés	Eigenschaftsgruppe	Gruppo di proprietà	Grupo de propiedades	項目グループ	Группа свойств
+debug.laboratory.choose-actor	Choose participant	Choisir un combattant	Kampfteilnehmer wählen	Scegli combattente	Elegir participante	参加者を選ぶ	Выбрать участника
+debug.laboratory.owner	Scenario draft · Applied when you start the battle	Brouillon de scénario · Appliqué au lancement du combat	Szenarioentwurf · Gilt beim Kampfstart	Bozza dello scenario · Valida all’avvio della battaglia	Borrador de escenario · Se aplica al iniciar el combate	シナリオの下書き · 戦闘開始時に反映	Черновик сценария · Применяется при запуске боя
+debug.laboratory.hp-preview	HP at battle start  {0} / {1}	PV au début du combat  {0} / {1}	HP zu Kampfbeginn  {0} / {1}	HP a inizio battaglia  {0} / {1}	VIT al inicio del combate  {0} / {1}	戦闘開始時のHP  {0} / {1}	HP в начале боя  {0} / {1}
+debug.laboratory.stats-preview	Speed {0}  ·  Attack {1}  ·  Defense {2}	Vitesse {0}  ·  Attaque {1}  ·  Défense {2}	Tempo {0}  ·  Angriff {1}  ·  Abwehr {2}	Velocità {0}  ·  Attacco {1}  ·  Difesa {2}	Velocidad {0}  ·  Ataque {1}  ·  Defensa {2}	素早さ {0}  ·  攻撃力 {1}  ·  防御力 {2}	Скорость {0}  ·  Атака {1}  ·  Защита {2}
+debug.laboratory.atb-preview	Starting ATB {0} / {1}	ATB au départ {0} / {1}	Start-ATB {0} / {1}	ATB iniziale {0} / {1}	ATB inicial {0} / {1}	開始時ATB {0} / {1}	Начальная ATB {0} / {1}
+debug.laboratory.clear-limits	Clear assigned limit families	Retirer les familles de Limit Break	Limit-Familien entfernen	Rimuovi le famiglie di tecniche speciali	Quitar familias de límites asignadas	割り当てた特殊技系統を解除	Очистить назначенные семейства лимитов
+debug.laboratory.clear-limits.help	Clear the limit families for this scenario participant. Learned progress is preserved.	Retire les familles de Limit Break de ce combattant dans le scénario. Les techniques apprises sont conservées.	Entfernt die Limit-Familien des Teilnehmers im Szenario. Erlernte Techniken bleiben erhalten.	Rimuove le famiglie di tecniche speciali del combattente nello scenario. I progressi di apprendimento sono conservati.	Quita las familias de límites del participante en este escenario. Conserva el progreso de aprendizaje.	このシナリオの参加者から特殊技系統を解除します。習得状況は保持されます。	Удаляет семейства лимитов этого участника сценария. Изученные навыки сохраняются.
+debug.laboratory.limit-family	Limit family · {0}	Famille de Limit Break · {0}	Limit-Familie · {0}	Famiglia di tecniche speciali · {0}	Familia de límites · {0}	特殊技系統 · {0}	Семейство лимитов · {0}
+debug.laboratory.limit-family.help	Toggle this family in the isolated scenario. Native unlock and weapon requirements still apply.	Active ou retire cette famille dans le scénario isolé. Les conditions de déblocage et d’arme restent en vigueur.	Schaltet diese Familie im isolierten Szenario um. Freischalt- und Waffenbedingungen bleiben gültig.	Attiva o disattiva la famiglia nello scenario isolato. Restano validi i requisiti di sblocco e dell’arma.	Activa o desactiva la familia en el escenario aislado. Se mantienen los requisitos de desbloqueo y de arma.	独立シナリオ内でこの系統を切り替えます。オリジナルの解放条件と武器条件は適用されます。	Переключает семейство в изолированном сценарии. Исходные требования к открытию и оружию действуют.
+debug.actor.label.starting-hp	{0}HP at battle start	{0}PV au début du combat	{0}HP zu Kampfbeginn	{0}HP a inizio battaglia	{0}VIT al inicio del combate	{0}戦闘開始時のHP	{0}HP в начале боя
+debug.number.range	Range {0}–{1}. Step {2}. Applied at scenario start.	Plage {0}–{1}. Pas de {2}. Appliqué au lancement du scénario.	Bereich {0}–{1}. Schrittweite {2}. Gilt ab Szenariostart.	Intervallo {0}–{1}. Incremento {2}. Si applica all’avvio dello scenario.	Rango {0}–{1}. Paso de {2}. Se aplica al iniciar el escenario.	範囲 {0}～{1}。増減幅 {2}。シナリオ開始時に反映されます。	Диапазон {0}–{1}. Шаг {2}. Применяется при запуске сценария.
+debug.page.scenario	Scenario	Scénario	Szenario	Scenario	Escenario	シナリオ	Сценарий
+debug.page.participants	Participants	Combattants	Teilnehmer	Combattenti	Participantes	参加者	Участники
+debug.page.presets	Presets	Préréglages	Voreinstellungen	Preimpostazioni	Preajustes	プリセット	Пресеты
+debug.page.actor	Participants · {0} · {1}	Combattants · {0} · {1}	Teilnehmer · {0} · {1}	Combattenti · {0} · {1}	Participantes · {0} · {1}	参加者 · {0} · {1}	Участники · {0} · {1}
+debug.group.identity	Identity	Identité	Identität	Identità	Identidad	外見	Внешность
+debug.group.vitals	Vitals and stats	PV et caractéristiques	HP und Werte	HP e statistiche	VIT y estadísticas	HPと能力値	HP и характеристики
+debug.group.equipment	Equipment and abilities	Équipement et capacités	Ausrüstung und Fähigkeiten	Equipaggiamento e abilità	Equipo y habilidades	装備とアビリティ	Экипировка и способности
+debug.group.status	Status effects	Altérations d’état	Zustände	Alterazioni di stato	Estados alterados	ステータス効果	Статусы
+debug.actor.party	Party	Allié	Verbündeter	Alleato	Aliado	味方	Союзник
+debug.actor.enemy	Enemy	Ennemi	Gegner	Nemico	Enemigo	敵	Противник
+debug.actor.label.party.members	Party members	Nombre d’alliés	Gruppengröße	Numero di alleati	Número de aliados	味方の人数	Число союзников
+debug.actor.label.enemies	Enemies	Nombre d’ennemis	Gegnerzahl	Numero di nemici	Número de enemigos	敵の数	Число противников
+debug.actor.label.0.maximum.hp	{0}Maximum HP	{0}PV max.	{0}Maximale HP	{0}HP massimi	{0}VIT máxima	{0}最大HP	{0}Максимальные HP
+debug.actor.label.0.speed	{0}Speed	{0}Vitesse	{0}Tempo	{0}Velocità	{0}Velocidad	{0}素早さ	{0}Скорость
+debug.actor.label.0.attack	{0}Attack	{0}Attaque	{0}Angriff	{0}Attacco	{0}Ataque	{0}攻撃力	{0}Атака
+debug.actor.label.0.defense	{0}Defense	{0}Défense	{0}Abwehr	{0}Difesa	{0}Defensa	{0}防御力	{0}Защита
+debug.actor.label.0.initial.atb	{0}Initial ATB	{0}ATB au départ	{0}Start-ATB	{0}ATB iniziale	{0}ATB inicial	{0}開始時ATB	{0}Начальная ATB
+debug.addactor.label.0.character.model	{0}Character / model	{0}Personnage / modèle	{0}Figur / Modell	{0}Personaggio / modello	{0}Personaje / modelo	{0}キャラクター / モデル	{0}Персонаж / модель
+debug.addactor.label.0.costume	{0}Costume	{0}Tenue	{0}Kostüm	{0}Costume	{0}Atuendo	{0}衣装	{0}Костюм
+debug.addactor.label.0.weapon	{0}Weapon	{0}Arme	{0}Waffe	{0}Arma	{0}Arma	{0}武器	{0}Оружие
+debug.addactor.label.0.equipment	{0}Equipment	{0}Équipement	{0}Ausrüstung	{0}Equipaggiamento	{0}Equipo	{0}装備	{0}Экипировка
+debug.addactor.label.0.ability.1	{0}Ability: {1}	{0}Capacité : {1}	{0}Fähigkeit: {1}	{0}Abilità: {1}	{0}Habilidad: {1}	{0}アビリティ：{1}	{0}Способность: {1}
+debug.addactor.value.none	None	Aucun	Keine	Nessuno	Ninguno	なし	Нет
+debug.addactor.value.on	On	Activé	An	Attivo	Activado	オン	Вкл.
+debug.addactor.value.off	Off	Désactivé	Aus	Disattivato	Desactivado	オフ	Выкл.
+debug.preset.empty	Empty	Vide	Leer	Vuoto	Vacío	空き	Пусто
+debug.preset.saved	Saved	Enregistré	Gespeichert	Salvato	Guardado	保存済み	Записано
+debug.rebuildrows.label.start.scenario	Start scenario	Lancer le scénario	Szenario starten	Avvia scenario	Iniciar escenario	シナリオを開始	Начать сценарий
+debug.rebuildrows.label.return	Return	Retour	Zurück	Indietro	Volver	戻る	Вернуться
+debug.rebuildrows.label.scenario.atb.mode	Scenario ATB mode	Mode ATB du scénario	ATB-Modus des Szenarios	Modalità ATB dello scenario	Modo ATB del escenario	シナリオのATBモード	Режим ATB сценария
+debug.rebuildrows.value.classic	Classic	Classique	Klassisch	Classico	Clásico	クラシック	Классический
+debug.rebuildrows.value.turn.based	Turn Based	Au tour par tour	Rundenbasiert	A turni	Por turnos	ターン制	Пошаговый
+debug.rebuildrows.label.battle.stage	Battle stage	Arène de combat	Kampfschauplatz	Arena di battaglia	Escenario de combate	バトルステージ	Арена боя
+debug.rebuildrows.label.current.party.last.enemy	Current party + last enemy	Équipe actuelle + dernier ennemi	Aktuelle Gruppe + letzter Gegner	Squadra attuale + ultimo nemico	Grupo actual + último enemigo	現在のパーティー + 最後の敵	Текущая группа + последний противник
+debug.rebuildrows.value.reset	Reset	Rétablir	Zurücksetzen	Ripristina	Restablecer	リセット	Сбросить
+debug.rebuildrows.label.preset.slot	Preset slot	Emplacement du préréglage	Speicherplatz	Vano della preimpostazione	Ranura del preajuste	プリセット枠	Слот пресета
+debug.rebuildrows.label.save.preset	Save preset	Enregistrer le préréglage	Voreinstellung speichern	Salva preimpostazione	Guardar preajuste	プリセットを保存	Записать пресет
+debug.rebuildrows.label.load.preset	Load preset	Charger le préréglage	Voreinstellung laden	Carica preimpostazione	Cargar preajuste	プリセットを読み込む	Загрузить пресет
+debug.rebuildrows.value.slot.0	Slot {0}	Emplacement {0}	Platz {0}	Vano {0}	Ranura {0}	枠 {0}	Слот {0}
+debug.command.attack	Attack	Attaque	Angriff	Attacco	Atacar	たたかう	Атака
+debug.command.magic	Magic	Magie	Magie	Magia	Magia	まほう	Магия
+debug.command.draw	Draw	Voler	Draw	Assimila	Extraer	ドロー	Вытягивание
+debug.command.guardian	GF	G-Force	G.F.	G.F.	G.F.	G.F.	GF
+debug.command.item	Item	Objet	Gegenstand	Oggetto	Objeto	アイテム	Предмет
+debug.command.enemy	Enemy ability	Capacité ennemie	Gegnerfähigkeit	Abilità nemica	Habilidad enemiga	敵の技	Способность врага
+debug.command.native	Native command	Commande d’origine	Originalbefehl	Comando originale	Comando original	オリジナルのコマンド	Исходная команда
+debug.command.limit	Limit Break	Limit Break	Limit-Technik	Tecnica speciale	Límite	特殊技	Лимит
+debug.status.poison	Poison	Poison	Gift	Veleno	Veneno	毒	Яд
+debug.status.regen	Regen	Récup	Rerapha	Rigene	Revitalia	リジェネ	Регенерация
+debug.status.haste	Haste	Booster	Hast	Haste	Prisa	ヘイスト	Ускорение
+debug.status.slow	Slow	Somnifère	Gemach	Slow	Freno	スロウ	Замедление
+debug.laboratory.limit-order	Limit order · {0}	Ordre des Limit Break · {0}	Limit-Reihenfolge · {0}	Ordine delle tecniche speciali · {0}	Orden de límites · {0}	特殊技の順序 · {0}	Порядок лимитов · {0}
+debug.laboratory.limit-order.help	Change this family’s position in the scenario’s Limit Break menu.	Déplace cette famille dans le menu Limit Break du scénario.	Verschiebt diese Familie im Limit-Menü des Szenarios.	Sposta la famiglia nel menu delle tecniche speciali dello scenario.	Cambia la posición de esta familia en el menú de límites del escenario.	シナリオの特殊技メニューで、この系統の表示順を変更します。	Изменяет положение семейства в меню лимитов сценария.
+debug.message.initial	Edit an isolated scenario. Current game settings are in Debug Room · Battle.	Modifiez un scénario isolé. Les réglages de la partie se trouvent dans Débogage · Combat.	Bearbeite ein isoliertes Szenario. Einstellungen der aktuellen Partie findest du unter Debug-Raum · Kampf.	Modifica uno scenario isolato. Le impostazioni della partita si trovano in Debug · Battaglia.	Edita un escenario aislado. Los ajustes de la partida están en Depuración · Combate.	独立したシナリオを編集します。現在のゲームの設定はデバッグルームの「戦闘」にあります。	Редактируйте изолированный сценарий. Настройки текущей игры находятся в разделе «Бой» комнаты отладки.
+debug.rebuildrows.help.create.a.fresh.battle.from.this.scenario.existing	Create a fresh battle from this scenario. Existing game state is preserved.	Lance un nouveau combat avec ce scénario. La partie en cours est préservée.	Startet einen neuen Kampf aus diesem Szenario. Der aktuelle Spielstand bleibt erhalten.	Avvia una nuova battaglia con lo scenario. Conserva lo stato della partita.	Inicia un combate nuevo con este escenario. Se conserva el estado de la partida.	このシナリオで新しい戦闘を開始します。現在のゲームの状態は保持されます。	Запускает новый бой по этому сценарию. Состояние игры сохраняется.
+debug.rebuildrows.help.store.this.party.enemies.stage.statistics.and.atb	Store this party, enemies, stage, statistics and ATB mode. Replaces only the selected local preset.	Enregistre l’équipe, les ennemis, l’arène, les caractéristiques et le mode ATB dans le préréglage choisi.	Speichert Gruppe, Gegner, Schauplatz, Werte und ATB-Modus in der gewählten lokalen Voreinstellung.	Salva squadra, nemici, arena, statistiche e modalità ATB nella preimpostazione locale selezionata.	Guarda grupo, enemigos, escenario, estadísticas y modo ATB en el preajuste local seleccionado.	パーティー、敵、ステージ、能力値、ATBモードを選んだローカルプリセットに保存します。	Записывает команду, противников, арену, характеристики и режим ATB в выбранный локальный пресет.
+debug.rebuildrows.help.restore.the.selected.local.preset.into.this.editor	Restore the selected local preset into this editor. The running battle and game save are unchanged.	Charge le préréglage local dans l’éditeur. Le combat et la sauvegarde restent inchangés.	Lädt die gewählte lokale Voreinstellung in den Editor. Laufender Kampf und Spielstand bleiben unverändert.	Carica la preimpostazione locale selezionata nell’editor. Battaglia in corso e salvataggio restano invariati.	Carga el preajuste local en el editor. Conserva el combate en curso y la partida guardada.	選択したローカルプリセットをエディターに読み込みます。進行中の戦闘とセーブデータは変更されません。	Загружает выбранный пресет в редактор. Текущий бой и сохранение остаются без изменений.
+debug.addactor.help.set.the.actors.starting.battle.status	Set the actor's starting battle status.	Définit l’état initial du combattant.	Legt den Startzustand des Teilnehmers fest.	Imposta lo stato iniziale del combattente.	Establece el estado inicial del participante.	参加者の戦闘開始時のステータスを設定します。	Задаёт статус участника в начале боя.
+debug.addactor.help.attack.is.required.by.this.battle.dispatcher	Attack is required by this battle dispatcher.	La commande Attaque est obligatoire.	Der Angriffsbefehl ist erforderlich.	Il comando Attacco è obbligatorio.	El comando Atacar es obligatorio.	「たたかう」コマンドは必須です。	Команда «Атака» обязательна.
+debug.laboratory.opening-hp	At editor open · {0} · HP {1} / {2}	À l’ouverture · {0} · PV {1} / {2}	Beim Öffnen · {0} · HP {1} / {2}	All’apertura · {0} · HP {1} / {2}	Al abrir el editor · {0} · VIT {1} / {2}	エディターを開いた時点 · {0} · HP {1} / {2}	При открытии редактора · {0} · HP {1} / {2}
+debug.laboratory.title	Battle laboratory	Laboratoire de combat	Kampflabor	Laboratorio di battaglia	Laboratorio de combate	戦闘ラボ	Боевая лаборатория
