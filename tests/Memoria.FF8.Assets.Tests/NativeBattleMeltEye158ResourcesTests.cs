@@ -7,10 +7,12 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleMeltEye158ResourcesTests
 {
-    [Fact]
-    public void Original_resources_preserve_exact_mesh_groups_sprite_frames_and_packed_vectors()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Original_resources_preserve_exact_mesh_groups_sprite_frames_and_packed_vectors(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleMeltEye158Resources resources = game.ReadNativeMeltEye158Resources();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeMeltEye158Resources());
@@ -26,10 +28,12 @@ public sealed class NativeBattleMeltEye158ResourcesTests
         Assert.Equal((ushort)8, BinaryPrimitives.ReadUInt16LittleEndian(resources.SpriteC.Bytes.AsSpan().Slice(8)));
     }
 
-    [Fact]
-    public void JSON_and_strict_address_lookup_keep_complete_original_sources()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void JSON_and_strict_address_lookup_keep_complete_original_sources(bool remastered)
     {
-        using GameAssets game = Open();
+        using GameAssets game = Open(remastered);
         NativeBattleMeltEye158Resources source = game.ReadNativeMeltEye158Resources();
         NativeBattleMeltEye158Resources restored = JsonSerializer.Deserialize<NativeBattleMeltEye158Resources>(JsonSerializer.Serialize(source))!;
         restored.Validate();
@@ -56,10 +60,10 @@ public sealed class NativeBattleMeltEye158ResourcesTests
         Assert.Equal(bytes.Length, cursor);
     }
 
-    private static GameAssets Open()
+    private static GameAssets Open(bool remastered)
     {
-        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
-        Assert.SkipUnless(directory is not null, "Select installed original Melt-Eye resources.");
+        string? directory = Environment.GetEnvironmentVariable(remastered ? "MEMORIA_FF8_REMASTERED_GAME_DIR" : "MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Select installed original Melt-Eye resources.");
         return new(directory!);
     }
 }

@@ -9,7 +9,11 @@ public static class NativeBattleMeltEye158ResourcesReader
 {
     public static NativeBattleMeltEye158Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleMeltEye158Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(NativeBattleMeltEye158Profile.TextureNameAddress, 11)) != "mag157.tim\0")
         {
             throw new InvalidDataException("Melt-Eye requires its original initializer texture name.");
@@ -30,5 +34,5 @@ public static class NativeBattleMeltEye158ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMeltEye158Resources? nativeMeltEye158Resources;
-    public NativeBattleMeltEye158Resources ReadNativeMeltEye158Resources() => nativeMeltEye158Resources ??= NativeBattleMeltEye158ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMeltEye158Resources ReadNativeMeltEye158Resources() => nativeMeltEye158Resources ??= NativeBattleMeltEye158ResourcesReader.Read(ReadNativeMemory());
 }
