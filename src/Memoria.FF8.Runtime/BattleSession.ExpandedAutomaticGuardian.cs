@@ -43,12 +43,6 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        strategicActionUses ??= [];
-        BattleCombatant actor = NativeSupportActor();
-        if (!CanUseStrategicResource(actor.Id, BattleAbility.GuardianForce, StrategicPhoenixGuardian))
-        {
-            return IsGuardianSummonOccupied;
-        }
         if (!IsGuardianSummonOccupied)
         {
             QueueExpandedAutomaticGuardian(1, strategicPhoenix: true);

@@ -19,7 +19,6 @@ internal readonly record struct BattleStrategicActionUse(string ActorId, BattleA
 
 public sealed partial class BattleSession
 {
-    private const int StrategicPhoenixGuardian = 16;
     private readonly HashSet<string> strategicAutoPlayEnemies = new(StringComparer.Ordinal);
     private readonly HashSet<int> strategicAutoPlayEnemyTypes = [];
     private readonly HashSet<int> strategicAutoPlayScannable = [];
@@ -149,12 +148,8 @@ public sealed partial class BattleSession
         }
     }
 
-    private static BattleStrategicActionUse? StrategicUse(string actorId, BattleAbility ability, int actionId, bool drawCast, bool strategicPhoenix, BattleNativePlayerReaction? reaction = null)
+    private static BattleStrategicActionUse? StrategicUse(string actorId, BattleAbility ability, int actionId, bool drawCast, BattleNativePlayerReaction? reaction = null)
     {
-        if (strategicPhoenix)
-        {
-            return new(actorId, BattleAbility.GuardianForce, StrategicPhoenixGuardian);
-        }
         if (reaction is not null)
         {
             return null;
@@ -173,7 +168,7 @@ public sealed partial class BattleSession
     {
         if (!action.StrategicEmergencyCure && action.NativeLimitCallback is null && GetActor(action.ActorId).IsPlayer &&
             action is not { Ability: BattleAbility.Draw, NativeDraw.Failed: true } &&
-            StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.StrategicPhoenix, action.NativePlayerReaction) is { } use)
+            StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.NativePlayerReaction) is { } use)
         {
             RecordStrategicActionUse(use);
         }
@@ -186,14 +181,14 @@ public sealed partial class BattleSession
 
     internal bool CanUseStrategicResource(string actorId, BattleAbility ability, int actionId)
     {
-        if (StrategicUse(actorId, ability, actionId, drawCast: false, strategicPhoenix: false) is not { } use)
+        if (StrategicUse(actorId, ability, actionId, drawCast: false) is not { } use)
         {
             return true;
         }
         return strategicActionUses?.Contains(use) != true &&
-            (ActiveAction is not { } active || StrategicUse(active.ActorId, active.Ability, active.ActionId, active.DrawCast, active.StrategicPhoenix, active.NativePlayerReaction) != use) &&
-            !actions.Any(action => StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.StrategicPhoenix, action.NativePlayerReaction) == use) &&
-            (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.StrategicPhoenix) != use);
+            (ActiveAction is not { } active || StrategicUse(active.ActorId, active.Ability, active.ActionId, active.DrawCast, active.NativePlayerReaction) != use) &&
+            !actions.Any(action => StrategicUse(action.ActorId, action.Ability, action.ActionId, action.DrawCast, action.NativePlayerReaction) == use) &&
+            (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
     public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false)

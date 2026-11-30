@@ -300,9 +300,80 @@ public sealed class NativeAutomaticGuardianTests
         Assert.True(battle.Combatants[1].NativeGrowth!.SameSources(restored.Combatants[1].NativeGrowth!));
     }
 
-    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000, bool strategicPhoenix = false)
+    [Fact]
+    public void StrategicPhoenixRevivesEveryFullKnockoutAfterRestoringOlderResourceUses()
     {
-        BattleNativeAction attack = assets.NativeActions.First(action => action.Command == 8) with { ActionId = 1000, AttackType = 27, Power = 1, Hit = 0, HitCount = 1, AttackFlags = 0, Statuses0 = 0, Statuses1 = 0, Element = 0 };
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        BattleSession battle = CreateFatalBattle(game, assets, 0, 0, 2, includeKoAlly: true, strategicPhoenix: true, lethalPower: 3);
+        BattleAttackCommand firstHit = Assert.Single(battle.QueuedActions);
+        BattleAttackCommand secondHit = firstHit with
+        {
+            TargetId = "party-1",
+            TargetRequest = NativeBattleTargetRequestAdapter.Decode(2, BattleTargetEligibility.SavedStatus, BattleTargetReplacement.UseCurrentBattlePolicy, samplesOriginalSlots: true)
+        };
+        BattleStrategicActionUse legacyPhoenix = new("party-0", BattleAbility.GuardianForce, 16);
+        BattleStrategicActionUse ordinaryGuardian = new("party-0", BattleAbility.GuardianForce, 0);
+        _ = battle.PlanStrategicAutoPlayInput(null);
+        for (int wipe = 1; wipe <= 3; wipe++)
+        {
+            if (wipe > 1)
+            {
+                BattleSnapshot previous = battle.CaptureForContinuation();
+                battle = NativeBattleTypedFixture.RestoreBattle(previous with
+                {
+                    QueuedActions = [firstHit, secondHit],
+                    StrategicActionUses = wipe == 2 ? [legacyPhoenix, ordinaryGuardian] : previous.StrategicActionUses
+                });
+            }
+            for (int frame = 0; frame < 1200 && battle.Outcome == BattleOutcome.Active &&
+                (battle.Combatants[0].NativeGrowth!.HitPointBonus < wipe || battle.IsGuardianSummonOccupied); frame++)
+            {
+                battle.Tick();
+            }
+            Assert.Equal(BattleOutcome.Active, battle.Outcome);
+            Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.True(actor.IsAlive));
+            Assert.Equal(wipe, battle.Events.Count(item => item.Kind == "Queued" && item.ActorId == "party-0" && item.Amount == 1));
+            Assert.Equal(wipe * 2, battle.Events.Count(item => item.Kind == "EffectHealing" && item.ActorId == "party-0"));
+            Assert.Equal(wipe, battle.Combatants[0].NativeGrowth!.HitPointBonus);
+            Assert.All(battle.Combatants[0].NativeGrowth!.StatBonuses, value => Assert.Equal((byte)wipe, value));
+            Assert.Equal(9999, battle.Combatants[1].NativeGrowth!.HitPointBonus);
+            Assert.False(battle.IsGuardianSummonOccupied);
+            Assert.Equal(wipe == 1, battle.CanUseStrategicResource("party-0", BattleAbility.GuardianForce, 0));
+            Assert.True(battle.CanUseStrategicResource("party-1", BattleAbility.GuardianForce, 0));
+            if (wipe == 1)
+            {
+                Assert.DoesNotContain(legacyPhoenix, battle.Capture().StrategicActionUses!);
+            }
+        }
+    }
+
+    [Fact]
+    public void StrategicPhoenixDoesNotReviveAPetrifiedPartyWithPositiveHitPoints()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        BattleSession battle = CreateFatalBattle(game, assets, 0, 0, 2, strategicPhoenix: true, petrify: true);
+        BattleCombatant member = Assert.Single(battle.Combatants, actor => actor.IsPlayer);
+        int hitPoints = member.CurrentHp;
+        for (int frame = 0; frame < 600 && battle.Outcome == BattleOutcome.Active; frame++)
+        {
+            battle.Tick();
+        }
+        Assert.Equal(BattleOutcome.Defeat, battle.Outcome);
+        Assert.False(PhoenixQueued(battle));
+        Assert.Equal(hitPoints, member.CurrentHp);
+        Assert.Equal(4, member.NativeStatus0 & 5);
+        Assert.Equal(0, member.NativeGrowth!.HitPointBonus);
+    }
+
+    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000, bool strategicPhoenix = false, byte lethalPower = 1, bool petrify = false)
+    {
+        BattleNativeAction attack = assets.NativeActions.First(action => action.Command == 8) with { ActionId = 1000, AttackType = 27, Power = lethalPower, Hit = 0, HitCount = 1, AttackFlags = 0, Statuses0 = 0, Statuses1 = 0, Element = 0 };
+        if (petrify)
+        {
+            attack = attack with { AttackType = 8, Power = 0, StatusAttack = 255, Statuses0 = 4 };
+        }
         BattleEncounter formation = assets.LoadEncounter(94);
         BattleStage stage = assets.LoadStage(formation.StageId);
         BattleCombatantDefinition squall = new() { Id = "party-0", Name = "Squall", IsPlayer = true, ModelId = 0, WeaponId = 0, MaximumHp = 100, CurrentHp = 10, NativeDeathCount = 0, Speed = 1 };
