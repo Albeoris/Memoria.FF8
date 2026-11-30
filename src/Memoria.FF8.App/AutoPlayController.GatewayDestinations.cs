@@ -144,4 +144,25 @@ internal sealed partial class AutoPlayController
             ? arrival
             : AutoPlayNativeStoryArrival.Unproved;
     }
+
+    // Older saves attached the earlier visit's choices to a tentative component rediscovery.
+    internal static bool CanRecordNativeProgressFromLocalProbe(AutoPlayRunState state)
+    {
+        if (!state.ObservedControlLoss || state.ActiveVisit is not string visit || state.ActiveStory is not int entryStory || visit != $"{state.ActiveField}:{entryStory}" ||
+            state.ActiveEvent is not string eventId || state.ActiveNavigationKey is not string navigation || state.ActiveBeforeCheckpoint is null ||
+            state.ActiveTravelRoute is not { ObservedStoryChanged: false, TargetId: not null, Selections: { Count: > 0 } expected } local ||
+            state.ActiveSelections is not { } executed || executed.Count >= expected.Count || !expected.Take(executed.Count).SequenceEqual(executed) ||
+            local.DestinationVisitKey != visit || local.ConditionSignature != state.ActiveConditionSignature || local.TargetId != state.ActiveTargetId ||
+            state.ActiveNavigationSource != new AutoPlayNavigationEventSource(navigation, eventId, local.ConditionSignature, local.TargetId))
+        {
+            return false;
+        }
+
+        bool SameLocalRoute(AutoPlayEventRoute route) => route.DestinationVisitKey == visit && route.ObservedStoryChanged == false && route.ConditionSignature == local.ConditionSignature && route.TargetId == local.TargetId;
+        return state.Coverage.NavigationVisits.Any(observation => observation.Key == navigation && observation.VisitKey == visit &&
+                observation.Events.Any(item => item.Id == eventId && item.ConditionSignature == local.ConditionSignature && item.Variants?.Contains(local.TargetId) == true)) &&
+            !state.Coverage.NavigationRoutes.Any(edge => edge.SourceKey == navigation && edge.EventId == eventId && SameLocalRoute(edge.Route)) &&
+            state.Coverage.Visits.SingleOrDefault(item => item.Visit.Key == visit)?.Events.SingleOrDefault(item => item.Event.Id == eventId)?.Routes.Any(route =>
+                SameLocalRoute(route) && route.Selections?.SequenceEqual(expected) == true) == true;
+    }
 }

@@ -560,6 +560,7 @@ public sealed class AutoPlayNavigationPlannerTests
         AutoPlayPlanStep probe = planner.PlanNavigation("main")!;
 
         Assert.True(probe.IsTravel);
+        Assert.True(probe.IsNavigationProbe);
         Assert.Equal("165:142", probe.VisitKey);
         Assert.Equal("172:142", probe.Route!.DestinationVisitKey);
         Assert.Equal(0, planner.ReachableNavigationFrontierCount("main"));

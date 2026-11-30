@@ -140,7 +140,7 @@ public sealed partial class AutoPlayPlanner<TDeferral> where TDeferral : class, 
                 {
                     return planned with { VisitKey = localSource.VisitKey, Event = localEvent };
                 }
-                AutoPlayPlanStep probePlan = planned with { VisitKey = localSource.VisitKey, Event = localEvent with { DestinationVisitKey = probe.DestinationVisitKey }, IsTravel = true, Route = probe, Goal = new(localSource.Key, localEvent.Id, localEvent.ConditionSignature) };
+                AutoPlayPlanStep probePlan = planned with { VisitKey = localSource.VisitKey, Event = localEvent with { DestinationVisitKey = probe.DestinationVisitKey }, IsTravel = true, IsNavigationProbe = true, Route = probe, Goal = new(localSource.Key, localEvent.Id, localEvent.ConditionSignature) };
                 if (canTravel?.Invoke(probePlan) != false)
                 {
                     return probePlan;

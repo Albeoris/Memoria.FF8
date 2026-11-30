@@ -174,6 +174,44 @@ public sealed class AutoPlayGatewayReconciliationTests
     }
 
     [Theory]
+    [InlineData(null, true)]
+    [InlineData("confirmed", false)]
+    [InlineData("mismatched-prefix", false)]
+    [InlineData("other-owner", false)]
+    [InlineData("missing-receipt", false)]
+    public void APreviouslyUnconfirmedComponentDoesNotOwnTheOldLocalChoiceReplay(string? defect, bool accepted)
+    {
+        AutoPlayRunState state = CreateContext();
+        state.ActiveStory = 5;
+        state.ActiveEvent = "10:talk:2";
+        state.ActiveTargetId = "10:talk:2:0";
+        state.ObservedControlLoss = true;
+        state.ActiveBeforeCheckpoint = "original-attempt.json";
+        state.ActiveNavigationSource = new(state.ActiveNavigationKey!, state.ActiveEvent, "entry", state.ActiveTargetId);
+        AutoPlayEvent contact = new(state.ActiveEvent, AutoPlayEventKind.Transition, ConditionSignature: "entry", Variants: [state.ActiveTargetId]);
+        AutoPlayEventRoute old = new("10:5", "entry", false, [new("old-prompt", 1), new("later-prompt", 2)], state.ActiveTargetId);
+        state.ActiveTravelRoute = old;
+        state.ActiveSelections = [new("old-prompt", 1)];
+        state.Coverage.Visits.Add(new() { Visit = new("10:5", "region"), Events = [new() { Event = contact, Routes = defect == "missing-receipt" ? [] : [old] }] });
+        state.Coverage.NavigationVisits.Add(new(state.ActiveNavigationKey!, "10:5", [contact]));
+        if (defect == "confirmed")
+        {
+            state.Coverage.NavigationRoutes.Add(new(state.ActiveNavigationKey!, "old-destination", contact.Id, old));
+        }
+        if (defect == "mismatched-prefix")
+        {
+            state.ActiveSelections = [new("old-prompt", 0)];
+        }
+        if (defect == "other-owner")
+        {
+            state.ActiveNavigationSource = state.ActiveNavigationSource with { TargetId = "10:talk:2:1" };
+        }
+
+        Assert.Equal(accepted, AutoPlayController.CanRecordNativeProgressFromLocalProbe(state));
+        Assert.Throws<NotSupportedException>(() => Memoria.AutoPlay.AutoPlayTravelChoice.RequireComplete(old, state.ActiveSelections));
+    }
+
+    [Theory]
     [InlineData(5, 6, 20, NativeFieldLoadOrigin.FieldRequest, true)]
     [InlineData(6, 5, 20, NativeFieldLoadOrigin.FieldRequest, false)]
     [InlineData(5, 6, 21, NativeFieldLoadOrigin.FieldRequest, false)]

@@ -37,6 +37,7 @@ public sealed record AutoPlayRetiredRoute(AutoPlayEventRoute Route, string Actua
 public sealed record AutoPlayTravelGoal(string NavigationKey, string? EventId = null, string? Conditions = null);
 public sealed record AutoPlayPlanStep(string VisitKey, AutoPlayEvent Event, bool IsTravel, AutoPlayEventRoute? Route = null, string? RefreshVisitKey = null, AutoPlayTravelGoal? Goal = null)
 {
+    public bool IsNavigationProbe { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DestinationNavigationKey { get; init; }
 }

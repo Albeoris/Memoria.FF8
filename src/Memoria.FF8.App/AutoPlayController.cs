@@ -1225,7 +1225,7 @@ internal sealed partial class AutoPlayController : IDisposable
             run.ActiveObjectId = selected.ObjectId;
             run.ActiveConditionSignature = source.ConditionSignature;
             run.ActiveSelections = [];
-            run.ActiveTravelRoute = TravelRouteForTarget(next.Route, selected.Id);
+            run.ActiveTravelRoute = next is { IsNavigationProbe: true, Route.Selections.Count: > 0 } ? null : TravelRouteForTarget(next.Route, selected.Id);
             run.ActiveTravelArrivalVisit = null;
             run.ActiveTravelForwarded = false;
             run.ActiveTravelGoal = next.Goal;
@@ -2852,7 +2852,8 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             throw new NotSupportedException("The executed native choices returned to a different destination than the recorded travel route.");
         }
-        if (run.ActiveTravelRoute is { } travelRoute)
+        bool progressedFromProbe = storyArrival == AutoPlayNativeStoryArrival.RecordedField && CanRecordNativeProgressFromLocalProbe(run);
+        if (!progressedFromProbe && run.ActiveTravelRoute is { } travelRoute)
         {
             AutoPlayTravelChoice.RequireComplete(travelRoute, run.ActiveSelections);
         }
@@ -2860,7 +2861,7 @@ internal sealed partial class AutoPlayController : IDisposable
         string destinationNavigation = CurrentNavigationKey(world, destination);
         if (changedDestination)
         {
-            if (!forwarded && storyArrival != AutoPlayNativeStoryArrival.ProgressedFromLocalReturn)
+            if (!forwarded && !progressedFromProbe && storyArrival != AutoPlayNativeStoryArrival.ProgressedFromLocalReturn)
             {
                 planner.RetireObservedGatewayDestination(run.ActiveNavigationKey!, eventId, run.ActiveTravelRoute!, destinationNavigation);
             }
