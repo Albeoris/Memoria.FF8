@@ -16,7 +16,7 @@ public sealed class NativeBattleEffect290ControllerTests
     [Theory]
     [InlineData(0)]
     [InlineData(15)]
-    public void Selected_main_sprite_captures_actual_main_birth_world_and_four_native_depths_after_cold_restore(int age)
+    public void Selected_main_sprite_captures_actual_main_birth_world_and_four_native_depths_after_private_fork(int age)
     {
         NativeBattleEffect290Resources resources = Resources();
         byte[] sprite = resources.Sprites[MainSpriteAddress].Bytes.ToArray();
@@ -30,10 +30,10 @@ public sealed class NativeBattleEffect290ControllerTests
         resources = resources with { Sprites = resources.Sprites.SetItem(MainSpriteAddress, resources.Sprites[MainSpriteAddress] with { Bytes = sprite.ToImmutableArray() }) };
         NativeBattleCameraProjection projection = new(NativeBattleCuragaMatrices.Identity8DD770(), 512, 160, 108);
         NativeBattleEffect290Frame source = Frame(mainAge: age);
-        foreach (bool cold in new[] { false, true })
+        foreach (bool fork in new[] { false, true })
         {
-            NativeBattleEffect290Frame nativeSource = NativeBattleTestSnapshots.RestoreJson<NativeBattleEffect290Frame>(NativeBattleTestSnapshots.Json(source));
-            NativeBattleEffect290Frame capturedSource = cold ? NativeBattleTestSnapshots.RestoreJson<NativeBattleEffect290Frame>(NativeBattleTestSnapshots.Json(source)) : Frame(mainAge: age);
+            NativeBattleEffect290Frame nativeSource = NativeBattleStorageSnapshots.Fork(source);
+            NativeBattleEffect290Frame capturedSource = fork ? NativeBattleStorageSnapshots.Fork(source) : Frame(mainAge: age);
             Harness nativeHarness = new();
             Harness capturedHarness = new();
             int nativeProjections = 0;

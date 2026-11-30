@@ -33,60 +33,20 @@ public static partial class NativeBattleEffect209Controller
 
     private static NativeBattleEffectTaskPool InitializeBank(NativeBattleEffect209Frame frame, int index)
     {
-        NativeBattleCureFamilyPool shape = Pools[index];
-        NativeBattleEffectArena bank = frame.State.ReadBank(index);
-        NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(shape.Descriptor, shape.Bank, shape.Stride, shape.Capacity);
-        for (int slot = 0; slot < shape.Capacity; slot++)
-        {
-            int offset = slot * shape.Stride + 12;
-            pool = NativeBattleEffectTaskMemory.WriteBankSpan(pool, offset, CopyBytes(bank, offset, NativeBattleEffectArena.Clear(), 0, shape.Stride - 12), shape.Stride - 12);
-        }
-        return pool;
+        return NativeBattleEffectPoolLifecycle.InitializeBank(Pools[index], frame.State.ReadBank(index));
     }
 
     public static NativeBattleEffect209Frame Advance(NativeBattleEffect209Frame frame, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs)
     {
         RequireBinding(frame);
-        if (frame.Effect.ReturnedDescriptor == 0)
-        {
-            return frame;
-        }
-        if (frame.Effect.Pools.Length != 2)
-        {
-            throw new InvalidDataException("Effect209 requires its two exclusive active banks.");
-        }
-        for (int index = 0; index < 2; index++)
-        {
-            NativeBattleCureFamilyPool shape = Pools[index];
-            NativeBattleEffectTaskPool pool = frame.Effect.Pools[index];
-            if (pool.DescriptorAddress != shape.Descriptor || pool.BankAddress != shape.Bank || pool.Stride != shape.Stride || pool.Slots.Length != shape.Capacity)
-            {
-                throw new InvalidDataException("Effect209 fixed bank dimensions changed.");
-            }
-            pool.Validate();
-        }
-        (frame, int survivors) = AdvancePool(frame, 0, resources, inputs);
-        if (survivors != 0)
-        {
-            return frame;
-        }
-        for (int index = 0; index < 2; index++)
-        {
-            frame = frame with { State = frame.State.AttachBank(index, NativeBattleEffectTaskMemory.CaptureBank(frame.Effect.Pools[index])) };
-        }
-        return frame with { Effect = frame.Effect with { Pools = [], ReturnedDescriptor = 0 } };
+        return NativeBattleEffectPoolLifecycle.AdvanceFixedBanks(frame, 209, Pools, static current => current.Effect, resources, inputs, AdvancePool,
+            static (current, index, bank) => current with { State = current.State.AttachBank(index, bank) },
+            static (current, effect) => current with { Effect = effect });
     }
 
     public static (NativeBattleEffect209Frame Frame, int Survivors) AdvancePool(NativeBattleEffect209Frame frame, int index, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect209Step advanced = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = advanced.Frame;
-            return new(frame.Effect.Pools[index], advanced.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect209Step AdvanceTask(NativeBattleEffect209Frame frame, uint address, NativeBattleEffect209Resources resources, NativeBattleEffect209Inputs inputs)

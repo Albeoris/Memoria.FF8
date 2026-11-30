@@ -19,6 +19,10 @@ internal sealed class NativeBattleEffectFrameMemory<TFrame>(
     Func<TFrame, uint, int, NativeBattleEffectArena> readView,
     Func<TFrame, uint, NativeBattleEffectArena, int, TFrame> writeView)
 {
+    public NativeBattleEffectMemory GetMemory(TFrame frame) => getMemory(frame);
+    public ImmutableArray<NativeBattleEffectTaskPool> GetPools(TFrame frame) => getPools(frame);
+    public TFrame WithMemory(TFrame frame, NativeBattleEffectMemory memory) => withMemory(frame, memory);
+
     public NativeBattleModulePoolTask Read(TFrame frame, uint address)
     {
         foreach (NativeBattleEffectTaskPool pool in getPools(frame))

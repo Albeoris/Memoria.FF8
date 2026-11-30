@@ -38,15 +38,7 @@ public static partial class NativeBattleEffect173Controller
 
     private static NativeBattleEffectTaskPool InitializeBank(NativeBattleEffect173Frame frame, int index)
     {
-        NativeBattleCureFamilyPool shape = Pools[index];
-        NativeBattleEffectArena bank = frame.State.ReadBank(index);
-        NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(shape.Descriptor, shape.Bank, shape.Stride, shape.Capacity);
-        for (int slot = 0; slot < shape.Capacity; slot++)
-        {
-            int offset = slot * shape.Stride + 12;
-            pool = NativeBattleEffectTaskMemory.WriteBankSpan(pool, offset, CopyBytes(bank, offset, NativeBattleEffectArena.Clear(), 0, shape.Stride - 12), shape.Stride - 12);
-        }
-        return pool;
+        return NativeBattleEffectPoolLifecycle.InitializeBank(Pools[index], frame.State.ReadBank(index));
     }
 
     public static NativeBattleEffect173Frame Advance(NativeBattleEffect173Frame frame, NativeBattleEffect173Resources resources, NativeBattleEffect173Inputs inputs)
@@ -84,14 +76,7 @@ public static partial class NativeBattleEffect173Controller
 
     public static (NativeBattleEffect173Frame Frame, int Survivors) AdvancePool(NativeBattleEffect173Frame frame, int index, NativeBattleEffect173Resources resources, NativeBattleEffect173Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect173Step advanced = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = advanced.Frame;
-            return new(frame.Effect.Pools[index], advanced.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect173Step AdvanceTask(NativeBattleEffect173Frame frame, uint address, NativeBattleEffect173Resources resources, NativeBattleEffect173Inputs inputs) => Read(frame, address).Callback switch

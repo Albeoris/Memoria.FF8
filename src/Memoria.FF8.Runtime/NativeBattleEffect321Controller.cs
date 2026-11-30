@@ -55,14 +55,7 @@ public static partial class NativeBattleEffect321Controller
 
     public static (NativeBattleEffect321Frame Frame, int Survivors) AdvancePool(NativeBattleEffect321Frame frame, int index, NativeBattleEffect321Resources resources, NativeBattleEffect321Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect321Step result = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = result.Frame;
-            return new(frame.Effect.Pools[index], result.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect321Step AdvanceTask(NativeBattleEffect321Frame frame, uint address, NativeBattleEffect321Resources resources, NativeBattleEffect321Inputs inputs) => Read(frame, address).Callback switch

@@ -62,14 +62,7 @@ public static partial class NativeBattleEffect316Controller
 
     public static (NativeBattleEffect316Frame Frame, int Survivors) AdvancePool(NativeBattleEffect316Frame frame, int index, NativeBattleEffect316Resources resources, NativeBattleEffect316Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect316Step result = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = result.Frame;
-            return new(frame.Effect.Pools[index], result.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect316Frame InitializeMainBank(NativeBattleEffect316Frame frame)

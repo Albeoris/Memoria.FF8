@@ -30,11 +30,12 @@ public sealed class NativeBattleEffect316ControllerTests
         Assert.Throws<InvalidDataException>(() => result.State.ReadBank(RootBank));
         Assert.Equal(new byte[8], TaskView(Read(result, RootBank), 12, 8).Read(0, 8));
         Assert.Equal(Caster, result.State.ReadDword(CasterGlobal));
+        Assert.Equal(CasterOwner, result.State.ReadModel(CasterGlobal));
         Assert.Equal(CommonAddress, result.State.ReadDword(WorkGlobal));
         NativeBattleEffect316ModelFlags caster = Assert.IsType<NativeBattleEffect316ModelFlags>(operations[2]);
         Assert.Equal(2, caster.Width);
         Assert.Equal(0xFFF3, caster.AndMask);
-        Assert.Equal(3, operations.OfType<NativeBattleEffect316ModelFlags>().Count(operation => operation.OrMask == 4));
+        Assert.Equal(new NativeBattleEffect316PartyFlags(ushort.MaxValue, 4), operations[3]);
         Assert.IsType<NativeBattleEffect316RegisterCamera5099A0>(operations[^1]);
         Assert.Equal(frame.Random, result.Random);
     }
@@ -162,16 +163,12 @@ public sealed class NativeBattleEffect316ControllerTests
         NativeBattleEffect316Step result = AdvanceMain661350(frame, CommonAddress, Resources(), Inputs(operations));
         Assert.Equal(2, result.Result);
         Assert.Equal(312, Read(result.Frame, CommonAddress).ReadWord(12));
-        Assert.Equal(5, operations.Count);
+        Assert.Equal(3, operations.Count);
         Assert.Equal((CasterOwner, 2, (ushort)0xFFF7), (Assert.IsType<NativeBattleEffect316ModelFlags>(operations[0]).Model, ((NativeBattleEffect316ModelFlags)operations[0]).Width, ((NativeBattleEffect316ModelFlags)operations[0]).AndMask));
         NativeBattleEffect316WriteModel restore = Assert.IsType<NativeBattleEffect316WriteModel>(operations[1]);
         Assert.Equal((CasterOwner, 0x2C, 4), (restore.Model, restore.Offset, restore.Length));
         Assert.Equal(0xFE123456u, BinaryPrimitives.ReadUInt32LittleEndian(restore.Data.Read(0, 4)));
-        Assert.All(operations.Skip(2).Cast<NativeBattleEffect316ModelFlags>(), operation =>
-        {
-            Assert.Equal(2, operation.Width);
-            Assert.Equal(0xFFFB, operation.AndMask);
-        });
+        Assert.Equal(new NativeBattleEffect316PartyFlags(0xFFFB, 0), operations[2]);
     }
 
     [Theory]
@@ -235,7 +232,7 @@ public sealed class NativeBattleEffect316ControllerTests
         NativeBattleEffectTaskPool root = NativeBattleEffectTaskPool.Initialize(RootDescriptor, RootBank, RootStride, 1);
         (root, _) = root.Append(RootCallback);
         NativeBattleOriginalEffectState effect = new(316, 315, new(316, Entry, Initializer), null, RootDescriptor) { Pools = [root] };
-        NativeBattleEffect316State state = NativeBattleEffect316State.FromColdProcess().DetachBank(RootBank).WriteDword(WorkGlobal, CommonAddress).WriteDword(CasterGlobal, Caster).WriteDword(RandomGlobal, 0x1234);
+        NativeBattleEffect316State state = NativeBattleEffect316State.FromColdProcess().DetachBank(RootBank).WriteDword(WorkGlobal, CommonAddress).WriteModel(CasterGlobal, CasterOwner, OriginalAliases).WriteDword(RandomGlobal, 0x1234);
         return new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(123), state);
     }
 
@@ -249,7 +246,7 @@ public sealed class NativeBattleEffect316ControllerTests
 
     private static NativeBattleEffect316Inputs Inputs(List<NativeBattleEffect316Operation>? operations = null) => new(
         Colors: NativeBattleGteColorInterpolation.CodeConstants45F270,
-        ReadPackets: null!,
+        ReadPackets: _ => OriginalPackets(),
         ReadModel: (_, _) => new(0xFFFF) { Color44 = 0xAB123456 },
         ReadView: null!,
         ReadProjection: null!,

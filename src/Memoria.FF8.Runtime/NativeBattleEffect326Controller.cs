@@ -51,15 +51,7 @@ public static partial class NativeBattleEffect326Controller
 
     private static NativeBattleEffectTaskPool InitializeBank(NativeBattleEffect326Frame frame, int index)
     {
-        NativeBattleCureFamilyPool shape = Pools[index];
-        NativeBattleEffectArena bank = frame.State.ReadBank(index);
-        NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(shape.Descriptor, shape.Bank, shape.Stride, shape.Capacity);
-        for (int slot = 0; slot < shape.Capacity; slot++)
-        {
-            int offset = slot * shape.Stride + 12;
-            pool = NativeBattleEffectTaskMemory.WriteBankSpan(pool, offset, CopyBytes(bank, offset, NativeBattleEffectArena.Clear(), 0, shape.Stride - 12), shape.Stride - 12);
-        }
-        return pool;
+        return NativeBattleEffectPoolLifecycle.InitializeBank(Pools[index], frame.State.ReadBank(index));
     }
 
     public static (NativeBattleEffect326Frame Frame, uint Address) Spawn62AFB0(NativeBattleEffect326Frame frame, uint callback)

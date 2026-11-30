@@ -99,11 +99,16 @@ public sealed class NativeBattleEffect64ControllerTests
         NativeBattleEffect64Step result = AdvanceMain6E53F0(frame, main, Resources(), Inputs(operations));
         Assert.Equal(2, result.Result);
         Assert.Equal(170, Read(result.Frame, main).ReadWord(12));
-        Assert.IsType<NativeBattleEffect64ModelFlags>(operations[0]);
-        Assert.Equal(3u, Assert.IsType<NativeBattleEffect64ModelMeshMask>(operations[1]).Mask);
-        Assert.IsType<NativeBattleEffect64ClearGeometryBit15_6E5C90>(operations[2]);
-        Assert.DoesNotContain(operations, operation => operation is NativeBattleEffect64DrawBody6E56A0 or NativeBattleEffect64StopVibration4A2940);
-        Assert.Equal(7, operations.Count);
+        BattleModelOwner caster = OriginalOwner(5);
+        Assert.Equal<NativeBattleEffect64Operation>(
+            [
+                new NativeBattleEffect64ModelFlags(caster, 0xFFF7, 0),
+                new NativeBattleEffect64ModelMeshMask(caster, 3),
+                new NativeBattleEffect64ClearGeometryBit15_6E5C90(caster),
+                new NativeBattleEffect64ModelFlags(caster, 0xFFFB, 0),
+                new NativeBattleEffect64PartyFlags(0xFFFB, 0)
+            ],
+            operations);
     }
 
     [Theory]
@@ -167,7 +172,7 @@ public sealed class NativeBattleEffect64ControllerTests
         (root, _) = root.Append(RootCallback);
         NativeBattleOriginalEffectState effect = new(64, 63, new(64, Entry, Initializer), null, null) { Pools = [root], ReturnedDescriptor = RootDescriptor };
         NativeBattleEffect64Frame frame = new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(123), NativeBattleEffect64State.FromColdProcess() with { RootBankStorage = null });
-        frame = frame with { State = frame.State.WriteDword(ArenaGlobal, Common).WriteDword(CasterGlobal, 0x1D975CC) };
+        frame = frame with { State = frame.State.WriteDword(ArenaGlobal, Common).WriteModel(CasterGlobal, OriginalOwner(5), OriginalAliases) };
         frame = InitializeSecondaryBanks(frame);
         (frame, _) = Append(frame, MainDescriptor, MainCallback);
         return frame;

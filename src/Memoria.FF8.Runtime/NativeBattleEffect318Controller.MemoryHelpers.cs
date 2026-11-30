@@ -5,7 +5,7 @@ namespace Memoria.FF8.Runtime;
 public static partial class NativeBattleEffect318Controller
 {
     private const uint CommonAddress = NativeBattleEffectFrameMemory.CommonAddress;
-    private static readonly NativeBattleEffectFrameMemory<NativeBattleEffect318Frame> MemoryAccess = new(
+    internal static readonly NativeBattleEffectFrameMemory<NativeBattleEffect318Frame> MemoryAccess = new(
         NativeBattleEffect318Profile.Effect, OwnedRanges, Pools,
         getPools: static frame => frame.Effect.Pools,
         withPools: static (frame, pools) => frame with { Effect = frame.Effect with { Pools = pools } },

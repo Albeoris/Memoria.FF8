@@ -1,7 +1,6 @@
 using static Memoria.FF8.Tests.NativeBattleTypedFixture;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
-using System.Text.Json;
 using static Memoria.FF8.Runtime.NativeBattleEffect66Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect66Profile;
 
@@ -284,7 +283,7 @@ public sealed class NativeBattleEffect66ControllerTests
         child = child.WriteSlot(0, child.Slots[0].WriteWord(12, unchecked((ushort)age)));
         NativeBattleOriginalEffectState effect = new(66, 65, new(66, Entry, Initializer), new(OriginalOwner(5), 0, BattleModelTargets.From([OriginalOwner(0)]), new BattleActionHeaderReference(0), 0, 0), null) { Pools = [root, child], ReturnedDescriptor = RootDescriptor };
         NativeBattleEffect66Frame frame = new(NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() }, effect, new(42), NativeBattleEffect66State.FromColdProcess().DetachBank(0).DetachBank(1));
-        frame = frame with { State = frame.State.WriteDword(ArenaGlobal, 0x20DFAB8).WriteDword(CasterGlobal, 5) };
+        frame = frame with { State = frame.State.WriteDword(ArenaGlobal, 0x20DFAB8).WriteModelOperand(CasterGlobal, OriginalOwner(5), OriginalAliases) };
         return WriteBytes(frame, CapturedWorldAddress, PackedArena(NativeBattlePackedMatrix32.FromMatrix(Identity() with { X = 1, Y = 2, Z = 3 }, 0)), 32);
     }
 

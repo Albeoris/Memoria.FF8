@@ -32,34 +32,17 @@ public static partial class NativeBattleEffect63Controller
     public static NativeBattleEffect63Frame Advance(NativeBattleEffect63Frame frame, NativeBattleEffect63Resources resources, NativeBattleEffect63Inputs inputs)
     {
         RequireBinding(frame);
-        if (frame.Effect.ReturnedDescriptor == 0)
+        return NativeBattleEffectPoolLifecycle.AdvanceRoot(frame, frame.Effect, resources, inputs, AdvancePool, static current =>
         {
-            return frame;
-        }
-        (frame, int survivors) = AdvancePool(frame, 0, resources, inputs);
-        if (survivors != 0)
-        {
-            return frame;
-        }
-        frame = frame with { State = frame.State.AttachBank(0, NativeBattleEffectTaskMemory.CaptureBank(frame.Effect.Pools[0])) };
-        foreach (uint descriptor in frame.Effect.Pools.Skip(1).Select(pool => pool.DescriptorAddress).ToArray())
-        {
-            NativeBattleEffectTaskTransfer transfer = NativeBattleEffectTaskMemory.DetachArenaBank(frame.Memory, frame.Effect, descriptor);
-            frame = frame with { Memory = transfer.Memory, Effect = transfer.Effect };
-        }
-        return frame with { Effect = frame.Effect with { Pools = [], ReturnedDescriptor = 0 } };
+            current = current with { State = current.State.AttachBank(0, NativeBattleEffectTaskMemory.CaptureBank(current.Effect.Pools[0])) };
+            NativeBattleEffectTaskTransfer returned = NativeBattleEffectPoolLifecycle.ReturnCommonBanks(current.Memory, current.Effect);
+            return current with { Memory = returned.Memory, Effect = returned.Effect };
+        });
     }
 
     public static (NativeBattleEffect63Frame Frame, int Survivors) AdvancePool(NativeBattleEffect63Frame frame, int index, NativeBattleEffect63Resources resources, NativeBattleEffect63Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect63Step result = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = result.Frame;
-            return new(frame.Effect.Pools[index], result.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect63Step AdvanceTask(NativeBattleEffect63Frame frame, uint address, NativeBattleEffect63Resources resources, NativeBattleEffect63Inputs inputs) => Read(frame, address).Callback switch

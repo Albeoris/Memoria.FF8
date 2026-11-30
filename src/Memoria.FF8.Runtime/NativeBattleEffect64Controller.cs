@@ -57,14 +57,7 @@ public static partial class NativeBattleEffect64Controller
 
     public static (NativeBattleEffect64Frame Frame, int Survivors) AdvancePool(NativeBattleEffect64Frame frame, int index, NativeBattleEffect64Resources resources, NativeBattleEffect64Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect64Step result = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = result.Frame;
-            return new(frame.Effect.Pools[index], result.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect64Frame InitializeSecondaryBanks(NativeBattleEffect64Frame frame)

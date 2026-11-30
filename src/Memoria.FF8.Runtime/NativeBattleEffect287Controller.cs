@@ -49,14 +49,7 @@ public static partial class NativeBattleEffect287Controller
 
     public static (NativeBattleEffect287Frame Frame, int Survivors) AdvancePool(NativeBattleEffect287Frame frame, int index, NativeBattleEffect287Resources resources, NativeBattleEffect287Inputs inputs)
     {
-        NativeBattleEffectTaskStep step = frame.Effect.Pools[index].Advance((pool, slot) =>
-        {
-            frame = WithPool(frame, index, pool);
-            NativeBattleEffect287Step result = AdvanceTask(frame, checked(pool.BankAddress + (uint)(slot * pool.Stride)), resources, inputs);
-            frame = result.Frame;
-            return new(frame.Effect.Pools[index], result.Result);
-        });
-        return (WithPool(frame, index, step.Pool), step.Survivors);
+        return NativeBattleEffectPoolLifecycle.AdvancePool(frame, index, static current => current.Effect.Pools, WithPool, resources, inputs, AdvanceTask, static step => (step.Frame, step.Result));
     }
 
     public static NativeBattleEffect287Step AdvanceTask(NativeBattleEffect287Frame frame, uint address, NativeBattleEffect287Resources resources, NativeBattleEffect287Inputs inputs) => Read(frame, address).Callback switch
@@ -69,15 +62,8 @@ public static partial class NativeBattleEffect287Controller
     private static NativeBattleEffectTaskPool CreatePool(NativeBattleEffect287Frame frame, NativeBattleCureFamilyPool shape, bool common)
     {
         uint bank = common ? checked(frame.State.ReadDword(ArenaGlobal) + shape.Bank) : shape.Bank;
-        NativeBattleEffectTaskPool pool = NativeBattleEffectTaskPool.Initialize(shape.Descriptor, bank, shape.Stride, shape.Capacity);
         NativeBattleEffectArena source = common ? frame.Memory.Arena ?? throw new NotSupportedException("Effect287 requires current COMMON.") : frame.State.ReadBank(0);
-        int start = common ? checked((int)(bank - CommonAddress)) : 0;
-        for (int slot = 0; slot < shape.Capacity; slot++)
-        {
-            int offset = slot * shape.Stride + 12;
-            pool = NativeBattleEffectTaskMemory.WriteBankSpan(pool, offset, CopyBytes(source, start + offset, NativeBattleEffectArena.Clear(), 0, shape.Stride - 12), shape.Stride - 12);
-        }
-        return pool;
+        return NativeBattleEffectPoolLifecycle.InitializeBank(shape, source, bank, common ? checked((int)(bank - CommonAddress)) : 0);
     }
 
     public static (NativeBattleEffect287Frame Frame, int Survivors) AdvanceDescriptor(NativeBattleEffect287Frame frame, uint descriptor, NativeBattleEffect287Resources resources, NativeBattleEffect287Inputs inputs)

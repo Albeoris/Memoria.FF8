@@ -90,7 +90,7 @@ internal static class NativeBattleEffect308TestFrame
         NativeBattleEffectTaskPool root = NativeBattleEffectTaskPool.Initialize(RootDescriptor, RootBank, 20, 1);
         (root, _) = root.Append(RootCallback);
         root = root.WriteSlot(0, root.Slots[0].WriteBytes(12, new byte[8]).WriteWord(12, unchecked((ushort)phase)).WriteByte(15, children ? (byte)1 : (byte)0));
-        NativeBattleEffect308State state = NativeBattleEffect308State.FromColdProcess().DetachBank(0).WriteDword(ArenaGlobal, Common).WriteDword(CasterGlobal, 0x1D97494) with
+        NativeBattleEffect308State state = NativeBattleEffect308State.FromColdProcess().DetachBank(0).WriteDword(ArenaGlobal, Common).WriteModel(CasterGlobal, OriginalOwner(3), OriginalAliases) with
         {
             ScriptSourcesBound = true,
             ScriptStorage = ScriptRanges.ToImmutableDictionary(range => range.Address, range => NativeBattleEffectArena.Clear().Write(0, new byte[range.Length]))
