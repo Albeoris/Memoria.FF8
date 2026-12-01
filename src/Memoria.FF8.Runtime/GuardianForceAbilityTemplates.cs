@@ -279,6 +279,7 @@ public sealed partial record NativeCharacterVitals
         for (int row = 0; row < Records.Length; row++)
         {
             IReadOnlySet<int> learned = result.JunctionLearnedAbilities(row);
+            int abilitySlots = JunctionAbilitySlots(learned);
             NativeCharacterJunction junction = result.Records[row].Junction;
             uint commands = junction.Commands;
             uint passives = junction.Abilities;
@@ -289,14 +290,14 @@ public sealed partial record NativeCharacterVitals
                 {
                     commands &= ~(255u << (8 * slot));
                 }
-                if (slot >= result.JunctionAbilitySlots(row) || !learned.Contains((byte)(passives >> (8 * slot))))
+                if (slot >= abilitySlots || !learned.Contains((byte)(passives >> (8 * slot))))
                 {
                     passives &= ~(255u << (8 * slot));
                 }
             }
             for (int slot = 0; slot < magic.Length; slot++)
             {
-                if (!result.JunctionMagicSlotAvailable(row, slot))
+                if (!JunctionMagicSlotAvailable(learned, slot))
                 {
                     magic[slot] = 0;
                 }

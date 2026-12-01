@@ -183,10 +183,10 @@ public sealed partial record NativeCharacterVitals
     }
 
     public int JunctionAbilitySlots(int row)
-    {
-        IReadOnlySet<int> learned = JunctionLearnedAbilities(row);
-        return learned.Contains(19) ? 4 : learned.Contains(18) ? 3 : 2;
-    }
+        => JunctionAbilitySlots(JunctionLearnedAbilities(row));
+
+    private static int JunctionAbilitySlots(IReadOnlySet<int> learned)
+        => learned.Contains(19) ? 4 : learned.Contains(18) ? 3 : 2;
 
     public bool JunctionMagicSlotAvailable(int row, int slot)
     {
