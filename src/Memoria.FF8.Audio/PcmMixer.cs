@@ -59,11 +59,16 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
 
     public Voice Create(byte[] pcm, int rate, int channels, PcmMixBus? bus = null)
     {
+        return Create(pcm, rate, channels, bus, incrementalHistory: false);
+    }
+
+    public Voice Create(byte[] pcm, int rate, int channels, PcmMixBus? bus, bool incrementalHistory)
+    {
         if (rate <= 0 || channels is not (1 or 2) || pcm.Length == 0 || pcm.Length % (channels * 2) != 0)
         {
             throw new InvalidDataException("Playback requires aligned PCM16 mono or stereo data and a positive sample rate.");
         }
-        var voice = new Voice(this, pcm, rate, channels, bus);
+        var voice = new Voice(this, pcm, rate, channels, bus, incrementalHistory);
         lock (gate)
         {
             voices.Add(voice);
@@ -112,12 +117,12 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
         private readonly object tempoGate = new();
         private byte[] playbackPcm;
         private double cursor;
-        private readonly AudioPlaybackTimeline cursorTimeline = new();
+        private readonly AudioPlaybackTimeline cursorTimeline;
         private double volume = 1;
         private double frequencyRatio = 1;
         private double leftPan = 1;
         private double rightPan = 1;
-        private readonly AudioPlaybackTimeline stateTimeline = new();
+        private readonly AudioPlaybackTimeline stateTimeline;
         private PlaybackState state;
         private bool playing;
         private bool paused;
@@ -132,7 +137,7 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
             Repeating = 2
         }
 
-        internal Voice(PcmMixer owner, byte[] pcm, int rate, int channels, PcmMixBus? bus)
+        internal Voice(PcmMixer owner, byte[] pcm, int rate, int channels, PcmMixBus? bus, bool incrementalHistory)
         {
             this.owner = owner;
             this.bus = bus;
@@ -140,6 +145,8 @@ public sealed class PcmMixer(int sampleRate = PcmMixer.DefaultSampleRate)
             this.rate = rate;
             this.channels = channels;
             playbackPcm = pcm;
+            cursorTimeline = new AudioPlaybackTimeline(incrementalHistory);
+            stateTimeline = new AudioPlaybackTimeline(incrementalHistory);
         }
 
         public bool IsPlaying

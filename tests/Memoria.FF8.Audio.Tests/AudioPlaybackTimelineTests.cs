@@ -5,6 +5,49 @@ namespace Memoria.FF8.Tests;
 public sealed class AudioPlaybackTimelineTests
 {
     [Fact]
+    public void Incremental_effect_history_matches_fixed_history_through_wrap_reset_and_repetition()
+    {
+        PcmMixer fixedMixer = new(100);
+        PcmMixer incrementalMixer = new(100);
+        byte[] pcm = Enumerable.Range(0, 284).Select(value => (byte)value).ToArray();
+        using PcmMixer.Voice expected = fixedMixer.Create(pcm, 75, 1);
+        using PcmMixer.Voice actual = incrementalMixer.Create(pcm, 75, 1, null, incrementalHistory: true);
+        foreach (PcmMixer.Voice voice in new[] { expected, actual })
+        {
+            voice.Play(true, 12, false, true);
+        }
+        Compare(17000);
+        expected.Resume();
+        actual.Resume();
+        Compare(142);
+        Compare(513);
+        Compare(17000);
+        expected.PositionFrames(40.75);
+        actual.PositionFrames(40.75);
+        expected.Pause();
+        actual.Pause();
+        Compare(0);
+        Compare(300);
+        expected.Resume();
+        actual.Resume();
+        Compare(1025);
+
+        void Compare(int frames)
+        {
+            short[] expectedSamples = new short[frames * 2];
+            short[] actualSamples = new short[frames * 2];
+            fixedMixer.Render(expectedSamples);
+            incrementalMixer.Render(actualSamples);
+            Assert.Equal(expectedSamples, actualSamples);
+            foreach (int queued in new[] { 0, 1, 142, 299, 511, 512, 1024, 8192, 16383 })
+            {
+                Assert.Equal(expected.CaptureLoopPosition(queued), actual.CaptureLoopPosition(queued));
+                Assert.Equal(expected.HasStartedBeforeQueuedFrames(queued), actual.HasStartedBeforeQueuedFrames(queued));
+            }
+        }
+    }
+
+    [Fact]
     public void Queued_output_tracks_real_source_positions_across_pause_and_loop()
     {
         PcmMixer mixer = new(100);

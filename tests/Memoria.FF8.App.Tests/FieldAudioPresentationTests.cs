@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -16,7 +17,9 @@ public sealed class FieldAudioPresentationTests
     public void FieldDepartureDisposesPrimaryAndPendingOrPlayingLoop(bool startLoop)
     {
         string directory = InstalledGame();
-        using FieldAudioPresentation presentation = new(directory, "");
+        ManualSoundClock clock = new();
+        PcmMixer mixer = new();
+        using FieldAudioPresentation presentation = new(directory, "") { OutputFactory = () => new(mixer), SoundTimeProvider = clock };
         GlobalSoundResource resource = GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(directory, 2253))!;
         Assert.True(resource.LoopPolicy.LoopStartPcmByte > 0);
         presentation.Execute(new GlobalSoundRequest(10103, 1, 1, 1, 128, 64, 0, 100, resource));
@@ -28,7 +31,7 @@ public sealed class FieldAudioPresentationTests
         PcmAudioOutput.Buffer loop = (PcmAudioOutput.Buffer)voice.GetType().GetProperty("Loop")!.GetValue(voice)!;
         if (startLoop)
         {
-            Thread.Sleep(resource.LoopPolicy.LoopTransitionDelayMilliseconds!.Value + 30);
+            clock.Milliseconds += resource.LoopPolicy.LoopTransitionDelayMilliseconds!.Value;
             presentation.Update();
             Assert.True((bool)voice.GetType().GetProperty("LoopStarted")!.GetValue(voice)!);
         }
@@ -38,6 +41,13 @@ public sealed class FieldAudioPresentationTests
         Assert.Equal(0, presentation.SoundVoiceCount);
         Assert.True(primary.IsDisposed);
         Assert.True(loop.IsDisposed);
+    }
+
+    private sealed class ManualSoundClock : TimeProvider
+    {
+        public long Milliseconds { get; set; }
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => Milliseconds;
     }
 
     [Fact]

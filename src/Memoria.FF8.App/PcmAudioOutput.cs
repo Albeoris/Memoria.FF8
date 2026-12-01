@@ -39,11 +39,11 @@ internal sealed class PcmAudioOutput : IDisposable
 
     public Exception? Error => Volatile.Read(ref output)?.Error;
 
-    public Buffer Create(byte[] pcm, int rate, int channels, PcmMixBus? bus = null)
+    public Buffer Create(byte[] pcm, int rate, int channels, PcmMixBus? bus = null, bool incrementalHistory = false)
     {
         lock (gate)
         {
-            return new Buffer(PlaybackMixer().Create(pcm, rate, channels, bus ?? Effects));
+            return new Buffer(PlaybackMixer().Create(pcm, rate, channels, bus ?? Effects, incrementalHistory));
         }
     }
 

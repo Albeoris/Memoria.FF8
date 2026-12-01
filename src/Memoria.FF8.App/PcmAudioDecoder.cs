@@ -17,7 +17,11 @@ internal static class PcmAudioDecoder
 
     public static PcmAudio ReadSample(ResourceService resources, int sampleIndex)
     {
-        GlobalAudioSampleDescriptor sample = GlobalAudioFormat.Read(resources, sampleIndex);
+        return ReadSample(resources, GlobalAudioFormat.Read(resources, sampleIndex));
+    }
+
+    internal static PcmAudio ReadSample(ResourceService resources, GlobalAudioSampleDescriptor sample)
+    {
         byte[] compressed = new byte[checked((int)sample.CompressedLength)];
         using (Stream data = resources.Get(new ResourceKey("files/sound/audio.dat")).OpenRead())
         {
@@ -27,7 +31,7 @@ internal static class PcmAudioDecoder
         byte[] pcm = PortableWaveDecoder.Decode(sample.WaveFormat, compressed);
         if (sample.LoopStartPcmByte != 0 && sample.LoopEndPcmByte > pcm.Length)
         {
-            throw new InvalidDataException($"Sample {sampleIndex} decoded shorter than its original PCM loop range.");
+            throw new InvalidDataException($"Sample {sample.SampleIndex} decoded shorter than its original PCM loop range.");
         }
         return new PcmAudio(pcm, checked((int)sample.WaveFormat.SampleRate), sample.WaveFormat.Channels);
     }

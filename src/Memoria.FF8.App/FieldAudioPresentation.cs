@@ -10,7 +10,7 @@ namespace Memoria.FF8;
 internal sealed partial class FieldAudioPresentation(string gameDirectory, string toolsDirectory, Func<ModCatalogSnapshot>? modCatalog = null) : IDisposable
 {
     private readonly GameFileResources gameFiles = new(gameDirectory);
-    private readonly Dictionary<int, PcmAudio> samples = [];
+    private readonly Dictionary<int, SoundSample> samples = [];
     private readonly Dictionary<int, Voice> voices = [];
     private NativeMusicCatalog? catalog;
     private PcmAudioOutput? sound;
@@ -145,7 +145,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             switch (command)
             {
                 case GameplayLoopSoundPlayback ambient:
-                    PlaySoundSample(ambient.Resource.SampleIndex, ambient.Sound.Voice, ambient.Sound.Volume, ambient.Sound.Pan, ambient.Resource.LoopPolicy, isAmbient: true);
+                    PlaySoundSample(ReadSoundSample(ambient.Resource.SampleIndex), ambient.Sound.Voice, ambient.Sound.Volume, ambient.Sound.Pan, ambient.Resource.LoopPolicy, isAmbient: true);
                     break;
                 case NativeBattleMusicEntryReceipt entry:
                     ExecuteBattleMusicEntry(entry);
@@ -225,7 +225,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
     private void PlaySound(GlobalSoundRequest request)
     {
         GlobalSoundLoopPolicy policy = request.Resource.LoopPolicy;
-        PlaySoundSample(request.Resource.SampleIndex, request.Voice, request.Volume, request.EffectivePan, policy, isAmbient: policy.IsLooping());
+        PlaySoundSample(ReadSoundSample(request.Resource.SampleIndex), request.Voice, request.Volume, request.EffectivePan, policy, isAmbient: policy.IsLooping());
     }
 
     internal static (int SampleIndex, int Voice, uint Volume, uint EffectivePan) ResolveFootstepPlayback(NativeFootstepSound footstep)
@@ -242,21 +242,24 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
 
     private void PlayFootstepSound(NativeFootstepSound footstep)
     {
-        (int sample, int voice, uint volume, uint pan) = ResolveFootstepPlayback(footstep);
-        GlobalSoundResource resource = GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(gameFiles.Resources, sample)) ?? throw new NotSupportedException($"Footstep sound {footstep.EffectId} requires an unsupported audio format.");
+        (int index, int voice, uint volume, uint pan) = ResolveFootstepPlayback(footstep);
+        SoundSample sample = ReadSoundSample(index);
+        GlobalSoundResource resource = sample.Resource ?? throw new NotSupportedException($"Footstep sound {footstep.EffectId} requires an unsupported audio format.");
         // Native footsteps replace device voices23/24, sharing script stop/volume controls.
         // The transient callback creates no persisted VM request or allocator mutation.
         PlaySoundSample(sample, voice, volume, pan, resource.LoopPolicy);
     }
 
-    private void PlaySoundSample(int index, int voiceId, uint volume, uint effectivePan, GlobalSoundLoopPolicy policy, GameplaySaveAudioPosition? presentationPosition = null, bool isAmbient = false)
+    private void PlaySoundSample(SoundSample sample, int voiceId, uint volume, uint effectivePan, GlobalSoundLoopPolicy policy, GameplaySaveAudioPosition? presentationPosition = null, bool isAmbient = false)
     {
-        if (!samples.TryGetValue(index, out PcmAudio? pcm))
+        int index = sample.Descriptor.SampleIndex;
+        if (sample.Pcm is not { } pcm)
         {
-            pcm = PcmAudioDecoder.ReadSample(gameFiles.Resources, index);
-            samples.Add(index, pcm);
+            pcm = PcmAudioDecoder.ReadSample(gameFiles.Resources, sample.Descriptor);
+            sample.Pcm = pcm;
+            samples.Add(index, sample);
         }
-        PcmAudioOutput.Buffer primary = Sound.Create(pcm.Bytes, pcm.SampleRate, pcm.Channels);
+        PcmAudioOutput.Buffer primary = Sound.Create(pcm.Bytes, pcm.SampleRate, pcm.Channels, incrementalHistory: true);
         PcmAudioOutput.Buffer? loop = null;
         try
         {
@@ -264,7 +267,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             {
                 int start = checked((int)policy.LoopStartPcmByte);
                 int length = checked((int)(policy.LoopEndPcmByte - policy.LoopStartPcmByte));
-                loop = Sound.Create(pcm.Bytes.AsSpan(start, length).ToArray(), pcm.SampleRate, pcm.Channels);
+                loop = Sound.Create(pcm.Bytes.AsSpan(start, length).ToArray(), pcm.SampleRate, pcm.Channels, incrementalHistory: true);
             }
             int gain = OutputGain(Catalog.SoundVolume((int)volume), soundPreference);
             int pan = Catalog.SoundPan((int)effectivePan);
@@ -281,7 +284,7 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
             voices.Add(voiceId, voice);
             int loopStart = checked((int)policy.LoopStartPcmByte);
             int loopEnd = loop is null ? pcm.Bytes.Length : checked((int)policy.LoopEndPcmByte);
-            string fingerprint = PcmFingerprint(pcm, loopStart, loopEnd);
+            string fingerprint = sample.Fingerprint(pcm, loopStart, loopEnd);
             GameplaySaveAudioPosition? saved = CompatiblePosition(presentationPosition, "pcm16-v1", fingerprint) ? presentationPosition : ResumeAmbientPosition(voiceId, fingerprint);
             if (presentationPosition is not null && saved is null)
             {
@@ -377,9 +380,15 @@ internal sealed partial class FieldAudioPresentation(string gameDirectory, strin
         {
             return;
         }
-        int sample = EventEngine.MapGlobalSoundSample(effect);
-        GlobalSoundResource resource = GameWorld.CreateMutedGlobalSoundResource(GlobalAudioFormat.Read(gameFiles.Resources, sample)) ?? throw new NotSupportedException($"Presentation sound {effect} requires an unsupported audio format.");
+        SoundSample sample = ReadSoundSample(EventEngine.MapGlobalSoundSample(effect));
+        GlobalSoundResource resource = sample.Resource ?? throw new NotSupportedException($"Presentation sound {effect} requires an unsupported audio format.");
         PlaySoundSample(sample, voice, volume, pan, resource.LoopPolicy, isAmbient: isAmbient);
+    }
+
+    private SoundSample ReadSoundSample(int index)
+    {
+        // Publish metadata together with the successfully decoded original sample.
+        return samples.TryGetValue(index, out SoundSample? sample) ? sample : new SoundSample(GlobalAudioFormat.Read(gameFiles.Resources, index));
     }
 
     internal void PlayMusic(int track, int slot, int? volume, int fieldId, int startPoint = 0, bool forceRestart = false, bool identityResolved = false, bool noIntro = false)
