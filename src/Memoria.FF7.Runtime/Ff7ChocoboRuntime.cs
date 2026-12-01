@@ -37,7 +37,7 @@ public sealed partial class Ff7ChocoboRuntime
         this.native = native;
         carry?.Validate();
         simulation = new(course, native, parameters, seed, saved?.Simulation, carry?.Simulation.Racers);
-        hudRacers = (saved?.HudRacers ?? simulation.Racers).Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray();
+        hudRacers = Ff7ChocoboRacerState.CopyAll(saved?.HudRacers ?? simulation.Racers);
         RecoverySide = carry?.RecoverySide ?? false;
         RecoveryCount = carry?.RecoveryCount ?? 0;
         Camera = new(simulation, native, saved?.Camera, carry?.Camera);
@@ -122,9 +122,9 @@ public sealed partial class Ff7ChocoboRuntime
     public Ff7ChocoboCamera Camera { get; }
     public int PlayerColor => parameters[17];
     public IReadOnlyList<int> RiderAnimations => Array.AsReadOnly(riderAnimations);
-    public IReadOnlyList<Ff7ChocoboRacerState> HudRacers => Array.AsReadOnly(hudRacers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray());
-    public IReadOnlyList<Ff7ChocoboRacerState> Racers => Array.AsReadOnly(simulation.Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray());
-    public Ff7ChocoboRacerState Player => simulation.Racers[0] with { Name = simulation.Racers[0].Name.ToArray() };
+    public IReadOnlyList<Ff7ChocoboRacerState> HudRacers => Array.AsReadOnly(Ff7ChocoboRacerState.CopyAll(hudRacers));
+    public IReadOnlyList<Ff7ChocoboRacerState> Racers => Array.AsReadOnly(Ff7ChocoboRacerState.CopyAll(simulation.Racers));
+    public Ff7ChocoboRacerState Player => simulation.Racers[0].DetachedCopy();
     internal FieldHostRequest Request { get; }
     internal uint RandomSeed => simulation.RandomSeed;
     internal event Action<FieldAudioCommand>? Audio;
@@ -136,7 +136,7 @@ public sealed partial class Ff7ChocoboRuntime
 
     public Ff7ChocoboSnapshot Capture()
     {
-        return new(Request, parameters.ToArray(), simulation.Capture(), Tick, Countdown, Started, FadeAlpha, fadeStep, RecoverySide, RecoveryCount, held, previousInput, input, Phase, automaticFadeRequested, FrameCounter) { Camera = Camera.Capture(), RiderAnimations = riderAnimations.ToArray(), Scenery = CaptureScenery(), DisplayedFadeAlpha = DisplayedFadeAlpha, HudRacers = hudRacers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray() };
+        return new(Request, parameters.ToArray(), simulation.Capture(), Tick, Countdown, Started, FadeAlpha, fadeStep, RecoverySide, RecoveryCount, held, previousInput, input, Phase, automaticFadeRequested, FrameCounter) { Camera = Camera.Capture(), RiderAnimations = riderAnimations.ToArray(), Scenery = CaptureScenery(), DisplayedFadeAlpha = DisplayedFadeAlpha, HudRacers = Ff7ChocoboRacerState.CopyAll(hudRacers) };
     }
 
     internal void Advance()
@@ -242,7 +242,7 @@ public sealed partial class Ff7ChocoboRuntime
         if (FrameCounter % 16 == 0)
         {
             hudRanking = default;
-            hudRacers = simulation.Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray();
+            hudRacers = Ff7ChocoboRacerState.CopyAll(simulation.Racers);
         }
         DisplayedFadeAlpha = FadeAlpha;
         FadeAlpha += fadeStep;

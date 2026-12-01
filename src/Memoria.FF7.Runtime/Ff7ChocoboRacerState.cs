@@ -8,6 +8,10 @@ public readonly record struct Ff7ChocoboPoint(short X, short Y, short Z)
 
 public sealed record Ff7ChocoboRacerState
 {
+    internal Ff7ChocoboRacerState DetachedCopy() => this with { Name = Name.ToArray() };
+
+    internal static Ff7ChocoboRacerState[] CopyAll(Ff7ChocoboRacerState[] racers) => Array.ConvertAll(racers, racer => racer.DetachedCopy());
+
     public short Path { get; set; }
     public short NextPath { get; set; }
     public short Speed { get; set; }

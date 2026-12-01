@@ -28,7 +28,7 @@ internal sealed partial class Ff7ChocoboSimulation
         if (saved is not null)
         {
             saved.Validate(course.Track.Count);
-            Racers = saved.Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray();
+            Racers = Ff7ChocoboRacerState.CopyAll(saved.Racers);
             random = saved.RandomSeed;
             FinishTimer = saved.FinishTimer;
             FirstFinisher = saved.FirstFinisher;
@@ -165,7 +165,7 @@ internal sealed partial class Ff7ChocoboSimulation
 
     internal Ff7ChocoboSimulationState Capture()
     {
-        return new(Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray(), random, FinishTimer, FirstFinisher, SecondFinished, lastRacer, consumedCameraEvents.Order().ToArray());
+        return new(Ff7ChocoboRacerState.CopyAll(Racers), random, FinishTimer, FirstFinisher, SecondFinished, lastRacer, consumedCameraEvents.Order().ToArray());
     }
 
     private int NextRandom()

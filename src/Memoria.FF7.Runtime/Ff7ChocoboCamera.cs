@@ -59,7 +59,7 @@ public sealed class Ff7ChocoboCamera
         if (saved is not null)
         {
             saved.Validate(simulation.Course.Track.Count);
-            tracker = saved.Tracker with { Name = saved.Tracker.Name.ToArray() };
+            tracker = saved.Tracker.DetachedCopy();
             trackedRacer = saved.TrackedRacer;
             TargetRacer = saved.TargetRacer;
             height = saved.TerrainHeight;
@@ -102,7 +102,7 @@ public sealed class Ff7ChocoboCamera
 
     internal Ff7ChocoboCameraSnapshot Capture()
     {
-        return new(tracker with { Name = tracker.Name.ToArray() }, trackedRacer, TargetRacer, height, targetEye, targetLook, Eye, Look, reset, finishOrbit, CullStart, CullEnd, Values(StaticView), Values(AnimatedView), lastQuarterDepth.ToArray(), visible.ToArray()) { DrawPositions = drawPositions.ToArray(), DrawYaws = drawYaws.ToArray() };
+        return new(tracker.DetachedCopy(), trackedRacer, TargetRacer, height, targetEye, targetLook, Eye, Look, reset, finishOrbit, CullStart, CullEnd, Values(StaticView), Values(AnimatedView), lastQuarterDepth.ToArray(), visible.ToArray()) { DrawPositions = drawPositions.ToArray(), DrawYaws = drawYaws.ToArray() };
     }
 
     internal int CollisionVolume(int index) => 127 - (lastQuarterDepth[index] >> 5);
