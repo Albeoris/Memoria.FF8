@@ -105,7 +105,7 @@ internal sealed partial class PlayerSaveStore
             string path = Path.Combine(directory, $"slot-{slot:00}.json");
             ValidatePath(path);
             WriteReviewedCombined(path, saved);
-            entries.Remove(path);
+            entries.TryRemove(path, out _);
             return;
         }
         List<QuickSaveFile> files = FindQuickSaves();
@@ -128,6 +128,7 @@ internal sealed partial class PlayerSaveStore
             if (!IsCompletedPath(file.Path))
             {
                 File.Delete(file.Path);
+                entries.TryRemove(file.Path, out _);
             }
         }
     }
@@ -240,7 +241,7 @@ internal sealed partial class PlayerSaveStore
         return new(slot, label, savedUtc?.ToLocalTime(), "Unavailable: " + error, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = error };
     }
 
-    private PlayerSaveEntry ReadFf7Summary(int slot, string label, string path, DateTime? savedAt, CombinedSessionSave saved)
+    private PlayerSaveEntry ReadFf7Summary(int slot, string label, DateTime? savedAt, DateTime? savedAtUtc, CombinedSessionSave saved)
     {
         Ff7SessionSave state = saved.Ff7!;
         string location = state.World is null ? state.FieldName : "World map";
@@ -249,7 +250,7 @@ internal sealed partial class PlayerSaveStore
         return new(slot, label, savedAt, $"FFVII · {location}" + (party.Length > 0 ? $" · {party}" : ""), Game == SessionGame.Ff7)
         {
             ActiveGame = SessionGame.Ff7,
-            SavedAtUtc = File.GetLastWriteTimeUtc(path),
+            SavedAtUtc = savedAtUtc,
             PlayTime = TimeSpan.FromSeconds(clock.ElapsedSeconds)
         };
     }

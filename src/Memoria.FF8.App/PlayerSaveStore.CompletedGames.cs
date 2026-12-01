@@ -108,7 +108,7 @@ internal sealed partial class PlayerSaveStore
                 _ = GameplaySaveCodec.Read(check);
             }
             PublishReviewed(temporary, destination, revision);
-            entries.Remove(destination);
+            entries.TryRemove(destination, out _);
         }
         finally
         {

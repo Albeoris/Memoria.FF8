@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using Memoria.FF7.Runtime;
 using System.Globalization;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -41,7 +43,9 @@ internal sealed partial class PlayerSaveStore
     private readonly Func<GameState, string?>? locationName;
     private readonly Func<string, GameState>? loadOriginal;
     private readonly Func<string, GameState>? loadMemoria;
-    private readonly Dictionary<string, CachedSaveEntry> entries = new(StringComparer.OrdinalIgnoreCase);
+    private const int MaximumCachedEntries = 512;
+    private readonly ConcurrentDictionary<string, CachedSaveEntry> entries = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object cacheGate = new();
     private int quickSaveCount = DefaultQuickSaveCount;
 
     public PlayerSaveStore(string researchCheckpoint, string? directory = null, Func<GameState, string?>? locationName = null, string? originalDirectory = null, Func<string, GameState>? loadOriginal = null, bool discoverOriginalSaves = true, Func<string, GameState>? loadMemoria = null, string? gameDirectory = null, SessionGame game = SessionGame.Ff8)
@@ -105,7 +109,7 @@ internal sealed partial class PlayerSaveStore
                 if (!IsCompletedPath(file.Path))
                 {
                     File.Delete(file.Path);
-                    entries.Remove(file.Path);
+                    entries.TryRemove(file.Path, out _);
                     removed++;
                 }
             }
@@ -223,7 +227,7 @@ internal sealed partial class PlayerSaveStore
             {
                 WriteMemoria(target, session, validateContinuation, null, writeGameplay);
             }
-            entries.Remove(target);
+            entries.TryRemove(target, out _);
             return;
         }
         List<QuickSaveFile> files = FindQuickSaves();
@@ -242,13 +246,13 @@ internal sealed partial class PlayerSaveStore
             savedAt = files[0].SavedAtUtc.AddMilliseconds(1);
         }
         WriteMemoria(path, session, validateContinuation, savedAt, writeGameplay);
-        entries.Remove(path);
+        entries.TryRemove(path, out _);
         foreach (QuickSaveFile file in obsolete)
         {
             if (!IsCompletedPath(file.Path))
             {
                 File.Delete(file.Path);
-                entries.Remove(file.Path);
+                entries.TryRemove(file.Path, out _);
             }
         }
     }
@@ -287,12 +291,13 @@ internal sealed partial class PlayerSaveStore
 
     public IReadOnlyList<PlayerSaveEntry> ReadQuickEntries()
     {
-        List<QuickSaveFile> files = FindQuickSaves();
+        List<QuickSaveFile> files = FindQuickSaves(includeEntries: true);
         var entries = new List<PlayerSaveEntry>(files.Count);
         for (int index = 0; index < files.Count; index++)
         {
             QuickSaveFile file = files[index];
-            entries.Add(ReadEntry(index == 0 ? 0 : file.Slot, file.Path, file.SavedAtUtc.ToLocalTime()));
+            int slot = index == 0 ? 0 : file.Slot;
+            entries.Add(file.Entry! with { Slot = slot, Label = SlotLabel(slot) });
         }
         return entries;
     }
@@ -330,8 +335,14 @@ internal sealed partial class PlayerSaveStore
 
     private PlayerSaveEntry ReadEntry(int slot, string path, DateTime? savedAt)
     {
+        return ReadEntry(slot, path, savedAt, out _);
+    }
+
+    private PlayerSaveEntry ReadEntry(int slot, string path, DateTime? savedAt, out bool matchesWorld)
+    {
         string label = SlotLabel(slot);
         bool original = IsOriginalSlot(slot);
+        matchesWorld = Game != SessionGame.Ff7 || IsInDirectory(path, directory);
         DateTime? savedAtUtc = savedAt?.ToUniversalTime();
         try
         {
@@ -339,29 +350,36 @@ internal sealed partial class PlayerSaveStore
             var file = new FileInfo(path);
             if (!file.Exists)
             {
-                entries.Remove(path);
+                entries.TryRemove(path, out _);
                 return new PlayerSaveEntry(slot, label, null, "Empty", false) { DetailsSystemId = "save.slot.empty" };
             }
-            savedAt ??= file.LastWriteTime;
-            savedAtUtc = file.LastWriteTimeUtc;
-            if (entries.TryGetValue(path, out CachedSaveEntry? cached) && cached.Length == file.Length && cached.ModifiedUtc == file.LastWriteTimeUtc)
+            using FileStream? source = original ? null : File.OpenRead(path);
+            VerifiedFileRevision? revision = source is null ? null : VerifiedFileRevision.Capture(source);
+            savedAtUtc = revision is null ? file.LastWriteTimeUtc : new DateTime(revision.ModifiedTicks, DateTimeKind.Utc);
+            savedAt ??= savedAtUtc.Value.ToLocalTime();
+            long length = revision?.Length ?? file.Length;
+            if (entries.TryGetValue(path, out CachedSaveEntry? cached) && cached.Length == length && cached.ModifiedUtc == savedAtUtc && cached.Revision == revision)
             {
+                matchesWorld = cached.MatchesWorld;
                 return cached.Entry with { Slot = slot, Label = label, SavedAt = savedAt, SavedAtUtc = savedAtUtc };
             }
             PlayerSaveEntry entry;
             SaveSummary? summary = null;
+            bool cacheable = true;
             try
             {
-                CombinedSessionSave? combined = original ? null : CrossoverSaveAdapter.ReadEnvelope(path);
+                CombinedSessionSave? combined = source is null ? null : CrossoverSaveAdapter.ReadEnvelope(source);
                 GameplaySaveComponentDocument? completed = null;
-                if (combined?.ActiveGame == SessionGame.Ff7 && (Game == SessionGame.Ff7 || (completed = CrossoverSaveAdapter.ReadCompletedFf8(combined)) is null))
+                matchesWorld = Game == SessionGame.Ff7 ? combined?.ActiveGame == SessionGame.Ff7 : combined?.ActiveGame != SessionGame.Ff7 || (completed = CrossoverSaveAdapter.ReadCompletedFf8(combined)) is not null;
+                if (combined?.ActiveGame == SessionGame.Ff7 && (Game == SessionGame.Ff7 || completed is null))
                 {
-                    entry = ReadFf7Summary(slot, label, path, savedAt, combined);
+                    entry = ReadFf7Summary(slot, label, savedAt, savedAtUtc, combined);
                 }
                 else
                 {
-                    summary = original ? ReadOriginalSummary(path) : combined is null ? GameSession.ReadSummary(path) : GameplaySaveCodec.CreateSummary(completed ?? CrossoverSaveAdapter.ReadFf8(combined));
-                    GameState state = summary?.ToLocationState() ?? (Game == SessionGame.Ff8 ? LoadPath(path) : GameSession.Load(path));
+                    summary = source is null ? ReadOriginalSummary(path) : combined is null ? GameSession.ReadSummary(source) : GameplaySaveCodec.CreateSummary(completed ?? CrossoverSaveAdapter.ReadFf8(combined));
+                    cacheable = summary is not null || source is null || OperatingSystem.IsWindows() || Game != SessionGame.Ff8 || loadMemoria is null;
+                    GameState state = summary?.ToLocationState() ?? ReadLegacySummaryState(source, path);
                     if (state.Scene == SceneKind.Title && state.CompletedGame is null && summary?.IsCompletedGame != true)
                     {
                         throw new InvalidDataException("This save contains no active game.");
@@ -385,13 +403,37 @@ internal sealed partial class PlayerSaveStore
             {
                 entry = new PlayerSaveEntry(slot, label, savedAt, "Unavailable: " + exception.Message, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = exception.Message, SavedAtUtc = savedAtUtc, SavedLocalAt = summary?.SavedLocalAt };
             }
-            entries[path] = new CachedSaveEntry(file.Length, file.LastWriteTimeUtc, entry);
+            if (source is not null && revision is { UsesContentHash: true } && VerifiedFileRevision.Capture(source) != revision)
+            {
+                throw new IOException("The save changed while reading its menu details. Refresh the list.");
+            }
+            if (cacheable)
+            {
+                lock (cacheGate)
+                {
+                    if (entries.Count >= MaximumCachedEntries && !entries.ContainsKey(path))
+                    {
+                        entries.Clear();
+                    }
+                    entries[path] = new CachedSaveEntry(length, savedAtUtc.Value, revision, matchesWorld, entry);
+                }
+            }
             return entry;
         }
         catch (Exception exception) when (IsUnavailable(exception))
         {
             return new PlayerSaveEntry(slot, label, savedAt, "Unavailable: " + exception.Message, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = exception.Message, SavedAtUtc = savedAtUtc };
         }
+    }
+
+    private GameState ReadLegacySummaryState(FileStream? source, string path)
+    {
+        if (source is null || Game == SessionGame.Ff8 && loadMemoria is not null)
+        {
+            return Game == SessionGame.Ff8 ? LoadPath(path) : GameSession.Load(path);
+        }
+        source.Position = 0;
+        return GameSession.Load(source);
     }
 
     private GameState LoadPath(string path)
@@ -408,7 +450,7 @@ internal sealed partial class PlayerSaveStore
         return state;
     }
 
-    private List<QuickSaveFile> FindQuickSaves()
+    private List<QuickSaveFile> FindQuickSaves(bool includeEntries = false)
     {
         var files = new List<QuickSaveFile>();
         foreach (string folder in new[] { directory, legacyDirectory }.OfType<string>().Where(Directory.Exists))
@@ -416,18 +458,25 @@ internal sealed partial class PlayerSaveStore
             string legacyPath = Path.Combine(folder, "quick.json");
             if (File.Exists(legacyPath))
             {
-                files.Add(new QuickSaveFile(int.MinValue, legacyPath, File.GetLastWriteTimeUtc(legacyPath)));
+                files.Add(new QuickSaveFile(int.MinValue, legacyPath, includeEntries ? default : File.GetLastWriteTimeUtc(legacyPath)));
             }
             foreach (string path in Directory.EnumerateFiles(folder, "quick-*.json"))
             {
                 string name = Path.GetFileNameWithoutExtension(path);
                 if (int.TryParse(name.AsSpan(6), NumberStyles.None, CultureInfo.InvariantCulture, out int sequence) && sequence > 0 && path.Equals(Path.Combine(folder, $"quick-{sequence:D10}.json"), StringComparison.OrdinalIgnoreCase))
                 {
-                    files.Add(new QuickSaveFile(-sequence, path, File.GetLastWriteTimeUtc(path)));
+                    files.Add(new QuickSaveFile(-sequence, path, includeEntries ? default : File.GetLastWriteTimeUtc(path)));
                 }
             }
         }
-        return files.Where(file => IsCurrentWorldSave(file.Path)).GroupBy(file => file.Slot).Select(group => group.First()).OrderByDescending(file => file.SavedAtUtc).ThenByDescending(file => file.Slot == int.MinValue ? 0 : -file.Slot).ToList();
+        IEnumerable<QuickSaveFile> selected = includeEntries ? files.Select(ReadQuickFile).OfType<QuickSaveFile>() : files.Where(file => IsCurrentWorldSave(file.Path));
+        return selected.GroupBy(file => file.Slot).Select(group => group.First()).OrderByDescending(file => file.SavedAtUtc).ThenByDescending(file => file.Slot == int.MinValue ? 0 : -file.Slot).ToList();
+    }
+
+    private QuickSaveFile? ReadQuickFile(QuickSaveFile file)
+    {
+        PlayerSaveEntry entry = ReadEntry(file.Slot, file.Path, null, out bool matchesWorld);
+        return matchesWorld && entry.DetailsSystemId != "save.slot.empty" ? file with { SavedAtUtc = entry.SavedAtUtc ?? File.GetLastWriteTimeUtc(file.Path), Entry = entry } : null;
     }
 
     private string GetQuickPath(int sequence)
@@ -461,6 +510,6 @@ internal sealed partial class PlayerSaveStore
         return exception is IOException or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException or ArgumentException or NotSupportedException;
     }
 
-    private sealed record QuickSaveFile(int Slot, string Path, DateTime SavedAtUtc);
-    private sealed record CachedSaveEntry(long Length, DateTime ModifiedUtc, PlayerSaveEntry Entry);
+    private sealed record QuickSaveFile(int Slot, string Path, DateTime SavedAtUtc, PlayerSaveEntry? Entry = null);
+    private sealed record CachedSaveEntry(long Length, DateTime ModifiedUtc, VerifiedFileRevision? Revision, bool MatchesWorld, PlayerSaveEntry Entry);
 }

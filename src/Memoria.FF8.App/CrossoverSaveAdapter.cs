@@ -10,6 +10,11 @@ internal static class CrossoverSaveAdapter
     internal static CombinedSessionSave? ReadEnvelope(string path)
     {
         using FileStream source = File.OpenRead(path);
+        return ReadEnvelope(source);
+    }
+
+    internal static CombinedSessionSave? ReadEnvelope(Stream source)
+    {
         return CombinedSessionCodec.HasSignature(source) ? CombinedSessionCodec.Read(source) : null;
     }
 

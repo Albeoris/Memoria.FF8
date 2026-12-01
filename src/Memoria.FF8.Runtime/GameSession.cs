@@ -800,6 +800,11 @@ public sealed partial class GameSession : IEventServices
     public static SaveSummary? ReadSummary(string path)
     {
         using FileStream stream = File.OpenRead(path);
+        return ReadSummary(stream);
+    }
+
+    public static SaveSummary? ReadSummary(Stream stream)
+    {
         return GameplaySaveCodec.HasSignature(stream) ? GameplaySaveCodec.ReadSummary(stream) : SnapshotStorage.ReadSummary(stream, CompactJsonOptions);
     }
 

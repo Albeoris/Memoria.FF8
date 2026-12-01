@@ -122,7 +122,7 @@ internal static class SnapshotStorage
         return state;
     }
 
-    internal static SaveSummary? ReadSummary(FileStream stream, JsonSerializerOptions options)
+    internal static SaveSummary? ReadSummary(Stream stream, JsonSerializerOptions options)
     {
         return ReadHeader(stream, options)?.Summary;
     }

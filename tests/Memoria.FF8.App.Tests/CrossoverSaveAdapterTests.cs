@@ -140,7 +140,48 @@ public sealed class CrossoverSaveAdapterTests
             Directory.Delete(directory, true);
         }
     }
-    private static Ff7SessionSave Ff7Fixture()
+    [Fact]
+    public void Quick_list_reclassifies_same_size_corruption_and_replacement_with_the_old_timestamp()
+    {
+        string directory = Directory.CreateTempSubdirectory("memoria-quick-revision-").FullName;
+        try
+        {
+            PlayerSaveStore store = new(Path.Combine(directory, "checkpoint"), directory, discoverOriginalSaves: false, game: SessionGame.Ff7);
+            CombinedSessionSave stage = new() { ActiveGame = SessionGame.Ff7, Ff7 = Ff7Fixture() };
+            store.SaveFf7(0, stage);
+            string older = store.GetPath(0);
+            store.SaveFf7(0, stage);
+            string newest = store.GetPath(0);
+            Assert.All(store.ReadQuickEntries(), row => Assert.True(row.CanLoad));
+
+            byte[] pristine = File.ReadAllBytes(newest);
+            DateTime stamp = File.GetLastWriteTimeUtc(newest);
+            byte[] corrupt = pristine.ToArray();
+            corrupt["MEMORIA-CROSSOVER\0"u8.Length + sizeof(int)] ^= 1;
+            File.WriteAllBytes(newest, corrupt);
+            File.SetLastWriteTimeUtc(newest, stamp);
+            IReadOnlyList<PlayerSaveEntry> rows = store.ReadQuickEntries();
+            Assert.Equal(new[] { 0, -1 }, rows.Select(row => row.Slot));
+            Assert.Equal("save.slot.unavailable", rows[0].DetailsSystemId);
+            Assert.True(rows[1].CanLoad);
+            Assert.Throws<InvalidDataException>(() => store.LoadFf7(0));
+
+            string replacement = newest + ".replacement";
+            File.WriteAllBytes(replacement, pristine);
+            File.SetLastWriteTimeUtc(replacement, stamp);
+            File.Move(replacement, newest, overwrite: true);
+            Assert.True(store.ReadQuickEntries()[0].CanLoad);
+            File.Delete(newest);
+            Assert.True(Assert.Single(store.ReadQuickEntries()).CanLoad);
+            Assert.Equal(older, store.GetPath(0));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    internal static Ff7SessionSave Ff7Fixture()
     {
         FieldMachine machine = new(new FieldProgram([0, 0x5F, 0x12, 1], [new ushort[32]]));
         machine.Initialize();

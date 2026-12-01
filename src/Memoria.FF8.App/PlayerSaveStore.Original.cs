@@ -84,7 +84,7 @@ internal sealed partial class PlayerSaveStore
                 }
             }
         }
-        entries.Remove(destination);
+        entries.TryRemove(destination, out _);
     }
 
     private void CopyMemoria(string source, string destination, Action<GameState>? validateContinuation)
@@ -163,7 +163,7 @@ internal sealed partial class PlayerSaveStore
             GameState candidate = LoadOriginal(temporary);
             validateContinuation?.Invoke(candidate);
             OriginalSavePublication.Publish(temporary, path, overwrite: true, refreshPreview);
-            entries.Remove(path);
+            entries.TryRemove(path, out _);
         }
         finally
         {

@@ -80,7 +80,7 @@ internal sealed partial class PlayerSaveStore
             write(staging, savedAt);
             File.SetLastWriteTimeUtc(staging, savedAt);
             File.Move(staging, path);
-            entries.Remove(path);
+            entries.TryRemove(path, out _);
         }
         finally
         {
@@ -113,7 +113,7 @@ internal sealed partial class PlayerSaveStore
                 if (!IsCompletedPath(file.Path))
                 {
                     File.Delete(file.Path);
-                    entries.Remove(file.Path);
+                    entries.TryRemove(file.Path, out _);
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
