@@ -49,7 +49,8 @@ public enum WaitReason
 
 public sealed partial class EventEngine
 {
-    private static readonly JsonSerializerOptions CheckpointOptions = new() { IncludeFields = true, Converters = { new JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions FieldEyeOptions = new() { IncludeFields = true, Converters = { new JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions CheckpointOptions = new(FieldEyeOptions) { Converters = { new DeferredJsonConverter<NativeFieldEyeProcess>(FieldEyeOptions) } };
     private string programHash = "";
 
     /// <summary>Materializes live host-owned modal state immediately before a checkpoint is captured.</summary>
