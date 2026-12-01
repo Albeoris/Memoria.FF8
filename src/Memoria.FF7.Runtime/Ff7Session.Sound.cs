@@ -10,7 +10,7 @@ public sealed partial class Ff7Session
     {
         if (!nativeSoundDescriptions.TryGetValue(soundId, out Ff7NativeSoundDescription? description))
         {
-            Ff7SoundSample sample = Ff7SoundResources.Read(installation, checked(soundId - 1));
+            Ff7SoundDescription sample = Ff7SoundResources.Describe(installation, checked(soundId - 1));
             description = new(sample.NativeSampleRate, !sample.Loop && sample.CompressedByteLength > 0x20000, sample.Loop);
             nativeSoundDescriptions.Add(soundId, description);
         }

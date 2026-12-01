@@ -58,6 +58,45 @@ public sealed class Ff7SoundResourcesTests
     }
 
     [Fact]
+    public void DescribingASampleDoesNotReadOrMoveItsPayload()
+    {
+        using MemoryStream metadata = new();
+        using (BinaryWriter writer = new(metadata, System.Text.Encoding.UTF8, true))
+        {
+            WriteDescriptor(writer, 4, 0, 0, [1, 2]);
+            WriteDescriptor(writer, 3, 4, 0, []);
+        }
+        metadata.Position = 0;
+        using MemoryStream data = new MetadataOnlySampleData(7) { Position = 2 };
+        Assert.Equal(new Ff7SoundDescription(1, false, 0, 0, 3, 44100), Ff7SoundResources.Describe(metadata, data, 1));
+        Assert.Equal(2, data.Position);
+        Assert.Equal(metadata.Length, metadata.Position);
+
+        metadata.Position = 0;
+        data.SetLength(6);
+        Assert.Throws<InvalidDataException>(() => Ff7SoundResources.Describe(metadata, data, 1));
+        metadata.SetLength(43);
+        metadata.Position = 0;
+        Assert.Throws<InvalidDataException>(() => Ff7SoundResources.Describe(metadata, data, 1));
+    }
+
+    [Fact]
+    public void OddWavePayloadPreservesTheDeclaredLengthAndRiffPad()
+    {
+        using MemoryStream metadata = new();
+        using (BinaryWriter writer = new(metadata, System.Text.Encoding.UTF8, true))
+        {
+            WriteDescriptor(writer, 3, 0, 0, [1, 2]);
+        }
+        metadata.Position = 0;
+        using MemoryStream data = new([3, 4, 5]);
+        Ff7SoundSample sample = Ff7SoundResources.Read(metadata, data, 0);
+        Assert.Equal(52, sample.WaveBytes.Length);
+        Assert.Equal(new byte[] { 1, 2 }, sample.WaveBytes[38..40]);
+        Assert.Equal(new byte[] { 3, 0, 0, 0, 3, 4, 5, 0 }, sample.WaveBytes[^8..]);
+    }
+
+    [Fact]
     public void InstalledOpeningSoundsAndMusicNamesReadWhenConfigured()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
@@ -100,5 +139,11 @@ public sealed class Ff7SoundResourcesTests
         writer.Write((ushort)16);
         writer.Write((ushort)extra.Length);
         writer.Write(extra);
+    }
+    private sealed class MetadataOnlySampleData : MemoryStream
+    {
+        internal MetadataOnlySampleData(int length) => SetLength(length);
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("The metadata reader accessed sample data.");
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("The metadata reader accessed sample data.");
     }
 }

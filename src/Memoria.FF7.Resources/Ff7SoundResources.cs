@@ -2,6 +2,8 @@ using System.Buffers.Binary;
 
 namespace Memoria.FF7.Resources;
 
+public readonly record struct Ff7SoundDescription(int SampleIndex, bool Loop, uint LoopStartPcmByte, uint LoopEndPcmByte, uint CompressedByteLength, int NativeSampleRate);
+
 public sealed record Ff7SoundSample(int SampleIndex, bool Loop, uint LoopStartPcmByte, uint LoopEndPcmByte, byte[] WaveBytes)
 {
     public uint CompressedByteLength { get; init; }
@@ -10,6 +12,24 @@ public sealed record Ff7SoundSample(int SampleIndex, bool Loop, uint LoopStartPc
 
 public static class Ff7SoundResources
 {
+    private const int DescriptorSize = 42;
+    private const int MaximumExtraSize = 4096;
+
+    public static Ff7SoundDescription Describe(Ff7Installation installation, int sampleIndex)
+    {
+        ArgumentNullException.ThrowIfNull(installation);
+        using FileStream format = File.OpenRead(installation.GetRequired(Ff7ResourceRole.SoundIndex).Path);
+        using FileStream data = File.OpenRead(installation.GetRequired(Ff7ResourceRole.SoundData).Path);
+        return Describe(format, data, sampleIndex);
+    }
+
+    public static Ff7SoundDescription Describe(Stream format, Stream data, int sampleIndex)
+    {
+        Span<byte> descriptor = stackalloc byte[DescriptorSize];
+        Span<byte> extra = stackalloc byte[MaximumExtraSize];
+        return ReadDescriptor(format, data, sampleIndex, descriptor, extra).Description;
+    }
+
     public static Ff7SoundSample Read(Ff7Installation installation, int sampleIndex)
     {
         ArgumentNullException.ThrowIfNull(installation);
@@ -20,6 +40,42 @@ public static class Ff7SoundResources
 
     public static Ff7SoundSample Read(Stream format, Stream data, int sampleIndex)
     {
+        Span<byte> descriptor = stackalloc byte[DescriptorSize];
+        Span<byte> extra = stackalloc byte[MaximumExtraSize];
+        (Ff7SoundDescription description, uint offset, int extraSize) = ReadDescriptor(format, data, sampleIndex, descriptor, extra);
+        int sampleLength = (int)description.CompressedByteLength;
+        int formatLength = 18 + extraSize;
+        int dataHeader = 20 + formatLength;
+        int dataOffset = dataHeader + 8;
+        byte[] wave = new byte[dataOffset + sampleLength + (sampleLength & 1)];
+        Span<byte> header = wave.AsSpan(0, dataOffset);
+        "RIFF"u8.CopyTo(header);
+        BinaryPrimitives.WriteInt32LittleEndian(header[4..], wave.Length - 8);
+        "WAVEfmt "u8.CopyTo(header[8..]);
+        BinaryPrimitives.WriteInt32LittleEndian(header[16..], formatLength);
+        descriptor[24..].CopyTo(header[20..]);
+        BinaryPrimitives.WriteUInt16LittleEndian(header[36..], (ushort)extraSize);
+        extra[..extraSize].CopyTo(header[38..]);
+        "data"u8.CopyTo(header[dataHeader..]);
+        BinaryPrimitives.WriteInt32LittleEndian(header[(dataHeader + 4)..], sampleLength);
+        try
+        {
+            data.Position = offset;
+            data.ReadExactly(wave.AsSpan(dataOffset, sampleLength));
+        }
+        catch (EndOfStreamException exception)
+        {
+            throw Truncated(exception);
+        }
+        return new(sampleIndex, description.Loop, description.LoopStartPcmByte, description.LoopEndPcmByte, wave)
+        {
+            CompressedByteLength = description.CompressedByteLength,
+            NativeSampleRate = description.NativeSampleRate
+        };
+    }
+
+    private static (Ff7SoundDescription Description, uint Offset, int ExtraSize) ReadDescriptor(Stream format, Stream data, int sampleIndex, Span<byte> descriptor, Span<byte> extra)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(sampleIndex);
         ArgumentNullException.ThrowIfNull(format);
         ArgumentNullException.ThrowIfNull(data);
@@ -27,7 +83,6 @@ public static class Ff7SoundResources
         {
             throw new ArgumentException("FFVII sound input requires readable metadata and seekable sample data.");
         }
-        Span<byte> descriptor = stackalloc byte[42];
         try
         {
             for (int index = 0; index <= sampleIndex; index++)
@@ -36,12 +91,11 @@ public static class Ff7SoundResources
                 ushort tag = BinaryPrimitives.ReadUInt16LittleEndian(descriptor[24..]);
                 // The native loader consumes cbSize only for Microsoft ADPCM, including while traversing unused entries.
                 int extraSize = tag == 2 ? BinaryPrimitives.ReadUInt16LittleEndian(descriptor[40..]) : 0;
-                if (extraSize > 4096)
+                if (extraSize > MaximumExtraSize)
                 {
                     throw new InvalidDataException("FFVII sound WAVEFORMATEX extra data exceeds its bounded descriptor.");
                 }
-                byte[] extra = new byte[extraSize];
-                format.ReadExactly(extra);
+                format.ReadExactly(extra[..extraSize]);
                 if (index != sampleIndex)
                 {
                     continue;
@@ -57,33 +111,15 @@ public static class Ff7SoundResources
                 {
                     throw new InvalidDataException("FFVII sound descriptor has unsupported encoding or invalid sample/loop bounds.");
                 }
-                data.Position = offset;
-                byte[] compressed = new byte[length];
-                data.ReadExactly(compressed);
-                using MemoryStream wave = new();
-                using BinaryWriter writer = new(wave);
-                int formatSize = 18 + extra.Length;
-                writer.Write("RIFF"u8);
-                writer.Write(checked(20 + formatSize + compressed.Length + (compressed.Length & 1)));
-                writer.Write("WAVEfmt "u8);
-                writer.Write(formatSize);
-                BinaryPrimitives.WriteUInt16LittleEndian(descriptor[40..], checked((ushort)extraSize));
-                writer.Write(descriptor[24..]);
-                writer.Write(extra);
-                writer.Write("data"u8);
-                writer.Write(compressed.Length);
-                writer.Write(compressed);
-                if ((compressed.Length & 1) != 0)
-                {
-                    writer.Write((byte)0);
-                }
-                return new Ff7SoundSample(index, looping != 0, loopStart, loopEnd, wave.ToArray()) { CompressedByteLength = length, NativeSampleRate = (int)rate };
+                return (new(sampleIndex, looping != 0, loopStart, loopEnd, length, (int)rate), offset, extraSize);
             }
         }
         catch (EndOfStreamException exception)
         {
-            throw new InvalidDataException("FFVII sound metadata or data is truncated before the selected sample.", exception);
+            throw Truncated(exception);
         }
         throw new InvalidDataException("FFVII selected sound sample was not read.");
     }
+
+    private static InvalidDataException Truncated(EndOfStreamException exception) => new("FFVII sound metadata or data is truncated before the selected sample.", exception);
 }
