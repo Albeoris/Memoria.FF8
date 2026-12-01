@@ -165,15 +165,22 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Assert.Null(host.GuestAbilityFailure);
         Assert.NotNull(host.Action);
         Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
-        Assert.Equal(1, fixture.Complete(0, 1));
-        warm.Cast(0, "Fire", mask);
-        Assert.Equal(stock - 1, fixture.Stock(fire));
-        Assert.Equal(warm.Stock(fire), fixture.Stock(fire));
-        Assert.Equal(warm.Hp(target), fixture.Hp(target));
+        Assert.True(warm.Host.Submit(0, Ff7BattleCommand.Magic, fire, mask));
+        for (int step = 0; step < 16 && warm.Host.Action is null; step++)
+        {
+            warm.Host.Advance(waitForCommand: true);
+        }
+        Assert.NotNull(warm.Host.Action);
+        // Compare RNG at publication. The later visual duration can change the number of native escape rolls.
         Ff7BattleRngState expectedRandom = warm.Host.Capture().Random;
         Ff7BattleRngState actualRandom = host.Capture().Random;
         Assert.Equal(expectedRandom.Indices, actualRandom.Indices);
         Assert.Equal(expectedRandom, actualRandom with { Indices = expectedRandom.Indices });
+        Assert.Equal(1, fixture.Complete(0, 1));
+        Assert.Equal(1, warm.Complete(0, 1));
+        Assert.Equal(stock - 1, fixture.Stock(fire));
+        Assert.Equal(warm.Stock(fire), fixture.Stock(fire));
+        Assert.Equal(warm.Hp(target), fixture.Hp(target));
     }
 
     [Fact]
