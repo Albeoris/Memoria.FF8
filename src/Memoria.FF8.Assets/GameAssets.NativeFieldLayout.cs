@@ -33,13 +33,6 @@ public sealed partial class GameAssets
         return cursor;
     }
 
-    private int ReadNativeFieldAllocationPrefix(int fieldId)
-    {
-        string name = RequireFieldResourceName(fieldId);
-        string archivePath = $"field/{name}";
-        return ReadNativeFieldAllocationPrefix(name, member => Read(archivePath, member));
-    }
-
     private int ReadNativeFieldAllocationPrefix(string name, Func<string, byte[]> readMember)
     {
         byte[] map = readMember(name + ".map");
@@ -90,14 +83,14 @@ public sealed partial class GameAssets
         return checked(value + 3) & ~3;
     }
 
-    private static int ReadNativeProgramAllocationEnd(byte[] program, int cursor)
+    private static int ReadNativeProgramAllocationEnd(ReadOnlySpan<byte> program, int cursor)
     {
         if (program.Length < 8)
         {
             throw new InvalidDataException("Native field program has no allocation header.");
         }
-        int table = BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(4, 2));
-        int code = BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(6, 2));
+        int table = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(4, 2));
+        int code = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(6, 2));
         int groups = program[0] + program[1] + program[2] + program[3];
         if (table < 8 + 2 * groups || table > short.MaxValue || code > short.MaxValue || code < table + 4 || code > program.Length || (code - table) % 2 != 0 || (program.Length - code) % 4 != 0)
         {
@@ -111,14 +104,14 @@ public sealed partial class GameAssets
         (int First, int Last)[] actors = new (int, int)[program[3]];
         for (int i = 0; i < actors.Length; i++)
         {
-            int group = BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(8 + 2 * (groups - actors.Length + i), 2));
+            int group = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(8 + 2 * (groups - actors.Length + i), 2));
             actors[i] = (group >> 7, (group >> 7) + (group & 127) + 1);
         }
         int copied = 0;
         for (int i = 0; i < pointers - 1; i++)
         {
-            int first = BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(table + 2 * i, 2));
-            int last = BinaryPrimitives.ReadUInt16LittleEndian(program.AsSpan(table + 2 * i + 2, 2)) & 0x7FFF;
+            int first = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(table + 2 * i, 2));
+            int last = BinaryPrimitives.ReadUInt16LittleEndian(program.Slice(table + 2 * i + 2, 2)) & 0x7FFF;
             bool admitted = (first & 0x8000) != 0 || actors.Any(actor => i >= actor.First && i <= actor.Last);
             first &= 0x7FFF;
             if (admitted)

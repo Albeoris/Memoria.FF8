@@ -97,6 +97,35 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     /// <remarks>Supply unwrapped phases across a loop boundary. The terminal frame is exclusive.</remarks>
     public Vector3[] PoseInterpolated(int animationId, float previousFrameNumber, float currentFrameNumber, float blend, Vector3? firstControlRotation = null, float rootTranslationZ = 0, IReadOnlyDictionary<int, Vector3>? skinTranslations = null, int firstFrame = 0, int? terminalFrame = null, bool loop = false)
     {
+        ValidateInterpolation(previousFrameNumber, currentFrameNumber, blend);
+        if (EditableOverride is not null)
+        {
+            return Pose(animationId, float.Lerp(previousFrameNumber, currentFrameNumber, blend), firstControlRotation, rootTranslationZ, skinTranslations);
+        }
+        return TransformVertices(BuildInterpolatedTransforms(animationId, previousFrameNumber, currentFrameNumber, blend, firstControlRotation, rootTranslationZ, firstFrame, terminalFrame, loop), skinTranslations);
+    }
+
+    /// <summary>Writes an original native pose into scratch owned by the immediate presentation consumer.</summary>
+    public void WriteNativePresentationPose(int animationId, float frameNumber, Vector3? firstControlRotation, float rootTranslationZ, IReadOnlyDictionary<int, Vector3>? skinTranslations, FieldAnimationBlend? blend, Span<Matrix4x4> transforms, Span<Vector3> positions)
+    {
+        if (EditableOverride is not null || transforms.Length != Bones.Count || positions.Length != Vertices.Count)
+        {
+            throw new ArgumentException("Native presentation scratch must match the complete original model.");
+        }
+        if (blend is { } sample)
+        {
+            ValidateInterpolation(sample.PreviousFrame, sample.CurrentFrame, sample.Fraction);
+            WriteInterpolatedTransforms(animationId, sample.PreviousFrame, sample.CurrentFrame, sample.Fraction, firstControlRotation, rootTranslationZ, sample.FirstFrame, sample.TerminalFrame, sample.Loop, transforms);
+        }
+        else
+        {
+            WriteTransforms(ReadFrame(animationId, frameNumber), firstControlRotation, rootTranslationZ, transforms);
+        }
+        WriteVertices(transforms, skinTranslations, positions);
+    }
+
+    private static void ValidateInterpolation(float previousFrameNumber, float currentFrameNumber, float blend)
+    {
         if (!float.IsFinite(blend) || blend < 0 || blend > 1)
         {
             throw new ArgumentOutOfRangeException(nameof(blend));
@@ -105,11 +134,6 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         {
             throw new ArgumentOutOfRangeException(nameof(previousFrameNumber));
         }
-        if (EditableOverride is not null)
-        {
-            return Pose(animationId, float.Lerp(previousFrameNumber, currentFrameNumber, blend), firstControlRotation, rootTranslationZ, skinTranslations);
-        }
-        return TransformVertices(BuildInterpolatedTransforms(animationId, previousFrameNumber, currentFrameNumber, blend, firstControlRotation, rootTranslationZ, firstFrame, terminalFrame, loop), skinTranslations);
     }
 
     public int[] GetSpringBoneParents() => EditableOverride is { } edited ? edited.Bones.Select(bone => bone.Parent).ToArray() : Bones.Select(bone => bone.Parent).ToArray();
@@ -148,6 +172,13 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 
     private Matrix4x4[] BuildInterpolatedTransforms(int animationId, float previousFrameNumber, float currentFrameNumber, float blend, Vector3? firstControlRotation, float rootTranslationZ, int firstFrame, int? terminalFrame, bool loop)
     {
+        Matrix4x4[] transforms = new Matrix4x4[Bones.Count];
+        WriteInterpolatedTransforms(animationId, previousFrameNumber, currentFrameNumber, blend, firstControlRotation, rootTranslationZ, firstFrame, terminalFrame, loop, transforms);
+        return transforms;
+    }
+
+    private void WriteInterpolatedTransforms(int animationId, float previousFrameNumber, float currentFrameNumber, float blend, Vector3? firstControlRotation, float rootTranslationZ, int firstFrame, int? terminalFrame, bool loop, Span<Matrix4x4> transforms)
+    {
         if ((uint)animationId >= Animations.Count)
         {
             throw new InvalidDataException($"{Name}: unsupported animation {animationId}.");
@@ -176,16 +207,23 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         }
         if (fraction == 0 || previousIndex == nextIndex)
         {
-            return BuildTransforms(ReadFrame(animationId, previousIndex), firstControlRotation, rootTranslationZ, presentation: true);
+            WriteTransforms(ReadFrame(animationId, previousIndex), firstControlRotation, rootTranslationZ, transforms, presentation: true);
+            return;
         }
         AnimationFrame previousFrame = ReadFrame(animationId, previousIndex);
         AnimationFrame currentFrame = ReadFrame(animationId, nextIndex);
-        return BuildTransforms(previousFrame, firstControlRotation, rootTranslationZ, currentFrame, fraction, presentation: true);
+        WriteTransforms(previousFrame, firstControlRotation, rootTranslationZ, transforms, currentFrame, fraction, presentation: true);
     }
 
     private Vector3[] TransformVertices(Matrix4x4[] transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations)
     {
         Vector3[] positions = new Vector3[Vertices.Count];
+        WriteVertices(transforms, skinTranslations, positions);
+        return positions;
+    }
+
+    private void WriteVertices(ReadOnlySpan<Matrix4x4> transforms, IReadOnlyDictionary<int, Vector3>? skinTranslations, Span<Vector3> positions)
+    {
         for (int i = 0; i < positions.Length; i++)
         {
             ModelVertex vertex = Vertices[i];
@@ -195,7 +233,6 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
                 positions[i] += Vector3.TransformNormal(translation, transforms[vertex.Bone]);
             }
         }
-        return positions;
     }
 
     private int FirstControlBone()
@@ -224,10 +261,16 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
         return BuildTransforms(frame, firstControlRotation, rootTranslationZ);
     }
 
-    private Matrix4x4[] BuildTransforms(AnimationFrame frame, Vector3? firstControlRotation, float rootTranslationZ, AnimationFrame? nextFrame = null, float blend = 0, bool presentation = false)
+    private Matrix4x4[] BuildTransforms(AnimationFrame frame, Vector3? firstControlRotation, float rootTranslationZ)
+    {
+        Matrix4x4[] transforms = new Matrix4x4[Bones.Count];
+        WriteTransforms(frame, firstControlRotation, rootTranslationZ, transforms);
+        return transforms;
+    }
+
+    private void WriteTransforms(AnimationFrame frame, Vector3? firstControlRotation, float rootTranslationZ, Span<Matrix4x4> transforms, AnimationFrame? nextFrame = null, float blend = 0, bool presentation = false)
     {
         int controlBone = firstControlRotation.HasValue ? FirstControlBone() : -1;
-        Matrix4x4[] transforms = new Matrix4x4[Bones.Count];
         for (int bone = 0; bone < transforms.Length; bone++)
         {
             Vector3 angles = bone == controlBone ? firstControlRotation!.Value : frame.Rotations[bone];
@@ -256,7 +299,6 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
                 transforms[bone] = local * transforms[parent];
             }
         }
-        return transforms;
     }
 
     private static Vector3 RootTranslation(AnimationFrame frame, float rootTranslationZ, bool presentation = false)

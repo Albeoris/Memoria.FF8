@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json.Serialization;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -54,7 +55,50 @@ public sealed record NativeBattlePcFramebufferCaptureState([property: JsonRequir
             }
             y = unchecked(y + yStep);
         }
-        return new(pixels.ToImmutableArray());
+        return new(ImmutableCollectionsMarshal.AsImmutableArray(pixels));
+    }
+
+    /// <summary>Quantizes the 256 by 256 pixels already sampled at the native render-tail coordinates.</summary>
+    public NativeBattlePcFramebufferCaptureState CaptureSampledArgb<TPixel>(ReadOnlySpan<TPixel> source, NativeBattlePcFramebufferFormat format, Func<TPixel, uint> readArgb)
+    {
+        Validate();
+        format.Validate();
+        if (source.Length != PixelCount)
+        {
+            throw new InvalidDataException("Native PC tail capture requires all its sampled texels.");
+        }
+        ReadOnlySpan<ushort> previous = Pixels is { } pixels ? pixels.AsSpan() : default;
+        int index = 0;
+        while (index < previous.Length && previous[index] == format.EncodePixel(readArgb(source[index])))
+        {
+            index++;
+        }
+        if (index == PixelCount)
+        {
+            return this;
+        }
+        ushort[] words = new ushort[PixelCount];
+        previous[..index].CopyTo(words);
+        for (; index < words.Length; index++)
+        {
+            words[index] = format.EncodePixel(readArgb(source[index]));
+        }
+        return new(ImmutableCollectionsMarshal.AsImmutableArray(words));
+    }
+
+    /// <summary>Decodes and modulates the retained native words directly into the caller's texture storage.</summary>
+    public void WriteModulated<TPixel>(Span<TPixel> destination, NativeBattlePcFramebufferFormat format, NativeBattlePcFramebufferCaptureMaterial material, uint diffuseArgb, Func<uint, TPixel> convert)
+    {
+        format.Validate();
+        ImmutableArray<ushort> pixels = RequirePixels();
+        if (destination.Length != pixels.Length)
+        {
+            throw new ArgumentException("Native PC capture requires all its decoded texels.", nameof(destination));
+        }
+        for (int index = 0; index < pixels.Length; index++)
+        {
+            destination[index] = convert(material.ModulateSourceArgb(format.DecodePixel(pixels[index]), diffuseArgb));
+        }
     }
 
     public ImmutableArray<uint> DecodeArgb(NativeBattlePcFramebufferCaptureProfile profile)

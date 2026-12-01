@@ -115,6 +115,65 @@ public sealed class NativeBattlePcFramebufferTailRenderingTests
         }
     }
 
+    [Fact]
+    public void GPU_feedback_fuses_both_point_samples_and_keeps_old_words_and_current_texture_separate()
+    {
+        const int width = 383, height = 237;
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        BattleRenderer hardware = new(width, height) { TriangleRenderer = gpu };
+        BattleRenderer portable = new(width, height) { TriangleRenderer = new PortableCaptureBackend(gpu) };
+        NativeBattlePcFramebufferCaptureProfile profile = NativeBattlePcFramebufferCaptureProfile.PrimaryRgba8() with { SurfaceWidth = 317, SurfaceHeight = 229 };
+        NativeBattlePrimitiveCapabilities capabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() with { PcFramebufferCaptureProfile = profile };
+        NativeBattlePrimitiveFrame frame = Frame(true) with { LastPcRenderTail = new(2, new(13, 19, 289, 197)) };
+        hardware.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        var first = GpuTestDevice.Read(gpu.Target);
+        NativeBattlePcFramebufferCaptureState oldWords = hardware.PcFramebufferCapture;
+        portable.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), oldWords.RequirePixels().ToArray());
+        Assert.Equal(GpuTestDevice.Read(gpu.Target), first);
+
+        hardware.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+        Assert.Same(oldWords, hardware.PcFramebufferCapture);
+        Assert.Equal(0, gpu.FrameTextureUploadBytes);
+        var changed = frame with { LastPcRenderTail = new(2, new(7, 11, 280, 203)) };
+        hardware.RenderNativePrimitiveFrame(changed, null, capabilities: capabilities);
+        Assert.NotSame(oldWords, hardware.PcFramebufferCapture);
+        Assert.Equal(256 * 256 * 4, gpu.FrameTextureUploadBytes);
+        NativeBattlePcFramebufferCaptureState newWords = hardware.PcFramebufferCapture;
+        var current = GpuTestDevice.Read(gpu.Target);
+        portable.RenderNativePrimitiveFrame(changed, null, capabilities: capabilities);
+        Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), newWords.RequirePixels().ToArray());
+        Assert.Equal(GpuTestDevice.Read(gpu.Target), current);
+        Assert.Equal(oldWords.RequirePixels().ToArray(), ComputeFirstAgain());
+
+        var reversed = frame with { LastPcRenderTail = new(1, new(316, 228, -317, -228)) };
+        hardware.RenderNativePrimitiveFrame(reversed, null, capabilities: capabilities);
+        var reversePixels = GpuTestDevice.Read(gpu.Target);
+        portable.RenderNativePrimitiveFrame(reversed, null, capabilities: capabilities);
+        Assert.Equal(portable.PcFramebufferCapture.RequirePixels().ToArray(), hardware.PcFramebufferCapture.RequirePixels().ToArray());
+        Assert.Equal(GpuTestDevice.Read(gpu.Target), reversePixels);
+
+        ushort[] ComputeFirstAgain()
+        {
+            portable.RenderNativePrimitiveFrame(frame, null, capabilities: capabilities);
+            return portable.PcFramebufferCapture.RequirePixels().ToArray();
+        }
+    }
+
+    private sealed class PortableCaptureBackend(GpuTriangleRenderer backend) : ITriangleRenderer, IFramebufferCaptureRenderer
+    {
+        public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1) => backend.Begin(width, height, clearColor, clearDepth);
+
+        public void Draw(in TriangleVertex a, in TriangleVertex b, in TriangleVertex c, in TriangleMaterial material) => backend.Draw(a, b, c, material);
+
+        public bool TryCaptureArgb(out uint[] pixels) => backend.TryCaptureArgb(out pixels);
+
+        public bool TryCaptureArgb(int sourceWidth, int sourceHeight, PixelBounds sourceBounds, int destinationWidth, int destinationHeight, out uint[] pixels) => backend.TryCaptureArgb(sourceWidth, sourceHeight, sourceBounds, destinationWidth, destinationHeight, out pixels);
+
+        public void End() => backend.End();
+    }
+
     private static NativeBattlePrimitiveCapabilities Capabilities() => NativeBattlePrimitiveCapabilities.PrimaryRgba8() with { PcFramebufferCaptureProfile = NativeBattlePcFramebufferCaptureProfile.PrimaryRgba8() with { SurfaceWidth = 8, SurfaceHeight = 8 } };
 
     private static NativeBattlePrimitiveFrame Frame(bool tail)

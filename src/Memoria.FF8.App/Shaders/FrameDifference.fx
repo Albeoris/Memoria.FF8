@@ -12,6 +12,7 @@ float2 InverseSize;
 float2 ViewportOrigin;
 float4 CentreBounds;
 float2 CentreDestinationSize;
+float4 CentreNativeViewport;
 #if VULKAN || DIRECTX12
 Texture2D CurrentTexture : register(t0);
 #else
@@ -66,14 +67,33 @@ technique FrameDifference
     }
 }
 
-float4 CentreCapturePixel(float4 position : SV_POSITION) : SV_TARGET0
+float4 SampleCentreCapture(uint2 destination)
 {
-    uint2 destination = (uint2)position.xy;
     uint2 extent = (uint2)CentreBounds.zw;
     uint2 denominator = (uint2)(CentreDestinationSize * 2);
     uint2 source = (uint2)CentreBounds.xy + min(extent - 1, ((destination * 2 + 1) * extent) / denominator);
     float2 uv = ((float2)source + 0.5) * InverseSize;
     return SAMPLE_TEXTURE(CurrentTexture, CurrentSampler, uv);
+}
+
+float4 CentreCapturePixel(float4 position : SV_POSITION) : SV_TARGET0
+{
+    return SampleCentreCapture((uint2)position.xy);
+}
+
+float4 NativePcCapturePixel(float4 position : SV_POSITION) : SV_TARGET0
+{
+    // 56D530 addresses integer native surface pixels by a 16.16 point step.
+    uint2 fixedSample = (uint2)CentreNativeViewport.xy + (uint2)position.xy * (uint2)CentreNativeViewport.zw;
+    return SampleCentreCapture(fixedSample >> 16);
+}
+
+technique NativePcCapture
+{
+    pass Pass0
+    {
+        PixelShader = compile PS_PROFILE NativePcCapturePixel();
+    }
 }
 
 technique CentreCapture

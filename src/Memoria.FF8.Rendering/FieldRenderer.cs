@@ -582,7 +582,7 @@ public sealed partial class FieldRenderer
             return;
         }
         LitActorPose? preparedPose = effectiveLighting is not null ? litActorPoses.GetValueOrDefault(actor.ObjectId) : null;
-        Vector3[] pose = preparedPose?.World ?? ActorPose(model, actor);
+        ReadOnlySpan<Vector3> pose = preparedPose is not null ? preparedPose.World : ActorPose(model, actor, ActorSpringBoneTransforms(model, actor)).Span;
         Matrix4x4 modelToField = actor.ModelToField();
         if (projected.Length < pose.Length)
         {

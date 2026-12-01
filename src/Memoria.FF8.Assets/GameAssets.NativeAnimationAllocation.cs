@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets;
@@ -11,7 +12,18 @@ public sealed partial class GameAssets
     /// <summary>Resolves resource words for ordinary fresh field allocation; retained physical snapshots keep their own existing words.</summary>
     public IReadOnlyList<ushort?> ReadNativeEmptyAnimationTerminals(int fieldId, IReadOnlyList<int> boundModelIds)
     {
-        if (NativeRuntimeProfile is not { IsVerified: true })
+        return ReadNativeEmptyAnimationTerminals(fieldId, null, boundModelIds);
+    }
+
+    /// <summary>Resolves fresh allocation against the selected field's retained original registration inputs.</summary>
+    public IReadOnlyList<ushort?> ReadNativeEmptyAnimationTerminals(FieldAssets field, IReadOnlyList<int> boundModelIds)
+    {
+        return ReadNativeEmptyAnimationTerminals(field.Id, field.NativeRegistration, boundModelIds);
+    }
+
+    private IReadOnlyList<ushort?> ReadNativeEmptyAnimationTerminals(int fieldId, NativeFieldRegistrationResources? registration, IReadOnlyList<int> boundModelIds)
+    {
+        if (NativeRuntimeProfile is not { IsVerified: true } runtime)
         {
             throw UnsupportedRuntime("Native animation allocation requires an authenticated runtime profile.");
         }
@@ -24,9 +36,14 @@ public sealed partial class GameAssets
         {
             throw new InvalidDataException("Native animation allocation requires an actual field archive.");
         }
-        byte[] one = Read($"field/{fieldNames[fieldId]}", "chara.one");
+        if (registration is not null && (registration.FieldId != fieldId || registration.FieldName != fieldNames[fieldId] || registration.ExecutableHash != runtime.ExecutableHash || registration.Loader is null))
+        {
+            throw new InvalidDataException("Native animation allocation requires the selected field registration inputs.");
+        }
+        // The layout reader borrows these immutable bytes for the duration of this calculation.
+        byte[] one = registration is null ? Read($"field/{fieldNames[fieldId]}", "chara.one") : ImmutableCollectionsMarshal.AsArray(registration.One.Data) ?? throw new InvalidDataException("Native animation allocation requires retained ONE bytes.");
         int[] unique = boundModelIds.Where(model => model >= 0).Distinct().ToArray();
-        Dictionary<int, NativeAnimationModelLayout> models = ReadNativeAnimationModelLayouts(one, unique);
+        Dictionary<int, NativeAnimationModelLayout> models = ReadNativeAnimationModelLayouts(one, unique, registration);
         if (boundModelIds.Any(model => model < -1 || model >= 0 && !models.ContainsKey(model)))
         {
             throw new InvalidDataException("Native animation allocation references an absent model.");
@@ -60,8 +77,10 @@ public sealed partial class GameAssets
         }
         // The original loader reads into its scratch slab, relocates that slab
         // to the arena top, then constructs resources and renderer instances.
-        int preModel = ReadNativePreModelCursor(fieldId);
-        NativeFieldRegistrationLayout allocation = NativeFieldRegistrationLayout.ForImage(NativeRuntimeProfile.ExecutableHash, NativeFieldRegistrationEntry.FieldEntry);
+        int preModel = registration?.Loader is { } loader
+            ? checked(ReadNativeProgramAllocationEnd(loader.Program.Data.AsSpan(), loader.AllocationPrefixBytes) + (loader.Colors?.Data.Length ?? 0))
+            : ReadNativePreModelCursor(fieldId);
+        NativeFieldRegistrationLayout allocation = NativeFieldRegistrationLayout.ForImage(runtime.ExecutableHash, NativeFieldRegistrationEntry.FieldEntry);
         int arenaLength = checked((int)(allocation.Limit - allocation.ArenaAddress));
         int relocatedStart = checked((arenaLength - preModel - input) & ~3);
         int output = unique.Sum(model => models[model].ResourceBytes);
@@ -85,7 +104,7 @@ public sealed partial class GameAssets
         return result;
     }
 
-    private Dictionary<int, NativeAnimationModelLayout> ReadNativeAnimationModelLayouts(byte[] one, IReadOnlyList<int> selected)
+    private Dictionary<int, NativeAnimationModelLayout> ReadNativeAnimationModelLayouts(byte[] one, IReadOnlyList<int> selected, NativeFieldRegistrationResources? registration)
     {
         using BinaryReader reader = new(new MemoryStream(one, false));
         int count = checked((int)reader.ReadUInt32());
@@ -139,7 +158,17 @@ public sealed partial class GameAssets
             int animation;
             if ((flag >> 28) == 0xD)
             {
-                main = ReadMainCharacter(name[..4]);
+                string character = name[..4];
+                if (registration is null)
+                {
+                    main = ReadMainCharacter(character);
+                }
+                else
+                {
+                    string member = $"field/main_chr/{character}.mch";
+                    NativeFieldModelSource source = registration.MainCharacters.SingleOrDefault(candidate => candidate.Member.Equals(member, StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Native animation allocation requires the selected main-character member.");
+                    main = ImmutableCollectionsMarshal.AsArray(source.Data) ?? throw new InvalidDataException("Native animation allocation requires retained MCH bytes.");
+                }
                 data = main;
                 int pointer = 0;
                 while (NativeAnimationUInt32(main, pointer) != uint.MaxValue)

@@ -427,7 +427,7 @@ internal sealed partial class GameWorld : IDisposable
             return new NativeFieldSoundTable(table.MemberName, table.Sha256, table.EffectIds);
         };
         Events.AnimationFrameCount = next.GetAnimationFrameCount;
-        Events.ReadNativeEmptyAnimationTerminals = models => assets.ReadNativeEmptyAnimationTerminals(next.Id, models);
+        Events.ReadNativeEmptyAnimationTerminals = models => assets.ReadNativeEmptyAnimationTerminals(next, models);
         Events.ReadNativeEyes = model => (uint)model < next.Models.Count ? next.Models[model].NativeEyes : null;
         Events.ReadNativeModelParts = model => (uint)model < next.Models.Count ? next.Models[model].NativeParts : null;
         Events.ReadNativeModelRegistrationParts = model => (uint)model < next.Models.Count ? next.Models[model].NativeRegistrationParts ?? next.Models[model].NativeParts : null;

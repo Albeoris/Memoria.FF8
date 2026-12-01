@@ -32,27 +32,27 @@
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",
-      "sourceSha256": "f57dae2df40fa91edfce2cf3ed491c3532b8fc279c762ff085c15d999504199b",
+      "sourceSha256": "ea62bf2fce0e607ccddef942d40e35701f43576c142e96d364784acc2212e803",
       "profile": "DirectX_11",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/FrameDifference.mgfxo",
-      "outputSha256": "b694878f6e6476c7c2a0da134c872d62006f8675833193c5f387a17dc8260ea2"
+      "outputSha256": "1fbe264b6673c2efde6b418bc8611977a2b71ae6e2d0ca65f1898cba62aa9255"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",
-      "sourceSha256": "f57dae2df40fa91edfce2cf3ed491c3532b8fc279c762ff085c15d999504199b",
+      "sourceSha256": "ea62bf2fce0e607ccddef942d40e35701f43576c142e96d364784acc2212e803",
       "profile": "DirectX_12",
       "defines": "DIRECTX12=1",
       "output": "src/Memoria.FF8.App/Shaders/FrameDifference.dx12.mgfxo",
-      "outputSha256": "8f75e5bc47ebb791b11845b53e230215bbf40fb446c17905db2730d9d2e2627b"
+      "outputSha256": "1ca4178f8dd06fbf4b514b06fac6d7a416c49ccef578f9a465f30df69b5a0c9e"
     },
     {
       "source": "src/Memoria.FF8.App/Shaders/FrameDifference.fx",
-      "sourceSha256": "f57dae2df40fa91edfce2cf3ed491c3532b8fc279c762ff085c15d999504199b",
+      "sourceSha256": "ea62bf2fce0e607ccddef942d40e35701f43576c142e96d364784acc2212e803",
       "profile": "Vulkan",
       "defines": "",
       "output": "src/Memoria.FF8.App/Shaders/FrameDifference.vulkan.mgfxo",
-      "outputSha256": "6f23a90ba4b6a99848fef66eef69e8318577757e951c05552c3edc72f6300ef8"
+      "outputSha256": "59b5a164c232fc7d94287d68c27b529981683ce80aaec962a597a774634239eb"
     },
     {
       "source": "src/Memoria.FF8.TitleScene/Shaders/TitleScene.fx",

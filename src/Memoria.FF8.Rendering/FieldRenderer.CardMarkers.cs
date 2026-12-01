@@ -25,7 +25,7 @@ public sealed partial class FieldRenderer
             {
                 continue;
             }
-            Vector3[] pose = ActorPose(model, actor);
+            ReadOnlySpan<Vector3> pose = ActorPose(model, actor, ActorSpringBoneTransforms(model, actor)).Span;
             Matrix4x4 rotation = Matrix4x4.CreateRotationZ((actor.Direction + 64) * MathF.Tau / 256);
             ProjectedPoint root = ProjectFieldWorld(new Vector3(actor.X, actor.Y, actor.Z));
             ProjectedPoint head = new(root.X, float.PositiveInfinity, root.Depth);

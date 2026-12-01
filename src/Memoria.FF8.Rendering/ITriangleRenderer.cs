@@ -103,6 +103,12 @@ public interface ILineRenderer
     void DrawLine(in TriangleVertex a, in TriangleVertex b, in TriangleMaterial material);
 }
 
+/// <summary>Optional exact native PC feedback sampling in the active scene.</summary>
+public interface IBattlePcFramebufferCaptureRenderer
+{
+    NativeBattlePcFramebufferCaptureState CaptureBattlePcFramebuffer(NativeBattlePcFramebufferCaptureState previous, NativeBattlePcFramebufferCaptureProfile profile, NativeBattlePcRenderViewport viewport);
+}
+
 /// <summary>Optional readback of the active scene after pending triangles have been submitted.</summary>
 public interface IFramebufferCaptureRenderer
 {

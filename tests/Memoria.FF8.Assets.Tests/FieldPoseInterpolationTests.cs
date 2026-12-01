@@ -98,6 +98,26 @@ public sealed class FieldPoseInterpolationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => model.PoseInterpolated(0, 0, 0, blend));
     }
 
+    [Fact]
+    public void SharedModelWritesDistinctPresentationsIntoCallerScratchAndLeavesPublishedPosesDetached()
+    {
+        FieldModel model = CreateModel(new(Vector3.Zero, [new(0, 0, Degrees(350))]), new(new Vector3(30, 0, 0), [new(0, 0, Degrees(10))])) with { Vertices = [new(Vector3.UnitY, 0, 7)] };
+        Matrix4x4[] bones = new Matrix4x4[model.Bones.Count];
+        Vector3[] scratch = new Vector3[model.Vertices.Count];
+        FieldAnimationBlend first = new(0, 1, 0.25f, Loop: true);
+        FieldAnimationBlend second = new(1, 2, 0.75f, Loop: true);
+        Dictionary<int, Vector3> skin = new() { [7] = new(0, 2, 0) };
+        Vector3[] detached = model.PoseInterpolated(0, 0, 1, 0.25f, rootTranslationZ: 15, skinTranslations: skin, loop: true);
+        model.WriteNativePresentationPose(0, 0, null, 15, skin, first, bones, scratch);
+        Assert.Equal(detached, scratch);
+        model.WriteNativePresentationPose(0, 1, null, -12, null, second, bones, scratch);
+        Assert.Equal(model.PoseInterpolated(0, 1, 2, 0.75f, rootTranslationZ: -12, loop: true), scratch);
+        Assert.NotEqual(detached[0], scratch[0]);
+        model.WriteNativePresentationPose(0, 0.75f, null, 0, null, null, bones, scratch);
+        Assert.Equal(model.Pose(0, 0.75f), scratch);
+        Assert.Equal(model.PoseInterpolated(0, 0, 1, 0.25f, rootTranslationZ: 15, skinTranslations: skin, loop: true), detached);
+    }
+
     private static FieldModel CreateModel(params AnimationFrame[] frames)
     {
         return new("interpolation", [new(-1, 0)], [new(Vector3.UnitY, 0)], [], [], [new(frames)]);

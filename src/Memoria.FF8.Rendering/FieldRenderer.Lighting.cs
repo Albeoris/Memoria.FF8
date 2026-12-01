@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 
@@ -139,9 +140,13 @@ public sealed partial class FieldRenderer
                 continue;
             }
             Matrix4x4[]? springBoneTransforms = ActorSpringBoneTransforms(model, actor);
-            Vector3[] pose = ActorPose(model, actor, springBoneTransforms);
+            ReadOnlyMemory<Vector3> pose = ActorPose(model, actor, springBoneTransforms);
             Matrix4x4 modelToField = actor.ModelToField();
-            Vector3[] world = pose.Select(position => Vector3.Transform(position, modelToField)).ToArray();
+            Vector3[] world = new Vector3[pose.Length];
+            for (int vertex = 0; vertex < world.Length; vertex++)
+            {
+                world[vertex] = Vector3.Transform(pose.Span[vertex], modelToField);
+            }
             if (!normalTopology.TryGetValue(model, out FieldModelNormals? topology))
             {
                 topology = new FieldModelNormals(model, model.Pose(0, 0));
@@ -157,7 +162,8 @@ public sealed partial class FieldRenderer
                 float phase = actor.AnimationBlend is { } blend ? float.Lerp(blend.PreviousFrame, blend.CurrentFrame, blend.Fraction) : actor.AnimationFrame;
                 imported = ModelExchange.PoseNativeNormals(edited, actor.AnimationId, phase / edited.NativeFramesPerSecond);
             }
-            Vector3[][] normals = topology.Pose(pose, imported);
+            MemoryMarshal.TryGetArray(pose, out ArraySegment<Vector3> positions);
+            Vector3[][] normals = topology.Pose(positions, imported);
             foreach (Vector3[] corners in normals)
             {
                 for (int corner = 0; corner < corners.Length; corner++)

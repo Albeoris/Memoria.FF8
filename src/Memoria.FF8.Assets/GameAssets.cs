@@ -253,16 +253,34 @@ public sealed partial class GameAssets : IDisposable
         IReadOnlyList<FieldCamera> cameras = FieldCamera.ReadAll(Read(archivePath, name + ".ca"));
         byte[] information = Read(archivePath, name + ".inf");
         byte[] walkmesh = Read(archivePath, name + ".id");
-        FieldAssets result = new(fieldId, name, Read(archivePath, name + ".jsm"), MsdFile.Read(Read(archivePath, name + ".msd"), NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray(), tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash };
+        byte[] program = Read(archivePath, name + ".jsm");
+        byte[] messages = Read(archivePath, name + ".msd");
+        byte[] encounterRates = Read(archivePath, name + ".rat");
+        byte[] encounterTable = Read(archivePath, name + ".mrt");
+        byte[]? movieMask = information.Length == 676 && information[14] == 1 ? Read(archivePath, name + ".msk") : null;
+        FieldAssets result = new(fieldId, name, program, MsdFile.Read(messages, NativeTextEncoding.CreateField(resources.Source.Language, name)).Texts.ToArray(), tiles, cameras[0], FieldWalkmesh.Read(walkmesh), models) { Cameras = cameras, Information = information.Length == 676 ? FieldInformation.Read(information) : null, WalkmeshHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(walkmesh)), NativeExecutableHash = NativeExecutableHash };
         if (NativeRuntimeProfile is { IsVerified: true } registrationProfile && nativeDirectory.Count == models.Count)
         {
-            result = result with { NativeRegistration = new(fieldId, name, registrationProfile.ExecutableHash, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(result.Jsm)), new($"field/{name}/chara.one", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(one)), one.ToImmutableArray()), nativeDirectory.ToImmutableArray(), nativeMain.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToImmutableArray()) { Loader = ReadNativeFieldRegistrationInputs(fieldId, information, result.Jsm, ReadOptionalFieldColors(() => Read(archivePath, name + ".pcb"))) } };
+            byte[] ReadLayoutMember(string member) => member[name.Length..] switch
+            {
+                ".map" => mapBytes,
+                ".inf" => information,
+                ".id" => walkmesh,
+                ".msd" => messages,
+                ".rat" => encounterRates,
+                ".mrt" => encounterTable,
+                ".msk" when movieMask is not null => movieMask,
+                _ => Read(archivePath, member)
+            };
+            int prefix = ReadNativeFieldAllocationPrefix(name, ReadLayoutMember);
+            NativeFieldRegistrationLoaderInputs loader = ReadNativeFieldRegistrationInputs(fieldId, information, program, ReadOptionalFieldColors(() => Read(archivePath, name + ".pcb")), prefix);
+            result = result with { NativeRegistration = new(fieldId, name, registrationProfile.ExecutableHash, loader.Program.Sha256, new($"field/{name}/chara.one", Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(one)), one.ToImmutableArray()), nativeDirectory.ToImmutableArray(), nativeMain.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Value).ToImmutableArray()) { Loader = loader } };
         }
-        result = result with { RandomEncounters = NativeEncounterTables.ReadField(Read(archivePath, name + ".rat"), Read(archivePath, name + ".mrt")) };
-        if (result.Information?.NativeMovieMaskFlag14 == 1)
+        result = result with { RandomEncounters = NativeEncounterTables.ReadField(encounterRates, encounterTable) };
+        if (movieMask is not null)
         {
             //471010 admits MSK only through the original INF byte14, independently of the selected CA camera.
-            result = result with { MovieMask = FieldMovieMask.Read(Read(archivePath, name + ".msk")) };
+            result = result with { MovieMask = FieldMovieMask.Read(movieMask) };
         }
         return result;
     }

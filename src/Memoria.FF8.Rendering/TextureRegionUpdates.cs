@@ -24,6 +24,13 @@ public sealed class TextureRegionUpdates
         return updates;
     }
 
+    internal void PublishFull(PixelImage image)
+    {
+        regions.Clear();
+        regions.Add(new(0, 0, image.Width, image.Height));
+        Revision++;
+    }
+
     internal void Publish(Span<ulong> dirtyRows)
     {
         // FFVII background slots are aligned to 16-pixel cells; coalesce adjoining
