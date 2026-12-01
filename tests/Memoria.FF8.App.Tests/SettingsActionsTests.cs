@@ -180,6 +180,7 @@ public sealed class SettingsActionsTests
     [InlineData("ru")]
     public void LocalizedFullScreenControlsFitBothSkinsAtOneHundredFiftyPercent(string language)
     {
+        const float boundsTolerance = 0.001f;
         MenuController menus = OpenGraphics();
         menus.ConnectLocalizationText((key, original) => SystemTextCatalog.TranslateCatalogKey(null, key, original, language), () => language);
         menus.PrepareViewport(1280, 720);
@@ -213,10 +214,20 @@ public sealed class SettingsActionsTests
             UiButton zoomButton = Assert.IsType<UiButton>(Find(modal, "settings-model-zoom"));
             UiButton back = Assert.IsType<UiButton>(Find(modal, "settings-modal-back"));
             Assert.Equal(zoom, zoomButton.Text);
-            foreach (UiElement control in new UiElement[] { option, previous, activeValue, next, zoomButton, back })
+            UiRect viewport = modal.Root.Bounds;
+            UiElement[] controls = [option, previous, activeValue, next, zoomButton, back];
+            foreach (UiElement control in controls)
             {
-                Assert.False(control.Bounds.IsEmpty);
-                Assert.Equal(control.Bounds, control.Bounds.Intersect(modal.Root.Bounds));
+                UiRect bounds = control.Bounds;
+                Assert.False(bounds.IsEmpty);
+                Assert.True(bounds.X >= viewport.X - boundsTolerance && bounds.Y >= viewport.Y - boundsTolerance &&
+                    bounds.Right <= viewport.Right + boundsTolerance && bounds.Bottom <= viewport.Bottom + boundsTolerance,
+                    $"{language} {skin}: {control.Id ?? control.GetType().Name} extends outside the viewport");
+            }
+            for (int index = 1; index < controls.Length; index++)
+            {
+                Assert.True(controls[index - 1].Bounds.Right <= controls[index].Bounds.X + boundsTolerance,
+                    $"{language} {skin}: header controls overlap at position {index}");
             }
             foreach (UiButton button in new[] { previous, next, zoomButton, back })
             {
@@ -225,8 +236,6 @@ public sealed class SettingsActionsTests
                 UiSize text = canvas.MeasureText(button.Text, button.FontSize, width, theme.FontFamily);
                 Assert.True(button.Bounds.Height + 1 >= text.Height, $"{language} {skin}: {button.Id} clips its text");
             }
-            Assert.True(previous.Bounds.Right <= activeValue.Bounds.X && activeValue.Bounds.Right <= next.Bounds.X);
-            Assert.True(next.Bounds.Right <= zoomButton.Bounds.X && zoomButton.Bounds.Right <= back.Bounds.X);
             menus.Navigate(MenuInput.Cancel);
         }
     }
