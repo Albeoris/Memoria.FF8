@@ -318,8 +318,8 @@ public static class NativeBattleTextureCopyHistory
             {
                 Map(new(palette.X, palette.Y, palette.Width, palette.Height), newId | PaletteFlag);
             }
-            Dictionary<int, ImmutableArray<NativeBattleTextureOwnedSpan>.Builder> pixelSpans = [];
-            Dictionary<int, ImmutableArray<NativeBattleTextureOwnedSpan>.Builder> paletteSpans = [];
+            Dictionary<int, List<OwnedWordRun>> pixelSpans = [];
+            Dictionary<int, List<OwnedWordRun>> paletteSpans = [];
             for (int row = 0; row < 512; row++)
             {
                 ReadOnlySpan<int> remaining = words.AsSpan(row * 1024, 1024);
@@ -335,7 +335,7 @@ public static class NativeBattleTextureCopyHistory
                     if (id >= 0)
                     {
                         bool isPalette = (id & PaletteFlag) != 0;
-                        AddSpan(isPalette ? paletteSpans : pixelSpans, id & ~PaletteFlag, new(column, row, length, 1));
+                        AddSpan(isPalette ? paletteSpans : pixelSpans, id & ~PaletteFlag, column, row, length);
                     }
                     remaining = remaining[length..];
                     column += length;
@@ -346,7 +346,7 @@ public static class NativeBattleTextureCopyHistory
             {
                 if (owner.OwnerId == newId)
                 {
-                    if (origin is null && owner.PaletteOwnedSpans is not null && !Spans(paletteSpans, owner.OwnerId).IsEmpty)
+                    if (origin is null && owner.PaletteOwnedSpans is not null && paletteSpans.ContainsKey(owner.OwnerId))
                     {
                         result.Add(owner with { Active = false, OwnedSpans = [], PaletteOwnedSpans = Spans(paletteSpans, owner.OwnerId) });
                     }
@@ -410,22 +410,36 @@ public static class NativeBattleTextureCopyHistory
         }
     }
 
-    private static ImmutableArray<NativeBattleTextureOwnedSpan> Spans(Dictionary<int, ImmutableArray<NativeBattleTextureOwnedSpan>.Builder> spans, int ownerId) => spans.TryGetValue(ownerId, out var value) ? value.ToImmutable() : [];
+    private readonly record struct OwnedWordRun(int X, int Y, int WidthWords, int Height);
 
-    private static void AddSpan(Dictionary<int, ImmutableArray<NativeBattleTextureOwnedSpan>.Builder> spans, int ownerId, NativeBattleTextureOwnedSpan span)
+    private static ImmutableArray<NativeBattleTextureOwnedSpan> Spans(Dictionary<int, List<OwnedWordRun>> spans, int ownerId)
     {
         if (!spans.TryGetValue(ownerId, out var owned))
         {
-            owned = ImmutableArray.CreateBuilder<NativeBattleTextureOwnedSpan>();
+            return [];
+        }
+        ImmutableArray<NativeBattleTextureOwnedSpan>.Builder result = ImmutableArray.CreateBuilder<NativeBattleTextureOwnedSpan>(owned.Count);
+        foreach (OwnedWordRun run in owned)
+        {
+            result.Add(new(run.X, run.Y, run.WidthWords, run.Height));
+        }
+        return result.MoveToImmutable();
+    }
+
+    private static void AddSpan(Dictionary<int, List<OwnedWordRun>> spans, int ownerId, int x, int y, int widthWords)
+    {
+        if (!spans.TryGetValue(ownerId, out var owned))
+        {
+            owned = [];
             spans.Add(ownerId, owned);
         }
-        if (owned.Count > 0 && owned[^1] is { } previous && previous.X == span.X && previous.WidthWords == span.WidthWords && previous.Y + previous.Height == span.Y)
+        if (owned.Count > 0 && owned[^1] is { } previous && previous.X == x && previous.WidthWords == widthWords && previous.Y + previous.Height == y)
         {
-            owned[^1] = previous with { Height = previous.Height + span.Height };
+            owned[^1] = previous with { Height = previous.Height + 1 };
         }
         else
         {
-            owned.Add(span);
+            owned.Add(new(x, y, widthWords, 1));
         }
     }
 }
