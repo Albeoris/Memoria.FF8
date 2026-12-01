@@ -35,7 +35,10 @@ sampler TextureSampler = sampler_state
 
 float hash(float2 p)
 {
-    p = frac(p * float2(123.34, 345.45));
+    // Keep the cell offset and scaling separate. Contracting them can round
+    // the same lattice corner differently when reached from adjacent cells.
+    precise float2 scaled = p * float2(123.34, 345.45);
+    p = frac(scaled);
     p += dot(p, p + 34.345);
     return frac(p.x * p.y);
 }
@@ -101,7 +104,8 @@ float2 scene(float2 uv)
 
 float hash3(float3 p)
 {
-    p = frac(p * 0.1031);
+    precise float3 scaled = p * 0.1031;
+    p = frac(scaled);
     p += dot(p, p.yzx + 33.33);
     return frac((p.x + p.y) * p.z);
 }
