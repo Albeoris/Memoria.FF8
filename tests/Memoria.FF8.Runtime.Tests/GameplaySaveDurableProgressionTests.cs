@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 
@@ -22,12 +23,7 @@ public sealed class GameplaySaveDurableProgressionTests
         if (legacy)
         {
             byte[] payload = JsonSerializer.SerializeToUtf8Bytes(document, new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } });
-            using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
-            writer.Write("MFF8GPC1"u8.ToArray());
-            writer.Write(1);
-            writer.Write(payload.Length);
-            writer.Write(System.Security.Cryptography.SHA256.HashData(payload));
-            writer.Write(payload);
+            WriteOriginalContainer(stream, payload);
         }
         else
         {
@@ -41,6 +37,51 @@ public sealed class GameplaySaveDurableProgressionTests
         Assert.Equal(expected, loaded.LastOriginalObservation);
         Assert.Equal(expected, Assert.Single(loaded.PendingOriginalObservations));
         Assert.NotNull(observation.Owner);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("null", null)]
+    [InlineData("""{"Version":1,"Scripts":null,"Scene":null}""", typeof(JsonException))]
+    [InlineData("""{"Version":1,"Scripts":null,"Scene":null,"Actors":null,"Unknown":false}""", typeof(JsonException))]
+    [InlineData("""{"Version":1,"Scripts":null,"Scene":null,"Actors":null}""", typeof(InvalidDataException))]
+    public void Deferred_field_continuation_preserves_optional_and_required_members(string? value, Type? failure)
+    {
+        GameplaySaveComponentDocument document = GameplaySaveComponentDocument.CaptureProgression(State(), Resume());
+        JsonSerializerOptions originalOptions = new()
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            Converters = { new JsonStringEnumConverter(), new ImmutableBytesJsonConverter() }
+        };
+        byte[] expected = JsonSerializer.SerializeToUtf8Bytes(SaveAccountPrivacy.Detach(document), originalOptions);
+        JsonObject json = JsonNode.Parse(expected)!.AsObject();
+        if (value is not null)
+        {
+            json[nameof(GameplaySaveComponentDocument.Progression)]![nameof(GameplaySaveProgression.FieldContinuation)] = JsonNode.Parse(value);
+        }
+        using MemoryStream source = new();
+        WriteOriginalContainer(source, JsonSerializer.SerializeToUtf8Bytes(json));
+        source.Position = 0;
+        if (failure is not null)
+        {
+            Assert.Throws(failure, () => GameplaySaveCodec.Read(source));
+            return;
+        }
+        GameplaySaveComponentDocument loaded = GameplaySaveCodec.Read(source);
+        Assert.Null(loaded.Progression!.FieldContinuation);
+        using MemoryStream rewritten = new();
+        GameplaySaveCodec.Write(rewritten, loaded);
+        Assert.Equal(expected.AsSpan(), rewritten.ToArray().AsSpan(48));
+    }
+
+    private static void WriteOriginalContainer(Stream stream, byte[] payload)
+    {
+        using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
+        writer.Write("MFF8GPC1"u8);
+        writer.Write(1);
+        writer.Write(payload.Length);
+        writer.Write(System.Security.Cryptography.SHA256.HashData(payload));
+        writer.Write(payload);
     }
 
     [Fact]

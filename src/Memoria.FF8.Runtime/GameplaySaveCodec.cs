@@ -11,10 +11,15 @@ public static class GameplaySaveCodec
     private static readonly byte[] Signature = "MFF8GPC1"u8.ToArray();
     private const int ContainerVersion = 1;
     public const int MaximumPayloadBytes = 4 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Options = new()
+    private static readonly JsonSerializerOptions ValueOptions = new()
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         Converters = { new JsonStringEnumConverter(), new ImmutableBytesJsonConverter() }
+    };
+    // World and transfer saves do not need to configure the field continuation contract.
+    private static readonly JsonSerializerOptions Options = new(ValueOptions)
+    {
+        Converters = { new DeferredJsonConverter<GameplaySaveFieldContinuation>(ValueOptions) }
     };
 
     /// <summary>Checks the format marker without consuming a seekable source or validating its contents.</summary>
