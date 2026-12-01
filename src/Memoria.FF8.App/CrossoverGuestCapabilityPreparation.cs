@@ -1,42 +1,71 @@
+using System.Collections.Immutable;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8;
+
+internal readonly record struct CrossoverMenuProbe(int Owner, ushort Ability, ushort Targets, ImmutableArray<ushort> Aliases = default)
+{
+    internal bool Includes(ushort ability) => ability == Ability || !Aliases.IsDefaultOrEmpty && Aliases.Contains(ability);
+    internal bool Includes(CrossoverMenuProbe other) => Includes(other.Ability) || !other.Aliases.IsDefaultOrEmpty && other.Aliases.Any(Includes);
+}
+
+internal readonly record struct CrossoverMenuInterest(int Owner, ImmutableHashSet<ushort>? Options, ushort? Ability, ushort Targets)
+{
+    internal bool Includes(CrossoverMenuProbe probe)
+    {
+        if (probe.Owner != Owner)
+        {
+            return false;
+        }
+        if (Ability is ushort selected)
+        {
+            return probe.Includes(selected) && (Targets & probe.Targets) != 0;
+        }
+        return Options is { } options && (options.Contains(probe.Ability) || !probe.Aliases.IsDefaultOrEmpty && probe.Aliases.Any(options.Contains));
+    }
+}
 
 /// <summary>Runs exact, isolated presentation probes without allowing host updates or drawing to wait on them.</summary>
 internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
 {
+    private const int OpeningProbeLimit = 2;
     private readonly CancellationTokenSource lifetime = new();
-    private readonly SemaphoreSlim available = new(0);
+    private readonly SemaphoreSlim available = new(0, 1);
     private readonly LinkedList<Job> pending = [];
     private readonly HashSet<Job> running = [];
     private readonly Task[] workers;
+    private CrossoverMenuInterest? interest;
+    private bool openingWarmup;
+    private bool parallelOpening;
+    private int openingProbesStarted;
 
-    internal CrossoverGuestCapabilityPreparation(string installation)
+    internal CrossoverGuestCapabilityPreparation(string installation, Func<IResourceSource>? openSource = null)
     {
         int count = Math.Clamp(Environment.ProcessorCount / 4, 1, 3);
         workers = new Task[count];
         for (int index = 0; index < count; index++)
         {
-            workers[index] = Task.Run(() => Run(installation, lifetime.Token));
+            workers[index] = Task.Run(() => Run(installation, openSource, lifetime.Token));
         }
     }
 
-    internal Task<string?> Enqueue(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe, bool urgent = false)
+    internal Task<string?> Enqueue(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe, bool urgent = false, CrossoverMenuProbe? menu = null)
     {
-        Job job = new(key, round, probe) { Urgent = urgent };
+        Job job = new(key, round, probe, menu) { Urgent = urgent };
         lock (pending)
         {
             if (urgent)
             {
                 pending.AddFirst(job);
-                InterruptBackgroundJob();
+                InterruptBackgroundJob(job);
             }
             else
             {
                 pending.AddLast(job);
             }
+            WakeWorker();
         }
-        available.Release();
         return job.Result.Task;
     }
 
@@ -47,12 +76,9 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
             Job? active = running.FirstOrDefault(job => Equals(job.Key, key));
             if (active is not null)
             {
-                if (!active.Urgent && pending.Count != 0)
-                {
-                    available.Release();
-                }
                 active.Urgent = true;
-                InterruptBackgroundJob();
+                InterruptBackgroundJob(active);
+                WakeWorker();
                 return;
             }
             for (LinkedListNode<Job>? node = pending.First; node is not null; node = node.Next)
@@ -62,21 +88,101 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                     node.Value.Urgent = true;
                     pending.Remove(node);
                     pending.AddFirst(node);
-                    InterruptBackgroundJob();
+                    InterruptBackgroundJob(node.Value);
+                    WakeWorker();
                     break;
                 }
             }
         }
     }
 
-    private void InterruptBackgroundJob()
+    internal void SetInterest(CrossoverMenuInterest? current)
     {
-        Job? interrupted = running.FirstOrDefault(job => !job.Urgent && job.Attempt?.IsCancellationRequested == false);
-        interrupted?.Attempt?.Cancel();
+        lock (pending)
+        {
+            if (interest == current)
+            {
+                return;
+            }
+            interest = current;
+            foreach (Job job in pending)
+            {
+                if (!Allows(job))
+                {
+                    job.Urgent = false;
+                }
+            }
+            foreach (Job job in running)
+            {
+                if (!Allows(job))
+                {
+                    job.Urgent = false;
+                    job.Attempt?.Cancel();
+                }
+            }
+            WakeWorker();
+        }
     }
 
-    private async Task Run(string installation, CancellationToken stop)
+    internal void SetOpeningWarmup(bool active, bool intro)
     {
+        lock (pending)
+        {
+            if (openingWarmup != active || parallelOpening != intro)
+            {
+                openingWarmup = active;
+                parallelOpening = intro;
+                WakeWorker();
+            }
+        }
+    }
+
+    private bool Allows(Job job) => job.Menu is not { } menu || interest is not { } scope || scope.Includes(menu);
+
+    // All publications take the queue lock. One signal is sufficient because a worker
+    // taking an eligible job wakes another worker for any remaining eligible work.
+    private void WakeWorker()
+    {
+        if (pending.Count != 0 && available.CurrentCount == 0)
+        {
+            available.Release();
+        }
+    }
+
+    private void InterruptBackgroundJob(Job selected)
+    {
+        if (selected.Menu is { } requested)
+        {
+            foreach (Job job in pending)
+            {
+                if (OtherChoice(job, requested))
+                {
+                    job.Urgent = false;
+                }
+            }
+            foreach (Job job in running)
+            {
+                if (OtherChoice(job, requested))
+                {
+                    job.Urgent = false;
+                }
+            }
+        }
+        foreach (Job job in running)
+        {
+            if (!job.Urgent)
+            {
+                job.Attempt?.Cancel();
+            }
+        }
+
+        static bool OtherChoice(Job job, CrossoverMenuProbe selected) =>
+            job.Menu is { } menu && (menu.Owner != selected.Owner || !menu.Includes(selected));
+    }
+
+    private async Task Run(string installation, Func<IResourceSource>? openSource, CancellationToken stop)
+    {
+        IResourceSource? source = null;
         GameAssets? game = null;
         BattleAssets? battle = null;
         try
@@ -88,16 +194,23 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                 lock (pending)
                 {
                     LinkedListNode<Job>? next = pending.First;
-                    if (next is { Value.Urgent: false } && running.Count != 0)
+                    int speculativeLimit = parallelOpening && interest is null ? OpeningProbeLimit : 1;
+                    bool canSpeculate = (!openingWarmup || openingProbesStarted < OpeningProbeLimit) && running.Count < speculativeLimit && !running.Any(job => job.Urgent);
+                    while (next is not null && (!Allows(next.Value) || !next.Value.Urgent && !canSpeculate))
                     {
-                        next = null;
+                        next = next.Next;
                     }
                     job = next?.Value;
                     if (next is not null && job is not null)
                     {
                         pending.Remove(next);
+                        if (openingWarmup && !job.Urgent)
+                        {
+                            openingProbesStarted++;
+                        }
                         job.Attempt = CancellationTokenSource.CreateLinkedTokenSource(stop, job.Round);
                         running.Add(job);
+                        WakeWorker();
                     }
                 }
                 if (job is null)
@@ -108,8 +221,9 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                 try
                 {
                     job.Attempt!.Token.ThrowIfCancellationRequested();
-                    game ??= new(installation);
-                    battle ??= new(installation);
+                    source ??= openSource?.Invoke() ?? GameDataSourceFactory.Open(installation);
+                    game ??= new(installation, resources: new(source));
+                    battle ??= new(installation, resources: new(source));
                     job.Result.TrySetResult(job.Probe(game, battle, job.Attempt.Token));
                 }
                 catch (OperationCanceledException) when (job.Attempt!.IsCancellationRequested)
@@ -129,7 +243,14 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                         {
                             if (!job.Round.IsCancellationRequested && !stop.IsCancellationRequested)
                             {
-                                pending.AddLast(job);
+                                if (job.Urgent)
+                                {
+                                    pending.AddFirst(job);
+                                }
+                                else
+                                {
+                                    pending.AddLast(job);
+                                }
                             }
                             else
                             {
@@ -138,10 +259,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                         }
                         job.Attempt!.Dispose();
                         job.Attempt = null;
-                        if (pending.Count != 0)
-                        {
-                            available.Release();
-                        }
+                        WakeWorker();
                     }
                 }
             }
@@ -153,6 +271,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         {
             battle?.Dispose();
             game?.Dispose();
+            source?.Dispose();
         }
     }
 
@@ -191,9 +310,10 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         }, TaskScheduler.Default);
     }
 
-    private sealed class Job(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe)
+    private sealed class Job(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe, CrossoverMenuProbe? menu)
     {
         public object Key { get; } = key;
+        public CrossoverMenuProbe? Menu { get; } = menu;
         public CancellationToken Round { get; } = round;
         public Func<GameAssets, BattleAssets, CancellationToken, string?> Probe { get; } = probe;
         public TaskCompletionSource<string?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

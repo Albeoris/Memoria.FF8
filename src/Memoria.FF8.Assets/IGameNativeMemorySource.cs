@@ -25,17 +25,35 @@ public sealed class NativeExecutableMemory : IGameNativeImageSource
     private readonly byte[] executable;
     private readonly PEHeaders headers;
 
-    public NativeExecutableMemory(byte[] executable)
+    public NativeExecutableMemory(byte[] executable) : this(NativeBattleTelemetry.Materialize(1043, executable.AsSpan()), null)
     {
-        this.executable = NativeBattleTelemetry.Materialize(1043, executable.AsSpan());
-        SourceHash = Convert.ToHexString(SHA256.HashData(this.executable));
+    }
+
+    private NativeExecutableMemory(byte[] executable, string? verifiedHash)
+    {
+        this.executable = executable;
+        SourceHash = verifiedHash ?? Convert.ToHexString(SHA256.HashData(executable));
         if (SourceHash != NativeFieldRuntimeProfile.FF8EnExecutableHash)
         {
             throw new NotSupportedException("Native memory requires an authenticated Classic image.");
         }
-        using PEReader reader = new(new MemoryStream(this.executable, false));
+        using PEReader reader = new(new MemoryStream(executable, false));
         headers = reader.PEHeaders;
     }
+
+    internal static (string Hash, NativeExecutableMemory? Image) OpenClassic(FileStream stream)
+    {
+        if (stream.Length > Array.MaxLength)
+        {
+            return (Convert.ToHexString(SHA256.HashData(stream)), null);
+        }
+        byte[] executable = new byte[checked((int)stream.Length)];
+        stream.ReadExactly(executable);
+        string hash = Convert.ToHexString(SHA256.HashData(executable));
+        return (hash, hash == NativeFieldRuntimeProfile.FF8EnExecutableHash ? new(executable, hash) : null);
+    }
+
+    internal Stream OpenImage() => new MemoryStream(executable, false);
 
     public string SourceHash { get; }
     public byte[] Read(uint address, int count) => ReadCore(address, count, false);
@@ -72,20 +90,12 @@ public sealed class NativeExecutableMemory : IGameNativeImageSource
 
 public sealed partial class ClassicGameDataSource : IGameNativeImageSource
 {
-    private NativeExecutableMemory? nativeMemory;
     public string SourceHash => Memory.SourceHash;
     public byte[] Read(uint address, int count) => Memory.Read(address, count);
     public byte[] ReadLoader(uint address, int count) => Memory.ReadLoader(address, count);
     public bool IsExecutableAddress(uint address) => Memory.IsExecutableAddress(address);
     public bool IsWritableRange(uint address, int count) => Memory.IsWritableRange(address, count);
-    private NativeExecutableMemory Memory
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            return nativeMemory ??= new NativeExecutableMemory(ReadAuthenticatedExecutable());
-        }
-    }
+    private NativeExecutableMemory Memory => ReadAuthenticatedImage();
 }
 
 public sealed partial class GameAssets

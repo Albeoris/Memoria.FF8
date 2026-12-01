@@ -40,7 +40,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
     public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null)
     {
         game = new(directory);
-        assets = new(directory);
+        assets = game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(directory, new(classic)) : new(directory);
         try
         {
             Host = host;
@@ -179,11 +179,16 @@ internal sealed class CrossoverMixedBattle : IDisposable
 
     internal void EnableCapabilityPreparation(string installation)
     {
-        capabilityPreparation = new(installation);
+        capabilityPreparation = new(installation, game.Resources.GetSource<ClassicGameDataSource>()?.CaptureIndependentReaderFactory());
         foreach (CrossoverGuestHostActions guest in Guests)
         {
             guest.EnableCapabilityPreparation(capabilityPreparation);
         }
+    }
+
+    internal void SetMenuInterest(CrossoverMenuInterest? interest)
+    {
+        capabilityPreparation?.SetInterest(interest);
     }
 
     internal void PrepareCommandCapabilities()
@@ -192,6 +197,8 @@ internal sealed class CrossoverMixedBattle : IDisposable
         int? ready = Host.Action is null && !processActive ? Host.ReadyPlayer : null;
         int? reserved = Host.GuestDispatchPreparationSlot;
         initialCommandPreparation &= Host.Action is null && !reserved.HasValue && !processActive;
+        bool openingWarmup = initialCommandPreparation && ready is null;
+        capabilityPreparation?.SetOpeningWarmup(openingWarmup, openingWarmup && Host.IntroActive);
         foreach (CrossoverGuestHostActions guest in Guests)
         {
             if (Host.Outcome == Ff7BattleOutcome.Fighting && (guest.ProcessActive || initialCommandPreparation || ready == guest.ActorSlot || reserved == guest.ActorSlot))

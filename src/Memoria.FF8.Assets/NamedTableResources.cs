@@ -1,4 +1,3 @@
-using System.Reflection.PortableExecutable;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets;
@@ -26,14 +25,7 @@ public sealed partial class ClassicGameDataSource
         {
             return null;
         }
-        Lazy<byte[]> bytes = new(() =>
-        {
-            byte[] executable = ReadAuthenticatedExecutable();
-            using PEReader reader = new(new MemoryStream(executable, false));
-            long rva = layout.Address - (long)reader.PEHeaders.PEHeader!.ImageBase;
-            SectionHeader section = reader.PEHeaders.SectionHeaders.Single(section => rva >= section.VirtualAddress && rva + layout.Length <= section.VirtualAddress + section.SizeOfRawData);
-            return executable.AsSpan(checked((int)(rva - section.VirtualAddress + section.PointerToRawData)), layout.Length).ToArray();
-        });
+        Lazy<byte[]> bytes = new(() => ReadAuthenticatedImage().Read(layout.Address, layout.Length));
         return new ResourceContent(key, "bin", 1, $"{Descriptor.Id}:{key}", () =>
         {
             ObjectDisposedException.ThrowIf(disposed, this);

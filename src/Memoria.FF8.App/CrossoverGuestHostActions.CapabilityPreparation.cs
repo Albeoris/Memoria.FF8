@@ -139,23 +139,31 @@ internal sealed partial class CrossoverGuestHostActions
                 return;
             }
             CapturedProbeContext context = current.Capture.Complete();
-            Dictionary<(BattleNativeAction Action, ushort Targets, int SelectedTarget, bool Zombie), (object QueueKey, Task<string?> Proof)> shared = [];
-            foreach (MenuProbe request in current.Requests.OrderByDescending(request => (ActorSlot, AbilityCapabilityKey(request.Ability, request.Target, request.Targets)) == prioritizedCapability))
+            var requests = current.Requests.Select(request => (Request: request, Key: AbilityCapabilityKey(request.Ability, request.Target, request.Targets)))
+                .OrderByDescending(entry => (ActorSlot, entry.Key) == prioritizedCapability);
+            foreach (var group in requests.GroupBy(entry => SharedInputs(entry.Request)))
             {
-                var key = AbilityCapabilityKey(request.Ability, request.Target, request.Targets);
-                bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(request.Target));
-                // Explicit group geometry and a nonsampling contact schedule leave the selected host slot unused.
-                int selected = readForeignGeometry is not null && (request.Action.TargetFlags.GetValueOrDefault() & 2) == 0 ? -1 : request.Target;
-                if (!shared.TryGetValue((request.Action, request.Targets, selected, zombie), out var job))
+                var (request, key) = group.First();
+                object queueKey = (ActorSlot, key);
+                bool urgentlyRequested = Equals(queueKey, prioritizedCapability);
+                ImmutableArray<ushort> aliases = group.Skip(1).Select(entry => entry.Request.Ability).Where(ability => ability != request.Ability).Distinct().ToImmutableArray();
+                CrossoverMenuProbe menu = new(ActorSlot, request.Ability, request.Targets, aliases);
+                bool zombie = group.Key.Zombie;
+                Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, assets, stop) => context.ProbeMenu(game, assets, request, zombie, stop), urgentlyRequested, menu);
+                foreach (var entry in group)
                 {
-                    object queueKey = (ActorSlot, key);
-                    bool urgent = Equals(queueKey, prioritizedCapability);
-                    job = (queueKey, capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, assets, stop) => context.ProbeMenu(game, assets, request, zombie, stop), urgent));
-                    shared.Add((request.Action, request.Targets, selected, zombie), job);
+                    current.Results.Add((entry.Key, queueKey, proof));
                 }
-                current.Results.Add((key, job.QueueKey, job.Proof));
             }
             current.Enqueued = true;
+        }
+
+        (BattleNativeAction Action, ushort Targets, int SelectedTarget, bool Zombie) SharedInputs(MenuProbe request)
+        {
+            bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(request.Target));
+            // Explicit group geometry and a nonsampling contact schedule leave the selected host slot unused.
+            int selected = readForeignGeometry is not null && (request.Action.TargetFlags.GetValueOrDefault() & 2) == 0 ? -1 : request.Target;
+            return (request.Action, request.Targets, selected, zombie);
         }
         for (int index = current.Results.Count - 1; index >= 0; index--)
         {

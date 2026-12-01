@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
@@ -7,19 +6,87 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class ClassicGameDataSource : IGameRuntimeSource
 {
-    private static readonly ConcurrentDictionary<(string Path, long Length, long ModifiedTicks), string> ExecutableHashes = new();
+    private sealed class ClassicExecutableGeneration(string path)
+    {
+        private readonly object gate = new();
+        private bool hashRead;
+        private string? hash;
+        private NativeExecutableMemory? image;
+
+        internal string? Hash
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (!hashRead)
+                    {
+                        using FileStream? stream = Open();
+                        hash = stream is null ? null : Convert.ToHexString(SHA256.HashData(stream));
+                        hashRead = true;
+                    }
+                    return hash;
+                }
+            }
+        }
+
+        internal NativeExecutableMemory Read()
+        {
+            lock (gate)
+            {
+                if (image is not null)
+                {
+                    return image;
+                }
+                if (hashRead && hash != NativeFieldRuntimeProfile.FF8EnExecutableHash)
+                {
+                    if (hash is null)
+                    {
+                        throw new FileNotFoundException("The selected Classic executable is missing.", path);
+                    }
+                    throw new NotSupportedException("Executable resources require an authenticated Classic source image.");
+                }
+                using FileStream? stream = Open();
+                if (stream is null)
+                {
+                    hashRead = true;
+                    throw new FileNotFoundException("The selected Classic executable is missing.", path);
+                }
+                var selected = NativeExecutableMemory.OpenClassic(stream);
+                if (hashRead && selected.Hash != hash)
+                {
+                    throw new NotSupportedException("The Classic executable changed after source verification. Select the installation again.");
+                }
+                hash = selected.Hash;
+                hashRead = true;
+                image = selected.Image;
+                return image ?? throw new NotSupportedException("Executable resources require an authenticated Classic source image.");
+            }
+        }
+
+        private FileStream? Open()
+        {
+            try
+            {
+                return File.OpenRead(path);
+            }
+            catch (FileNotFoundException)
+            {
+                return null;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return null;
+            }
+        }
+    }
 
     public string? NativeExecutableHash
     {
         get
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            FileInfo file = new(Path.Combine(gameDirectory, "FF8_EN.exe"));
-            return file.Exists ? ExecutableHashes.GetOrAdd((file.FullName, file.Length, file.LastWriteTimeUtc.Ticks), identity =>
-            {
-                using FileStream stream = File.OpenRead(identity.Path);
-                return Convert.ToHexString(SHA256.HashData(stream));
-            }) : null;
+            return executable.Hash;
         }
     }
 
@@ -48,17 +115,12 @@ public sealed partial class ClassicGameDataSource : IGameRuntimeSource
         {
             throw new NotImplementedException($"Classic runtime resource '{key}' is not implemented.");
         }
-        return new ResourceContent(key, "exe", 1, $"{Descriptor.Id}:{key}", () => new MemoryStream(ReadAuthenticatedExecutable(), false));
+        return new ResourceContent(key, "exe", 1, $"{Descriptor.Id}:{key}", () => ReadAuthenticatedImage().OpenImage());
     }
 
-    private byte[] ReadAuthenticatedExecutable()
+    private NativeExecutableMemory ReadAuthenticatedImage()
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        byte[] image = File.ReadAllBytes(Path.Combine(gameDirectory, "FF8_EN.exe"));
-        if (Convert.ToHexString(SHA256.HashData(image)) != NativeFieldRuntimeProfile.FF8EnExecutableHash)
-        {
-            throw new NotSupportedException("Executable resources require an authenticated Classic source image.");
-        }
-        return image;
+        return executable.Read();
     }
 }

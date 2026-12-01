@@ -8,14 +8,29 @@ namespace Memoria.FF8.Assets;
 public sealed partial class ClassicGameDataSource : IResourceSource, IGameArchiveSource, IGameFileSource, IGameArchiveMetadata
 {
     private readonly string gameDirectory;
+    private readonly ClassicExecutableGeneration executable;
     private readonly object archiveGate = new();
     private readonly GameArchiveCache archives = new();
     private readonly Dictionary<string, ResourceContent?> catalog = new(StringComparer.OrdinalIgnoreCase);
     private bool disposed;
 
-    public ClassicGameDataSource(string gameDirectory)
+    public ClassicGameDataSource(string gameDirectory) : this(Path.GetFullPath(gameDirectory), null)
     {
-        this.gameDirectory = Path.GetFullPath(gameDirectory);
+    }
+
+    private ClassicGameDataSource(string gameDirectory, ClassicExecutableGeneration? executable)
+    {
+        this.gameDirectory = gameDirectory;
+        this.executable = executable ?? new(Path.Combine(gameDirectory, "FF8_EN.exe"));
+    }
+
+    /// <summary>Creates independent archive readers for this selection with the same authenticated native image.</summary>
+    public Func<IResourceSource> CaptureIndependentReaderFactory()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        string directory = gameDirectory;
+        ClassicExecutableGeneration generation = executable;
+        return () => new ClassicGameDataSource(directory, generation);
     }
 
     public ResourceSourceDescriptor Descriptor { get; } = new("classic", GameDataEdition.Classic, ["classic-world-texl", "classic-world-road-region", "classic-world-water-region", "classic-field-tile", "classic-model", "classic-battle", "demaster-card-artwork", "native-battle-stage-page", "native-battle-model-sheet", "native-field-background-page", "classic-ffnx", "demaster-content-upload"]);

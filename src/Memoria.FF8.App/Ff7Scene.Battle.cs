@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -41,6 +42,8 @@ internal sealed partial class Ff7Scene
     internal IReadOnlyList<BattlePointerRow> BattlePointerRows => battlePointerRows;
     internal bool BattleTargetConfirmationPending => deferredBattleConfirmation is not null;
     internal string? BattleCommandRejectionReason => unavailableBattleCommand?.UnsupportedReason;
+    private Ff7BattleCommandOption[]? guestCapabilityPage;
+    private ImmutableHashSet<ushort>? guestCapabilityOptions;
     private bool pendingLimitConfirm;
     private BattleSmartAttackPreview? displayedGuestSmartPreview;
 
@@ -55,6 +58,7 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session!;
         EnsureMixedBattle(battle);
+        mixedCombat?.SetMenuInterest(ReadGuestMenuInterest(battle));
         mixedCombat?.PrepareCommandCapabilities();
         if (TryAdvanceAutoPlayBattle(gameTime, battle))
         {
@@ -292,6 +296,7 @@ internal sealed partial class Ff7Scene
                 selectedBattleCommand = null;
                 return;
             }
+            selectedBattleCommand = current;
             SynchronizeGuestMagicSelection(battle, owner, current);
             if (current.GroupUses > 0 && semanticInput.MenuPage != 0)
             {
@@ -315,15 +320,7 @@ internal sealed partial class Ff7Scene
                 battle.PrioritizeGuestTargetCapability(owner, current.Command, current.Argument, targetSlot);
             }
             bool useAll = battleTargetGroup && current.GroupUses > 0;
-            ushort mask = (ushort)(1 << targetSlot);
-            if (useAll || !current.SelectSingle)
-            {
-                mask = current.CandidateTargets ?? current.ValidTargets;
-                if (!current.AllTargets)
-                {
-                    mask &= (ushort)(targetSlot < 3 ? 15 : 0x3F0);
-                }
-            }
+            ushort mask = SelectedBattleTargetMask(current, targetSlot, useAll);
             DeferredBattleConfirmation? waiting = deferredBattleConfirmation;
             if (waiting is not null && !waiting.Matches(battle, owner, current, target, mask, useAll, targets))
             {
@@ -445,7 +442,7 @@ internal sealed partial class Ff7Scene
         if (pointerCategory >= 0 || validCategory && semanticInput.Confirm)
         {
             var category = selectedGroup.Category;
-            if (category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon || category.Command == Ff7BattleCommand.Limit && selectedGroup.Options.Length > 1)
+            if (selectedGroup.OpensSubmenu)
             {
                 battleCommandPage = category;
                 highlightedBattleArgument = PresentationPreferences.CursorMemory ? battleCursor.Selection(BattleCursorActor(battle, owner), category)?.Action : null;
@@ -463,6 +460,50 @@ internal sealed partial class Ff7Scene
         }
     }
 
+    private CrossoverMenuInterest? ReadGuestMenuInterest(Ff7BattleSession battle)
+    {
+        if (battle.ReadyPlayer is not int owner || autoPlay is { Running: true, Paused: false })
+        {
+            return null;
+        }
+        if (unavailableBattleCommand is not null || mixedCombat?.GuestAt(owner) is null)
+        {
+            return new(owner, null, null, 0);
+        }
+        if (selectedBattleCommand is { } selected)
+        {
+            ushort mask = highlightedBattleTarget is { Slot: int slot }
+                ? SelectedBattleTargetMask(selected, slot, battleTargetGroup && selected.GroupUses > 0)
+                : selected.CandidateTargets ?? selected.ValidTargets;
+            return new(owner, null, GuestCapabilityAbility(selected), mask);
+        }
+        BattleMenuView menu = ReadBattleMenu(battle, owner);
+        if (battleCommandPage is { } page)
+        {
+            Ff7BattleCommandOption[] options = menu.OptionsFor(page);
+            if (!ReferenceEquals(options, guestCapabilityPage))
+            {
+                guestCapabilityPage = options;
+                guestCapabilityOptions = options.Select(GuestCapabilityAbility).ToImmutableHashSet();
+            }
+            return new(owner, guestCapabilityOptions, null, 0);
+        }
+        return new(owner, menu.RootCapabilities, null, 0);
+    }
+
+    private static ushort GuestCapabilityAbility(Ff7BattleCommandOption option) =>
+        option.Command == Ff7BattleCommand.Item ? CrossoverGuestAbilityCatalog.Key(4, option.Argument) : option.Argument;
+
+    private static ushort SelectedBattleTargetMask(Ff7BattleCommandOption option, int targetSlot, bool useAll)
+    {
+        if (!useAll && option.SelectSingle)
+        {
+            return (ushort)(1 << targetSlot);
+        }
+        ushort mask = option.CandidateTargets ?? option.ValidTargets;
+        return option.AllTargets ? mask : (ushort)(mask & (targetSlot < 3 ? 15 : 0x3F0));
+    }
+
     private BattleMenuView ReadBattleMenu(Ff7BattleSession battle, int owner)
     {
         IReadOnlyList<Ff7BattleCommandOption> options = battle.PlayerMenuCommands(owner);
@@ -475,8 +516,10 @@ internal sealed partial class Ff7Scene
 
     private sealed class BattleMenuView(IReadOnlyList<Ff7BattleCommandOption> options)
     {
+        private ImmutableHashSet<ushort>? rootCapabilities;
         public IReadOnlyList<Ff7BattleCommandOption> Options { get; } = options;
         public BattleMenuGroup[] Groups { get; } = options.GroupBy(BattleCategory).Select(group => new BattleMenuGroup(group.Key, group.ToArray())).ToArray();
+        public ImmutableHashSet<ushort> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).Select(group => GuestCapabilityAbility(group.Options[0])).ToImmutableHashSet();
 
         public Ff7BattleCommandOption[] OptionsFor((Ff7BattleCommand Command, string Name) category)
         {
@@ -491,7 +534,10 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private readonly record struct BattleMenuGroup((Ff7BattleCommand Command, string Name) Category, Ff7BattleCommandOption[] Options);
+    private readonly record struct BattleMenuGroup((Ff7BattleCommand Command, string Name) Category, Ff7BattleCommandOption[] Options)
+    {
+        public bool OpensSubmenu => Category.Command is Ff7BattleCommand.Magic or Ff7BattleCommand.Item or Ff7BattleCommand.Summon || Category.Command == Ff7BattleCommand.Limit && Options.Length > 1;
+    }
 
     private static (Ff7BattleCommand Command, string Name) BattleCategory(Ff7BattleCommandOption option)
     {

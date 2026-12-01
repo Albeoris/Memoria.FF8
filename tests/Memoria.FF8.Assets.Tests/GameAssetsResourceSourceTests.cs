@@ -105,6 +105,68 @@ public sealed class GameAssetsResourceSourceTests
     }
 
     [Fact]
+    public async Task Installed_classic_generation_shares_concurrent_mapping_and_isolates_a_replaced_selection()
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(installed) && Directory.Exists(installed), "Select the original Classic installation.");
+        string directory = Directory.CreateTempSubdirectory("ff8-native-generation-").FullName;
+        try
+        {
+            string path = Path.Combine(directory, "FF8_EN.exe");
+            File.Copy(Path.Combine(installed!, "FF8_EN.exe"), path);
+            Func<IResourceSource> openSibling;
+            byte[] expected;
+            using (ClassicGameDataSource selected = new(directory))
+            {
+                openSibling = selected.CaptureIndependentReaderFactory();
+                using IResourceSource first = openSibling();
+                using IResourceSource second = openSibling();
+                Assert.NotSame(first, second);
+                CancellationToken stop = TestContext.Current.CancellationToken;
+                Task<byte[]> addressRead = Task.Run(() => ((IGameNativeMemorySource)first).Read(0xB80A18, 256), stop);
+                Task<byte[]> tableRead = Task.Run(() =>
+                {
+                    using Stream stream = second.Find(new("tables/field-random"))!.OpenRead();
+                    Assert.False(stream.CanWrite);
+                    byte[] data = new byte[256];
+                    stream.ReadExactly(data);
+                    return data;
+                }, stop);
+                expected = await addressRead;
+                Assert.Equal(expected, await tableRead);
+                ResourceKey fieldRandom = new("tables/field-random");
+                byte[] overrideBytes = expected.Select(value => (byte)(value ^ 0xFF)).ToArray();
+                ResourceService selectedResources = new(second);
+                selectedResources.Prepare(null, encodedResources: [new(fieldRandom, "bin", 1, "test", overrideBytes)]).Commit();
+                Assert.Equal(overrideBytes, selectedResources.Read(fieldRandom));
+                Assert.Equal(expected, new ResourceService(first).Read(fieldRandom));
+                Assert.Equal(expected, GameDataResources.ReadNativeMemory(selectedResources).Read(0xB80A18, 256));
+                Assert.Equal(Memoria.FF8.Runtime.NativeFieldRuntimeProfile.FF8EnExecutableHash, selected.SourceHash);
+            }
+
+            using ClassicGameDataSource hashOnly = new(directory);
+            Assert.Equal(Memoria.FF8.Runtime.NativeFieldRuntimeProfile.FF8EnExecutableHash, hashOnly.NativeExecutableHash);
+            using (ClassicGameDataSource promoted = new(directory))
+            {
+                Assert.Equal(hashOnly.NativeExecutableHash, promoted.NativeExecutableHash);
+                Assert.Equal(expected, promoted.Read(0xB80A18, 256));
+            }
+            File.WriteAllBytes(path, [0x4D, 0x5A, 0x00, 0x00]);
+            Assert.Contains("changed after source verification", Assert.Throws<NotSupportedException>(() => hashOnly.Read(0xB80A18, 256)).Message);
+            using IResourceSource sibling = openSibling();
+            Assert.Equal(expected, ((IGameNativeMemorySource)sibling).Read(0xB80A18, 256));
+            using ClassicGameDataSource replacement = new(directory);
+            Assert.Null(replacement.NativeRuntimeProfile);
+            Assert.Throws<NotSupportedException>(() => replacement.Read(0xB80A18, 256));
+            Assert.Throws<NotSupportedException>(() => replacement.Find(new("runtime/native-executable"))!.OpenRead());
+        }
+        finally
+        {
+            Directory.Delete(directory, true);
+        }
+    }
+
+    [Fact]
     public void MovieLookupUsesSourceFilesAndSkipsMissingPreferredSuffix()
     {
         string movie = Path.Combine(Path.GetTempPath(), "ff8-source-movie-" + Guid.NewGuid().ToString("N") + ".bik");

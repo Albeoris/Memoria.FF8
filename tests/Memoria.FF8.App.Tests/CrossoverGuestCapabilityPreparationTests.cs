@@ -41,6 +41,70 @@ public sealed class CrossoverGuestCapabilityPreparationTests
     }
 
     [Fact]
+    public async Task Hover_borrows_only_the_selected_target_proof_and_reopening_the_page_resumes_other_jobs()
+    {
+        string installation = TestResources.GameDirectory;
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        using CancellationTokenSource round = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using CrossoverGuestCapabilityPreparation work = new(installation);
+        TimeSpan limit = TimeSpan.FromSeconds(15);
+        TaskCompletionSource backgroundStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource backgroundInterrupted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        int attempts = 0;
+        Task<string?> background = work.Enqueue("other-ability", round.Token, (_, _, token) =>
+        {
+            if (Interlocked.Increment(ref attempts) == 1)
+            {
+                backgroundStarted.TrySetResult();
+                token.WaitHandle.WaitOne();
+                backgroundInterrupted.TrySetResult();
+                token.ThrowIfCancellationRequested();
+            }
+            return "retained work";
+        }, menu: new(0, 2, 1 << 4));
+        await backgroundStarted.Task.WaitAsync(limit, stop);
+
+        work.SetInterest(new(0, null, 1, 1 << 4));
+        Task<string?> otherTarget = work.Enqueue("other-target", round.Token, (_, _, _) => "other target", menu: new(0, 1, 1 << 5));
+        Task<string?> selection = work.Enqueue("selected", round.Token, (_, _, _) => "selected target", urgent: true, menu: new(0, 3, 1 << 4, [1]));
+        Assert.Equal("selected target", await selection.WaitAsync(limit, stop));
+        await backgroundInterrupted.Task.WaitAsync(limit, stop);
+        Assert.False(otherTarget.IsCompleted);
+        Assert.False(background.IsCompleted);
+
+        Task<string?> exact = work.Enqueue("authoritative", round.Token, (_, _, _) => "authoritative result", urgent: true);
+        Assert.Equal("authoritative result", await exact.WaitAsync(limit, stop));
+        work.SetInterest(null);
+        Assert.Equal("other target", await otherTarget.WaitAsync(limit, stop));
+        Assert.Equal("retained work", await background.WaitAsync(limit, stop));
+        Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public async Task Opening_probes_do_not_refill_until_a_command_owner_is_ready()
+    {
+        string installation = TestResources.GameDirectory;
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        using CancellationTokenSource round = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        using CrossoverGuestCapabilityPreparation work = new(installation);
+        TimeSpan limit = TimeSpan.FromSeconds(15);
+        work.SetOpeningWarmup(active: true, intro: true);
+        Task<string?> first = work.Enqueue("first opening probe", round.Token, (_, _, _) => "first");
+        Task<string?> second = work.Enqueue("second opening probe", round.Token, (_, _, _) => "second");
+        Assert.Equal("first", await first.WaitAsync(limit, stop));
+        Assert.Equal("second", await second.WaitAsync(limit, stop));
+
+        work.SetOpeningWarmup(active: true, intro: false);
+        Task<string?> postponed = work.Enqueue("postponed", round.Token, (_, _, _) => "postponed");
+        Task<string?> exact = work.Enqueue("exact check", round.Token, (_, _, _) => "exact", urgent: true);
+        Assert.Equal("exact", await exact.WaitAsync(limit, stop));
+        Assert.False(postponed.IsCompleted);
+
+        work.SetOpeningWarmup(active: false, intro: false);
+        Assert.Equal("postponed", await postponed.WaitAsync(limit, stop));
+    }
+
+    [Fact]
     public async Task Original_potion_is_admitted_and_consumed_once_with_worker_preparation()
     {
         string? ff7Root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
