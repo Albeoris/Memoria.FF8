@@ -25,14 +25,9 @@ public static partial class Ff7FieldEventCoverageCatalog
             string reason = empty ? "This native party talk callback immediately returns." : entity == 9 ? "Direct talk at the current closed-counter placement remains an unproved physical frontier; matching counter text alone does not establish equivalent animation, control or wait behavior." : entity == 10 ? "The native layout keeps the older tailor hidden at this current epoch." : "The available native customer conversation requires physical acceptance and its owned return.";
             events.Add(new($"actor:{entity}:script:1", entity, 1, $"{entry:X4}:{actor?.Model ?? -1}:{actor?.TalkEnabled ?? false}:{actor?.Visible ?? false}:{state}", kind, reason));
         }
-        foreach (int entity in new[] { 2, 3 })
+        foreach (LineCallback callback in ReadLineCallbacks(session, new int[] { 2, 3 }))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[script];
-                bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-                events.Add(new($"line:{entity}:script:{script}", entity, script, $"{entry:X4}:{state}", empty ? Ff7FieldEventCoverageKind.Empty : entity == 2 ? Ff7FieldEventCoverageKind.Automatic : Ff7FieldEventCoverageKind.Inactive, empty ? "This native boutique contact callback immediately returns." : entity == 2 ? "The counter touch checks actual Confirm before requesting its owned conversation; an empty touch return does not complete that conversation." : "The fitting-room crossing is disabled by the current native wardrobe prerequisites."));
-            }
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : callback.Entity == 2 ? Ff7FieldEventCoverageKind.Automatic : Ff7FieldEventCoverageKind.Inactive, callback.Empty ? "This native boutique contact callback immediately returns." : callback.Entity == 2 ? "The counter touch checks actual Confirm before requesting its owned conversation; an empty touch return does not complete that conversation." : "The fitting-room crossing is disabled by the current native wardrobe prerequisites.", $"{callback.Entry:X4}:{state}"));
         }
         events.Add(new("conditional:9:script:15", 9, 15, "0DAF:counter:188", Ff7FieldEventCoverageKind.Conditional, "Physically use the current boutique counter and require its actual child-owned informational return."));
         events.Add(new("automatic:0:script:0", 0, 0, "0384:188", Ff7FieldEventCoverageKind.Automatic, "The native director selects the party and requests its layout state and actor placements."));

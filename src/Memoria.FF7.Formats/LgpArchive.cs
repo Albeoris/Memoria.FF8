@@ -13,10 +13,12 @@ public sealed record LgpEntry(int Index, string Name, string ConflictPath, long 
 
 public sealed class LgpArchive : IDisposable
 {
+    private static readonly IReadOnlyList<LgpEntry> NoEntries = Array.AsReadOnly<LgpEntry>([]);
     private readonly Stream source;
     private readonly bool leaveOpen;
     private readonly object sync = new();
     private readonly string? lockedPath;
+    private readonly DirectoryCatalog catalog;
     private bool disposed;
 
     public LgpArchive(Stream source, bool leaveOpen = false, int maximumEntries = 1_000_000)
@@ -24,7 +26,7 @@ public sealed class LgpArchive : IDisposable
     {
     }
 
-    private LgpArchive(Stream source, bool leaveOpen, int maximumEntries, string? lockedPath, IReadOnlyList<LgpEntry>? catalog)
+    private LgpArchive(Stream source, bool leaveOpen, int maximumEntries, string? lockedPath, DirectoryCatalog? catalog)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumEntries);
@@ -37,7 +39,7 @@ public sealed class LgpArchive : IDisposable
         this.lockedPath = lockedPath;
         try
         {
-            Entries = catalog ?? ReadDirectory(maximumEntries);
+            this.catalog = catalog ?? new DirectoryCatalog(ReadDirectory(maximumEntries));
         }
         catch
         {
@@ -49,7 +51,7 @@ public sealed class LgpArchive : IDisposable
         }
     }
 
-    public IReadOnlyList<LgpEntry> Entries { get; }
+    public IReadOnlyList<LgpEntry> Entries => catalog.Entries;
 
     public static LgpArchive Open(string path, int maximumEntries = 1_000_000)
     {
@@ -78,7 +80,7 @@ public sealed class LgpArchive : IDisposable
                 {
                     throw new InvalidDataException("The independent LGP reader does not match its validated source catalog.");
                 }
-                return new LgpArchive(reader, false, Entries.Count, lockedPath, Entries);
+                return new LgpArchive(reader, false, Entries.Count, lockedPath, catalog);
             }
             catch
             {
@@ -119,8 +121,18 @@ public sealed class LgpArchive : IDisposable
     public IReadOnlyList<LgpEntry> Find(string fullPath)
     {
         ArgumentNullException.ThrowIfNull(fullPath);
-        string normalized = fullPath.Replace('\\', '/');
-        return Array.AsReadOnly(Entries.Where(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.FullPath, normalized)).ToArray());
+        return catalog.Find(fullPath.Replace('\\', '/'));
+    }
+
+    private sealed class DirectoryCatalog(IReadOnlyList<LgpEntry> entries)
+    {
+        private readonly Lazy<Dictionary<string, IReadOnlyList<LgpEntry>>> byPath = new(() => entries
+            .GroupBy(entry => entry.FullPath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<LgpEntry>)Array.AsReadOnly(group.ToArray()), StringComparer.OrdinalIgnoreCase));
+
+        internal IReadOnlyList<LgpEntry> Entries { get; } = entries;
+
+        internal IReadOnlyList<LgpEntry> Find(string path) => byPath.Value.TryGetValue(path, out IReadOnlyList<LgpEntry>? matches) ? matches : NoEntries;
     }
 
     public byte[] ReadEntry(LgpEntry entry, int maximumBytes = 64 * 1024 * 1024)

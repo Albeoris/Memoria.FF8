@@ -48,14 +48,12 @@ public static partial class Ff7FieldEventCoverageCatalog
             events.Add(new($"actor:{entity}:script:1", entity, 1, availability, kind, reason));
         }
         bool doorEnabled = session.Host.Process.Lines.Any(line => line is { Entity: 4, Enabled: 1 });
-        for (int script = 1; script <= 6; script++)
+        foreach (LineCallback callback in ReadLineCallbacks(session, new int[] { 4 }))
         {
-            int entry = session.Field.Scripts.Entities[4].ScriptOffsets[script];
-            bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-            string availability = script == 1 ? $"{entry:X4}:188:rewarded:{reward != 0}" : $"{entry:X4}:188";
-            Ff7FieldEventCoverageKind kind = empty ? Ff7FieldEventCoverageKind.Empty : doorEnabled ? Ff7FieldEventCoverageKind.Conditional : Ff7FieldEventCoverageKind.Inactive;
-            string reason = empty ? "This native toilet-door contact callback immediately returns." : script == 1 ? "Physically knock at the enabled toilet door and distinguish the native opening sequence from an already-open guard return." : "Physically leave the door contact and distinguish its native closing sequence from its already-closed return.";
-            events.Add(new($"line:4:script:{script}", 4, script, availability, kind, reason));
+            string availability = callback.Script == 1 ? $"{callback.Entry:X4}:188:rewarded:{reward != 0}" : $"{callback.Entry:X4}:188";
+            Ff7FieldEventCoverageKind kind = callback.Empty ? Ff7FieldEventCoverageKind.Empty : doorEnabled ? Ff7FieldEventCoverageKind.Conditional : Ff7FieldEventCoverageKind.Inactive;
+            string reason = callback.Empty ? "This native toilet-door contact callback immediately returns." : callback.Script == 1 ? "Physically knock at the enabled toilet door and distinguish the native opening sequence from an already-open guard return." : "Physically leave the door contact and distinguish its native closing sequence from its already-closed return.";
+            events.Add(callback.Describe(kind, reason, availability));
         }
         for (int entity = 0; entity <= 3; entity++)
         {

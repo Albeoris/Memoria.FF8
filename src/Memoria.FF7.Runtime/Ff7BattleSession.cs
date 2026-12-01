@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Buffers.Binary;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -171,6 +172,8 @@ public sealed partial class Ff7BattleSession
     private readonly Ff7BattlePlayerStats?[] party = new Ff7BattlePlayerStats?[3];
     private readonly Ff7CharacterState?[] characters = new Ff7CharacterState?[3];
     private readonly string?[] displayNames = new string?[3];
+    private readonly ConcurrentDictionary<int, string> enemyNames = new(1, 6);
+    private readonly ConcurrentDictionary<int, string> attackNames = new(1, 32);
     private readonly int[] limitDivisors = new int[3];
     private int speedDenominator;
     public const int LogicUpdatesPerSecond = 60;
@@ -324,7 +327,7 @@ public sealed partial class Ff7BattleSession
     public string? Message => state.Messages?.Visible;
     public Ff7BattleActionTitle? ActionTitle => state.PrimaryEffects?.ActionTitle;
 
-    public string SceneAttackName(int slot) => ReadBattleText(Data.Attacks.Single(attack => attack.Slot == slot).Name.Span);
+    public string SceneAttackName(int slot) => attackNames.GetOrAdd(slot, static (key, battle) => ReadBattleText(battle.Data.Attacks.Single(attack => attack.Slot == key).Name.Span), this);
     public bool EscapeBlocked => state.EscapeBlocked;
     public bool EscapeInProgress => state.EscapePoseStarted is not null;
     private bool EscapePartyCanMove => state.Actors.Any(actor => actor.Actor.Slot < 3 && CanAct(actor) && (actor.Actor.Statuses & 0x400) == 0);
@@ -379,7 +382,11 @@ public sealed partial class Ff7BattleSession
         {
             return guest.OriginName;
         }
-        return slot < 3 ? displayNames[slot]! : ReadBattleText(Enemy(slot).Rewards.Name.Span);
+        if (slot < 3)
+        {
+            return displayNames[slot]!;
+        }
+        return enemyNames.GetOrAdd(slot, static (key, battle) => ReadBattleText(battle.Enemy(key).Rewards.Name.Span), this);
     }
 
     public int WeaponModel(int slot) => WeaponModelSelector(slot) & 15;

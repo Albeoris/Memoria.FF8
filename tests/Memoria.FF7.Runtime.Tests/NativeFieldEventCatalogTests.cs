@@ -1,12 +1,77 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Memoria.AutoPlay;
+using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
 internal static class NativeFieldEventCatalogTests
 {
+    public static void CheckLineOrdering()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            Console.WriteLine("SKIP native LINE precedence: configure original field resources.");
+            return;
+        }
+
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        using Ff7Session initial = Ff7Session.NewGame(installation);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        string[] fields = PcFieldMapList.Read(archive.ReadEntry(archive.Find("maplist").Single())).ToArray();
+        Ff7SessionSave upstairs = ReadField("ealin_2", 170);
+        Ff7SessionSave garden = ReadField("eals_1", 173);
+        Ff7SessionSave inn = ReadField("mktinn", 188);
+        Ff7SessionSave pub = ReadField("mktpb", 188);
+        Ff7Line[] upstairsLines = upstairs.Process.Lines.OrderBy(line => line.Entity)
+            .Select(line => line with { Enabled = (byte)(line.Entity is 10 or 13 or 16 ? 0 : 1) }).ToArray();
+        Ff7Line[] gardenLines = garden.Process.Lines.Select(line => line with { Enabled = (byte)(line.Entity == 11 ? 0 : 1) }).ToArray();
+        foreach (var (saved, contacts, entity, enabled, script, expectedKind, expectedAvailability) in new (Ff7SessionSave, Ff7Line[], int, byte, int, Ff7FieldEventCoverageKind, string)[]
+        {
+            (upstairs, upstairsLines, 11, 0, 1, Ff7FieldEventCoverageKind.Empty, ":0"),
+            (upstairs, upstairsLines, 11, 0, 2, Ff7FieldEventCoverageKind.Inactive, "0CF2:0"),
+            (upstairs, upstairsLines, 11, 1, 2, Ff7FieldEventCoverageKind.ResetHazard, "0CF2:1:owned-reset"),
+            (garden, gardenLines, 10, 0, 5, Ff7FieldEventCoverageKind.Inactive, "0744:story173"),
+            (inn, inn.Process.Lines, 7, 0, 4, Ff7FieldEventCoverageKind.Automatic, "05E9:0"),
+            (pub, pub.Process.Lines, 4, 0, 1, Ff7FieldEventCoverageKind.Inactive, "062F:188:rewarded:False"),
+            (pub, pub.Process.Lines, 4, 0, 2, Ff7FieldEventCoverageKind.Empty, ":188")
+        })
+        {
+            Ff7Line[] lines = contacts.Select(line => line.Entity == entity ? line with { Enabled = enabled } : line).ToArray();
+            Ff7FieldEventCoveragePlan plan = Inspect(saved, lines);
+            Ff7FieldEventCoverageTarget? target = plan.Events.SingleOrDefault(target => target.Id == $"line:{entity}:script:{script}");
+            Check(target is not null && target.Kind == expectedKind && (expectedAvailability.StartsWith(':') ? target.Availability.EndsWith(expectedAvailability, StringComparison.Ordinal) : target.Availability == expectedAvailability), $"The original {saved.FieldName} LINE {entity}:{script} lost its classification precedence or availability. {plan.Reason} Actual: {target}");
+        }
+
+        Ff7FieldEventCoveragePlan known = Inspect(upstairs, upstairsLines);
+        Ff7Line[] enabledUnknown = upstairsLines.Select(line => line.Entity == 10 ? line with { Enabled = 1 } : line).ToArray();
+        Ff7FieldEventCoveragePlan unknown = Inspect(upstairs, enabledUnknown);
+        Check(known.Complete && !unknown.Complete && unknown.Reason == "An enabled native LINE callback requires a physical interaction classification.", "An enabled unclassified upstairs callback must prevent departure.");
+        var knownPrefix = known.Events.TakeWhile(target => target.Id != "line:10:script:2")
+            .Select(target => target.Id == "line:10:script:1" ? target with { Availability = target.Availability[..^1] + "1" } : target);
+        Check(knownPrefix.SequenceEqual(unknown.Events), "An unclassified upstairs callback must preserve the preceding classified events.");
+
+        Ff7FieldEventCoveragePlan missing = Inspect(inn, inn.Process.Lines.Where(line => line.Entity != 7).ToArray());
+        Check(!missing.Complete && missing.Events.Single(target => target.Id == "line:7:script:4") is { Kind: Ff7FieldEventCoverageKind.Automatic, Availability: "05E9:-1" }, "A missing reviewed inn owner must retain the declared callback and block a complete plan.");
+        Console.WriteLine("PASS original LINE classification order, unknown callback prefix and missing owner");
+
+        Ff7SessionSave ReadField(string field, short story)
+        {
+            ushort map = checked((ushort)Array.IndexOf(fields, field));
+            FieldVariables variables = new(new byte[1280], new byte[256]);
+            variables.WriteWord(FieldBank.Persistent0Word, 0, story);
+            return Ff7NativeSaveCodec.Import(Ff7NativeSaveCodec.ExportField(initial.Progress, variables.CopyPersistent(), map, 0, 0, 0, 0), installation);
+        }
+
+        Ff7FieldEventCoveragePlan Inspect(Ff7SessionSave saved, Ff7Line[] lines)
+        {
+            using Ff7Session session = Ff7Session.Restore(installation, saved with { Process = saved.Process with { Lines = lines } });
+            return Ff7FieldEventCoverageCatalog.Inspect(session);
+        }
+    }
+
     public static void Run()
     {
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");

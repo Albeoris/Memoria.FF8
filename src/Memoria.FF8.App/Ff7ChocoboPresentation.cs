@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Buffers.Binary;
 using System.Numerics;
 using Memoria.FF7.Formats;
@@ -18,17 +19,12 @@ internal sealed class Ff7ChocoboPresentation
     private readonly Model[][] models;
     private readonly TriangleMaterial[][] sprites;
 
+    private readonly SortedList<int, List<Submission>> batches = new();
+    private PcChocoboCourse? batchCourse;
+
     public Ff7ChocoboPresentation(Ff7Installation installation)
     {
-        string archiveName = installation.Language switch
-        {
-            "en" => "chocobo.lgp",
-            "de" => "gchocobo.lgp",
-            "fr" => "fchocobo.lgp",
-            "es" => "schocobo.lgp",
-            _ => throw new NotSupportedException($"FFVII Chocobo archive for language '{installation.Language}' is unsupported.")
-        };
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", archiveName));
+        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
         courses = [Ff7PcExecutableData.LoadChocoboPresentationData(installation, false), Ff7PcExecutableData.LoadChocoboPresentationData(installation, true)];
         Dictionary<string, Model> loaded = new(StringComparer.OrdinalIgnoreCase);
         models = courses.Select(course => course.Models.Select(descriptor =>
@@ -65,7 +61,11 @@ internal sealed class Ff7ChocoboPresentation
             staticView = Ff7ChocoboInterpolation.Transform(beforeCamera.StaticView, staticView, fraction);
             animatedView = Ff7ChocoboInterpolation.Transform(beforeCamera.AnimatedView, animatedView, fraction);
         }
-        SortedDictionary<int, List<Submission>> batches = new();
+        if (!ReferenceEquals(batchCourse, course))
+        {
+            ReleaseCourse();
+            batchCourse = course;
+        }
         renderer.Begin(width, height, new(0, 0, 0, 1), 0);
         try
         {
@@ -147,9 +147,9 @@ internal sealed class Ff7ChocoboPresentation
                 int? priorRiderFrame = priorFrame is not null && previous?.RiderAnimations[racer.Jockey] == animation ? priorFrame : null;
                 DrawModel(rider, animation, racer.AnimationCounter >> 8, position - Vector3.UnitY * 10, rotation, Vector3.Zero, 50 + racer.Model, index == 0 ? resources.Models[racer.Model].StoryCharacter : -1, index, priorRiderFrame);
             }
-            foreach (List<Submission> batch in batches.Values)
+            for (int index = 0; index < batches.Count; index++)
             {
-                foreach (Submission submission in batch)
+                foreach (ref readonly Submission submission in CollectionsMarshal.AsSpan(batches.GetValueAtIndex(index)))
                 {
                     renderer.Draw(submission.A, submission.B, submission.C, submission.Material);
                 }
@@ -158,6 +158,10 @@ internal sealed class Ff7ChocoboPresentation
         }
         finally
         {
+            for (int index = 0; index < batches.Count; index++)
+            {
+                batches.GetValueAtIndex(index).Clear();
+            }
             renderer.End();
         }
 
@@ -245,9 +249,9 @@ internal sealed class Ff7ChocoboPresentation
             }
         }
 
-        void DrawPrimitive(Vector3[] positions, Vector4[] colors, TriangleMaterial material, int batch)
+        void DrawPrimitive(ReadOnlySpan<Vector3> positions, ReadOnlySpan<Vector4> colors, TriangleMaterial material, int batch)
         {
-            TriangleVertex[] vertices = new TriangleVertex[positions.Length];
+            Span<TriangleVertex> vertices = stackalloc TriangleVertex[positions.Length];
             for (int index = 0; index < positions.Length; index++)
             {
                 Vector3 camera = Transform(positions[index], staticView);
@@ -274,25 +278,27 @@ internal sealed class Ff7ChocoboPresentation
                 sampleFrame = Ff7ChocoboInterpolation.Frame(Math.Clamp(oldFrame, 0, count - 1), (int)sampleFrame, count, fraction, loop);
             }
             Ff7FieldPosePhase phase = new((int)(sampleFrame * 16), 0, count - 1, loop);
-            foreach (Ff7WorldModelTriangle triangle in model.Adapter.CreateScene(owner, storyCharacter, animation, phase, NativeScale, basis, rotation, appearance))
+            model.Adapter.SubmitScene(owner, storyCharacter, animation, phase, NativeScale, basis, rotation, appearance, QueueTriangle);
+
+            void QueueTriangle(Ff7WorldVertex firstVertex, Ff7WorldVertex secondVertex, Ff7WorldVertex thirdVertex, TriangleMaterial material, bool cull)
             {
-                Vector3 a = Transform(triangle.A.Position, animatedView);
-                Vector3 b = Transform(triangle.B.Position, animatedView);
-                Vector3 c = Transform(triangle.C.Position, animatedView);
+                Vector3 a = Transform(firstVertex.Position, animatedView);
+                Vector3 b = Transform(secondVertex.Position, animatedView);
+                Vector3 c = Transform(thirdVertex.Position, animatedView);
                 if (a.Z <= 0 || b.Z <= 0 || c.Z <= 0)
                 {
-                    continue;
+                    return;
                 }
-                TriangleVertex first = Project(a, triangle.A.Uv, AdjustColor(triangle.A.Color, colorOffset));
-                TriangleVertex second = Project(b, triangle.B.Uv, AdjustColor(triangle.B.Color, colorOffset));
-                TriangleVertex third = Project(c, triangle.C.Uv, AdjustColor(triangle.C.Color, colorOffset));
+                TriangleVertex first = Project(a, firstVertex.Uv, AdjustColor(firstVertex.Color, colorOffset));
+                TriangleVertex second = Project(b, secondVertex.Uv, AdjustColor(secondVertex.Color, colorOffset));
+                TriangleVertex third = Project(c, thirdVertex.Uv, AdjustColor(thirdVertex.Color, colorOffset));
                 Vector2 ab = second.Position - first.Position;
                 Vector2 ac = third.Position - first.Position;
-                if (triangle.Cull && ab.X * ac.Y - ab.Y * ac.X >= 0)
+                if (cull && ab.X * ac.Y - ab.Y * ac.X >= 0)
                 {
-                    continue;
+                    return;
                 }
-                Submit(first, second, third, triangle.Material, batch);
+                Submit(first, second, third, material, batch);
             }
         }
 
@@ -311,6 +317,12 @@ internal sealed class Ff7ChocoboPresentation
             }
             submissions.Add(new(a, b, c, material));
         }
+    }
+
+    internal void ReleaseCourse()
+    {
+        batches.Clear();
+        batchCourse = null;
     }
 
     private static Model Load(LgpArchive archive, Ff7ChocoboPresentationModel source)
@@ -356,5 +368,5 @@ internal sealed class Ff7ChocoboPresentation
     }
 
     private sealed record Model(Ff7WorldModelAdapter Adapter, int[] Frames);
-    private sealed record Submission(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Material);
+    private readonly record struct Submission(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Material);
 }

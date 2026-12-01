@@ -16,6 +16,11 @@ internal sealed partial class Ff7Scene
     private void CommitScenePresentation()
     {
         Ff7Session session = Session!;
+        if (session.ChocoboRace is null && chocoboOwner is not null)
+        {
+            chocoboOwner = null;
+            chocoboPresentation?.ReleaseCourse();
+        }
         if (session.Battle is not null)
         {
             ResetInterpolationPresentation();

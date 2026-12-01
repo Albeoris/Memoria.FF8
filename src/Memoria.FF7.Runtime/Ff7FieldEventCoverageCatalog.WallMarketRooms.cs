@@ -15,16 +15,10 @@ public static partial class Ff7FieldEventCoverageCatalog
             return;
         }
         List<Ff7FieldEventCoverageTarget> events = [];
-        foreach (int entity in new[] { 7, 8, 9, 10 })
+        foreach (LineCallback callback in ReadLineCallbacksWithOwnerState(session, [7, 8, 9, 10]))
         {
-            Ff7Line? line = session.Host.Process.Lines.SingleOrDefault(line => line.Entity == entity);
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[script];
-                bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-                Ff7FieldEventCoverageKind kind = empty ? Ff7FieldEventCoverageKind.Empty : entity == 7 ? Ff7FieldEventCoverageKind.Automatic : Ff7FieldEventCoverageKind.Interaction;
-                events.Add(new($"line:{entity}:script:{script}", entity, script, $"{entry:X4}:{line?.Enabled ?? -1}", kind, empty ? "This native inn contact callback immediately returns." : entity == 7 ? "The counter contact checks physical Confirm before requesting its child conversation; an empty touch return alone does not complete the inn event." : "This native guest-door Enter/Leave callback requires physical contact and its owned return."));
-            }
+            Ff7FieldEventCoverageKind kind = callback.Empty ? Ff7FieldEventCoverageKind.Empty : callback.Entity == 7 ? Ff7FieldEventCoverageKind.Automatic : Ff7FieldEventCoverageKind.Interaction;
+            events.Add(callback.Describe(kind, callback.Empty ? "This native inn contact callback immediately returns." : callback.Entity == 7 ? "The counter contact checks physical Confirm before requesting its child conversation; an empty touch return alone does not complete the inn event." : "This native guest-door Enter/Leave callback requires physical contact and its owned return."));
         }
         events.Add(new("conditional:11:script:3", 11, 3, "0666:decline:188", Ff7FieldEventCoverageKind.Conditional, "Physically use the inn counter and decline its native question; require its child-owned return and released controls, without purchasing a rest."));
         for (int entity = 13; entity <= 17; entity++)

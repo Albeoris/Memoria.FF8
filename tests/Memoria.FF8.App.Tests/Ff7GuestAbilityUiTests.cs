@@ -106,7 +106,14 @@ public sealed class Ff7GuestAbilityUiTests
         Ff7Scene scene = (Ff7Scene)RuntimeHelpers.GetUninitializedObject(typeof(Ff7Scene));
         Set("envelope", new CombinedSessionSave { ActiveGame = SessionGame.Ff7 });
         Set("battleMagicCastCount", 1);
+        Set("battleMagicTargets", new List<ushort>());
+        Set("battleMagicTargetGroups", new List<bool>());
         Set("selectedBattleCommand", option);
+        List<Ff7BattleActorState> displayed = Assert.IsType<List<Ff7BattleActorState>>(Invoke("BattleTargets", battle, option));
+        Assert.Equal(new[] { 4, 5 }, displayed.Select(actor => actor.Actor.Slot));
+        Ff7BattleCommandOption allied = option with { CandidateTargets = 0x11, DefaultsToEnemies = false };
+        Assert.Same(displayed, Invoke("BattleTargets", battle, allied));
+        Assert.Equal(new[] { 0, 4 }, displayed.Select(actor => actor.Actor.Slot));
         var selectedTarget = TargetIdentity(group ? 4 : 5);
         Set("highlightedBattleTarget", selectedTarget);
         Set("semanticInput", new InputFrame(0, 0, true, false, false, false));

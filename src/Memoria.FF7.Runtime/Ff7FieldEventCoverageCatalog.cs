@@ -122,42 +122,15 @@ public static partial class Ff7FieldEventCoverageCatalog
                 return new(false, "An additional native actor interaction requires classification before leaving this field.", true, events.AsReadOnly());
             }
         }
-        foreach (Ff7Line line in session.Host.Process.Lines)
+        if (!AppendLiveLineEvents(session, events, "This native contact callback immediately returns without an interaction.",
+            "The native LINE owner is disabled in the current field state.", callback => callback switch
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[line.Entity].ScriptOffsets[script];
-                string availability = $"{entry:X4}:{line.Enabled}";
-                Ff7FieldEventCoverageKind kind;
-                string reason;
-                if (session.Field.Scripts.Data.Span[entry] == 0)
-                {
-                    kind = Ff7FieldEventCoverageKind.Empty;
-                    reason = "This native contact callback immediately returns without an interaction.";
-                }
-                else if (line.Enabled != 1)
-                {
-                    kind = Ff7FieldEventCoverageKind.Inactive;
-                    reason = "The native LINE owner is disabled in the current field state.";
-                }
-                else if (line.Entity is 11 or 14)
-                {
-                    kind = Ff7FieldEventCoverageKind.ResetHazard;
-                    reason = "Execute this finite native room-reset interaction once; retain its exact child-owned field handoff before a successful downstairs departure.";
-                    availability += ":owned-reset";
-                }
-                else if (line.Entity == 9 && script == 2)
-                {
-                    kind = Ff7FieldEventCoverageKind.Interaction;
-                    reason = "Approach the bed to complete its native repeatable dialogue before leaving.";
-                    availability += $":{session.Machine.Variables.ReadByte(FieldBank.Persistent1Byte, 0x41) & 2}";
-                }
-                else
-                {
-                    return new(false, "An enabled native LINE callback requires a physical interaction classification.", true, events.AsReadOnly());
-                }
-                events.Add(new($"line:{line.Entity}:script:{script}", line.Entity, script, availability, kind, reason));
-            }
+            { Entity: 11 or 14 } => new(Ff7FieldEventCoverageKind.ResetHazard, "Execute this finite native room-reset interaction once; retain its exact child-owned field handoff before a successful downstairs departure.", $"{callback.Availability}:owned-reset"),
+            { Entity: 9, Script: 2 } => new(Ff7FieldEventCoverageKind.Interaction, "Approach the bed to complete its native repeatable dialogue before leaving.", $"{callback.Availability}:{session.Machine.Variables.ReadByte(FieldBank.Persistent1Byte, 0x41) & 2}"),
+            _ => null
+        }))
+        {
+            return new(false, "An enabled native LINE callback requires a physical interaction classification.", true, events.AsReadOnly());
         }
         events.Add(new("automatic:11:script:0", 11, 0, "walk-alarm", Ff7FieldEventCoverageKind.Automatic, "The native held-run alarm executes automatically; all coverage movement must walk."));
         var exits = session.Field.Triggers.Gateways.Select((gateway, index) => (gateway, index)).Where(value => value.gateway.DestinationField != 32767).ToArray();
@@ -183,34 +156,12 @@ public static partial class Ff7FieldEventCoverageCatalog
                 return new(false, "An additional native downstairs actor interaction requires classification.", false, events.AsReadOnly());
             }
         }
-        foreach (Ff7Line line in session.Host.Process.Lines)
+        if (!AppendLiveLineEvents(session, events, "The native downstairs contact callback immediately returns.",
+            "The native downstairs contact owner is disabled by its story predicate.", static callback => callback is { Entity: 14, Script: 2 }
+                ? new(Ff7FieldEventCoverageKind.Interaction, "Approach the stairs for Cloud's native warning and return movement before departing.")
+                : null))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[line.Entity].ScriptOffsets[script];
-                Ff7FieldEventCoverageKind kind;
-                string reason;
-                if (session.Field.Scripts.Data.Span[entry] == 0)
-                {
-                    kind = Ff7FieldEventCoverageKind.Empty;
-                    reason = "The native downstairs contact callback immediately returns.";
-                }
-                else if (line.Enabled != 1)
-                {
-                    kind = Ff7FieldEventCoverageKind.Inactive;
-                    reason = "The native downstairs contact owner is disabled by its story predicate.";
-                }
-                else if (line.Entity == 14 && script == 2)
-                {
-                    kind = Ff7FieldEventCoverageKind.Interaction;
-                    reason = "Approach the stairs for Cloud's native warning and return movement before departing.";
-                }
-                else
-                {
-                    return new(false, "An enabled downstairs contact requires a reviewed native classification.", false, events.AsReadOnly());
-                }
-                events.Add(new($"line:{line.Entity}:script:{script}", line.Entity, script, $"{entry:X4}:{line.Enabled}", kind, reason));
-            }
+            return new(false, "An enabled downstairs contact requires a reviewed native classification.", false, events.AsReadOnly());
         }
         var exits = session.Field.Triggers.Gateways.Where(gateway => gateway.DestinationField != 32767).Select(gateway => (int)gateway.DestinationField).Order().ToArray();
         if (!exits.SequenceEqual(new[] { 187, 190 }))
@@ -246,45 +197,17 @@ public static partial class Ff7FieldEventCoverageCatalog
                 return new(false, "An additional garden actor interaction requires native classification.", false, events.AsReadOnly());
             }
         }
-        foreach (Ff7Line line in session.Host.Process.Lines)
+        if (!AppendLiveLineEvents(session, events, "The native garden contact callback immediately returns.",
+            "The native garden contact owner is disabled in the current story state.", static callback => callback switch
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[line.Entity].ScriptOffsets[script];
-                Ff7FieldEventCoverageKind kind;
-                string reason;
-                if (session.Field.Scripts.Data.Span[entry] == 0)
-                {
-                    kind = Ff7FieldEventCoverageKind.Empty;
-                    reason = "The native garden contact callback immediately returns.";
-                }
-                else if (line.Enabled != 1)
-                {
-                    kind = Ff7FieldEventCoverageKind.Inactive;
-                    reason = "The native garden contact owner is disabled in the current story state.";
-                }
-                else if (line.Entity == 9 && script == 3)
-                {
-                    kind = Ff7FieldEventCoverageKind.Exit;
-                    reason = "This native crossing enters the house, an alternative visit handoff to departure toward the slums.";
-                }
-                else if (line.Entity == 8 && script is 5 or 6)
-                {
-                    kind = Ff7FieldEventCoverageKind.Interaction;
-                    reason = script == 5 ? "Enter the native save-point area and complete any original instruction message." : "Leave the native save-point area so its exit handler restores the native permission bits.";
-                }
-                else if (line.Entity == 10 && script == 5)
-                {
-                    kind = Ff7FieldEventCoverageKind.Interaction;
-                    reason = "Complete the native garden departure message triggered on entering this area.";
-                }
-                else
-                {
-                    return new(false, "An enabled garden LINE callback requires a reviewed physical policy.", false, events.AsReadOnly());
-                }
-                string availability = line.Entity == 10 ? $"{entry:X4}:story173" : $"{entry:X4}:{line.Enabled}";
-                events.Add(new($"line:{line.Entity}:script:{script}", line.Entity, script, availability, kind, reason));
-            }
+            { Entity: 9, Script: 3 } => new(Ff7FieldEventCoverageKind.Exit, "This native crossing enters the house, an alternative visit handoff to departure toward the slums."),
+            { Entity: 8, Script: 5 } => new(Ff7FieldEventCoverageKind.Interaction, "Enter the native save-point area and complete any original instruction message."),
+            { Entity: 8, Script: 6 } => new(Ff7FieldEventCoverageKind.Interaction, "Leave the native save-point area so its exit handler restores the native permission bits."),
+            { Entity: 10, Script: 5 } => new(Ff7FieldEventCoverageKind.Interaction, "Complete the native garden departure message triggered on entering this area."),
+            _ => null
+        }, static callback => callback.Entity == 10 ? $"{callback.Entry:X4}:story173" : null))
+        {
+            return new(false, "An enabled garden LINE callback requires a reviewed physical policy.", false, events.AsReadOnly());
         }
         var exits = session.Field.Triggers.Gateways.Where(gateway => gateway.DestinationField != 32767).ToArray();
         if (exits.Length != 1 || exits[0].DestinationField != 177)
@@ -345,15 +268,13 @@ public static partial class Ff7FieldEventCoverageCatalog
         {
             return new(false, "The native park departure contacts differ from the reviewed state.", false, events.AsReadOnly());
         }
-        for (int script = 1; script <= 6; script++)
+        foreach (LineCallback callback in ReadLineCallbacks(session))
         {
-            int entry = session.Field.Scripts.Entities[4].ScriptOffsets[script];
-            bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-            if (!empty && script != 5)
+            if (!callback.Empty && callback.Script != 5)
             {
                 return new(false, "An additional park departure contact requires classification.", false, events.AsReadOnly());
             }
-            events.Add(new($"line:4:script:{script}", 4, script, $"{entry:X4}:1", empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Exit, empty ? "This native corridor contact callback immediately returns." : "The native Enter callback returns to park map192 at this story state, an alternative to the forward gateway."));
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Exit, callback.Empty ? "This native corridor contact callback immediately returns." : "The native Enter callback returns to park map192 at this story state, an alternative to the forward gateway."));
         }
         var exits = session.Field.Triggers.Gateways.Select((gateway, index) => (gateway, index)).Where(value => value.gateway.DestinationField != 32767).ToArray();
         if (exits.Length != 1 || exits[0].gateway.DestinationField != 195)
@@ -400,34 +321,12 @@ public static partial class Ff7FieldEventCoverageCatalog
         {
             return new(false, "An additional native road conversation requires classification.", false, events.AsReadOnly());
         }
-        foreach (Ff7Line line in session.Host.Process.Lines)
+        if (!AppendLiveLineEvents(session, events, "This native road contact callback immediately returns.",
+            "The native road scene contact is disabled before story239.", static callback => callback.Script == 5
+                ? new(Ff7FieldEventCoverageKind.Exit, "Entering this native contact transfers to map192 at story176; its later-story branch instead selects map193.")
+                : null))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[line.Entity].ScriptOffsets[script];
-                Ff7FieldEventCoverageKind kind;
-                string reason;
-                if (session.Field.Scripts.Data.Span[entry] == 0)
-                {
-                    kind = Ff7FieldEventCoverageKind.Empty;
-                    reason = "This native road contact callback immediately returns.";
-                }
-                else if (line.Entity == 6)
-                {
-                    kind = Ff7FieldEventCoverageKind.Inactive;
-                    reason = "The native road scene contact is disabled before story239.";
-                }
-                else if (script == 5)
-                {
-                    kind = Ff7FieldEventCoverageKind.Exit;
-                    reason = "Entering this native contact transfers to map192 at story176; its later-story branch instead selects map193.";
-                }
-                else
-                {
-                    return new(false, "An enabled road contact callback requires a reviewed policy.", false, events.AsReadOnly());
-                }
-                events.Add(new($"line:{line.Entity}:script:{script}", line.Entity, script, $"{entry:X4}:{line.Enabled}", kind, reason));
-            }
+            return new(false, "An enabled road contact callback requires a reviewed policy.", false, events.AsReadOnly());
         }
         var exits = session.Field.Triggers.Gateways.Select((gateway, index) => (gateway, index)).Where(value => value.gateway.DestinationField != 32767).ToArray();
         if (exits.Length != 1 || exits[0].gateway.DestinationField != 172)

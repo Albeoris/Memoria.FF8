@@ -29,16 +29,14 @@ public static partial class Ff7FieldEventCoverageCatalog
             plan = new(false, "An additional native item-shop conversation requires classification.", false, events.AsReadOnly());
             return;
         }
-        for (int script = 1; script <= 6; script++)
+        foreach (LineCallback callback in ReadLineCallbacks(session))
         {
-            int entry = session.Field.Scripts.Entities[2].ScriptOffsets[script];
-            bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-            if (!empty && script != 1)
+            if (!callback.Empty && callback.Script != 1)
             {
                 plan = new(false, "An additional native item-shop contact requires classification.", false, events.AsReadOnly());
                 return;
             }
-            events.Add(new($"line:2:script:{script}", 2, script, $"{entry:X4}:story188:coupon{(couponVisit ? 1 : 0)}", empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Interaction, empty ? "This original item-shop contact immediately returns." : hasCoupon ? "Use the native counter's coupon question, select Digestive and wait for the complete owned counter return; the acquired medicine/cologne flags retain this visit's availability after coupon consumption." : "Talk at the original counter, enter its native shop module and observe the complete counter return after leaving the shop."));
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Interaction, callback.Empty ? "This original item-shop contact immediately returns." : hasCoupon ? "Use the native counter's coupon question, select Digestive and wait for the complete owned counter return; the acquired medicine/cologne flags retain this visit's availability after coupon consumption." : "Talk at the original counter, enter its native shop module and observe the complete counter return after leaving the shop.", $"{callback.Entry:X4}:story188:coupon{(couponVisit ? 1 : 0)}"));
         }
         if (hasCoupon)
         {

@@ -489,12 +489,15 @@ internal sealed partial class Ff7Scene : IDisposable
     private void Attach(Ff7Session session, Ff7AudioPresentationState? savedAudio = null, bool restoring = false)
     {
         highwayOwner = null;
+        chocoboOwner = null;
+        chocoboPresentation?.ReleaseCourse();
         ResetAutoPlay();
         DisposeNamingPresentation();
         DisposePlayerMenu();
         DisposeShopMenu();
         StopAudio();
         ResetMixedCombat();
+        DisposeBattleArchives();
         if (Session is { } previous)
         {
             previous.PartyChanged -= RefreshMappedFieldCombat;
@@ -897,8 +900,7 @@ internal sealed partial class Ff7Scene : IDisposable
         DisposeDialoguePresentation();
         errorReporter?.Dispose();
         reportClipboard.Dispose();
-        battleArchive?.Dispose();
-        battleMagicArchive?.Dispose();
+        DisposeBattleArchives();
         arenaSurfaceCapture?.Dispose();
         highwayGaugeTexture?.Dispose();
         highwayPortraitTexture?.Dispose();
@@ -913,5 +915,14 @@ internal sealed partial class Ff7Scene : IDisposable
         numberWindowAtlas?.Dispose();
         pixel.Dispose();
         font.Dispose();
+    }
+
+    private void DisposeBattleArchives()
+    {
+        battleRenderer = null;
+        battleArchive?.Dispose();
+        battleArchive = null;
+        battleMagicArchive?.Dispose();
+        battleMagicArchive = null;
     }
 }

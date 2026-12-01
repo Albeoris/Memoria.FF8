@@ -8,8 +8,10 @@ public sealed partial class Ff7Session
 {
     private IReadOnlyList<SceneFormation>? battleFormations;
     private IReadOnlyList<KernelSection>? battleKernel;
+    private readonly object battleArchiveSync = new();
     private LgpArchive? battleArchive;
     private LgpArchive? battleMagicArchive;
+    private bool battleArchivesDisposed;
     private Ff7BattleAnimationResources? battleAnimations;
     private Ff7BattleSystemMessages? battleSystemMessages;
     private Ff7BattleCommandResources? battleCommandResources;
@@ -63,8 +65,7 @@ public sealed partial class Ff7Session
         SceneFormation formation = GetBattleFormation(command.Formation);
         if (!Progress.FullCombatEnabled)
         {
-            battleArchive ??= LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
-            bool isBossBattle = Ff7BattleAnimationResources.HasBossDeath(formation, battleArchive);
+            bool isBossBattle = Ff7BattleAnimationResources.HasBossDeath(formation, GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive));
             Progress = Ff7DebugVictory.Apply(Progress, formation, battleKernel!, FieldGeneration, request.Id, guestStoryCharacters: GuestFieldVitals?.StoryCharacters);
             return new(true);
         }
@@ -176,13 +177,40 @@ public sealed partial class Ff7Session
     private void LoadBattlePresentationResources()
     {
         FlushNativePartyStatistics();
-        battleArchive ??= LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
-        battleMagicArchive ??= LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
-        battleAnimations ??= new(battleArchive, Ff7PcExecutableData.LoadBattlePlacement(installation), battleMagicArchive, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
+        LgpArchive models = GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive);
+        LgpArchive magic = GetBattleArchive(ref battleMagicArchive, Ff7ResourceRole.MagicArchive);
+        battleAnimations ??= new(models, Ff7PcExecutableData.LoadBattlePlacement(installation), magic, Ff7PcExecutableData.LoadBattleJumpDeltas(installation), Ff7PcExecutableData.LoadBattleHitmarks(installation, magic), Ff7PcExecutableData.LoadBattleActorModelResources(installation));
         battleSystemMessages ??= Ff7BattleSystemMessages.Load(installation);
         battleCommandResources ??= Ff7BattleCommandResources.Load(installation);
         battleLimits ??= Ff7PcExecutableData.LoadBattleLimits(installation);
         beatRushSymbols ??= Ff7PcExecutableData.LoadBeatRushReel(installation);
+    }
+
+    /// <summary>Acquires a battle model reader that can be disposed independently of the session.</summary>
+    public LgpArchive ForkBattleArchive() => GetBattleArchive(ref battleArchive, Ff7ResourceRole.BattleArchive).ForkReader();
+
+    /// <summary>Acquires a battle magic reader that can be disposed independently of the session.</summary>
+    public LgpArchive ForkBattleMagicArchive() => GetBattleArchive(ref battleMagicArchive, Ff7ResourceRole.MagicArchive).ForkReader();
+
+    private LgpArchive GetBattleArchive(ref LgpArchive? archive, Ff7ResourceRole role)
+    {
+        lock (battleArchiveSync)
+        {
+            ObjectDisposedException.ThrowIf(battleArchivesDisposed, this);
+            return archive ??= LgpArchive.Open(installation.GetRequired(role).Path);
+        }
+    }
+
+    private void DisposeBattleArchives()
+    {
+        lock (battleArchiveSync)
+        {
+            battleArchivesDisposed = true;
+            battleArchive?.Dispose();
+            battleMagicArchive?.Dispose();
+            battleArchive = null;
+            battleMagicArchive = null;
+        }
     }
 
     public Ff7VictoryProjection PreviewBattleVictory()

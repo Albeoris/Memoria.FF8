@@ -13,7 +13,7 @@ public sealed partial class Ff7FieldRenderer
     private readonly List<PcFieldTile> visibleTiles = [];
     private readonly List<(PcFieldTile Tile, BackgroundAtlasRegion Region)> visibleOpaque = [];
     private readonly List<(PcFieldTile Tile, BackgroundAtlasRegion Region)> visibleBlended = [];
-    private Dictionary<PcFieldTile, BackgroundAtlasRegion> backgroundAtlas = [];
+    private FieldBackgroundAtlas? backgroundAtlas;
     private bool backgroundVisibilityValid;
     private long paletteVersion;
     private IReadOnlyList<ushort[]>? paletteRows;
@@ -24,6 +24,7 @@ public sealed partial class Ff7FieldRenderer
         {
             // Stable partition of file order. Atlas placement and submissions share this order.
             backgroundTiles = field.Background.Layers.SelectMany(layer => layer).OrderBy(tile => tile.UsesFxPage).ToArray();
+            backgroundAtlas = new(field.Background, field.Palettes, backgroundTiles);
             foreach (PcFieldTile tile in backgroundTiles)
             {
                 if (tile.Layer != 0 && tile.State != 0)
@@ -49,7 +50,6 @@ public sealed partial class Ff7FieldRenderer
         }
 
         backgroundVisibilityValid = false;
-        bool atlasChanged = !samePalette;
         if (visibilityChanged)
         {
             visibleTiles.Clear();
@@ -58,49 +58,27 @@ public sealed partial class Ff7FieldRenderer
                 if (IsBackgroundTileVisible(tile))
                 {
                     visibleTiles.Add(tile);
-                    atlasChanged |= !backgroundAtlas.ContainsKey(tile);
                 }
             }
         }
-        if (atlasChanged)
+        if (!samePalette)
         {
-            RebuildBackgroundAtlas(liveRows, samePalette);
+            backgroundAtlas!.UpdatePalettes(liveRows);
         }
 
-        visibleOpaque.Clear();
-        visibleBlended.Clear();
-        foreach (PcFieldTile tile in visibleTiles)
+        if (visibilityChanged)
         {
-            (tile.UsesFxPage ? visibleBlended : visibleOpaque).Add((tile, backgroundAtlas[tile]));
+            visibleOpaque.Clear();
+            visibleBlended.Clear();
+            foreach (PcFieldTile tile in visibleTiles)
+            {
+                (tile.UsesFxPage ? visibleBlended : visibleOpaque).Add((tile, backgroundAtlas!.Admit(tile, liveRows)));
+            }
         }
+        backgroundAtlas!.Publish();
         paletteRows = liveRows;
         paletteVersion = frame.PaletteVersion;
         backgroundVisibilityValid = true;
-    }
-
-    private void RebuildBackgroundAtlas(IReadOnlyList<ushort[]>? liveRows, bool samePalette)
-    {
-        PcFieldPalettes palettes = field.Palettes;
-        if (liveRows is not null)
-        {
-            if (liveRows.Count != palettes.Palettes.Count || liveRows.Any(row => row.Length != palettes.ColorsPerPalette))
-            {
-                throw new InvalidDataException("FFVII presented palette dimensions differ from the selected field.");
-            }
-            palettes = palettes with { Palettes = liveRows };
-        }
-
-        // Decode conditional tiles on first visibility. Keep previously admitted tiles
-        // in the same palette so toggling an already loaded layer preserves the atlas.
-        PcFieldTile[] tiles = samePalette ? Array.FindAll(backgroundTiles!, tile => IsBackgroundTileVisible(tile) || backgroundAtlas.ContainsKey(tile)) : visibleTiles.ToArray();
-        PixelImage[] images = Array.ConvertAll(tiles, tile => DecodeTile(field.Background, palettes, tile, liveRows is not null));
-        Dictionary<PixelImage, BackgroundAtlasRegion> regions = BackgroundTextureAtlas.Build(images);
-        Dictionary<PcFieldTile, BackgroundAtlasRegion> atlas = new(tiles.Length);
-        for (int index = 0; index < tiles.Length; index++)
-        {
-            atlas.Add(tiles[index], regions[images[index]]);
-        }
-        backgroundAtlas = atlas;
     }
 
     private bool IsBackgroundTileVisible(PcFieldTile tile)

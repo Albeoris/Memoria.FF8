@@ -45,7 +45,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         HostPhysicalInput input = new(true, () => true, () => default, () => default, () => mouse);
         using RecreateGame game = new(options, GameSession.CreateColdProcess(), initialCrossover: saved, inputSource: input);
         Stage stage = Stage.Field;
-        List<(Stage Stage, double Interval)> presents = new(4096);
+        List<(Stage Stage, double Interval, long Update, long Draw, int Gen2Collections)> presents = new(4096);
         long previous = 0;
         long stageStart = 0;
         long allocated = 0;
@@ -57,11 +57,12 @@ public sealed class CrossoverGuestMenuPerformanceTests
         long acknowledged = 0;
         long targetClickAt = 0;
         long readyAt = 0;
+        int previousGen2 = GC.CollectionCount(2);
         long lastNativeTick = -1;
         long lastNativeAdvance = 0;
         double longestNativeHold = 0;
 
-        game.PresentedFrameObserver = (_, end, pacer, _) =>
+        game.PresentedFrameObserver = (_, end, pacer, phases) =>
         {
             if (stage == Stage.Done || game.ActiveFf7Scene is not { Session: { } session } scene)
             {
@@ -81,6 +82,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 Assert.Equal(width, game.GraphicsDevice.PresentationParameters.BackBufferWidth);
                 Assert.Equal(height, game.GraphicsDevice.PresentationParameters.BackBufferHeight);
                 Assert.Equal(fps, pacer.FrameLimit);
+                previousGen2 = GC.CollectionCount(2);
                 previous = stageStart = end;
                 allocated = GC.GetTotalAllocatedBytes();
                 stage = Stage.Entry;
@@ -89,7 +91,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
                 return;
             }
             Assert.Equal(fps, pacer.FrameLimit);
-            presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds));
+            int gen2 = GC.CollectionCount(2);
+            presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds, phases?.Update ?? 0, phases?.Draw ?? 0, gen2 - previousGen2));
+            previousGen2 = gen2;
             previous = end;
             Assert.True(Stopwatch.GetElapsedTime(stageStart, end) < TimeSpan.FromSeconds(45), $"Timed out waiting for {stage}.");
             if (session.Battle is not { } battle)
@@ -168,6 +172,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     }
                     break;
                 case Stage.Preparation when battle.Action is { } action && action.Command.ActorSlot == owner && action.Command.Argument == ability:
+                    var firstLive = presents[^1];
+                    if (phases is not null)
+                    {
+                        TestContext.Current.TestOutputHelper!.WriteLine($"First observed live action frame: {firstLive.Interval:F2} ms interval, {Stopwatch.GetElapsedTime(0, firstLive.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, firstLive.Draw).TotalMilliseconds:F2} ms Draw, {firstLive.Gen2Collections} process generation-2 collections.");
+                    }
                     TestContext.Current.TestOutputHelper!.WriteLine($"Target click to live action: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
                     next = Stage.Contact;
                     break;
@@ -196,6 +205,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
             double[] times = group.Select(sample => sample.Interval).Order().ToArray();
             double Percentile(double fraction) => times[(int)Math.Ceiling(times.Length * fraction) - 1];
             TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {1000 / Percentile(0.5):F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms.");
+            var worst = group.MaxBy(sample => sample.Interval);
+            if (worst.Update != 0 || worst.Draw != 0)
+            {
+                TestContext.Current.TestOutputHelper!.WriteLine($"Longest {group.Key} interval included {Stopwatch.GetElapsedTime(0, worst.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, worst.Draw).TotalMilliseconds:F2} ms Draw and {worst.Gen2Collections} process generation-2 collections.");
+            }
             if (group.Key is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact && times.Length >= fps / 2)
             {
                 double medianFps = 1000 / Percentile(0.5);

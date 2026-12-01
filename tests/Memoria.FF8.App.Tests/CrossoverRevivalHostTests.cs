@@ -57,13 +57,7 @@ public sealed class CrossoverRevivalHostTests
         snapshot = snapshot with
         {
             ActorModels = snapshot.ActorModels.Select(model => model.Slot is 1 or 4 ? model with { PresentedKnockedOut = true } : model).ToArray(),
-            Actors = snapshot.Actors.Select(actor => actor.Actor.Slot == 0 ? actor with { Gauge = ushort.MaxValue, AwaitingTurn = true } : actor with
-            {
-                Gauge = 0,
-                AwaitingTurn = false,
-                Actor = actor.Actor with { HitPoints = actor.Actor.Slot is 1 or 4 ? 0u : actor.Actor.HitPoints, Statuses = actor.Actor.Slot is 1 or 4 ? 1u : 0x400u },
-                Timers = actor.Actor.Slot is 1 or 4 ? default : Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, 0x400)
-            }).ToArray()
+            Actors = snapshot.Actors.Select(PrepareActor).ToArray()
         };
         Ff7BattleSession host = Create(snapshot);
         CrossoverGuestEncounter encounter = new(roster, origin, host, game.ReadNewGameGlobalRandom(), NativeCrtRandomState.FromColdProcess(), null, null);
@@ -105,7 +99,7 @@ public sealed class CrossoverRevivalHostTests
         Assert.NotNull(Reason(2));
         Assert.NotNull(Reason(4));
         Assert.NotNull(Reason(5));
-        Assert.Equal("The original ability requires a knocked-out target.", guests[0].TargetUnsupportedReason(Ff7BattleCommand.Magic, action.ActionId, host.GuestAbilityTarget(0)));
+        Assert.Equal("The original ability requires a knocked-out or Zombie target.", guests[0].TargetUnsupportedReason(Ff7BattleCommand.Magic, action.ActionId, host.GuestAbilityTarget(0)));
         Assert.Equal("The host cannot restore a knocked-out enemy after its removal lifecycle.", guests[0].TargetUnsupportedReason(Ff7BattleCommand.Magic, action.ActionId, host.GuestAbilityTarget(4)));
         Assert.Equal("The selected actor is not present.", guests[0].AbilityTargetUnsupportedReason(action.ActionId, 3));
         BattleUiTests.TestCanvas canvas = new();
@@ -164,6 +158,23 @@ public sealed class CrossoverRevivalHostTests
         Ff7BattleGuestAbility after = Assert.Single(source.Abilities, option => option.Ability == action.ActionId);
         Assert.NotNull(after.UnsupportedReason);
         Assert.NotNull(Reason(1));
+
+        static Ff7BattleActorState PrepareActor(Ff7BattleActorState actor)
+        {
+            if (actor.Actor.Slot == 0)
+            {
+                return actor with { Gauge = ushort.MaxValue, AwaitingTurn = true };
+            }
+            bool knockedOut = actor.Actor.Slot is 1 or 4;
+            uint statuses = knockedOut ? 1u : 0x400u;
+            return actor with
+            {
+                Gauge = 0,
+                AwaitingTurn = false,
+                Actor = actor.Actor with { HitPoints = knockedOut ? 0u : actor.Actor.HitPoints, Statuses = statuses, PreviousStatuses = statuses },
+                Timers = knockedOut ? default : Ff7NativeBattleStatusClock.Apply(actor.Timers, actor.Actor.Statuses, statuses)
+            };
+        }
 
         string? Reason(int slot) => host.GuestAbilityTargetUnsupportedReason(0, Ff7BattleCommand.Magic, action.ActionId, slot);
 

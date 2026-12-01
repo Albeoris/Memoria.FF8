@@ -33,11 +33,12 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     private readonly long maximumCachedTextureBytes;
     private long cachedTextureBytes;
     private Texture2D? transientTexture;
+    private Rgba32[] textureUploadPixels = [];
     private Color[] captureColors = [];
     private RenderTarget2D? centreCaptureTarget;
     private Effect? centreCaptureEffect;
     private SpriteBatch? centreCaptureBatch;
-    private readonly record struct CachedTexture(WeakReference<PixelImage> Image, Texture2D Texture, long Bytes, bool Orphaned = false);
+    private readonly record struct CachedTexture(WeakReference<PixelImage> Image, Texture2D Texture, long Bytes, bool Orphaned = false, TextureRegionUpdates? Updates = null, long Revision = 0);
     private readonly Dictionary<(TriangleBlend, bool, bool, bool), BlendState> blends = [];
     private readonly Dictionary<(TriangleDepthComparison, bool), DepthStencilState> depths = [];
     private const int MaximumStreamVertices = 32768;
@@ -110,6 +111,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal long PresentationVersion { get; private set; }
     internal int FrameDrawCalls { get; private set; }
     internal int FrameTextureUploads { get; private set; }
+    internal long FrameTextureUploadBytes { get; private set; }
     internal bool ObserveTriangleBatches { get; set; }
     internal GpuTriangleBatchMetrics TriangleBatchMetrics { get; private set; }
     internal BattleRenderTraceTiming? BattleTrace { get; set; }
@@ -158,6 +160,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         ClearStream();
         FrameDrawCalls = 0;
         FrameTextureUploads = 0;
+        FrameTextureUploadBytes = 0;
         FrameTerrainUploads = 0;
         terrainTimestamp = terrainClock.GetTimestamp();
         TrimTerrainBuffers();
@@ -684,12 +687,23 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             recentTextures.Remove(node);
             recentTextures.AddLast(node);
-            if (refresh)
+            CachedTexture cached = node.Value;
+            long revision = cached.Updates?.Revision ?? 0;
+            if (refresh || cached.Revision != revision)
             {
-                UploadTexture(node.Value.Texture, image);
+                if (!refresh && cached.Updates is { } updates && cached.Revision + 1 == revision)
+                {
+                    UploadTextureRegions(cached.Texture, image, updates.Regions);
+                }
+                else
+                {
+                    UploadTexture(cached.Texture, image);
+                }
+                node.Value = cached with { Revision = revision };
             }
-            return node.Value.Texture;
+            return cached.Texture;
         }
+        TextureRegionUpdates? changes = TextureRegionUpdates.Find(image);
         long bytes = checked((long)image.Pixels.Length * 4);
         bool cacheable = bytes <= maximumCachedTextureBytes;
         if (cacheable && FindOrphanedTexture(image.Width, image.Height) is { } reusable && reusable.Value.Bytes == bytes)
@@ -701,7 +715,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
                 UnbindTexture(retained);
                 UploadTexture(retained, image);
                 textures.Add(image, reusable);
-                reusable.Value = new(owner, retained, bytes);
+                reusable.Value = new(owner, retained, bytes, Updates: changes, Revision: changes?.Revision ?? 0);
                 recentTextures.Remove(reusable);
                 recentTextures.AddLast(reusable);
                 return retained;
@@ -730,7 +744,7 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         }
         if (cacheable)
         {
-            textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes)));
+            textures.Add(image, recentTextures.AddLast(new CachedTexture(new(image), texture, bytes, Updates: changes, Revision: changes?.Revision ?? 0)));
             cachedTextureBytes += bytes;
         }
         else
@@ -749,9 +763,46 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
             InvalidateFieldShadow();
         }
         texture.SetData(image.Pixels);
-        long bytes = checked((long)image.Pixels.Length * 4);
+        RecordTextureUpload(checked((long)image.Pixels.Length * 4));
+    }
+
+    private void UploadTextureRegions(Texture2D texture, PixelImage image, ReadOnlySpan<TexturePixelRegion> regions)
+    {
+        using BattleRenderTraceTiming.Scope timing = BattleTrace?.Measure(BattleRenderTracePhase.TextureUpload) ?? default;
+        if (previousShadowTextures.ContainsKey(image))
+        {
+            InvalidateFieldShadow();
+        }
+        foreach (TexturePixelRegion region in regions)
+        {
+            int length = region.Width * region.Height;
+            Rectangle bounds = new(region.X, region.Y, region.Width, region.Height);
+            int offset = region.Y * image.Width + region.X;
+            if (region.Width == image.Width || region.Height == 1)
+            {
+                texture.SetData(0, bounds, image.Pixels, offset, length);
+            }
+            else
+            {
+                if (textureUploadPixels.Length < length)
+                {
+                    textureUploadPixels = new Rgba32[length];
+                }
+                for (int row = 0; row < region.Height; row++)
+                {
+                    image.Pixels.AsSpan(offset + row * image.Width, region.Width).CopyTo(textureUploadPixels.AsSpan(row * region.Width, region.Width));
+                }
+                texture.SetData(0, bounds, textureUploadPixels, 0, length);
+            }
+            RecordTextureUpload(checked((long)length * 4));
+        }
+    }
+
+    private void RecordTextureUpload(long bytes)
+    {
         NativeBattleTelemetry.Record(2002, NativeBattleTrafficKind.GpuUpload, bytes);
         FrameTextureUploads++;
+        FrameTextureUploadBytes += bytes;
         if (BattleTrace is { } trace)
         {
             trace.Frame.TextureUploadCount++;

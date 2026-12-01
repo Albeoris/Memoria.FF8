@@ -49,15 +49,10 @@ public static partial class Ff7FieldEventCoverageCatalog
             bool current = entity is 15 or 16;
             events.Add(new($"actor:{entity}:script:1", entity, 1, $"{entry:X4}:188", empty ? Ff7FieldEventCoverageKind.Empty : current ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, empty ? "This native actor talk slot immediately returns." : current ? "This available native resident owns a distinct talk request and return around the current shared conversation child." : "This actor belongs to native later-story placement and is hidden at the current epoch."));
         }
-        foreach (int entity in new[] { 8, 9 })
+        foreach (LineCallback callback in ReadLineCallbacks(session, new int[] { 8, 9 }))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[script];
-                bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-                bool available = entity == 8 && script is 5 or 6;
-                events.Add(new($"line:{entity}:script:{script}", entity, script, $"{entry:X4}:188", empty ? Ff7FieldEventCoverageKind.Empty : available ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, empty ? "This native contact slot immediately returns." : available ? "Physically enter and leave this enabled native door contact, requiring each owned return." : "This contact belongs to the disabled later-story native scene."));
-            }
+            bool available = callback is { Entity: 8, Script: 5 or 6 };
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : available ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, callback.Empty ? "This native contact slot immediately returns." : available ? "Physically enter and leave this enabled native door contact, requiring each owned return." : "This contact belongs to the disabled later-story native scene.", $"{callback.Entry:X4}:188"));
         }
         for (int entity = 0; entity <= 7; entity++)
         {

@@ -68,20 +68,14 @@ public static partial class Ff7FieldEventCoverageCatalog
             events.Add(new($"actor:{entity}:script:1", entity, 1, availability, empty ? Ff7FieldEventCoverageKind.Empty : available ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, empty ? "This native party/save-model talk callback immediately returns." : available ? "This native conversation requires physical acceptance and its owned return." : "The native arrival scene or actor state currently prevents this conversation."));
         }
         events.Add(new("actor:17:script:2", 17, 2, $"0BBF:{story}", story == 188 ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, "This native touch conversation is distinct from the turning-only talk callback and requires physical contact and its owned return."));
-        foreach (int entity in new[] { 10, 11, 24 })
+        foreach (LineCallback callback in ReadLineCallbacksWithOwnerState(session, [10, 11, 24]))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[script];
-                bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-                Ff7Line? line = session.Host.Process.Lines.SingleOrDefault(line => line.Entity == entity);
-                string reason = empty ? "This native contact callback immediately returns." : entity == 10
-                    ? "The native cross-line owner enables only at story192; its dressed-party scene is inactive at this epoch."
-                    : entity == 11 ? "The native boutique-door Enter/Leave callbacks require separate physical contact and owned return witnesses."
-                    : "The native save-point Enter/Leave callbacks require separate physical witnesses; no gameplay slot write is implied.";
-                bool available = story == 188 && entity != 10 && line?.Enabled == 1;
-                events.Add(new($"line:{entity}:script:{script}", entity, script, $"{entry:X4}:{line?.Enabled ?? -1}:{story}", empty ? Ff7FieldEventCoverageKind.Empty : available ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, reason));
-            }
+            string reason = callback.Empty ? "This native contact callback immediately returns." : callback.Entity == 10
+                ? "The native cross-line owner enables only at story192; its dressed-party scene is inactive at this epoch."
+                : callback.Entity == 11 ? "The native boutique-door Enter/Leave callbacks require separate physical contact and owned return witnesses."
+                : "The native save-point Enter/Leave callbacks require separate physical witnesses; no gameplay slot write is implied.";
+            bool available = story == 188 && callback.Entity != 10 && callback.Enabled == 1;
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : available ? Ff7FieldEventCoverageKind.Interaction : Ff7FieldEventCoverageKind.Inactive, reason, $"{callback.Availability}:{story}"));
         }
         foreach ((var gateway, int index) in session.Field.Triggers.Gateways.Select((gateway, index) => (gateway, index)).Where(value => value.gateway.DestinationField != 32767))
         {

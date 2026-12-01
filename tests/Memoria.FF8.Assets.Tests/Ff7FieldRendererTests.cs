@@ -530,18 +530,19 @@ public sealed class Ff7FieldRendererTests
     }
 
     [Fact]
-    public void BackgroundAtlasKeepsTileOrderAndReusesPagesUntilPaletteChanges()
+    public void BackgroundAtlasKeepsTileOrderAndRegionsAcrossVisibilityAndPaletteChanges()
     {
         byte[] pixels = new byte[65536];
         pixels[0] = 1;
         pixels[32] = 2;
         PcFieldTexturePage page = new(0, 0, 1, pixels);
         PcFieldTile first = new(0, 0, -20, 0, 0, 0, 0, 0, 16, 16, 0, 4095, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, ReadOnlyMemory<byte>.Empty);
-        PcFieldTile second = first with { Index = 1, DestinationX = -10 };
+        PcFieldTile second = first with { Index = 1, DestinationX = -10, PaletteId = 1 };
         PcFieldTile blended = first with { Layer = 2, DestinationX = -15, Blending = 1, BlendMode = 1, SourceX2 = 32, State = 1, Z = 4000000 };
         PcFieldTile inactive = blended with { Index = 1, State = 2, TextureId2 = 3 };
-        PcFieldBackground background = new(320, 240, new byte[] { 1 }, [[first, second], [], [blended, inactive], []], [page]);
-        PcFieldPalettes raw = new(0, 0, 3, new IReadOnlyList<ushort>[] { new ushort[] { 31, 0, 31 << 5 } });
+        PcFieldTile later = blended with { Index = 2, State = 4, SourceX2 = 0 };
+        PcFieldBackground background = new(320, 240, new byte[] { 1, 0 }, [[first, second], [], [blended, inactive, later], []], [page]);
+        PcFieldPalettes raw = new(0, 0, 3, new IReadOnlyList<ushort>[] { new ushort[] { 31, 0, 31 << 5 }, new ushort[] { 0, 31 << 10, 31 } });
         PcFieldCamera camera = new(Vector3.Zero, Vector3.Zero, Vector3.Zero, 0, Vector3.Zero, 0, 0);
         PcFieldTriggers triggers = new("atlas", 0, 0, -160, -120, 160, 120, [], [], [], []);
         Ff7FieldResources field = new("atlas-fixture", null!, null!, null!, [camera], [], triggers, raw, background);
@@ -553,6 +554,7 @@ public sealed class Ff7FieldRendererTests
         renderer.Render(hidden, 320, 240, frame);
         Assert.Equal(4, hidden.Count);
         Assert.Same(hidden.Materials[0].Texture, hidden.Materials[2].Texture);
+        Assert.Equal(1, TextureRegionUpdates.Find(hidden.Materials[0].Texture!)!.Revision);
 
         parameters[0] = 1;
         Capture visible = new();
@@ -564,6 +566,8 @@ public sealed class Ff7FieldRendererTests
         Assert.Equal(new[] { TriangleBlend.Replace, TriangleBlend.Replace, TriangleBlend.Add }, visible.Materials.Where((_, index) => index % 2 == 0).Select(material => material.Blend));
         Assert.Equal(0.9998f, visible.Depths[12]);
         Assert.False(visible.Materials[4].DepthWrite);
+        Assert.Equal(hidden.TexelRectangles[0], visible.TexelRectangles[0]);
+        Assert.Equal(hidden.TexelRectangles[2], visible.TexelRectangles[2]);
 
         PcFieldTile[] orderedTiles = [first, second, blended];
         for (int index = 0; index < orderedTiles.Length; index++)
@@ -585,13 +589,31 @@ public sealed class Ff7FieldRendererTests
         Assert.Equal(4, hiddenAgain.Count);
         Assert.All(hiddenAgain.Materials, material => Assert.Same(atlas, material.Texture));
 
+        TextureRegionUpdates updates = TextureRegionUpdates.Find(atlas)!;
+        long beforeChange = updates.Revision;
         rows[0][1] = 0;
         Capture changed = new();
         renderer.Render(changed, 320, 240, frame with { PaletteVersion = 1 });
         var updated = changed.Materials[0].Texture!;
-        Assert.NotSame(atlas, updated);
-        Assert.Equal((byte)255, atlas[0, 0].R);
+        Assert.Same(atlas, updated);
+        Assert.Equal(beforeChange + 1, updates.Revision);
+        Assert.Equal(new TexturePixelRegion(0, 0, 16, 16), Assert.Single(updates.Regions.ToArray()));
         Assert.Equal((byte)0, updated[0, 0].A);
+        Assert.Equal((byte)255, updated[16, 0].B);
+
+        parameters[0] = 4;
+        Capture admittedLate = new();
+        renderer.Render(admittedLate, 320, 240, frame with { PaletteVersion = 1 });
+        Assert.Equal(6, admittedLate.Count);
+        Vector4 lateRegion = admittedLate.TexelRectangles[4];
+        Assert.Equal((byte)0, atlas[(int)lateRegion.X, (int)lateRegion.Y].A);
+        Assert.Equal(beforeChange + 2, updates.Revision);
+
+        Capture restored = new();
+        Ff7FieldRenderer cold = new(field, new Dictionary<int, Ff7FieldModelResources>(), new(50, 32000));
+        cold.Render(restored, 320, 240, frame with { PaletteRows = rows.Select(row => row.ToArray()).ToArray(), PaletteVersion = 1 });
+        Assert.Equal(admittedLate.TexelRectangles, restored.TexelRectangles);
+        Assert.Equal(atlas[(int)lateRegion.X, (int)lateRegion.Y], restored.Materials[4].Texture![(int)lateRegion.X, (int)lateRegion.Y]);
 
         Capture reset = new();
         renderer.Render(reset, 320, 240, frame with { PaletteRows = null });

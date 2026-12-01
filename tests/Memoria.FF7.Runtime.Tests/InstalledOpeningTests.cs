@@ -241,6 +241,7 @@ internal static class InstalledOpeningTests
         CheckEncounterEscape(original);
         CheckMateriaEquipment(installation, original);
         CheckBattlePresentationGlobals(installation, original);
+        CheckBattleArchiveReaders(original, cold);
 
         static void SubmitAttack(Ff7BattleSession battle)
         {
@@ -250,6 +251,36 @@ internal static class InstalledOpeningTests
                 int target = battle.Actors.First(actor => actor.Actor.Slot >= 4 && (attack.ValidTargets & 1 << actor.Actor.Slot) != 0).Actor.Slot;
                 Equal(true, battle.Submit(slot, attack.Command, attack.Argument, (ushort)(1 << target)));
             }
+        }
+    }
+
+    private static void CheckBattleArchiveReaders(Ff7Session original, Ff7Session cold)
+    {
+        using LgpArchive models = original.ForkBattleArchive();
+        using LgpArchive magic = original.ForkBattleMagicArchive();
+        using LgpArchive second = original.ForkBattleMagicArchive();
+        using LgpArchive coldMagic = cold.ForkBattleMagicArchive();
+        Equal(OperatingSystem.IsWindows(), ReferenceEquals(magic.Entries, second.Entries));
+        Equal(false, ReferenceEquals(magic.Entries, coldMagic.Entries));
+        LgpEntry model = models.Entries.First(entry => entry.Length is > 0 and < 1024);
+        LgpEntry texture = magic.Entries.First(entry => entry.Length is > 0 and < 1024);
+        byte[] expectedModel = models.ReadEntry(model);
+        byte[] expectedTexture = magic.ReadEntry(texture);
+        Equal(true, coldMagic.ReadEntry(coldMagic.Entries[texture.Index]).SequenceEqual(expectedTexture));
+        Parallel.Invoke(original.Dispose, () =>
+        {
+            Equal(true, models.ReadEntry(model).SequenceEqual(expectedModel));
+            Equal(true, magic.ReadEntry(texture).SequenceEqual(expectedTexture));
+        });
+        Equal(true, models.ReadEntry(model).SequenceEqual(expectedModel));
+        Equal(true, magic.ReadEntry(texture).SequenceEqual(expectedTexture));
+        try
+        {
+            using LgpArchive unexpectedlyOpened = original.ForkBattleArchive();
+            throw new InvalidOperationException("The released session reopened an archive owner.");
+        }
+        catch (ObjectDisposedException)
+        {
         }
     }
 

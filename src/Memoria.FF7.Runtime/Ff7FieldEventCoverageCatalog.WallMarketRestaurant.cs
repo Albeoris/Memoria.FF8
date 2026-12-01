@@ -21,14 +21,9 @@ public static partial class Ff7FieldEventCoverageCatalog
             int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[1];
             events.Add(new($"actor:{entity}:script:1", entity, 1, $"{entry:X4}:greeting:{(entity is 11 or 15 ? greeting : 0)}", Ff7FieldEventCoverageKind.Interaction, "Speak with this currently visible native restaurant patron and observe its owned return."));
         }
-        foreach (int entity in new[] { 4, 5 })
+        foreach (LineCallback callback in ReadLineCallbacks(session, new int[] { 4, 5 }))
         {
-            for (int script = 1; script <= 6; script++)
-            {
-                int entry = session.Field.Scripts.Entities[entity].ScriptOffsets[script];
-                bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-                events.Add(new($"line:{entity}:script:{script}", entity, script, $"{entry:X4}:188", empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Interaction, empty ? "This native restaurant contact immediately returns." : entity == 4 ? "Cross the native service-area warning line and wait for its owned return." : "Order the original70-Gil meal, select its coupon-eligible rating and wait for the complete native meal return."));
-            }
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Interaction, callback.Empty ? "This native restaurant contact immediately returns." : callback.Entity == 4 ? "Cross the native service-area warning line and wait for its owned return." : "Order the original70-Gil meal, select its coupon-eligible rating and wait for the complete native meal return.", $"{callback.Entry:X4}:188"));
         }
         foreach (int entity in new[] { 0, 1, 2, 3, 6, 7, 8, 9, 17, 18, 19 })
         {

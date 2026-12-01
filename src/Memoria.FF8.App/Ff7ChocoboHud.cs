@@ -16,15 +16,7 @@ internal sealed class Ff7ChocoboHud
     public Ff7ChocoboHud(Ff7Installation installation)
     {
         data = Ff7PcExecutableData.LoadChocoboHudData(installation);
-        string archiveName = installation.Language switch
-        {
-            "en" => "chocobo.lgp",
-            "de" => "gchocobo.lgp",
-            "fr" => "fchocobo.lgp",
-            "es" => "schocobo.lgp",
-            _ => throw new NotSupportedException($"FFVII Chocobo HUD language '{installation.Language}' is unsupported.")
-        };
-        using LgpArchive archive = LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", archiveName));
+        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
         textures = data.Textures.Select(name => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()))).ToArray();
     }
 

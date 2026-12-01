@@ -8,6 +8,8 @@ namespace Memoria.FF8.Rendering;
 
 public sealed record Ff7WorldModelTriangle(Ff7WorldVertex A, Ff7WorldVertex B, Ff7WorldVertex C, TriangleMaterial Material, bool Cull);
 
+public delegate void Ff7SceneTriangleWriter(Ff7WorldVertex a, Ff7WorldVertex b, Ff7WorldVertex c, TriangleMaterial material, bool cull);
+
 /// <summary>Original world character geometry and animation, using the shared pose and material contracts.</summary>
 public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor, Ff7FieldModelResources resources)
 {
@@ -49,6 +51,14 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
 
     public IReadOnlyList<Ff7WorldModelTriangle> CreateScene(int owner, int storyCharacter, int animationIndex, Ff7FieldPosePhase phase, float scale, Matrix4x4 basis, Matrix4x4 normalBasis, IFf7ActorAppearance? appearance)
     {
+        List<Ff7WorldModelTriangle> triangles = new();
+        SubmitScene(owner, storyCharacter, animationIndex, phase, scale, basis, normalBasis, appearance, (a, b, c, material, cull) => triangles.Add(new(a, b, c, material, cull)));
+        return triangles.AsReadOnly();
+    }
+
+    public void SubmitScene(int owner, int storyCharacter, int animationIndex, Ff7FieldPosePhase phase, float scale, Matrix4x4 basis, Matrix4x4 normalBasis, IFf7ActorAppearance? appearance, Ff7SceneTriangleWriter submit)
+    {
+        ArgumentNullException.ThrowIfNull(submit);
         if (appearance is not null && storyCharacter >= 0)
         {
             PcFieldModelDescriptor fieldDescriptor = new(descriptor.HrcName, 0, descriptor.HrcName, descriptor.ScaleWord.ToString(CultureInfo.InvariantCulture), [], 0, descriptor.Animations);
@@ -61,17 +71,27 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
                 }
                 Matrix4x4 transform = inverseFieldBasis * basis;
                 Ff7WorldVertex Convert(Ff7WorldVertex vertex) => vertex with { Position = Vector3.Transform(vertex.Position, transform), Normal = vertex.Normal is Vector3 normal ? Vector3.TransformNormal(normal, transform) : null };
-                return mapped.Select(triangle => new Ff7WorldModelTriangle(Convert(triangle.A), Convert(triangle.B), Convert(triangle.C), WorldModelMaterial(triangle.Material), false)).ToArray();
+                foreach (Ff7AppearanceTriangle triangle in mapped)
+                {
+                    submit(Convert(triangle.A), Convert(triangle.B), Convert(triangle.C), WorldModelMaterial(triangle.Material), false);
+                }
+                return;
             }
         }
-        return CreateOriginal(resources.Animations[descriptor.Animations[animationIndex]], 0, scale, basis, normalBasis, phase: phase);
+        SubmitOriginal(resources.Animations[descriptor.Animations[animationIndex]], 0, scale, basis, normalBasis, submit, null, phase);
     }
 
-    private IReadOnlyList<Ff7WorldModelTriangle> CreateOriginal(PcFieldAnimation animation, int animationFrame, float scale, Matrix4x4 basis, Matrix4x4 normalBasis, Ff7FieldPoseBlend? animationBlend = null, Ff7FieldPosePhase? phase = null)
+    private IReadOnlyList<Ff7WorldModelTriangle> CreateOriginal(PcFieldAnimation animation, int animationFrame, float scale, Matrix4x4 basis, Matrix4x4 normalBasis, Ff7FieldPoseBlend? animationBlend = null)
+    {
+        List<Ff7WorldModelTriangle> triangles = new();
+        SubmitOriginal(animation, animationFrame, scale, basis, normalBasis, (a, b, c, material, cull) => triangles.Add(new(a, b, c, material, cull)), animationBlend, null);
+        return triangles.AsReadOnly();
+    }
+
+    private void SubmitOriginal(PcFieldAnimation animation, int animationFrame, float scale, Matrix4x4 basis, Matrix4x4 normalBasis, Ff7SceneTriangleWriter submit, Ff7FieldPoseBlend? animationBlend, Ff7FieldPosePhase? phase)
     {
         IReadOnlyList<Matrix4x4> pose = Ff7FieldPoseSampler.Sample(resources, animation, phase ?? new(checked(animationFrame * 16)) { Blend = animationBlend }, scale).Bones;
         Ff7ModelMaterialState materialState = new() { Blend = descriptor.Transparent ? TriangleBlend.Alpha : TriangleBlend.Replace, BlendMode = descriptor.Transparent ? 0 : 4, DepthWrite = !descriptor.Transparent };
-        List<Ff7WorldModelTriangle> triangles = new();
         foreach (Ff7BoneGeometry part in resources.Geometry)
         {
             PcPolygonModel model = part.Polygon;
@@ -132,11 +152,10 @@ public sealed class Ff7WorldModelAdapter(Ff7WorldCharacterDescriptor descriptor,
                         b = b with { Color = a.Color, Normal = a.Normal };
                         c = c with { Color = a.Color, Normal = a.Normal };
                     }
-                    triangles.Add(new(a, b, c, material, materialState.Cull));
+                    submit(a, b, c, material, materialState.Cull);
                 }
             }
         }
-        return triangles.AsReadOnly();
     }
 
     private static TriangleMaterial WorldModelMaterial(TriangleMaterial material)

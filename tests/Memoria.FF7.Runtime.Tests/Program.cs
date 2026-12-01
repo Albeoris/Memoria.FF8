@@ -3319,6 +3319,7 @@ var tests = new (string Name, Action Run)[]
     ("native model color offset and cold continuation", NativeColorOffsetTests.Run),
     ("native line talk physical facing and preview purity", NativeLineTalkInputTests.Run),
     ("native field catalog and physical event continuation", NativeFieldEventCatalogTests.Run),
+    ("native field LINE classification precedence", NativeFieldEventCatalogTests.CheckLineOrdering),
     ("native road catalog and physical handoff continuation", NativeRoadCoverageTests.Run),
     ("native park catalog and physical scene continuation", NativeParkCoverageTests.Run),
     ("native market catalog and unvisited room frontier", NativeWallMarketCoverageTests.Run),

@@ -22,6 +22,8 @@ internal sealed partial class Ff7Scene
     private CrossoverArenaSurfaceCapture? arenaSurfaceCapture;
     private Ff7BattleSession? presentedBattle;
     private BattleMenuView? battleMenuView;
+    private List<Ff7BattleActorState>? orderedBattleTargets;
+    private BattleTargetRow[] battleTargetRows = [];
     private Ff7BattleCommandOption? selectedBattleCommand;
     private DeferredBattleConfirmation? deferredBattleConfirmation;
     private (Ff7BattleCommand Command, string Name)? battleCommandPage;
@@ -279,8 +281,8 @@ internal sealed partial class Ff7Scene
                 selectedBattleCommand = null;
                 return;
             }
-            Ff7BattleActorState[] targets = BattleTargets(battle, current);
-            if (targets.Length == 0)
+            List<Ff7BattleActorState> targets = BattleTargets(battle, current);
+            if (targets.Count == 0)
             {
                 if (deferredBattleConfirmation is not null)
                 {
@@ -296,15 +298,15 @@ internal sealed partial class Ff7Scene
                 battleTargetGroup = !battleTargetGroup;
             }
             int direction = semanticInput.MenuVertical != 0 ? semanticInput.MenuVertical : semanticInput.MenuHorizontal;
-            int previous = Array.FindIndex(targets, target => BattleTargetIdentity(target) == highlightedBattleTarget);
+            int previous = targets.FindIndex(target => BattleTargetIdentity(target) == highlightedBattleTarget);
             int pointer = clicked.Target is { } hit && clicked.Argument == current.Argument && clicked.Category == BattleCategory(current)
-                ? Array.FindIndex(targets, target => BattleTargetIdentity(target) == hit) : -1;
+                ? targets.FindIndex(target => BattleTargetIdentity(target) == hit) : -1;
             bool confirm = pointer >= 0 || (highlightedBattleTarget is null || previous >= 0 || direction != 0) && semanticInput.Confirm;
             if (direction != 0 || semanticInput.MenuPage != 0 || pointer >= 0)
             {
                 deferredBattleConfirmation = null;
             }
-            int targetIndex = pointer >= 0 ? pointer : MoveBattleChoice(Math.Max(0, previous), targets.Length, direction);
+            int targetIndex = pointer >= 0 ? pointer : MoveBattleChoice(Math.Max(0, previous), targets.Count, direction);
             Ff7BattleActorState target = targets[targetIndex];
             highlightedBattleTarget = BattleTargetIdentity(target);
             int targetSlot = target.Actor.Slot;
@@ -505,14 +507,14 @@ internal sealed partial class Ff7Scene
 
     private static (int Slot, int Identity) BattleTargetIdentity(Ff7BattleActorState actor) => (actor.Actor.Slot, actor.Identity);
 
-    private static void PrioritizeHighlightedBattleOption(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option, (int Slot, int Identity)? preferred = null)
+    private void PrioritizeHighlightedBattleOption(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option, (int Slot, int Identity)? preferred = null)
     {
         if (option.UnsupportedReason is not null || option.Command is not (Ff7BattleCommand.Magic or Ff7BattleCommand.Limit or Ff7BattleCommand.Item) || battle.GuestCapabilityPreparationState(owner) is null)
         {
             return;
         }
-        Ff7BattleActorState[] targets = BattleTargets(battle, option);
-        if (targets.Length == 0)
+        List<Ff7BattleActorState> targets = BattleTargets(battle, option);
+        if (targets.Count == 0)
         {
             return;
         }
@@ -523,14 +525,14 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private sealed class DeferredBattleConfirmation(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option, Ff7BattleActorState selected, ushort mask, bool useAll, Ff7BattleActorState[] targets)
+    private sealed class DeferredBattleConfirmation(Ff7BattleSession battle, int owner, Ff7BattleCommandOption option, Ff7BattleActorState selected, ushort mask, bool useAll, List<Ff7BattleActorState> targets)
     {
         private readonly (int Slot, int Character) source = BattleCursorActor(battle, owner);
         private readonly object? preparation = battle.GuestCapabilityPreparationState(owner);
         private readonly (int Slot, int Identity) selectedTarget = BattleTargetIdentity(selected);
         private readonly (int Slot, int Identity)[] targetIdentities = targets.Where(target => (mask & 1 << target.Actor.Slot) != 0).Select(BattleTargetIdentity).ToArray();
 
-        public bool Matches(Ff7BattleSession currentBattle, int currentOwner, Ff7BattleCommandOption current, Ff7BattleActorState selected, ushort currentMask, bool currentUseAll, Ff7BattleActorState[] targets)
+        public bool Matches(Ff7BattleSession currentBattle, int currentOwner, Ff7BattleCommandOption current, Ff7BattleActorState selected, ushort currentMask, bool currentUseAll, List<Ff7BattleActorState> targets)
         {
             if (!ReferenceEquals(battle, currentBattle) || source != BattleCursorActor(currentBattle, currentOwner) || !ReferenceEquals(preparation, currentBattle.GuestCapabilityPreparationState(currentOwner)) || current.Command != option.Command || current.Argument != option.Argument || current.SelectSingle != option.SelectSingle || current.AllTargets != option.AllTargets || selectedTarget != BattleTargetIdentity(selected) || currentMask != mask || currentUseAll != useAll)
             {
@@ -639,17 +641,34 @@ internal sealed partial class Ff7Scene
         return option.Command.ToString();
     }
 
-    private static Ff7BattleActorState[] BattleTargets(Ff7BattleSession battle, Ff7BattleCommandOption command)
+    private List<Ff7BattleActorState> BattleTargets(Ff7BattleSession battle, Ff7BattleCommandOption command)
     {
-        return battle.Actors.Where(actor => ((command.CandidateTargets ?? command.ValidTargets) & 1 << actor.Actor.Slot) != 0).OrderByDescending(actor => (actor.Actor.Slot >= 4) == command.DefaultsToEnemies).ToArray();
+        List<Ff7BattleActorState> targets = orderedBattleTargets ??= [];
+        targets.Clear();
+        ushort mask = command.CandidateTargets ?? command.ValidTargets;
+        IReadOnlyList<Ff7BattleActorState> actors = battle.Actors;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            bool enemies = pass == 0 ? command.DefaultsToEnemies : !command.DefaultsToEnemies;
+            for (int index = 0; index < actors.Count; index++)
+            {
+                Ff7BattleActorState actor = actors[index];
+                int slot = actor.Actor.Slot;
+                if ((slot >= 4) == enemies && (mask & (1 << slot)) != 0)
+                {
+                    targets.Add(actor);
+                }
+            }
+        }
+        return targets;
     }
 
     private Ff7BattleRenderer BattleRenderer(Ff7BattleSession battle)
     {
         if (!ReferenceEquals(presentedBattle, battle))
         {
-            battleArchive ??= LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleArchive).Path);
-            battleMagicArchive ??= LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+            battleArchive ??= Session!.ForkBattleArchive();
+            battleMagicArchive ??= Session!.ForkBattleMagicArchive();
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
             battleGrenadeTexture ??= Ff7BattleGrenadeResources.Load(installation);
             battleRenderer = new(battleArchive, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId));
@@ -730,6 +749,8 @@ internal sealed partial class Ff7Scene
         battleResultReward = null;
         battleInputOwner = null;
         battleMenuView = null;
+        orderedBattleTargets?.Clear();
+        battleTargetRows = [];
         pendingLimitConfirm = false;
         unavailableBattleCommand = null;
         presentedGuestAbilityFailure = null;

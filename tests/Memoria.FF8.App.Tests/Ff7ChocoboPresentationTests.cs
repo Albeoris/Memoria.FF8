@@ -3,6 +3,7 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Rendering;
 using Memoria.FF8.Assets;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Xna.Framework.Graphics;
 using GameTime = Microsoft.Xna.Framework.GameTime;
@@ -13,6 +14,83 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class Ff7ChocoboPresentationTests
 {
+    [Fact]
+    public void AttachingTheOriginalDepartureReleasesCourseBatchesFromDrawBeforeUpdate()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? source = Environment.GetEnvironmentVariable("MEMORIA_FF7_CHOCOBO_ENTRY_SAVE");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(root) && Directory.Exists(root), "Select original FFVII resources.");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(source) && File.Exists(source), "Select an original Chocobo departure save.");
+        byte[] sourceBytes = File.ReadAllBytes(source!);
+        using MemoryStream stream = new(sourceBytes, writable: false);
+        CombinedSessionSave departure = CombinedSessionCodec.Read(stream);
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using GpuTestDevice device = new();
+        using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), null, audioEnabled: false);
+        string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
+        if (!string.IsNullOrWhiteSpace(ff8))
+        {
+            scene.ConfigureCharacterIdentity(ff8);
+        }
+        using SpriteBatch batch = new(device.Device);
+        using RenderTarget2D target = device.CreateTarget(320, 240);
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        FieldInfo sceneOwner = typeof(Ff7Scene).GetField("chocoboOwner", privateInstance)!;
+        FieldInfo scenePresentation = typeof(Ff7Scene).GetField("chocoboPresentation", privateInstance)!;
+        FieldInfo activeCourse = typeof(Ff7ChocoboPresentation).GetField("batchCourse", privateInstance)!;
+        FieldInfo courseBatches = typeof(Ff7ChocoboPresentation).GetField("batches", privateInstance)!;
+
+        scene.Continue(departure);
+        LoadRaceWithoutSceneUpdate();
+        Assert.Null(sceneOwner.GetValue(scene));
+        var first = DrawWithoutSceneUpdate(interpolate: true);
+        var firstNative = DrawWithoutSceneUpdate(interpolate: false);
+        Ff7ChocoboPresentation presentation = Assert.IsType<Ff7ChocoboPresentation>(scenePresentation.GetValue(scene));
+        var batches = Assert.IsAssignableFrom<System.Collections.ICollection>(courseBatches.GetValue(presentation));
+        Assert.NotEmpty(batches);
+        Assert.NotNull(activeCourse.GetValue(presentation));
+
+        scene.Continue(departure);
+        Assert.Null(scene.Session!.ChocoboRace);
+        Assert.Same(presentation, scenePresentation.GetValue(scene));
+        Assert.Null(activeCourse.GetValue(presentation));
+        Assert.Empty(batches);
+
+        LoadRaceWithoutSceneUpdate();
+        Assert.Equal(first, DrawWithoutSceneUpdate(interpolate: true));
+        Assert.Equal(firstNative, DrawWithoutSceneUpdate(interpolate: false));
+        Assert.NotEmpty(batches);
+        Assert.Equal(sourceBytes, File.ReadAllBytes(source!));
+
+        Microsoft.Xna.Framework.Color[] DrawWithoutSceneUpdate(bool interpolate)
+        {
+            scene.InterpolatePresentation = interpolate;
+            device.Device.SetRenderTarget(target);
+            scene.Draw(batch, new Rectangle(0, 0, target.Width, target.Height));
+            Assert.Null(scene.Error);
+            Assert.Null(sceneOwner.GetValue(scene));
+            return GpuTestDevice.Read(target);
+        }
+
+        void LoadRaceWithoutSceneUpdate()
+        {
+            Ff7Session session = scene.Session!;
+            Assert.Null(session.ChocoboRace);
+            for (int tick = 0; session.ChocoboRace is null && tick < 320; tick++)
+            {
+                session.AdvanceTick();
+            }
+            Ff7ChocoboRuntime race = Assert.IsType<Ff7ChocoboRuntime>(session.ChocoboRace);
+            const int visibleGeometryTick = 100;
+            for (long tick = race.Tick; tick < visibleGeometryTick; tick++)
+            {
+                session.AdvanceTick();
+            }
+            Assert.Same(race, session.ChocoboRace);
+            Assert.Equal(visibleGeometryTick, race.Tick);
+        }
+    }
+
     [Fact]
     public void OriginalDepartureRendersResourceBackedRaceThroughNormalSceneUpdates()
     {

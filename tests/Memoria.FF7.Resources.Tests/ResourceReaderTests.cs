@@ -72,6 +72,27 @@ public sealed class ResourceReaderTests
         Assert.Throws<InvalidDataException>(() => new LgpArchive(new MemoryStream([0, 0])));
     }
 
+    [Theory]
+    [InlineData(Ff7ResourceRole.BattleArchive)]
+    [InlineData(Ff7ResourceRole.MagicArchive)]
+    public void InstalledLgpIndexMatchesThePreviousLookupForEveryPath(Ff7ResourceRole role)
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Select installed FFVII resources for archive lookup equivalence.");
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        using LgpArchive archive = LgpArchive.Open(installation.GetRequired(role).Path);
+        var entries = archive.Entries.Select(entry => (Path: entry.FullPath, Entry: entry)).ToArray();
+        foreach (string path in entries.Select(entry => entry.Path).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            LgpEntry[] expected = entries.Where(entry => StringComparer.OrdinalIgnoreCase.Equals(entry.Path, path)).Select(entry => entry.Entry).ToArray();
+            Assert.Equal(expected, archive.Find(path));
+            Assert.Equal(expected, archive.Find(path.ToUpperInvariant().Replace('/', '\\')));
+        }
+        Assert.Empty(archive.Find("not-present/in-this/archive.lgp"));
+        Assert.Empty(archive.Find("/" + entries[0].Path));
+        Assert.Throws<ArgumentNullException>(() => archive.Find(null!));
+    }
+
     [Fact]
     public void LgpIndependentReadersOwnTheirStreamsAndKeepTheirValidatedCatalog()
     {
@@ -97,10 +118,20 @@ public sealed class ResourceReaderTests
             {
                 LgpArchive reader = index % 2 == 0 ? first : second;
                 int member = index % 3;
+                Assert.Equal(new[] { 0, 2 }, reader.Find("ONE\\file").Select(entry => entry.Index));
                 Assert.Equal(new byte[] { checked((byte)(member + 1)) }, reader.ReadEntry(reader.Entries[member]));
             });
-            first.Dispose();
-            Assert.Equal(new byte[] { 3 }, second.ReadEntry(second.Entries[2]));
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.Same(first.Find("one/file"), second.Find("ONE\\FILE"));
+            }
+            Parallel.Invoke(first.Dispose, () =>
+            {
+                for (int step = 0; step < 32; step++)
+                {
+                    Assert.Equal(new byte[] { 3 }, second.ReadEntry(second.Entries[2]));
+                }
+            });
             using LgpArchive child = second.ForkReader();
             second.Dispose();
             Assert.Equal(new byte[] { 1 }, child.ReadEntry(child.Entries[0]));

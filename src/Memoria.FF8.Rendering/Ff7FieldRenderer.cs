@@ -378,12 +378,8 @@ public sealed partial class Ff7FieldRenderer
 
     public static PixelImage DecodeTile(PcFieldBackground background, PcFieldPalettes palettes, PcFieldTile tile, bool paletteRowsUseCachedIndices = false)
     {
-        PcFieldTexturePage page = background.Textures.Single(texture => texture.Id == tile.EffectiveTextureId);
+        PcFieldTexturePage page = ReadBackgroundTilePage(background, tile);
         int size = tile.PixelSize;
-        if (tile.EffectiveSourceX < 0 || tile.EffectiveSourceY < 0 || tile.EffectiveSourceX > 256 - size || tile.EffectiveSourceY > 256 - size)
-        {
-            throw new NotSupportedException($"FF7 tile {tile.Layer}/{tile.Index}: shape {tile.Width}x{tile.Height}, source {tile.EffectiveSourceX},{tile.EffectiveSourceY}, texture {tile.EffectiveTextureId} has an unsupported extent.");
-        }
         PixelImage image = new(size, size);
         for (int y = 0; y < size; y++)
         {
@@ -408,18 +404,33 @@ public sealed partial class Ff7FieldRenderer
                 {
                     throw new InvalidDataException("FFVII background tile selects a palette outside the native texture palette bank.");
                 }
-                ushort color = palettes.Palettes[tile.PaletteId][index];
-                if (!paletteRowsUseCachedIndices && page.Depth != 2 && background.PaletteHasTransparentColor[tile.PaletteId] != 0)
-                {
-                    // Cached PC texture indices already reserve zero; its original color occupies every formerly zero palette entry.
-                    color = index == 0 ? (ushort)0 : color == 0 ? palettes.Palettes[tile.PaletteId][0] : color;
-                }
-                bool transparent = color == 0;
-                image[x, y] = new Rgba32(Expand(color & 31), Expand((color >> 5) & 31), Expand((color >> 10) & 31), transparent ? (byte)0 : (byte)255);
+                bool exchange = !paletteRowsUseCachedIndices && background.PaletteHasTransparentColor[tile.PaletteId] != 0;
+                image[x, y] = DecodeBackgroundColor(BackgroundPaletteWord(palettes.Palettes[tile.PaletteId], index, exchange));
             }
         }
         return image;
     }
+
+    private static PcFieldTexturePage ReadBackgroundTilePage(PcFieldBackground background, PcFieldTile tile)
+    {
+        PcFieldTexturePage page = background.Textures.Single(texture => texture.Id == tile.EffectiveTextureId);
+        int size = tile.PixelSize;
+        if (tile.EffectiveSourceX < 0 || tile.EffectiveSourceY < 0 || tile.EffectiveSourceX > 256 - size || tile.EffectiveSourceY > 256 - size)
+        {
+            throw new NotSupportedException($"FF7 tile {tile.Layer}/{tile.Index}: shape {tile.Width}x{tile.Height}, source {tile.EffectiveSourceX},{tile.EffectiveSourceY}, texture {tile.EffectiveTextureId} has an unsupported extent.");
+        }
+        return page;
+    }
+
+    private static ushort BackgroundPaletteWord(IReadOnlyList<ushort> row, int index, bool exchange)
+    {
+        ushort color = row[index];
+        // Cached PC indices reserve zero and substitute the original color zero into
+        // any nonzero index whose raw palette color is zero.
+        return !exchange ? color : index == 0 ? (ushort)0 : color == 0 ? row[0] : color;
+    }
+
+    private static Rgba32 DecodeBackgroundColor(ushort color) => new(Expand(color & 31), Expand((color >> 5) & 31), Expand((color >> 10) & 31), color == 0 ? (byte)0 : (byte)255);
 
     public static PixelImage DecodeTexture(PcTexture texture, bool useColorKey = false, int? paletteOverride = null)
     {

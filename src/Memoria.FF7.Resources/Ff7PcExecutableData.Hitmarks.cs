@@ -9,6 +9,17 @@ public sealed partial class Ff7PcExecutableData
     {
         Ff7PcExecutableImage image = GetNativeImage(installation);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
+        return ReadBattleHitmarks(image, magic);
+    }
+
+    public static IReadOnlyList<Ff7BattleHitmarkDefinition> LoadBattleHitmarks(Ff7Installation installation, LgpArchive magic)
+    {
+        ArgumentNullException.ThrowIfNull(magic);
+        return ReadBattleHitmarks(GetNativeImage(installation), magic);
+    }
+
+    private static IReadOnlyList<Ff7BattleHitmarkDefinition> ReadBattleHitmarks(Ff7PcExecutableImage image, LgpArchive magic)
+    {
         int[] frames = new int[9];
         for (int index = 0; index < 8; index++)
         {

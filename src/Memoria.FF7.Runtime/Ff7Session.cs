@@ -659,8 +659,7 @@ public sealed partial class Ff7Session : IDisposable
     {
         CoverageOwner?.Dispose();
         World?.Dispose();
-        battleArchive?.Dispose();
-        battleMagicArchive?.Dispose();
+        DisposeBattleArchives();
         characters.Dispose();
         fields.Dispose();
     }

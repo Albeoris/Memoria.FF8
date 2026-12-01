@@ -200,13 +200,21 @@ internal sealed partial class Ff7Scene
 
     private void DrawBattleTargets(IUiCanvas canvas, UiTheme theme, BattleHudLayout layout, float textScale, Rectangle sceneBounds, Ff7BattleSession battle, int ready, Ff7BattleCommandOption action)
     {
-        Ff7BattleActorState[] targets = BattleTargets(battle, action);
-        if (targets.Length == 0)
+        List<Ff7BattleActorState> targets = BattleTargets(battle, action);
+        if (targets.Count == 0)
         {
             return;
         }
-        int selected = Math.Max(0, Array.FindIndex(targets, target => BattleTargetIdentity(target) == highlightedBattleTarget));
-        BattleTargetRow[] rows = targets.Select(TargetRow).ToArray();
+        int selected = Math.Max(0, targets.FindIndex(target => BattleTargetIdentity(target) == highlightedBattleTarget));
+        if (battleTargetRows.Length != targets.Count)
+        {
+            battleTargetRows = new BattleTargetRow[targets.Count];
+        }
+        BattleTargetRow[] rows = battleTargetRows;
+        for (int index = 0; index < targets.Count; index++)
+        {
+            rows[index] = TargetRow(targets[index]);
+        }
         bool group = battleTargetGroup && action.GroupUses > 0 || !action.SelectSingle;
         bool enemies = rows[selected].Slot >= 4;
         float viewportX = sceneBounds.Width / (float)triangles.Target.Width;

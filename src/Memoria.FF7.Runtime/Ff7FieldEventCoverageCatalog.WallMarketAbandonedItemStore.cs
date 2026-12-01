@@ -19,11 +19,9 @@ public static partial class Ff7FieldEventCoverageCatalog
         {
             events.Add(new($"actor:{entity}:script:1", entity, 1, $"{session.Field.Scripts.Entities[entity].ScriptOffsets[1]:X4}", Ff7FieldEventCoverageKind.Empty, "This native party/presentation model's direct talk callback immediately returns; the terminal contact owns its player interaction."));
         }
-        for (int script = 1; script <= 6; script++)
+        foreach (LineCallback callback in ReadLineCallbacks(session, new int[] { 5 }))
         {
-            int entry = session.Field.Scripts.Entities[5].ScriptOffsets[script];
-            bool empty = session.Field.Scripts.Data.Span[entry] == 0;
-            events.Add(new($"line:5:script:{script}", 5, script, $"{entry:X4}:188", empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Automatic, empty ? "This native terminal contact immediately returns." : "The native terminal Touch callback requires a real Confirm edge before requesting its child scene; an unconfirmed touch return does not complete the terminal event."));
+            events.Add(callback.Describe(callback.Empty ? Ff7FieldEventCoverageKind.Empty : Ff7FieldEventCoverageKind.Automatic, callback.Empty ? "This native terminal contact immediately returns." : "The native terminal Touch callback requires a real Confirm edge before requesting its child scene; an unconfirmed touch return does not complete the terminal event.", $"{callback.Entry:X4}:188"));
         }
         events.Add(new("conditional:4:script:1", 4, 1, "05CA:broken-terminal:188", Ff7FieldEventCoverageKind.Conditional, "Physically use the original terminal with Confirm, run its broken-machine child scene and require the final parent contact return with controls released."));
         for (int entity = 0; entity <= 4; entity++)
