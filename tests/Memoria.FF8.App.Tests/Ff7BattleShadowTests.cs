@@ -57,6 +57,19 @@ public sealed class Ff7BattleShadowTests
         Capture repeat = new();
         renderer.Render(repeat, 640, 480, new(camera, [actor]));
         Assert.Equal(drawn.Draws, repeat.Draws);
+
+        Ff7BattleShadowResources paddedShadow = shadow with { Vertices = shadow.Vertices.AddRange(Enumerable.Repeat(shadow.Vertices[0], 257)) };
+        Ff7BattleRenderer paddedRenderer = new(archive, formation.LocationId, shadow: paddedShadow);
+        var savedShadow = paddedRenderer.CaptureActorShadow(actor);
+        paddedRenderer.Render(repeat, 640, 480, new(camera, [actor]));
+        Assert.Equal(actorDraws.Take(shadow.Faces.Length), repeat.Draws.Skip(stage.Draws.Count).Take(shadow.Faces.Length));
+        paddedRenderer.Render(repeat, 640, 480, new(camera, [actor with { ModelModifiers = new(Transparency: 128 << 4) }]));
+        Vector4 alpha = new(0, 0, 0, (96 * 127 / 255) / 255f);
+        var translucentShadow = repeat.Draws.Skip(stage.Draws.Count).Take(shadow.Faces.Length).ToArray();
+        Assert.Equal(shadow.Faces.Length, translucentShadow.Length);
+        Assert.All(translucentShadow, draw => Assert.Equal(alpha, draw.A.Color));
+        Assert.Equal(expected, savedShadow.AsSpan(0, expected.Length).ToArray());
+
         byte[] corrupt = File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleShadow).Path);
         BinaryPrimitives.WriteUInt16LittleEndian(corrupt.AsSpan(152), ushort.MaxValue);
         Assert.Throws<InvalidDataException>(() => Ff7BattleShadowResources.Read(corrupt));

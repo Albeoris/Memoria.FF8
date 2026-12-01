@@ -7,8 +7,13 @@ public static class BattleFloorShadowSubmission
 {
     public static void Draw(ITriangleRenderer renderer, Vector3 a, Vector3 b, Vector3 c, Vector4 colorA, Vector4 colorB, Vector4 colorC, Func<Vector3, Vector3> cameraTransform, int width, int height, float focal, TriangleBlend blend, Func<float, float>? depthMapping = null)
     {
+        DrawCameraSpace(renderer, cameraTransform(a), cameraTransform(b), cameraTransform(c), colorA, colorB, colorC, width, height, focal, blend, depthMapping);
+    }
+
+    internal static void DrawCameraSpace(ITriangleRenderer renderer, Vector3 a, Vector3 b, Vector3 c, Vector4 colorA, Vector4 colorB, Vector4 colorC, int width, int height, float focal, TriangleBlend blend, Func<float, float>? depthMapping = null)
+    {
         TriangleMaterial material = new(null, blend, TriangleDepthComparison.GreaterEqual, false) { PreserveTargetAlpha = false, TextureSelectsAlpha = false };
-        CameraSpaceTriangleSubmission.Draw(depthMapping is null ? renderer : new DepthMappedRenderer(renderer, depthMapping), new(cameraTransform(a), default, colorA), new(cameraTransform(b), default, colorB), new(cameraTransform(c), default, colorC), width, height, focal, material);
+        CameraSpaceTriangleSubmission.Draw(depthMapping is null ? renderer : new DepthMappedRenderer(renderer, depthMapping), new(a, default, colorA), new(b, default, colorB), new(c, default, colorC), width, height, focal, material);
     }
 
     private sealed class DepthMappedRenderer(ITriangleRenderer renderer, Func<float, float> mapping) : ITriangleRenderer

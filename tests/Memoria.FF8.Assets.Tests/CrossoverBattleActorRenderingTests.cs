@@ -91,7 +91,7 @@ public sealed class CrossoverBattleActorRenderingTests(ITestOutputHelper output)
         output.WriteLine($"Squall body Y {top}..{feet}; Cloud body Y {cloudTop}..{cloudFeet}; scale {scale:R}; party anchor {placement}; shared weapon skeleton {weapon.NativeWeaponUsesBodySkeleton}");
         Matrix4x4 mapping = Matrix4x4.CreateTranslation(0, -feet, -origin.Z) * Matrix4x4.CreateScale(scale)
             * Matrix4x4.CreateRotationY(placement.Yaw * MathF.Tau / 4096) * Matrix4x4.CreateTranslation(placement.Position + new Vector3(0, cloudFeet, 0));
-        CrossoverFf8BattleActorVisual guest = new(body, weapon, model, mapping);
+        CrossoverFf8BattleActorVisual guest = new(body, weapon, model, mapping) { HostSlot = 0 };
         Ff7BattleRenderer renderer = new(archive, formation.LocationId);
         SceneCameraPlacement camera = scene.Cameras[0];
         Capture arenaOnly = Render(null);
@@ -102,6 +102,25 @@ public sealed class CrossoverBattleActorRenderingTests(ITestOutputHelper output)
         Assert.All(GuestTriangles(standing), triangle => Assert.True(triangle.Depth > 0 && float.IsFinite(triangle.Depth)));
         Assert.Contains(GuestTriangles(standing), triangle => triangle.A.X is >= 0 and < 320 && triangle.A.Y is >= 0 and < 240);
         output.WriteLine($"Stage triangles {arenaOnly.Triangles.Count}; guest triangles {GuestTriangles(standing).Count()}");
+
+        Assert.True(renderer.TryGetActorBounds(0, out Vector4 standingBounds));
+        BattleModel paddedBody = body with
+        {
+            NativeControlMeshes = (body.NativeControlMeshes ?? body.Meshes).Select(mesh => mesh with
+            {
+                Vertices = mesh.Vertices.Concat(Enumerable.Repeat(mesh.Vertices[0], 257)).ToArray()
+            }).ToArray()
+        };
+        CrossoverFf8BattleActorVisual padded = guest with { Body = paddedBody };
+        Ff7BattleActorGeometry captured = CrossoverFf8BattleActorRenderer.CaptureActorGeometry(padded);
+        var capturedFaces = captured.GuestFaces.ToArray();
+        Assert.Equal(standing.Triangles, Render(padded).Triangles);
+        Assert.True(renderer.TryGetActorBounds(0, out Vector4 paddedBounds));
+        Assert.Equal(standingBounds, paddedBounds);
+        Assert.NotEqual(standing.Triangles.First(triangle => body.Textures.Contains(triangle.Texture)).A,
+            Render(padded with { OriginToHost = mapping * Matrix4x4.CreateTranslation(25, 0, 0) }).Triangles.First(triangle => body.Textures.Contains(triangle.Texture)).A);
+        Assert.Equal(capturedFaces, captured.GuestFaces);
+        Assert.Equal(capturedFaces, CrossoverFf8BattleActorRenderer.CaptureActorGeometry(guest).GuestFaces);
 
         NativeBattleModelTextureLoad bodyLoad = NativeBattleModelTextures.Prepare507400(resource.BodyTexturePack!, 0);
         NativeBattleModelTextureLoad weaponLoad = NativeBattleModelTextures.Prepare507400(resource.LinkedTexturePack!, bodyLoad.AllocatedSlots);
@@ -170,7 +189,7 @@ public sealed class CrossoverBattleActorRenderingTests(ITestOutputHelper output)
         Capture Render(CrossoverFf8BattleActorVisual? actor)
         {
             Capture capture = new();
-            renderer.Render(capture, 320, 240, new(camera, []) { Guest = actor });
+            renderer.Render(capture, 320, 240, new(camera, []) { Guest = actor, CaptureActorBounds = true });
             Assert.Equal((1, 1), (capture.Begins, capture.Ends));
             return capture;
         }

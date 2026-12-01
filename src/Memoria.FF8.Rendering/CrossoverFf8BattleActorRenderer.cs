@@ -1,4 +1,5 @@
-﻿using System.Collections.Immutable;
+﻿using System.Buffers;
+using System.Collections.Immutable;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
@@ -74,17 +75,36 @@ public static class CrossoverFf8BattleActorRenderer
 
         void DrawMesh(BattleMesh mesh, IReadOnlyList<PixelImage> textures, ImmutableArray<NativeBattleActionMatrix> bones, bool bodyOwner)
         {
-            Vector3[] cameraPositions = WorldVertices(visual, mesh, bones);
-            for (int index = 0; index < cameraPositions.Length; index++)
+            int count = mesh.Vertices.Count;
+            Vector3[]? rented = null;
+            Span<Vector3> cameraPositions = count <= 256 ? stackalloc Vector3[count] : (rented = ArrayPool<Vector3>.Shared.Rent(count)).AsSpan(0, count);
+            try
             {
-                cameraPositions[index] = cameraTransform(cameraPositions[index]);
-                if (captureBounds)
+                FillWorldVertices(visual, mesh, bones, cameraPositions);
+                for (int index = 0; index < count; index++)
                 {
-                    bounds.Add(cameraPositions[index], width, height, focal);
+                    cameraPositions[index] = cameraTransform(cameraPositions[index]);
+                    if (captureBounds)
+                    {
+                        bounds.Add(cameraPositions[index], width, height, focal);
+                    }
+                }
+                DrawFaces(mesh, textures, bodyOwner, cameraPositions);
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<Vector3>.Shared.Return(rented);
                 }
             }
-            foreach (BattleFace face in mesh.Faces)
+        }
+
+        void DrawFaces(BattleMesh mesh, IReadOnlyList<PixelImage> textures, bool bodyOwner, ReadOnlySpan<Vector3> cameraPositions)
+        {
+            for (int faceIndex = 0; faceIndex < mesh.Faces.Count; faceIndex++)
             {
+                BattleFace face = mesh.Faces[faceIndex];
                 NativeBattleFaceMaterial? nativeMaterial = BindTextureMaterial(face, visual, bodyOwner, drawLinkedWeapon: true);
                 bool overrideColor = (visual.NativeColor is not null || (visual.Model.Flags0 & 0x800) != 0) && face.NativePolygon.Length == (face.Vertices.Length == 4 ? 20 : 16);
                 uint? rawColor = overrideColor ? visual.NativeColor?.Color ?? visual.Model.Color40 : null;
@@ -105,14 +125,12 @@ public static class CrossoverFf8BattleActorRenderer
                 }
                 TriangleMaterial material = new(texture, TriangleBlend.Replace, TriangleDepthComparison.GreaterEqual, true, 1f / 255, TriangleSampler.PointClamp) { PreserveTargetAlpha = false, TextureSelectsAlpha = false };
                 material = actorColor?.ApplyMaterial(material, blend) ?? material;
-                CameraSpaceVertex Vertex(int index) => new(cameraPositions[face.Vertices[index]], (nativeMaterial?.Uv ?? face.Uv)[index] / textureSize, tint * (face.VertexColors?[index] ?? Vector4.One));
-
-                CameraSpaceVertex a = Vertex(0);
-                CameraSpaceVertex b = Vertex(1);
-                CameraSpaceVertex c = Vertex(2);
+                CameraSpaceVertex a = Vertex(0, cameraPositions, face, nativeMaterial, textureSize, tint);
+                CameraSpaceVertex b = Vertex(1, cameraPositions, face, nativeMaterial, textureSize, tint);
+                CameraSpaceVertex c = Vertex(2, cameraPositions, face, nativeMaterial, textureSize, tint);
                 if (face.Vertices.Length == 4)
                 {
-                    CameraSpaceVertex d = Vertex(3);
+                    CameraSpaceVertex d = Vertex(3, cameraPositions, face, nativeMaterial, textureSize, tint);
                     CameraSpaceTriangleSubmission.Draw(renderer, a, b, d, width, height, focal, material, cull: true, clockwiseFront: true);
                     CameraSpaceTriangleSubmission.Draw(renderer, d, c, a, width, height, focal, material, cull: true, clockwiseFront: true);
                 }
@@ -121,6 +139,11 @@ public static class CrossoverFf8BattleActorRenderer
                     CameraSpaceTriangleSubmission.Draw(renderer, a, b, c, width, height, focal, material, cull: true, clockwiseFront: true);
                 }
             }
+        }
+
+        static CameraSpaceVertex Vertex(int index, ReadOnlySpan<Vector3> positions, BattleFace face, NativeBattleFaceMaterial? material, Vector2 textureSize, Vector4 tint)
+        {
+            return new(positions[face.Vertices[index]], (material?.Uv ?? face.Uv)[index] / textureSize, tint * (face.VertexColors?[index] ?? Vector4.One));
         }
     }
 
@@ -251,13 +274,18 @@ public static class CrossoverFf8BattleActorRenderer
     internal static Vector3[] WorldVertices(CrossoverFf8BattleActorVisual visual, BattleMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones)
     {
         Vector3[] positions = new Vector3[mesh.Vertices.Count];
+        FillWorldVertices(visual, mesh, bones, positions);
+        return positions;
+    }
+
+    private static void FillWorldVertices(CrossoverFf8BattleActorVisual visual, BattleMesh mesh, ImmutableArray<NativeBattleActionMatrix> bones, Span<Vector3> positions)
+    {
         for (int index = 0; index < positions.Length; index++)
         {
             BattleVertex vertex = mesh.Vertices[index];
             NativeBattleVector position = vertex.NativePosition ?? throw new InvalidDataException("Mixed actor rendering requires the original model vertex WORDs.");
             positions[index] = Transform(visual, bones[vertex.Bone], position);
         }
-        return positions;
     }
 
     private static Vector3 Transform(CrossoverFf8BattleActorVisual visual, NativeBattleActionMatrix matrix, NativeBattleVector position)
