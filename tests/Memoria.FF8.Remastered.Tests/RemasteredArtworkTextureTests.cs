@@ -78,14 +78,30 @@ public sealed class RemasteredArtworkTextureTests
         using SyntheticResources files = new();
         string directory = Path.GetDirectoryName(files.Write([]))!;
         string main = Path.Combine(directory, "main.zzz");
-        File.WriteAllBytes(Path.Combine(directory, "other.zzz"), SyntheticResources.Zzz());
-        members.Add(("textures/mag00.tex.png", Png(256, MagickColors.Red)));
-        File.WriteAllBytes(main, SyntheticResources.Zzz(members.ToArray()));
+        string other = Path.Combine(directory, "other.zzz");
+        File.WriteAllBytes(other, SyntheticResources.Zzz());
+        int firstArtwork = members.Count;
+        members.Add(("textures/mag00.tex.png", []));
+        for (int palette = 0; palette < 16; palette++)
+        {
+            members.Add(($"textures/icon.tex/en/{palette}.png", []));
+        }
+        void WriteArtwork(IMagickColor<byte> color)
+        {
+            byte[] png = Png(256, color);
+            for (int index = firstArtwork; index < members.Count; index++)
+            {
+                members[index] = (members[index].Name, png);
+            }
+            File.WriteAllBytes(main, SyntheticResources.Zzz(members.ToArray()));
+        }
+        WriteArtwork(MagickColors.Red);
         NativeMagazineArtwork before = NativeMagazineArtwork.Load(directory);
 
-        members[^1] = (members[^1].Name, Png(256, MagickColors.Blue));
-        File.WriteAllBytes(main, SyntheticResources.Zzz(members.ToArray()));
+        WriteArtwork(MagickColors.Blue);
         NativeMagazineArtwork after = NativeMagazineArtwork.Load(directory);
+        File.Delete(main);
+        File.Delete(other);
         PixelImage red = before.GetImage(0);
         PixelImage blue = after.GetImage(0);
         Assert.Contains(new Rgba32(255, 0, 0), red.Pixels);
@@ -93,6 +109,8 @@ public sealed class RemasteredArtworkTextureTests
         Assert.DoesNotContain(new Rgba32(0, 0, 255), red.Pixels);
         Assert.DoesNotContain(new Rgba32(255, 0, 0), blue.Pixels);
         Assert.Same(red, before.GetImage(0));
+        Assert.Contains(new Rgba32(255, 0, 0), before.GetButtonImage(0).Pixels);
+        Assert.Contains(new Rgba32(0, 0, 255), after.GetButtonImage(0).Pixels);
     }
 
     [Fact]

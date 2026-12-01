@@ -10,33 +10,30 @@ namespace Memoria.FF8.Assets;
 /// <summary>Original magazine illustrations composed from mngrp section7 sprite parts and PC mag00..09 TEX atlases.</summary>
 public sealed class NativeMagazineArtwork
 {
-    private sealed record CapturedAtlas(byte[] Native, (byte[] Bytes, string Path)? HighResolution);
     private readonly ResourceService? resources;
     private readonly PixelImage?[] atlases = new PixelImage[10];
     private readonly byte[] index;
     private readonly Lazy<NativeMenuArtwork> menu;
-    private readonly CapturedAtlas?[]? capturedAtlases;
     private readonly Dictionary<int, PixelImage> images = [];
 
-    private NativeMagazineArtwork(string gameDirectory, byte[] index, ResourceService? resources, CapturedAtlas?[]? capturedAtlases)
+    private NativeMagazineArtwork(byte[] index, ResourceService? resources, Func<NativeMenuArtwork> loadMenu)
     {
         this.resources = resources;
         this.index = index;
-        this.capturedAtlases = capturedAtlases;
-        menu = new(() => NativeMenuArtwork.Load(gameDirectory, resources));
+        menu = new(loadMenu);
     }
 
     public static NativeMagazineArtwork Load(string gameDirectory, ResourceService? resources = null)
     {
-        NativeMagazineArtwork artwork = Read(gameDirectory, resources);
-        if (resources is not null)
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        using IResourceSource? provider = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
+        ResourceService selected = resources ?? new(provider!);
+        NativeMagazineArtwork artwork = Read(gameDirectory, selected, resources);
+        for (int atlas = 0; atlas < artwork.atlases.Length; atlas++)
         {
-            for (int atlas = 0; atlas < artwork.atlases.Length; atlas++)
-            {
-                artwork.atlases[atlas] = artwork.ReadAtlas(atlas);
-            }
-            _ = artwork.menu.Value;
+            artwork.atlases[atlas] = ReadAtlas(atlas, selected, provider);
         }
+        _ = artwork.menu.Value;
         return artwork;
     }
 
@@ -44,14 +41,12 @@ public sealed class NativeMagazineArtwork
     public static NativeMagazineArtwork LoadForCurrentPublication(string gameDirectory, ResourceService resources)
     {
         ArgumentNullException.ThrowIfNull(resources);
-        return Read(gameDirectory, resources);
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        return Read(gameDirectory, resources, resources);
     }
 
-    private static NativeMagazineArtwork Read(string gameDirectory, ResourceService? resources)
+    private static NativeMagazineArtwork Read(string gameDirectory, ResourceService selected, ResourceService? resources)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
-        using IResourceSource? provider = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
-        ResourceService selected = resources ?? new(provider!);
         byte[] content = selected.Read(new("menu/mngrp.bin"));
         byte[] header = selected.Read(new("menu/mngrphd.bin"));
         int offset = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(7 * 8)) - 1);
@@ -60,48 +55,18 @@ public sealed class NativeMagazineArtwork
         {
             throw new InvalidDataException("Magazine sprite section7 lies outside mngrp.bin.");
         }
-        CapturedAtlas?[]? captured = null;
-        if (provider is not null)
-        {
-            captured = new CapturedAtlas?[10];
-            for (int atlas = 0; atlas < captured.Length; atlas++)
-            {
-                ResourceKey owner = AtlasKey(atlas);
-                captured[atlas] = new(selected.Read(owner), (provider as Remastered.RemasteredGameDataSource)?.SnapshotMenuAtlas(new(owner, "atlas")));
-            }
-        }
-        return new NativeMagazineArtwork(gameDirectory, content.AsSpan(offset, length).ToArray(), resources, captured);
+        return new NativeMagazineArtwork(content.AsSpan(offset, length).ToArray(), resources, () => NativeMenuArtwork.Load(gameDirectory, selected));
     }
 
-    private PixelImage ReadAtlas(int index)
+    private static PixelImage ReadAtlas(int index, ResourceService selected, IResourceSource? provider = null)
     {
-        if (capturedAtlases?[index] is { } captured)
-        {
-            PixelImage native = DecodeNativeAtlas(captured.Native);
-            if (captured.HighResolution is not { } highResolution)
-            {
-                return native;
-            }
-            PixelImage replacement = TextureImageDecoder.Decode(highResolution.Bytes, highResolution.Path).Image;
-            _ = NativeArtworkTexture.Scale(replacement, 256, 256);
-            return replacement;
-        }
-        ResourceKey owner = AtlasKey(index);
-        ResourceService selected = resources!;
-        PixelImage atlas = DecodeNativeAtlas(selected.Read(owner));
-        return NativeArtworkTexture.Resolve(selected.GetSource<IResourceSource>()!, owner, atlas, resources: selected);
-    }
-
-    private static ResourceKey AtlasKey(int index) => new($"menu/mag{index:00}.tex");
-
-    private static PixelImage DecodeNativeAtlas(byte[] bytes)
-    {
-        PixelImage atlas = TexFile.Read(bytes).Decode();
+        ResourceKey owner = new($"menu/mag{index:00}.tex");
+        PixelImage atlas = TexFile.Read(selected.Read(owner)).Decode();
         if (atlas.Width != 256 || atlas.Height != 256)
         {
             throw new InvalidDataException("Original magazine atlases must be 256x256 pixels.");
         }
-        return atlas;
+        return NativeArtworkTexture.Resolve(provider ?? selected.GetSource<IResourceSource>()!, owner, atlas, resources: provider is null ? selected : null);
     }
 
     public PixelImage GetButtonImage(int buttonBit) => menu.Value.GetOriginalButtonIcon(buttonBit);
@@ -152,15 +117,7 @@ public sealed class NativeMagazineArtwork
             Part[] parts = ReadParts(index, imageId);
             (int width, int height) = GetDimensions(parts);
             int atlasIndex = imageId < 28 ? imageId / 4 : imageId < 34 ? 7 : imageId < 37 ? 8 : 9;
-            if (atlases[atlasIndex] is not { } atlas)
-            {
-                atlas = ReadAtlas(atlasIndex);
-                atlases[atlasIndex] = atlas;
-                if (capturedAtlases is { } captured)
-                {
-                    captured[atlasIndex] = null;
-                }
-            }
+            PixelImage atlas = atlases[atlasIndex] ??= ReadAtlas(atlasIndex, resources!);
             int scale = NativeArtworkTexture.Scale(atlas, 256, 256);
             image = new PixelImage(width * scale, height * scale);
             foreach (Part part in parts)

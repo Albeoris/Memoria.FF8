@@ -105,8 +105,9 @@ public sealed class NativeMenuArtwork
     public static NativeMenuArtwork Load(string gameDirectory, ResourceService? resources = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
-        using IResourceSource provider = GameDataSourceFactory.Open(gameDirectory);
-        resources ??= new(provider);
+        using IResourceSource? ownedSource = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
+        resources ??= new(ownedSource!);
+        IResourceSource provider = ownedSource ?? resources.GetSource<IResourceSource>()!;
         byte[] faces = resources.Read(new ResourceKey("menu/face.sp2"));
         NativeMenuArtworkDataReader.ValidateFaceDirectory(faces);
         byte[] icons = resources.Read(new ResourceKey("menu/icon.sp1"));
