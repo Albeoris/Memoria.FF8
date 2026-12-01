@@ -41,7 +41,13 @@ public static class GameplaySaveCodec
     /// <summary>Reads display facts from bounded semantic components without loading installed game resources.</summary>
     public static SaveSummary ReadSummary(Stream source)
     {
-        GameplaySaveComponentDocument document = Read(source);
+        return CreateSummary(Read(source));
+    }
+
+    /// <summary>Projects display facts from a previously validated component document.</summary>
+    public static SaveSummary CreateSummary(GameplaySaveComponentDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
         if (document.CompletedGame is { } completed)
         {
             return new(SceneKind.Title, document.Resume.FieldId, "", completed.Playtime, completed.Portraits, null, null, null) { IsCompletedGame = true, SavedLocalAt = document.SavedLocalAt };

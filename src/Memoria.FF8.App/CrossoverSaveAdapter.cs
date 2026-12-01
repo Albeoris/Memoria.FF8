@@ -81,17 +81,23 @@ internal static class CrossoverSaveAdapter
 
     internal static bool HasCompletedFf8(CombinedSessionSave? save)
     {
+        return ReadCompletedFf8(save) is not null;
+    }
+
+    internal static GameplaySaveComponentDocument? ReadCompletedFf8(CombinedSessionSave? save)
+    {
         if (save?.Ff8Payload is not { Length: > 0 })
         {
-            return false;
+            return null;
         }
         try
         {
-            return ReadFf8(save).CompletedGame is not null;
+            GameplaySaveComponentDocument document = ReadFf8(save);
+            return document.CompletedGame is not null ? document : null;
         }
         catch (Exception exception) when (exception is InvalidDataException or NotSupportedException or System.Text.Json.JsonException)
         {
-            return false;
+            return null;
         }
     }
 
@@ -102,12 +108,7 @@ internal static class CrossoverSaveAdapter
         {
             return GameSession.ReadSummary(path);
         }
-        if (save.ActiveGame != SessionGame.Ff8 && !HasCompletedFf8(save))
-        {
-            throw new NotSupportedException("An active FFVII save requires its own game summary.");
-        }
-        using MemoryStream source = new(save.Ff8Payload ?? throw new InvalidDataException("A player slot requires an FFVIII continuation."), false);
-        ReadFf8(save);
-        return GameplaySaveCodec.ReadSummary(source);
+        GameplaySaveComponentDocument document = save.ActiveGame == SessionGame.Ff8 ? ReadFf8(save) : ReadCompletedFf8(save) ?? throw new NotSupportedException("An active FFVII save requires its own game summary.");
+        return GameplaySaveCodec.CreateSummary(document);
     }
 }

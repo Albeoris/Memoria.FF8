@@ -353,13 +353,14 @@ internal sealed partial class PlayerSaveStore
             try
             {
                 CombinedSessionSave? combined = original ? null : CrossoverSaveAdapter.ReadEnvelope(path);
-                if (combined?.ActiveGame == SessionGame.Ff7 && (Game == SessionGame.Ff7 || !CrossoverSaveAdapter.HasCompletedFf8(combined)))
+                GameplaySaveComponentDocument? completed = null;
+                if (combined?.ActiveGame == SessionGame.Ff7 && (Game == SessionGame.Ff7 || (completed = CrossoverSaveAdapter.ReadCompletedFf8(combined)) is null))
                 {
                     entry = ReadFf7Summary(slot, label, path, savedAt, combined);
                 }
                 else
                 {
-                    summary = original ? ReadOriginalSummary(path) : CrossoverSaveAdapter.ReadSummary(path);
+                    summary = original ? ReadOriginalSummary(path) : combined is null ? GameSession.ReadSummary(path) : GameplaySaveCodec.CreateSummary(completed ?? CrossoverSaveAdapter.ReadFf8(combined));
                     GameState state = summary?.ToLocationState() ?? (Game == SessionGame.Ff8 ? LoadPath(path) : GameSession.Load(path));
                     if (state.Scene == SceneKind.Title && state.CompletedGame is null && summary?.IsCompletedGame != true)
                     {
