@@ -1,5 +1,4 @@
 using System.Runtime.ExceptionServices;
-using System.Security.Cryptography;
 using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -16,6 +15,7 @@ internal sealed partial class Ff7Scene
     private readonly Dictionary<int, (PcmAudio Pcm, bool Streamed, bool Loop, int LoopStart, int LoopEnd, string Fingerprint, int NativeRate, double? LoopDelay)> soundCache = [];
     private Ff7PcExecutableData? audioNative;
     private AudioDecodeQueue? musicDecoder;
+    private Ff7MusicCache? musicCache;
     private Ff7FieldHost? audioHost;
     private int audioTrack = -1;
     private bool audioPaused;
@@ -127,13 +127,8 @@ internal sealed partial class Ff7Scene
             throw new NotSupportedException("FFVII music playback requires the selected installation's original OGG track.");
         }
         musicDecoder ??= new AudioDecodeQueue(ExceptionDispatchInfo.Throw);
-        musicDecoder.Queue(MusicDecodeOwner, async token =>
-        {
-            PcmAudio pcm = await PcmAudioDecoder.ReadFileAsync(mediaToolsDirectory, path, token).ConfigureAwait(false);
-            byte[] encoded = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
-            PreparedPcmMusic prepared = PreparedPcmMusic.FromVorbis(pcm, encoded, repeat);
-            return (Music: prepared, Fingerprint: Convert.ToHexString(SHA256.HashData(encoded)));
-        }, result => start(result.Music, result.Fingerprint));
+        Ff7MusicCache cache = musicCache ??= new();
+        musicDecoder.Queue(MusicDecodeOwner, token => cache.ReadAsync(mediaToolsDirectory, path, repeat, token), result => start(result.Music, result.Fingerprint));
     }
 
     private void RefreshNativeGains()
@@ -405,6 +400,7 @@ internal sealed partial class Ff7Scene
         guestSoundOutput = null;
         musicDecoder?.Dispose();
         musicDecoder = null;
+        musicCache = null;
         audioTrack = -1;
         audioPaused = false;
     }

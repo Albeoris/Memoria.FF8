@@ -105,13 +105,13 @@ internal static class PcmAudioDecoder
         return DecodeAsync(toolsDirectory, path, input, rate, channels, CancellationToken.None).GetAwaiter().GetResult();
     }
 
-    internal static Task<byte[]> DecodeAsync(string toolsDirectory, string path, byte[]? input, int rate, int channels, CancellationToken cancellationToken, TimeSpan? timeout = null)
+    internal static Task<byte[]> DecodeAsync(string toolsDirectory, string path, byte[]? input, int rate, int channels, CancellationToken cancellationToken, TimeSpan? timeout = null, int outputCapacity = 0)
     {
         var start = new ProcessStartInfo(MediaToolsInstallation.ResolveExecutable(toolsDirectory, "ffmpeg")) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = input is not null, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string argument in new[] { "-nostdin", "-v", "error", "-i", path, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", rate.ToString(System.Globalization.CultureInfo.InvariantCulture), "-ac", channels.ToString(System.Globalization.CultureInfo.InvariantCulture), "pipe:1" })
         {
             start.ArgumentList.Add(argument);
         }
-        return AudioDecodeProcess.RunAsync(start, input, cancellationToken, timeout);
+        return AudioDecodeProcess.RunAsync(start, input, cancellationToken, timeout, outputCapacity);
     }
 }
