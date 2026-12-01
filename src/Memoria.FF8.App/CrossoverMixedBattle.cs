@@ -4,6 +4,7 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -24,6 +25,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
 {
     private readonly GameAssets game;
     private readonly BattleAssets assets;
+    private readonly IResourceSource? originalReader;
     private readonly CrossoverBattleRoster roster;
     private readonly Ff7BattleGuestVitalsBinding[] vitals;
     private readonly CrossoverGuestEncounter encounter;
@@ -37,12 +39,13 @@ internal sealed class CrossoverMixedBattle : IDisposable
     public CrossoverGunbladeHostAttack Attack => Actions.Attack;
     public CrossoverGuestHostActions? ActiveGuest => Guests.SingleOrDefault(guest => guest.Invocation is not null) ?? Guests.FirstOrDefault(guest => guest.HasProcessBackground);
 
-    public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null)
+    public CrossoverMixedBattle(string directory, CombinedSessionSave source, Ff7BattleSession host, Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? readStatusStatModifiers = null, CrossoverMixedBattle? previousFormation = null, Func<IResourceSource>? openOriginalReader = null)
     {
-        game = new(directory);
-        assets = game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(directory, new(classic)) : new(directory);
         try
         {
+            originalReader = openOriginalReader?.Invoke();
+            game = new(directory, resources: originalReader is null ? null : new ResourceService(originalReader));
+            assets = game.Resources.GetSource<ClassicGameDataSource>() is { } classic ? new(directory, new(classic)) : new(directory);
             Host = host;
             IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
             if (bindings.Count == 0)
@@ -55,6 +58,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
             NativeCharacterVitals origin = document.RestoreCharacterVitals(installed);
             NativeGlobalRandomState originRandom = document.Progression?.Clocks.GlobalRandom ?? throw new NotSupportedException("Mixed combat requires the suspended FFVIII global RNG owner.");
             CrossoverGuestEncounterSnapshot? shared = null;
+            (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[]? openingGuests = null;
             Dictionary<int, (CrossoverGunbladeHostSnapshot Attack, CrossoverGuestActorSnapshot? Actions)> savedActors = [];
             NativeGlobalRandomState currentRandom = originRandom;
             ImmutableArray<StatusStatModifier>? capturedStatusStats = null;
@@ -109,7 +113,15 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 CharacterAppearanceMapping[] appearances = bindings.Select(binding => new CharacterAppearanceMapping(SessionGame.Ff7, binding.StoryCharacter, SessionGame.Ff8, binding.OriginCharacter, "native-battle")).ToArray();
                 roster = CrossoverBattleRoster.Create(previousFormation?.roster.EncounterId ?? Guid.NewGuid(), host.Capture(), combat, appearances);
                 capturedStatusStats = previousFormation?.statusStatModifiers ?? readStatusStatModifiers?.Invoke(document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal);
-                vitals = previousFormation?.vitals ?? CrossoverBattleVitalsSettlement.ReadBindings(source, roster, installed, assets).OrderBy(binding => binding.HostSlot).ToArray();
+                if (previousFormation is null)
+                {
+                    openingGuests = CrossoverBattleVitalsSettlement.PrepareBindings(source, roster, document, origin, assets);
+                    vitals = openingGuests.Select(guest => guest.Binding).ToArray();
+                }
+                else
+                {
+                    vitals = previousFormation.vitals;
+                }
                 if (previousFormation is not null)
                 {
                     if (!previousFormation.Precedes(host))
@@ -145,10 +157,11 @@ internal sealed class CrossoverMixedBattle : IDisposable
             }
             NativeBattleUiRandomState limitUiRandom = (document.Progression?.Clocks.Playtime ?? NativePlaytimeState.FromColdProcess()).CreateBattleUiRandom();
             List<CrossoverGuestHostActions> guests = [];
-            foreach (Ff7BattleGuestVitalsBinding binding in vitals)
+            for (int index = 0; index < vitals.Length; index++)
             {
+                Ff7BattleGuestVitalsBinding binding = vitals[index];
                 host.BindGuestVitals(binding);
-                CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow);
+                CrossoverFf8BattleKit kit = openingGuests?[index].Kit ?? CrossoverFf8BattleKit.Read(origin, assets, binding.OriginCharacter, binding.OriginRow);
                 savedActors.TryGetValue(binding.HostSlot, out var saved);
                 CrossoverGunbladeHostAttack attack = new(roster, kit, assets, game, originRandom, () => host.RenderCameraOutput, _ => 128, saved.Attack, host.GuestEffectTargetAnchor, host.GuestEffectTargetBone);
                 attack.GlobalRandom = encounter.GlobalRandom;
@@ -159,7 +172,7 @@ internal sealed class CrossoverMixedBattle : IDisposable
                 }
                 encounter.GlobalRandom = attack.GlobalRandom;
                 ushort? limitOptions = document.Limits.Options ?? game.ReadNewGameLimitProgress().Options978;
-                CrossoverGuestHostActions actions = new(roster, kit, attack, host, game, assets, encounter, saved.Actions, limitOptions, limitUiRandom);
+                CrossoverGuestHostActions actions = new(roster, kit, attack, host, game, assets, encounter, saved.Actions, limitOptions, limitUiRandom, useOpeningKit: openingGuests is not null);
                 actions.BindLimitProgress(document.Limits);
                 actions.BindLimitProcessOwners(document.Progression?.Collections.ShotAvailability, document.Progression?.Story.BattleFlags?.Value ?? game.ReadNewGameSavedBattleFlags().Value);
                 host.BindGuestAttack(actions);
@@ -169,8 +182,9 @@ internal sealed class CrossoverMixedBattle : IDisposable
         }
         catch
         {
-            assets.Dispose();
-            game.Dispose();
+            assets?.Dispose();
+            game?.Dispose();
+            originalReader?.Dispose();
             throw;
         }
     }
@@ -287,5 +301,6 @@ internal sealed class CrossoverMixedBattle : IDisposable
         capabilityPreparation?.Dispose();
         assets.Dispose();
         game.Dispose();
+        originalReader?.Dispose();
     }
 }

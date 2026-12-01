@@ -84,6 +84,12 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
 
     public bool NativeGameplayModsSupported => ModCompatibility.IsCompatible(source.Descriptor.Edition, ModFormat.Memoria);
     public ResourceService Resources { get; }
+    internal Func<IResourceSource>? CaptureOriginalClassicReader(string selectedDirectory)
+    {
+        return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDirectory)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(selectedDirectory)), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) && source is ClassicGameDataSource classic
+            ? classic.CaptureIndependentReaderFactory()
+            : null;
+    }
     public Func<ResourceService.PreparedResources, TexturePublication>? PrepareTexturePublication { get; set; }
     public ItemOverrideMods ItemOverrides { get; private set; } = ItemOverrideMods.Empty;
     public ModRuntime Mods { get; }

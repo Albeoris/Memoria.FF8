@@ -57,7 +57,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
     {
     }
 
-    public CrossoverGuestHostActions(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, CrossoverGunbladeHostAttack attack, Ff7BattleSession host, GameAssets game, BattleAssets assets, CrossoverGuestEncounter encounter, CrossoverGuestActorSnapshot? saved, ushort? originLimitOptions, NativeBattleUiRandomState? originLimitUiRandom)
+    public CrossoverGuestHostActions(CrossoverBattleRoster roster, CrossoverFf8BattleKit kit, CrossoverGunbladeHostAttack attack, Ff7BattleSession host, GameAssets game, BattleAssets assets, CrossoverGuestEncounter encounter, CrossoverGuestActorSnapshot? saved, ushort? originLimitOptions, NativeBattleUiRandomState? originLimitUiRandom, bool useOpeningKit = false)
     {
         this.roster = roster;
         this.kit = kit;
@@ -73,7 +73,7 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         host.BindOriginStatusDurations(sourceStatusRules.Durations.Select(duration => unchecked((short)(4 * (sourceStatusRules.BattleSpeed + 1) * duration))).ToArray());
         ValidateItemQueue();
         fire = saved?.Fire;
-        NativeBattleGraphicsResource sourceResource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon });
+        NativeBattleGraphicsResource sourceResource = attack.StandingResource;
         fireProgram = new(game, sourceResource, assets, ActorSlot, ReadPresentationOwner, ReadSceneParticipants, ReadPresentationParticipant, ReadPresentationSceneContext, () => host.Actors.Count(actor => actor.Actor.Slot < 3), sourcePrograms: kit.Limit.Command == 5 ? game.ReadNativeRenzokukenResources() : default);
         limitResource = sourceResource;
         attack.BindNativeTargetGeometry((placement, slot) => encounter.GuestAt(slot) is null ? null : ReadAbilityForeign(placement, slot));
@@ -98,8 +98,12 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
         {
             fire = fire with { Presentation = CrossoverNativeMagicPresentation.Restore(fire.Presentation) };
         }
-        this.kit = CrossoverFf8BattleKit.Read(encounter.Working, assets, kit.CharacterId, kit.RecordRow);
-        attack.ReprojectKit(this.kit);
+        // A fresh encounter resets spell-use masks and reservations, leaving the admitted stock and junctions intact.
+        if (!useOpeningKit)
+        {
+            this.kit = CrossoverFf8BattleKit.Read(encounter.Working, assets, kit.CharacterId, kit.RecordRow);
+            attack.ReprojectKit(this.kit);
+        }
         Ff7BattleGuestProjection currentProjection = Projection(this.kit);
         Ff7BattleGuestProjection savedProjection = host.GetGuestProjection(ActorSlot) ?? throw new InvalidDataException("The host guest has no original stat binding.");
         Ff7BattleGuestProjection restoredProjection = savedProjection with

@@ -77,9 +77,20 @@ internal static class CrossoverBattleVitalsSettlement
     }
 
     public static Ff7BattleGuestVitalsBinding ReadBinding(CombinedSessionSave source, CrossoverBattleRoster roster, NativeCharacterVitals installed, BattleAssets assets)
-        => ReadBindings(source, roster, installed, assets).Single();
+    {
+        ValidateOpeningBinding(source, roster);
+        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
+        NativeCharacterVitals vitals = document.RestoreCharacterVitals(installed);
+        return PrepareBindings(roster, Hash(source.Ff8Payload!), document, vitals, assets).Single().Binding;
+    }
 
-    public static Ff7BattleGuestVitalsBinding[] ReadBindings(CombinedSessionSave source, CrossoverBattleRoster roster, NativeCharacterVitals installed, BattleAssets assets)
+    internal static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[] PrepareBindings(CombinedSessionSave source, CrossoverBattleRoster roster, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
+    {
+        ValidateOpeningBinding(source, roster);
+        return PrepareBindings(roster, Hash(source.Ff8Payload!), document, vitals, assets);
+    }
+
+    private static void ValidateOpeningBinding(CombinedSessionSave source, CrossoverBattleRoster roster)
     {
         source.Validate();
         roster.Validate();
@@ -87,24 +98,26 @@ internal static class CrossoverBattleVitalsSettlement
         {
             throw new InvalidDataException("Guest vitals require the exact suspended FFVIII payload and matching host battle occurrence.");
         }
-        GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
-        NativeCharacterVitals vitals = document.RestoreCharacterVitals(installed);
-        string sourceHash = Hash(source.Ff8Payload!);
+    }
+
+    private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit)[] PrepareBindings(CrossoverBattleRoster roster, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
+    {
         return roster.Guests.OrderBy(guest => guest.HostSlot).Select(guest => ReadBinding(roster.EncounterId, guest, sourceHash, document, vitals, assets)).ToArray();
     }
 
-    private static Ff7BattleGuestVitalsBinding ReadBinding(Guid encounter, CrossoverBattleParticipant guest, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
+    private static (Ff7BattleGuestVitalsBinding Binding, CrossoverFf8BattleKit Kit) ReadBinding(Guid encounter, CrossoverBattleParticipant guest, string sourceHash, GameplaySaveComponentDocument document, NativeCharacterVitals vitals, BattleAssets assets)
     {
         int character = guest.Combat.NativeId;
         CrossoverFf8BattleKit kit = CrossoverFf8BattleKit.Read(vitals, assets, character);
         Ff7BattleGuestProjection projection = CrossoverGuestHostActions.Projection(kit);
         ushort initialHp = Math.Min(kit.HitPoints, projection.MaximumHp);
-        return new(encounter, sourceHash, guest.HostSlot, guest.Story.NativeId, character, kit.RecordRow, initialHp, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense)
+        Ff7BattleGuestVitalsBinding binding = new(encounter, sourceHash, guest.HostSlot, guest.Story.NativeId, character, kit.RecordRow, initialHp, projection.MaximumHp, projection.Level, projection.Luck, projection.Defense, projection.MagicDefense)
         {
             OriginStatuses = kit.Statuses.Saved,
             OriginBattleStatuses = kit.Statuses.Battle,
             OriginName = CrossoverGuestFieldVitals.ReadGuestName(document, character)
         };
+        return (binding, kit);
     }
 
     public static CrossoverBattleVitalsSettlementResult PrepareVictory(CombinedSessionSave source, Ff7Installation installation, NativeCharacterVitals installed, Ff7GuestBattleSettlementReceipt? completed = null, CrossoverGunbladeHostSnapshot? presentation = null)

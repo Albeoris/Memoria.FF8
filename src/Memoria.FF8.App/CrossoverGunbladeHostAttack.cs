@@ -146,6 +146,7 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     }
 
     public int ActorSlot { get; }
+    internal NativeBattleGraphicsResource StandingResource => resource;
     public Guid EncounterId => roster.EncounterId;
     public Ff7BattleGuestInvocation? Invocation => state.Invocation;
     public long HostTick => state.HostTick;

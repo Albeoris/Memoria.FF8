@@ -186,7 +186,8 @@ internal sealed partial class Ff7Scene
             DeliverGuestBattleSounds();
         }
         CombinedSessionSave source = envelope with { Ff7 = session.Capture(), ActiveGame = SessionGame.Ff7 };
-        CrossoverMixedBattle mixed = new(identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), source, battle, ReadOriginStatusStatModifiers, previousFormation);
+        string directory = identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat.");
+        CrossoverMixedBattle mixed = new(directory, source, battle, ReadOriginStatusStatModifiers, previousFormation, sharedOriginGameplayResources?.CaptureOriginalClassicReader(directory));
         mixed.BindForeignGeometry(slot =>
         {
             if (mixed.GuestAt(slot) is { } guest)
