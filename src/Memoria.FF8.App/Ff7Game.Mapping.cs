@@ -18,7 +18,7 @@ internal sealed partial class Ff7Game
             scene.ShowNotice("Available only where saving is allowed.");
             return;
         }
-        CrossoverMappingMenu menu = scene.CreateMappingMenu(launchOptions!.GameDirectory, ReadPhysicalKeys(), physicalInput.ReadMouse());
+        CrossoverMappingMenu menu = scene.CreateMappingMenu(launchOptions!.GameDirectory, physicalInput.ReadKeyboard(), physicalInput.ReadMouse());
         menu.Confirmed += mappings =>
         {
             try

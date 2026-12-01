@@ -180,7 +180,7 @@ internal sealed partial class RecreateGame
             RefreshModelBrowserEntries();
         }
         ModelBrowserController browser = modelBrowser;
-        KeyboardState keys = windowHotkeys.Filter(physicalInput.ReadKeyboard());
+        KeyboardState keys = physicalInput.ReadKeyboard();
         bool enter = physicalInput.CanRead && keys.IsKeyDown(Keys.Enter);
         bool escape = physicalInput.CanRead && keys.IsKeyDown(Keys.Escape);
         if (modelBrowserDialogInputDrain)

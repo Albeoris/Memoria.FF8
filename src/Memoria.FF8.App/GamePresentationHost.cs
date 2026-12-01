@@ -25,7 +25,6 @@ internal abstract class GamePresentationHost : Game
 #endif
 
     protected WindowModeController? windowMode;
-    protected readonly WindowHotkeys windowHotkeys = new();
     protected readonly PresentationPacer presentationPacer = new();
     protected readonly PcmAudioOutput audioOutput = new();
     protected int? appliedFrameLimit;
@@ -41,6 +40,7 @@ internal abstract class GamePresentationHost : Game
         graphics = GraphicsDeviceSettings.Create(this, preferences, options, currentPreferences);
         Window.Title = title;
         Window.AllowUserResizing = true;
+        Window.AllowAltF4 = options?.AcceptsPhysicalInput == false;
         IsMouseVisible = true;
         IsFixedTimeStep = false;
         TargetElapsedTime = TimeSpan.FromSeconds(1d / 60);

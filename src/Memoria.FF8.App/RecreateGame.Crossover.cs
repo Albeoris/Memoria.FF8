@@ -322,7 +322,7 @@ internal sealed partial class RecreateGame
             keyboard.NamingNavigationEnabled = false;
             keyboard.ControllerPresentation = controller!.Presentation;
             keyboard.ControllerGeneration = controller.Generation;
-            var input = keyboard.Read(windowHotkeys.Filter(physicalInput.ReadKeyboard()), physicalInput.ReadController(), physicalInput.CanRead && !focusPaused && IsActive);
+            var input = keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead && !focusPaused && IsActive);
             crossoverSetup.Update(input, physicalInput.ReadMouse(), GraphicsDevice.Viewport.Bounds, keyboard.UiTabRequested);
             return true;
         }
@@ -338,7 +338,7 @@ internal sealed partial class RecreateGame
             keyboard.NamingNavigationEnabled = false;
             keyboard.ControllerPresentation = controller!.Presentation;
             keyboard.ControllerGeneration = controller.Generation;
-            InputFrame input = keyboard.Read(windowHotkeys.Filter(physicalInput.ReadKeyboard()), physicalInput.ReadController(), physicalInput.CanRead && !focusPaused && IsActive);
+            InputFrame input = keyboard.Read(physicalInput.ReadKeyboard(), physicalInput.ReadController(), physicalInput.CanRead && !focusPaused && IsActive);
             UpdatePlayerSavePointer();
             UpdatePlayerSaveMenuAsync(input);
             return true;
@@ -357,7 +357,7 @@ internal sealed partial class RecreateGame
             GamePadState pad = physicalInput.ReadController();
             keyboard.ControllerPresentation = controller!.Presentation;
             keyboard.ControllerGeneration = controller.Generation;
-            ff7Scene!.Update(time, windowHotkeys.Filter(physicalInput.ReadKeyboard()), pad, physicalInput.ReadMouse(), physicalInput.CanRead);
+            ff7Scene!.Update(time, physicalInput.ReadKeyboard(), pad, physicalInput.ReadMouse(), physicalInput.CanRead);
         }
         if (pendingMixedOriginResume is { } mixedOrigin)
         {

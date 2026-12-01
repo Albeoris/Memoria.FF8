@@ -2,34 +2,24 @@ using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8;
 
-internal sealed class WindowHotkeys
+internal enum WindowShortcut
 {
-    private KeyboardState previous;
-    private bool previousActive = true;
-    private bool consumeEnter;
-    private bool consumeF4;
+    Close,
+    ToggleMode
+}
 
-    public (bool Close, bool ToggleMode) Read(KeyboardState keys, bool active, bool allowModeToggle = true)
-    {
-        bool enter = keys.IsKeyDown(Keys.Enter);
-        bool f4 = keys.IsKeyDown(Keys.F4);
-        bool alt = keys.IsKeyDown(Keys.LeftAlt) || keys.IsKeyDown(Keys.RightAlt);
-        bool canTrigger = active && previousActive && alt;
-        bool close = canTrigger && f4 && previous.IsKeyUp(Keys.F4);
-        bool toggle = canTrigger && allowModeToggle && enter && previous.IsKeyUp(Keys.Enter) && !close;
-        consumeEnter = enter && (consumeEnter || alt && allowModeToggle);
-        consumeF4 = f4 && (consumeF4 || alt);
-        previous = keys;
-        previousActive = active;
-        return (close, toggle);
-    }
+internal static class WindowHotkeys
+{
+    private static readonly KeyboardShortcut<WindowShortcut>[] Bindings =
+    [
+        new(WindowShortcut.Close, Keys.F4, Keys.LeftAlt),
+        new(WindowShortcut.Close, Keys.F4, Keys.RightAlt),
+        new(WindowShortcut.ToggleMode, Keys.Enter, Keys.LeftAlt),
+        new(WindowShortcut.ToggleMode, Keys.Enter, Keys.RightAlt)
+    ];
 
-    public KeyboardState Filter(KeyboardState keys)
+    public static WindowShortcut? Read(HostPhysicalInput input, bool allowModeToggle = true)
     {
-        if (!consumeEnter && !consumeF4)
-        {
-            return keys;
-        }
-        return new KeyboardState(keys.GetPressedKeys().Where(key => !(consumeEnter && key == Keys.Enter) && !(consumeF4 && key == Keys.F4)).ToArray());
+        return input.RouteKeyboardShortcuts(Bindings, allowModeToggle ? null : static action => action == WindowShortcut.Close);
     }
 }

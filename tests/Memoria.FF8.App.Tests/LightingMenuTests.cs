@@ -13,6 +13,7 @@ public sealed class LightingMenuTests
         Assert.Contains("Pause", LightingHostInputPolicy.FindConflict(profile, LightingEditorCommand.OpenEditor, new(Keys.L, Control: true))!);
         profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Pause, ControlDevice.Keyboard, new([Keys.RightControl, Keys.L], []));
         Assert.NotNull(LightingHostInputPolicy.FindConflict(profile, LightingEditorCommand.OpenEditor, new(Keys.L, Control: true)));
+        Assert.Null(LightingHostInputPolicy.FindConflict(profile, LightingEditorCommand.OpenEditor, new(Keys.L, Control: true, Shift: true)));
         Assert.Null(LightingHostInputPolicy.FindConflict(profile, LightingEditorCommand.OpenEditor, new(Keys.L)));
         Assert.Null(LightingHostInputPolicy.FindConflict(ControlsProfile.CreateDefault(), LightingEditorCommand.OpenEditor, new(Keys.L, Control: true)));
         Assert.Null(LightingHostInputPolicy.FindConflict(profile, LightingEditorCommand.Translate, new(Keys.L, Control: true)));
@@ -26,7 +27,8 @@ public sealed class LightingMenuTests
     {
         ControlsProfile profile = ControlsProfile.CreateDefault();
         Assert.Contains("Alt+Enter", LightingHostInputPolicy.FindConflict(profile, command, new(Keys.Enter, Alt: true))!);
-        Assert.NotNull(LightingHostInputPolicy.FindConflict(profile, command, new(Keys.Enter, Control: true, Shift: true, Alt: true)));
+        Assert.Contains("Alt+F4", LightingHostInputPolicy.FindConflict(profile, command, new(Keys.F4, Alt: true))!);
+        Assert.Null(LightingHostInputPolicy.FindConflict(profile.WithoutBinding(ControlAction.BattleDebug, ControlDevice.Keyboard), command, new(Keys.F4, Control: true, Alt: true)));
         Assert.NotNull(LightingHostInputPolicy.FindConflict(profile, command, new(Keys.Enter, Alt: null)));
         Assert.Null(LightingHostInputPolicy.FindConflict(profile, command, new(Keys.F8)));
     }

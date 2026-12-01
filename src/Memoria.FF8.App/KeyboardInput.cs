@@ -10,6 +10,7 @@ namespace Memoria.FF8;
 internal sealed class KeyboardInput
 {
     private HashSet<ControlAction> previous = [];
+    private readonly HashSet<InputChord> activeModifiedChords = [];
     private readonly HashSet<Keys> consumedKeys = [];
     private readonly HashSet<Buttons> consumedButtons = [];
     private readonly HashSet<Keys> disarmedKeys = [];
@@ -175,7 +176,9 @@ internal sealed class KeyboardInput
         {
             disarmedButtons.UnionWith(ControlsProfile.BindableButtons.Where(pad.IsButtonDown));
         }
-        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null);
+        // A release can make a modified chord match, but only a new press can activate it.
+        bool CanActivate(InputChord chord) => !chord.HasExactKeyboardModifiers || activeModifiedChords.Contains(chord) || chord.Keys.Any(previousKeyboard.IsKeyUp);
+        IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> matches = Profile.Match(current, pad, GuardianEditorEnabled && !TextEntryEnabled, scriptedField is not null, CanActivate);
         if (TextEntryEnabled)
         {
             matches = matches.Where(match => match.Device == ControlDevice.Controller).ToArray();
@@ -184,16 +187,22 @@ internal sealed class KeyboardInput
         {
             matches = matches.Where(match => match.Device == ControlDevice.Controller || IsNamingNavigationAction(match.Action) && !match.Chord.Keys.Any(IsArrowKey)).ToArray();
         }
+        activeModifiedChords.Clear();
         foreach (var match in matches.Where(match => match.Chord.Count > 1))
         {
-            consumedKeys.UnionWith(match.Chord.Keys);
-            consumedButtons.UnionWith(match.Chord.Buttons);
+            InputChord chord = match.Chord;
+            if (chord.HasExactKeyboardModifiers)
+            {
+                activeModifiedChords.Add(chord);
+            }
+            consumedKeys.UnionWith(chord.IsModifierOnly ? chord.Keys : chord.Keys.Where(key => !InputChord.IsModifier(key)));
+            consumedButtons.UnionWith(chord.Buttons);
         }
         var effectiveMatches = matches.Where(match => !match.Chord.Keys.Any(disarmedKeys.Contains) && !match.Chord.Buttons.Any(disarmedButtons.Contains) && (match.Chord.Count > 1 || ControlsProfile.IsPermanentBinding(match.Action, match.Device, match.Chord) || !match.Chord.Keys.Any(consumedKeys.Contains) && !match.Chord.Buttons.Any(consumedButtons.Contains))).ToArray();
         HashSet<ControlAction> effective = effectiveMatches.Select(match => match.Action).ToHashSet();
         bool Down(ControlAction action) => active && effective.Contains(action);
         bool Pressed(ControlAction action) => !NativeButtonsOwnInput && Down(action) && !previous.Contains(action) && (previousConnected || !pad.IsConnected || effectiveMatches.Any(match => match.Action == action && match.Device == ControlDevice.Keyboard));
-        bool RecoveryPressed(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && current.IsKeyDown(key) && previousKeyboard.IsKeyUp(key);
+        bool RecoveryPressed(Keys key) => !NativeButtonsOwnInput && active && (RecoveryNavigationEnabled || NamingNavigationEnabled || TextEntryEnabled || ModsManagerEnabled) && !disarmedKeys.Contains(key) && !consumedKeys.Contains(key) && current.IsKeyDown(key) && previousKeyboard.IsKeyUp(key);
         Vector2 movement = ApplyRadialDeadZone(pad.ThumbSticks.Left, Profile.LeftStickDeadZone);
         Vector2 camera = ApplyRadialDeadZone(pad.ThumbSticks.Right, Profile.RightStickDeadZone);
         if (!active || !previousActive || profileChanged || deviceChanged || hasSampledInput && pad.IsConnected && !previousConnected)

@@ -8,9 +8,17 @@ internal static class LightingHostInputPolicy
 {
     internal static string? FindConflict(ControlsProfile profile, LightingEditorCommand command, AuthoringKeyChord chord)
     {
-        if (chord.Key == Keys.Enter && chord.Alt != false)
+        if (chord.Matches(new KeyboardState(chord.Key, Keys.LeftAlt)))
         {
-            return "Alt+Enter is reserved for the window mode. Choose another lighting shortcut.";
+            if (chord.Key == Keys.Enter)
+            {
+                return "Alt+Enter is reserved for the window mode. Choose another lighting shortcut.";
+            }
+
+            if (chord.Key == Keys.F4)
+            {
+                return "Alt+F4 is reserved for closing the window. Choose another lighting shortcut.";
+            }
         }
         if (command != LightingEditorCommand.OpenEditor)
         {
@@ -28,7 +36,7 @@ internal static class LightingHostInputPolicy
                 {
                     continue;
                 }
-                // Gameplay chords allow extra modifier keys. Test a complete possible candidate state, not only the existing binding's minimum state.
+                // Include the editor's required modifiers when testing whether its chord can overlap a gameplay binding.
                 List<Keys> keys = [.. binding.Keys];
                 AddModifier(keys, chord.Control, Keys.LeftControl, Keys.RightControl);
                 AddModifier(keys, chord.Shift, Keys.LeftShift, Keys.RightShift);

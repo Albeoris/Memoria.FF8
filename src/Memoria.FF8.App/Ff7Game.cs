@@ -116,13 +116,19 @@ internal sealed partial class Ff7Game : GamePresentationHost
     {
         physicalInput.LoseFocus();
         keyboard.Read(default, default, false);
-        windowHotkeys.Read(default, false);
         base.OnDeactivated(sender, args);
     }
 
     protected override void Update(GameTime gameTime)
     {
         BeginPresentationUpdate();
+        physicalInput.BeginFrame();
+        WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput);
+        if (shortcut == WindowShortcut.Close)
+        {
+            Exit();
+            return;
+        }
         if (worldTransfer is not null)
         {
             try
@@ -141,16 +147,9 @@ internal sealed partial class Ff7Game : GamePresentationHost
             return;
         }
         PumpPlatform();
-        physicalInput.BeginFrame();
         updateControls?.Poll();
         controls?.Poll();
-        (bool close, bool toggleMode) = windowHotkeys.Read(physicalInput.ReadKeyboard(), physicalInput.CanRead);
-        if (close)
-        {
-            Exit();
-            return;
-        }
-        if (toggleMode)
+        if (shortcut == WindowShortcut.ToggleMode)
         {
             scene.ToggleWindowMode();
         }

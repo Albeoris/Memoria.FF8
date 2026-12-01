@@ -32,10 +32,8 @@ internal sealed partial class Ff7Game
             remainingInputFrames--;
             return new KeyboardState(controlledKeys);
         }
-        return ReadPhysicalKeys();
+        return physicalInput.ReadKeyboard();
     }
-
-    private KeyboardState ReadPhysicalKeys() => windowHotkeys.Filter(physicalInput.ReadKeyboard());
 
     private object DispatchControl(ControlRequest request)
     {

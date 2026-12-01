@@ -38,6 +38,22 @@ public sealed class GuardianEditorKeyboardInputTests
     }
 
     [Fact]
+    public void Explicit_tab_chord_takes_priority_over_default_column_navigation_with_shift()
+    {
+        KeyboardInput input = new()
+        {
+            GuardianEditorEnabled = true,
+            RecoveryNavigationEnabled = true,
+            Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.SpeedToggle, ControlDevice.Keyboard, new InputChord([Keys.LeftControl, Keys.LeftShift, Keys.Tab], []))
+        };
+        input.Read(new KeyboardState(Keys.LeftControl, Keys.LeftShift, Keys.Tab), true);
+        Assert.True(input.SpeedToggleRequested);
+        Assert.False(input.UiSwitchColumnRequested);
+        Assert.False(input.UiTabRequested);
+        Assert.False(input.UiReverseTabRequested);
+    }
+
+    [Fact]
     public void Column_action_is_scoped_to_editor_and_obeys_remapping()
     {
         KeyboardInput input = new();

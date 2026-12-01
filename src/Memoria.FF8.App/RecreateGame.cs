@@ -174,7 +174,16 @@ internal sealed partial class RecreateGame : GamePresentationHost
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
         physicalInput.BeginFrame();
-        if (UpdatePerformanceTraceUi())
+        WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null);
+        if (shortcut == WindowShortcut.Close)
+        {
+            if (ConfirmWindowClose())
+            {
+                ExitGame();
+            }
+            return;
+        }
+        if (windowCloseDecision is null && UpdatePerformanceTraceUi())
         {
             PollModalRecoveryControls();
             return;
@@ -201,16 +210,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
         // Keep launcher handoff and recovery responsive during native pickers and exit confirmation.
         updateControls?.Poll();
         SynchronizePhysicalInputFocus();
-        bool allowModeToggle = lightingEditor is null && lightingRebinding is null;
-        (bool close, bool toggleMode) = windowHotkeys.Read(physicalInput.ReadKeyboard(), physicalInput.CanRead, allowModeToggle);
-        if (close)
-        {
-            if (ConfirmWindowClose())
-            {
-                ExitGame();
-            }
-            return;
-        }
         if (UpdateWindowCloseConfirmation())
         {
             PollModalRecoveryControls();
@@ -238,7 +237,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             drainUiButtons = true;
             dialogInputBlocked = false;
         }
-        if (toggleMode)
+        if (shortcut == WindowShortcut.ToggleMode)
         {
             ToggleWindowMode();
         }
@@ -339,7 +338,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             SynchronizeNativeNamePrompt();
         }
-        KeyboardState keys = windowHotkeys.Filter(physicalInput.ReadKeyboard());
+        KeyboardState keys = physicalInput.ReadKeyboard();
         if (gameMenus?.IsLightingNameEditing == true)
         {
             if (pendingCapture is null)

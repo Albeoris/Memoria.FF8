@@ -12,6 +12,8 @@ Language, menu text scale and interface style are grouped under **Settings → I
 
 ## Keyboard and controller
 
+For a keyboard shortcut with modifiers, press the modifiers in its binding. For example, if you bind both **Alt+E** and **Alt+Shift+E**, the second combination selects its own action. When no modified binding matches, the ordinary key binding is available. You can hold **Shift** for an action and still move with the arrow keys.
+
 When selecting a single target for status-curing magic or items, menus and battle initially choose the eligible ally who benefits most. Revival takes priority, followed by the severity and number of conditions the selected action can remove. Equal scores keep character order. If no condition can be removed, the usual cursor default applies. You can move the cursor manually before confirming; group targeting keeps its existing behavior.
 
 Controller names below use physical positions. The button-label setting can display Generic, Xbox, PlayStation or Nintendo names; changing labels does not exchange button positions.
@@ -65,6 +67,7 @@ Instant victory and instant defeat appear at the top of Debug Room only while a 
 
 | Shortcut | Default key | Effect |
 | --- | --- | --- |
+| Close game | Alt+F4 | Request window close. |
 | Window mode | Alt+Enter | Toggle between windowed and borderless full-screen display. The choice is saved across launches. |
 | Event speed | F1 | Toggle fast-forward for ordinary field/world simulation and battles. Configure its multiplier from x2 to x10 (default x3) in Config / Gameplay / Speed. The active toggle is not saved in the gameplay snapshot. |
 | Debug room | F2 | Open the host debug UI where available. |

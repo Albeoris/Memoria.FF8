@@ -99,6 +99,77 @@ public sealed class InputTests
         Assert.True(input.Read(new KeyboardState(Keys.X), true).Confirm);
     }
 
+    [Theory]
+    [InlineData(Keys.LeftAlt, Keys.LeftShift)]
+    [InlineData(Keys.RightAlt, Keys.RightShift)]
+    public void Exact_keyboard_chords_win_and_modifier_release_does_not_fire_the_shorter_chord(Keys alt, Keys shift)
+    {
+        KeyboardInput input = new()
+        {
+            Profile = ControlsProfile.CreateDefault()
+                .WithBinding(ControlAction.MoveUp, ControlDevice.Keyboard, new InputChord([Keys.E], []))
+                .WithBinding(ControlAction.Cancel, ControlDevice.Keyboard, new InputChord([shift], []))
+                .WithBinding(ControlAction.SpeedToggle, ControlDevice.Keyboard, new InputChord([alt, Keys.E], []))
+        };
+        Runtime.InputFrame walk = input.Read(new KeyboardState(alt, shift, Keys.E), true);
+        Assert.Equal(-1, walk.Vertical);
+        Assert.True(input.CancelHeld);
+        Assert.False(input.SpeedToggleRequested);
+        Assert.Equal(-1, input.Read(new KeyboardState(alt, Keys.E), true).Vertical);
+        Assert.False(input.SpeedToggleRequested);
+
+        input.Profile = input.Profile.WithBinding(ControlAction.DebugRoom, ControlDevice.Keyboard, new InputChord([alt, shift, Keys.E], []));
+        input.Read(default, true);
+        Runtime.InputFrame modified = input.Read(new KeyboardState(alt, shift, Keys.E), true);
+        Assert.Equal(0, modified.Vertical);
+        Assert.True(input.CancelHeld);
+        Assert.True(input.DebugRoomRequested);
+        Assert.False(input.SpeedToggleRequested);
+        Assert.Equal(0, input.Read(new KeyboardState(shift, Keys.E), true).Vertical);
+        Assert.True(input.CancelHeld);
+        input.Read(new KeyboardState(shift), true);
+        Assert.Equal(-1, input.Read(new KeyboardState(shift, Keys.E), true).Vertical);
+        Assert.True(input.CancelHeld);
+        input.Read(default, true);
+        input.Read(new KeyboardState(alt, Keys.E), true);
+        Assert.True(input.SpeedToggleRequested);
+    }
+
+    [Fact]
+    public void Arbitrary_nonmodifier_chords_keep_longest_match_and_consume_their_keys()
+    {
+        KeyboardInput input = new()
+        {
+            Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.SpeedToggle, ControlDevice.Keyboard, new InputChord([Keys.X, Keys.C], []))
+        };
+        Runtime.InputFrame frame = input.Read(new KeyboardState(Keys.X, Keys.C, Keys.LeftShift), true);
+        Assert.True(input.SpeedToggleRequested);
+        Assert.False(frame.Confirm);
+        Assert.False(frame.Cancel);
+        Assert.False(input.Read(new KeyboardState(Keys.X), true).Confirm);
+    }
+
+    [Fact]
+    public void Releasing_extra_modifier_does_not_assert_a_held_native_button()
+    {
+        KeyboardInput input = new()
+        {
+            Profile = ControlsProfile.CreateDefault().WithBinding(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.LeftAlt, Keys.E], []))
+        };
+        KeyboardState exact = new(Keys.LeftAlt, Keys.E);
+        KeyboardState extra = new(Keys.LeftAlt, Keys.LeftShift, Keys.E);
+        Assert.False(input.Read(extra, true).Confirm);
+        Assert.False(input.Read(exact, true).Confirm);
+        Assert.False(input.Read(exact, true).Confirm);
+        Assert.Equal((ushort)0, input.HeldFieldButtons);
+        input.Read(new KeyboardState(Keys.LeftAlt), true);
+        Assert.True(input.Read(exact, true).Confirm);
+        Assert.Equal((ushort)0x40, input.HeldFieldButtons);
+        input.Read(extra, true);
+        Assert.False(input.Read(exact, true).Confirm);
+        Assert.Equal((ushort)0, input.HeldFieldButtons);
+    }
+
     [Fact]
     public void Controller_native_actions_and_chords_use_same_sampler_without_bypass()
     {

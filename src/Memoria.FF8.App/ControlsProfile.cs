@@ -61,6 +61,14 @@ public sealed record ControlActionDefinition(ControlAction Action, string Label,
 
 public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
 {
+    private static readonly (Keys Left, Keys Right)[] Modifiers =
+    [
+        (Microsoft.Xna.Framework.Input.Keys.LeftControl, Microsoft.Xna.Framework.Input.Keys.RightControl),
+        (Microsoft.Xna.Framework.Input.Keys.LeftShift, Microsoft.Xna.Framework.Input.Keys.RightShift),
+        (Microsoft.Xna.Framework.Input.Keys.LeftAlt, Microsoft.Xna.Framework.Input.Keys.RightAlt),
+        (Microsoft.Xna.Framework.Input.Keys.LeftWindows, Microsoft.Xna.Framework.Input.Keys.RightWindows)
+    ];
+
     [JsonIgnore]
     public string DisplayName => FormatDisplayName(ControllerPresentation.Generic);
 
@@ -73,7 +81,7 @@ public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
             .Concat(Buttons.Select(button => ButtonPromptText.MarkController(button, Translate(ButtonName(button, presentation)), presentation))));
     }
 
-    private static bool IsModifier(Keys key) => key is Microsoft.Xna.Framework.Input.Keys.LeftControl or Microsoft.Xna.Framework.Input.Keys.RightControl or Microsoft.Xna.Framework.Input.Keys.LeftShift or Microsoft.Xna.Framework.Input.Keys.RightShift or Microsoft.Xna.Framework.Input.Keys.LeftAlt or Microsoft.Xna.Framework.Input.Keys.RightAlt or Microsoft.Xna.Framework.Input.Keys.LeftWindows or Microsoft.Xna.Framework.Input.Keys.RightWindows;
+    internal static bool IsModifier(Keys key) => Modifiers.Any(modifier => key == modifier.Left || key == modifier.Right);
 
     private static string KeyName(Keys key) => key switch
     {
@@ -141,7 +149,15 @@ public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
         _ => button.ToString()
     };
 
-    internal bool Matches(KeyboardState keyboard, GamePadState controller) => Keys.All(keyboard.IsKeyDown) && Buttons.All(controller.IsButtonDown);
+    internal bool IsModifierOnly => Keys.Length > 0 && Keys.All(IsModifier);
+    internal bool HasExactKeyboardModifiers => Keys.Any(IsModifier) && Keys.Any(key => !IsModifier(key));
+
+    internal bool Matches(KeyboardState keyboard, GamePadState controller, Keys allowedExtraModifier = Microsoft.Xna.Framework.Input.Keys.None)
+    {
+        return Keys.All(keyboard.IsKeyDown) && Buttons.All(controller.IsButtonDown) && (!HasExactKeyboardModifiers || !Modifiers.Any(modifier =>
+            modifier.Left != allowedExtraModifier && (keyboard.IsKeyDown(modifier.Left) || keyboard.IsKeyDown(modifier.Right)) && !Keys.Contains(modifier.Left) && !Keys.Contains(modifier.Right)));
+    }
+
     internal int Count => Keys.Length + Buttons.Length;
     internal bool Contains(InputChord other) => other.Keys.All(Keys.Contains) && other.Buttons.All(Buttons.Contains);
     internal bool Same(InputChord other) => Count == other.Count && Contains(other);
@@ -153,6 +169,8 @@ public sealed class ControlsProfile
     private sealed record Binding(ControlAction Action, ControlDevice Device, InputChord Chord);
     private sealed record Document(int Version, Binding[] Bindings, ControllerSettings? Controller = null);
     private readonly Binding[] bindings;
+    private readonly Binding[] matchingBindings;
+    private readonly Binding[] guardianColumnDefaults;
     private static readonly Binding[] PermanentBindings =
     [
         new(ControlAction.Confirm, ControlDevice.Keyboard, new InputChord([Keys.Enter], [])),
@@ -162,6 +180,7 @@ public sealed class ControlsProfile
         new(ControlAction.MoveLeft, ControlDevice.Keyboard, new InputChord([Keys.Left], [])),
         new(ControlAction.MoveRight, ControlDevice.Keyboard, new InputChord([Keys.Right], []))
     ];
+    private static readonly InputChord[] GuardianColumnChords = [new([Keys.LeftControl, Keys.Tab], []), new([Keys.RightControl, Keys.Tab], [])];
 
     public static IReadOnlyList<ControlActionDefinition> Definitions { get; } = Enum.GetValues<ControlAction>().Where(action => action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(action => new ControlActionDefinition(action, Label(action), action <= ControlAction.MoveRight ? "Movement" : action <= ControlAction.RotateRight ? "Original game" : "Memoria shortcuts")).ToArray();
     public static IReadOnlyList<Buttons> BindableButtons { get; } = [Buttons.A, Buttons.B, Buttons.X, Buttons.Y, Buttons.LeftShoulder, Buttons.RightShoulder, Buttons.LeftTrigger, Buttons.RightTrigger, Buttons.Back, Buttons.Start, Buttons.LeftStick, Buttons.RightStick, Buttons.DPadUp, Buttons.DPadDown, Buttons.DPadLeft, Buttons.DPadRight];
@@ -171,6 +190,8 @@ public sealed class ControlsProfile
         Controller = controller ?? new ControllerSettings();
         this.bindings = bindings.Where(binding => binding.Action is not (ControlAction.SkipMovie or ControlAction.GuardianFormSkip)).Select(binding => binding with { Chord = Normalize(binding.Chord, binding.Device) }).ToArray();
         Validate();
+        matchingBindings = this.bindings.Concat(PermanentBindings).ToArray();
+        guardianColumnDefaults = this.bindings.Where(binding => binding.Action == ControlAction.GuardianSwitchColumn && GuardianColumnChords.Any(binding.Chord.Same)).ToArray();
     }
 
     public ControllerSettings Controller { get; }
@@ -281,8 +302,7 @@ public sealed class ControlsProfile
         Key(ControlAction.UiTab, Keys.Tab);
         Key(ControlAction.UiPageUp, Keys.PageUp);
         Key(ControlAction.UiPageDown, Keys.PageDown);
-        result.Add(new Binding(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard, new InputChord([Keys.LeftControl, Keys.Tab], [])));
-        result.Add(new Binding(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard, new InputChord([Keys.RightControl, Keys.Tab], [])));
+        result.AddRange(GuardianColumnChords.Select(chord => new Binding(ControlAction.GuardianSwitchColumn, ControlDevice.Keyboard, chord)));
         Pad(ControlAction.GuardianSwitchColumn, Buttons.RightStick);
         Pad(ControlAction.MoveUp, Buttons.DPadUp);
         Pad(ControlAction.MoveDown, Buttons.DPadDown);
@@ -301,10 +321,15 @@ public sealed class ControlsProfile
         return new ControlsProfile(result);
     }
 
-    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor = false, bool scriptedField = false)
+    internal IReadOnlyList<(ControlAction Action, ControlDevice Device, InputChord Chord)> Match(KeyboardState keyboard, GamePadState controller, bool guardianEditor, bool scriptedField, Predicate<InputChord> canActivate)
     {
-        Binding[] held = bindings.Concat(PermanentBindings).Where(binding => (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && (scriptedField || binding.Action != ControlAction.HoldFieldButtons) && binding.Chord.Matches(keyboard, controller)).ToArray();
-        return held.Where(binding => !held.Any(other => other.Device == binding.Device && other.Chord.Count > binding.Chord.Count && other.Chord.Contains(binding.Chord))).Select(binding => (binding.Action, binding.Device, binding.Chord)).ToArray();
+        Binding[] held = matchingBindings.Where(binding => (guardianEditor || binding.Action != ControlAction.GuardianSwitchColumn) && (scriptedField || binding.Action != ControlAction.HoldFieldButtons) && binding.Chord.Matches(keyboard, controller) && canActivate(binding.Chord)).ToArray();
+        // The default Ctrl+Tab navigation also switches columns while Shift is held, unless a specific Tab chord matches.
+        if (guardianEditor && keyboard.IsKeyDown(Keys.Tab) && !held.Any(binding => binding.Chord.HasExactKeyboardModifiers && binding.Chord.Keys.Contains(Keys.Tab)))
+        {
+            held = [.. held, .. guardianColumnDefaults.Where(binding => binding.Chord.Matches(keyboard, controller, allowedExtraModifier: Keys.LeftShift) && canActivate(binding.Chord))];
+        }
+        return held.Where(binding => !held.Any(other => other.Device == binding.Device && other.Chord.Count > binding.Chord.Count && other.Chord.Contains(binding.Chord) && (!binding.Chord.IsModifierOnly || other.Chord.IsModifierOnly))).Select(binding => (binding.Action, binding.Device, binding.Chord)).ToArray();
     }
 
     public static ControlsProfile Load(string path)
