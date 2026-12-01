@@ -17,6 +17,18 @@ public sealed partial class Ff7BattleSession
     private sealed record DeferredGuestDispatch(Task<string?> Proof, Action<string?> Finish, IFf7BattleGuestDeferredPreparationTransaction? Preparation,
         Ff7BattleActorState[] Actors, Ff7BattleRngState Random, Action Restart, Action? Cancel = null);
 
+    private void DispatchConfirmedGuestMagic(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, Ff7BattleGuestInvocation invocation)
+    {
+        Ff7BattleGuestAbility? choice = (guest as IFf7BattleGuestAbilities)?.ReadAbility(Ff7BattleCommand.Magic, command.GuestAbility);
+        if (choice is { UnsupportedReason: null } && AllowsConfirmedGuestMagic(guest, command.GuestAbility) &&
+            guest is IFf7BattleGuestCompositeActions composite && composite.DescribeCompositeAction(command.GuestAbility) is { } selected)
+        {
+            DispatchGuestCompositeAction(command, guest, composite, selected, invocation);
+            return;
+        }
+        RejectGuestAbility(command, choice?.UnsupportedReason ?? "The original ability's authoritative presentation check is no longer available.");
+    }
+
     private void DispatchGuestCompositeAction(Ff7BattleQueuedCommand command, IFf7BattleGuestAttack guest, IFf7BattleGuestCompositeActions composite, Ff7BattleGuestCompositeAction program, Ff7BattleGuestInvocation invocation, bool groupPublication = false, Ff7BattleGuestContinuationState? continuation = null)
     {
         if (guest is not IFf7BattleGuestMagic magic)
@@ -36,10 +48,20 @@ public sealed partial class Ff7BattleSession
         IFf7BattleGuestPreparationTransaction? preparation = composite.BeginCompositePreparation(command.GuestAbility);
         try
         {
+            if (command.GuestPresentationConfirmed && preparation is not IFf7BattleGuestDeferredPreparationTransaction)
+            {
+                RejectGuestAbility(command, "The original ability cannot defer its source preparation.");
+                return;
+            }
             Ff7BattleRngState randomBefore = random.Capture();
             Ff7BattleRng candidateRandom = new(kernel[2].Data.Span, randomBefore);
             if (!magic.PrepareSource(command.GuestAbility, candidateRandom.NextByte, out string? failure))
             {
+                if (command.GuestPresentationConfirmed)
+                {
+                    RejectGuestAbility(command, failure ?? "The source action failed.");
+                    return;
+                }
                 random.Adopt(candidateRandom);
                 state = state with { Messages = Ff7NativeBattleMessage.Enqueue(state.Messages ?? Ff7BattleMessageState.Empty, failure ?? "The source action failed.") };
                 FinishTurn(command.ActorSlot);
@@ -67,6 +89,15 @@ public sealed partial class Ff7BattleSession
                 }
                 foreach (Ff7BattleActorState target in state.Actors.Where(actor => (mask & (1 << actor.Actor.Slot)) != 0))
                 {
+                    if (command.GuestPresentationConfirmed)
+                    {
+                        if (KnownGuestMagicRefusal(command.ActorSlot, guest, command.GuestAbility, target) is { } known)
+                        {
+                            RejectGuestAbility(command, known);
+                            return;
+                        }
+                        continue;
+                    }
                     if (continuation is null && guest is not IFf7BattleGuestAbilities && (!GuestMagicTargetIsLegal(guest, command.GuestAbility, target) || !SupportsGuestAbility(guest, command.GuestAbility, DescribeGuestTarget(target.Actor.Slot))))
                     {
                         RejectGuestAbility(command, "The origin ability is unavailable for a selected target.");
@@ -130,12 +161,29 @@ public sealed partial class Ff7BattleSession
                         }).ToImmutableArray();
                     }
                     Finish(reason, deferred);
-                }, deferred, (Ff7BattleActorState[])state.Actors.Clone(), randomBefore,
-                    () => DispatchGuestCompositeAction(command, guest, composite, program, GuestInvocation(command, Tick), groupPublication));
+                }, deferred, (Ff7BattleActorState[])state.Actors.Clone(), randomBefore, Restart);
                 preparation = null;
                 return;
             }
+            if (command.GuestPresentationConfirmed)
+            {
+                RejectGuestAbility(command, "The original ability's authoritative presentation check is no longer available.");
+                return;
+            }
             Finish(composite.PrepareCompositeUnsupportedReason(program, contacts), preparation);
+
+            void Restart()
+            {
+                Ff7BattleGuestInvocation current = GuestInvocation(command, Tick);
+                if (command.GuestPresentationConfirmed)
+                {
+                    DispatchConfirmedGuestMagic(command, guest, current);
+                }
+                else
+                {
+                    DispatchGuestCompositeAction(command, guest, composite, program, current, groupPublication);
+                }
+            }
 
             void Finish(string? reason, IFf7BattleGuestPreparationTransaction? transaction)
             {
@@ -236,6 +284,12 @@ public sealed partial class Ff7BattleSession
         {
             throw new InvalidDataException("A saved pending guest dispatch requires its consumed queue entry and occupied source slot.");
         }
+        if (command.GuestPresentationConfirmed && (snapshot.Queue.Ready.Any(DuplicatesConfirmation) || snapshot.Queue.Slots.Any(entry => DuplicatesConfirmation(entry?.Command))))
+        {
+            throw new InvalidDataException("A saved guest confirmation has multiple pending queue owners for the same actor.");
+        }
+
+        bool DuplicatesConfirmation(Ff7BattleQueuedCommand? candidate) => candidate is { GuestPresentationConfirmed: true } && candidate.ActorSlot == command.ActorSlot;
     }
 
     private ImmutableArray<Ff7BattleGuestCompositeContact> PrepareGuestCompositeContacts(Ff7BattleQueuedCommand command, Ff7BattleGuestInvocation invocation, Ff7BattleGuestCompositeAction program, IReadOnlyList<(int Phase, int Hit, ushort Targets)> schedule, Ff7BattleRng candidateRandom)

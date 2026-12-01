@@ -182,6 +182,11 @@ public sealed partial class Ff7BattleSession
         }
         command = command with { TargetMask = RedirectNativeSuccessorTargets(command.TargetMask, Mask(state.Actors.Where(actor => (actor.Actor.Conditions & 8) != 0))) };
         Ff7BattleGuestInvocation invocation = GuestInvocation(command, Tick);
+        if (command.GuestPresentationConfirmed)
+        {
+            DispatchConfirmedGuestMagic(command, guest, invocation);
+            return true;
+        }
         if (DispatchGuestPresentationOnly(command, guest, invocation))
         {
             return true;

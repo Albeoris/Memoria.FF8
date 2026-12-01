@@ -8,6 +8,8 @@ public sealed record Ff7BattleQueuedCommand(byte Priority, int ActorSlot, byte C
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool MagicSelectionConfirmed { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuestPresentationConfirmed { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuestAttack { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public ushort GuestAbility { get; init; }
@@ -106,9 +108,14 @@ public static class Ff7BattleCommandQueue
 
     public static Ff7BattleCommandQueueState StageReady(Ff7BattleCommandQueueState state, int actorSlot, byte commandId, ushort argument = 0, ushort targetMask = 0, bool groupTarget = false, bool guestAttack = false, ushort guestAbility = 0, bool compelledAttack = false, long? magicSequenceId = null, int magicDamageScalePercent = 100)
     {
+        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
+        return StageReady(state, command);
+    }
+
+    internal static Ff7BattleCommandQueueState StageReady(Ff7BattleCommandQueueState state, Ff7BattleQueuedCommand command)
+    {
         ArgumentNullException.ThrowIfNull(state);
         state.Validate();
-        Ff7BattleQueuedCommand command = new(ReadyPriority(commandId), actorSlot, commandId, argument, targetMask, GroupTarget: groupTarget) { GuestAttack = guestAttack, GuestAbility = guestAbility, CompelledAttack = compelledAttack, MagicSequenceId = magicSequenceId, MagicDamageScalePercent = magicDamageScalePercent };
         ValidateCommand(command);
         int nextWrite = (state.ReadyWrite + 1) % ReadyRingLength;
         if (nextWrite == state.ReadyRead)
@@ -198,6 +205,10 @@ public static class Ff7BattleCommandQueue
         if (command.GuestPrimaryTarget is int primary && (command is not { GuestAttack: true, Reflected: true, GroupTarget: true, CommandId: 2 } || primary is < 0 or 3 or > 9 || (command.TargetMask & (1 << primary)) == 0))
         {
             throw new InvalidDataException("A reflected group primary target must belong to its ordered selected contacts.");
+        }
+        if (command.GuestPresentationConfirmed && command is not { GuestAttack: true, CommandId: (byte)Ff7BattleCommand.Magic, GuestAbility: > 0, MagicSequenceId: null, MagicSelectionConfirmed: false, MagicDamageScalePercent: 100, Reflected: false })
+        {
+            throw new InvalidDataException("A confirmed guest presentation requires an ordinary, single-cast guest Magic command.");
         }
         if (command.GuestAbility != 0 && !command.GuestAttack || command.GuestAttack && (command.Priority != ReadyPriority(command.CommandId) || command is not { ActorSlot: >= 0 and < 3, AttackId: null, Message: null, Callback: null } || !guestShape || command.Argument != command.GuestAbility || (command.TargetMask & 0x3F7) != command.TargetMask || command.CommandId == 0x14 && (command.TargetMask & 0x3F0) != command.TargetMask || (!command.CompelledAttack && (command.GroupTarget ? command.CommandId != 2 || command.TargetMask == 0 : !System.Numerics.BitOperations.IsPow2(command.TargetMask)))))
         {

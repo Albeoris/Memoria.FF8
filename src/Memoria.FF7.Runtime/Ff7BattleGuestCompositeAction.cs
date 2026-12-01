@@ -45,6 +45,8 @@ public interface IFf7BattleGuestDeferredPreparationTransaction : IFf7BattleGuest
 /// <summary>Supplies an origin program and consumes host-prepared contacts without selecting targets or resolving damage in presentation callbacks.</summary>
 public interface IFf7BattleGuestCompositeActions
 {
+    /// <summary>Allows a final manual confirmation to go directly to the authoritative asynchronous contact proof.</summary>
+    bool CanPrepareConfirmedComposite(ushort ability) => false;
     IFf7BattleGuestPreparationTransaction? BeginCompositePreparation(ushort ability) => null;
     Ff7BattleGuestCompositeAction? DescribeCompositeAction(ushort ability);
     string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts);

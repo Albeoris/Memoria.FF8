@@ -43,14 +43,28 @@ internal static class GuestCompositeActionTests
         CheckMixedReflectedGroupOrder();
         CheckReflectionTransitionOrder();
         CheckSourceFailure();
+        CheckConfirmedExactDispatch();
+        CheckConfirmedRefusal();
+        CheckConfirmedGrouping();
 
         Ff7BattleSession Create(Ff7BattleSnapshot? snapshot = null) => new(formation, original.Progress, kernel, executable.NativeMateriaStatModifiers, 1, snapshot: snapshot, animations: animations);
 
         (Ff7BattleSession Battle, Probe Source) Start(Ff7BattleGuestCompositeTargetPolicy policy = Ff7BattleGuestCompositeTargetPolicy.Selected, string? failure = null, Ff7BattleSnapshot? snapshot = null, Action<Probe>? configure = null, ushort targetMask = 0x10, bool group = false)
         {
-            Ff7BattleSession battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(snapshot ?? seed)));
             Probe source = new(encounter, policy: policy, failure: failure);
             configure?.Invoke(source);
+            Ff7BattleSession battle = Ready(source, snapshot ?? seed);
+            Check(battle.Submit(0, Ff7BattleCommand.Magic, 1, targetMask, group), "The ready guest could not queue its composite action.");
+            for (int tick = 0; tick < 200 && battle.Action is null && battle.GuestAbilityFailure is null && !source.SawSourceFailure; tick++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            return (battle, source);
+        }
+
+        Ff7BattleSession Ready(Probe source, Ff7BattleSnapshot snapshot)
+        {
+            Ff7BattleSession battle = Create(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(snapshot)));
             source.CaptureRandom = () => battle.Capture().Random;
             battle.BindGuestAttack(source);
             for (int tick = 0; tick < 200 && battle.ReadyPlayer != 0; tick++)
@@ -58,12 +72,103 @@ internal static class GuestCompositeActionTests
                 battle.Advance();
             }
             Check(battle.ReadyPlayer == 0, "The source gauge did not reach its ready command boundary.");
-            Check(battle.Submit(0, Ff7BattleCommand.Magic, 1, targetMask, group), "The ready guest could not queue its composite action.");
-            for (int tick = 0; tick < 200 && battle.Action is null && battle.GuestAbilityFailure is null && !source.SawSourceFailure; tick++)
+            return battle;
+        }
+
+        void CheckConfirmedExactDispatch()
+        {
+            Probe source = new(encounter) { OfferExact = true, NominalPending = true, Exact = new() };
+            Ff7BattleSession battle = Ready(source, seed);
+            Ff7BattleSnapshot before = battle.Capture();
+            Check(!battle.Submit(0, Ff7BattleCommand.Magic, 1, 0x10), "Ordinary submission bypassed an unresolved nominal target.");
+            Check(battle.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out string? refusal) && refusal is null, "The explicit confirmation did not enter the ordinary guest queue.");
+            Check(!battle.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out _) && JsonSerializer.Serialize(before.Random) == JsonSerializer.Serialize(battle.Capture().Random), "Confirmation duplicated the queue owner or drew RNG before dispatch.");
+            AdvanceToExactProof(battle, source);
+            Ff7BattleSnapshot pending = JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
+            Check(pending.PendingGuestDispatch?.Command.GuestPresentationConfirmed == true && source.NominalPending && source.SourceStock == 100 && battle.Action is null && battle.ReadyPlayer is null, "Pending proof spent source stock, lost its queue position or depended on nominal evidence.");
+            Check(JsonSerializer.Serialize(pending.Random) == JsonSerializer.Serialize(source.RandomBeforePreparation), "The detached proof advanced the live host RNG.");
+            try
+            {
+                _ = Create(pending with { Queue = Ff7BattleCommandQueue.Enqueue(pending.Queue, pending.PendingGuestDispatch!.Command) });
+                throw new InvalidOperationException("A duplicated exact confirmation was restored in two queue positions.");
+            }
+            catch (InvalidDataException error) when (error.Message.Contains("multiple pending queue owners", StringComparison.Ordinal))
+            {
+            }
+
+            Ff7BattleSession restored = Create(pending);
+            Probe restoredSource = new(encounter) { OfferExact = true, NominalPending = true, Exact = new() };
+            restored.BindGuestAttack(restoredSource);
+            int callbacks = AdvanceToExactProof(restored, restoredSource);
+            for (int index = 0; index < callbacks; index++)
             {
                 battle.Advance(waitForCommand: true);
             }
-            return (battle, source);
+            source.Exact.SetResult(null);
+            restoredSource.Exact.SetResult(null);
+            for (int index = 0; index < 16; index++)
+            {
+                battle.Advance(waitForCommand: true);
+                restored.Advance(waitForCommand: true);
+                Check(JsonSerializer.Serialize(battle.Capture()) == JsonSerializer.Serialize(restored.Capture()), "Cold restore changed the authoritative confirmation or its native callback ordering.");
+            }
+            Check(source.Commits == 1 && restoredSource.Commits == 1 && source.SourceStock == 99 && restoredSource.SourceStock == 99 && source.Published == 6 && restoredSource.Published == 6, "Success did not spend and publish its detached receipt exactly once.");
+        }
+
+        void CheckConfirmedRefusal()
+        {
+            Probe source = new(encounter) { OfferExact = true, KnownRefusal = "Excluded target.", Exact = new() };
+            Ff7BattleSession battle = Ready(source, seed);
+            string before = JsonSerializer.Serialize(battle.Capture());
+            Ff7BattleSession unbound = Create(battle.Capture());
+            Check(!unbound.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out string? missingProvider) && missingProvider is null, "A missing guest provider could confirm a target.");
+            Check(!battle.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out string? refusal) && refusal == source.KnownRefusal && JsonSerializer.Serialize(battle.Capture()) == before, "A known nominal rejection mutated the ready battle.");
+            source.KnownRefusal = null;
+            source.OfferExact = false;
+            Check(!battle.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out refusal) && refusal is null, "A nominal-only provider was admitted to exact confirmation.");
+            source.OfferExact = true;
+            source.NominalPending = true;
+            Check(battle.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out refusal), "A pending legal target could not be confirmed.");
+            AdvanceToExactProof(battle, source);
+            source.Exact.SetResult("Unsupported authoritative geometry.");
+            for (int index = 0; index < 8 && battle.GuestAbilityFailure is null; index++)
+            {
+                battle.Advance(waitForCommand: true);
+            }
+            Check(battle.GuestAbilityFailure?.Reason == "Unsupported authoritative geometry." && battle.ReadyPlayer == 0 && battle.Action is null && source.Commits == 0 && source.SourceStock == 100 && source.Published == 0, "A rejected exact proof spent stock or consumed the ready actor's turn.");
+
+            Probe noProof = new(encounter) { OfferExact = true, NominalPending = true };
+            Ff7BattleSession missing = Ready(noProof, seed);
+            Check(missing.TrySubmitConfirmedGuestMagic(0, 1, 0x10, false, out _), "The opting-in provider did not enter the proof protocol.");
+            for (int index = 0; index < 8 && missing.GuestAbilityFailure is null; index++)
+            {
+                missing.Advance(waitForCommand: true);
+            }
+            Check(missing.GuestAbilityFailure?.Reason.Contains("authoritative presentation check", StringComparison.Ordinal) == true && missing.ReadyPlayer == 0 && noProof.SourceStock == 100 && noProof.Commits == 0, "A missing required exact proof silently fell back to the nominal path.");
+        }
+
+        void CheckConfirmedGrouping()
+        {
+            Probe group = new(encounter) { OfferExact = true, NominalPending = true, Exact = new(), Group = true };
+            Ff7BattleSession battle = Ready(group, seed);
+            ushort enemies = (ushort)battle.Actors.Where(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints != 0 && (actor.Actor.Conditions & 8) != 0).Aggregate(0, (mask, actor) => mask | (1 << actor.Actor.Slot));
+            Check(enemies != 0 && !battle.TrySubmitConfirmedGuestMagic(0, 1, (ushort)(enemies | 1), false, out string? refusal) && refusal is not null, "Explicit confirmation admitted a mixed-side target group.");
+            Check(battle.TrySubmitConfirmedGuestMagic(0, 1, enemies, false, out refusal) && refusal is null, "Explicit confirmation lost the complete pending group.");
+            AdvanceToExactProof(battle, group);
+            Check(battle.Capture().PendingGuestDispatch?.Command is { GroupTarget: true, TargetMask: var targets } && targets == enemies, "The exact proof lost the selected group mask or queue class.");
+        }
+
+        static int AdvanceToExactProof(Ff7BattleSession battle, Probe source)
+        {
+            for (int index = 1; index <= 16; index++)
+            {
+                battle.Advance(waitForCommand: true);
+                if (source.ExactRequests == 1)
+                {
+                    return index;
+                }
+            }
+            throw new InvalidOperationException("The selected target did not reach exact proof without nominal evidence.");
         }
 
         void CheckRepeatedContacts()
@@ -353,6 +458,11 @@ internal static class GuestCompositeActionTests
         public bool Group { get; set; }
         public int Repetitions { get; set; } = 6;
         public int SourceStock { get; private set; } = 100;
+        public bool OfferExact { get; set; }
+        public bool NominalPending { get; set; }
+        public string? KnownRefusal { get; set; }
+        public TaskCompletionSource<string?>? Exact { get; init; }
+        public int ExactRequests { get; private set; }
         public bool FailSource { get; set; }
         public bool SawSourceFailure { get; private set; }
         public Ff7BattleDamageAction Attack { get; set; } = new(0x26, 1, 255) { AlwaysHits = true, FixedDamage = 10 };
@@ -364,7 +474,10 @@ internal static class GuestCompositeActionTests
         public int MagicStock(ushort ability) => SourceStock;
         public IReadOnlyList<ushort> MagicIds => [1];
         public IReadOnlyList<Ff7BattleGuestAbility> Abilities => [new(Ff7BattleCommand.Magic, 1, "Composite", Group ? (byte)6 : (byte)0, SourceStock)];
-        public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && ability == 1 && SupportsMagic(ability, target);
+        public bool SupportsAbility(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => command == Ff7BattleCommand.Magic && ability == 1 && !NominalPending && KnownRefusal is null && SupportsMagic(ability, target);
+        public bool IsTargetCapabilityPending(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => NominalPending;
+        public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target) => KnownRefusal ?? (SupportsAbility(command, ability, target) ? null : "The original presentation is being checked.");
+        public bool CanPrepareConfirmedComposite(ushort ability) => OfferExact;
         public bool SupportsMagic(ushort ability, Ff7BattleGuestAttackTarget target) => target.Slot != 3 && SourceStock > 0;
         public Ff7BattleGuestPhysicalHit DescribeMagic(ushort ability) => new(new(6, 24, 24, 24, 14, 0, 0, 24, 17), Attack, 0);
         public void PrepareMagic(Ff7BattleGuestPhysicalHit prepared) => throw new InvalidOperationException("Composite actions must use their occurrence owner.");
@@ -384,6 +497,15 @@ internal static class GuestCompositeActionTests
             return !FailSource;
         }
         public string? PrepareCompositeUnsupportedReason(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> values) => failure;
+        public Task<string?>? PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> values)
+        {
+            if (Exact is null)
+            {
+                return null;
+            }
+            ExactRequests++;
+            return Exact.Task;
+        }
         public void PrepareComposite(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> values) => contacts = values.ToImmutableArray();
         public void Begin(Ff7BattleGuestInvocation invocation, Ff7BattlePlacement source, Ff7BattleGuestAttackTarget target)
         {
@@ -409,11 +531,27 @@ internal static class GuestCompositeActionTests
         public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick) => HostTick = hostTick;
         public Probe Restore() => new(encounter, policy, failure) { Invocation = Invocation, HostTick = HostTick, Published = Published, SourcePreparations = SourcePreparations, Commits = Commits, SourceStock = SourceStock, Group = Group, Repetitions = Repetitions, Attack = Attack, PresentationOrder = PresentationOrder, contacts = contacts };
 
-        private sealed class Preparation(Probe owner) : IFf7BattleGuestPreparationTransaction
+        private sealed class Preparation(Probe owner) : IFf7BattleGuestDeferredPreparationTransaction
         {
             private readonly int preparations = owner.SourcePreparations;
             private readonly int stock = owner.SourceStock;
             private bool committed;
+            private (int Stock, int Preparations)? suspended;
+            public bool CanResume => suspended is not null && owner.SourceStock == stock && owner.SourcePreparations == preparations;
+
+            public void Suspend()
+            {
+                suspended = (owner.SourceStock, owner.SourcePreparations);
+                owner.SourcePreparations = preparations;
+                owner.SourceStock = stock;
+            }
+
+            public void Resume()
+            {
+                (owner.SourceStock, owner.SourcePreparations) = suspended!.Value;
+                suspended = null;
+            }
+
             public void Commit()
             {
                 committed = true;
@@ -421,7 +559,7 @@ internal static class GuestCompositeActionTests
             }
             public void Dispose()
             {
-                if (!committed)
+                if (!committed && suspended is null)
                 {
                     owner.SourcePreparations = preparations;
                     owner.SourceStock = stock;
