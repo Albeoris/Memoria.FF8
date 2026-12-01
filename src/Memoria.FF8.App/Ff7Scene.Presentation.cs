@@ -36,7 +36,7 @@ internal sealed partial class Ff7Scene
             fieldHistory.Reset();
             waterAppearanceEffects.Clear();
             worldHistory.Reset();
-            chocoboHistory.Commit((race, race.Tick), race.Capture);
+            chocoboHistory.Commit((race, race.Tick), () => race.Frame);
         }
         else
         {

@@ -24,6 +24,7 @@ public sealed class Ff7CondorRuntime
 {
     private readonly Ff7CondorResources resources;
     private readonly IReadOnlyList<Ff7CondorEnemyWave> wave;
+    private Ff7CondorFrame? frame;
     private Ff7CondorSnapshot state;
 
     public Ff7CondorRuntime(Ff7CondorResources resources, FieldHostRequest request, int attack, uint funds, uint randomSeed, Ff7CondorSnapshot? restored = null)
@@ -46,7 +47,7 @@ public sealed class Ff7CondorRuntime
     internal ushort PreviousInput => state.PreviousInput;
     public byte NativeFieldResult => Finished && state.Enemies.Any(Ff7CondorUnit.ReachedShed) ? (byte)1 : throw new InvalidOperationException("The FFVII Condor native overrun has not returned.");
     public bool Finished => Phase == Ff7CondorPhase.Completed;
-    public Ff7CondorFrame Frame => new(Phase, Funds, Array.AsReadOnly(state.Enemies.ToArray()), state.MenuSelection, state.TextY, state.Alpha, state.MapY, Phase == Ff7CondorPhase.Overrun && state.TextY >= 64);
+    public Ff7CondorFrame Frame => frame ??= new(Phase, Funds, Array.AsReadOnly(state.Enemies.ToArray()), state.MenuSelection, state.TextY, state.Alpha, state.MapY, Phase == Ff7CondorPhase.Overrun && state.TextY >= 64);
     public string NativeProgress => $"{Phase}:{state.MenuSelection}:" + string.Join(';', state.Enemies.Select(unit => $"{unit.Slot},{unit.PathIndex},{unit.X},{unit.Y}"));
     public Ff7CondorSnapshot Capture() => state with { Enemies = state.Enemies.ToArray() };
 
@@ -56,6 +57,7 @@ public sealed class Ff7CondorRuntime
         {
             return;
         }
+        frame = null;
         state = state with { Tick = checked(state.Tick + 1), PreviousInput = held };
         switch (Phase)
         {

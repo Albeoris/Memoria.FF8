@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Memoria.FF7.Events;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
@@ -11,6 +12,9 @@ public sealed partial class Ff7ChocoboRuntime
     private readonly Ff7ChocoboNativeData native;
     private readonly int[] riderAnimations = new int[6];
     private Ff7ChocoboRacerState[] hudRacers;
+    private ImmutableArray<Ff7ChocoboRacerView> hudRanking;
+    private Ff7ChocoboFrame? frame;
+    private bool advancing;
     private int fadeStep = -16;
     private bool automaticFadeRequested;
     private ushort input;
@@ -90,6 +94,17 @@ public sealed partial class Ff7ChocoboRuntime
         }
     }
 
+    public Ff7ChocoboFrame Frame => advancing ? ReadFrame() : frame ??= ReadFrame();
+
+    private Ff7ChocoboFrame ReadFrame()
+    {
+        if (hudRanking.IsDefault)
+        {
+            hudRanking = hudRacers.OrderBy(racer => racer.Finished != 0 ? racer.Placement : racer.Rank + 10).Select(Ff7ChocoboRacerView.From).ToImmutableArray();
+        }
+        return new(Tick, Countdown, Phase, FrameCounter, Started, SecondFinished, DisplayedFadeAlpha, PlayerColor, Camera.ReadFrame(), simulation.Racers.Select(Ff7ChocoboRacerView.From).ToImmutableArray(), hudRanking, [.. riderAnimations], [.. sceneryPoses.Values.OrderBy(pose => pose.Model)]);
+    }
+
     public long Tick { get; private set; }
     public int Countdown { get; private set; }
     public bool Started { get; private set; }
@@ -107,7 +122,7 @@ public sealed partial class Ff7ChocoboRuntime
     public Ff7ChocoboCamera Camera { get; }
     public int PlayerColor => parameters[17];
     public IReadOnlyList<int> RiderAnimations => Array.AsReadOnly(riderAnimations);
-    public IReadOnlyList<Ff7ChocoboRacerState> HudRacers => Array.AsReadOnly(hudRacers);
+    public IReadOnlyList<Ff7ChocoboRacerState> HudRacers => Array.AsReadOnly(hudRacers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray());
     public IReadOnlyList<Ff7ChocoboRacerState> Racers => Array.AsReadOnly(simulation.Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray());
     public Ff7ChocoboRacerState Player => simulation.Racers[0] with { Name = simulation.Racers[0].Name.ToArray() };
     internal FieldHostRequest Request { get; }
@@ -130,6 +145,21 @@ public sealed partial class Ff7ChocoboRuntime
         {
             throw new InvalidOperationException("The FFVII Chocobo race has already completed.");
         }
+        bool alreadyAdvancing = advancing;
+        advancing = true;
+        frame = null;
+        try
+        {
+            AdvanceStep();
+        }
+        finally
+        {
+            advancing = alreadyAdvancing;
+        }
+    }
+
+    private void AdvanceStep()
+    {
         Tick++;
         if (Phase == Ff7ChocoboPhase.Preparing)
         {
@@ -211,6 +241,7 @@ public sealed partial class Ff7ChocoboRuntime
         FrameCounter++;
         if (FrameCounter % 16 == 0)
         {
+            hudRanking = default;
             hudRacers = simulation.Racers.Select(racer => racer with { Name = racer.Name.ToArray() }).ToArray();
         }
         DisplayedFadeAlpha = FadeAlpha;

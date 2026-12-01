@@ -48,7 +48,31 @@ internal static class NativeSubmarineSimulationTests
         CheckShips(resources, request, source);
         CheckDamage(resources, request, source, playerTarget: false);
         CheckDamage(resources, request, source, playerTarget: true);
+        CheckSoundFrameOwnership(resources, request, source);
         Console.WriteLine("Native submarine vectors, cold simulation, ownership and causal torpedo outcomes passed.");
+    }
+
+    private static void CheckSoundFrameOwnership(Ff7SubmarineResources resources, FieldHostRequest request, Ff7SubmarineSnapshot initial)
+    {
+        Ff7SubmarineSnapshot source = new Ff7SubmarineRuntime(resources, request, 0, initial.RandomSeed, initial).Capture();
+        source.Player[0xAC / 4] = 0x20000; // Ready launcher.
+        source.Ships[0][0x38 / 4] |= 0x800; // Acquired target.
+        Ff7SubmarineRuntime runtime = new(resources, request, 0, source.RandomSeed, source);
+        Ff7SubmarineFrame previous = runtime.Frame;
+        Ff7SubmarineFrame? launch = null;
+        runtime.SoundRequested += sound =>
+        {
+            if (sound == 0x1D2)
+            {
+                launch = runtime.Frame;
+            }
+        };
+        runtime.Advance(0, 0x80);
+        Ff7SubmarineFrame committed = runtime.Frame;
+        Check(launch is not null && launch.Torpedoes.Count == 1, "The original player launch did not publish its torpedo and sound.");
+        Check(!ReferenceEquals(launch, committed) && !ReferenceEquals(previous, committed) && ReferenceEquals(committed, runtime.Frame), "A sound callback cached an unfinished submarine frame past its native step.");
+        Ff7SubmarineSnapshot snapshot = runtime.Capture();
+        Check(committed.Player.X4096 == snapshot.Player[0] && committed.Player.Y4096 == snapshot.Player[1] && committed.Player.Z4096 == snapshot.Player[2], "The published submarine frame differs from the completed native position.");
     }
 
     private static void CheckGuidance(Ff7SubmarineRuntime runtime)

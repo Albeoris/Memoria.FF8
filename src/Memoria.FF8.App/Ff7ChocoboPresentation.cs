@@ -49,26 +49,27 @@ internal sealed class Ff7ChocoboPresentation
         }).ToArray()).ToArray();
     }
 
-    public void Render(ITriangleRenderer renderer, Ff7ChocoboRuntime race, int width, int height, IFf7ActorAppearance? appearance = null, Ff7ChocoboHud? hud = null, Ff7ChocoboSnapshot? previous = null, float fraction = 1)
+    public void Render(ITriangleRenderer renderer, Ff7ChocoboRuntime race, int width, int height, IFf7ActorAppearance? appearance = null, Ff7ChocoboHud? hud = null, Ff7ChocoboFrame? previous = null, float fraction = 1)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         PcChocoboCourse course = race.Course;
         int courseIndex = course.Track.Count == 0x3B1 ? 1 : 0;
         Ff7ChocoboPresentationData resources = courses[courseIndex];
-        IReadOnlyList<Ff7ChocoboRacerState> racers = race.Racers;
-        Matrix4x4 staticView = race.Camera.StaticView;
-        Matrix4x4 animatedView = race.Camera.AnimatedView;
+        Ff7ChocoboFrame frame = race.Frame;
+        var racers = frame.Racers;
+        Matrix4x4 staticView = frame.Camera.StaticView;
+        Matrix4x4 animatedView = frame.Camera.AnimatedView;
         if (previous?.Camera is { } beforeCamera)
         {
-            staticView = Ff7ChocoboInterpolation.View(beforeCamera.StaticView, staticView, fraction);
-            animatedView = Ff7ChocoboInterpolation.View(beforeCamera.AnimatedView, animatedView, fraction);
+            staticView = Ff7ChocoboInterpolation.Transform(beforeCamera.StaticView, staticView, fraction);
+            animatedView = Ff7ChocoboInterpolation.Transform(beforeCamera.AnimatedView, animatedView, fraction);
         }
         SortedDictionary<int, List<Submission>> batches = new();
         renderer.Begin(width, height, new(0, 0, 0, 1), 0);
         try
         {
-            int playerPath = racers[race.Camera.TargetRacer].Path;
+            int playerPath = racers[frame.Camera.TargetRacer].Path;
             byte layer = (byte)(course.Track[playerPath].Color >> 24);
             bool shortDome = course.Track.Count == 0x3B1 && playerPath > 0x35 && playerPath < 0x9B;
             if ((layer & 1) != 0 || shortDome)
@@ -91,8 +92,8 @@ internal sealed class Ff7ChocoboPresentation
                 Submit(a, b, c, overlay, 150);
                 Submit(c, b, d, overlay, 150);
             }
-            int start = Mod(race.Camera.CullStart, course.Track.Count);
-            int end = Mod(race.Camera.CullEnd, course.Track.Count);
+            int start = Mod(frame.Camera.CullStart, course.Track.Count);
+            int end = Mod(frame.Camera.CullEnd, course.Track.Count);
             if (start > end)
             {
                 Visit(0, end);
@@ -102,7 +103,7 @@ internal sealed class Ff7ChocoboPresentation
             {
                 Visit(start, end);
             }
-            foreach (Ff7ChocoboSceneryPose pose in race.SceneryPoses)
+            foreach (Ff7ChocoboSceneryPose pose in frame.SceneryPoses)
             {
                 if (pose.Model < 16 || pose.Model >= resources.Models.Count)
                 {
@@ -111,39 +112,39 @@ internal sealed class Ff7ChocoboPresentation
                 Ff7ChocoboPresentationModel descriptor = resources.Models[pose.Model];
                 Matrix4x4 rotation = Matrix4x4.CreateRotationZ(-MathF.PI) * Matrix4x4.CreateRotationY(-pose.RotationY * MathF.Tau / 250 + (descriptor.PatchYaw ? MathF.PI : 0));
                 Vector3 position = new(pose.Position.X, pose.Position.Y, pose.Position.Z);
-                Ff7ChocoboSceneryPose? old = previous?.Scenery?.Poses.SingleOrDefault(before => before.Model == pose.Model && before.Position == pose.Position && before.RotationY == pose.RotationY);
+                Ff7ChocoboSceneryPose? old = previous?.SceneryPoses.SingleOrDefault(before => before.Model == pose.Model && before.Position == pose.Position && before.RotationY == pose.RotationY);
                 DrawModel(models[courseIndex][pose.Model], 0, pose.Frame, position, rotation, Vector3.Zero, (descriptor.Transparent ? 200 : 50) + pose.Model, previousFrame: old?.Frame, loop: false);
             }
-            for (int index = 0; index < racers.Count; index++)
+            for (int index = 0; index < racers.Length; index++)
             {
-                if (!race.Camera.Visible[index])
+                if (!frame.Camera.Visible[index])
                 {
                     continue;
                 }
-                Ff7ChocoboRacerState racer = racers[index];
-                Ff7ChocoboPoint drawPosition = race.Camera.DrawPositions[index];
+                Ff7ChocoboRacerView racer = racers[index];
+                Ff7ChocoboPoint drawPosition = frame.Camera.DrawPositions[index];
                 Vector3 position = new(drawPosition.X, drawPosition.Y, drawPosition.Z);
                 if (racer.Model < 6 || racer.Model > 15 || racer.Jockey < 0 || racer.Jockey >= 6)
                 {
                     throw new NotSupportedException("FFVII Chocobo racer model slots exceed the original bird and rider table.");
                 }
-                Vector3 offset = racer.Jockey == 0 ? PlayerColors[race.PlayerColor] : racer.Model == 9 ? new(-100) : OpponentColors[racer.Jockey];
-                Matrix4x4 rotation = Ff7ChocoboInterpolation.RacerRotation(race.Camera.DrawYaws[index]);
-                Ff7ChocoboRacerState? before = previous?.Simulation.Racers[index];
-                if (previous?.Camera is { DrawPositions: { } oldPositions, DrawYaws: { } oldYaws } oldCamera && oldCamera.Visible[index] && before?.Model == racer.Model)
+                Vector3 offset = racer.Jockey == 0 ? PlayerColors[frame.PlayerColor] : racer.Model == 9 ? new(-100) : OpponentColors[racer.Jockey];
+                Matrix4x4 rotation = Ff7ChocoboInterpolation.RacerRotation(frame.Camera.DrawYaws[index]);
+                Ff7ChocoboRacerView? before = previous?.Racers[index];
+                if (previous?.Camera is { } oldCamera && oldCamera.Visible[index] && before?.Model == racer.Model)
                 {
-                    position = Ff7ChocoboInterpolation.Position(oldPositions[index], position, fraction);
-                    rotation = Ff7ChocoboInterpolation.Transform(Ff7ChocoboInterpolation.RacerRotation(oldYaws[index]), rotation, fraction);
+                    position = Ff7ChocoboInterpolation.Position(oldCamera.DrawPositions[index], position, fraction);
+                    rotation = Ff7ChocoboInterpolation.Transform(Ff7ChocoboInterpolation.RacerRotation(oldCamera.DrawYaws[index]), rotation, fraction);
                 }
-                int? priorFrame = before?.Animation == racer.Animation ? before.AnimationCounter >> 8 : null;
+                int? priorFrame = before?.Animation == racer.Animation ? before.Value.AnimationCounter >> 8 : null;
                 DrawModel(models[courseIndex][racer.Jockey], racer.Animation, racer.AnimationCounter >> 8, position, rotation, offset / 256, 50 + racer.Jockey, previousFrame: priorFrame);
                 Model rider = models[courseIndex][racer.Model];
-                int animation = race.RiderAnimations[racer.Jockey];
+                int animation = frame.RiderAnimations[racer.Jockey];
                 if (animation >= rider.Frames.Length)
                 {
                     throw new NotSupportedException("FFVII Chocobo rider animation requires its retained native clip binding.");
                 }
-                int? priorRiderFrame = priorFrame is not null && previous?.RiderAnimations?[racer.Jockey] == animation ? priorFrame : null;
+                int? priorRiderFrame = priorFrame is not null && previous?.RiderAnimations[racer.Jockey] == animation ? priorFrame : null;
                 DrawModel(rider, animation, racer.AnimationCounter >> 8, position - Vector3.UnitY * 10, rotation, Vector3.Zero, 50 + racer.Model, index == 0 ? resources.Models[racer.Model].StoryCharacter : -1, index, priorRiderFrame);
             }
             foreach (List<Submission> batch in batches.Values)

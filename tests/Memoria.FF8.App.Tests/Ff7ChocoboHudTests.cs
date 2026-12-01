@@ -24,12 +24,25 @@ public sealed class Ff7ChocoboHudTests
             session.AdvanceTick();
         }
         Ff7ChocoboRuntime race = Assert.IsType<Ff7ChocoboRuntime>(session.ChocoboRace);
+        Ff7ChocoboFrame frame = race.Frame;
+        Assert.Same(frame, race.Frame);
         Ff7ChocoboHud hud = new(installation);
         string before = JsonSerializer.Serialize(race.Capture());
         Capture capture = new();
         hud.Render(capture, race, 320, 240);
         Assert.True(capture.Triangles > 10);
         Assert.Equal(before, JsonSerializer.Serialize(race.Capture()));
+        string previousFrame = JsonSerializer.Serialize(frame);
+        Ff7ChocoboSnapshot save = race.Capture();
+        byte firstName = save.Simulation.Racers[0].Name[0];
+        save.Simulation.Racers[0].Name[0] ^= 0xFF;
+        race.HudRacers[0].Name[0] ^= 0xFF;
+        Assert.Equal(firstName, race.Capture().Simulation.Racers[0].Name[0]);
+        Assert.Equal(before, JsonSerializer.Serialize(race.Capture()));
+        session.AdvanceTick();
+        Assert.NotSame(frame, race.Frame);
+        Assert.Equal(frame.Tick + 1, race.Frame.Tick);
+        Assert.Equal(previousFrame, JsonSerializer.Serialize(frame));
         Ff7ChocoboHudData data = Ff7PcExecutableData.LoadChocoboHudData(installation);
         Assert.Equal(11, data.Textures.Count);
         Assert.Equal(2, data.Crowns.Count);

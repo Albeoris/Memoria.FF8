@@ -5,12 +5,6 @@ namespace Memoria.FF8;
 
 internal static class Ff7ChocoboInterpolation
 {
-    internal static Matrix4x4 View(float[] previous, Matrix4x4 current, float fraction)
-    {
-        Matrix4x4 before = new(previous[0], previous[1], previous[2], previous[3], previous[4], previous[5], previous[6], previous[7], previous[8], previous[9], previous[10], previous[11], previous[12], previous[13], previous[14], previous[15]);
-        return Transform(before, current, fraction);
-    }
-
     internal static Matrix4x4 Transform(Matrix4x4 previous, Matrix4x4 current, float fraction)
     {
         if (fraction <= 0)

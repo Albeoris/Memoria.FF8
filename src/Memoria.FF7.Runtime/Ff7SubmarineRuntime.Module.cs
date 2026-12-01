@@ -5,8 +5,15 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7SubmarineRuntime
 {
     public event Action<int>? SoundRequested;
-    public Ff7SubmarineFrame Frame => new(Phase, Vessel(-1, state.Player, true), Array.AsReadOnly(state.Ships.Select((ship, index) => Vessel(index, ship, false)).ToArray()), Array.AsReadOnly(state.Torpedoes.Select((torpedo, index) => new Ff7SubmarineTorpedoFrame(index, Read32(torpedo, 0), Read32(torpedo, 4), Read32(torpedo, 8), Read32(torpedo, 0x84), Read32(torpedo, 0x7C))).Where(torpedo => (torpedo.Flags & 6) != 0).ToArray()), ReadGlobal(0x980DCC), state.Mission, ReadGlobal(0xE74768), false);
+    private Ff7SubmarineFrame? frame;
+    private bool advancing;
+    public Ff7SubmarineFrame Frame => advancing ? ReadFrame() : frame ??= ReadFrame();
     public string NativeProgress => $"{Phase}:{ReadGlobal(0xE74768)}:{ReadGlobal(0xE7476C)}:" + string.Join(';', state.Player.Take(5)) + ":" + string.Join(';', state.Ships.Select(ship => $"{Read32(ship, 0)},{Read32(ship, 4)},{Read32(ship, 8)},{Read32(ship, 0x10)},{Read32(ship, 0x34)}")) + ":" + string.Join(';', state.Torpedoes.Where(torpedo => (Read32(torpedo, 0x7C) & 6) != 0).Select(torpedo => $"{Read32(torpedo, 0)},{Read32(torpedo, 4)},{Read32(torpedo, 8)}"));
+
+    private Ff7SubmarineFrame ReadFrame()
+    {
+        return new(Phase, Vessel(-1, state.Player, true), Array.AsReadOnly(state.Ships.Select((ship, index) => Vessel(index, ship, false)).ToArray()), Array.AsReadOnly(state.Torpedoes.Select((torpedo, index) => new Ff7SubmarineTorpedoFrame(index, Read32(torpedo, 0), Read32(torpedo, 4), Read32(torpedo, 8), Read32(torpedo, 0x84), Read32(torpedo, 0x7C))).Where(torpedo => (torpedo.Flags & 6) != 0).ToArray()), ReadGlobal(0x980DCC), state.Mission, ReadGlobal(0xE74768), false);
+    }
 
     public void Advance(ushort held, ushort pressed)
     {
@@ -14,6 +21,21 @@ public sealed partial class Ff7SubmarineRuntime
         {
             return;
         }
+        bool alreadyAdvancing = advancing;
+        advancing = true;
+        frame = null;
+        try
+        {
+            AdvanceStep(held, pressed);
+        }
+        finally
+        {
+            advancing = alreadyAdvancing;
+        }
+    }
+
+    private void AdvanceStep(ushort held, ushort pressed)
+    {
         state = state with { Tick = checked(state.Tick + 1), PreviousInput = held };
         if (Phase == Ff7SubmarinePhase.Returning)
         {

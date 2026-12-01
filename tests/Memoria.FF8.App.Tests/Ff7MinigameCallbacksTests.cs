@@ -68,7 +68,18 @@ public sealed class Ff7MinigameCallbacksTests
 
         Keys button = game == 3 ? Keys.K : game == 4 ? Keys.J : Keys.L;
         ushort held = game == 3 ? (ushort)0x40 : game == 4 ? (ushort)0x20 : (ushort)0x2000;
+        object? retained = ReadModuleFrame(expected);
+        string? retainedState = retained is null ? null : JsonSerializer.Serialize(retained);
+        if (retained is not null)
+        {
+            Assert.Same(retained, ReadModuleFrame(expected));
+        }
         Manual(button, held, held);
+        if (retained is not null)
+        {
+            Assert.NotSame(retained, ReadModuleFrame(expected));
+            Assert.Equal(retainedState, JsonSerializer.Serialize(retained));
+        }
         Manual(button, held, 0);
         Manual(null, 0, 0);
 
@@ -137,6 +148,15 @@ public sealed class Ff7MinigameCallbacksTests
             using FileStream stream = File.OpenRead(checkpoint);
             return CombinedSessionCodec.Read(stream).Ff7!;
         }
+    }
+
+    private static object? ReadModuleFrame(Ff7Session session)
+    {
+        if (session.Condor is { } condor)
+        {
+            return condor.Frame;
+        }
+        return session.Submarine?.Frame;
     }
 
     private static string NativeState(Ff7Session session)

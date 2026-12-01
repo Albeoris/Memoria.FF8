@@ -93,6 +93,8 @@ public sealed class Ff7ChocoboCamera
     internal event Action<int>? AnimationEvent;
     internal event Action<int>? SoundEvent;
 
+    internal Ff7ChocoboCameraFrame ReadFrame() => new(StaticView, AnimatedView, CullStart, CullEnd, TargetRacer, finishOrbit, [.. visible], [.. drawPositions], [.. drawYaws]);
+
     internal void NativeEvent()
     {
         finishOrbit = false;

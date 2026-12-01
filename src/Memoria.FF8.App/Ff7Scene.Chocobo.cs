@@ -9,10 +9,10 @@ internal sealed partial class Ff7Scene
     private Ff7ChocoboRuntime? chocoboOwner;
     private Ff7ChocoboPresentation? chocoboPresentation;
     private Ff7ChocoboHud? chocoboHud;
-    private readonly CommittedPresentationHistory<(Ff7ChocoboRuntime Owner, long Tick), Ff7ChocoboSnapshot> chocoboHistory = new(
+    private readonly CommittedPresentationHistory<(Ff7ChocoboRuntime Owner, long Tick), Ff7ChocoboFrame> chocoboHistory = new(
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Tick == second.Tick,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Tick == first.Tick + 1,
-        (first, second) => first.Phase == Ff7ChocoboPhase.Racing && second.Phase == Ff7ChocoboPhase.Racing && first.Countdown > 1 && first.Camera?.TargetRacer == second.Camera?.TargetRacer && first.Camera?.FinishOrbit == second.Camera?.FinishOrbit);
+        (first, second) => first.Phase == Ff7ChocoboPhase.Racing && second.Phase == Ff7ChocoboPhase.Racing && first.Countdown > 1 && first.Camera.TargetRacer == second.Camera.TargetRacer && first.Camera.FinishOrbit == second.Camera.FinishOrbit);
 
     private void UpdateChocobo(GameTime time)
     {
@@ -32,7 +32,7 @@ internal sealed partial class Ff7Scene
         chocoboPresentation ??= new(installation);
         chocoboHud ??= new(installation);
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
-        var (previous, _) = chocoboHistory.Sample((race, race.Tick), fraction, race.Capture, frame => frame.Tick == race.Tick);
+        var (previous, _) = chocoboHistory.Sample((race, race.Tick), fraction, () => race.Frame, frame => frame.Tick == race.Tick);
         chocoboPresentation.Render(triangles, race, bounds.Width, bounds.Height, appearance, chocoboHud, previous, fraction);
     }
 }

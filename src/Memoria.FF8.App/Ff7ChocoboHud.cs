@@ -34,29 +34,30 @@ internal sealed class Ff7ChocoboHud
         {
             return;
         }
-        IReadOnlyList<Ff7ChocoboRacerState> racers = race.Racers;
-        Ff7ChocoboRacerState[] ranking = race.HudRacers.OrderBy(racer => racer.Finished != 0 ? racer.Placement : racer.Rank + 10).ToArray();
+        var frame = race.Frame;
+        var racers = frame.Racers;
+        var ranking = frame.HudRanking;
         List<UiSubmission> submissions = new();
         Sprite(data.Controls[racers[0].Automatic != 0 ? 0 : 1]);
-        for (int rank = 0; rank < racers.Count; rank++)
+        for (int rank = 0; rank < racers.Length; rank++)
         {
-            if (race.SecondFinished)
+            if (frame.SecondFinished)
             {
-                int palette = (race.FrameCounter & 8) != 0 ? 0 : 1;
+                int palette = (frame.FrameCounter & 8) != 0 ? 0 : 1;
                 Sprite(data.Crowns[0] with { Palette = palette });
                 Sprite(data.Crowns[1] with { Palette = palette });
             }
-            if (!race.Started)
+            if (!frame.Started)
             {
                 continue;
             }
-            Ff7ChocoboRacerState racer = ranking[rank];
+            Ff7ChocoboRacerView racer = ranking[rank];
             int y = rank == 0 ? 18 : rank == 1 ? 26 : 34;
             Sprite(new(16, rank * 40 + 16, y, 24, 24, racer.Jockey % 3 * 48 / 256f, racer.Jockey < 3 ? 0 : 48 / 128f, 48 / 256f, 48 / 128f, 0, 0));
             int selector = racer.Finished != 0 ? data.FaceSelectors[5 + racer.Placement] : data.FaceSelectors[racer.Animation];
             int facePalette = racer.Jockey switch
             {
-                0 => race.PlayerColor switch { 0 => 1, 1 => 2, 2 => 3, 3 => 4, 4 => 1, _ => throw new InvalidDataException("FFVII Chocobo player palette exceeds its native color table.") },
+                0 => frame.PlayerColor switch { 0 => 1, 1 => 2, 2 => 3, 3 => 4, 4 => 1, _ => throw new InvalidDataException("FFVII Chocobo player palette exceeds its native color table.") },
                 1 => racer.Model == 9 ? 4 : 3,
                 2 => 8,
                 3 => 5,
@@ -66,8 +67,8 @@ internal sealed class Ff7ChocoboHud
             };
             Sprite(new(17, rank * 40 + 8, y + 22, 31, 32, selector % 4 * 64 / 256f, selector < 4 ? 0 : 64 / 128f, 64 / 256f, 64 / 128f, facePalette, 0));
         }
-        Ff7ChocoboRacerState player = racers[0];
-        Sprite(new(player.Dash != 0 && (race.FrameCounter & 4) != 0 ? 23 : 22, 20, 120, 16, 96, 0, 0, 0.94f, 0.75f, 0, 0));
+        Ff7ChocoboRacerView player = racers[0];
+        Sprite(new(player.Dash != 0 && (frame.FrameCounter & 4) != 0 ? 23 : 22, 20, 120, 16, 96, 0, 0, 0.94f, 0.75f, 0, 0));
         if (player.MaxStamina <= 0)
         {
             throw new InvalidDataException("FFVII Chocobo stamina HUD requires a positive native maximum.");
@@ -75,23 +76,23 @@ internal sealed class Ff7ChocoboHud
         int staminaY = Math.Min(209, 208 - unchecked(player.Stamina * 68) / player.MaxStamina);
         Plain(24, 25, staminaY, 5, 209 - staminaY, new(1, 20 / 255f, 20 / 255f, 128 / 255f), TriangleBlend.Replace);
         Sprite(new(19, 252, 24, 64, 32, 0, 0, 0.98f, 0.97f, 0, 0), TriangleBlend.Alpha);
-        for (int index = 0; index < racers.Count; index++)
+        for (int index = 0; index < racers.Length; index++)
         {
-            Ff7ChocoboRacerState racer = racers[index];
+            Ff7ChocoboRacerView racer = racers[index];
             if (racer.Finished != 0)
             {
                 continue;
             }
-            uint packed = index == 0 ? data.PlayerMarkerColors[race.PlayerColor] : index == 1 && racer.Model == 9 ? 0x808080u : data.MarkerColors[index];
-            bool blink = index == race.Camera.TargetRacer && (race.FrameCounter & 8) != 0;
+            uint packed = index == 0 ? data.PlayerMarkerColors[frame.PlayerColor] : index == 1 && racer.Model == 9 ? 0x808080u : data.MarkerColors[index];
+            bool blink = index == frame.Camera.TargetRacer && (frame.FrameCounter & 8) != 0;
             int divisor = blink ? 1 : 2;
             Vector4 color = new((packed & 255) / divisor / 255f, ((packed >> 8) & 255) / divisor / 255f, ((packed >> 16) & 255) / divisor / 255f, 128 / 255f);
             Plain(25, racer.Position.X / 650 + 282, racer.Position.Z / 610 + 40, 3, 3, color, TriangleBlend.Alpha);
         }
-        if (race.DisplayedFadeAlpha != 0)
+        if (frame.DisplayedFadeAlpha != 0)
         {
             Ff7ChocoboHudSprite fade = data.Fade;
-            byte alpha = unchecked((byte)race.DisplayedFadeAlpha);
+            byte alpha = unchecked((byte)frame.DisplayedFadeAlpha);
             Plain(fade.Slot, fade.X, fade.Y, fade.Width, fade.Height, new(0, 0, 0, alpha / 255f), TriangleBlend.Alpha);
         }
         foreach (UiSubmission submission in submissions.OrderBy(submission => submission.Material.Blend != TriangleBlend.Replace).ThenBy(submission => submission.Slot))
