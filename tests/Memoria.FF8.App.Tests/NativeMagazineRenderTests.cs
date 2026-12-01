@@ -34,12 +34,15 @@ public sealed class NativeMagazineRenderTests
     }
 
     [Theory]
-    [InlineData(320, 240)]
-    [InlineData(640, 480)]
-    [InlineData(1280, 720)]
-    [InlineData(1920, 1080)]
-    [InlineData(3840, 2160)]
-    public void EveryOriginalPageDrawsArtworkAndTextWithinItsFullPageViewport(int width, int height)
+    [InlineData(320, 240, MenuPresentation.Vector)]
+    [InlineData(640, 480, MenuPresentation.Vector)]
+    [InlineData(1280, 720, MenuPresentation.Vector)]
+    [InlineData(1920, 1080, MenuPresentation.Vector)]
+    [InlineData(3840, 2160, MenuPresentation.Vector)]
+    [InlineData(3440, 1440, MenuPresentation.Vector)]
+    [InlineData(640, 480, MenuPresentation.Classic)]
+    [InlineData(1280, 720, MenuPresentation.Classic)]
+    public void EveryOriginalPageDrawsArtworkAndTextWithinItsFullPageViewport(int width, int height, MenuPresentation presentation)
     {
         using GameAssets assets = Assets();
         LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(assets);
@@ -47,7 +50,10 @@ public sealed class NativeMagazineRenderTests
         Assert.Equal(43, pages.Length);
         foreach (NativeMagazinePage page in pages)
         {
-            UiView view = PageView(page, catalog, width, height);
+            (UiView view, UiTheme theme) = PageView(page, catalog, width, height, presentation);
+            Assert.Equal(UiViewportMode.Fit, view.ViewportMode);
+            Assert.Equal(960, view.DesignWidth);
+            Assert.Equal(720, view.DesignHeight);
             UiElement element = Assert.Single(Descendants(view.Root), element => element.Id == "magazine-page");
             Assert.Equal(0, element.Bounds.X);
             Assert.Equal(0, element.Bounds.Y);
@@ -55,8 +61,8 @@ public sealed class NativeMagazineRenderTests
             Assert.Equal(view.DesignHeight, element.Bounds.Height);
             Assert.DoesNotContain(Descendants(view.Root), element => element is UiList);
             BoundsCanvas canvas = new(width, height, page.PageId);
-            view.Draw(canvas, new UiTheme());
-            canvas.AssertComplete();
+            view.Draw(canvas, theme);
+            canvas.AssertComplete(page.Layout!);
             float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
             UiRect expectedPaper = new((width - view.DesignWidth * scale) / 2, (height - view.DesignHeight * scale) / 2, element.Bounds.Width * scale, element.Bounds.Height * scale);
             Assert.InRange(Math.Abs(canvas.PaperBounds.X - expectedPaper.X), 0, 0.05f);
@@ -87,16 +93,25 @@ public sealed class NativeMagazineRenderTests
                 {
                     continue;
                 }
-                UiView view = PageView(page, catalog, width, height);
+                (UiView view, UiTheme theme) = PageView(page, catalog, width, height, MenuPresentation.Vector);
                 render.Device.SetRenderTarget(target);
                 render.Device.Clear(Color.Black);
                 render.Batch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.LinearClamp);
-                view.Draw(render.Canvas, new UiTheme());
+                view.Draw(render.Canvas, theme);
                 render.Batch.End();
                 render.Device.SetRenderTarget(null);
                 Color[] pixels = new Color[width * height];
                 target.GetData(pixels);
                 Assert.True(pixels.Count(color => color.R > 10 || color.G > 10 || color.B > 10) > width * height / 4, $"Page {page.PageId} at {width}x{height} did not render a substantial visible page.");
+                int paperLeft = (width - height * 4 / 3) / 2;
+                int centerRow = height / 2 * width;
+                Assert.NotEqual(Color.Black, pixels[centerRow + paperLeft + 2]);
+                Assert.NotEqual(Color.Black, pixels[centerRow + width - paperLeft - 3]);
+                if (paperLeft > 2)
+                {
+                    Assert.Equal(Color.Black, pixels[centerRow + paperLeft - 2]);
+                    Assert.Equal(Color.Black, pixels[centerRow + width - paperLeft + 1]);
+                }
                 if (width == 640 || representative)
                 {
                     string path = Path.Combine(output!, $"page-{page.PageId:D2}-{width}x{height}.png");
@@ -128,13 +143,15 @@ public sealed class NativeMagazineRenderTests
         }
         Assert.True(changedNeighbors > 512, $"4K paper has only {changedNeighbors}/1024 distinct adjacent samples; it appears to be a scaled low-resolution texture.");
     }
-    private static UiView PageView(NativeMagazinePage page, LiveMenuCatalog catalog, int width, int height)
+    private static (UiView View, UiTheme Theme) PageView(NativeMagazinePage page, LiveMenuCatalog catalog, int width, int height, MenuPresentation presentation)
     {
         MenuData data = new();
         data.Items.Add(new MenuItem { Id = $"item-{page.ItemId}", Name = catalog.ItemName(page.ItemId)!, Quantity = 1, NativeMagazinePages = catalog.MagazinePages(page.ItemId) });
         MenuController controller = new(() => data, _ =>
         {
-        });
+        }) { Presentation = presentation };
+        UiPreferences preferences = new() { MenuPresentation = presentation };
+        controller.ConnectPreferences(() => preferences);
         controller.Open("item-use");
         controller.Navigate(MenuInput.Confirm);
         Assert.Equal("magazine", controller.ScreenId);
@@ -144,7 +161,7 @@ public sealed class NativeMagazineRenderTests
         }
         UiView view = controller.BuildView();
         view.Resize(width, height);
-        return view;
+        return (view, controller.CreateTheme());
     }
 
     private static IEnumerable<UiElement> Descendants(UiElement element)
@@ -168,11 +185,11 @@ public sealed class NativeMagazineRenderTests
         private readonly List<(string Value, float Size)> textSizes = [];
         public UiRect PaperBounds { get; private set; }
 
-        public void AssertComplete()
+        public void AssertComplete(NativeMagazineLayout layout)
         {
             Assert.Empty(clips);
-            Assert.True(images > 0, $"Page {pageId} contains no original artwork.");
-            Assert.True(texts > 0, $"Page {pageId} contains no text.");
+            Assert.Equal(layout.Images.Length + layout.Icons.Length + layout.Buttons.Length, images);
+            Assert.Equal(layout.Texts.Sum(text => text.Text.Replace("\r", "").Split('\n').Count(line => text.RightAligned || line.TrimEnd().Length > 0)), texts);
             Assert.Equal(1, papers);
             if (pageId < 28)
             {
@@ -203,7 +220,7 @@ public sealed class NativeMagazineRenderTests
 
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily)
         {
-            Check(bounds);
+            CheckPageContent(bounds);
             Assert.True(fontSize > 0 && float.IsFinite(fontSize));
             float advance = SystemTextLayout.MeasureAdvance(text, fontSize, fontFamily);
             Assert.True(advance <= bounds.Width + 1, $"Page {pageId} text exceeds its row width: {text}; advance {advance}, bounds {bounds.Width}.");
@@ -223,7 +240,7 @@ public sealed class NativeMagazineRenderTests
 
         public void Image(UiImageSource source, UiRect bounds)
         {
-            Check(bounds);
+            CheckPageContent(bounds);
             Assert.True(source.Kind is UiImageKind.Magazine or UiImageKind.Icon or UiImageKind.MagazineButton);
             images++;
         }
@@ -251,6 +268,13 @@ public sealed class NativeMagazineRenderTests
             clips.Pop();
         }
 
+        private void CheckPageContent(UiRect bounds)
+        {
+            Check(bounds);
+            UiRect visible = bounds.Intersect(PaperBounds).Intersect(clips.Peek());
+            Assert.True(!bounds.IsEmpty && Math.Abs(visible.Width - bounds.Width) <= 0.05f && Math.Abs(visible.Height - bounds.Height) <= 0.05f, $"Page {pageId} has clipped content at {bounds}; visible {visible}.");
+        }
+
         private void Check(UiRect bounds)
         {
             Assert.True(float.IsFinite(bounds.X) && float.IsFinite(bounds.Y) && float.IsFinite(bounds.Width) && float.IsFinite(bounds.Height), $"Page {pageId} contains non-finite bounds.");
@@ -258,10 +282,8 @@ public sealed class NativeMagazineRenderTests
             {
                 return;
             }
-            Assert.InRange(bounds.X, -0.01f, width + 0.01f);
-            Assert.InRange(bounds.Y, -0.01f, height + 0.01f);
-            Assert.InRange(bounds.Right, -0.01f, width + 0.01f);
-            Assert.InRange(bounds.Bottom, -0.01f, height + 0.01f);
+            Assert.True(bounds.X >= -0.01f && bounds.Y >= -0.01f && bounds.Right <= width + 0.01f && bounds.Bottom <= height + 0.01f,
+                $"Page {pageId} draws {bounds} outside the {width}×{height} viewport.");
         }
     }
     private static GameAssets Assets()

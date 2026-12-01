@@ -126,7 +126,7 @@ public sealed class MenuPresentationTests
                 // Font configuration is skin-specific; gameplay commands retain their complete contracts.
                 Assert.Equal(entries.Where(entry => entry.Id != "UI font"), menu.Entries.Where(entry => entry.Id != "UI font"));
                 Assert.Equal(navigation, JsonSerializer.Serialize(menu.CaptureNavigation()));
-                Assert.Equal(expanded || presentation == MenuPresentation.Vector ? UiViewportMode.Expand : UiViewportMode.Fit, view.ViewportMode);
+                Assert.Equal(expanded || presentation == MenuPresentation.Vector && screen != "magazine" ? UiViewportMode.Expand : UiViewportMode.Fit, view.ViewportMode);
                 if (presentation == MenuPresentation.Vector)
                 {
                     Assert.Equal(new UiThickness(junction ? 16 : menu.ScreenId is "magazine" or "item-image" ? 0 : 26), Assert.IsType<UiPanel>(view.Root).Padding);

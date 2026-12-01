@@ -6,16 +6,50 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Places original page objects in mmag coordinates; only the paper is procedural.</summary>
 internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? fontFamily) : UiElement
 {
+    private UiRect tintBounds;
+
     public override void Arrange(UiRect bounds)
     {
         Bounds = bounds;
         Children.Clear();
-        float scaleX = bounds.Width / layout.Width;
-        float scaleY = bounds.Height / layout.Height;
+        // Native page objects can extend beyond the paper tile rectangle.
+        // Keep their authored positions and fit the whole composition into the page.
+        float width = layout.Width;
+        float height = layout.Height;
+        foreach (NativeMagazineImage image in layout.Images)
+        {
+            width = Math.Max(width, image.X + image.Width);
+            height = Math.Max(height, image.Y + image.Height);
+        }
+        foreach (NativeMagazineIcon icon in layout.Icons)
+        {
+            width = Math.Max(width, icon.X + 12);
+            height = Math.Max(height, icon.Y + 12);
+        }
+        foreach (NativeMagazineButton button in layout.Buttons)
+        {
+            width = Math.Max(width, button.X + 12);
+            height = Math.Max(height, button.Y + 12);
+        }
+        string[][] textLines = new string[layout.Texts.Length][];
+        for (int index = 0; index < layout.Texts.Length; index++)
+        {
+            NativeMagazineText text = layout.Texts[index];
+            string[] lines = text.Text.Replace("\r", "").Split('\n').Select(line => line.TrimEnd()).ToArray();
+            textLines[index] = lines;
+            int lastLine = Array.FindLastIndex(lines, line => line.Length > 0);
+            if (lastLine >= 0)
+            {
+                height = Math.Max(height, text.Y + (lastLine + 1) * text.LineHeight);
+            }
+        }
+        float scaleX = bounds.Width / width;
+        float scaleY = bounds.Height / height;
         UiRect Map(float x, float y, float width, float height)
         {
             return new UiRect(bounds.X + x * scaleX, bounds.Y + y * scaleY, width * scaleX, height * scaleY);
         }
+        tintBounds = layout.Tint is { } tint ? Map(tint.X, tint.Y, tint.Width, tint.Height).Intersect(bounds) : default;
         foreach (NativeMagazineImage image in layout.Images)
         {
             UiImage artwork = new() { Id = $"magazine-image-{image.ImageId}", Source = new UiImageSource(UiImageKind.Magazine, image.ImageId) };
@@ -37,7 +71,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
         for (int index = 0; index < layout.Texts.Length; index++)
         {
             NativeMagazineText text = layout.Texts[index];
-            string[] lines = text.Text.Replace("\r", "").Split('\n').Select(line => line.TrimEnd()).ToArray();
+            string[] lines = textLines[index];
             float size = text.FontSize * scaleY;
             float[] widths = new float[lines.Length];
             if (text.RightAligned)
@@ -54,7 +88,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
             for (int line = 0; line < lines.Length; line++)
             {
                 float y = text.Y + line * text.LineHeight;
-                float right = layout.Width - 4;
+                float right = width - 4;
                 foreach (NativeMagazineImage image in layout.Images)
                 {
                     if (image.X > text.X && y < image.Y + image.Height && y + text.FontSize > image.Y)
@@ -101,8 +135,7 @@ internal sealed class MagazinePageElement(NativeMagazineLayout layout, string? f
         canvas.Paper(Bounds, new UiColor(layout.PaperColor.Red, layout.PaperColor.Green, layout.PaperColor.Blue));
         if (layout.Tint is { } tint)
         {
-            UiRect overlay = new(Bounds.X + tint.X * Bounds.Width / layout.Width, Bounds.Y + tint.Y * Bounds.Height / layout.Height, tint.Width * Bounds.Width / layout.Width, tint.Height * Bounds.Height / layout.Height);
-            canvas.Fill(overlay.Intersect(Bounds), new UiColor(tint.Red, tint.Green, tint.Blue, 128));
+            canvas.Fill(tintBounds, new UiColor(tint.Red, tint.Green, tint.Blue, 128));
         }
         canvas.Line(Bounds.X, Bounds.Y, Bounds.Right - 1, Bounds.Y, theme.BorderLight, 2);
         canvas.Line(Bounds.X, Bounds.Y, Bounds.X, Bounds.Bottom - 1, theme.BorderLight, 2);

@@ -57,7 +57,8 @@ public sealed partial class MenuController
             anchored.Children.Add(tutorialMessage);
         }
         bool useModViewport = UsesSettingsWorkspace || ScreenId is "mods" or "mods-create" or "mods-catalog" or "mods-downloads" or "mods-library-details" or "mods-preview" or "mod-settings";
-        _view = new UiView(root) { ViewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : IsBattleLoadoutEditor ? UiViewportMode.Fit : PresentationProvider.ViewportMode, DesignWidth = useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
+        UiViewportMode viewportMode = IsItemImageOpen || IsGuardianAbilityEditor || useModViewport ? UiViewportMode.Expand : IsBattleLoadoutEditor || ScreenId == "magazine" ? UiViewportMode.Fit : PresentationProvider.ViewportMode;
+        _view = new UiView(root) { ViewportMode = viewportMode, DesignWidth = useModViewport || IsBattleLoadoutEditor ? 1280 : PresentationProvider.DesignWidth(this), DesignHeight = useModViewport || IsBattleLoadoutEditor ? 720 : PresentationProvider.DesignHeight(this), Cancel = Back };
         _view.Resize(UsesSettingsWorkspace ? junctionViewportWidth : _view.DesignWidth, UsesSettingsWorkspace ? junctionViewportHeight : _view.DesignHeight);
         if (settingsWorkspace is not null)
         {
