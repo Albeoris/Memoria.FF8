@@ -146,7 +146,7 @@ public sealed class NativeMagazineTests
         using GameWorld restored = new(restoredSession, assets.GameDirectory);
         restored.EnsureField();
         Assert.True(JsonElement.DeepEquals(snapshot, restored.Events.Capture()));
-        Assert.Equal(session.State.LimitProgress, restoredSession.State.LimitProgress);
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(session.State.LimitProgress), JsonSerializer.SerializeToElement(restoredSession.State.LimitProgress)));
         Assert.Equal(session.State.WeaponRecipes, restoredSession.State.WeaponRecipes);
         JsonElement stable = restored.Events.Capture();
         Assert.Throws<ArgumentOutOfRangeException>(() => restored.Apply(new PlayerAction(PlayerActionKind.ReadMagazinePage, 189, Quantity: 34)));
