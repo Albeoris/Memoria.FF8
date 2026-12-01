@@ -1,16 +1,27 @@
 using System.Collections.Immutable;
+using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Resources;
 
 namespace Memoria.FF8;
 
-internal readonly record struct CrossoverMenuProbe(int Owner, ushort Ability, ushort Targets, ImmutableArray<ushort> Aliases = default)
+internal readonly record struct CrossoverMenuChoice(Ff7BattleCommand Command, ushort Argument)
 {
-    internal bool Includes(ushort ability) => ability == Ability || !Aliases.IsDefaultOrEmpty && Aliases.Contains(ability);
-    internal bool Includes(CrossoverMenuProbe other) => Includes(other.Ability) || !other.Aliases.IsDefaultOrEmpty && other.Aliases.Any(Includes);
+    internal static CrossoverMenuChoice FromNative(byte command, ushort action, ushort ability) => command switch
+    {
+        4 => new(Ff7BattleCommand.Item, action),
+        249 => new(Ff7BattleCommand.Limit, 0),
+        _ => new(Ff7BattleCommand.Magic, ability)
+    };
 }
 
-internal readonly record struct CrossoverMenuInterest(int Owner, ImmutableHashSet<ushort>? Options, ushort? Ability, ushort Targets)
+internal readonly record struct CrossoverMenuProbe(int Owner, CrossoverMenuChoice Choice, ushort Targets, ImmutableArray<CrossoverMenuChoice> Aliases = default)
+{
+    internal bool Includes(CrossoverMenuChoice choice) => choice == Choice || !Aliases.IsDefaultOrEmpty && Aliases.Contains(choice);
+    internal bool Includes(CrossoverMenuProbe other) => Includes(other.Choice) || !other.Aliases.IsDefaultOrEmpty && other.Aliases.Any(Includes);
+}
+
+internal readonly record struct CrossoverMenuInterest(int Owner, ImmutableHashSet<CrossoverMenuChoice>? Options, CrossoverMenuChoice? Choice, ushort Targets)
 {
     internal bool Includes(CrossoverMenuProbe probe)
     {
@@ -18,11 +29,11 @@ internal readonly record struct CrossoverMenuInterest(int Owner, ImmutableHashSe
         {
             return false;
         }
-        if (Ability is ushort selected)
+        if (Choice is { } selected)
         {
             return probe.Includes(selected) && (Targets & probe.Targets) != 0;
         }
-        return Options is { } options && (options.Contains(probe.Ability) || !probe.Aliases.IsDefaultOrEmpty && probe.Aliases.Any(options.Contains));
+        return Options is { } options && (options.Contains(probe.Choice) || !probe.Aliases.IsDefaultOrEmpty && probe.Aliases.Any(options.Contains));
     }
 }
 

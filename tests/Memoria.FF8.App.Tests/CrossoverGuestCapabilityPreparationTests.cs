@@ -61,12 +61,13 @@ public sealed class CrossoverGuestCapabilityPreparationTests
                 token.ThrowIfCancellationRequested();
             }
             return "retained work";
-        }, menu: new(0, 2, 1 << 4));
+        }, menu: new(0, new(Ff7BattleCommand.Magic, 2), 1 << 4));
         await backgroundStarted.Task.WaitAsync(limit, stop);
 
-        work.SetInterest(new(0, null, 1, 1 << 4));
-        Task<string?> otherTarget = work.Enqueue("other-target", round.Token, (_, _, _) => "other target", menu: new(0, 1, 1 << 5));
-        Task<string?> selection = work.Enqueue("selected", round.Token, (_, _, _) => "selected target", urgent: true, menu: new(0, 3, 1 << 4, [1]));
+        CrossoverMenuChoice fire = new(Ff7BattleCommand.Magic, 1);
+        work.SetInterest(new(0, null, fire, 1 << 4));
+        Task<string?> otherTarget = work.Enqueue("other-target", round.Token, (_, _, _) => "other target", menu: new(0, fire, 1 << 5));
+        Task<string?> selection = work.Enqueue("selected", round.Token, (_, _, _) => "selected target", urgent: true, menu: new(0, new(Ff7BattleCommand.Magic, 3), 1 << 4, [fire]));
         Assert.Equal("selected target", await selection.WaitAsync(limit, stop));
         await backgroundInterrupted.Task.WaitAsync(limit, stop);
         Assert.False(otherTarget.IsCompleted);
@@ -78,6 +79,17 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Assert.Equal("other target", await otherTarget.WaitAsync(limit, stop));
         Assert.Equal("retained work", await background.WaitAsync(limit, stop));
         Assert.Equal(2, attempts);
+    }
+
+    [Fact]
+    public void Direct_limit_finisher_matches_the_visible_limit_row_without_matching_attack()
+    {
+        CrossoverMenuChoice finisher = CrossoverMenuChoice.FromNative(249, 1, CrossoverGuestAbilityCatalog.Key(249, 1));
+        CrossoverMenuProbe probe = new(0, finisher, 1 << 4);
+        CrossoverMenuInterest limit = new(0, null, new(Ff7BattleCommand.Limit, 0), 1 << 4);
+        CrossoverMenuInterest attack = new(0, null, new(Ff7BattleCommand.Attack, 0), 1 << 4);
+        Assert.True(limit.Includes(probe));
+        Assert.False(attack.Includes(probe));
     }
 
     [Fact]

@@ -43,7 +43,7 @@ internal sealed partial class Ff7Scene
     internal bool BattleTargetConfirmationPending => deferredBattleConfirmation is not null;
     internal string? BattleCommandRejectionReason => unavailableBattleCommand?.UnsupportedReason;
     private Ff7BattleCommandOption[]? guestCapabilityPage;
-    private ImmutableHashSet<ushort>? guestCapabilityOptions;
+    private ImmutableHashSet<CrossoverMenuChoice>? guestCapabilityOptions;
     private bool pendingLimitConfirm;
     private BattleSmartAttackPreview? displayedGuestSmartPreview;
 
@@ -462,7 +462,7 @@ internal sealed partial class Ff7Scene
 
     private CrossoverMenuInterest? ReadGuestMenuInterest(Ff7BattleSession battle)
     {
-        if (battle.ReadyPlayer is not int owner || autoPlay is { Running: true, Paused: false })
+        if (battle.ReadyPlayer is not int owner || InputLimitProcess is not null || autoPlay is { Running: true, Paused: false })
         {
             return null;
         }
@@ -475,7 +475,7 @@ internal sealed partial class Ff7Scene
             ushort mask = highlightedBattleTarget is { Slot: int slot }
                 ? SelectedBattleTargetMask(selected, slot, battleTargetGroup && selected.GroupUses > 0)
                 : selected.CandidateTargets ?? selected.ValidTargets;
-            return new(owner, null, GuestCapabilityAbility(selected), mask);
+            return new(owner, null, GuestMenuChoice(selected), mask);
         }
         BattleMenuView menu = ReadBattleMenu(battle, owner);
         if (battleCommandPage is { } page)
@@ -484,15 +484,14 @@ internal sealed partial class Ff7Scene
             if (!ReferenceEquals(options, guestCapabilityPage))
             {
                 guestCapabilityPage = options;
-                guestCapabilityOptions = options.Select(GuestCapabilityAbility).ToImmutableHashSet();
+                guestCapabilityOptions = options.Select(GuestMenuChoice).ToImmutableHashSet();
             }
             return new(owner, guestCapabilityOptions, null, 0);
         }
         return new(owner, menu.RootCapabilities, null, 0);
     }
 
-    private static ushort GuestCapabilityAbility(Ff7BattleCommandOption option) =>
-        option.Command == Ff7BattleCommand.Item ? CrossoverGuestAbilityCatalog.Key(4, option.Argument) : option.Argument;
+    private static CrossoverMenuChoice GuestMenuChoice(Ff7BattleCommandOption option) => new(option.Command, option.Argument);
 
     private static ushort SelectedBattleTargetMask(Ff7BattleCommandOption option, int targetSlot, bool useAll)
     {
@@ -516,10 +515,10 @@ internal sealed partial class Ff7Scene
 
     private sealed class BattleMenuView(IReadOnlyList<Ff7BattleCommandOption> options)
     {
-        private ImmutableHashSet<ushort>? rootCapabilities;
+        private ImmutableHashSet<CrossoverMenuChoice>? rootCapabilities;
         public IReadOnlyList<Ff7BattleCommandOption> Options { get; } = options;
         public BattleMenuGroup[] Groups { get; } = options.GroupBy(BattleCategory).Select(group => new BattleMenuGroup(group.Key, group.ToArray())).ToArray();
-        public ImmutableHashSet<ushort> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).Select(group => GuestCapabilityAbility(group.Options[0])).ToImmutableHashSet();
+        public ImmutableHashSet<CrossoverMenuChoice> RootCapabilities => rootCapabilities ??= Groups.Where(group => !group.OpensSubmenu).Select(group => GuestMenuChoice(group.Options[0])).ToImmutableHashSet();
 
         public Ff7BattleCommandOption[] OptionsFor((Ff7BattleCommand Command, string Name) category)
         {

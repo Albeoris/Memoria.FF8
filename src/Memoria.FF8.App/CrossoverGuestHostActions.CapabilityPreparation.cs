@@ -146,8 +146,9 @@ internal sealed partial class CrossoverGuestHostActions
                 var (request, key) = group.First();
                 object queueKey = (ActorSlot, key);
                 bool urgentlyRequested = Equals(queueKey, prioritizedCapability);
-                ImmutableArray<ushort> aliases = group.Skip(1).Select(entry => entry.Request.Ability).Where(ability => ability != request.Ability).Distinct().ToImmutableArray();
-                CrossoverMenuProbe menu = new(ActorSlot, request.Ability, request.Targets, aliases);
+                CrossoverMenuChoice choice = MenuChoice(request);
+                ImmutableArray<CrossoverMenuChoice> aliases = group.Skip(1).Select(entry => MenuChoice(entry.Request)).Where(alias => alias != choice).Distinct().ToImmutableArray();
+                CrossoverMenuProbe menu = new(ActorSlot, choice, request.Targets, aliases);
                 bool zombie = group.Key.Zombie;
                 Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, assets, stop) => context.ProbeMenu(game, assets, request, zombie, stop), urgentlyRequested, menu);
                 foreach (var entry in group)
@@ -165,6 +166,8 @@ internal sealed partial class CrossoverGuestHostActions
             int selected = readForeignGeometry is not null && (request.Action.TargetFlags.GetValueOrDefault() & 2) == 0 ? -1 : request.Target;
             return (request.Action, request.Targets, selected, zombie);
         }
+
+        static CrossoverMenuChoice MenuChoice(MenuProbe request) => CrossoverMenuChoice.FromNative(request.Action.Command, request.Action.ActionId, request.Ability);
         for (int index = current.Results.Count - 1; index >= 0; index--)
         {
             var result = current.Results[index];

@@ -198,10 +198,11 @@ internal sealed class CrossoverMixedBattle : IDisposable
         int? reserved = Host.GuestDispatchPreparationSlot;
         initialCommandPreparation &= Host.Action is null && !reserved.HasValue && !processActive;
         bool openingWarmup = initialCommandPreparation && ready is null;
+        bool openingParticipantsReady = openingWarmup && Host.Actors.All(actor => Host.IsActorPresentationReady(actor.Actor.Slot));
         capabilityPreparation?.SetOpeningWarmup(openingWarmup, openingWarmup && Host.IntroActive);
         foreach (CrossoverGuestHostActions guest in Guests)
         {
-            if (Host.Outcome == Ff7BattleOutcome.Fighting && (guest.ProcessActive || initialCommandPreparation || ready == guest.ActorSlot || reserved == guest.ActorSlot))
+            if (Host.Outcome == Ff7BattleOutcome.Fighting && (guest.ProcessActive || openingParticipantsReady || ready == guest.ActorSlot || reserved == guest.ActorSlot))
             {
                 guest.PrepareCommandCapabilities(prioritizedOnly: !guest.ProcessActive && reserved.HasValue, openingWarmup: initialCommandPreparation);
             }
