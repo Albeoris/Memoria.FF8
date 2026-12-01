@@ -13,11 +13,12 @@ public sealed class NativeTutorialExamSessionTests
     public void FivePassedTestsSurviveReopeningANewMenuAndSavingTheSession(bool compact)
     {
         using GameAssets assets = new(TestResources.GameDirectory);
-        NativeTutorialExamCatalog catalog = assets.ReadNativeTutorialExamCatalog();
+        NativeTutorialMenuCatalogs catalogs = assets.ReadNativeTutorialMenuCatalogs();
+        NativeTutorialExamCatalog catalog = catalogs.Exam;
         GameSession session = CreateSession(assets, 599);
         NativeSeeDState before = session.SeeD!;
         string party = System.Text.Json.JsonSerializer.Serialize(session.CharacterVitals);
-        MenuController menu = CreateMenu(assets, session);
+        MenuController menu = CreateMenu(catalogs, session);
         for (int level = 1; level <= 5; level++)
         {
             Answer(menu, catalog, level);
@@ -30,7 +31,7 @@ public sealed class NativeTutorialExamSessionTests
             menu.SelectEntry("tutorial", "category-3");
             menu.Navigate(MenuInput.Confirm);
             Assert.Equal((level + 1).ToString(), menu.Entries.Single(entry => entry.Id == "yes").Action!.SubjectId);
-            menu = CreateMenu(assets, session);
+            menu = CreateMenu(catalogs, session);
             Assert.Equal((level + 1).ToString(), menu.Entries.Single(entry => entry.Id == "yes").Action!.SubjectId);
         }
         Assert.Equal(party, System.Text.Json.JsonSerializer.Serialize(session.CharacterVitals));
@@ -38,7 +39,7 @@ public sealed class NativeTutorialExamSessionTests
         session.Save(path, compact);
         GameSession restored = new(GameSession.Load(path));
         Assert.Equal(session.SeeD, restored.SeeD);
-        MenuController reopened = CreateMenu(assets, restored);
+        MenuController reopened = CreateMenu(catalogs, restored);
         Assert.Equal("6", reopened.Entries.Single(entry => entry.Id == "yes").Action!.SubjectId);
         Answer(reopened, catalog, 6);
         Assert.Equal((byte)6, restored.SeeD!.TestLevel);
@@ -146,9 +147,14 @@ public sealed class NativeTutorialExamSessionTests
 
     private static MenuController CreateMenu(GameAssets assets, GameSession session)
     {
+        return CreateMenu(new NativeTutorialMenuCatalogs(assets.ReadNativeTutorialCatalog(), assets.ReadNativeTutorialBrowserCatalog(), assets.ReadNativeTutorialExamCatalog()), session);
+    }
+
+    private static MenuController CreateMenu(NativeTutorialMenuCatalogs catalogs, GameSession session)
+    {
         MenuController menu = new();
-        menu.ConnectNativeTutorials(assets.ReadNativeTutorialCatalog(), assets.ReadNativeTutorialBrowserCatalog(), () => new HashSet<int>(), _ => throw new InvalidOperationException("Written tests do not start demonstrations."));
-        menu.ConnectNativeTutorialExam(assets.ReadNativeTutorialExamCatalog(), session);
+        menu.ConnectNativeTutorials(catalogs.Demos, catalogs.Browser, () => new HashSet<int>(), _ => throw new InvalidOperationException("Written tests do not start demonstrations."));
+        menu.ConnectNativeTutorialExam(catalogs.Exam, session);
         menu.Open("tutorial");
         menu.SelectEntry("tutorial", "category-3");
         menu.Navigate(MenuInput.Confirm);

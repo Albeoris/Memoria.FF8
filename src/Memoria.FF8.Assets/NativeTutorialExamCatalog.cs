@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Albeoris.Games.FF8.MngrpBin;
 using Albeoris.Games.FF8.MngrpBin.Abstractions;
 using Albeoris.Games.FF8.TextEncoding;
@@ -296,7 +295,6 @@ public sealed partial class GameAssets
 
     public NativeTutorialExamCatalog ReadNativeTutorialExamCatalog()
     {
-        using IFlArchive menu = OpenArchive("menu");
-        return nativeTutorialExams ??= NativeTutorialExamCatalog.Read(Read(menu, "mngrphd.bin"), Read(menu, "mngrp.bin"), resources.ResourceLanguage);
+        return nativeTutorialExams ??= new TutorialMenuResources(this).ReadExam();
     }
 }

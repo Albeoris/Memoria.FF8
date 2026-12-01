@@ -1,6 +1,7 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -11,6 +12,7 @@ internal sealed partial class RecreateGame
     private MenuController? tutorialParentMenu;
     private bool nativeTutorialBrowserOpen;
     private double tutorialSeconds;
+    private (ResourceService? Owner, NativeTutorialMenuCatalogs Catalogs)? nativeTutorialMenuCatalogs;
 
     private void ConnectNativeTutorialUi()
     {
@@ -21,14 +23,20 @@ internal sealed partial class RecreateGame
             string occurrenceScope = Guid.NewGuid().ToString("N");
             gameMenus.TutorialDialoguePresented += (binding, channel, id, rendered) => ObserveBoundAuthoringDialogue(binding, channel, occurrenceScope + ":" + id, rendered);
         }
-        using GameAssets assets = new(options.GameDirectory);
-        NativeTutorialCatalog nativeTutorialCatalog = assets.ReadNativeTutorialCatalog();
-        gameMenus!.ConnectNativeTutorials(nativeTutorialCatalog, assets.ReadNativeTutorialBrowserCatalog(), () => events?.Scene.UnlockedTutorials ?? new SortedSet<int>(), id =>
+        ResourceService? owner = resourceHost?.Resources;
+        if (nativeTutorialMenuCatalogs is not { } connected || !ReferenceEquals(connected.Owner, owner))
+        {
+            // The installed lesson data has the original source contract. Session callbacks are rebound below.
+            using GameAssets assets = new(options.GameDirectory);
+            connected = (owner, assets.ReadNativeTutorialMenuCatalogs());
+            nativeTutorialMenuCatalogs = connected;
+        }
+        gameMenus!.ConnectNativeTutorials(connected.Catalogs.Demos, connected.Catalogs.Browser, () => events?.Scene.UnlockedTutorials ?? new SortedSet<int>(), id =>
         {
             world ??= CreateWorld();
             world.BeginMenuTutorial(id);
         });
-        gameMenus.ConnectNativeTutorialExam(assets.ReadNativeTutorialExamCatalog(), session);
+        gameMenus.ConnectNativeTutorialExam(connected.Catalogs.Exam, session);
     }
 
     private bool UpdateNativeTutorialUi(TimeSpan elapsed, InputFrame input)

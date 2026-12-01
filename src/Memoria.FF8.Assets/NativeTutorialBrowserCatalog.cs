@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 
 namespace Memoria.FF8.Assets;
 
@@ -136,11 +135,6 @@ public sealed partial class GameAssets
 
     public NativeTutorialBrowserCatalog ReadNativeTutorialBrowserCatalog()
     {
-        if (nativeTutorialBrowser is not null)
-        {
-            return nativeTutorialBrowser;
-        }
-        using IFlArchive menu = OpenArchive("menu");
-        return nativeTutorialBrowser = NativeTutorialBrowserCatalog.Read(ReadNativeMemory(), Read(menu, "mngrphd.bin"), Read(menu, "mngrp.bin"), Read(menu, "mtmag.bin"), Read(menu, "mmag.bin"), resources.Source.Language);
+        return nativeTutorialBrowser ??= new TutorialMenuResources(this).ReadBrowser();
     }
 }
