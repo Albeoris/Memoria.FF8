@@ -5,11 +5,21 @@ using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.Rendering;
 
+/// <summary>Identifies one committed media frame within a single playback lifetime.</summary>
+public readonly record struct MovieFrameRevision(object Owner, long Revision);
+
 public sealed partial class FieldRenderer
 {
     private PixelImage? movieImage;
+    private TextureRegionUpdates? movieUpdates;
+    private MovieFrameRevision? movieRevision;
     /// <summary>Composites the current original CAM/MSK and actors over the actual decoded movie pixels.</summary>
     public byte[] RenderMovieFrame(ReadOnlySpan<byte> moviePixels, int movieWidth, int movieHeight, FieldCamera movieCamera, IEnumerable<ActorVisual> actors, FieldMovieMask? mask)
+    {
+        return RenderMovieFrame(moviePixels, movieWidth, movieHeight, movieCamera, actors, mask, null);
+    }
+
+    public byte[] RenderMovieFrame(ReadOnlySpan<byte> moviePixels, int movieWidth, int movieHeight, FieldCamera movieCamera, IEnumerable<ActorVisual> actors, FieldMovieMask? mask, MovieFrameRevision? revision)
     {
         RequireRenderTarget();
         if (movieWidth < 1 || movieHeight < 1 || moviePixels.Length != checked(movieWidth * movieHeight * 4))
@@ -37,12 +47,19 @@ public sealed partial class FieldRenderer
             if (movieImage is null || movieImage.Width != movieWidth || movieImage.Height != movieHeight)
             {
                 movieImage = new PixelImage(movieWidth, movieHeight);
+                movieUpdates = TextureRegionUpdates.Create(movieImage);
+                movieRevision = null;
             }
-            MemoryMarshal.Cast<byte, Rgba32>(moviePixels).CopyTo(movieImage.Pixels);
+            if (revision is null || movieRevision is not { } current || !ReferenceEquals(current.Owner, revision.Value.Owner) || current.Revision != revision.Value.Revision)
+            {
+                MemoryMarshal.Cast<byte, Rgba32>(moviePixels).CopyTo(movieImage.Pixels);
+                movieUpdates!.PublishFull(movieImage);
+                movieRevision = revision;
+            }
             TriangleMaterial material = GpuMaterial(movieImage, TriangleBlend.Replace, false, TriangleSamplingProfile.Video) with
             {
                 DepthComparison = TriangleDepthComparison.Always,
-                DynamicTexture = true
+                DynamicTexture = revision is null
             };
             GpuQuad(new Vector2(offsetX, offsetY), new Vector2(Width * scale, NativeDrawingHeight * scale), 0, Vector4.One, material, Vector2.One);
         }

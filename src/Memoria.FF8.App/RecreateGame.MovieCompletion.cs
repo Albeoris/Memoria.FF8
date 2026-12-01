@@ -26,7 +26,7 @@ internal sealed partial class RecreateGame
         }
         else if (movie?.HasFrame == true)
         {
-            RetainMovieSurface(movie.DecodedPixels, movie.Texture.Width, movie.Texture.Height);
+            RetainMovieSurface(movie.DecodedPixels, movie.Width, movie.Height);
         }
     }
 

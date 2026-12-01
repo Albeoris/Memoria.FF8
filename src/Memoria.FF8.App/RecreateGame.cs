@@ -1796,7 +1796,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                     case FieldPresentationRenderer.Movie:
                         // A resumed movie can present before the ordinary field target has been sized.
                         Viewport viewport = GraphicsDevice.Viewport;
-                        byte[] moviePixels = world.RenderMovieFrame(movie!.DecodedPixels, movie.Texture.Width, movie.Texture.Height, fieldGpu, uiPreferences.NativeFieldShadows, (viewport.Width, viewport.Height));
+                        byte[] moviePixels = world.RenderMovieFrame(movie!.DecodedPixels, movie.Width, movie.Height, fieldGpu, uiPreferences.NativeFieldShadows, (viewport.Width, viewport.Height), movie.FrameRevision);
                         if (fieldGpu is null)
                         {
                             if (fieldTexture.Width != viewport.Width || fieldTexture.Height != viewport.Height)

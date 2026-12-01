@@ -106,7 +106,7 @@ internal sealed partial class Ff7Scene
     private void StartEndingMovie(Ff7EndingPhase phase, int id)
     {
         StopMovie();
-        Ff7MovieSource source = resolveMovie?.Invoke(id) ?? ResolveMovie(Session!.ReadMovieResources(id), mediaToolsDirectory);
+        Ff7MovieSource source = resolveMovie?.Invoke(id) ?? ResolveMovie(id);
         movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled);
         endingMovieFrame = 0;
         endingPhase = phase;

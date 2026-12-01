@@ -13,6 +13,7 @@ internal sealed partial class Ff7Scene
 {
     private MoviePresentation? movie;
     private Ff7MovieSource? movieSource;
+    private Ff7MovieMetadataCache? movieMetadata;
     private Ff7MovieSource? preparedMovieSource;
     private (long Generation, long? Request, int Id, byte Disc)? preparedMovieIdentity;
     private (long Generation, long? Request, int Id, byte Disc)? movieSourceIdentity;
@@ -98,9 +99,12 @@ internal sealed partial class Ff7Scene
         }
     }
 
-    private static Ff7MovieSource ResolveMovie(Ff7MovieResources resource, string mediaToolsDirectory)
+    private Ff7MovieSource ResolveMovie(int id)
     {
-        MovieInformation information = FfmpegMovieDecoder.Probe(mediaToolsDirectory, resource.Path);
+        Ff7Session session = Session!;
+        Ff7MovieResources resource = session.ReadMovieResources(id);
+        movieMetadata ??= new(mediaToolsDirectory);
+        MovieInformation information = movieMetadata.Read(session.NativeMovieDisc, id, resource.Path);
         if (information.FramesPerSecond != 15)
         {
             throw new NotSupportedException("FFVII movie presentation requires the admitted 15 fps original-resource timeline.");
@@ -120,7 +124,7 @@ internal sealed partial class Ff7Scene
         var identity = MovieIdentity(movie);
         if (preparedMovieSource is null || preparedMovieIdentity != identity)
         {
-            preparedMovieSource = resolveMovie?.Invoke(movie.PreparedId) ?? ResolveMovie(Session!.ReadMovieResources(movie.PreparedId), mediaToolsDirectory);
+            preparedMovieSource = resolveMovie?.Invoke(movie.PreparedId) ?? ResolveMovie(movie.PreparedId);
             preparedMovieIdentity = identity;
         }
         return preparedMovieSource;

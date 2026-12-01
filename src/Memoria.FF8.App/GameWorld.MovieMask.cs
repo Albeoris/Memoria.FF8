@@ -77,7 +77,7 @@ internal sealed partial class GameWorld
         }
     }
 
-    internal byte[] RenderMovieFrame(ReadOnlySpan<byte> decodedPixels, int decodedWidth, int decodedHeight, ITriangleRenderer? triangleRenderer = null, bool nativeFieldShadows = true, (int Width, int Height)? outputSize = null)
+    internal byte[] RenderMovieFrame(ReadOnlySpan<byte> decodedPixels, int decodedWidth, int decodedHeight, ITriangleRenderer? triangleRenderer = null, bool nativeFieldShadows = true, (int Width, int Height)? outputSize = null, MovieFrameRevision? revision = null)
     {
         RequireSupportedMovieMaskRender();
         FieldAssets currentField = Field ?? throw new NotSupportedException("Movie field compositing requires the allocated field.");
@@ -125,6 +125,6 @@ internal sealed partial class GameWorld
         //not a movie overlay (the opening legitimately retains a black sample).
         movieRenderer.TriangleRenderer = triangleRenderer;
         movieRenderer.NativeFieldShadows = nativeFieldShadows;
-        return movieRenderer.RenderMovieFrame(decodedPixels, decodedWidth, decodedHeight, camera, actors, mask);
+        return movieRenderer.RenderMovieFrame(decodedPixels, decodedWidth, decodedHeight, camera, actors, mask, revision);
     }
 }

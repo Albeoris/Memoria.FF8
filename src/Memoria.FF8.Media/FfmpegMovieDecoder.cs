@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Threading.Channels;
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8.App.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Memoria.FF8")]
 
 namespace Memoria.FF8.Media;
 
@@ -20,19 +22,35 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     private readonly Process video;
     private readonly Process audio;
     private readonly CancellationTokenSource cancellation = new();
-    private readonly Channel<MovieFrame> frames = Channel.CreateBounded<MovieFrame>(3);
+    private const int QueuedFrames = 3;
+    private readonly Channel<DecodedMovieFrame> frames = Channel.CreateBounded<DecodedMovieFrame>(QueuedFrames);
+    private readonly MovieFrameBuffer frameBuffers;
     private readonly Channel<byte[]> samples = Channel.CreateBounded<byte[]>(8);
     private readonly Task videoTask;
     private readonly Task audioTask;
+    private int disposed;
 
     public FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds = 0, MovieInformation? information = null)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
         Information.SourceVersion?.Validate();
         StartSeconds = startSeconds;
+        // The channel, producer, and current presentation can each own buffers.
+        frameBuffers = new(checked(Information.Width * Information.Height * 4), QueuedFrames + 2);
         string offset = startSeconds.ToString(CultureInfo.InvariantCulture);
-        video = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg"), "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
-        audio = Start(Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg"), "-v", "error", "-ss", offset, "-i", moviePath, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1");
+        string executable = Memoria.FF8.Platform.MediaToolPaths.ResolveExecutable(toolsDirectory, "ffmpeg");
+        video = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-an", "-f", "rawvideo", "-pix_fmt", "rgba", "pipe:1");
+        try
+        {
+            audio = Start(executable, "-v", "error", "-ss", offset, "-i", moviePath, "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", "pipe:1");
+        }
+        catch
+        {
+            Stop(video);
+            video.Dispose();
+            cancellation.Dispose();
+            throw;
+        }
         videoTask = Task.Run(ReadVideo);
         audioTask = Task.Run(ReadAudio);
     }
@@ -43,21 +61,46 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     public bool AudioFinished => audioTask.IsCompleted && !samples.Reader.TryPeek(out _);
     public string? Error { get; private set; }
 
-    public bool TryGetFrame(double seconds, out MovieFrame? frame)
+    public bool TryGetFrame(double seconds, [NotNullWhen(true)] out MovieFrame? frame)
     {
-        frame = null;
-        while (frames.Reader.TryPeek(out MovieFrame? next) && next.Index / Information.FramesPerSecond <= seconds)
+        DecodedMovieFrame? latest = null;
+        try
         {
-            frames.Reader.TryRead(out frame);
+            while (TryTakeNextFrame(seconds, out DecodedMovieFrame? next))
+            {
+                latest?.Dispose();
+                latest = next;
+            }
+            frame = latest?.Detach();
+            return frame is not null;
         }
-        return frame is not null;
+        finally
+        {
+            latest?.Dispose();
+        }
     }
 
-    public bool TryGetNextFrame(double seconds, out MovieFrame? frame)
+    public bool TryGetNextFrame(double seconds, [NotNullWhen(true)] out MovieFrame? frame)
     {
         frame = null;
-        return frames.Reader.TryPeek(out MovieFrame? next) && next.Index / Information.FramesPerSecond <= seconds && frames.Reader.TryRead(out frame);
+        if (!TryTakeNextFrame(seconds, out DecodedMovieFrame? decoded))
+        {
+            return false;
+        }
+        using (decoded)
+        {
+            frame = decoded.Detach();
+            return true;
+        }
     }
+
+    internal bool TryTakeNextFrame(double seconds, [NotNullWhen(true)] out DecodedMovieFrame? frame)
+    {
+        frame = null;
+        return Volatile.Read(ref disposed) == 0 && frames.Reader.TryPeek(out DecodedMovieFrame? next) && next.Index / Information.FramesPerSecond <= seconds && frames.Reader.TryRead(out frame);
+    }
+
+    internal int CreatedVideoBuffers => frameBuffers.Created;
 
     public bool TryGetAudio(out byte[]? buffer)
     {
@@ -146,12 +189,21 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             long index = 0;
             while (!cancellation.IsCancellationRequested)
             {
-                byte[] buffer = new byte[checked(Information.Width * Information.Height * 4)];
-                if (!await ReadFull(video.StandardOutput.BaseStream, buffer, cancellation.Token))
+                byte[] pixels = await frameBuffers.RentAsync(cancellation.Token).ConfigureAwait(false);
+                DecodedMovieFrame? frame = new(index++, pixels, frameBuffers);
+                try
                 {
-                    break;
+                    if (!await ReadFull(video.StandardOutput.BaseStream, pixels, cancellation.Token).ConfigureAwait(false))
+                    {
+                        break;
+                    }
+                    await frames.Writer.WriteAsync(frame, cancellation.Token).ConfigureAwait(false);
+                    frame = null;
                 }
-                await frames.Writer.WriteAsync(new MovieFrame(index++, buffer), cancellation.Token);
+                finally
+                {
+                    frame?.Dispose();
+                }
             }
             if (!cancellation.IsCancellationRequested)
             {
@@ -233,25 +285,54 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         return Process.Start(info) ?? throw new InvalidOperationException($"Cannot start {executable}.");
     }
 
-    public void Dispose()
+    private static void Stop(Process process)
     {
-        cancellation.Cancel();
-        foreach (Process process in new[] { video, audio })
+        try
         {
             if (!process.HasExited)
             {
                 process.Kill(true);
             }
         }
+        catch (InvalidOperationException) when (process.HasExited)
+        {
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref disposed, 1) != 0)
+        {
+            return;
+        }
+        cancellation.Cancel();
+        Stop(video);
+        Stop(audio);
+        Task workers = Task.WhenAll(videoTask, audioTask);
         try
         {
-            Task.WaitAll([videoTask, audioTask], TimeSpan.FromSeconds(2));
+            workers.Wait(TimeSpan.FromSeconds(2));
         }
         catch (AggregateException)
         {
         }
         video.Dispose();
         audio.Dispose();
+        // If a pipe was still stopping, only its worker may publish a final queued frame.
+        // Finish the drain after that publisher exits; outstanding external leases can still return safely.
+        _ = workers.ContinueWith(_ => ReleaseBuffers(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+    }
+
+    private void ReleaseBuffers()
+    {
+        while (frames.Reader.TryRead(out DecodedMovieFrame? frame))
+        {
+            frame.Dispose();
+        }
+        while (samples.Reader.TryRead(out _))
+        {
+        }
+        frameBuffers.ReleaseRetainedBuffers();
         cancellation.Dispose();
     }
 }

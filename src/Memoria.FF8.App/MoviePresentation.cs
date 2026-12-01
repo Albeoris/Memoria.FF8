@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Memoria.FF8.Media;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -20,16 +21,22 @@ internal sealed class MoviePresentation : IDisposable
     private readonly MovieInformation? nativeInformation;
     private readonly MovieSubtitleRenderer? subtitleRenderer;
     private bool callbackActive = true;
-    private byte[] decodedPixels = [];
+    private readonly GraphicsDevice device;
+    private readonly object frameOwner = new();
+    private DecodedMovieFrame? decodedFrame;
+    private Texture2D? directTexture;
+    private long revision;
+    private long directTextureRevision;
+    private bool disposed;
     private int decodedMediaFrame = -1;
 
     public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null)
     {
+        this.device = device;
         this.audioOutput = audioOutput;
         this.audioEnabled = audioEnabled;
         decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information);
         sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null);
-        Texture = new Texture2D(device, decoder.Information.Width, decoder.Information.Height);
         this.nativeInformation = nativeInformation ?? (decoder.Information.FrameCount > 0 ? decoder.Information : null);
         if (this.nativeInformation is not null)
         {
@@ -41,8 +48,10 @@ internal sealed class MoviePresentation : IDisposable
         }
     }
 
-    public Texture2D Texture { get; }
-    public ReadOnlySpan<byte> DecodedPixels => decodedPixels;
+    public int Width => decoder.Information.Width;
+    public int Height => decoder.Information.Height;
+    public ReadOnlySpan<byte> DecodedPixels => decodedFrame is { } frame ? frame.Pixels : [];
+    internal MovieFrameRevision FrameRevision => new(frameOwner, revision);
     public double PositionSeconds => decoder.StartSeconds + clock.Elapsed.TotalSeconds;
     public bool Finished
     {
@@ -61,6 +70,7 @@ internal sealed class MoviePresentation : IDisposable
     public bool HasFrame => started;
     internal object InspectDecodedFrame()
     {
+        ReadOnlySpan<byte> decodedPixels = DecodedPixels;
         int visiblePixels = 0;
         for (int offset = 0; offset + 3 < decodedPixels.Length; offset += 4)
         {
@@ -105,10 +115,11 @@ internal sealed class MoviePresentation : IDisposable
         {
             audioOutput.ThrowIfFailed();
         }
-        while (decoder.TryGetNextFrame(clock.Elapsed.TotalSeconds, out MovieFrame? frame))
+        while (!disposed && callbackActive && decoder.TryTakeNextFrame(clock.Elapsed.TotalSeconds, out DecodedMovieFrame? frame))
         {
-            Texture.SetData(frame!.Rgba);
-            decodedPixels = frame.Rgba;
+            this.decodedFrame?.Dispose();
+            this.decodedFrame = frame;
+            revision++;
             int mediaIndex = checked(MovieClock.AbsoluteFrame(decoder.StartSeconds, decoder.Information) + (int)frame.Index);
             if (decoder.Information.FrameCount > 0)
             {
@@ -116,9 +127,13 @@ internal sealed class MoviePresentation : IDisposable
             }
             decodedMediaFrame = mediaIndex;
             mediaFrame?.Invoke(mediaIndex);
+            if (disposed)
+            {
+                return;
+            }
             if (!started)
             {
-                Console.WriteLine($"movie-frame={frame.Index} bytes={frame.Rgba.Length}");
+                Console.WriteLine($"movie-frame={frame.Index} bytes={frame.Pixels.Length}");
                 if (audioEnabled)
                 {
                     audioOutput.AddSource(sound, audioOutput.Movie);
@@ -136,6 +151,10 @@ internal sealed class MoviePresentation : IDisposable
             {
                 break;
             }
+        }
+        if (disposed)
+        {
+            return;
         }
         if (started && !audioEnabled)
         {
@@ -158,7 +177,7 @@ internal sealed class MoviePresentation : IDisposable
         foreach (int frame in nativeTimeline.AdvanceTo(seconds))
         {
             callbackActive = decodedFrame?.Invoke(new MoviePlaybackState(frame, nativeInformation.FrameCount - 1, true, false, false), frame / nativeInformation.FramesPerSecond) != false;
-            if (!callbackActive)
+            if (!callbackActive || disposed)
             {
                 return false;
             }
@@ -168,9 +187,19 @@ internal sealed class MoviePresentation : IDisposable
 
     public void Draw(SpriteBatch batch, Rectangle bounds)
     {
-        PixelBounds fit = ViewportLayout.Fit(Texture.Width, Texture.Height, bounds.Width, bounds.Height);
+        if (decodedFrame is not { } frame)
+        {
+            return;
+        }
+        directTexture ??= new Texture2D(device, Width, Height);
+        if (directTextureRevision != revision)
+        {
+            directTexture.SetData(frame.Pixels);
+            directTextureRevision = revision;
+        }
+        PixelBounds fit = ViewportLayout.Fit(Width, Height, bounds.Width, bounds.Height);
         var target = new Rectangle(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
-        batch.Draw(Texture, target, Color.White);
+        batch.Draw(directTexture, target, Color.White);
         DrawSubtitles(batch, target);
     }
 
@@ -199,14 +228,21 @@ internal sealed class MoviePresentation : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
         Console.WriteLine($"movie-dispose position={PositionSeconds:F3} video-eof={decoder.VideoFinished} audio-eof={decoder.AudioFinished}");
         if (soundAttached)
         {
             audioOutput.RemoveSource(sound);
             soundAttached = false;
         }
+        decodedFrame?.Dispose();
+        decodedFrame = null;
         decoder.Dispose();
         subtitleRenderer?.Dispose();
-        Texture.Dispose();
+        directTexture?.Dispose();
     }
 }

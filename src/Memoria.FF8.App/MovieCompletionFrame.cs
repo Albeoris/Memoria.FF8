@@ -13,41 +13,54 @@ internal sealed record MovieCompletionFrame(byte[] Pixels, int Width, int Height
         while (timeout.Elapsed < TimeSpan.FromSeconds(10))
         {
             using FfmpegMovieDecoder decoder = new(toolsDirectory, path, frame / information.FramesPerSecond, information);
-            MovieCompletionFrame? last = null;
-            while (timeout.Elapsed < TimeSpan.FromSeconds(10))
+            DecodedMovieFrame? last = null;
+            try
             {
-                while (decoder.TryGetAudio(out _))
+                while (timeout.Elapsed < TimeSpan.FromSeconds(10))
                 {
-                }
-                while (timeout.Elapsed < TimeSpan.FromSeconds(10) && decoder.TryGetNextFrame(double.MaxValue, out MovieFrame? decoded))
-                {
-                    last = new(decoded!.Rgba, information.Width, information.Height, checked(frame + (int)decoded.Index));
-                    if (!recovering)
+                    while (decoder.TryGetAudio(out _))
                     {
-                        return last;
                     }
-                }
-                if (decoder.Error is string error)
-                {
-                    throw new InvalidDataException(error);
-                }
-                if (decoder.VideoFinished)
-                {
-                    if (last is not null)
+                    while (timeout.Elapsed < TimeSpan.FromSeconds(10) && decoder.TryTakeNextFrame(double.MaxValue, out DecodedMovieFrame? decoded))
                     {
-                        return last;
+                        last?.Dispose();
+                        last = decoded;
+                        if (!recovering)
+                        {
+                            return Detach(decoded);
+                        }
                     }
-                    if (information.FrameCount > 0 || frame == 0)
+                    if (decoder.Error is string error)
                     {
-                        throw new InvalidDataException("Movie completion seek produced no decoded frame.");
+                        throw new InvalidDataException(error);
                     }
-                    // Container duration can outlast video. An empty presentation seek
-                    // backs up until actual images can establish the final video frame.
-                    frame /= 2;
-                    recovering = true;
-                    break;
+                    if (decoder.VideoFinished)
+                    {
+                        if (last is not null)
+                        {
+                            return Detach(last);
+                        }
+                        if (information.FrameCount > 0 || frame == 0)
+                        {
+                            throw new InvalidDataException("Movie completion seek produced no decoded frame.");
+                        }
+                        // Container duration can outlast video. An empty presentation seek
+                        // backs up until actual images can establish the final video frame.
+                        frame /= 2;
+                        recovering = true;
+                        break;
+                    }
+                    Thread.Sleep(1);
                 }
-                Thread.Sleep(1);
+            }
+            finally
+            {
+                last?.Dispose();
+            }
+
+            MovieCompletionFrame Detach(DecodedMovieFrame decoded)
+            {
+                return new(decoded.Pixels.ToArray(), information.Width, information.Height, checked(frame + (int)decoded.Index));
             }
         }
         throw new TimeoutException("Movie completion frame did not arrive within its presentation budget.");
