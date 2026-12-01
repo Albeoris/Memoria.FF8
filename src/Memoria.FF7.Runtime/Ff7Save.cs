@@ -364,14 +364,30 @@ public static class CombinedSessionCodec
 {
     private static readonly byte[] Signature = "MEMORIA-CROSSOVER\0"u8.ToArray();
     private const int MaximumPayloadBytes = 64 * 1024 * 1024;
-    private static readonly JsonSerializerOptions Options = new() { Converters = { new JsonStringEnumConverter() } };
-    private static readonly JsonSerializerOptions PackedOptions = new(Options)
+    private static readonly JsonSerializerOptions ValueOptions = new() { Converters = { new JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions PackedValueOptions = new(ValueOptions)
     {
         Converters = { new Ff7PackedAutoplayHistory.ReceiptConverter() },
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { UsePackedAutoplayReceipts } }
     };
+    private static readonly JsonSerializerOptions Options = WithDeferredSnapshots(ValueOptions);
+    private static readonly JsonSerializerOptions PackedOptions = WithDeferredSnapshots(PackedValueOptions);
 
     private sealed record PackedSave([property: JsonRequired] CombinedSessionSave Session, [property: JsonRequired] Ff7PackedAutoplayHistory History);
+
+    private static JsonSerializerOptions WithDeferredSnapshots(JsonSerializerOptions valueOptions)
+    {
+        // Register on the options so an absent snapshot need not configure its entire JSON graph.
+        return new(valueOptions)
+        {
+            Converters =
+            {
+                new DeferredJsonConverter<Ff7BattleSnapshot>(valueOptions),
+                new DeferredJsonConverter<Ff7WorldProcess>(valueOptions),
+                new DeferredJsonConverter<Ff7AutoPlayState>(valueOptions)
+            }
+        };
+    }
 
     private static void UsePackedAutoplayReceipts(JsonTypeInfo info)
     {

@@ -3116,6 +3116,8 @@ var tests = new (string Name, Action Run)[]
     ("native save bank projection and slot integrity", NativeSaveBankTests.Run),
     ("envelope preserves both game namespaces and exact FFVIII payload", EnvelopeRoundTrip),
     ("envelope corruption and missing active game rejected", InvalidEnvelope),
+    ("envelope optional snapshots retain plain and compact wire contracts", () => CombinedSessionOptionalSnapshotCodecTests.Run(Fixture())),
+    ("envelope optional snapshots retain an installed encounter", CombinedSessionOptionalSnapshotCodecTests.RunInstalledEncounter),
     ("world switch requires save permission and prepares before commit", SwitchGuard),
     ("world revisits resume each independent continuation", ResumeBothWorlds),
     ("native field color fade and cold continuation", NativeProcessTests.RunFade),
