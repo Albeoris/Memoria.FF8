@@ -54,6 +54,8 @@ public sealed class FieldProgram
     public int EntityCount => entries.Length;
     internal int Length => code.Length;
     internal ushort Entry(int entity, int script) => entries[entity][script];
+    internal FieldRelativeBranch ReadRelativeBranch(int pc) => FieldRelativeBranch.Read(code, pc);
+    internal bool TryReadRelativeBranch(int pc, out FieldRelativeBranch branch) => FieldRelativeBranch.TryRead(code, pc, out branch);
     internal byte Read(int offset)
     {
         if ((uint)offset >= code.Length)

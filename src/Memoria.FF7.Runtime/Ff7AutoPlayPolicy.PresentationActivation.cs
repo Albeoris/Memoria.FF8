@@ -48,7 +48,7 @@ public sealed partial class Ff7AutoPlayPolicy
         {
             return false;
         }
-        bool selfYield = script[pc] == 0x12 && script[pc + 1] == 0 || script[pc] == 0x13 && pc + 2 < script.Length && script[pc + 1] == 0 && script[pc + 2] == 0;
+        bool selfYield = FieldRelativeBranch.TryRead(script, pc, out FieldRelativeBranch branch) && branch.Backward && branch.Destination == pc;
         if (!selfYield || !current.ModelBound || process.Actors.Where(actor => actor.Entity == entity).ToArray() is not [{ EntityBound: true, PlayerControlled: false, Jump: null, Ladder: null } actor])
         {
             return false;
@@ -318,17 +318,11 @@ public sealed partial class Ff7AutoPlayPolicy
                     break;
                 case 0x12:
                 case 0x13:
-                    int width = script[pc] == 0x12 ? 1 : 2;
-                    if (pc + width >= script.Length)
+                    if (!FieldRelativeBranch.TryRead(script, pc, out FieldRelativeBranch branch) || branch.Destination < 0 || branch.Destination >= pc)
                     {
                         return false;
                     }
-                    int offset = script[pc + 1] | (width == 2 ? script[pc + 2] << 8 : 0);
-                    if (offset == 0 || offset > pc)
-                    {
-                        return false;
-                    }
-                    successor = pc - offset;
+                    successor = branch.Destination;
                     break;
                 default:
                     return false;

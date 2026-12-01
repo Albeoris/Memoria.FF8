@@ -1,6 +1,12 @@
 ﻿using System.Text.Json;
 using Memoria.FF7.Events;
 
+if (args.Contains("--relative-branch-only", StringComparer.Ordinal))
+{
+    RelativeBranchTests.Run();
+    return 0;
+}
+
 if (args.Contains("--party-approach-only", StringComparer.Ordinal))
 {
     NativePartyApproachOpcodeTests.Run();
@@ -312,6 +318,7 @@ var tests = new (string Name, Action Run)[]
     ("native party camera target operands and wait ownership", NativePartyCameraOpcodeTests.Run),
     ("native window number operands", NativeWindowNumberOpcodeTests.Run),
     ("native read-only script dependency analysis", NativeScriptAnalysisTests.Run),
+    ("native field relative branches and analysis", RelativeBranchTests.Run),
     ("native read-only world script analysis", WorldScriptAnalysisTests.Run),
     ("native read-only scripted input demands", NativeScriptedInputTests.Run),
     ("native read-only autonomous spatial demands", NativeSpatialInputTests.Run),

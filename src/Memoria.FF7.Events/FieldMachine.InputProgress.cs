@@ -90,8 +90,7 @@ public sealed partial class FieldMachine
                     opcode = program.Read(pc);
                     if (opcode is 0x12 or 0x13)
                     {
-                        int distance = program.Read(pc + 1) | (opcode == 0x13 ? program.Read(pc + 2) << 8 : 0);
-                        if (pc - distance != start || alternatives < 2 || progress is null || join <= pc || !includesCurrent)
+                        if (program.ReadRelativeBranch(pc).Destination != start || alternatives < 2 || progress is null || join <= pc || !includesCurrent)
                         {
                             return null;
                         }
@@ -137,12 +136,12 @@ public sealed partial class FieldMachine
                     {
                         return null;
                     }
-                    int destination = arm + 1 + program.Read(arm + 1) + (jump == 0x11 ? program.Read(arm + 2) << 8 : 0);
-                    if (join >= 0 && join != destination || unmatched != arm + (jump == 0x11 ? 3 : 2))
+                    FieldRelativeBranch branch = program.ReadRelativeBranch(arm);
+                    if (join >= 0 && join != branch.Destination || unmatched != branch.NextInstruction)
                     {
                         return null;
                     }
-                    join = destination;
+                    join = branch.Destination;
                     alternatives++;
                     pc = unmatched;
                 }
@@ -179,7 +178,7 @@ public sealed partial class FieldMachine
             }
             else if (opcode is 0x12 or 0x13)
             {
-                int header = pc - (program.Read(pc + 1) | (opcode == 0x13 ? program.Read(pc + 2) << 8 : 0));
+                int header = program.ReadRelativeBranch(pc).Destination;
                 return header <= current && header >= 0 ? header : null;
             }
             else
@@ -249,7 +248,7 @@ public sealed partial class FieldMachine
             }
             else if (opcode is 0x10 or 0x11)
             {
-                int next = pc + 1 + program.Read(pc + 1) + (opcode == 0x11 ? program.Read(pc + 2) << 8 : 0);
+                int next = program.ReadRelativeBranch(pc).Destination;
                 if (next <= pc)
                 {
                     return false;

@@ -18,17 +18,17 @@ public sealed partial class Ff7Session
 
     public bool CanUseFieldItem(int itemId, int targetId)
     {
-        return CanUsePlayerMenu && SupportsFieldItem(itemId) && Progress.Inventory.Any(slot => slot.ItemId == itemId && slot.Quantity > 0)
-            && Ff7NativeFieldRecovery.Resident(Progress, targetId, GuestFieldVitals?.StoryCharacters) is { } target
-            && Ff7NativeFieldRecovery.CanUseItem(target, itemId);
+        return CanUsePlayerMenu && Ff7NativeFieldRecovery.CanUseItem(Progress, itemId, targetId, FieldRecoveryKernel, GuestFieldVitals?.StoryCharacters);
     }
 
     public bool CanCastFieldMagic(int casterId, Ff7BattleSpell spell, int targetId)
     {
-        IReadOnlyCollection<int>? guests = GuestFieldVitals?.StoryCharacters;
-        return CanUsePlayerMenu && Ff7NativeFieldRecovery.Resident(Progress, casterId, guests) is { } caster
-            && caster.MagicPoints >= spell.Attack.CastingCost && Ff7NativeFieldRecovery.Resident(Progress, targetId, guests) is { } target
-            && Ff7NativeFieldRecovery.CanCastMagic(target, spell.AttackId);
+        return CanCastFieldMagic(casterId, spell.AttackId, targetId);
+    }
+
+    public bool CanCastFieldMagic(int casterId, int spellId, int targetId)
+    {
+        return CanUsePlayerMenu && Ff7NativeFieldRecovery.CanCastMagic(Progress, casterId, spellId, targetId, FieldRecoveryKernel, GuestFieldVitals?.StoryCharacters);
     }
 
     public bool TryUseFieldItem(int itemId, int targetId)

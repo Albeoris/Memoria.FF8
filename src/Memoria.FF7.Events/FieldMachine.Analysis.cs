@@ -81,10 +81,9 @@ public sealed partial class FieldMachine
             {
                 pc += 3;
             }
-            else if (opcode is 0x10 or 0x11 && pc + (opcode == 0x11 ? 2 : 1) < program.Length)
+            else if (opcode is 0x10 or 0x11 && program.TryReadRelativeBranch(pc, out FieldRelativeBranch branch))
             {
-                int distance = opcode == 0x11 ? program.Read(pc + 1) | program.Read(pc + 2) << 8 : program.Read(pc + 1);
-                int next = unchecked((ushort)(pc + 1 + distance));
+                int next = unchecked((ushort)branch.Destination);
                 if (next <= pc)
                 {
                     return false;
@@ -354,8 +353,7 @@ public sealed partial class FieldMachine
                 {
                     independentActorInstructions.Add(new(owner, pc));
                     constantFadeInstructions.Add(new(owner, pc));
-                    int distance = (opcode & 1) != 0 ? Word(1) : Byte(1);
-                    Enqueue(opcode < 0x12 ? pc + 1 + distance : pc - distance);
+                    Enqueue(program.ReadRelativeBranch(pc).Destination);
                     continue;
                 }
                 if (opcode is >= 0x14 and <= 0x19)

@@ -1,5 +1,6 @@
 ﻿using System.Buffers.Binary;
 using Memoria.FF7.Formats;
+using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 
 internal static class NativeFieldRecoveryTests
@@ -11,6 +12,39 @@ internal static class NativeFieldRecoveryTests
         CheckMagic(kernel);
     }
 
+    public static void RunOriginal()
+    {
+        string path = Environment.GetEnvironmentVariable("MEMORIA_FF7_RECOVERY_CONTINUATION") ?? throw new InvalidOperationException("Select an external native field-recovery continuation.");
+        string root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR") ?? throw new InvalidOperationException("Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(root);
+        byte[] source = File.ReadAllBytes(path);
+        using MemoryStream input = new(source, writable: false);
+        Ff7SessionSave saved = CombinedSessionCodec.Read(input).Ff7!;
+        Ff7CharacterState original = saved.Progress.Characters.Single(character => character.Id == 0);
+        byte[] record = original.NativeRecord.ToArray();
+        int wounded = original.HitPoints - 1;
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), checked((ushort)wounded));
+        Ff7CharacterState injured = original with { NativeRecord = record, HitPoints = wounded };
+        saved = saved with { Progress = saved.Progress with { Characters = saved.Progress.Characters.Select(character => character.Id == injured.Id ? injured : character).ToArray() } };
+        using Ff7Session session = Ff7Session.Restore(installation, saved);
+        Check(session.CanUsePlayerMenu, "The original continuation must admit native menu input.");
+        IReadOnlyList<KernelSection> kernel = KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
+        Ff7BattleSpell stale = new(0, Ff7BattleAttack.Read(kernel.Single(section => section.Type == 1).Data.Span[..Ff7BattleAttack.RecordSize]));
+        Check(!session.ReadFieldMagic(injured.Id).Any(spell => spell.AttackId == stale.AttackId), "The original caster must start without equipped Cure.");
+        List<Ff7NativeSoundRequest> sounds = [];
+        session.Host.NativeSoundRequested = sounds.Add;
+        Check(!session.CanCastFieldMagic(injured.Id, stale, injured.Id) && !session.TryCastFieldMagic(injured.Id, stale.AttackId, injured.Id) && sounds.Count == 0, "An old Cure row must not enable an unequipped spell or publish sound.");
+
+        Ff7CharacterState current = session.Progress.Characters.Single(character => character.Id == injured.Id);
+        BinaryPrimitives.WriteUInt32LittleEndian(current.NativeRecord.AsSpan(64), 53);
+        Ff7BattleSpell equipped = session.ReadFieldMagic(injured.Id).Single(spell => spell.AttackId == stale.AttackId);
+        Check(session.CanCastFieldMagic(injured.Id, stale, injured.Id) && session.TryCastFieldMagic(injured.Id, stale.AttackId, injured.Id), "The same spell ID must be admitted once its original materia is equipped.");
+        Ff7CharacterState healed = session.Progress.Characters.Single(character => character.Id == injured.Id);
+        Check(healed.HitPoints > injured.HitPoints && healed.MagicPoints == original.MagicPoints - equipped.Attack.CastingCost && sounds.SequenceEqual([new(5, 263)]), "Self-cure must restore HP, debit the installed MP cost, and publish one native sound.");
+        Check(source.AsSpan().SequenceEqual(File.ReadAllBytes(path)), "The external source continuation changed.");
+        Console.WriteLine("PASS installed FFVII stale Cure, self-cure, MP and sound from a detached field continuation");
+    }
+
     private static void CheckItems(KernelSection[] kernel)
     {
         Ff7CharacterState injured = Character(0, 500, 150);
@@ -19,6 +53,7 @@ internal static class NativeFieldRecoveryTests
         Ff7Progress original = Progress(injured, down, reserve);
         foreach ((int item, int hp, int mp) in new[] { (0, 600, 150), (1, 1000, 150), (2, 1001, 150), (3, 500, 200), (4, 500, 200), (5, 1001, 200) })
         {
+            Check(Ff7NativeFieldRecovery.CanUseItem(original, item, 0, kernel, null), $"Item {item} must be admitted by preview.");
             Check(Ff7NativeFieldRecovery.TryUseItem(original, item, 0, kernel, null, out Ff7Progress result), $"Item {item} must apply.");
             CheckVitals(result.Characters[0], hp, mp);
             Check(result.Inventory.Single(slot => slot.ItemId == item).Quantity == 1, "Each successful use spends one original item.");
@@ -33,12 +68,15 @@ internal static class NativeFieldRecoveryTests
 
         foreach ((int item, int target, int[]? guests) in new (int, int, int[]?)[] { (0, 1, null), (3, 1, null), (7, 0, null), (6, 0, null), (8, 0, null), (0, 2, null), (0, 0, [0]) })
         {
+            Check(!Ff7NativeFieldRecovery.CanUseItem(original, item, target, kernel, guests), $"Preview must reject item {item} on {target}.");
             Check(!Ff7NativeFieldRecovery.TryUseItem(original, item, target, kernel, guests, out Ff7Progress rejected) && ReferenceEquals(original, rejected), $"Invalid item {item} on {target} must preserve the exact state.");
         }
 
         Ff7Progress full = Progress(Character(0, 1001, 200), down, reserve);
         Check(!Ff7NativeFieldRecovery.TryUseItem(full, 0, 0, kernel, null, out Ff7Progress unchanged) && ReferenceEquals(full, unchanged), "A full target must cost no stock.");
         Check(!Ff7NativeFieldRecovery.TryUseItem(revived, 7, 1, kernel, null, out unchanged) && ReferenceEquals(revived, unchanged), "Repeating a spent Phoenix Down must preserve the result.");
+        Ff7Progress exhausted = original with { Inventory = revived.Inventory };
+        Check(!Ff7NativeFieldRecovery.CanUseItem(exhausted, 7, 1, kernel, null), "Preview must reject an exhausted item on an otherwise eligible target.");
     }
 
     private static void CheckMagic(KernelSection[] kernel)
@@ -58,6 +96,7 @@ internal static class NativeFieldRecoveryTests
 
         Ff7BattleSpell spell = Ff7NativeFieldRecovery.ReadMagic(caster, kernel).Single();
         Check(spell.AttackId == 0 && spell.Attack.CastingCost == 6, "A linked level-one MP Turbo adds one MP to Cure.");
+        Check(Ff7NativeFieldRecovery.CanCastMagic(original, 0, spell.AttackId, 0, kernel, null), "Preview must admit native self-cure.");
         Check(Ff7NativeFieldRecovery.TryCastMagic(original, 0, 0, 1, kernel, modifiers, null, out Ff7Progress cast), "Cure must restore a living target.");
         CheckVitals(cast.Characters[0], 40, 24);
         CheckVitals(cast.Characters[1], 336, 30);
@@ -70,19 +109,30 @@ internal static class NativeFieldRecoveryTests
 
         foreach ((int source, int id, int recipient, int[]? guests) in new (int, int, int, int[]?)[] { (0, 1, 1, null), (0, 27, 1, null), (1, 0, 0, null), (2, 0, 1, null), (0, 0, 2, null), (0, 0, 1, [0]), (0, 0, 1, [1]) })
         {
+            Check(!Ff7NativeFieldRecovery.CanCastMagic(original, source, id, recipient, kernel, guests), "Preview must reject an unequipped spell or ineligible party member.");
             Check(!Ff7NativeFieldRecovery.TryCastMagic(original, source, id, recipient, kernel, modifiers, guests, out Ff7Progress rejected) && ReferenceEquals(original, rejected), "An unequipped spell or ineligible party member must cost no MP.");
         }
 
-        Ff7CharacterState depleted = Character(0, 40, 4);
+        Ff7CharacterState depleted = Character(0, 40, 5);
         depleted.NativeRecord[64] = 53;
         Ff7Progress tooLittleMp = Progress(depleted, target, reserve);
+        Check(Ff7NativeFieldRecovery.CanCastMagic(tooLittleMp, 0, 0, 1, kernel, null), "Unlinked Cure needs five MP.");
+        depleted.NativeRecord[68] = 26;
+        Check(!Ff7NativeFieldRecovery.CanCastMagic(tooLittleMp, 0, 0, 1, kernel, null), "Preview must read the new linked MP cost before admitting the same spell ID.");
         Check(!Ff7NativeFieldRecovery.TryCastMagic(tooLittleMp, 0, 0, 1, kernel, modifiers, null, out Ff7Progress unchanged) && ReferenceEquals(tooLittleMp, unchanged), "Cure needs at least its exact MP cost.");
+        caster.NativeRecord[64] = byte.MaxValue;
+        Check(!Ff7NativeFieldRecovery.CanCastMagic(original, 0, spell.AttackId, 1, kernel, null) &&
+            !Ff7NativeFieldRecovery.TryCastMagic(original, 0, spell.AttackId, 1, kernel, modifiers, null, out unchanged) && ReferenceEquals(original, unchanged),
+            "A previous Cure preview must not admit or charge an unequipped spell.");
+        caster.NativeRecord[64] = 55;
+        Check(!Ff7NativeFieldRecovery.CanCastMagic(original, 0, spell.AttackId, 1, kernel, null), "A replacement Life materia cannot admit its previously equipped Cure.");
 
         Ff7CharacterState down = Character(0, 0, 34);
         down.NativeRecord[64] = 55;
         Ff7Progress downed = Progress(down, target, reserve);
         Check(Ff7NativeFieldRecovery.TryCastMagic(downed, 0, 7, 0, kernel, modifiers, null, out Ff7Progress revived), "Original field Life can spend the downed caster's remaining MP.");
         CheckVitals(revived.Characters[0], 250, 0);
+        Console.WriteLine("PASS FFVII native field recovery preview, admission and spending");
     }
 
     private static KernelSection[] Kernel()

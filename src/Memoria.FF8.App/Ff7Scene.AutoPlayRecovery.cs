@@ -19,14 +19,15 @@ internal sealed partial class Ff7Scene
         }
         List<(int? Item, int Caster, int Spell, int Target)> commands = [];
         List<AutoPlayBattleRecoveryOption> options = [];
+        var casters = targets.Where(character => character.HitPoints > 0).Select(caster => (caster.Id, Spells: session.ReadFieldMagic(caster.Id))).ToArray();
         for (int targetIndex = 0; targetIndex < targets.Length; targetIndex++)
         {
             Ff7CharacterState target = targets[targetIndex];
-            foreach (Ff7CharacterState caster in targets.Where(character => character.HitPoints > 0))
+            foreach (var caster in casters)
             {
-                foreach (Ff7BattleSpell spell in session.ReadFieldMagic(caster.Id))
+                foreach (Ff7BattleSpell spell in caster.Spells)
                 {
-                    if (session.CanCastFieldMagic(caster.Id, spell, target.Id))
+                    if (session.CanCastFieldMagic(caster.Id, spell.AttackId, target.Id))
                     {
                         options.Add(new(commands.Count, targetIndex, target.HitPoints == 0));
                         commands.Add((null, caster.Id, spell.AttackId, target.Id));

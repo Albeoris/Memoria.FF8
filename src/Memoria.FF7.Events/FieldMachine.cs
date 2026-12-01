@@ -308,17 +308,12 @@ public sealed partial class FieldMachine
                 case 0x07:
                     return Transfer(id, Byte(1));
                 case 0x10:
-                    entity.Pc = unchecked((ushort)(pc + 1 + Byte(1)));
-                    return false;
                 case 0x11:
-                    entity.Pc = unchecked((ushort)(pc + 1 + Word(1)));
-                    return false;
                 case 0x12:
-                    entity.Pc = unchecked((ushort)(pc - Byte(1)));
-                    return true;
                 case 0x13:
-                    entity.Pc = unchecked((ushort)(pc - Word(1)));
-                    return true;
+                    FieldRelativeBranch branch = program.ReadRelativeBranch(pc);
+                    entity.Pc = unchecked((ushort)branch.Destination);
+                    return branch.Backward;
                 case 0x24:
                     ushort duration = Word(1);
                     if (entity.Wait == 0)

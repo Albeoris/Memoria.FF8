@@ -37,7 +37,7 @@ public sealed partial class FieldMachine
                 }
                 if (opcode is 0x10 or 0x11)
                 {
-                    int next = pc + 1 + (opcode == 0x11 ? Word(1) : Byte(1));
+                    int next = program.ReadRelativeBranch(pc).Destination;
                     if (next <= pc)
                     {
                         return null;
@@ -208,8 +208,7 @@ public sealed partial class FieldMachine
                 }
                 if (opcode is >= 0x10 and <= 0x13)
                 {
-                    int distance = (opcode & 1) != 0 ? Word(1) : Byte(1);
-                    Continue(opcode < 0x12 ? pc + 1 + distance : pc - distance);
+                    Continue(program.ReadRelativeBranch(pc).Destination);
                     continue;
                 }
                 if (opcode is >= 0x14 and <= 0x19)
