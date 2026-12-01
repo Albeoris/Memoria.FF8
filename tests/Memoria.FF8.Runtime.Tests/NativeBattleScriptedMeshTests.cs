@@ -225,6 +225,58 @@ public sealed class NativeBattleScriptedMeshTests
     }
 
     [Fact]
+    public void Selected_GT3_retains_the_same_registers_and_packets_as_each_face_published_in_order()
+    {
+        NativeBattleWaterExecutionFrame frame = NativeBattleWaterMeshPacketTests.Frame();
+        frame = frame.WriteTemporaryDword(0x84, 0x00FFFFFF);
+        byte[] faces = new byte[3 * 28];
+        for (int face = 0; face < 3; face++)
+        {
+            for (int corner = 0; corner < 3; corner++)
+            {
+                BinaryPrimitives.WriteUInt32LittleEndian(faces.AsSpan(face * 28 + corner * 4), (uint)(0x00402010 * (1 + face + corner)));
+                BinaryPrimitives.WriteUInt16LittleEndian(faces.AsSpan(face * 28 + 18 + corner * 2), (ushort)(8 * corner));
+            }
+        }
+        BinaryPrimitives.WriteUInt32LittleEndian(faces.AsSpan(28 + 8), 0x00FFFFFF);
+        byte[] records = Records().ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8), 0x00000040);
+        BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(16), 0x00400000);
+        BinaryPrimitives.WriteUInt16LittleEndian(faces.AsSpan(2 * 28 + 20), 16);
+        BinaryPrimitives.WriteUInt16LittleEndian(faces.AsSpan(2 * 28 + 22), 8);
+
+        NativeBattleScriptedColorRegisters registers = NativeBattleScriptedColorRegisters.Unknown() with { Rgb = [11, 22, 33], Flags = 0x10 };
+        NativeBattleGeometryRegisters geometry = NativeBattleGeometryRegisters.Unknown();
+        NativeBattleScriptedMeshSubmission batch = Emit(new(9, 3, faces.ToImmutableArray()), registers, geometry);
+        for (int face = 0; face < 3; face++)
+        {
+            NativeBattleScriptedMeshSubmission single = Emit(new(9, 1, faces.AsSpan(face * 28, 28).ToArray().ToImmutableArray()), registers, geometry);
+            NativeBattleGfGeometryAttempt actual = batch.Packets.Attempts[face];
+            NativeBattleGfGeometryAttempt expected = Assert.Single(single.Packets.Attempts);
+            Assert.Equal(expected.Data, actual.Data);
+            Assert.Equal(expected.WriteMask, actual.WriteMask);
+            registers = single.Registers;
+            geometry = single.Geometry!;
+            if (face == 1)
+            {
+                Assert.NotEqual(0u, registers.Flags);
+            }
+        }
+
+        Assert.Null(batch.Packets.Attempts[2].Primitive);
+        Assert.Equal(0u, batch.Registers.Flags);
+        Assert.Equal(registers.Mac, batch.Registers.Mac);
+        Assert.Equal(registers.Ir, batch.Registers.Ir);
+        Assert.Equal(registers.Rgb, batch.Registers.Rgb);
+        Assert.Equal(registers.NormalInput!.Value, batch.Registers.NormalInput!.Value);
+        Assert.Equal(registers.Material, batch.Registers.Material);
+        Assert.Equal(geometry.Sxy, batch.Geometry!.Sxy);
+        Assert.Equal(geometry.Mac0, batch.Geometry.Mac0);
+
+        NativeBattleScriptedMeshSubmission Emit(NativeBattleWaterMeshGroup group, NativeBattleScriptedColorRegisters colors, NativeBattleGeometryRegisters fifo) => NativeBattleScriptedMeshPackets.EmitSelected(frame, group, 0xB283B0, 0, records.ToImmutableArray(), [10, 20, 30, 40], 0x5000, NativeBattleScriptedLightingMemory.Unknown(), colors, pointer => (int)(pointer / 4), fifo);
+    }
+
+    [Fact]
     public void Normal_G4_emits_quad_then_mode_same_OT_and_keeps_actual_lighting_for_four_corner_shades()
     {
         NativeBattleWaterExecutionFrame frame = NativeBattleWaterMeshPacketTests.Frame().WriteTemporaryDword(0x68, Base + 0x10000).WriteTemporaryDword(0x78, Base + 0x10040);

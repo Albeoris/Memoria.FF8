@@ -69,6 +69,9 @@ public sealed class NativeBattleIfritEntryTests
         missingConsumed.Arena!.MarkUnknown(fixture.Inputs.Resource0.ArenaOffset + 4, 4);
         Assert.Throws<NotSupportedException>(() => Initialize((missingConsumed, fixture.Effect, fixture.Directories, fixture.Inputs)));
         Assert.Equal(originalResourcePointer, fixture.Memory.Arena!.Read(fixture.Inputs.Resource0.ArenaOffset + 4, 4));
+        NativeBattleEffectMemory invalidOrdinals = RoundTrip(fixture.Memory);
+        invalidOrdinals.ScriptedEffects!.Write(NativeBattleScriptedEffectMemory.Address + 0xCC, [0xA5]);
+        Assert.Contains("cache or ordinal", Assert.Throws<InvalidDataException>(() => Initialize((invalidOrdinals, fixture.Effect, fixture.Directories, fixture.Inputs))).Message);
         NativeBattleIfritEntryStep unknown = Initialize((fixture.Memory with { ScriptedEffects = NativeBattleScriptedEffectMemory.Unknown() }, fixture.Effect, fixture.Directories, fixture.Inputs));
         Assert.Throws<NotSupportedException>(() => unknown.Memory.ScriptedEffects!.Read(0x2797690 + 0x78, 4));
         Assert.Throws<NotSupportedException>(() => unknown.Memory.ScriptedEffects!.Read(0x2797968 + 0x12, 2));
@@ -87,6 +90,8 @@ public sealed class NativeBattleIfritEntryTests
         }
         NativeBattleScriptedInitializationDirectories directories = new(new("initialization", directory.ToImmutableArray()), shared.Profile.OwnerDirectory);
         NativeBattleScriptedEffectMemory warm = new NativeBattleScriptedEffectMemory(NativeBattleEffectArena.Clear()).Write(NativeBattleScriptedEffectMemory.Address, Enumerable.Repeat((byte)0xA5, NativeBattleScriptedEffectMemory.Length).ToArray());
+        // The warm padding sentinel is not an ordinal from an earlier actor selection.
+        warm.MarkUnknown(NativeBattleScriptedEffectMemory.Address + 0xCC, NativeBattleModelBoundary.CellCount);
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = shared.Arena, ScriptedEffects = warm };
         NativeBattleWaterInitializationInputs inputs = shared.Inputs with { InitializationDirectoryAddress = 0x1874894 };
         NativeBattleOriginalEffectState effect = new(201, 200, new(201, 0xB25780, 0xB25750), new(inputs.Selection.Caster, 0, BattleModelTargets.From(inputs.Selection.Contacts), inputs.Selection.Header ?? throw new InvalidDataException("The combat entry requires its prepared header."), 0, 0), null) { ResourcePointers = [new(0x2796E4C, inputs.Resource0.ArenaOffset), new(0x2796E48, inputs.Resource1.ArenaOffset)] };

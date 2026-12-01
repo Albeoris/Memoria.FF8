@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -26,15 +27,17 @@ public static class NativeBattleWaterMeshPackets
         frame = setup.Frame.WriteTemporaryDword(0xF0, 0);
         uint flags = frame.ReadTemporaryDword(0x90);
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
+        Span<uint> screens = stackalloc uint[4];
+        Span<int> rawDepth = stackalloc int[4];
+        rawDepth.Clear();
         int allocated = 0;
         for (int faceIndex = 0; faceIndex < group.Count; faceIndex++)
         {
             ReadOnlySpan<byte> face = group.Faces.AsSpan().Slice(faceIndex * stride, stride);
             byte[] data = new byte[length];
             NativeBattleGfPacketByteState[] mask = new NativeBattleGfPacketByteState[length];
-            uint[] screens = new uint[corners];
-            uint[] depthAndClip = new uint[corners];
-            int[] rawDepth = new int[4];
+            uint clip = 0;
+            uint sum = 0;
             for (int corner = 0; corner < corners; corner++)
             {
                 int offset = BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(indexOffset + 2 * corner));
@@ -43,11 +46,12 @@ public static class NativeBattleWaterMeshPackets
                     throw new InvalidDataException("Native Water face leaves its current projected vertex and depth records.");
                 }
                 screens[corner] = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset));
-                depthAndClip[corner] = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset + 4));
+                uint depthAndClip = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset + 4));
+                clip |= depthAndClip;
+                sum = unchecked(sum + depthAndClip);
                 rawDepth[corner] = unchecked((int)(long)(unchecked((ushort)separateDepths[offset / 8]) * (double)depthScale));
                 Dword(group.Type == 9 ? sxyOffset + 12 * corner : sxyOffset + 8 * corner, screens[corner]);
             }
-            uint clip = depthAndClip.Aggregate(0u, (current, value) => current | value);
             bool rejected = (flags & 0x10) == 0 && (clipScreens is null ? NativeBattleModulePackets.Nclip(screens[0], screens[1], screens[2]) : clipScreens(screens[0], screens[1], screens[2])) < 0;
             rejected |= ((clip >> 16) & 0x46) != 0;
             NativeBattleGeometryPrimitive? primitive = null;
@@ -82,18 +86,12 @@ public static class NativeBattleWaterMeshPackets
                     int offset = group.Type == 9 ? 4 + corner * 12 : 12 + corner * 8;
                     Dword(offset, shadeMaterial is null ? NativeBattleWaterMeshColor.Modulate4601B0(material, setup.Modulation) : shadeMaterial(material));
                 }
-                uint sum = 0;
-                foreach (uint value in depthAndClip)
-                {
-                    sum = unchecked(sum + value);
-                }
                 uint otOffset = corners == 3 ? ((sum & 0xFFFF) / 3) & 0x3FFC : (sum >> 2) & 0x3FFC;
                 int bucket = resolveActualOtBucket(unchecked(table + otOffset));
-                ImmutableArray<uint> words = Enumerable.Range(0, length / 4).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(index * 4))).ToImmutableArray();
-                primitive = new(bucket, words, rawDepth.ToImmutableArray());
+                primitive = new(bucket, ReadPacketWords(data), ImmutableArray.Create((ReadOnlySpan<int>)rawDepth));
                 primitive = NativeBattleCinematicVisualIdentity.Capture(primitive, pilotWorldVertices, pilotIdentity, face, indexOffset, corners, faceIndex, depthScale);
             }
-            attempts.Add(new(allocated, data.ToImmutableArray(), mask.ToImmutableArray(), primitive));
+            attempts.Add(new(allocated, ImmutableCollectionsMarshal.AsImmutableArray(data), ImmutableCollectionsMarshal.AsImmutableArray(mask), primitive));
             if (primitive is not null)
             {
                 allocated = checked(allocated + length);
@@ -113,5 +111,15 @@ public static class NativeBattleWaterMeshPackets
         }
         frame = frame.WriteTemporaryDword(0x60, unchecked(outputPointer + (uint)allocated));
         return new(frame, new(attempts.ToImmutable(), allocated));
+    }
+
+    internal static ImmutableArray<uint> ReadPacketWords(ReadOnlySpan<byte> data)
+    {
+        uint[] words = new uint[data.Length / 4];
+        for (int index = 0; index < words.Length; index++)
+        {
+            words[index] = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(index * 4));
+        }
+        return ImmutableCollectionsMarshal.AsImmutableArray(words);
     }
 }

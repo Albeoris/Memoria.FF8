@@ -4,17 +4,29 @@ using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
+internal delegate void NativeBattleRawGeometryRead(int offset, Span<byte> destination);
+
 /// <summary>The original packed model vertex groups and unchanged FT3/FT4 records.</summary>
 public static class NativeBattleRawGeometryReader
 {
-    public static ImmutableArray<NativeBattleRawMesh> Read(byte[] bytes, int boneCount) => ReadCore(bytes, null, boneCount, null, uint.MaxValue);
+    public static ImmutableArray<NativeBattleRawMesh> Read(byte[] bytes, int boneCount) => Read((offset, destination) => bytes.AsSpan(offset, destination.Length).CopyTo(destination), boneCount);
 
     public static ImmutableArray<NativeBattleRawMesh> Read(Func<int, int, byte[]> read, int boneCount, Action<int, ImmutableArray<ushort>, int, int>? observeObject = null, uint objectMask = uint.MaxValue)
     {
-        return ReadCore(null, read, boneCount, observeObject, objectMask);
+        return Read(CopySource, boneCount, observeObject, objectMask);
+
+        void CopySource(int offset, Span<byte> destination)
+        {
+            byte[] bytes = read(offset, destination.Length) ?? throw new InvalidDataException("Native geometry requires its exact addressed source bytes.");
+            if (bytes.Length != destination.Length)
+            {
+                throw new InvalidDataException("Native geometry requires its exact addressed source bytes.");
+            }
+            bytes.AsSpan().CopyTo(destination);
+        }
     }
 
-    private static ImmutableArray<NativeBattleRawMesh> ReadCore(byte[]? source, Func<int, int, byte[]>? read, int boneCount, Action<int, ImmutableArray<ushort>, int, int>? observeObject, uint objectMask)
+    internal static ImmutableArray<NativeBattleRawMesh> Read(NativeBattleRawGeometryRead read, int boneCount, Action<int, ImmutableArray<ushort>, int, int>? observeObject = null, uint objectMask = uint.MaxValue)
     {
         int count = I32(0);
         if (count is < 0 or > 256)
@@ -44,11 +56,13 @@ public static class NativeBattleRawGeometryReader
                 {
                     throw new InvalidDataException("Native enemy geometry references an absent skeleton bone.");
                 }
-                packed.Add(new(bone, unchecked((short)total), ImmutableCollectionsMarshal.AsImmutableArray(Bytes(cursor, checked(total * 6 + 6)).ToArray())));
+                byte[] packedVertices = ReadBytes(cursor, checked(total * 6 + 6));
+                packed.Add(new(bone, unchecked((short)total), ImmutableCollectionsMarshal.AsImmutableArray(packedVertices)));
                 bones.Add(unchecked((short)bone));
                 for (int vertex = 0; vertex < total; vertex++)
                 {
-                    vertices.Add(new(new(unchecked((short)U16(cursor)), unchecked((short)U16(cursor + 2)), unchecked((short)U16(cursor + 4))), bone));
+                    ReadOnlySpan<byte> vector = packedVertices.AsSpan(vertex * 6, 6);
+                    vertices.Add(new(new(BinaryPrimitives.ReadInt16LittleEndian(vector), BinaryPrimitives.ReadInt16LittleEndian(vector[2..]), BinaryPrimitives.ReadInt16LittleEndian(vector[4..])), bone));
                     cursor += 6;
                 }
             }
@@ -63,7 +77,7 @@ public static class NativeBattleRawGeometryReader
                 int size = (quad ? 20 : 16) + (group >= 2 ? 4 : 0);
                 for (int face = 0; face < counts[group]; face++)
                 {
-                    polygons.Add(new(quad, ImmutableCollectionsMarshal.AsImmutableArray(Bytes(cursor, size).ToArray())));
+                    polygons.Add(new(quad, ImmutableCollectionsMarshal.AsImmutableArray(ReadBytes(cursor, size))));
                     cursor += size;
                 }
             }
@@ -72,12 +86,25 @@ public static class NativeBattleRawGeometryReader
         }
         return meshes.ToImmutable();
 
-        ushort U16(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(Bytes(offset, 2));
-        int I32(int offset) => BinaryPrimitives.ReadInt32LittleEndian(Bytes(offset, 4));
-        ReadOnlySpan<byte> Bytes(int offset, int length)
+        ushort U16(int offset)
         {
-            ReadOnlySpan<byte> bytes = source is not null ? source.AsSpan(offset, length) : read!(offset, length) ?? throw new InvalidDataException("Native geometry requires its exact addressed source bytes.");
-            return bytes.Length == length ? bytes : throw new InvalidDataException("Native geometry requires its exact addressed source bytes.");
+            Span<byte> bytes = stackalloc byte[2];
+            read(offset, bytes);
+            return BinaryPrimitives.ReadUInt16LittleEndian(bytes);
+        }
+
+        int I32(int offset)
+        {
+            Span<byte> bytes = stackalloc byte[4];
+            read(offset, bytes);
+            return BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        }
+
+        byte[] ReadBytes(int offset, int length)
+        {
+            byte[] bytes = new byte[length];
+            read(offset, bytes);
+            return bytes;
         }
     }
 }

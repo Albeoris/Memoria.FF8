@@ -179,6 +179,27 @@ public sealed class NativeBattleTextureCopyHistoryTests
     }
 
     [Fact]
+    public void One_upload_retires_pixel_owners_overlapped_by_its_image_and_palette()
+    {
+        NativeBattleTextureOrigin first = new("first.tim", 0, NativeBattleTextureRole.Pixels, 4, 32, 16) { PaletteRectangle = new(0, 32, 16, 1) };
+        NativeBattleTextureOrigin second = first with { Owner = "second.tim", PaletteRectangle = new(16, 32, 16, 1) };
+        NativeBattleTextureOrigin replacing = first with { Owner = "next.tim", WidthWords = 8, Height = 4, PaletteRectangle = new(130, 256, 16, 1) };
+        var owners = NativeBattleTextureCopyHistory.Upload(null, 64, 256, 32, 16, first);
+        owners = NativeBattleTextureCopyHistory.Upload(owners, 128, 256, 32, 16, second);
+
+        owners = NativeBattleTextureCopyHistory.Upload(owners, 72, 260, 8, 4, replacing);
+
+        Assert.Null(NativeBattleTextureCopyHistory.Find(owners, 64, 256));
+        Assert.Null(NativeBattleTextureCopyHistory.Find(owners, 128, 256));
+        Assert.Equal("next.tim", NativeBattleTextureCopyHistory.Find(owners, 79, 263)?.Origin.Owner);
+        NativeBattleTextureRegistration active = Assert.Single(owners!.Value, owner => owner.Active);
+        Assert.Equal(new NativeBattleTextureOwnedSpan(72, 260, 8, 4), Assert.Single(active.OwnedSpans));
+        Assert.Equal(new NativeBattleTextureOwnedSpan(130, 256, 16, 1), Assert.Single(active.PaletteOwnedSpans!.Value));
+        Assert.All(owners.Value.Where(owner => !owner.Active), owner => Assert.Empty(owner.OwnedSpans));
+        NativeBattleTextureCopyHistory.Validate(owners);
+    }
+
+    [Fact]
     public void Small_rectangles_do_not_receive_the_edge_retention_exception()
     {
         var owners = Upload(null, "small.tim", 64, 256, 8, 8);

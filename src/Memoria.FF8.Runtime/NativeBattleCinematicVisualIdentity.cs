@@ -25,7 +25,7 @@ internal static class NativeBattleCinematicVisualIdentity
         {
             return primitive;
         }
-        System.Numerics.Vector3[] vertices = new System.Numerics.Vector3[corners];
+        Span<System.Numerics.Vector3> vertices = stackalloc System.Numerics.Vector3[corners];
         for (int corner = 0; corner < corners; corner++)
         {
             int index = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(face.Slice(indices + corner * 2)) / 8;

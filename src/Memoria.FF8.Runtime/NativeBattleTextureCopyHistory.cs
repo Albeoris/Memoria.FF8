@@ -295,8 +295,14 @@ public static class NativeBattleTextureCopyHistory
         try
         {
             Array.Fill(words, -1, 0, WordCount);
-            foreach (NativeBattleTextureRegistration owner in owners)
+            Dictionary<int, int> activeOwners = new(owners.Count);
+            for (int index = 0; index < owners.Count; index++)
             {
+                NativeBattleTextureRegistration owner = owners[index];
+                if (owner.Active)
+                {
+                    activeOwners.Add(owner.OwnerId, index);
+                }
                 foreach (NativeBattleTextureOwnedSpan span in owner.OwnedSpans)
                 {
                     Fill(span, owner.OwnerId);
@@ -316,20 +322,23 @@ public static class NativeBattleTextureCopyHistory
             Dictionary<int, ImmutableArray<NativeBattleTextureOwnedSpan>.Builder> paletteSpans = [];
             for (int row = 0; row < 512; row++)
             {
+                ReadOnlySpan<int> remaining = words.AsSpan(row * 1024, 1024);
                 int column = 0;
-                while (column < 1024)
+                while (!remaining.IsEmpty)
                 {
-                    int id = words[row * 1024 + column];
-                    int start = column++;
-                    while (column < 1024 && words[row * 1024 + column] == id)
+                    int id = remaining[0];
+                    int length = remaining.IndexOfAnyExcept(id);
+                    if (length < 0)
                     {
-                        column++;
+                        length = remaining.Length;
                     }
                     if (id >= 0)
                     {
                         bool isPalette = (id & PaletteFlag) != 0;
-                        AddSpan(isPalette ? paletteSpans : pixelSpans, id & ~PaletteFlag, new(start, row, column - start, 1));
+                        AddSpan(isPalette ? paletteSpans : pixelSpans, id & ~PaletteFlag, new(column, row, length, 1));
                     }
+                    remaining = remaining[length..];
+                    column += length;
                 }
             }
             var result = ImmutableArray.CreateBuilder<NativeBattleTextureRegistration>();
@@ -378,14 +387,14 @@ public static class NativeBattleTextureCopyHistory
                     {
                         int index = row * 1024 + column;
                         int previousId = words[index];
-                        int previous = previousId < 0 || (previousId & PaletteFlag) != 0 ? -1 : owners.FindIndex(owner => owner.Active && owner.OwnerId == previousId);
-                        if (previous >= 0)
+                        if (previousId >= 0 && (previousId & PaletteFlag) == 0 && activeOwners.TryGetValue(previousId, out int previous))
                         {
                             NativeBattleTextureRegistration old = owners[previous];
                             // The loader retains metadata for uploads starting on the old rectangle's final word column or row.
                             bool retainedEdge = old.WidthWords >= 10 && rectangle.X + 1 == old.X + old.WidthWords || old.Height >= 10 && rectangle.Y + 1 == old.Y + old.Height;
                             if (!retainedEdge)
                             {
+                                activeOwners.Remove(previousId);
                                 owners[previous] = old with { Active = false, OwnedSpans = [] };
                                 Fill(new(old.X, old.Y, old.WidthWords, old.Height), -1);
                             }

@@ -19,7 +19,8 @@ public static class NativeBattleScriptedNormalColor
         light.CopyRotation(lightWords);
         Span<short> colorWords = stackalloc short[9];
         color.CopyRotation(colorWords);
-        return TransformCore(lightWords, colorWords, back.Red, back.Green, back.Blue, normal, material, registers, registers.NormalInput, registers.NormalInputKnown);
+        ColorResult result = TransformCore(lightWords, colorWords, back.Red, back.Green, back.Blue, normal, material);
+        return result.Publish(registers.Rgb[1], registers.Rgb[2], registers.NormalInput, registers.NormalInputKnown, material, result.Flags);
     }
 
     internal static PreparedLighting Prepare(NativeBattleScriptedLightingMemory lighting)
@@ -41,10 +42,24 @@ public static class NativeBattleScriptedNormalColor
         {
             throw new InvalidDataException("Native normal color input requires both actual packed V0 DWORDs.");
         }
-        return TransformCore(lighting.Light.AsSpan(), lighting.Color.AsSpan(), lighting.Red, lighting.Green, lighting.Blue, normal, material, registers, normalInput, null);
+        ColorResult result = Transform(lighting, normal, material);
+        return result.Publish(registers.Rgb[1], registers.Rgb[2], normalInput, null, material, result.Flags);
     }
 
-    private static NativeBattleScriptedColorRegisters TransformCore(ReadOnlySpan<short> lightWords, ReadOnlySpan<short> colorWords, int red, int green, int blue, NativeBattleVector normal, uint material, NativeBattleScriptedColorRegisters registers, ImmutableArray<byte>? normalInput, ImmutableArray<bool>? normalInputKnown)
+    internal static ColorResult Transform(PreparedLighting lighting, NativeBattleVector normal, uint material)
+    {
+        return TransformCore(lighting.Light.AsSpan(), lighting.Color.AsSpan(), lighting.Red, lighting.Green, lighting.Blue, normal, material);
+    }
+
+    internal readonly record struct ColorResult(int Mac1, int Mac2, int Mac3, int Ir1, int Ir2, int Ir3, uint Rgb, uint Flags)
+    {
+        internal NativeBattleScriptedColorRegisters Publish(uint? rgb0, uint? rgb1, ImmutableArray<byte>? normalInput, ImmutableArray<bool>? normalInputKnown, uint material, uint flags)
+        {
+            return new([Mac1, Mac2, Mac3], [Ir1, Ir2, Ir3], [rgb0, rgb1, Rgb], flags) { NormalInput = normalInput, NormalInputKnown = normalInputKnown, Material = material };
+        }
+    }
+
+    private static ColorResult TransformCore(ReadOnlySpan<short> lightWords, ReadOnlySpan<short> colorWords, int red, int green, int blue, NativeBattleVector normal, uint material)
     {
         Span<float> lit = stackalloc float[3];
         for (int row = 0; row < 3; row++)
@@ -81,6 +96,6 @@ public static class NativeBattleScriptedNormalColor
             }
             output |= (uint)Math.Clamp(rgb, 0, 255) << (channel * 8);
         }
-        return new([mac[0], mac[1], mac[2]], [ir[0], ir[1], ir[2]], [registers.Rgb[1], registers.Rgb[2], output], flags) { NormalInput = normalInput, NormalInputKnown = normalInputKnown, Material = material };
+        return new(mac[0], mac[1], mac[2], ir[0], ir[1], ir[2], output, flags);
     }
 }

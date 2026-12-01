@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -69,25 +70,33 @@ public static class NativeBattleScriptedMeshPackets
                 frame = frame.WriteTemporaryDword(0xF0, 0);
             }
         }
+        NativeBattleScriptedNormalColor.PreparedLighting? preparedLighting = null;
+        NativeBattleScriptedNormalColor.ColorResult lastShade = default;
+        uint? rgb0 = null;
+        uint? rgb1 = null;
+        uint materialRegister = 0;
+        bool clipAfterShade = false;
         if (group.Type is 7 or 9 or 17)
         {
             NativeBattleWaterMeshResult reused = NativeBattleWaterMeshPackets.EmitSelected(frame, group, projectedRecords, depths, outputPointer, resolveActualOtBucket, Shade, depthScale, Clip, pilotWorldVertices, pilotIdentity);
-            return new(reused.Frame, reused.Packets, lighting, registers) { Geometry = geometry };
+            return new(reused.Frame, reused.Packets, lighting, PublishColors()) { Geometry = geometry };
         }
         if (group.Type is 6 or 16)
         {
             frame = frame.WriteTemporaryDword(0xF0, 0);
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
+        Span<uint> screens = stackalloc uint[4];
+        Span<int> rawDepth = stackalloc int[4];
+        rawDepth.Clear();
         int allocated = 0;
         for (int faceIndex = 0; faceIndex < group.Count; faceIndex++)
         {
-            byte[] face = group.Faces.AsSpan().Slice(faceIndex * stride, stride).ToArray();
+            ReadOnlySpan<byte> face = group.Faces.AsSpan().Slice(faceIndex * stride, stride);
             byte[] data = new byte[length];
             NativeBattleGfPacketByteState[] mask = new NativeBattleGfPacketByteState[length];
-            uint[] screens = new uint[corners];
-            uint[] depthAndClip = new uint[corners];
-            int[] rawDepth = new int[4];
+            uint clip = 0;
+            uint sum = 0;
             for (int corner = 0; corner < corners; corner++)
             {
                 int offset = Word(face, indices + 2 * corner);
@@ -96,14 +105,16 @@ public static class NativeBattleScriptedMeshPackets
                     throw new InvalidDataException("Native cinematic face leaves its actual projected vertex or depth records.");
                 }
                 screens[corner] = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset));
-                depthAndClip[corner] = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset + 4));
+                uint depthAndClip = BinaryPrimitives.ReadUInt32LittleEndian(projectedRecords.AsSpan().Slice(offset + 4));
+                clip |= depthAndClip;
+                sum = unchecked(sum + depthAndClip);
                 double scaledDepth = unchecked((ushort)depths[offset / 8]) * (double)depthScale;
                 //These writers use55AD90's signed64-bit truncation and consume its low DWORD.
                 rawDepth[corner] = group.Type is 6 or 8 or 16 or 18 or 19 ? unchecked((int)(long)scaledDepth) : NativePrecision53.RoundInteger(scaledDepth);
                 StoreDword(group.Type is 6 or 16 ? 16 + corner * 4 : group.Type == 19 ? 8 + corner * 12 : 8 + corner * 8, screens[corner]);
             }
             bool reject = (frame.ReadTemporaryDword(0x90) & 0x10) == 0 && Clip(screens[0], screens[1], screens[2]) < 0;
-            reject |= ((depthAndClip.Aggregate(0u, (value, next) => value | next) >> 16) & 0x46) != 0;
+            reject |= ((clip >> 16) & 0x46) != 0;
             NativeBattleGeometryPrimitive? primitive = null;
             int bucket = 0;
             if (!reject)
@@ -116,10 +127,10 @@ public static class NativeBattleScriptedMeshPackets
                     uint shape = frame.ReadTemporaryDword(0x68);
                     NativeBattleScriptedMeshPreparation.RequireShape(shape, shapeExtent, normal, 8);
                     byte[] raw = frame.Arena.Read(NativeBattleWaterExecutionFields.ArenaOffset(normal, 8), 8);
-                    registers = registers with { NormalInput = raw.ToImmutableArray(), NormalInputKnown = null };
+                    registers = registers with { NormalInput = ImmutableCollectionsMarshal.AsImmutableArray(raw), NormalInputKnown = null };
                     for (int corner = 0; corner < corners; corner++)
                     {
-                        uint material = BinaryPrimitives.ReadUInt32LittleEndian(face.AsSpan(corner * 4)) | (group.Type == 2 ? 0x32000000u : 0x3A000000u);
+                        uint material = BinaryPrimitives.ReadUInt32LittleEndian(face.Slice(corner * 4)) | (group.Type == 2 ? 0x32000000u : 0x3A000000u);
                         StoreDword(4 + corner * 8, Shade(material));
                     }
                 }
@@ -137,7 +148,7 @@ public static class NativeBattleScriptedMeshPackets
                     int colorCount = group.Type == 19 ? 4 : 1;
                     for (int corner = 0; corner < colorCount; corner++)
                     {
-                        uint material = BinaryPrimitives.ReadUInt32LittleEndian(face.AsSpan(corner * 4));
+                        uint material = BinaryPrimitives.ReadUInt32LittleEndian(face.Slice(corner * 4));
                         if (corner == 0)
                         {
                             material |= code | semi;
@@ -155,13 +166,12 @@ public static class NativeBattleScriptedMeshPackets
                     StoreWord(14, unchecked((ushort)(Word(face, metadata) + frame.ReadTemporaryDword(0x54))));
                     StoreWord(group.Type == 19 ? 26 : 22, unchecked((ushort)(Word(face, metadata + 2) | frame.ReadTemporaryDword(0x50))));
                 }
-                uint sum = depthAndClip.Aggregate(0u, (value, next) => unchecked(value + next));
                 uint offset = corners == 3 ? ((sum & 0xFFFF) / 3) & 0x3FFC : (sum >> 2) & 0x3FFC;
                 bucket = resolveActualOtBucket(unchecked(frame.ReadTemporaryDword(0x5C) + offset));
-                primitive = new(bucket, Words(data), rawDepth.ToImmutableArray());
+                primitive = new(bucket, NativeBattleWaterMeshPackets.ReadPacketWords(data), ImmutableArray.Create((ReadOnlySpan<int>)rawDepth));
                 primitive = NativeBattleCinematicVisualIdentity.Capture(primitive, pilotWorldVertices, pilotIdentity, face, indices, corners, faceIndex, depthScale);
             }
-            attempts.Add(new(allocated, data.ToImmutableArray(), mask.ToImmutableArray(), primitive));
+            attempts.Add(new(allocated, ImmutableCollectionsMarshal.AsImmutableArray(data), ImmutableCollectionsMarshal.AsImmutableArray(mask), primitive));
             if (primitive is not null)
             {
                 allocated = checked(allocated + length);
@@ -170,8 +180,8 @@ public static class NativeBattleScriptedMeshPackets
                     byte[] mode = new byte[12];
                     BinaryPrimitives.WriteUInt32LittleEndian(mode, 0x02000000);
                     BinaryPrimitives.WriteUInt32LittleEndian(mode.AsSpan(4), frame.ReadTemporaryDword(0x50));
-                    NativeBattleGeometryPrimitive modePrimitive = new(bucket, Words(mode), rawDepth.ToImmutableArray());
-                    attempts.Add(new(allocated, mode.ToImmutableArray(), Enumerable.Repeat(NativeBattleGfPacketByteState.Known, 12).ToImmutableArray(), modePrimitive));
+                    NativeBattleGeometryPrimitive modePrimitive = new(bucket, NativeBattleWaterMeshPackets.ReadPacketWords(mode), primitive.VertexPayload4);
+                    attempts.Add(new(allocated, ImmutableCollectionsMarshal.AsImmutableArray(mode), ModeWriteMask, modePrimitive));
                     allocated += 12;
                 }
             }
@@ -189,24 +199,48 @@ public static class NativeBattleScriptedMeshPackets
             }
         }
         frame = frame.WriteTemporaryDword(0x60, unchecked(outputPointer + (uint)allocated));
-        return new(frame, new(attempts.ToImmutable(), allocated), lighting, registers) { Geometry = geometry };
+        return new(frame, new(attempts.ToImmutable(), allocated), lighting, PublishColors()) { Geometry = geometry };
 
         int Clip(uint first, uint second, uint third)
         {
             NativeBattleGeometryRegisterStep step = NativeBattleGeometry.Clip45EE10(new(geometry with { Sxy = [first, second, third] }, registers));
             geometry = step.Geometry;
             registers = step.Colors;
+            clipAfterShade = true;
             return unchecked((int)geometry.Mac0!.Value);
         }
 
         uint Shade(uint material)
         {
             ImmutableArray<byte> input = registers.NormalInput ?? throw new NotSupportedException("Native cinematic material requires its actual current packed normal input.");
-            registers = NativeBattleScriptedNormalColor.Transform4601B0(lighting, NativeBattleScriptedMeshPreparation.Vector(input.AsSpan()), material, registers);
-            return registers.Rgb[2] ?? throw new NotSupportedException("Native cinematic material shader did not publish RGB2.");
+            if (preparedLighting is null)
+            {
+                lighting.Validate();
+                registers.Validate();
+                preparedLighting = NativeBattleScriptedNormalColor.Prepare(lighting);
+                rgb0 = registers.Rgb[1];
+                rgb1 = registers.Rgb[2];
+            }
+            else
+            {
+                rgb0 = rgb1;
+                rgb1 = lastShade.Rgb;
+            }
+            lastShade = NativeBattleScriptedNormalColor.Transform(preparedLighting, NativeBattleScriptedMeshPreparation.Vector(input.AsSpan()), material);
+            materialRegister = material;
+            clipAfterShade = false;
+            return lastShade.Rgb;
+        }
+
+        NativeBattleScriptedColorRegisters PublishColors()
+        {
+            // NCLIP updates FLAG independently of the most recent shade. Preserve the final
+            // FLAG and the last two RGB inputs even when the tail of the group is culled.
+            return preparedLighting is null ? registers : lastShade.Publish(rgb0, rgb1, registers.NormalInput, registers.NormalInputKnown, materialRegister, clipAfterShade ? 0u : lastShade.Flags);
         }
     }
 
-    private static ushort Word(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
-    private static ImmutableArray<uint> Words(byte[] bytes) => Enumerable.Range(0, bytes.Length / 4).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(index * 4))).ToImmutableArray();
+    private static readonly ImmutableArray<NativeBattleGfPacketByteState> ModeWriteMask = Enumerable.Repeat(NativeBattleGfPacketByteState.Known, 12).ToImmutableArray();
+
+    private static ushort Word(ReadOnlySpan<byte> bytes, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(bytes.Slice(offset));
 }

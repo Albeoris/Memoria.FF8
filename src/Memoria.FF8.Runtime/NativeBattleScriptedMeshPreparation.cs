@@ -96,10 +96,11 @@ public static class NativeBattleScriptedMeshPreparation
         System.Numerics.Vector3[]? pilotVertices = pilotIdentity is null ? null : new System.Numerics.Vector3[vertices];
         NativeBattleActionMatrix projectionMatrix = NativeBattleGeometry.CaptureMatrix(step.Geometry);
         NativeBattleGeometry.LoadedVector0ProjectionAccumulator projectedVertices = new(step, projectionMatrix);
+        Span<byte> record = stackalloc byte[8];
         for (int index = 0; index < vertices; index++)
         {
-            byte[] raw = frame.Arena.Read(ArenaOffset(unchecked(source + (uint)(index * 8)), 6), 6);
-            NativeBattleVector point = Vector(raw);
+            frame.Arena.ReadInto(ArenaOffset(unchecked(source + (uint)(index * 8)), 6), record[..6]);
+            NativeBattleVector point = Vector(record);
             if (scaled)
             {
                 point = new(unchecked((short)(unchecked(point.X * scaleX) >> 12)), unchecked((short)(unchecked(point.Y * scaleY) >> 12)), unchecked((short)(unchecked(point.Z * scaleZ) >> 12)));
@@ -114,7 +115,6 @@ public static class NativeBattleScriptedMeshPreparation
             uint mode = frame.ReadTemporaryDword(0x90) & 0x60;
             int bias = unchecked((int)frame.ReadTemporaryDword(0x94));
             int bucket = mode == 0 ? projected.Depth >> 2 : (mode & 0x20) != 0 ? bias : unchecked((projected.Depth >> 2) + bias);
-            byte[] record = new byte[8];
             BinaryPrimitives.WriteUInt32LittleEndian(record, projected.Screen);
             uint shiftedFlags = unchecked(projected.Flags << 4);
             if (alternate)
@@ -124,19 +124,22 @@ public static class NativeBattleScriptedMeshPreparation
                 ushort clipBits = (ushort)((projected.Flags & 0x20000) != 0 ? 0x10 : 0);
                 clipBits |= (ushort)(x < 0 ? 8 : x >= 2560 ? 2 : 0);
                 clipBits |= (ushort)(y < 0 ? 4 : y >= 1792 ? 1 : 0);
-                BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(6), clipBits);
+                BinaryPrimitives.WriteUInt16LittleEndian(record[6..], clipBits);
             }
             else
             {
-                BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(4), shiftedFlags);
+                BinaryPrimitives.WriteUInt32LittleEndian(record[4..], shiftedFlags);
             }
             if (scaled)
             {
                 scaleX = unchecked((int)shiftedFlags);
             }
-            BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(4), unchecked((ushort)bucket));
-            frame.Arena.Write(ArenaOffset(unchecked(work + (uint)(index * 8)), 8), record).Write(ArenaOffset(unchecked(cueWork + (uint)(index * 8)), 4), BitConverter.GetBytes(cue));
-            depthOwner = depthOwner.Write(index * 4, BitConverter.GetBytes((uint)projected.Depth));
+            BinaryPrimitives.WriteUInt16LittleEndian(record[4..], unchecked((ushort)bucket));
+            NativeBattleEffectArena output = frame.Arena.Write(ArenaOffset(unchecked(work + (uint)(index * 8)), 8), record);
+            BinaryPrimitives.WriteUInt32LittleEndian(record, cue);
+            output.Write(ArenaOffset(unchecked(cueWork + (uint)(index * 8)), 4), record[..4]);
+            BinaryPrimitives.WriteUInt32LittleEndian(record, (uint)projected.Depth);
+            depthOwner = depthOwner.Write(index * 4, record[..4]);
         }
         step = projectedVertices.Publish();
         registers = step.Colors;
@@ -166,7 +169,8 @@ public static class NativeBattleScriptedMeshPreparation
                 }
                 registers = NativeBattleScriptedNormalColor.Transform4601B0(normalLighting, Vector(raw), material, registers, normalInput);
                 uint color = registers.Rgb[2] ?? throw new NotSupportedException("Native cinematic normal shader did not publish RGB2.");
-                frame.Arena.Write(ArenaOffset(unchecked(normalWork + (uint)(index * 8)), 4), BitConverter.GetBytes(color));
+                BinaryPrimitives.WriteUInt32LittleEndian(record, color);
+                frame.Arena.Write(ArenaOffset(unchecked(normalWork + (uint)(index * 8)), 4), record[..4]);
             }
         }
         if (arenaTransaction is not null)
@@ -177,9 +181,9 @@ public static class NativeBattleScriptedMeshPreparation
         {
             depthOwner = depthTransaction.Freeze();
         }
-        return new(frame, depthOwner, lighting, registers) { DepthScaleBits1877DA8 = depthScaleBits, Geometry = step.Geometry, PilotVertices = pilotVertices?.ToImmutableArray() ?? default, PilotIdentity = pilotIdentity, PilotFocalOverride = prepared.PilotFocalOverride };
+        return new(frame, depthOwner, lighting, registers) { DepthScaleBits1877DA8 = depthScaleBits, Geometry = step.Geometry, PilotVertices = ImmutableCollectionsMarshal.AsImmutableArray(pilotVertices), PilotIdentity = pilotIdentity, PilotFocalOverride = prepared.PilotFocalOverride };
 
-        uint Dword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(address, 4), 4));
+        uint Dword(uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
     }
 
     internal static NativeBattleWaterExecutionFrame ApplyLocalClip(NativeBattleWaterExecutionFrame frame, NativeBattleMeshLocalClip clip, int vertices)
@@ -215,19 +219,26 @@ public static class NativeBattleScriptedMeshPreparation
         NativeBattleScriptedColorRegisters registers = projected.Registers;
         NativeBattleGeometryRegisters geometry = projected.Geometry ?? throw new NotSupportedException("Native mesh submission requires its current geometry registers.");
         uint shape = frame.ReadTemporaryDword(0x68);
-        int count = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(shape + 0x18, 4), 4)));
+        int count = frame.Arena.ReadInt32(ArenaOffset(shape + 0x18, 4));
         uint work = frame.ReadTemporaryDword(0x7C);
-        ImmutableArray<byte> records = frame.Arena.Read(ArenaOffset(work, checked(count * 8)), count * 8).ToImmutableArray();
-        ImmutableArray<uint> depths = Enumerable.Range(0, count).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(projected.DepthOwner.Read(index * 4, 4))).ToImmutableArray();
+        int recordBytes = checked(count * 8);
+        ImmutableArray<byte> records = ImmutableCollectionsMarshal.AsImmutableArray(frame.Arena.Read(ArenaOffset(work, recordBytes), recordBytes));
+        uint[] depthRecords = new uint[count];
+        for (int index = 0; index < depthRecords.Length; index++)
+        {
+            depthRecords[index] = projected.DepthOwner.ReadUInt32(index * 4);
+        }
+        ImmutableArray<uint> depths = ImmutableCollectionsMarshal.AsImmutableArray(depthRecords);
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
         uint cursor = frame.ReadTemporaryDword(0x6C);
+        Span<byte> header = stackalloc byte[4];
         while (true)
         {
             RequireShape(shape, shapeExtent, cursor, 4);
-            byte[] header = frame.Arena.Read(ArenaOffset(cursor, 4), 4);
+            frame.Arena.ReadInto(ArenaOffset(cursor, 4), header);
             short type = BinaryPrimitives.ReadInt16LittleEndian(header);
-            short faces = BinaryPrimitives.ReadInt16LittleEndian(header.AsSpan(2));
+            short faces = BinaryPrimitives.ReadInt16LittleEndian(header[2..]);
             if (faces == -1)
             {
                 break;
@@ -265,7 +276,7 @@ public static class NativeBattleScriptedMeshPreparation
             uint next = unchecked(cursor + (uint)(faces * stride));
             RequireShape(shape, shapeExtent, cursor, checked(faces * stride));
             frame = frame.WriteTemporaryDword(0x70, unchecked((uint)(int)faces)).WriteTemporaryDword(0x6C, cursor).WriteTemporaryDword(0x58, next);
-            NativeBattleWaterMeshGroup group = new(type, faces, frame.Arena.Read(ArenaOffset(cursor, faces * stride), faces * stride).ToImmutableArray());
+            NativeBattleWaterMeshGroup group = new(type, faces, ImmutableCollectionsMarshal.AsImmutableArray(frame.Arena.Read(ArenaOffset(cursor, faces * stride), faces * stride)));
             NativeBattleScriptedMeshSubmission result = NativeBattleScriptedMeshPackets.EmitSelected(frame, group, handler, shapeExtent, records, depths, frame.ReadTemporaryDword(0x60), lighting, registers, resolveActualOtBucket, geometry, BitConverter.UInt32BitsToSingle(projected.DepthScaleBits1877DA8), projected.PilotVertices.IsDefault ? null : projected.PilotVertices, projected.PilotIdentity is { } identity ? identity with { Primitive = unchecked(identity.Primitive * 65537 + (int)cursor) } : null);
             foreach (NativeBattleGfGeometryAttempt attempt in result.Packets.Attempts)
             {

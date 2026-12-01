@@ -128,11 +128,7 @@ public sealed class NativeBattleIfritContactCommandTests
     [InlineData(true)]
     public void Empty_saved_selection_uses_the_live_slot_and_explicit_saved_selection_does_not(bool saved)
     {
-        NativeBattleWaterExecutionFrame frame = Fixture(0x1022, bindSlot: !saved);
-        if (saved)
-        {
-            frame = WithSavedActors(frame, 3);
-        }
+        NativeBattleWaterExecutionFrame frame = WithSavedActors(Fixture(0x1022, bindSlot: !saved), saved ? [3] : []);
         int applied = 0;
         NativeBattleWaterExecutionFrame result = NativeBattleIfritContactCommand.ExecuteSavedActors(frame, Services(Packets(4)) with
         {
@@ -170,7 +166,9 @@ public sealed class NativeBattleIfritContactCommandTests
     public void Zero_contacts_still_validate_the_selected_slot_owner_in_non_all_mode()
     {
         NativeBattleWaterExecutionFrame frame = Fixture(0x1022, bindSlot: false);
-        Assert.Throws<InvalidDataException>(() => NativeBattleIfritContactCommand.ExecuteSavedActors(frame, Services(Packets())));
+        Assert.Throws<NotSupportedException>(() => NativeBattleIfritContactCommand.ExecuteSavedActors(frame, Services(Packets())));
+        NativeBattleWaterExecutionFrame empty = WithSavedActors(frame);
+        Assert.Throws<InvalidDataException>(() => NativeBattleIfritContactCommand.ExecuteSavedActors(empty, Services(Packets())));
     }
 
     [Fact]

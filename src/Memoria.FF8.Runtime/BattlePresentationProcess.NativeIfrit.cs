@@ -912,7 +912,31 @@ public sealed partial class BattlePresentationProcess
             {
                 graphics = graphics with { PrimitiveFrame = primitive with { Pending = ordering.View } };
             }
-            NativeBattleWaterExecutionFrame drawn = NativeBattleCinematicDraw.Run(profile, current, PrepareLighting, (frame, kind) =>
+            NativeBattleEffectMemory beforeDraw = RequireWaterMemory();
+            using NativeBattleCommonPacketTransaction? common = beforeDraw.PrimitiveProcess is { CommonTransaction: null } process ? new(process) : null;
+            if (common is not null)
+            {
+                NativeEffectMemory = beforeDraw with { PrimitiveProcess = common.View };
+            }
+            NativeBattleWaterExecutionFrame drawn;
+            try
+            {
+                drawn = NativeBattleCinematicDraw.Run(profile, current, PrepareLighting, DrawSlot, budget);
+            }
+            finally
+            {
+                if (common is not null && NativeEffectMemory is { PrimitiveProcess: { } published } memory && ReferenceEquals(published.CommonTransaction, common))
+                {
+                    NativeEffectMemory = memory with { PrimitiveProcess = common.Freeze(published) };
+                }
+            }
+            if (ordering is not null)
+            {
+                graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = ordering.Freeze() } };
+            }
+            return drawn;
+
+            NativeBattleWaterExecutionFrame DrawSlot(NativeBattleWaterExecutionFrame frame, byte kind)
             {
                 uint selectedDrawHandler = NativeBattleCinematicDispatch.RequireSlot(profile.Effect, "draw_table", kind, BinaryPrimitives.ReadUInt32LittleEndian(resources.ReadStatic(checked(profile.DrawTable + 4u * kind), 4)));
                 if (selectedDrawHandler == 0xA2D000)
@@ -1234,12 +1258,7 @@ public sealed partial class BattlePresentationProcess
                     return drawn.Frame;
                 }
                 return kind == 0x26 ? frame : throw new NotSupportedException($"Native cinematic draw{kind:X2} requires its selected lit geometry contract.");
-            }, budget);
-            if (ordering is not null)
-            {
-                graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame! with { Pending = ordering.Freeze() } };
             }
-            return drawn;
         }
 
         uint ResolveCurrentNode(NativeBattleWaterExecutionFrame frame, short selector)

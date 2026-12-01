@@ -26,7 +26,7 @@ public static partial class NativeBattleCinematicModel
         return Render(frame, model, projection, colors, resolveOrderingTable, pilotIdentity, null);
     }
 
-    internal static NativeBattleCinematicModelDraw Render(NativeBattleWaterExecutionFrame frame, uint model, NativeBattleCameraProjection projection, NativeBattleSummonColors colors, Func<uint, int> resolveOrderingTable, NativeBattlePilotVisualIdentity? pilotIdentity, ReadOnlyMemory<byte>? selectedBody)
+    internal static NativeBattleCinematicModelDraw Render(NativeBattleWaterExecutionFrame frame, uint model, NativeBattleCameraProjection projection, NativeBattleSummonColors colors, Func<uint, int> resolveOrderingTable, NativeBattlePilotVisualIdentity? pilotIdentity, ReadOnlyMemory<byte>? selectedBody, NativeBattleCinematicGeometryCache? geometryCache = null)
     {
         uint table = Dword(unchecked(model + 0x14));
         uint skeleton = Dword(table);
@@ -45,21 +45,10 @@ public static partial class NativeBattleCinematicModel
         {
             return new(frame, 0, new([], 0));
         }
-        int boneCount = frame.Arena.Read(ArenaOffset(skeleton, 1), 1)[0];
-        ImmutableArray<ushort> counts = default;
-        int facePayload = 0;
-        int sourceEnd = 0;
-        ImmutableArray<NativeBattleRawMesh> meshes = NativeBattleRawGeometryReader.Read((offset, length) => selectedBody is { } body ? body.Span.Slice(offset, length).ToArray() : frame.Arena.Read(ArenaOffset(unchecked(geometry + (uint)offset), length), length), boneCount, (_, actualCounts, payload, end) =>
-        {
-            counts = actualCounts;
-            facePayload = payload;
-            sourceEnd = end;
-        });
-        if (counts.IsDefault || counts[2] != 0 || counts[3] != 0)
-        {
-            throw new NotSupportedException("Native cinematic embedded colored geometry groups require their selected rendering contract.");
-        }
-        NativeBattleRawMesh mesh = meshes[0];
+        int boneCount = frame.Arena.ReadByte(ArenaOffset(skeleton, 1));
+        NativeBattleCinematicGeometry decoded = geometryCache is null ? NativeBattleCinematicGeometryCache.Decode(ReadGeometry, boneCount) : geometryCache.Read(geometry, boneCount, ReadGeometry);
+        NativeBattleRawMesh mesh = decoded.Mesh;
+        int sourceEnd = decoded.End;
         int length = checked(mesh.Vertices.Length * 8);
         uint work = Dword(unchecked(model + 0x44));
         int workOffset = ArenaOffset(work, length);
@@ -85,13 +74,25 @@ public static partial class NativeBattleCinematicModel
         byte[] header = new byte[8];
         for (int index = 0; index < 4; index++)
         {
-            BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(index * 2), counts[index]);
+            BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(index * 2), decoded.Counts[index]);
         }
-        arena = arena.Write(ArenaOffset(unchecked(model + 0x48), 8), header).Write(ArenaOffset(unchecked(model + 0x40), 4), BitConverter.GetBytes(unchecked(geometry + (uint)facePayload)));
+        arena = arena.Write(ArenaOffset(unchecked(model + 0x48), 8), header).Write(ArenaOffset(unchecked(model + 0x40), 4), BitConverter.GetBytes(unchecked(geometry + (uint)decoded.Faces)));
         return new(frame with { Arena = arena }, length, draw.Packets) { SourceCursor = unchecked(geometry + (uint)sourceEnd) };
 
-        uint Dword(uint address) => BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(address, 4), 4));
-        short Word(uint address) => BinaryPrimitives.ReadInt16LittleEndian(frame.Arena.Read(ArenaOffset(address, 2), 2));
+        uint Dword(uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
+        short Word(uint address) => frame.Arena.ReadInt16(ArenaOffset(address, 2));
+
+        void ReadGeometry(int offset, Span<byte> destination)
+        {
+            if (selectedBody is { } body)
+            {
+                body.Span.Slice(offset, destination.Length).CopyTo(destination);
+            }
+            else
+            {
+                frame.Arena.ReadInto(ArenaOffset(unchecked(geometry + (uint)offset), destination.Length), destination);
+            }
+        }
     }
 
     private static bool Overlaps(uint first, int firstLength, uint second, int secondLength) => (long)first < (long)second + secondLength && (long)second < (long)first + firstLength;

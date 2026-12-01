@@ -55,6 +55,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         int enemy = -1;
         uint previousHitPoints = 0;
         long acknowledged = 0;
+        long targetClickAt = 0;
         long readyAt = 0;
         long lastNativeTick = -1;
         long lastNativeAdvance = 0;
@@ -148,6 +149,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                         enemy = selected.Slot;
                         previousHitPoints = battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints;
                         Click(target.Bounds);
+                        targetClickAt = end;
                         next = Stage.Dispatch;
                     }
                     break;
@@ -166,9 +168,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     }
                     break;
                 case Stage.Preparation when battle.Action is { } action && action.Command.ActorSlot == owner && action.Command.Argument == ability:
+                    TestContext.Current.TestOutputHelper!.WriteLine($"Target click to live action: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
                     next = Stage.Contact;
                     break;
                 case Stage.Contact when battle.LastHit is { } hit && hit.Source == owner && hit.AttackId == ability && (hit.Target == enemy || battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints != previousHitPoints):
+                    TestContext.Current.TestOutputHelper!.WriteLine($"Target click to first hit: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
                     next = Stage.Done;
                     game.ExitGame();
                     break;
@@ -192,7 +196,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
             double[] times = group.Select(sample => sample.Interval).Order().ToArray();
             double Percentile(double fraction) => times[(int)Math.Ceiling(times.Length * fraction) - 1];
             TestContext.Current.TestOutputHelper!.WriteLine($"{group.Key}: {times.Length} presents, median {1000 / Percentile(0.5):F2} FPS, p95/p99/max {Percentile(0.95):F2}/{Percentile(0.99):F2}/{times[^1]:F2} ms.");
-            if (group.Key is Stage.Menu or Stage.Contact && times.Length >= fps / 2)
+            if (group.Key is Stage.Menu or Stage.Dispatch or Stage.Preparation or Stage.Contact && times.Length >= fps / 2)
             {
                 double medianFps = 1000 / Percentile(0.5);
                 Assert.True(medianFps >= fps * 11d / 12d, $"{group.Key} median fell to {medianFps:F2} FPS at a {fps} FPS cap.");
