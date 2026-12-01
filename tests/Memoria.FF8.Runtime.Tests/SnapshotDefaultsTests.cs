@@ -164,13 +164,15 @@ public sealed class SnapshotDefaultsTests
         }, BattleAtbMode.Normal);
         JsonObject snapshot = ColdSnapshot();
         snapshot["Battle"] = JsonSerializer.SerializeToNode(battle.Capture(), Options);
-        snapshot["NativeBattleMemory"]!["EffectMemory"]!.AsObject().Remove("Shiva");
-        snapshot["Battle"]!["NativeEffectMemory"]!.AsObject().Remove("Shiva");
+        JsonObject savedProcessMemory = snapshot["NativeBattleMemory"]!["EffectMemory"]!.AsObject();
+        JsonObject savedBattleEntryMemory = snapshot["Battle"]!["Definition"]!["NativeRetainedMemory"]!["EffectMemory"]!.AsObject();
+        Assert.True(savedProcessMemory.Remove("Shiva"));
+        Assert.True(savedBattleEntryMemory.Remove("Shiva"));
 
         GameState restored = Deserialize(snapshot);
 
         Assert.Null(restored.NativeBattleMemory!.EffectMemory!.Shiva);
-        Assert.Null(restored.Battle!.ReadFixturePresentation().NativeEffectMemory!.Shiva);
+        Assert.Null(restored.Battle!.Definition.NativeRetainedMemory!.EffectMemory!.Shiva);
     }
 
     [Theory]
