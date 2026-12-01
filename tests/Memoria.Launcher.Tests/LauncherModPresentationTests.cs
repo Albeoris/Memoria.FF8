@@ -28,7 +28,7 @@ public sealed class LauncherModPresentationTests(LauncherHeadlessFixture fixture
     {
         await fixture.Session.Dispatch(async () =>
         {
-            string root = Path.Combine(Path.GetTempPath(), "launcher-live-mod-" + Guid.NewGuid().ToString("N"));
+            string root = DistributionPaths.GetFullPath(Path.Combine(Path.GetTempPath(), "launcher-live-mod-" + Guid.NewGuid().ToString("N")));
             string modsRoot = Path.Combine(root, "Mods");
             Directory.CreateDirectory(root);
             ProcessStartInfo start = new(OperatingSystem.IsWindows() ? "ping.exe" : "/bin/sleep") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
