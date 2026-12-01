@@ -85,6 +85,8 @@ if [ "$platform" = Darwin ]; then
 fi
 cd "$destination"
 if [ -f Data/Desktop/install-desktop.sh ]; then
-    sh Data/Desktop/install-desktop.sh
+    if ! sh Data/Desktop/install-desktop.sh; then
+        printf '%s\n' 'Could not register the desktop entry. Opening the launcher from the installed package.' >&2
+    fi
 fi
-exec ./Memoria.Launcher
+exec ./Memoria.Launcher "$@"

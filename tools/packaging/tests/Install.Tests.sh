@@ -23,6 +23,7 @@ for rid in linux-x64 osx-x64 osx-arm64; do
             launcher=$root/Memoria.Launcher
             mkdir -p "$data/Desktop"
             cp "$packaging/install-desktop.sh" "$data/Desktop/install-desktop.sh"
+            chmod 644 "$data/Desktop/install-desktop.sh"
             touch "$data/Desktop/application.png"
             ;;
         osx-*)
@@ -34,7 +35,13 @@ for rid in linux-x64 osx-x64 osx-arm64; do
             ;;
     esac
     printf '{"RuntimeIdentifier":"%s"}\n' "$rid" > "$data/distribution.json"
-    printf '%s\n' '#!/bin/sh' 'directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)' 'printf "%s/%s\n" "$directory" "${0##*/}" >> "$HOME/launched"' > "$launcher"
+    cat > "$launcher" <<'SH'
+#!/bin/sh
+set -eu
+directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+printf '%s/%s\n' "$directory" "${0##*/}" >> "$HOME/launched"
+printf '%s\n' "$(pwd -P)" "$@" >> "$HOME/launch-context"
+SH
     chmod 755 "$launcher"
     (cd "$root" && tar -czf "$fixtures/Memoria-FF8-$rid.tar.gz" *)
 done
@@ -107,13 +114,35 @@ for bundle do :; done
 [ -f "$bundle/Contents/Info.plist" ] || exit 1
 printf '%s\n' "$bundle" >> "$HOME/launched"
 SH
+cat > "$temporary/bin/xdg-user-dir" <<'SH'
+#!/bin/sh
+[ "$#" -eq 1 ] && [ "$1" = DESKTOP ] || exit 1
+printf '%s\n' "$HOME/Desktop"
+SH
+cat > "$temporary/bin/holo-add-to-steam" <<'SH'
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] && [ -f "$1" ] || exit 1
+printf '%s\n' "$1" >> "$HOME/steam-requests"
+SH
+printf '%s\n' '#!/bin/sh' 'exit 1' > "$temporary/bin/steamos-add-to-steam"
+cat > "$temporary/bin/pgrep" <<'SH'
+#!/bin/sh
+[ "$*" = "-u $(id -u) -x steam" ] && [ "$steam_running" = yes ]
+SH
+real_flock=yes
+if ! command -v flock >/dev/null 2>&1; then
+    # macOS also exercises the Linux branch with mocks.
+    printf '%s\n' '#!/bin/sh' 'exit 0' > "$temporary/bin/flock"
+    real_flock=no
+fi
 if ! command -v sha256sum >/dev/null 2>&1; then
     # macOS ships shasum. Provide its Linux equivalent for the simulated Linux run.
     printf '%s\n' '#!/bin/sh' 'exec shasum -a 256 "$@"' > "$temporary/bin/sha256sum"
 fi
 chmod +x "$temporary/bin/"*
 PATH=$temporary/bin:$PATH
-export PATH HOME XDG_DATA_HOME expected_url kernel machine has_arm64 mac_version transfer signature_valid
+export PATH HOME XDG_DATA_HOME expected_url kernel machine has_arm64 mac_version transfer signature_valid steam_running
 
 scenario() {
     HOME="$temporary/$1 home"
@@ -126,9 +155,11 @@ scenario() {
     mac_version=26.0
     transfer=normal
     signature_valid=yes
+    steam_running=yes
     if [ "$kernel" = Linux ]; then
         destination=$HOME/Games/Memoria-FF8
         launch_target=$destination/Memoria.Launcher
+        mkdir "$HOME/Desktop"
     else
         destination=$HOME/Applications/Memoria.FF8.app
         launch_target=$destination
@@ -136,7 +167,7 @@ scenario() {
 }
 
 install() {
-    /bin/sh "$temporary/install.sh"
+    /bin/sh "$temporary/install.sh" "$@"
 }
 
 expect_failure() {
@@ -153,15 +184,23 @@ install_and_reopen() {
     if [ "$kernel" = Linux ]; then
         desktop=$XDG_DATA_HOME/applications/org.memoria.ff8.desktop
         grep -F "$destination/Data/Desktop/install-desktop.sh" "$desktop" >/dev/null || fail 'desktop entry points outside the installed package'
+        [ "$(cat "$HOME/steam-requests")" = "$desktop" ] || fail 'did not submit the menu entry to the SteamOS helper'
+        cmp "$desktop" "$HOME/Desktop/org.memoria.ff8.desktop" || fail 'did not create a desktop copy'
+        [ "$(cat "$HOME/launch-context")" = "$destination" ] || fail 'launcher did not start in the installed package'
     else
         [ "$(cat "$HOME/signature-checks")" = verified ] || fail 'missing bundle signature check'
     fi
     printf 'player data\n' > "$destination/keep"
     transfer=offline
-    install
+    install 'two words' '' '$dollar %value'
     [ "$(cat "$HOME/downloads")" = "$expected_url" ] || fail 'reopening attempted a download'
     [ "$(wc -l < "$HOME/launched")" -eq 2 ] && [ "$(tail -n 1 "$HOME/launched")" = "$launch_target" ] || fail 'wrong repeated launch'
     [ "$(cat "$destination/keep")" = 'player data' ] || fail 'reopening replaced user data'
+    if [ "$kernel" = Linux ]; then
+        [ "$(cat "$HOME/steam-requests")" = "$desktop" ] || fail 'reopening submitted a duplicate Steam request'
+        printf '%s\n' "$destination" "$destination" 'two words' '' '$dollar %value' > "$HOME/expected-context"
+        cmp "$HOME/expected-context" "$HOME/launch-context" || fail 'reopening changed the launcher arguments or directory'
+    fi
 }
 
 scenario linux Linux x86_64 linux-x64
@@ -202,6 +241,19 @@ printf 'existing\n' > "$destination/keep"
 expect_failure 'occupied destination'
 [ "$(cat "$destination/keep")" = existing ] || fail 'installer changed an occupied destination'
 
+scenario registration-failure Linux x86_64 linux-x64
+XDG_DATA_HOME=relative install > "$HOME/registration-output" 2>&1
+grep -F 'Could not register the desktop entry' "$HOME/registration-output" >/dev/null || fail 'missing desktop registration warning'
+[ "$(cat "$HOME/launched")" = "$launch_target" ] || fail 'desktop registration failure prevented launch'
+
+scenario steam-closed Linux x86_64 linux-x64
+steam_running=no install > "$HOME/registration-output" 2>&1
+grep -F 'Open Steam in Desktop Mode' "$HOME/registration-output" >/dev/null || fail 'missing Steam startup instruction'
+[ ! -e "$HOME/steam-requests" ] || fail 'requested registration with Steam closed'
+[ "$(cat "$HOME/launched")" = "$launch_target" ] || fail 'closed Steam prevented launch'
+steam_running=yes install
+[ "$(cat "$HOME/steam-requests")" = "$XDG_DATA_HOME/applications/org.memoria.ff8.desktop" ] || fail 'did not request registration after Steam started'
+
 scenario concurrent Linux x86_64 linux-x64
 transfer=slow
 install &
@@ -219,5 +271,8 @@ transfer=offline
 install
 [ "$(tail -n 1 "$HOME/launched")" = "$launch_target" ] || fail 'overlapping installations left an unusable launcher'
 [ "$(find "$destination" -name Memoria.Launcher | wc -l)" -eq 1 ] || fail 'overlapping installations nested the package'
+if [ "$real_flock" = yes ]; then
+    [ "$(cat "$HOME/steam-requests")" = "$XDG_DATA_HOME/applications/org.memoria.ff8.desktop" ] || fail 'overlapping installations submitted duplicate Steam requests'
+fi
 
 printf '%s\n' 'Unix installer checks passed.'

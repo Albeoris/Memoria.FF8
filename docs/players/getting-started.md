@@ -52,7 +52,7 @@ Paste this command into a terminal in your desktop session:
 sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
 ```
 
-It installs the stable Linux release in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. On subsequent runs it opens the installed copy. Use the launcher's **Updates** page for newer versions.
+It installs the stable Linux release in `~/Games/Memoria-FF8`, adds **Memoria FF8** to the applications menu and opens the launcher. It also creates a shortcut in your configured desktop folder when available. On subsequent runs it opens the installed copy. Use the launcher's **Updates** page for newer versions.
 
 If the launcher finds one compatible FFVIII installation, it selects it for you. If it finds several, choose the one you want. If it finds none, use **Browse**. Press **Play** and approve FFmpeg setup if prompted. The Linux package requires Vulkan graphics and working desktop and audio libraries.
 
@@ -73,24 +73,30 @@ If the launcher finds one compatible FFVIII installation, it selects it for you.
 3. Select **FINAL FANTASY VIII** in the game selector, then use **Browse** to select your installed game. This also works for Steam libraries or Wine/Proton installations that the launcher does not find automatically.
 4. Approve [FFmpeg setup](#ffmpeg-setup) for native Linux `ffmpeg` and `ffprobe`, wait for validation, then press **Play**.
 
+Run `sh Data/Desktop/install-desktop.sh` from the extracted package to create the applications menu entry and desktop shortcut. Run it again after moving the package.
+
 If startup reports a missing shared library, install the matching Linux runtime package through your distribution's package manager. Run `./Memoria.Launcher` from a terminal to retain the immediate startup error. The native Memoria package runs without Proton. GPU, audio and gameplay acceptance require testing on the target hardware.
 
 ## Steam Deck
 
-Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop**, open **Konsole**, and paste:
+Install your copy of FFVIII through Steam. Select **Steam → Power → Switch to Desktop** and make sure Steam is running with the account you want to use. Open **Konsole** and paste:
 
 ```sh
 sh -c 'installer=$(curl -fsSL https://github.com/Albeoris/Memoria.FF8/releases/latest/download/install.sh) && sh -c "$installer"'
 ```
 
-The installer opens the native Linux launcher and adds **Memoria FF8** to the desktop applications menu. This setup is for testing on Steam Deck.
+The installer opens the native Linux launcher and registers **Memoria FF8** in the KDE application menu and your configured desktop folder, if available. When Steam is running and the SteamOS helper is available, the installer also asks Steam to add **Memoria FF8** as a non-Steam game. If Steam was closed, open it and run `sh Data/Desktop/install-desktop.sh` from the package folder.
 
 1. Select the installed game in Memoria. If you need its path for **Browse**, open the game's **Properties → Installed Files → Browse** in Steam.
 2. Finish FFmpeg setup and try **Play** in Desktop Mode.
-3. In desktop Steam, choose **Add a Game → Add a Non-Steam Game**, select **Memoria FF8** and click **Add Selected Programs**. Leave forced Steam Play compatibility off for this native shortcut. See [Valve's Desktop Mode FAQ](https://help.steampowered.com/en/faqs/view/671A-4453-E8D2-323C).
+3. In desktop Steam, look for **Memoria FF8** in your library. Leave forced Steam Play compatibility off for this native shortcut. If the shortcut is missing, use the steps below.
 4. Return to Gaming Mode and open **Memoria FF8** in the **Non-Steam** library. Use a gamepad layout. In the launcher, navigate with the D-pad or left stick, press **A** to confirm and **B** to go back. See [launcher controller controls](#launcher-controller-controls).
 
-For manual setup, follow the [Linux archive instructions](#manual-linux-installation). If the application is missing from Steam's list, use **Browse** to select the extracted `Memoria.Launcher`. Set **Start In** to its containing folder.
+For a manual archive install, follow the [Linux archive instructions](#manual-linux-installation) and run the desktop registration command from the extracted package. If the shortcut is missing after registration, open Steam in Desktop Mode and choose **Add a Game → Add a Non-Steam Game**, select **Memoria FF8** and click **Add Selected Programs**. If it is missing from the list, use **Browse** to select the extracted `Memoria.Launcher` and set **Start In** to its containing folder. See [Valve's Desktop Mode FAQ](https://help.steampowered.com/en/faqs/view/671A-4453-E8D2-323C).
+
+If you moved the package, remove the old shortcut from Steam first. To request a shortcut again after a move, deletion or Steam account switch, sign into the intended account in Desktop Mode and run `sh Data/Desktop/install-desktop.sh --add-to-steam` from the current package folder.
+
+To remove the shortcuts, remove **Memoria FF8** from the Steam library and delete `org.memoria.ff8.desktop` from your configured desktop folder and `${XDG_DATA_HOME:-$HOME/.local/share}/applications`. Delete `.org.memoria.ff8-steam-requested` from the same `applications` folder to clear the recorded request.
 
 In the game, try **Borderless** window mode and choose frame rate limits that suit your display. Actual frame rates may fall below the configured cap. If the game fails to start in Gaming Mode, try the same launch in Desktop Mode and keep the error output for a report. There is no tested Proton fallback for this setup.
 
