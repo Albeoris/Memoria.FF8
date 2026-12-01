@@ -37,7 +37,7 @@ inspector.ui.modelbrowserelement.drawcatalog.search.models.and.supported	Search 
 inspector.ui.modelbrowserelement.drawcatalog.view.selected.model	View selected model	Voir le modèle	Modell ansehen	Visualizza modello	Ver modelo	モデルを表示	Посмотреть модель
 inspector.ui.modelbrowserelement.drawself.close	Close	Fermer	Schließen	Chiudi	Cerrar	閉じる	Закрыть
 inspector.ui.modelbrowserelement.drawself.export.to.blender	Export to Blender	Exporter vers Blender	In Blender exportieren	Esporta in Blender	Exportar a Blender	Blenderへエクスポート	Экспорт в Blender
-inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod	Import from Blender (as mod)	Importer depuis Blender (en tant que mod)	Spielstand aus Blender (als Mod)	Importa da Blender (come mod)	Importar de Blender (como mod)	ブレンドからインポート（モドとして）	Импорт из Blender (как мод)
+inspector.ui.modelbrowserelement.drawself.import.from.blender.as.mod	Import from Blender (as mod)	Importer depuis Blender (en tant que mod)	Spielstand aus Blender (als Mod)	Importa da Blender (come mod)	Importar de Blender (como mod)	Blender から MOD として取り込む	Импорт из Blender (как мод)
 inspector.ui.modelbrowserelement.drawself.model.browser	MODEL BROWSER	CONSULTATEUR DE MODELE	MODELL-BROWSER	VISUALIZZATORE MODELLO	VISOR DE MODELOS	モデルブラウザ	ПОДБОР МОДЕЛЕЙ
 inspector.ui.modelbrowserelement.drawself.model.commands	MODEL COMMANDS	COMMANDES DE MODELE	MODELL-BEFEHLE	COMANDI MODELLO	COMANDOS DE MODELO	モデルコマンド	КОМандЫ МОДЕЛЕЙ
 inspector.ui.modelbrowserelement.drawself.variant	Variant:\u0020	Variant:\u0020	Variante:\u0020	Variante:\u0020	Variante:\u0020	バリエーション:\u0020	Вариант:\u0020

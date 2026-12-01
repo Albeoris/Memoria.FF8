@@ -5,6 +5,20 @@ namespace Memoria.FF8.Tests;
 
 public sealed class CrossoverMappingLayoutTests
 {
+    [Fact]
+    public void Undiscovered_coverage_localizes_the_summary_and_preserves_raw_failures()
+    {
+        const string fallback = "No named native field descriptor was discovered; coverage is unknown, represented as 0%.";
+        CharacterAnimationGap unknown = new("Cloud", fallback) { UndiscoveredStoryCharacter = 0 };
+        CharacterAnimationGap failure = new("aaaa/bcde.a", "Original failure with position {0}.");
+        static string Translate(string id, string source) => SystemTextCatalog.Translate(null, id, source, "ja");
+
+        string summary = CrossoverMappingMenu.DescribeCoverageGap(unknown, Translate);
+        Assert.StartsWith("クラウド\n名前付きの元フィールド記述子", summary);
+        Assert.EndsWith("0%と表示します。", summary);
+        Assert.Equal("aaaa/bcde.a\nOriginal failure with position {0}.", CrossoverMappingMenu.DescribeCoverageGap(failure, Translate));
+    }
+
     [Theory]
     [InlineData(1280, 720, 1.5f, "ru")]
     [InlineData(1920, 810, 3f, "ja")]

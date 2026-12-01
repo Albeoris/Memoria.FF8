@@ -503,7 +503,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
             }
             foreach (CharacterAnimationGap gap in report.Missing.Concat(report.ExcludedSources))
             {
-                rows.Children.Add(Text(gap.Resource + "\n" + gap.Reason, 16 * scale));
+                rows.Children.Add(Text(DescribeCoverageGap(gap, localize), 16 * scale));
             }
         }
         UiStack details = Stack();
@@ -514,6 +514,16 @@ internal sealed class CrossoverMappingMenu : IDisposable
         footer.Children.Add(Command(MappingText("review-scroll", "Page or direction controls scroll the review"), scale, () => Apply(MenuInput.PageDown), 0));
         footer.Children.Add(Command(MappingText("back", "Back"), scale, () => Apply(MenuInput.Cancel), 1));
         return CreateView(title, rows, details, footer, scale);
+    }
+
+    internal static string DescribeCoverageGap(CharacterAnimationGap gap, Func<string, string, string> localize)
+    {
+        if (gap.UndiscoveredStoryCharacter is int story)
+        {
+            string character = localize("world-map-ui.story." + story, StoryNames[story]);
+            return character + "\n" + localize("world-map-ui.unknown-coverage", gap.Reason);
+        }
+        return gap.Resource + "\n" + gap.Reason;
     }
 
     private UiView CreateView(string title, UiElement content, UiElement details, UiElement footer, float scale)

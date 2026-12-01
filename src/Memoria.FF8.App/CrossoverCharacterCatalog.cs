@@ -8,6 +8,7 @@ namespace Memoria.FF8;
 internal sealed record CharacterAnimationGap(string Resource, string Reason)
 {
     internal bool MappingOnly { get; init; }
+    internal int? UndiscoveredStoryCharacter { get; init; }
 }
 internal sealed record CharacterCompatibility(int SupportedClips, int TotalClips, IReadOnlyList<CharacterAnimationGap> Missing)
 {
@@ -133,7 +134,7 @@ internal sealed class CrossoverCharacterCatalog(Ff7Installation installation, Ga
         }
         if (total == 0)
         {
-            missing.Add(new(StoryNames[story], "No named native field descriptor was discovered; coverage is unknown, represented as 0%."));
+            missing.Add(new(StoryNames[story], "No named native field descriptor was discovered; coverage is unknown, represented as 0%.") { UndiscoveredStoryCharacter = story });
         }
         CharacterCompatibility result = new(supported, total, missing.AsReadOnly()) { ExcludedSources = excludedSources.AsReadOnly() };
         compatibility.Add((story, appearance), result);
