@@ -106,6 +106,8 @@ public sealed class ModelBrowserAssetSelectionTests
     [InlineData(640, 448)]
     [InlineData(960, 672)]
     [InlineData(1920, 1344)]
+    [InlineData(1280, 720)]
+    [InlineData(3440, 1440)]
     public void Asset_panel_renders_beside_preview_and_pointer_toggles_only_checkbox(int width, int height)
     {
         ModelBrowserController browser = Browser();
@@ -114,19 +116,21 @@ public sealed class ModelBrowserAssetSelectionTests
             browser.AddAsset(new("alternative-" + index, "Weapon alternative " + index, "Weapons", false));
         }
         browser.SetDiscoveryStatus("Complete for supported sources");
+        browser.UpdateViewport(width, height);
         UiView view = browser.BuildView();
-        view.Resize(width, height);
         using Bitmap bitmap = new(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
         using (BattlePreviewCanvas canvas = new(bitmap))
         {
-            float scale = width / 960f;
-            UiRect preview = browser.PreviewBounds;
-            canvas.Fill(new UiRect(preview.X * scale, preview.Y * scale, preview.Width * scale, preview.Height * scale), new UiColor(12, 34, 56));
+            browser.PreviewImageAvailable = true;
+            canvas.RegisterHostImage(ModelBrowserWorkspace.PreviewImageId, new(1, 1, [new(12, 34, 56, 255)]));
             view.Draw(canvas, new UiTheme());
         }
-        Assert.Equal(Color.FromArgb(12, 34, 56).ToArgb(), bitmap.GetPixel((int)(70 * width / 960f), (int)(220 * height / 672f)).ToArgb());
-        view.Pointer(530 * width / 960f, 179 * height / 672f, true);
-        view.Pointer(530 * width / 960f, 179 * height / 672f, false);
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+        UiRect area = browser.PreviewBounds;
+        Assert.Equal(Color.FromArgb(12, 34, 56).ToArgb(), bitmap.GetPixel((int)((area.X + area.Width / 2) * scale), (int)((area.Y + area.Height / 2) * scale)).ToArgb());
+        Click(view, "model-asset-0", scale);
+        Assert.Contains("body", browser.SelectedAssets);
+        Click(browser.BuildView(), "model-asset-mark-0", scale);
         Assert.DoesNotContain("body", browser.SelectedAssets);
         string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_MODEL_BROWSER_UI_OUTPUT");
         if (!string.IsNullOrWhiteSpace(output))
@@ -134,6 +138,20 @@ public sealed class ModelBrowserAssetSelectionTests
             Directory.CreateDirectory(output);
             bitmap.SavePng(Path.Combine(output, $"asset-selection-{width}.png"));
         }
+    }
+
+    private static void Click(UiView view, string id, float scale)
+    {
+        UiElement row = Assert.IsAssignableFrom<UiElement>(Find(view.Root, id));
+        float x = (row.Bounds.X + row.Bounds.Width / 2) * scale;
+        float y = (row.Bounds.Y + row.Bounds.Height / 2) * scale;
+        view.Pointer(x, y, true);
+        view.Pointer(x, y, false);
+    }
+
+    private static UiElement? Find(UiElement element, string id)
+    {
+        return element.Id == id ? element : element.Children.Select(child => Find(child, id)).FirstOrDefault(child => child is not null);
     }
 
     private static ModelBrowserController Browser()

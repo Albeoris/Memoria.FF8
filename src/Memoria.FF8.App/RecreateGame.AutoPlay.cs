@@ -31,14 +31,15 @@ internal sealed partial class RecreateGame
 
     private AutoPlayMenuState ReadAutoPlayMenuState()
     {
-        return autoPlay is null ? new AutoPlayMenuState(false, false, "Ready. Start a new game with fixed seed 1.", HasLiveGame: world is not null) : new AutoPlayMenuState(autoPlay.Running, autoPlay.Paused, autoPlay.Status, autoPlayHostError ?? autoPlay.Error, autoPlay.ReproductionPath, autoPlay.ResumeCommand, HasLiveGame: world is not null);
+        return autoPlay is null ? new AutoPlayMenuState(false, false, LocalizeAuthored("debug.autoplay.ready", "Ready. Start a new game with fixed seed 1."), HasLiveGame: world is not null) : new AutoPlayMenuState(autoPlay.Running, autoPlay.Paused, autoPlay.Status, autoPlayHostError ?? autoPlay.Error, autoPlay.ReproductionPath, autoPlay.ResumeCommand, HasLiveGame: world is not null);
     }
 
     private void ApplyAutoPlayCommand(string command)
     {
         autoPlay ??= new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay"), createColdProcess: () => GameWorld.CreateColdProcess(options.GameDirectory))
         {
-            ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue
+            ForwardOnlyDialogue = options.AutoPlayForwardOnlyDialogue,
+            LocalizeStatus = LocalizeAuthored
         };
         try
         {

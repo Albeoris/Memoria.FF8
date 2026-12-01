@@ -79,12 +79,15 @@ public sealed class SceneInspectorTests
         SceneInspectorController inspector = new(() => snapshot, commands.Add, () => { });
         UiView view = inspector.BuildView();
         view.Resize(1920, 1344);
-        view.Pointer(1000, 544, true);
+        (float x, float y) = Center(view, "scene-inspector-entry-1");
+        view.Pointer(x, y, true);
         Assert.Equal("second", inspector.Selected!.Id);
         Assert.Empty(commands);
-        view.Pointer(1000, 544, false);
-        view.Pointer(1760, 544, true);
-        view.Pointer(1760, 544, true);
+        view.Pointer(x, y, false);
+        view = inspector.BuildView();
+        (x, y) = Center(view, "scene-inspector-toggle");
+        view.Pointer(x, y, true);
+        view.Pointer(x, y, true);
         Assert.Equal(new SceneInspectorCommand("second", false), Assert.Single(commands));
     }
 
@@ -95,10 +98,11 @@ public sealed class SceneInspectorTests
         SceneInspectorController inspector = new(() => snapshot, _ => { }, () => { });
         RecordingCanvas canvas = new();
         inspector.BuildView().Draw(canvas, new UiTheme());
-        Assert.Contains(canvas.Texts, text => text.Contains("field 72 · frame 16", StringComparison.Ordinal));
+        Assert.Contains(canvas.Texts, text => text.Contains("Field 72 · frame 16", StringComparison.Ordinal));
         Assert.Contains("Native visible: On", canvas.Texts);
         Assert.Contains("Mod effect: package example", canvas.Texts);
-        Assert.DoesNotContain(canvas.Fills, bounds => bounds.X < 408 && bounds.Y < 550);
+        UiRect preview = inspector.WindowPreviewBounds(1280, 720);
+        Assert.DoesNotContain(canvas.Fills, bounds => bounds.Contains(preview.X + preview.Width / 2, preview.Y + preview.Height / 2));
         inspector.Navigate(MenuInput.PageRight);
         canvas.Texts.Clear();
         inspector.BuildView().Draw(canvas, new UiTheme());
@@ -144,21 +148,43 @@ public sealed class SceneInspectorTests
     }
 
     [Theory]
-    [InlineData(960, 672)]
-    [InlineData(1920, 1080)]
-    [InlineData(800, 1200)]
-    public void Complete_field_preview_follows_the_inspector_letterbox_without_overlapping_the_sidebar(int width, int height)
+    [InlineData(640, 448, 1)]
+    [InlineData(800, 1200, 1)]
+    [InlineData(1280, 720, 1)]
+    [InlineData(1280, 720, 1.5)]
+    [InlineData(3440, 1440, 1)]
+    [InlineData(3440, 1440, 1.5)]
+    public void Field_preview_and_scaled_inspector_controls_fit_without_overlapping(int width, int height, float textScale)
     {
-        Microsoft.Xna.Framework.Rectangle bounds = RecreateGame.SceneInspectorPreviewBounds(new Microsoft.Xna.Framework.Rectangle(10, 20, width, height));
-        float scale = Math.Min(width / 960f, height / 672f);
-        float sidebarX = 10 + (width - 960 * scale) / 2 + 408 * scale;
+        SceneInspectorController inspector = new(() => Snapshot([Entry("Field layer with a descriptive title")]), _ => { }, () => { }) { TextScale = textScale };
+        Microsoft.Xna.Framework.Rectangle bounds = RecreateGame.SceneInspectorPreviewBounds(inspector, new Microsoft.Xna.Framework.Rectangle(10, 20, width, height));
+        UiView view = inspector.BuildView();
+        UiElement entry = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "scene-inspector-entry-0"));
+        UiElement back = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "scene-inspector-back"));
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+        float sidebarX = 10 + entry.Bounds.X * scale;
         Assert.True(bounds.Right < sidebarX);
-        Assert.Equal(bounds.Width, bounds.Height);
+        Assert.InRange(bounds.Width, width / 3, width);
+        Assert.InRange(bounds.Height, height / 2, height);
+        Assert.True(back.Bounds.Height >= 22 * textScale);
+        Assert.InRange(back.Bounds.Bottom * scale, 0, height);
         Assert.InRange(bounds.Left, 10, width + 10);
         Assert.InRange(bounds.Bottom, 20, height + 20);
         PixelBounds fit = ViewportLayout.Fit(320, 240, bounds.Width, bounds.Height);
         Assert.InRange(fit.Width, 1, bounds.Width);
         Assert.InRange(fit.Height, 1, bounds.Height);
+    }
+
+    private static UiElement? Find(UiElement element, string id)
+    {
+        return element.Id == id ? element : element.Children.Select(child => Find(child, id)).FirstOrDefault(child => child is not null);
+    }
+
+    private static (float X, float Y) Center(UiView view, string id)
+    {
+        UiElement element = Assert.IsAssignableFrom<UiElement>(Find(view.Root, id));
+        float scale = Math.Min(view.ViewportWidth / view.DesignWidth, view.ViewportHeight / view.DesignHeight);
+        return ((element.Bounds.X + element.Bounds.Width / 2) * scale, (element.Bounds.Y + element.Bounds.Height / 2) * scale);
     }
 
     private static SceneInspectorEntry Entry(string id, bool enabled = true)

@@ -219,7 +219,11 @@ public sealed partial class LightingEditorController
         ApplyCommand(Draft with { Lights = [.. Draft.Lights, light], PrimaryLightId = primaryIfFirst && Draft.Lights.Count == 0 ? light.Id : Draft.PrimaryLightId });
         SelectedId = light.Id;
         ListOffset = Math.Max(0, Draft.Lights.Count - LightingEditorLayout.VisibleLights);
-        Message = enabled ? F(light.IsSunlight ? "lighting.editor.sunlight-added" : "lighting.editor.light-added", light.IsSunlight ? "{0} added. Use Aim to change its direction." : "{0} added. Drag its marker to move it.", light.Name) : T("lighting.editor.eight-enabled-limit", "Eight enabled lamps is the limit. Disable another lamp to enable the new source.");
+        Message = !enabled
+            ? T("lighting.editor.eight-enabled-limit", "Eight enabled lamps is the limit. Disable another lamp to enable the new source.")
+            : light.IsSunlight
+                ? F("lighting.editor.sunlight-added", "{0} added. Use Aim to change its direction.", light.Name)
+                : F("lighting.editor.light-added", "{0} added. Drag its marker to move it.", light.Name);
     }
 
     public void DeleteSelected()

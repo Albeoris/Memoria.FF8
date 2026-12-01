@@ -6,6 +6,51 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class GameplayTuningMenuTests
 {
+    private static IEnumerable<UiElement> Descendants(UiElement element)
+    {
+        yield return element;
+        foreach (UiElement child in element.Children)
+        {
+            foreach (UiElement descendant in Descendants(child))
+            {
+                yield return descendant;
+            }
+        }
+    }
+
+    [Fact]
+    public void Italian_large_text_rules_use_the_workspace_and_keypad_without_writing_the_draft()
+    {
+        MenuController menus = Create(out var read);
+        menus.ConnectPreferences(() => new UiPreferences { TextScale = 150 });
+        menus.ConnectLocalizationText((_, fallback) => fallback, () => "it");
+        menus.PrepareViewport(1280, 720);
+        Open(menus);
+        UiView view = menus.BuildView();
+        UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+        Assert.True(workspace.CompactNavigation);
+        Assert.False(workspace.CompactInspector);
+        UiActionSettingRow field = Assert.IsType<UiActionSettingRow>(view.FocusedElement);
+        Assert.Equal("Bonus Assimila", field.Text);
+        Assert.Equal("0 ›", field.Value);
+        Assert.True(field.Bounds.Bottom <= workspace.Content.Bounds.Bottom);
+        menus.Navigate(MenuInput.FocusLeft);
+        Assert.Equal("settings-nav-debug-gameplay-0", view.FocusedElement?.Id);
+        menus.Navigate(MenuInput.Cancel);
+        menus.Navigate(MenuInput.Confirm);
+
+        view = menus.BuildView();
+        Assert.Equal("debug-gameplay-number", menus.ScreenId);
+        Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+        Assert.Contains(menus.Entries, entry => entry.Id == "Accept" && entry.Label == "Accetta");
+        menus.EnterGameplayNumberCharacter('2');
+        menus.SelectEntry("debug-gameplay-number", "Accept");
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("debug-gameplay-rules", menus.ScreenId);
+        Assert.Equal("DrawBonus", menus.BuildView().FocusedElement?.Id);
+        Assert.Equal(0, read().DrawBonus);
+    }
+
     [Fact]
     public void Debug_room_has_one_entry_and_three_compact_peer_pages()
     {

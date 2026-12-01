@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Events;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -199,6 +200,12 @@ internal sealed partial class AutoPlayController : IDisposable
         watchedWorlds.Clear();
     }
     public bool Paused { get; private set; }
+    internal Func<string, string, string>? LocalizeStatus { get; init; }
+
+    private string StatusText(string key, string fallback) => LocalizeStatus?.Invoke("debug.autoplay.status." + key, fallback) ?? fallback;
+
+    private string StatusFormat(string key, string fallback, params object?[] values) => SystemTextCatalog.Format(StatusText(key, fallback), fallback, values);
+
     public string Status { get; private set; } = "Ready; fixed native cold-process seed 1.";
     public string? Error { get; private set; }
     public string? ReproductionPath { get; private set; }
@@ -227,7 +234,7 @@ internal sealed partial class AutoPlayController : IDisposable
         GameSession cold = createColdProcess();
         cold.StartNewGame();
         restore(cold.State);
-        StartRun(cold.State, "Starting New Game; seed 1.");
+        StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."));
     }
 
     public void StartFromCurrentState()
@@ -236,7 +243,7 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             throw new InvalidOperationException("Automatic exploration from a standalone snapshot requires a live game.");
         }
-        StartRun(session.State, "Starting from the loaded standalone snapshot; fresh exploration coverage.");
+        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."));
     }
 
     private void StartRun(GameState initial, string status)
@@ -284,7 +291,7 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         Paused = true;
-        Status = "Paused. " + Status;
+        Status = StatusFormat("paused", "Paused. {0}", Status);
     }
 
     public void Resume()
@@ -302,7 +309,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Running = false;
         Paused = false;
         stopAfterCurrentBattle = false;
-        Status = "Stopped. " + Status;
+        Status = StatusFormat("stopped", "Stopped. {0}", Status);
     }
 
     public void SaveAndStop(AutoPlayStopBoundary boundary = AutoPlayStopBoundary.AfterCurrentBattle)
@@ -318,7 +325,7 @@ internal sealed partial class AutoPlayController : IDisposable
                 stopAfterCurrentBattle = true;
                 Paused = false;
                 ResetIdleDeadline();
-                Status = "Finishing current battle before saving and stopping.";
+                Status = StatusText("finishing-battle", "Finishing current battle before saving and stopping.");
                 return;
             }
             StopAtLastDurableCheckpoint("The run stopped during a battle.");
@@ -337,7 +344,7 @@ internal sealed partial class AutoPlayController : IDisposable
     private void StopAtLastDurableCheckpoint(string reason)
     {
         ReproductionPath = latestBundleManifest ?? ReproductionPath;
-        Status = reason + (ReproductionPath is null ? " No durable checkpoint is available." : " Resume from the last saved checkpoint before the battle.");
+        Status = ReproductionPath is null ? StatusFormat("no-checkpoint", "{0} No durable checkpoint is available.", reason) : StatusFormat("battle-checkpoint", "{0} Resume from the last saved checkpoint before the battle.", reason);
         Stop();
     }
 
@@ -504,7 +511,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Paused = false;
         Error = null;
         ReproductionPath = manifest;
-        Status = $"Resumed at step {run.Steps}.";
+        Status = StatusFormat("resumed", "Resumed at step {0}.", run.Steps);
         ResetIdleDeadline();
         if (campaignSource is not null && run.ForwardOnlyDialogue)
         {
@@ -850,14 +857,16 @@ internal sealed partial class AutoPlayController : IDisposable
             run.ReachedEnding = true;
             ReproductionPath = SaveBundle($"ending-{run.Steps:D10}", CaptureState());
             Running = false;
-            Status = "Ending reached. Inspect coverage for conditional or unreachable events.";
+            Status = StatusText("ending", "Ending reached. Inspect coverage for conditional or unreachable events.");
             return;
         }
         int deferred = run.Coverage.Visits.Sum(visit => visit.Events.Sum(item => item.ParticipantPolicyDeferrals.Count));
         string location = session.State.World is { } overworld && session.State.Scene == SceneKind.WorldMap
-            ? $"world:{session.State.Variables.GetValueOrDefault(256)} ({overworld.X}, {overworld.Z}) · frame {overworld.Frame}"
-            : $"{session.State.FieldId}:{session.State.FieldName} · frame {world.Events.Frame}";
-        Status = $"{location} · {run.Coverage.Visits.Count} visits · {run.Steps} steps" + (deferred == 0 ? string.Empty : $" · {deferred} deferred");
+            ? StatusFormat("world", "world:{0} ({1}, {2}) · frame {3}", session.State.Variables.GetValueOrDefault(256), overworld.X, overworld.Z, overworld.Frame)
+            : StatusFormat("field", "{0}:{1} · frame {2}", session.State.FieldId, session.State.FieldName, world.Events.Frame);
+        Status = deferred == 0
+            ? StatusFormat("progress", "{0} · {1} visits · {2} steps", location, run.Coverage.Visits.Count, run.Steps)
+            : StatusFormat("progress-deferred", "{0} · {1} visits · {2} steps · {3} deferred", location, run.Coverage.Visits.Count, run.Steps, deferred);
         if (world.PendingEntityName is not null)
         {
             Apply(new(PlayerActionKind.EnterName));
@@ -2786,7 +2795,7 @@ internal sealed partial class AutoPlayController : IDisposable
         planner.MarkUnavailable(sourceVisit, eventId, new(sourceSignature, destinationVisit, guardKey, receipt.Fingerprint, run.ActiveTargetId));
         RefreshUnavailable(getWorld());
         ClearNativeUnavailableInteraction();
-        Status = "Restored the actual pre-event checkpoint; the native unavailable destination is deferred under its observed conditions.";
+        Status = StatusText("destination-deferred", "Restored the actual pre-event checkpoint; the native unavailable destination is deferred under its observed conditions.");
         return true;
     }
 
@@ -2984,7 +2993,7 @@ internal sealed partial class AutoPlayController : IDisposable
         Running = false;
         stopAfterCurrentBattle = false;
         Error = exception.ToString();
-        Status = $"Failed at step {run.Steps}: {exception.Message}";
+        Status = StatusFormat("failed", "Failed at step {0}: {1}", run.Steps, exception.Message);
         run.Error = Error;
         ReproductionPath = latestBundleManifest ?? ReproductionPath;
         PreserveFailureCapture(exception, duringBattle);

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -111,12 +112,15 @@ public sealed partial class MenuController
         }
         if (id.StartsWith("Triple Triad ", StringComparison.Ordinal))
         {
-            int width = ConfigPreviewInt("Triple Triad width", 3);
-            int height = ConfigPreviewInt("Triple Triad height", 3);
-            int blocked = ConfigPreviewInt("Triple Triad blocked cells", 0);
-            int hand = ConfigPreviewInt("Triple Triad hand size", 5);
-            return PreviewCard(FormatSystemText("settings.preview.triad", "{0} × {1} board · {2} blocked · {3} cards", width, height, blocked, hand),
-                new SettingDiagram(SettingDiagramKind.Board) { Number = blocked, Columns = width, Rows = height });
+            TripleTriadSettings board = new TripleTriadSettings
+            {
+                Width = ConfigPreviewInt("Triple Triad width", 3),
+                Height = ConfigPreviewInt("Triple Triad height", 3),
+                BlockedCellCount = ConfigPreviewInt("Triple Triad blocked cells", 0),
+                HandSize = ConfigPreviewInt("Triple Triad hand size", 5)
+            }.NormalizeForDifficulty(Enum.Parse<BattleDifficulty>(ConfigValue("Difficulty")));
+            return PreviewCard(FormatSystemText("settings.preview.triad", "{0} × {1} board · {2} blocked · {3} cards", board.Width, board.Height, board.BlockedCellCount, board.HandSize),
+                new SettingDiagram(SettingDiagramKind.Board) { Number = board.BlockedCellCount, Columns = board.Width, Rows = board.Height, Hand = board.HandSize });
         }
         return null;
     }
@@ -212,6 +216,7 @@ public sealed partial class MenuController
         public float Ratio { get; init; }
         public int Columns { get; init; }
         public int Rows { get; init; }
+        public int Hand { get; init; }
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
@@ -351,13 +356,14 @@ public sealed partial class MenuController
         {
             int columns = Math.Clamp(Columns, 2, 5);
             int rows = Math.Clamp(Rows, 2, 5);
-            float cell = Math.Min(Bounds.Width / columns, Bounds.Height / rows) - 2;
+            float boardHeight = Bounds.Height * 0.73f;
+            float cell = Math.Min(Bounds.Width / columns, boardHeight / rows) - 2;
             if (cell <= 0)
             {
                 return;
             }
             float left = Bounds.X + (Bounds.Width - columns * (cell + 2)) / 2;
-            float top = Bounds.Y + (Bounds.Height - rows * (cell + 2)) / 2;
+            float top = Bounds.Y + (boardHeight - rows * (cell + 2)) / 2;
             for (int index = 0; index < rows * columns; index++)
             {
                 float x = left + index % columns * (cell + 2);
@@ -369,6 +375,17 @@ public sealed partial class MenuController
                     canvas.Line(x, y, x + cell, y + cell, theme.Muted, 1);
                     canvas.Line(x + cell, y, x, y + cell, theme.Muted, 1);
                 }
+            }
+            int cards = Math.Clamp(Hand, 0, 5);
+            float cardHeight = Bounds.Height * 0.19f;
+            float cardWidth = Math.Min(cardHeight * 0.7f, Bounds.Width / 7);
+            float handLeft = Bounds.X + (Bounds.Width - cards * (cardWidth + 3)) / 2;
+            for (int index = 0; index < cards; index++)
+            {
+                var card = new UiRect(handLeft + index * (cardWidth + 3), Bounds.Y + boardHeight + 3, cardWidth, cardHeight);
+                canvas.Fill(card, theme.BorderLight);
+                canvas.Fill(card.Inset(1), theme.Highlight);
+                canvas.Line(card.X + 2, card.Y + 3, card.Right - 2, card.Bottom - 3, theme.Foreground, 1);
             }
         }
     }

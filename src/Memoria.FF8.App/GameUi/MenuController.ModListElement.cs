@@ -13,6 +13,10 @@ public sealed partial class MenuController
         private readonly Dictionary<string, UiElement> controls = new();
         private readonly ModTable table;
         private readonly UiScrollPanel description;
+        private readonly UiLabel title;
+        private readonly UiLabel noticeLabel;
+        private readonly UiLabel pageLabel;
+        private readonly UiLabel footerLabel;
         private UiRect inspector;
         private UiRect banner;
         private bool wide;
@@ -27,6 +31,17 @@ public sealed partial class MenuController
         public ModListElement(MenuController menus)
         {
             this.menus = menus;
+            title = menus.Label(menus.SystemText("ui.drawself.canvas.mods", "Mods"), 25, UiTextFlow.Wrap);
+            noticeLabel = menus.Label("", 16, UiTextFlow.Wrap);
+            pageLabel = menus.Label("", 15, UiTextFlow.Wrap);
+            footerLabel = menus.Label("", 14, UiTextFlow.Wrap);
+            pageLabel.Muted = true;
+            footerLabel.Muted = true;
+            foreach (UiLabel label in new[] { title, noticeLabel, pageLabel, footerLabel })
+            {
+                label.VerticalTextAlignment = UiAlignment.Center;
+                Children.Add(label);
+            }
             snapshot = menus.modService!.View;
             packages = menus.FilteredModViews();
             if (!packages.Any(view => view.Package.Id.Equals(menus.selectedModId, StringComparison.OrdinalIgnoreCase)))
@@ -81,8 +96,13 @@ public sealed partial class MenuController
             TrackFocus(description);
             Children.Add(description);
             menus.installedModInspectorScroll = description;
-            Button("mod-inspector", menus.SystemText("mods.list.details", "Details"), () =>
+            Button("mod-inspector", menus.SettingsText("details", "Details"), () =>
             {
+                if (wide)
+                {
+                    menus.BuildView().Focus(description);
+                    return;
+                }
                 menus.modInspectorOpen = !menus.modInspectorOpen;
                 menus._view = null;
             });
@@ -145,100 +165,139 @@ public sealed partial class MenuController
             controls[id].Arrange(new UiRect(x, y, Math.Max(0, width), Math.Max(0, height)));
         }
 
+        private float BarHeight(params (string Id, float Width)[] items)
+        {
+            return Math.Max(32 * unit, items.Where(item => controls[item.Id].Visible)
+                .Select(item => controls[item.Id].Measure(new UiSize(Math.Max(0, item.Width), float.PositiveInfinity)).Height)
+                .DefaultIfEmpty().Max());
+        }
+
         public override void Arrange(UiRect bounds)
         {
             bounds = UiSettingsWorkspace.CenteredBounds(bounds);
             Bounds = bounds;
             unit = menus.TextScale;
-            float gap = 8;
+            const float gap = 8;
             float x = bounds.X + 14;
             float right = bounds.Right - 14;
             float width = Math.Max(0, right - x);
-            float control = 32 * unit;
             bool condensed = bounds.Height < 350 * unit || width < 600 * unit;
+            wide = width >= 940 * MathF.Sqrt(Math.Max(1, unit));
             float top = bounds.Y + 10;
-            wide = width >= 1000 * unit;
-            float headerButton = 100 * unit;
-            Place("mod-refresh", right - headerButton * 2 - gap, top, headerButton, control);
-            Place("mod-actions", right - headerButton, top, headerButton, control);
-            int tabCount = menus.modLibrary is null ? 2 : 4;
-            float tabStripWidth = tabCount == 2 ? 165 * unit + 140 * unit + gap : tabCount * 114 * unit + (tabCount - 1) * gap;
-            if (width < tabStripWidth + headerButton * 2 + gap * 2)
+            float headerButton = Math.Min(width * 0.24f, 154 * unit);
+            string[] tabs = menus.modLibrary is null ? ["installed-tab", "create-tab"] : ["installed-tab", "catalog-tab", "downloads-tab", "create-tab"];
+            float tabWidth = Math.Max(0, Math.Min((width - (tabs.Length - 1) * gap) / tabs.Length, 258 * unit));
+            float tabStrip = tabs.Length * tabWidth + (tabs.Length - 1) * gap;
+            bool combineHeader = width - headerButton * 2 - tabStrip >= 140 * unit + gap * 3;
+            float titleWidth = Math.Max(0, width - headerButton * 2 - gap * (combineHeader ? 3 : 2) - (combineHeader ? tabStrip : 0));
+            float height = Math.Max(title.Measure(new UiSize(titleWidth, float.PositiveInfinity)).Height, BarHeight(("mod-refresh", headerButton), ("mod-actions", headerButton)));
+            float tabHeight = BarHeight(tabs.Select(id => (id, tabWidth)).ToArray());
+            if (combineHeader)
             {
-                top += control + gap;
+                height = Math.Max(height, tabHeight);
+                tabHeight = height;
             }
-            float installedWidth = Math.Min(165 * unit, width * 0.45f);
-            float createWidth = Math.Min(140 * unit, width * 0.4f);
-            Place("installed-tab", x, top, installedWidth, control);
-            Place("create-tab", x + installedWidth + gap, top, createWidth, control);
-            if (menus.modLibrary is not null)
+            title.Arrange(new UiRect(x, top, titleWidth, height));
+            Place("mod-refresh", right - headerButton * 2 - gap, top, headerButton, height);
+            Place("mod-actions", right - headerButton, top, headerButton, height);
+            float tabY = combineHeader ? top : top + height + gap;
+            float tabX = combineHeader ? x + titleWidth + gap : x;
+            for (int index = 0; index < tabs.Length; index++)
             {
-                float tabWidth = Math.Min(114 * unit, (width - gap * 3) / 4);
-                int tabIndex = 0;
-                foreach (string id in new[] { "installed-tab", "catalog-tab", "downloads-tab", "create-tab" })
-                {
-                    Place(id, x + tabIndex++ * (tabWidth + gap), top, tabWidth, control);
-                }
+                Place(tabs[index], tabX + index * (tabWidth + gap), tabY, tabWidth, tabHeight);
             }
-            top += control + gap;
-            float statusWidth = Math.Min(width * 0.27f, 220 * unit);
-            float formatWidth = Math.Min(width * 0.21f, 155 * unit);
-            float clearWidth = controls["mod-clear"].Visible ? 65 * unit + gap : 0;
-            Place("mod-search", x, top, width - statusWidth - formatWidth - clearWidth - gap * 2, control);
-            Place("mod-filter", right - formatWidth - statusWidth - clearWidth - gap, top, statusWidth, control);
-            Place("mod-format", right - formatWidth - clearWidth, top, formatWidth, control);
-            Place("mod-clear", right - clearWidth + gap, top, clearWidth - gap, control);
-            top += control + gap;
+            top = tabY + tabHeight + gap;
+
             foreach (string id in new[] { "mod-search", "mod-filter", "mod-format", "mod-clear" })
             {
                 controls[id].Visible = !condensed && (id != "mod-clear" || menus.modSearch.Length != 0 || menus.modFilter != 0 || menus.modFormat != 0);
             }
-            if (condensed)
+            if (!condensed)
             {
-                top -= control + gap;
+                float statusWidth = Math.Min(width * 0.27f, 220 * unit);
+                float formatWidth = Math.Min(width * 0.21f, 155 * unit);
+                float clearWidth = controls["mod-clear"].Visible ? Math.Min(width * 0.16f, 130 * unit) : 0;
+                float searchWidth = Math.Max(0, width - statusWidth - formatWidth - clearWidth - gap * (clearWidth > 0 ? 3 : 2));
+                height = BarHeight(("mod-search", searchWidth), ("mod-filter", statusWidth), ("mod-format", formatWidth), ("mod-clear", clearWidth));
+                Place("mod-search", x, top, searchWidth, height);
+                Place("mod-filter", x + searchWidth + gap, top, statusWidth, height);
+                Place("mod-format", x + searchWidth + statusWidth + gap * 2, top, formatWidth, height);
+                Place("mod-clear", right - clearWidth, top, clearWidth, height);
+                top += height + gap;
             }
-            banner = new UiRect(x, top, width, notice is null ? 0 : control + 12);
-            if (notice is not null)
+
+            noticeLabel.Text = notice ?? "";
+            noticeLabel.Visible = noticeLabel.Text.Length > 0;
+            banner = new UiRect(x, top, width, 0);
+            if (noticeLabel.Visible)
             {
-                Place("mod-review", right - 160 * unit, top + 6, 154 * unit, control);
-                top += banner.Height + gap;
+                float reviewWidth = Math.Min(width * 0.4f, 230 * unit);
+                float noticeWidth = Math.Max(0, width - reviewWidth - gap * 3);
+                height = Math.Max(noticeLabel.Measure(new UiSize(noticeWidth, float.PositiveInfinity)).Height + gap, BarHeight(("mod-review", reviewWidth)));
+                banner = new UiRect(x, top, width, height);
+                noticeLabel.Arrange(new UiRect(x + gap, top, noticeWidth, height));
+                Place("mod-review", right - reviewWidth, top, reviewWidth, height);
+                top += height + gap;
             }
-            float footer = control * (condensed && !hasLibraryActivity ? 1 : 2) + gap * 3;
-            float bottom = Math.Max(top, bounds.Bottom - footer);
-            float tableWidth = wide ? width * 0.66f : width;
+
+            controls["mod-auto"].Visible = !condensed;
+            float pageButtonWidth = Math.Min(width * 0.2f, 152 * unit);
+            float detailsWidth = Math.Min(width * 0.22f, 164 * unit);
+            float pagerHeight = BarHeight(("mod-inspector", detailsWidth), ("mod-prev", pageButtonWidth), ("mod-next", pageButtonWidth));
+            float autoWidth = Math.Min(width * 0.56f, 430 * unit);
+            float accessoryHeight = 0;
+            footerLabel.Visible = controls["mod-auto"].Visible && !hasLibraryActivity;
+            footerLabel.Text = menus.modService?.GetPackageLockReason(menus.selectedModId ?? "") ?? menus.FormatSystemText("mods.library.installed-hints", "Explicit choices are kept · {0} {1} · {2} Details",
+                menus.CurrentBindingText(ControlAction.Confirm), SelectedHasComponentSettings ? menus.SystemText("mods.settings.title", "Settings") : SelectedRequestedEnabled ? menus.SystemText("ui.drawself.canvas.disable", "Disable") : menus.SystemText("ui.drawself.canvas.enable", "Enable"), menus.CurrentBindingText(ControlAction.Card));
+            if (controls["mod-auto"].Visible || hasLibraryActivity)
+            {
+                float currentActionWidth = controls["mod-auto"].Visible ? autoWidth : 0;
+                float accessoryWidth = Math.Max(0, width - currentActionWidth - (currentActionWidth > 0 ? gap : 0));
+                accessoryHeight = hasLibraryActivity ? BarHeight(("mod-auto", currentActionWidth), ("mod-library-activity", accessoryWidth))
+                    : Math.Max(BarHeight(("mod-auto", currentActionWidth)), footerLabel.Measure(new UiSize(accessoryWidth, float.PositiveInfinity)).Height);
+                float accessoryY = bounds.Bottom - gap - accessoryHeight;
+                Place("mod-auto", x, accessoryY, currentActionWidth, accessoryHeight);
+                if (hasLibraryActivity)
+                {
+                    Place("mod-library-activity", right - accessoryWidth, accessoryY, accessoryWidth, accessoryHeight);
+                }
+                else
+                {
+                    footerLabel.Arrange(new UiRect(right - accessoryWidth, accessoryY, accessoryWidth, accessoryHeight));
+                }
+            }
+
+            float pagerY = bounds.Bottom - gap - pagerHeight - (accessoryHeight > 0 ? accessoryHeight + gap : 0);
+            float bottom = Math.Max(top, pagerY - gap);
+            float tableWidth = wide ? width * 0.64f : width;
             inspector = new UiRect(x + tableWidth + gap, top, Math.Max(0, width - tableWidth - gap), Math.Max(0, bottom - top));
-            rowHeight = (tableWidth < 800 * unit ? 44 : 32) * unit;
+            rowHeight = (tableWidth < 800 * unit ? 44 : width >= 1440 * unit ? 28 : 32) * unit;
             menus.modPageSize = Math.Max(1, (int)((bottom - top - 28 * unit) / rowHeight));
             first = selected / menus.modPageSize * menus.modPageSize;
             menus.modTableBounds = new UiRect(x, top, tableWidth, Math.Max(0, bottom - top));
             table.Arrange(menus.modTableBounds);
-            float pagerY = bottom + gap;
-            Place("mod-inspector", x, pagerY, 85 * unit, control);
-            Place("mod-prev", right - 285 * unit, pagerY, 110 * unit, control);
-            Place("mod-next", right - 100 * unit, pagerY, 100 * unit, control);
-            controls["mod-auto"].Visible = !condensed;
+
+            Place("mod-inspector", x, pagerY, detailsWidth, pagerHeight);
+            Place("mod-prev", right - pageButtonWidth * 2 - gap, pagerY, pageButtonWidth, pagerHeight);
+            Place("mod-next", right - pageButtonWidth, pagerY, pageButtonWidth, pagerHeight);
             controls["mod-prev"].Enabled = first > 0;
             controls["mod-next"].Enabled = first + menus.modPageSize < packages.Length;
-            Place("mod-auto", x, pagerY + control + gap, Math.Min(width, 330 * unit), control);
-            if (hasLibraryActivity)
-            {
-                float activityX = condensed ? x : controls["mod-auto"].Bounds.Right + gap;
-                Place("mod-library-activity", activityX, pagerY + control + gap, Math.Max(0, right - activityX), control);
-            }
+            pageLabel.Text = menus.FormatSystemText("mods.library.page", "{0}–{1} of {2} · {3}/{4}", packages.Length == 0 ? 0 : first + 1,
+                Math.Min(packages.Length, first + menus.modPageSize), packages.Length, first / menus.modPageSize + 1, Math.Max(1, (packages.Length + menus.modPageSize - 1) / menus.modPageSize));
+            pageLabel.Arrange(new UiRect(x + detailsWidth + gap, pagerY, Math.Max(0, width - detailsWidth - pageButtonWidth * 2 - gap * 3), pagerHeight));
+
             bool showInspector = wide || menus.modInspectorOpen;
             controls["commands"].Visible = wide || !showInspector;
             if (!wide && showInspector)
             {
                 inspector = menus.modTableBounds;
-                controls["commands"].Visible = false;
             }
+            ArrangeInspector(showInspector, gap);
+        }
+
+        private void ArrangeInspector(bool showInspector, float gap)
+        {
             description.Visible = showInspector;
-            if (showInspector)
-            {
-                float detailOffset = menus.installedModInspectorOffset;
-                description.Arrange(new UiRect(inspector.X + 10, inspector.Y + 8, Math.Max(0, inspector.Width - 20), Math.Max(0, inspector.Height - control * 2 - gap * 2 - 8)));
-                description.Offset = detailOffset;
-            }
             controls["mod-selected-toggle"].Visible = showInspector && packages.Length > 0 && !SelectedHasComponentSettings;
             controls["mod-diagnostics"].Visible = showInspector;
             controls["mod-preview"].Visible = showInspector && packages.ElementAtOrDefault(selected) is { Package: { } previewPackage } && menus.HasInstalledModPreview(previewPackage);
@@ -246,53 +305,55 @@ public sealed partial class MenuController
             controls["mod-delete-local"].Visible = showInspector && menus.localModDeletion is null && packages.ElementAtOrDefault(selected) is { Package: { } localPackage }
                 && menus.modService?.CanDeleteLocalPackage(localPackage) == true;
             controls["mod-selected-toggle"].Enabled = packages.ElementAtOrDefault(selected) is { CanToggle: true } selectedPackage && menus.modService?.GetPackageLockReason(selectedPackage.Package.Id) is null;
+            if (!showInspector)
+            {
+                return;
+            }
+
             if (packages.ElementAtOrDefault(selected) is { } package)
             {
                 ((UiButton)controls["mod-selected-toggle"]).Text = package.Package.RequestedEnabled ? menus.SystemText("ui.arrange.text.disable", "Disable") : menus.SystemText("ui.arrange.text.enable", "Enable");
             }
-            float actionWidth = SelectedHasComponentSettings ? 0 : Math.Min(130 * unit, inspector.Width);
-            Place("mod-selected-toggle", inspector.X, inspector.Bottom - control * 2 - gap, actionWidth, control);
-            int secondaryCount = 1 + (controls["mod-preview"].Visible ? 1 : 0) + (controls["mod-delete-local"].Visible ? 1 : 0);
-            float secondaryWidth = Math.Min(180 * unit, (inspector.Width - gap * (secondaryCount - 1)) / secondaryCount);
-            Place("mod-diagnostics", inspector.X, inspector.Bottom - control, secondaryWidth, control);
-            Place("mod-preview", inspector.X + secondaryWidth + gap, inspector.Bottom - control, secondaryWidth, control);
-            float deleteX = inspector.X + (secondaryWidth + gap) * (controls["mod-preview"].Visible ? 2 : 1);
-            Place("mod-delete-local", deleteX, inspector.Bottom - control, secondaryWidth, control);
-            Place("mod-settings", inspector.X + actionWidth + gap, inspector.Bottom - control * 2 - gap, Math.Max(0, inspector.Width - actionWidth - gap), control);
+            float width = Math.Max(0, inspector.Width - gap * 2);
+            float left = inspector.X + gap;
+            float half = Math.Max(0, (width - gap) / 2);
+            float toggleWidth = controls["mod-selected-toggle"].Visible ? controls["mod-settings"].Visible ? half : width : 0;
+            float settingsWidth = controls["mod-settings"].Visible ? toggleWidth > 0 ? half : width : 0;
+            string[] lowerActions = new[] { "mod-diagnostics", "mod-preview", "mod-delete-local" }
+                .Where(id => controls[id].Visible).ToArray();
+            float lowerWidth = Math.Max(0, (width - gap * (lowerActions.Length - 1)) / lowerActions.Length);
+            float lowerHeight = BarHeight(lowerActions.Select(id => (id, lowerWidth)).ToArray());
+            float lowerY = inspector.Bottom - gap - lowerHeight;
+            for (int index = 0; index < lowerActions.Length; index++)
+            {
+                Place(lowerActions[index], left + index * (lowerWidth + gap), lowerY, lowerWidth, lowerHeight);
+            }
+            float actionsY = lowerY;
+            if (toggleWidth > 0 || settingsWidth > 0)
+            {
+                float actionHeight = BarHeight(("mod-selected-toggle", toggleWidth), ("mod-settings", settingsWidth));
+                actionsY -= actionHeight + gap;
+                Place("mod-selected-toggle", left, actionsY, toggleWidth, actionHeight);
+                Place("mod-settings", left + (toggleWidth > 0 ? toggleWidth + gap : 0), actionsY, settingsWidth, actionHeight);
+            }
+            float offset = menus.installedModInspectorOffset;
+            description.Arrange(new UiRect(left, inspector.Y + gap, width, Math.Max(0, actionsY - inspector.Y - gap * 2)));
+            description.Offset = offset;
         }
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
             canvas.Fill(Bounds, new UiColor(21, 31, 46));
-            canvas.Text(menus.SystemText("ui.drawself.canvas.mods", "Mods"), 25 * unit, new UiRect(Bounds.X + 14, Bounds.Y + 10, Math.Max(0, Bounds.Width - 240 * unit), 36 * unit), theme.Foreground);
             UiRect tab = controls["installed-tab"].Bounds;
-            canvas.Fill(new UiRect(tab.X, tab.Bottom - 3, tab.Width, 3), theme.Foreground);
-            if (notice is not null)
+            canvas.Fill(new UiRect(tab.X, tab.Bottom + 1, tab.Width, 2), theme.Foreground);
+            if (!banner.IsEmpty)
             {
                 canvas.Fill(banner, new UiColor(60, 52, 36));
                 canvas.Fill(new UiRect(banner.X, banner.Y, 3, banner.Height), new UiColor(230, 198, 135));
-                canvas.Text(notice, 16 * unit, new UiRect(banner.X + 12, banner.Y + 4, Math.Max(0, banner.Width - 180 * unit), banner.Height - 8), theme.Foreground, UiAlignment.Center, UiTextFlow.Wrap);
             }
-            if (wide || menus.modInspectorOpen)
+            if (description.Visible)
             {
-                canvas.PushClip(inspector);
-                try
-                {
-                    canvas.Fill(inspector, new UiColor(26, 39, 56));
-                }
-                finally
-                {
-                    canvas.PopClip();
-                }
-            }
-            float y = controls["mod-prev"].Bounds.Y;
-            string count = packages.Length == 0 ? menus.SystemText("ui.drawself.count.0.packages", "0 packages") : menus.FormatSystemText("ui.drawself.count.of", "{0}\u2013{1} of {2}", first + 1, Math.Min(packages.Length, first + menus.modPageSize), packages.Length);
-            canvas.Text(count, 15 * unit, new UiRect(Bounds.X + 110 * unit, y, Math.Max(0, Bounds.Width - 430 * unit), 36 * unit), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
-            canvas.Text($"{first / menus.modPageSize + 1}/{Math.Max(1, (packages.Length + menus.modPageSize - 1) / menus.modPageSize)}", 15 * unit, new UiRect(controls["mod-prev"].Bounds.Right + 6, y, 60 * unit, 36 * unit), theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
-            float hintX = controls["mod-auto"].Bounds.Right + 8;
-            if (controls["mod-auto"].Visible && !hasLibraryActivity)
-            {
-                canvas.Text(menus.modService?.GetPackageLockReason(menus.selectedModId ?? "") ?? menus.FormatSystemText("ui.drawself.canvas.explicit.choices.are.kept.template", "Explicit choices are kept \u00B7 {0} {1} \u00B7 {2} Details", menus.CurrentBindingText(ControlAction.Confirm), SelectedHasComponentSettings ? menus.SystemText("mods.settings.title", "Settings") : SelectedRequestedEnabled ? menus.SystemText("ui.drawself.canvas.disable", "Disable") : menus.SystemText("ui.drawself.canvas.enable", "Enable"), menus.CurrentBindingText(ControlAction.Card)), 14 * unit, new UiRect(hintX, controls["mod-auto"].Bounds.Y, Math.Max(0, Bounds.Right - hintX - 14), 36 * unit), theme.Muted, UiAlignment.Center, UiTextFlow.SingleLine);
+                canvas.Fill(inspector, new UiColor(26, 39, 56));
             }
         }
 

@@ -17,7 +17,7 @@ internal sealed partial class RecreateGame
 
     private SceneInspectorSnapshot? ReadSceneInspectorSnapshot()
     {
-        return SceneInspectorAvailable ? world!.ReadSceneInspection() : null;
+        return SceneInspectorAvailable ? world!.ReadSceneInspection(FormatAuthored) : null;
     }
 
     private void OpenSceneInspector()
@@ -29,7 +29,8 @@ internal sealed partial class RecreateGame
         sceneInspectorMenuReturn = CaptureDebugToolMenu();
         gameMenus?.Close();
         sceneInspector = new SceneInspectorController(ReadSceneInspectorSnapshot, command => world!.ApplySceneInspection(command), CloseSceneInspector);
-        sceneInspector.LocalizeText = LocalizeUiText;
+        sceneInspector.LocalizeText = LocalizeUiResource;
+        sceneInspector.InterfaceLanguage = EffectiveUiLanguage;
         sceneInspector.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         MouseState mouse = physicalInput.ReadMouse();
         previousSceneInspectorMouse = mouse.LeftButton == ButtonState.Pressed;
@@ -74,8 +75,7 @@ internal sealed partial class RecreateGame
             previousSceneInspectorWheel = mouse.ScrollWheelValue;
             if (physicalInput.CanRead && wheel != 0)
             {
-                int distance = Math.Clamp(Math.Abs(wheel / 120), 1, 3);
-                sceneInspector.Select(sceneInspector.SelectedIndex - Math.Sign(wheel) * distance);
+                sceneInspector.ScrollAt(mouse.X, mouse.Y, wheel);
             }
             bool pressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;
             UiView view = sceneInspector.BuildView();
@@ -96,13 +96,10 @@ internal sealed partial class RecreateGame
         }
     }
 
-    internal static Rectangle SceneInspectorPreviewBounds(Rectangle viewport)
+    internal static Rectangle SceneInspectorPreviewBounds(SceneInspectorController inspector, Rectangle viewport)
     {
-        float scale = Math.Min(viewport.Width / 960f, viewport.Height / 672f);
-        float offsetX = (viewport.Width - 960 * scale) / 2;
-        float offsetY = (viewport.Height - 672 * scale) / 2;
-        UiRect preview = SceneInspectorElement.PreviewBounds;
-        return new Rectangle(viewport.X + (int)Math.Round(offsetX + preview.X * scale), viewport.Y + (int)Math.Round(offsetY + preview.Y * scale), (int)Math.Round(preview.Width * scale), (int)Math.Round(preview.Height * scale));
+        UiRect preview = inspector.WindowPreviewBounds(viewport.Width, viewport.Height);
+        return new Rectangle(viewport.X + (int)Math.Round(preview.X), viewport.Y + (int)Math.Round(preview.Y), Math.Max(1, (int)Math.Round(preview.Width)), Math.Max(1, (int)Math.Round(preview.Height)));
     }
 
     private bool TryDispatchSceneInspectorControl(ControlRequest request, UiControlCommand command)

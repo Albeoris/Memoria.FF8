@@ -988,6 +988,7 @@ internal sealed partial class RecreateGame
         uiCanvas.UseNativeFonts = false;
         try
         {
+            localizationWorkbench.TextScale = WindowTextScale;
             localizationWorkbench.Draw(uiCanvas, new(bounds.X, bounds.Y, bounds.Width, bounds.Height), uiTheme);
             DrawAuthoringCandidates(new(bounds.X, bounds.Y, bounds.Width, bounds.Height));
             DrawDetachedAuthoringPreview(bounds);

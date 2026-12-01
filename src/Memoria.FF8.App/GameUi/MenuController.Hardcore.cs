@@ -41,7 +41,7 @@ public sealed partial class MenuController
                 new MenuEntry("yes", SystemText("ui.executehardcoreconfirmation.entry.label.yes.enable.hardcore", "Yes, enable Hardcore"), Warning(), Action: new MenuAction("hardcore-confirm"))
             ],
             Details = _ => [Warning(), .. Rules()],
-            BuildContent = (menus, root) => root.Children.Add(menus.BuildPlayerSettingsReview())
+            BuildContent = (menus, root) => root.Children.Add(menus.BuildSettingsReview())
         });
         Push("hardcore-confirm");
         Select(0, Entries.Count);

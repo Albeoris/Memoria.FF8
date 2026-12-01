@@ -66,6 +66,6 @@ internal sealed partial class AutoPlayController
         }
         RefreshUnavailable(getWorld());
         ClearNativeUnavailableInteraction();
-        Status = "Restored the authentic pre-event state; the requested native world body is absent under the observed allocation conditions.";
+        Status = StatusText("body-absent", "Restored the authentic pre-event state; the requested native world body is absent under the observed allocation conditions.");
     }
 }

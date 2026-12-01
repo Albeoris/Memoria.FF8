@@ -115,7 +115,7 @@ internal sealed partial class RecreateGame
         textureImportDirectory = preferences.ImportDirectory;
         textureDestination = preferences.Destination;
         textureImportFiles = preferences.ImportFiles?.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        textureBrowser = new(CloseTextureBrowser, ExecuteTextureCommand) { LocalizeText = LocalizeUiResource, InterfaceLanguage = EffectiveUiLanguage, WriteDestination = () => textureDestination is null ? null : Path.GetFileName(textureDestination), ScopeDescription = resourceHost.TextureAuthoringScopeDescription, ManageMods = OpenTextureMods, ExpandSourceRequested = ExpandTextureSource, HasImportReview = () => textureReview is not null };
+        textureBrowser = new(CloseTextureBrowser, ExecuteTextureCommand) { LocalizeText = LocalizeUiResource, InterfaceLanguage = EffectiveUiLanguage, WriteDestination = () => textureDestination is null ? null : Path.GetFileName(textureDestination), ScopeDescription = resourceHost.DescribeAuthoringScope(FormatAuthored), ManageMods = OpenTextureMods, ExpandSourceRequested = ExpandTextureSource, HasImportReview = () => textureReview is not null };
         textureBrowser.RestoreSourceModes(preferences.SourceModes ?? new Dictionary<int, bool> { [preferences.Scope] = preferences.Resolved });
         previousTextureMouse = physicalInput.ReadMouse().LeftButton == ButtonState.Pressed;
         previousTextureWheel = physicalInput.ReadMouse().ScrollWheelValue;

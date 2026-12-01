@@ -140,7 +140,7 @@ public sealed class ModelBrowserTests
             reopened.OpenViewer();
             reopened.CycleVariant();
             reopened.OpenCommands();
-            Click(reopened.BuildView(), 350, 400);
+            Click(reopened.BuildView(), "model-command-2");
             Assert.Equal("Original is the default", reopened.DefaultVariantCommandText);
             Assert.Equal("original", UiPreferences.Load(path).ModelBrowserDefaultVariant);
         }
@@ -186,16 +186,18 @@ public sealed class ModelBrowserTests
     {
         int exported = 0;
         ModelBrowserController browser = new([Entry("one"), Entry("two")], () => { }, (_, _) => exported++, (_, _) => { });
+        browser.UpdateViewport(1920, 1344);
         UiView view = browser.BuildView();
-        view.Resize(1920, 1344);
-        Click(view, 200, 366);
+        Click(view, "model-catalog-1");
         Assert.Equal("two", browser.Selected!.Id);
-        Click(view, 1400, 400);
+        Click(browser.BuildView(), "model-preview");
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
-        Click(view, 1000, 1100);
+        Click(browser.BuildView(), "model-open-commands");
         Assert.Equal(ModelBrowserMode.Commands, browser.Mode);
-        view.Pointer(700, 620, true);
-        view.Pointer(700, 620, true);
+        view = browser.BuildView();
+        (float x, float y) = Center(view, "model-command-0");
+        view.Pointer(x, y, true);
+        view.Pointer(x, y, true);
         Assert.Equal(1, exported);
     }
 
@@ -204,15 +206,15 @@ public sealed class ModelBrowserTests
     {
         ModelBrowserController browser = Create([Entry("one"), Entry("two")]);
         UiView view = browser.BuildView();
-        Click(view, 100, 156);
+        Click(view, "model-catalog-0");
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
         browser.OpenCommands();
-        Click(view, 750, 550);
+        Click(browser.BuildView(), "model-preview");
         Assert.Equal("one", browser.Selected!.Id);
         Assert.Equal(ModelBrowserMode.Commands, browser.Mode);
-        view.Key(UiKey.Cancel);
+        browser.BuildView().Key(UiKey.Cancel);
         Assert.Equal(ModelBrowserMode.Viewer, browser.Mode);
-        view.Key(UiKey.Cancel);
+        browser.BuildView().Key(UiKey.Cancel);
         Assert.Equal(ModelBrowserMode.Catalog, browser.Mode);
     }
 
@@ -224,7 +226,8 @@ public sealed class ModelBrowserTests
         UiRect previous = browser.PreviewBounds;
         browser.Navigate(MenuInput.FocusRight);
         Assert.True(browser.PreviewExpanded);
-        Assert.True(browser.PreviewBounds.Height > previous.Height);
+        Assert.True(browser.PreviewBounds.Width > previous.Width);
+        Assert.True(browser.PreviewBounds.Height >= previous.Height);
         Assert.Equal("one", browser.Selected!.Id);
         Assert.Equal("original", browser.CurrentVariant!.Id);
         browser.Navigate(MenuInput.Cancel);
@@ -257,15 +260,12 @@ public sealed class ModelBrowserTests
             {
                 UiView view = browser.BuildView();
                 view.Resize(width, height);
-                float scale = width / 960f;
-                UiRect preview = browser.PreviewBounds;
-                canvas.Fill(new UiRect(preview.X * scale, preview.Y * scale, preview.Width * scale, preview.Height * scale), new UiColor(12, 34, 56));
+                browser.PreviewImageAvailable = true;
+                canvas.RegisterHostImage(ModelBrowserWorkspace.PreviewImageId, new(1, 1, [new(12, 34, 56, 255)]));
                 view.Draw(canvas, new UiTheme());
             }
-            // The top-left preview interior remains available even with the command popup open.
-            int x = (int)((browser.PreviewBounds.X + 20) * width / 960f);
-            int y = (int)((browser.PreviewBounds.Y + 20) * height / 672f);
-            Assert.Equal(Color.FromArgb(12, 34, 56).ToArgb(), bitmap.GetPixel(x, y).ToArgb());
+            (float x, float y) = Center(browser.BuildView(), "model-preview");
+            Assert.Equal(Color.FromArgb(12, 34, 56).ToArgb(), bitmap.GetPixel((int)x, (int)y).ToArgb());
             string? output = Environment.GetEnvironmentVariable("MEMORIA_FF8_MODEL_BROWSER_UI_OUTPUT");
             if (!string.IsNullOrWhiteSpace(output))
             {
@@ -274,6 +274,49 @@ public sealed class ModelBrowserTests
             }
         }
     }
+
+    [Theory]
+    [InlineData(1280, 720, 1)]
+    [InlineData(1280, 720, 1.5)]
+    [InlineData(3440, 1440, 1)]
+    [InlineData(3440, 1440, 1.5)]
+    public void Scaled_model_browser_keeps_named_commands_reachable_beside_a_large_preview(int width, int height, float textScale)
+    {
+        ModelBrowserController browser = Create([Entry("Bahnhofswache und Werkstattmodell")]);
+        browser.InterfaceLanguage = () => "de";
+        browser.TextScale = textScale;
+        browser.UpdateViewport(width, height);
+        browser.OpenViewer();
+        browser.OpenCommands();
+        UiView view = browser.BuildView();
+        UiElement command = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "model-command-2"));
+        UiRect preview = browser.WindowPreviewBounds();
+        Assert.True(preview.Width > width / 2);
+        Assert.True(preview.Height > height / 2);
+        Assert.True(command.Bounds.Height >= 22 * textScale);
+        Assert.True(view.Focus(command));
+        Assert.Same(command, view.FocusedElement);
+    }
+    private static void Click(UiView view, string id)
+    {
+        (float x, float y) = Center(view, id);
+        Click(view, x, y);
+    }
+
+    private static (float X, float Y) Center(UiView view, string id)
+    {
+        _ = view.FocusedElement;
+        UiRect bounds = Assert.IsAssignableFrom<UiElement>(Find(view.Root, id)).Bounds;
+        Assert.False(bounds.IsEmpty, $"Visible control {id} has no layout bounds.");
+        float scale = Math.Min(view.ViewportWidth / view.DesignWidth, view.ViewportHeight / view.DesignHeight);
+        return (scale * (bounds.X + bounds.Width / 2), scale * (bounds.Y + bounds.Height / 2));
+    }
+
+    private static UiElement? Find(UiElement element, string id)
+    {
+        return element.Id == id ? element : element.Children.Select(child => Find(child, id)).FirstOrDefault(child => child is not null);
+    }
+
     private static void Click(UiView view, float x, float y)
     {
         view.Pointer(x, y, true);

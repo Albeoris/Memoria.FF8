@@ -41,7 +41,7 @@ internal sealed partial class RecreateGame
             (modelId, packageId) => browserInstalledModelMods.Variants.Any(variant => variant.Bank == "embedded" && variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)));
         modelBrowser.LocalizeText = LocalizeUiResource;
         modelBrowser.InterfaceLanguage = EffectiveUiLanguage;
-        modelBrowser.ScopeDescription = resourceHost.TextureAuthoringScopeDescription;
+        modelBrowser.ScopeDescription = resourceHost.DescribeAuthoringScope(FormatAuthored);
         modelBrowser.SoundRequested += sound => fieldAudio?.PlayUiSound(sound);
         UpdateModelBrowserHints();
         MouseState mouse = physicalInput.ReadMouse();
@@ -89,6 +89,7 @@ internal sealed partial class RecreateGame
         browserImportFingerprints.Clear();
         browserImport = null;
         modelBrowser = null;
+        uiCanvas?.SetBorrowedHostImage(ModelBrowserWorkspace.PreviewImageId, null);
         modelPreview = null;
         modelPreviewIdentity = null;
         RestoreDebugToolMenu(modelBrowserMenuReturn);
@@ -199,7 +200,7 @@ internal sealed partial class RecreateGame
         {
             browser.Navigate(MenuInput.Confirm);
         }
-        else if (browser.Mode == ModelBrowserMode.Viewer && (!browser.AssetsOpen || browser.PreviewFocused))
+        else if (!browser.ControlsFocused && browser.Mode == ModelBrowserMode.Viewer && (!browser.AssetsOpen || browser.PreviewFocused))
         {
             float delta = (float)Math.Min(elapsed.TotalSeconds, 0.1);
             browser.Rotate(input.Horizontal * delta * 2, input.Vertical * delta * 2);
@@ -211,7 +212,7 @@ internal sealed partial class RecreateGame
             {
                 browser.Navigate(input.MenuVertical > 0 ? MenuInput.Down : MenuInput.Up);
             }
-            if (browser.AssetsOpen && !browser.SearchFocused && input.MenuHorizontal != 0)
+            if ((browser.AssetsOpen || browser.ControlsFocused) && !browser.SearchFocused && input.MenuHorizontal != 0)
             {
                 browser.Navigate(input.MenuHorizontal > 0 ? MenuInput.Right : MenuInput.Left);
             }
@@ -234,11 +235,12 @@ internal sealed partial class RecreateGame
         }
         if (keyboard.UiTabRequested)
         {
-            browser.Navigate(browser.Mode == ModelBrowserMode.Viewer && !browser.AssetsOpen || browser.PreviewExpanded ? MenuInput.FocusRight : MenuInput.Tab);
+            bool shift = keys.IsKeyDown(Keys.LeftShift) || keys.IsKeyDown(Keys.RightShift);
+            browser.Navigate(shift ? MenuInput.ReverseTab : MenuInput.Tab);
         }
-        if (keyboard.UiDetailRequested && !browser.AssetsOpen)
+        if (keyboard.UiDetailRequested)
         {
-            browser.Navigate(MenuInput.Alternate);
+            browser.Navigate(browser.AssetsOpen || browser.Mode != ModelBrowserMode.Catalog ? MenuInput.Actions : MenuInput.Alternate);
         }
         ushort pressed = (ushort)(keyboard.HeldControlButtons & ~previousModelBrowserButtons);
         previousModelBrowserButtons = keyboard.HeldControlButtons;
@@ -249,23 +251,17 @@ internal sealed partial class RecreateGame
         MouseState mouse = physicalInput.ReadMouse();
         int wheel = mouse.ScrollWheelValue - previousModelBrowserWheel;
         previousModelBrowserWheel = mouse.ScrollWheelValue;
-        float pointerScale = Math.Min(GraphicsDevice.Viewport.Width / 960f, GraphicsDevice.Viewport.Height / 672f);
-        float pointerX = (mouse.X - (GraphicsDevice.Viewport.Width - 960 * pointerScale) / 2) / pointerScale;
-        float pointerY = (mouse.Y - (GraphicsDevice.Viewport.Height - 672 * pointerScale) / 2) / pointerScale;
-        bool overPreview = browser.PreviewBounds.Contains(pointerX, pointerY);
+        browser.UpdateViewport(GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
+        (float pointerX, float pointerY) = browser.DesignPoint(mouse.X, mouse.Y);
         if (physicalInput.CanRead && wheel != 0)
         {
-            if (browser.Mode == ModelBrowserMode.Viewer && overPreview)
+            if (browser.Mode == ModelBrowserMode.Viewer && browser.PreviewBounds.Contains(pointerX, pointerY))
             {
                 browser.ZoomBy(MathF.Pow(1.1f, wheel / 120f));
             }
-            else if (browser.AssetsOpen && pointerX >= 504 && pointerY >= 84 && pointerY <= 524)
+            else
             {
-                browser.SelectAssetRow(browser.AssetIndex - Math.Sign(wheel) * 3, true);
-            }
-            else if (browser.Mode == ModelBrowserMode.Catalog)
-            {
-                browser.Select(browser.SelectedIndex - Math.Sign(wheel) * 3);
+                browser.ScrollAt(pointerX, pointerY, -wheel / 120f * 76 * browser.TextScale);
             }
         }
         bool mousePressed = physicalInput.CanRead && mouse.LeftButton == ButtonState.Pressed;
@@ -308,13 +304,17 @@ internal sealed partial class RecreateGame
             {
                 return;
             }
-            Rectangle rectangle = ModelBrowserPreviewBounds(GraphicsDevice.Viewport.Bounds);
+            UiPreferences preferences = ReadCurrentUiPreferences();
+            modelBrowser.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+            Rectangle viewport = GraphicsDevice.Viewport.Bounds;
+            modelBrowser.UpdateViewport(viewport.Width, viewport.Height);
+            UiRect rectangle = modelBrowser.WindowPreviewBounds();
             modelPreviewGpu ??= new GpuTriangleRenderer(GraphicsDevice);
             if (browserExportWork is null)
             {
                 UpdateBrowserAssemblyPreview();
             }
-            ModelPreviewRenderer.Render(modelPreviewGpu, modelPreview, rectangle.Width, rectangle.Height, modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, modelBrowser.AssetsOpen && modelPreview.Animations.Count == 0 ? -1 : 0, !modelBrowser.AssetsOpen);
+            ModelPreviewRenderer.Render(modelPreviewGpu, modelPreview, Math.Max(1, (int)rectangle.Width), Math.Max(1, (int)rectangle.Height), modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, modelBrowser.AssetsOpen && modelPreview.Animations.Count == 0 ? -1 : 0, !modelBrowser.AssetsOpen);
             modelPreviewRendered = true;
         }
         catch (Exception exception) when (IsModelBrowserError(exception))
@@ -324,15 +324,6 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private Rectangle ModelBrowserPreviewBounds(Rectangle viewport)
-    {
-        UiRect preview = modelBrowser!.PreviewBounds;
-        float scale = Math.Min(viewport.Width / 960f, viewport.Height / 672f);
-        float x = (viewport.Width - 960 * scale) / 2;
-        float y = (viewport.Height - 672 * scale) / 2;
-        return new Rectangle(viewport.X + (int)Math.Round(x + preview.X * scale), viewport.Y + (int)Math.Round(y + preview.Y * scale), Math.Max(1, (int)Math.Round(preview.Width * scale)), Math.Max(1, (int)Math.Round(preview.Height * scale)));
-    }
-
     private void DrawModelBrowserUi(Rectangle bounds)
     {
         if (modelBrowser is null || uiCanvas is null)
@@ -340,10 +331,8 @@ internal sealed partial class RecreateGame
             return;
         }
         batch.Draw(pixel, bounds, new Color(12, 14, 20));
-        if (modelPreviewRendered)
-        {
-            batch.Draw(modelPreviewGpu!.Target, ModelBrowserPreviewBounds(bounds), Color.White);
-        }
+        modelBrowser.PreviewImageAvailable = modelPreviewRendered;
+        uiCanvas.SetBorrowedHostImage(ModelBrowserWorkspace.PreviewImageId, modelPreviewRendered ? modelPreviewGpu?.Target : null);
         UiPreferences preferences = ReadCurrentUiPreferences();
         modelBrowser.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
         UiView view = modelBrowser.BuildView();
@@ -462,5 +451,6 @@ internal sealed partial class RecreateGame
         modelPreviewGpu?.Dispose();
         modelPreviewGpu = null;
         modelBrowser = null;
+        uiCanvas?.SetBorrowedHostImage(ModelBrowserWorkspace.PreviewImageId, null);
     }
 }

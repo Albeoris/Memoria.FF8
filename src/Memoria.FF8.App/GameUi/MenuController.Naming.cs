@@ -92,7 +92,7 @@ public sealed partial class MenuController
             Id = "debug-names",
             Title = "Names",
             Help = "Select a character or Guardian Force to rename.",
-            Entries = c => c._readNames?.Invoke().Select(target => new MenuEntry(target.Subject.ToString(CultureInfo.InvariantCulture), $"{target.Category} · {target.Name}", SystemText("ui.registernamingscreens.entry.help.edit.this.name.in.the.current.game", "Edit this name in the current game."), Action: new MenuAction("name-edit", target.Subject.ToString(CultureInfo.InvariantCulture)))).ToArray() ?? [],
+            Entries = c => c._readNames?.Invoke().Select(target => new MenuEntry(target.Subject.ToString(CultureInfo.InvariantCulture), c.FormatSystemText("debug.names.target", "{0} · {1}", c.DebugNameCategory(target.Category), target.Name), SystemText("ui.registernamingscreens.entry.help.edit.this.name.in.the.current.game", "Edit this name in the current game."), Action: new MenuAction("name-edit", target.Subject.ToString(CultureInfo.InvariantCulture)))).ToArray() ?? [],
             Details = _ => [SystemText("ui.registernamingscreens.details.characters.and.guardian.forces", "Characters and Guardian Forces"), SystemText("ui.registernamingscreens.details.select.a.name.to.edit.it", "Select a name to edit it."), SystemText("ui.registernamingscreens.details.confirm.applies.to.the.current.game", "Confirm applies to the current game."), SystemText("ui.registernamingscreens.details.cancel.discards.the.draft", "Cancel discards the draft."), SystemText("ui.registernamingscreens.details.save.the.game.to.keep.your.changes", "Save the game to keep your changes.")]
         });
         foreach (string id in new[] { "debug-name-input", "name-input" })
@@ -146,8 +146,24 @@ public sealed partial class MenuController
             string letter = index < characters.Length && characters[index] != '\0' ? characters[index].ToString() : "";
             entries.Add(new MenuEntry("letter-" + index, letter == " " ? "␣" : letter, SystemText("ui.nameinputentries.entry.help.append.this.character", "Append this character."), Action: new MenuAction("name-letter", Value: letter), Enabled: letter.Length > 0 && (_nameOptions?.AcceptsDraft?.Invoke(letter) ?? true)));
         }
-        entries.AddRange(new[] { ("Keyboard", "name-keyboard", ""), ("English", "name-page", "English"), ("Symbols", "name-page", "Symbols"), ("Cyrillic", "name-page", "Cyrillic"), ("Space", "name-letter", " "), ("Confirm", "name-save", ""), ("Delete", "name-delete", ""), ("Default", "name-default", ""), ("Clear", "name-clear", ""), ("Cancel", "menu-back", "") }.Select((entry, index) => new MenuEntry("name-command-" + index, entry.Item1, entry.Item1, Action: new MenuAction(entry.Item2, Value: entry.Item3), Enabled: (index != 9 || !IsNamePrompt) && (entry.Item2 != "name-page" || NamePages.Any(page => page.Title.StartsWith(entry.Item3, StringComparison.Ordinal) && CanSelectNamePage(page.Characters))))));
+        entries.AddRange(new[] { ("Keyboard", "name-keyboard", ""), ("English", "name-page", "English"), ("Symbols", "name-page", "Symbols"), ("Cyrillic", "name-page", "Cyrillic"), ("Space", "name-letter", " "), ("Confirm", "name-save", ""), ("Delete", "name-delete", ""), ("Default", "name-default", ""), ("Clear", "name-clear", ""), ("Cancel", "menu-back", "") }.Select((entry, index) => new MenuEntry("name-command-" + index, NameCommandLabel(entry.Item1), NameCommandLabel(entry.Item1), Action: new MenuAction(entry.Item2, Value: entry.Item3), Enabled: (index != 9 || !IsNamePrompt) && (entry.Item2 != "name-page" || NamePages.Any(page => page.Title.StartsWith(entry.Item3, StringComparison.Ordinal) && CanSelectNamePage(page.Characters))))));
         return entries;
+    }
+
+    private string NameCommandLabel(string label) => label switch
+    {
+        "Keyboard" => SystemText("controls.device.keyboard", "Keyboard"),
+        "Clear" => SystemText("common.clear", "Clear"),
+        "Delete" => SystemText("common.delete", "Delete"),
+        "Cancel" => SystemText("common.cancel", "Cancel"),
+        _ => SystemText("debug.names.key." + label.ToLowerInvariant(), label)
+    };
+
+    private string NamePageLabel()
+    {
+        string title = NamePages[_namePage].Title;
+        int separator = title.IndexOf(' ');
+        return separator == -1 ? NameCommandLabel(title) : NameCommandLabel(title[..separator]) + title[separator..];
     }
 
     private bool CanSelectNamePage(string characters)
@@ -230,8 +246,8 @@ public sealed partial class MenuController
             keyboard.Children.Add(Lines([SystemText("ui.buildnameinput.details.use.your.keyboard.to.enter.a.name", "Use your keyboard to enter a name."), SystemText("ui.buildnameinput.details.or.select.an.on.screen.keyboard", "Or select an on-screen keyboard"), SystemText("ui.buildnameinput.details.from.the.menu.on.the.left", "from the menu on the left.")], 22));
             input = keyboard;
         }
-        Place(page, Panel(_nameKeyboard ? SystemText("ui.buildnameinput.panel.keyboard", "Keyboard") : NamePages[_namePage].Title, input), 2, 1);
-        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : $"{NameMaximumLength} supported characters", 16)), 3, 0, 1, 2);
+        Place(page, Panel(_nameKeyboard ? NameCommandLabel("Keyboard") : NamePageLabel(), input), 2, 1);
+        Place(page, Panel(null, Label(Message.Length > 0 ? Message : _nameOptions is null ? SystemText("ui.buildnameinput.label.20.characters", "20 characters") : FormatSystemText("debug.names.supported-characters", "{0} supported characters", NameMaximumLength), 16)), 3, 0, 1, 2);
         return page;
     }
 

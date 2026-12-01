@@ -6,8 +6,11 @@ namespace Memoria.FF8.GameUi;
 public sealed class SceneInspectorController
 {
     internal Func<string, string, string>? LocalizeText { get; set; }
+    internal Func<string?>? InterfaceLanguage { get; set; }
+    internal bool SyntheticPreviewAvailable { get; set; }
+    internal float TextScale { get; set; } = 1;
 
-    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original);
+    internal string SystemText(string id, string original) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Translate(LocalizeText, id, original, InterfaceLanguage?.Invoke());
 
     internal string FormatSystemText(string id, string original, params object?[] arguments) => Memoria.FF8.Resources.Localization.SystemTextCatalog.Format(SystemText(id, original), original, arguments);
 
@@ -16,7 +19,7 @@ public sealed class SceneInspectorController
     private readonly Func<SceneInspectorSnapshot?> read;
     private readonly Action<SceneInspectorCommand> apply;
     private readonly Action close;
-    private readonly UiView view;
+    private readonly SceneInspectorWorkspace workspace;
     private SceneInspectorEntry[] entries = [];
     private string[] detailLines = [];
 
@@ -25,9 +28,9 @@ public sealed class SceneInspectorController
         this.read = read;
         this.apply = apply;
         this.close = close;
-        view = new UiView(new SceneInspectorElement(this)) { DesignWidth = 960, DesignHeight = 672, Cancel = Close };
+        workspace = new(this);
         Refresh();
-        view.Resize(960, 672);
+
     }
 
     public event Action<MenuSound>? SoundRequested;
@@ -64,8 +67,11 @@ public sealed class SceneInspectorController
 
     public UiView BuildView()
     {
-        return view;
+        return workspace.BuildView();
     }
+
+    internal UiRect WindowPreviewBounds(int width, int height) => workspace.WindowPreviewBounds(width, height);
+    internal void ScrollAt(float x, float y, int wheel) => workspace.ScrollAt(x, y, wheel);
 
     public void Refresh()
     {
@@ -226,23 +232,7 @@ public sealed class SceneInspectorController
 
     private void UpdateDetails()
     {
-        detailLines = Selected is { } selected ? new[] { FormatSystemText("inspector.details.identity", "ID: {0}", selected.Id) }.Concat(selected.Details).SelectMany(WrapDetail).ToArray() : [];
+        detailLines = Selected is { } selected ? new[] { FormatSystemText("inspector.details.identity", "ID: {0}", selected.Id) }.Concat(selected.Details).ToArray() : [];
         DetailPage = Math.Clamp(DetailPage, 0, DetailPageCount - 1);
-    }
-
-    private static IEnumerable<string> WrapDetail(string text)
-    {
-        foreach (string paragraph in text.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
-        {
-            string remaining = paragraph;
-            while (remaining.Length > 60)
-            {
-                int space = remaining.LastIndexOf(' ', 60);
-                int count = space > 0 ? space : 60;
-                yield return remaining[..count];
-                remaining = remaining[count..].TrimStart();
-            }
-            yield return remaining;
-        }
     }
 }

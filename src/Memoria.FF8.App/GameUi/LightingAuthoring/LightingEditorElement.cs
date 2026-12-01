@@ -37,7 +37,7 @@ public sealed partial class LightingEditorController
         Panel(canvas, LightingEditorLayout.Sources);
         Panel(canvas, LightingEditorLayout.Properties);
         Panel(canvas, LightingEditorLayout.Footer);
-        Label(canvas, F("lighting.editor.field-lights-0-1", "Field lights / {0} · {1}", DisplayFieldName ?? Draft.FieldName, T("lighting.editor.draft-state." + (IsDirty ? "unsaved" : "saved"), IsDirty ? "Unsaved" : "Saved")), 20, new(26, 20, 560, 26), theme.Foreground);
+        Label(canvas, F("lighting.editor.field-lights-0-1", "Field lights / {0} · {1}", DisplayFieldName ?? Draft.FieldName, DraftStatus), 20, new(26, 20, 560, 26), theme.Foreground);
         Label(canvas, F("lighting.editor.0-authoring-preview-simulation-paused", "{0} · Authoring preview · Simulation paused", ModName), 13, new(26, 47, 560, 18), AccentColor);
         Button(canvas, theme, AccessibleControlsBounds, T("lighting.editor.accessible.controls", "Controls"));
         Button(canvas, theme, LightingEditorLayout.Undo, T("lighting.editor.undo", "Undo"), false, History.CanUndo);

@@ -1,0 +1,12 @@
+id	en	fr	de	it	es	ja	ru
+mods.package.awaiting-validation	Awaiting validation	En attente de vérification	Prüfung ausstehend	In attesa di verifica	Verificación pendiente	検証待ち	Ожидает проверки
+mods.package.change-failed	Package change failed	La modification du paquet a échoué	Paketänderung fehlgeschlagen	Modifica del pacchetto non riuscita	No se ha podido modificar el paquete	パッケージの変更に失敗しました	Не удалось изменить пакет
+mods.package.confirm-delete	Delete local mod	Supprimer le mod local	Lokale Mod löschen	Elimina mod locale	Eliminar mod local	ローカルMODを削除	Удалить локальный мод
+mods.package.confirm-delete-description	Permanently remove {0} from the Mods folder?	Supprimer définitivement {0} du dossier Mods ?	{0} endgültig aus dem Mods-Ordner löschen?	Eliminare definitivamente {0} dalla cartella Mods?	¿Eliminar {0} de forma permanente de la carpeta Mods?	Modsフォルダーから{0}を完全に削除しますか？	Удалить {0} из папки Mods без возможности восстановления?
+mods.package.deleted	Mod removed.	Mod supprimé.	Mod entfernt.	Mod eliminata.	Mod eliminado.	MODを削除しました。	Мод удалён.
+mods.package.reinstall	Reinstall	Réinstaller	Neu installieren	Reinstalla	Reinstalar	再インストール	Переустановить
+mods.package.replace-description	Download and check this release before applying it.	Télécharger et vérifier cette version avant de l’appliquer.	Diese Version vor dem Anwenden herunterladen und prüfen.	Scarica e verifica questa versione prima di applicarla.	Descarga y verifica esta versión antes de aplicarla.	適用する前に、このバージョンをダウンロードして検証します。	Скачать и проверить эту версию перед применением.
+mods.package.uninstall	Uninstall	Désinstaller	Deinstallieren	Disinstalla	Desinstalar	アンインストール	Удалить
+mods.package.uninstall-description	Schedule removal of this managed package.	Programmer la désinstallation de ce paquet géré.	Die Deinstallation dieses verwalteten Pakets vormerken.	Programma la disinstallazione di questo pacchetto gestito.	Programar la desinstalación de este paquete gestionado.	この管理対象パッケージをアンインストール待ちにします。	Поставить пакет в очередь на удаление.
+mods.package.update	Update	Mettre à jour	Aktualisieren	Aggiorna	Actualizar	更新	Обновить
+mods.package.waiting-to-uninstall	Uninstall pending	En attente de désinstallation	Deinstallation ausstehend	In attesa di disinstallazione	Desinstalación pendiente	アンインストール待ち	Ожидает удаления

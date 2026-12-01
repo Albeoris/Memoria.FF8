@@ -33,20 +33,26 @@ public sealed partial class MenuController
         ["First", "Second", "Third", "Fourth", nameof(GameplayTuning.UnrestrictedScanRotation)]
     ];
 
-    private static string GameplayTuningLabel(string field) => field switch
+    private string RuleText(string key, string fallback) => SystemText("debug.gameplay." + key, fallback);
+
+    private string GameplayTuningLabel(string field) => field switch
     {
-        "DrawBonus" => "Draw bonus",
-        "ApMultiplier" => "AP multiplier",
-        "ExperienceMultiplier" => "Character EXP multiplier",
-        "GuardianExperienceMultiplier" => "GF EXP multiplier",
-        "UnlimitedMagic" => "Infinite magic",
-        "MaximumDamage" => "Maximum damage",
-        "UnrestrictedScanRotation" => "Free Scan rotation",
-        "First" => "Rare Item \u00B7 Slot 1",
-        "Second" => "Rare Item \u00B7 Slot 2",
-        "Third" => "Rare Item \u00B7 Slot 3",
-        "Fourth" => "Rare Item \u00B7 Slot 4",
+        "DrawBonus" => RuleText("draw-bonus", "Draw bonus"),
+        "ApMultiplier" => RuleText("ap-multiplier", "AP multiplier"),
+        "ExperienceMultiplier" => RuleText("character-exp", "Character EXP multiplier"),
+        "GuardianExperienceMultiplier" => RuleText("gf-exp", "GF EXP multiplier"),
+        "UnlimitedMagic" => RuleText("infinite-magic", "Infinite magic"),
+        "MaximumDamage" => RuleText("maximum-damage", "Maximum damage"),
+        "UnrestrictedScanRotation" => RuleText("scan-rotation", "Free Scan rotation"),
+        "First" or "Second" or "Third" or "Fourth" => FormatSystemText("debug.gameplay.rare-slot", "Rare Item · Slot {0}", Array.IndexOf(GameplayTuningFields[2], field) + 1),
         _ => throw new ArgumentOutOfRangeException(nameof(field))
+    };
+
+    private string GameplayTuningGroup(int page) => page switch
+    {
+        0 => RuleText("group.rewards", "Rewards & Draw"),
+        1 => RuleText("group.battle", "Magic & damage"),
+        _ => RuleText("group.rare", "Rare Item & Scan")
     };
 
     private static bool IsRareItemField(string field) => field is "First" or "Second" or "Third" or "Fourth";
@@ -72,7 +78,7 @@ public sealed partial class MenuController
         if (IsGameplayToggle(field))
         {
             bool enabled = field == "UnlimitedMagic" ? gameplayTuningDraft.UnlimitedMagic : gameplayTuningDraft.UnrestrictedScanRotation;
-            return enabled ? "On" : "Off";
+            return enabled ? SystemText("setting.value.on", "On") : SystemText("setting.value.off", "Off");
         }
         return GameplayTuningValue(field).ToString("0.######", CultureInfo.InvariantCulture) + (IsRareItemField(field) ? "%" : field.EndsWith("Multiplier", StringComparison.Ordinal) ? "\u00D7" : "");
     }
@@ -83,18 +89,20 @@ public sealed partial class MenuController
         {
             Id = "debug-gameplay-rules",
             Title = "Gameplay rules",
+            TitleText = c => c.RuleText("title", "Gameplay rules"),
             Help = "Edit a draft, then Apply. Save the game to retain these rules.",
-            Entries = c => c.GameplayTuningEntries(),
-            BuildContent = (c, root) => root.Children.Add(c.BuildGameplayTuning())
+            HelpText = c => c.RuleText("help", "Edit a draft, then Apply. Save the game to retain these rules."),
+            Entries = c => c.GameplayTuningEntries()
         });
         Register(new MenuScreenDefinition
         {
             Id = "debug-gameplay-number",
             Title = "Enter value",
+            TitleText = c => c.RuleText("number.title", "Enter value"),
             Help = "Type a number or use the keypad. Accept stages it; Cancel keeps the previous value.",
+            HelpText = c => c.RuleText("number.help", "Type a number or use the keypad. Accept stages it; Cancel keeps the previous value."),
             Columns = 4,
-            Entries = c => c.GameplayNumberEntries(),
-            BuildContent = (c, root) => root.Children.Add(c.BuildGameplayNumber())
+            Entries = c => c.GameplayNumberEntries()
         });
     }
 
@@ -104,50 +112,148 @@ public sealed partial class MenuController
         foreach (string field in GameplayTuningFields[gameplayTuningPage])
         {
             string? locked = GameplayTuningLock(field);
-            string help = locked ?? (field == "UnlimitedMagic" ? "Cast without consuming magic stock or cooldown costs. Takes precedence over Limited magic." : IsRareItemField(field) ? "Percentage from 0 to 100. All four slots must total exactly 100%." : field == "UnrestrictedScanRotation" ? "Allow rotation of every scanned target. Applies immediately, including during Scan." : field == "MaximumDamage" ? "Cap all positive HP damage, including attacks that break the normal limit: 0-100000. Healing and instant KO are unchanged." : "Whole number from 0 to 100. Zero disables this bonus or reward.");
-            rows.Add(new MenuEntry(field, GameplayTuningLabel(field) + "   " + GameplayTuningDisplay(field) + (locked is null ? "" : " \u00B7 Locked"), help, Action: new MenuAction("gameplay-rule-edit", field), Enabled: GameplayTuningAvailable && locked is null));
+            string help = locked ?? (field switch
+            {
+                "UnlimitedMagic" => RuleText("help.infinite-magic", "Cast without consuming magic stock or cooldown costs. Overrides the spell-use rules."),
+                "UnrestrictedScanRotation" => RuleText("help.scan-rotation", "Allow rotation of every scanned target. Applies immediately, including during Scan."),
+                "MaximumDamage" => RuleText("help.maximum-damage", "Cap all positive HP damage, including attacks that break the normal limit: 0–100000. Healing and instant KO are unchanged."),
+                _ when IsRareItemField(field) => RuleText("help.rare-slot", "Percentage from 0 to 100. All four slots must total exactly 100%."),
+                _ => RuleText("help.reward", "Whole number from 0 to 100. Zero disables this bonus or reward.")
+            });
+            string label = GameplayTuningLabel(field) + "   " + GameplayTuningDisplay(field);
+            rows.Add(new MenuEntry(field, label, help, Action: new MenuAction("gameplay-rule-edit", field), Enabled: GameplayTuningAvailable && locked is null) { DisabledReason = locked });
         }
-        rows.Add(new("previous", "Previous page", "Keep the draft and show the previous group.", Action: new("gameplay-rule-page", Value: "-1")));
-        rows.Add(new("next", "Next page", "Keep the draft and show the next group.", Action: new("gameplay-rule-page", Value: "1")));
-        rows.Add(new("apply", "Apply", RareItemTotal == 100m ? "Apply this draft to the current game. Save normally to retain it." : "Rare Item slots must total exactly 100% before applying.", Action: new("gameplay-rule-apply"), Enabled: GameplayTuningAvailable && RareItemTotal == 100m));
-        rows.Add(new("cancel", "Cancel", "Discard the draft.", Action: new("menu-back")));
+        rows.Add(new("previous", RuleText("previous", "Previous page"), RuleText("help.previous", "Keep the draft and show the previous group."), Action: new("gameplay-rule-page", Value: "-1")));
+        rows.Add(new("next", RuleText("next", "Next page"), RuleText("help.next", "Keep the draft and show the next group."), Action: new("gameplay-rule-page", Value: "1")));
+        rows.Add(new("apply", RuleText("apply", "Apply"), RareItemTotal == 100m ? RuleText("help.apply", "Apply this draft to the current game. Save normally to retain it.") : RuleText("help.rare-total", "Rare Item slots must total exactly 100% before applying."), Action: new("gameplay-rule-apply"), Enabled: GameplayTuningAvailable && RareItemTotal == 100m));
+        rows.Add(new("cancel", RuleText("cancel", "Cancel"), RuleText("help.cancel", "Discard the draft."), Action: new("menu-back")));
         return rows;
     }
 
     private UiElement BuildGameplayTuning()
     {
-        UiGrid page = Grid([1.1f, 0.55f, 6.3f, 1.4f], [1], 6);
-        Place(page, Header(), 0);
-        string title = new[] { "1 / 3 \u00B7 Rewards & Draw", "2 / 3 \u00B7 Magic & damage", "3 / 3 \u00B7 Rare Item & Scan" }[gameplayTuningPage];
-        Place(page, Panel(null, Label(title, 21)), 1);
-        Place(page, Panel(null, Commands(36, 21)), 2);
-        string total = "Rare Item total: " + RareItemTotal.ToString("0.######", CultureInfo.InvariantCulture) + "%" + (RareItemTotal == 100m ? "" : " \u00B7 Must equal 100%");
-        Place(page, Panel(null, Label(total + "\n" + (gameplayTuningStatus?.Invoke() ?? "Current game only. Save normally to retain changes. Battle changes may wait until the next battle."), 17, UiTextFlow.Wrap)), 3);
-        return page;
+        IReadOnlyList<MenuEntry> entries = Entries;
+        var rows = SettingsStack("debug-gameplay-rows");
+        for (int index = 0; index < entries.Count; index++)
+        {
+            MenuEntry entry = entries[index];
+            if (entry.Action is not { Kind: "gameplay-rule-edit" } editor)
+            {
+                rows.Children.Add(BuildSettingsActionRow(entry, index));
+                continue;
+            }
+
+            string field = editor.SubjectId;
+            string label = GameplayTuningLabel(field);
+            if (IsGameplayToggle(field))
+            {
+                int selected = index;
+                rows.Children.Add(new UiToggleSettingRow
+                {
+                    Id = entry.Id,
+                    Text = label,
+                    Value = field == "UnlimitedMagic" ? gameplayTuningDraft.UnlimitedMagic : gameplayTuningDraft.UnrestrictedScanRotation,
+                    OnText = SystemText("setting.value.on", "On"),
+                    OffText = SystemText("setting.value.off", "Off"),
+                    FontSize = 21 * TextScale,
+                    PointerSize = 14 * TextScale,
+                    TextInset = 25 * TextScale,
+                    ReadOnly = !entry.Enabled,
+                    LabelLocked = !entry.Enabled,
+                    FocusChanged = focused => SelectConfigRow(focused, selected),
+                    ValueChanged = _ => Activate(selected)
+                });
+            }
+            else
+            {
+                rows.Children.Add(BuildSettingsActionRow(entry with { Label = label }, index, GameplayTuningDisplay(field) + " ›"));
+            }
+        }
+
+        UiStack navigation = SettingsStack("debug-gameplay-groups");
+        for (int index = 0; index < GameplayTuningFields.Length; index++)
+        {
+            int group = index;
+            navigation.Children.Add(new SettingsSectionRow(index == gameplayTuningPage)
+            {
+                Id = "settings-nav-debug-gameplay-" + index,
+                Text = GameplayTuningGroup(index),
+                FontSize = 17 * TextScale,
+                TextInset = 20 * TextScale,
+                Click = () =>
+                {
+                    gameplayTuningPage = group;
+                    Select(0, Entries.Count);
+                    FocusSettingsPane(SettingsPane.Content);
+                }
+            });
+        }
+        navigation.Children.Add(SettingsCommand("settings-navigation-back", SettingsText("close-pane", "Close pane"), () => FocusSettingsPane(SettingsPane.Content)));
+        MenuEntry? selectedEntry = SelectedEntry;
+        UiStack readouts = SettingsStack("debug-gameplay-readouts");
+        readouts.Children.Add(Label(FormatSystemText("debug.gameplay.rare-total", "Rare Item total: {0}%", RareItemTotal.ToString("0.######", CultureInfo.CurrentCulture)), 17, UiTextFlow.Wrap));
+        if (RareItemTotal != 100m)
+        {
+            readouts.Children.Add(Label(RuleText("help.rare-total", "Rare Item slots must total exactly 100% before applying."), 17, UiTextFlow.Wrap));
+        }
+        readouts.Children.Add(Label(gameplayTuningStatus?.Invoke() switch
+        {
+            "Changes take effect after the current battle." => RuleText("status.pending", "Changes take effect after the current battle."),
+            "Changes apply to this playthrough." => RuleText("status.current", "Changes apply to this playthrough."),
+            string supplied => supplied,
+            _ => RuleText("status.fallback", "Battle changes may wait until the next battle.")
+        }, 17, UiTextFlow.Wrap));
+        string selectedTitle = selectedEntry?.Action?.Kind == "gameplay-rule-edit" ? GameplayTuningLabel(selectedEntry.Id) : selectedEntry?.Label ?? CurrentScreen.Title;
+        string selectedHelp = Message.Length > 0 ? Message : selectedEntry?.Help ?? CurrentScreen.Help;
+        UiElement details = BuildSettingsInspector(selectedTitle, selectedHelp, CurrentScreen.Help, readouts);
+        string breadcrumb = FormatSystemText("settings.workspace.breadcrumb", "{0}  ›  {1}", CurrentScreen.Title, GameplayTuningGroup(gameplayTuningPage));
+        return BuildSettingsWorkspace(BuildSettingsPaneScroll("navigation", navigation), BuildSettingsPaneScroll("content", rows), details, breadcrumb: breadcrumb);
     }
 
     private IReadOnlyList<MenuEntry> GameplayNumberEntries()
     {
         string[] keys = ["7", "8", "9", "Clear", "4", "5", "6", "Delete", "1", "2", "3", ".", "0", "Accept", "Cancel"];
-        return keys.Select(key => new MenuEntry(key, key, key == "Accept" ? "Stage this value in the draft." : "Enter value using the keyboard or keypad.", Action: key == "Cancel" ? new("menu-back") : new("gameplay-rule-number", Value: key), Enabled: key != "." || IsRareItemField(gameplayNumberField))).ToArray();
+        return keys.Select(key => new MenuEntry(key, key switch
+        {
+            "Clear" => SystemText("common.clear", "Clear"),
+            "Delete" => SystemText("common.delete", "Delete"),
+            "Accept" => RuleText("number.accept", "Accept"),
+            "Cancel" => RuleText("cancel", "Cancel"),
+            _ => key
+        }, key == "Accept" ? RuleText("number.stage", "Stage this value in the draft.") : RuleText("number.input", "Enter value using the keyboard or keypad."),
+            Action: key == "Cancel" ? new("menu-back") : new("gameplay-rule-number", Value: key), Enabled: key != "." || IsRareItemField(gameplayNumberField))).ToArray();
     }
 
     private UiElement BuildGameplayNumber()
     {
-        UiGrid page = Grid([1.1f, 1, 5, 0.6f], [1], 8);
-        Place(page, Header(), 0);
-        Place(page, Panel(null, Label(GameplayTuningLabel(gameplayNumberField) + "   " + gameplayNumberDraft, 28)), 1);
-        UiGrid keypad = Grid([1, 1, 1, 1], [1, 1, 1, 1], 8);
-        for (int index = 0; index < Entries.Count; index++)
+        UiStack body = SettingsStack("debug-gameplay-number-body");
+        body.Children.Add(Label(FormatSystemText("debug.gameplay.number.value", "{0}   {1}", GameplayTuningLabel(gameplayNumberField), gameplayNumberDraft), 24, UiTextFlow.Wrap));
+        if (Message.Length > 0)
+        {
+            body.Children.Add(Label(Message, 18, UiTextFlow.Wrap));
+        }
+        var keypad = new UiGrid { Gap = 6 };
+        for (int index = 0; index < 4; index++)
+        {
+            keypad.ColumnDefinitions.Add(UiGridLength.Star());
+            keypad.RowDefinitions.Add(UiGridLength.Auto);
+        }
+        IReadOnlyList<MenuEntry> entries = Entries;
+        for (int index = 0; index < entries.Count; index++)
         {
             int selected = index;
-            MenuEntry entry = Entries[index];
-            UiButton button = new() { Id = entry.Id, Text = entry.Label, FontSize = 25 * TextScale, Enabled = entry.Enabled, FocusChanged = focused => SelectConfigRow(focused, selected), Click = () => Activate(selected) };
+            MenuEntry entry = entries[index];
+            UiButton button = SettingsCommand(entry.Id, entry.Label, () => Activate(selected));
+            button.Enabled = entry.Enabled;
+            button.FocusChanged = focused => SelectConfigRow(focused, selected);
             Place(keypad, button, index / 4, index % 4);
         }
-        Place(page, Panel(null, keypad), 2);
-        Place(page, Panel(null, Label(IsRareItemField(gameplayNumberField) ? "0-100%, up to six decimal places. Total must equal 100%." : gameplayNumberField == "MaximumDamage" ? "Whole number: 0-100000" : "Whole number: 0-100", 17)), 3);
-        return page;
+        body.Children.Add(keypad);
+        string limits = IsRareItemField(gameplayNumberField)
+            ? RuleText("number.rare-limit", "0–100%, up to six decimal places. Total must equal 100%.")
+            : FormatSystemText("debug.gameplay.number.whole", "Whole number: 0–{0}", gameplayNumberField == "MaximumDamage" ? 100000 : 100);
+        UiElement details = BuildSettingsInspector(GameplayTuningLabel(gameplayNumberField), CurrentScreen.Help, limits);
+        return BuildSettingsWorkspace(new UiElement { Visible = false }, BuildSettingsPaneScroll("content", body), details);
     }
 
     public bool EnterGameplayNumberCharacter(char character)
@@ -160,9 +266,9 @@ public sealed partial class MenuController
         {
             EditGameplayNumber("Delete");
         }
-        else if (character is >= '0' and <= '9' || character == '.')
+        else if (character is >= '0' and <= '9' || character is '.' or ',')
         {
-            EditGameplayNumber(character.ToString());
+            EditGameplayNumber(character == ',' ? "." : character.ToString());
         }
         return true;
     }
@@ -235,7 +341,7 @@ public sealed partial class MenuController
                     writeGameplayTuning!(gameplayTuningDraft);
                     Back();
                     _liveData = null;
-                    Message = "Gameplay rules applied. Save the game to retain them.";
+                    SetSystemMessage(() => RuleText("status.applied", "Gameplay rules applied. Save the game to retain them."));
                 }
                 catch (Exception exception) when (exception is InvalidDataException or InvalidOperationException or ArgumentException)
                 {
@@ -269,7 +375,7 @@ public sealed partial class MenuController
         int decimalPlaces = gameplayNumberDraft.Contains('.') ? gameplayNumberDraft.Length - gameplayNumberDraft.IndexOf('.') - 1 : 0;
         if (!decimal.TryParse(gameplayNumberDraft, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value) || value < 0 || value > maximum || decimalPlaces > (rare ? 6 : 0))
         {
-            Message = rare ? "Enter 0-100 with up to six decimal places." : $"Enter a whole number from 0 to {maximum}.";
+            SetSystemMessage(() => rare ? RuleText("number.invalid-rare", "Enter 0–100 with up to six decimal places.") : FormatSystemText("debug.gameplay.number.invalid-whole", "Enter a whole number from 0 to {0}.", maximum));
             return;
         }
         gameplayTuningDraft = gameplayNumberField switch

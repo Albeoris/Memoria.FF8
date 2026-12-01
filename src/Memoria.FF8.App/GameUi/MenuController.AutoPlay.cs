@@ -30,7 +30,7 @@ public sealed partial class MenuController
 
     internal bool AutoPlayAvailable => _autoPlayCommand is not null;
 
-    private AutoPlayMenuState CurrentAutoPlay => _readAutoPlay?.Invoke() ?? new AutoPlayMenuState(false, false, "Automatic play is not connected to this menu host.");
+    private AutoPlayMenuState CurrentAutoPlay => _readAutoPlay?.Invoke() ?? new AutoPlayMenuState(false, false, SystemText("debug.autoplay.disconnected", "Automatic play is unavailable here."));
 
     internal IReadOnlyList<MenuEntry> AutoPlayEntries()
     {

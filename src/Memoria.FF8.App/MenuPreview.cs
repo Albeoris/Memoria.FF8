@@ -1,5 +1,6 @@
 using SkiaSharp;
 using System.Text.Json;
+using System.Numerics;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Events;
 using Memoria.FF8.Assets;
@@ -14,7 +15,7 @@ using Memoria.FF8.Ui;
 namespace Memoria.FF8;
 
 /// <summary>GPU-independent diagnostics for the same menu and laboratory views used by the host.</summary>
-internal static class MenuPreview
+internal static partial class MenuPreview
 {
     public static int Run(string[] args)
     {
@@ -117,6 +118,7 @@ internal static class MenuPreview
             throw new ArgumentException("Menu preview requires --output <PNG>, optional --ui <vector|classic>, --screen <screen-id|battle-debug>, --state <standalone.json>, --character <menu-id>, --expanded, --resolution WxH, --text-scale <100|125|150>, --font-size <6..48>, --language <en|fr|de|it|es|ja|ru> and --time <0..86400 seconds>.");
         }
         UiView view;
+        ModelBrowserController? modelFixture = null;
         using GameWorld? tutorialWorld = screen == "native-tutorial" && statePath is not null ? new(new GameSession(PlayerStateLoader.Load(statePath, gameDirectory)), gameDirectory) : null;
         using var mods = new ModRuntime(applicationBaseDirectory: Memoria.FF8.Platform.ApplicationInstallation.DataDirectory, watch: false, additionalBaseDirectories: [gameDirectory]);
         mods.PreparePending(true);
@@ -213,9 +215,12 @@ internal static class MenuPreview
             lights.AddLight();
             lights.AddFillLight();
             lights.AddSunlight();
-            if (expanded)
+            if (expanded || effectiveTextScale > 1)
             {
                 lights.OpenAccessibleControls();
+            }
+            if (expanded)
+            {
                 lights.NavigateAccessibleControls(UiKey.Tab);
                 if (inputs is not null)
                 {
@@ -253,9 +258,39 @@ internal static class MenuPreview
             scene.PrepareViewport(width, height);
             view = scene.BuildView();
         }
+        else if (screen == "scene-inspector")
+        {
+            SceneInspectorEntry[] entries =
+            [
+                new("courtyard", SceneInspectorKind.Layer, PreviewText("inspector-courtyard", "Courtyard"), true, [PreviewText("inspector-native-layer", "Original background layer. Visible in the current field.")]),
+                new("planter", SceneInspectorKind.Layer, PreviewText("inspector-planter", "Planter"), true, [PreviewText("inspector-native-layer", "Original background layer. Visible in the current field.")]),
+                new("gate", SceneInspectorKind.Layer, PreviewText("inspector-gate", "Gate"), true, [PreviewText("inspector-native-layer", "Original background layer. Visible in the current field.")])
+            ];
+            SceneInspectorController inspector = new(() => new SceneInspectorSnapshot(1, PreviewText("inspector-courtyard", "Courtyard"), 0, entries), command =>
+            {
+                for (int index = 0; index < entries.Length; index++)
+                {
+                    if (command.Reset || entries[index].Id == command.EntryId)
+                    {
+                        entries[index] = entries[index] with { Enabled = command.Reset || command.Enabled == true };
+                    }
+                }
+            }, () => { })
+            {
+                InterfaceLanguage = () => language,
+                LocalizeText = Localize,
+                TextScale = effectiveTextScale,
+                SyntheticPreviewAvailable = true
+            };
+            foreach (string input in inputs?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [])
+            {
+                inspector.Navigate(Enum.Parse<MenuInput>(input, ignoreCase: true));
+            }
+            view = inspector.BuildView();
+        }
         else if (screen == "model-browser")
         {
-            ModelBrowserController models = new(
+            ModelBrowserController models = modelFixture = new(
             [
                 new("station-guard", PreviewText("station-guard", "Station guard"), PreviewText("field", "Field"), PreviewText("station-guard", "Station guard"), [new("original", PreviewText("original", "Original")), new("resolved", PreviewText("resolved", "Resolved"))], [PreviewText("sample-field-model", "Sample field model")]),
                 new("training-enemy", PreviewText("training-opponent", "Training opponent"), PreviewText("battle", "Battle"), PreviewText("training-opponent", "Training opponent"), [new("original", PreviewText("original", "Original"))], [PreviewText("sample-battle-model", "Sample battle model")])
@@ -266,6 +301,7 @@ internal static class MenuPreview
                 TextScale = effectiveTextScale,
                 ScopeDescription = PreviewText("sample-models", "FFVIII · Sample models")
             };
+            models.Camera.Rotate(0.35f, 0.1f);
             if (expanded)
             {
                 models.OpenViewer();
@@ -358,6 +394,7 @@ internal static class MenuPreview
             }
             MenuController menus = liveData is null ? new() : new(() => liveData);
             menus.ConnectLocalizationText(Localize, () => language);
+            ConnectSettingsPreview(menus, language);
             GameplayTuning previewTuning = previewState?.ConfiguredGameplayTuning ?? previewState?.GameplayPreferences.Tuning ?? new();
             GameplayTuningPolicy gameplayPolicy = GameplayTuningPolicy.FromCatalog(mods.Catalog);
             menus.ConnectGameplayTuning(() => gameplayPolicy.Apply(previewTuning), tuning => previewTuning = gameplayPolicy.EditConfigured(previewTuning, tuning), gameplayPolicy.UnavailableReason);
@@ -378,7 +415,14 @@ internal static class MenuPreview
             Dictionary<int, string> names = Enumerable.Range(0, GameNames.BokoSubject + 1).Where(GameNames.IsValidSubject).ToDictionary(subject => subject, GameNames.DefaultName);
             menus.ConnectNaming(() => names.Select(pair => new DebugNameTarget(pair.Key, pair.Value, pair.Key is >= 16 and <= 31 ? "GF" : "Character")).ToArray(), (subject, name) => names[subject] = name);
             menus.BattleDebugRequested += () => { };
-            menus.Open(screen == "debug-gameplay-rules" ? "debug-room" : screen, liveData is null);
+            if (screen == "title-exit")
+            {
+                menus.ShowTitleExitConfirmation(() => { });
+            }
+            else
+            {
+                menus.Open(screen == "debug-gameplay-rules" ? "debug-room" : screen, liveData is null);
+            }
             if (screen == "debug-gameplay-rules")
             {
                 menus.Execute(new MenuAction("gameplay-rule-open"));
@@ -394,6 +438,10 @@ internal static class MenuPreview
                 menus.Execute(new MenuAction("select-character", characterId));
             }
             if (screen == "main" && expanded)
+            {
+                menus.Navigate(MenuInput.Confirm);
+            }
+            if (screen == "language" && expanded)
             {
                 menus.Navigate(MenuInput.Confirm);
             }
@@ -429,10 +477,22 @@ internal static class MenuPreview
         {
             view.Resize(width, height);
             canvas.BeginFrame(TimeSpan.Zero);
+            if (modelFixture is not null)
+            {
+                modelFixture.UpdateViewport(width, height);
+                UiRect preview = modelFixture.WindowPreviewBounds();
+                EditableModel sample = BuildSampleModel(modelFixture.SelectedIndex == 1);
+                canvas.RegisterHostImage(ModelBrowserWorkspace.PreviewImageId, CatalogPreviewPresentation.DrawSoftwareModel(sample, modelFixture.Camera, Math.Clamp((int)preview.Width, 64, 1440), Math.Clamp((int)preview.Height, 64, 920)));
+                modelFixture.PreviewImageAvailable = true;
+            }
             if (screen is "texture-browser" or "texture-matching")
             {
                 canvas.RegisterHostImage(TextureBrowserController.PreviewImageId, new(2, 2, [new(54, 84, 105, 255), new(225, 201, 145, 255), new(225, 201, 145, 255), new(54, 84, 105, 255)]));
                 canvas.RegisterHostImage(TextureBrowserController.ImportedPreviewImageId, new(2, 2, [new(50, 93, 74, 255), new(224, 214, 137, 255), new(224, 214, 137, 255), new(50, 93, 74, 255)]));
+            }
+            if (screen == "scene-inspector")
+            {
+                canvas.RegisterHostImage(SceneInspectorWorkspace.PreviewImageId, BuildSampleFieldInspectorImage());
             }
             view.Draw(canvas, theme);
             if (previewTime > 0)
@@ -446,6 +506,68 @@ internal static class MenuPreview
         bitmap.SavePng(output);
         Console.WriteLine($"Menu {(statePath is null ? "fixture" : "standalone-save")} preview {screen} ({language}), {width}x{height}: {output}");
         return 0;
+    }
+
+    private static EditableModel BuildSampleModel(bool trainingOpponent)
+    {
+        List<EditableVertex> vertices = [];
+        List<int> indices = [];
+        Vector4 material = trainingOpponent ? new(0.52f, 0.28f, 0.57f, 1) : new(0.31f, 0.55f, 0.68f, 1);
+        Vector4 brass = new(0.94f, 0.68f, 0.31f, 1);
+        Vector4 dark = new(0.21f, 0.25f, 0.33f, 1);
+        Box(new(0, 0.95f, 0), new(0.82f, 0.88f, 0.48f), material);
+        Box(new(0, 1.65f, 0), new(0.52f, 0.46f, 0.49f), brass);
+        Box(new(0, 1.67f, 0.23f), new(0.43f, 0.13f, 0.06f), dark);
+        Box(new(0.53f, 0.93f, 0), new(0.21f, 0.72f, 0.29f), material);
+        Box(new(-0.53f, 0.93f, 0), new(0.21f, 0.72f, 0.29f), material);
+        Box(new(0.22f, 0.23f, 0), new(0.27f, 0.60f, 0.32f), dark);
+        Box(new(-0.22f, 0.23f, 0), new(0.27f, 0.60f, 0.32f), dark);
+        Box(new(0, 0.88f, 0.25f), new(0.35f, 0.18f, 0.05f), brass);
+        return new("sample-robot", "Preview", [], [new EditableMesh("body", vertices, indices, -1, Matrix4x4.CreateScale(1, -1, -1))], [], [], default);
+
+        void Box(Vector3 center, Vector3 size, Vector4 color)
+        {
+            Vector3 half = size / 2;
+            Vector3[] normals = [Vector3.UnitX, -Vector3.UnitX, Vector3.UnitY, -Vector3.UnitY, Vector3.UnitZ, -Vector3.UnitZ];
+            foreach (Vector3 normal in normals)
+            {
+                Vector3 tangent = Math.Abs(normal.Y) > 0.5f ? Vector3.UnitX : Vector3.UnitY;
+                Vector3 bitangent = Vector3.Cross(normal, tangent);
+                Vector3 origin = center + normal * half;
+                float light = 0.66f + 0.29f * Math.Max(0, Vector3.Dot(normal, Vector3.Normalize(new Vector3(1, 2, 1))));
+                Vector4 shade = new(color.X * light, color.Y * light, color.Z * light, color.W);
+                int start = vertices.Count;
+                vertices.Add(new(origin - tangent * half - bitangent * half, normal, default, default, default, shade));
+                vertices.Add(new(origin + tangent * half - bitangent * half, normal, default, default, default, shade));
+                vertices.Add(new(origin + tangent * half + bitangent * half, normal, default, default, default, shade));
+                vertices.Add(new(origin - tangent * half + bitangent * half, normal, default, default, default, shade));
+                indices.AddRange([start, start + 1, start + 2, start, start + 2, start + 3]);
+            }
+        }
+    }
+
+    private static Albeoris.Games.FF8.Imaging.PixelImage BuildSampleFieldInspectorImage()
+    {
+        const int width = 320;
+        const int height = 220;
+        var image = new Albeoris.Games.FF8.Imaging.PixelImage(width, height);
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                int distance = Math.Abs(x - width / 2);
+                bool path = distance < Math.Max(17, y / 3);
+                bool wall = y is > 62 and < 97 && distance > 29;
+                bool planter = y is > 122 and < 152 && distance is > 70 and < 132;
+                int shade = (x / 16 + y / 12) % 2 * 8;
+                image.Pixels[y * width + x] = y <= 62 ? new(61, 93, 115, 255)
+                    : wall ? new((byte)(106 + shade), 102, 91, 255)
+                    : planter ? new(87, 67, 45, 255)
+                    : path ? new((byte)(170 + shade), (byte)(149 + shade), 111, 255)
+                    : new(54, (byte)(88 + shade), 61, 255);
+            }
+        }
+        return image;
     }
 
     private static UiView BuildPlayerSavePreview(string screen, string? statePath, float textScale, string gameDirectory)

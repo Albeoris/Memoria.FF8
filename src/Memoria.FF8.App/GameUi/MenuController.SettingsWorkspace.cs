@@ -15,7 +15,7 @@ public sealed partial class MenuController
 
     private bool IsPlayerWorkspaceScreen => IsConfigSettingsScreen || ScreenId is "config-keyboard" or "config-controller" or "config-controller-settings" or "ff7-enemy-integration";
     private bool IsPlayerSettingsReview => ScreenId is "quick-save-editor" or "quick-save-confirm" or "hardcore-confirm" or "mode-review";
-    internal bool UsesSettingsWorkspace => IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsDebugWorkspaceScreen || IsResponsiveSpecializedSettingsScreen;
+    internal bool UsesSettingsWorkspace => IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsDebugWorkspaceScreen || IsDebugDrilldownScreen || IsResponsiveSpecializedSettingsScreen;
 
     private string SettingsText(string key, string fallback) => SystemText("settings.workspace." + key, fallback);
 
@@ -112,7 +112,10 @@ public sealed partial class MenuController
     private UiElement BuildSettingsInspector(string title, string? summary, string? consequences = null, UiElement? preview = null)
     {
         UiStack details = SettingsStack("settings-inspector-items");
-        details.Children.Add(Label(title, 24, UiTextFlow.Wrap));
+        if (!string.IsNullOrEmpty(title))
+        {
+            details.Children.Add(Label(title, 24, UiTextFlow.Wrap));
+        }
         if (!string.IsNullOrEmpty(summary))
         {
             details.Children.Add(Label(summary, 18, UiTextFlow.Wrap));
@@ -165,8 +168,11 @@ public sealed partial class MenuController
             return;
         }
         settingsPane = settingsPane == pane ? SettingsPane.Content : pane;
-        settingsPaneControl = settingsPane == SettingsPane.Navigation && IsPlayerWorkspaceScreen
-            ? "settings-nav-" + (ScreenId == "config" ? SelectedEntry?.Id : PlayerSettingsCategory()) : null;
+        settingsPaneControl = settingsPane == SettingsPane.Navigation && IsPlayerWorkspaceScreen ? "settings-nav-" + PlayerSettingsCategory() : null;
+        if (settingsPane == SettingsPane.Navigation && ScreenId == "debug-gameplay-rules")
+        {
+            settingsPaneControl = "settings-nav-debug-gameplay-" + gameplayTuningPage;
+        }
         workspace.NavigationOpen = settingsPane == SettingsPane.Navigation;
         workspace.InspectorOpen = settingsPane == SettingsPane.Inspector;
         view.InvalidateLayout();
@@ -272,7 +278,7 @@ public sealed partial class MenuController
             }
             return true;
         }
-        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview) && NavigatePlayerSettingsContent(input, view, workspace);
+        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsDebugDrilldownScreen && ScreenId != "debug-gameplay-number") && NavigatePlayerSettingsContent(input, view, workspace);
     }
 
     private bool NavigatePlayerSettingsContent(MenuInput input, UiView view, UiSettingsWorkspace workspace)
@@ -304,6 +310,10 @@ public sealed partial class MenuController
         }
         if (input is MenuInput.Left or MenuInput.Right)
         {
+            if (ScreenId == "debug-shortcuts" && ChangeControlsSetting(input == MenuInput.Left ? -1 : 1))
+            {
+                return true;
+            }
             if (ScreenId == "quick-save-editor" && focused?.Id == "quick-save-value")
             {
                 ChangeQuickSaveDraft(input == MenuInput.Left ? -1 : 1);
@@ -360,7 +370,7 @@ public sealed partial class MenuController
         }
     }
 
-    private UiElement BuildPlayerSettingsReview(UiElement? editor = null)
+    private UiElement BuildSettingsReview(UiElement? editor = null)
     {
         var body = new UiGrid { Gap = 8 };
         body.ColumnDefinitions.Add(UiGridLength.Star());
@@ -430,7 +440,7 @@ public sealed partial class MenuController
     private UiElement BuildPlayerSettingsNavigation(IReadOnlyList<MenuEntry> entries)
     {
         UiStack navigation = SettingsStack("settings-navigation-items");
-        string active = ScreenId == "config" ? SelectedEntry?.Id ?? "" : PlayerSettingsCategory();
+        string active = PlayerSettingsCategory();
         foreach (MenuEntry entry in entries)
         {
             string target = entry.Destination ?? entry.Id;
@@ -443,12 +453,7 @@ public sealed partial class MenuController
                 PointerSize = 12 * TextScale,
                 Click = () =>
                 {
-                    if (ScreenId == "config")
-                    {
-                        Select(Entries.ToList().FindIndex(candidate => candidate.Id == entry.Id), Entries.Count);
-                        Activate(SelectedIndex);
-                    }
-                    else if (target != ScreenId)
+                    if (target != ScreenId)
                     {
                         OpenPlayerSettingsSection(target);
                     }

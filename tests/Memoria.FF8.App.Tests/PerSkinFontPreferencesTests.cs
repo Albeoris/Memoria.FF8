@@ -114,11 +114,10 @@ public sealed class PerSkinFontPreferencesTests
     }
 
     [Fact]
-    public void Interface_starts_with_presentation_and_preserves_the_order_of_other_settings()
+    public void Interface_starts_with_text_scale_when_language_is_unavailable()
     {
         MenuController menu = new();
         menu.Open("config-interface", true);
-        Assert.Equal("UI presentation", menu.Entries[0].Id);
         Assert.Equal(["Text scale", "UI presentation", "Field message", "Cursor", "Achievement progress", "Enemy spell names", "Scan hints", "config-text"], menu.Entries.Select(entry => entry.Id));
     }
 

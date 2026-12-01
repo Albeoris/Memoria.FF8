@@ -42,7 +42,7 @@ public sealed partial class MenuController
                 new MenuEntry("confirm", FormatSystemText("ui.registerquicksaveretentionscreen.entry.label.remove.quick.saves", "Remove {0} quick saves", c.quickSaveRemovalCount), SystemText("ui.registerquicksaveretentionscreen.entry.help.save.the.new.limit.then.remove.these.older", "Save the new limit, then remove these older quick saves."), Action: new MenuAction("quick-save-commit"))
             ],
             Details = c => [FormatSystemText("ui.registerquicksaveretentionscreen.details.new.limit", "New limit: {0}", c.quickSaveDraft), FormatSystemText("ui.registerquicksaveretentionscreen.details.older.quick.saves.to.remove", "Older quick saves to remove: {0}", c.quickSaveRemovalCount), SystemText("ui.registerquicksaveretentionscreen.details.your.newest.quick.saves.and.ordinary.save.slots", "Your newest quick saves and ordinary save slots are kept.")],
-            BuildContent = (c, root) => root.Children.Add(c.BuildPlayerSettingsReview())
+            BuildContent = (c, root) => root.Children.Add(c.BuildSettingsReview())
         });
     }
 
@@ -65,7 +65,7 @@ public sealed partial class MenuController
             ValueChanged = StageQuickSaveCount,
             FocusChanged = focused => SelectConfigRow(focused, 0)
         };
-        return BuildPlayerSettingsReview(slider);
+        return BuildSettingsReview(slider);
     }
 
     private void StageQuickSaveCount(float value)

@@ -36,7 +36,7 @@ public sealed partial class ModelBrowserController
     private readonly Action<ModelBrowserEntry, ModelBrowserVariant> import;
     private readonly Action<string>? saveDefaultVariant;
     private readonly Func<string, string, bool>? packageProvidesModel;
-    private readonly UiView view;
+    private readonly ModelBrowserWorkspace workspace;
     private ModelBrowserEntry[] catalog = [];
     private ModelBrowserEntry[] entries = [];
     private string defaultVariantId;
@@ -50,9 +50,9 @@ public sealed partial class ModelBrowserController
         this.defaultVariantId = string.IsNullOrWhiteSpace(defaultVariantId) ? "original" : defaultVariantId;
         this.saveDefaultVariant = saveDefaultVariant;
         this.packageProvidesModel = packageProvidesModel;
-        view = new UiView(new ModelBrowserElement(this)) { DesignWidth = 960, DesignHeight = 672, Cancel = Cancel };
+        workspace = new(this);
         Refresh(entries);
-        view.Resize(960, 672);
+
     }
 
     public event Action<MenuSound>? SoundRequested;
@@ -87,7 +87,13 @@ public sealed partial class ModelBrowserController
         get => readHints?.Invoke() ?? SystemText("model.hints.default", "LMB / MMB: orbit / Shift-drag: pan / RMB: roll + zoom / Wheel: zoom\nArrows: select / rotate / Confirm: view / commands / Cancel: back");
         private set => readHints = () => value;
     }
-    public UiRect PreviewBounds => PreviewExpanded ? new(18, 86, 924, 522) : AssetsOpen ? new(18, 92, 480, 360) : Mode == ModelBrowserMode.Catalog ? new(548, 134, 382, 390) : new(18, 92, 924, 432);
+    public UiRect PreviewBounds => workspace.PreviewBounds;
+    internal bool PreviewImageAvailable { get; set; }
+    internal bool ControlsFocused => workspace.ControlsFocused;
+    internal void UpdateViewport(int width, int height) => workspace.UpdateViewport(width, height);
+    internal (float X, float Y) DesignPoint(float x, float y) => workspace.DesignPoint(x, y);
+    internal UiRect WindowPreviewBounds() => workspace.WindowPreviewBounds();
+    internal bool ScrollAt(float x, float y, float amount) => workspace.ScrollAt(x, y, amount);
 
     internal void ToggleExpandedPreview()
     {
@@ -97,10 +103,7 @@ public sealed partial class ModelBrowserController
         }
     }
 
-    public UiView BuildView()
-    {
-        return view;
-    }
+    public UiView BuildView() => workspace.BuildView();
 
     public void SetMessage(string message)
     {
@@ -469,12 +472,16 @@ public sealed partial class ModelBrowserController
 
     public void Navigate(MenuInput input)
     {
+        if (workspace.NavigateControls(input))
+        {
+            return;
+        }
         if (input == MenuInput.Cancel)
         {
             Cancel();
             return;
         }
-        if (input == MenuInput.FocusRight)
+        if (input == MenuInput.FocusRight || input == MenuInput.Tab && Mode == ModelBrowserMode.Viewer && !AssetsOpen)
         {
             ToggleExpandedPreview();
             return;

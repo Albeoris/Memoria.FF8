@@ -229,7 +229,7 @@ public sealed class TextureBrowserController
                 {
                     continue;
                 }
-                rows.Add(new(child.Id, child.Name, "", $"{child.Descendants.Count} shared logical targets; group selection includes this complete subtree.") { GroupNode = true, Depth = child.Depth });
+                rows.Add(new(child.Id, child.Name, "", FormatText("textures.group.targets", "{0} shared targets. Marking this group includes its entire subtree.", child.Descendants.Count)) { GroupNode = true, Depth = child.Depth });
                 if (Search.Length != 0 || !collapsed.Contains(child.Id))
                 {
                     Visit(child);

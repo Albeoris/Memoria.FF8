@@ -1,4 +1,4 @@
-﻿using Memoria.FF8.Runtime;
+using Memoria.FF8.Runtime;
 
 using Memoria.FF8.Events;
 
@@ -71,7 +71,7 @@ internal sealed partial class AutoPlayController
             }
             if (StopBeforeBattle && !flee)
             {
-                Status = $"Pending battle at field {session.State.FieldId}, frame {world.NextTrigger.Frame}.";
+                Status = StatusFormat("pending-battle", "Pending battle at field {0}, frame {1}.", session.State.FieldId, world.NextTrigger.Frame);
                 SaveAndStop(AutoPlayStopBoundary.Immediately);
                 return true;
             }
@@ -101,8 +101,8 @@ internal sealed partial class AutoPlayController
                 return true;
             }
             Status = stopAfterCurrentBattle
-                ? $"Finishing current battle {active.EncounterId} before saving and stopping."
-                : $"Battle {active.EncounterId} Â· frame {active.Frame} Â· {run.Steps} steps";
+                ? StatusFormat("finishing-encounter", "Finishing current battle {0} before saving and stopping.", active.EncounterId)
+                : StatusFormat("battle-progress", "Battle {0} · frame {1} · {2} steps", active.EncounterId, active.Frame, run.Steps);
             if (StrategicCombatEnabled && active.StrategicAutoPlayCompletedUses.Count != 0)
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
@@ -201,7 +201,7 @@ internal sealed partial class AutoPlayController
         ReproductionPath = source ?? ReproductionPath;
         if (source is not null)
         {
-            Status = result + " Resume from the saved pending encounter.";
+            Status = StatusFormat("encounter-checkpoint", "{0} Resume from the saved pending encounter.", result);
         }
         PreserveCombatLoss(source);
         return true;

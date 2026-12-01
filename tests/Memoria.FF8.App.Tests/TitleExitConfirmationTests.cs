@@ -16,7 +16,7 @@ public sealed class TitleExitConfirmationTests
 
         Assert.Equal("no", menus.SelectedEntry?.Id);
         Assert.Equal("Do you wish to exit the game?", menus.CurrentScreen.Title);
-        Assert.IsType<UiList>(menus.BuildView().FocusedElement);
+        Assert.Equal("no", Assert.IsType<UiActionSettingRow>(menus.BuildView().FocusedElement).Id);
         menus.Navigate(input);
 
         Assert.False(menus.IsOpen);

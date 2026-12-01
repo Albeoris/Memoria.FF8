@@ -6,6 +6,7 @@ using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
+using SkiaSharp;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -105,6 +106,37 @@ public sealed class Ff7DebugMenuRoutingTests
         Click(view, "ff7-debug-command-6");
         Assert.Equal(1, traces);
         Assert.False(scene.IsDebugMenuOpen);
+    }
+
+    [Theory]
+    [InlineData(1280, 720, 100)]
+    [InlineData(1280, 720, 150)]
+    [InlineData(3440, 1440, 150)]
+    public void DebugWorkspaceIsOpaqueOverTitleArtworkAtEveryPane(int width, int height, int textScale)
+    {
+        Ff7Scene scene = CreateTitle();
+        UiPreferences appearance = new() { TextScale = textScale };
+        UiView view = scene.BuildDebugMenuView(width, height, appearance);
+        UiElement save = Assert.IsAssignableFrom<UiElement>(Find(view.Root, "ff7-debug-command-0"));
+        float scale = Math.Min(width / view.DesignWidth, height / view.DesignHeight);
+        VectorUiTheme theme = new() { PanelBackgroundAlpha = 160 };
+        using SKBitmap first = new(width, height);
+        using SKBitmap second = new(width, height);
+        Draw(first, SKColors.Magenta);
+        Draw(second, SKColors.Lime);
+        int commandX = (int)(save.Bounds.Right * scale) - 5;
+        int commandY = (int)((save.Bounds.Y + save.Bounds.Height / 2) * scale);
+        (int X, int Y)[] points = [(2, 2), (width / 2, 36 * height / 720), (commandX, commandY), (width / 2, height - 10)];
+        Assert.All(points, point => Assert.Equal(first.GetPixel(point.X, point.Y), second.GetPixel(point.X, point.Y)));
+        Assert.Equal(SKColors.Black, first.GetPixel(2, 2));
+        Assert.NotEqual(SKColors.Black, first.GetPixel(commandX, commandY));
+
+        void Draw(SKBitmap bitmap, SKColor titleArtwork)
+        {
+            using BattlePreviewCanvas canvas = new(bitmap);
+            canvas.Fill(new UiRect(0, 0, width, height), new UiColor(titleArtwork.Red, titleArtwork.Green, titleArtwork.Blue));
+            view.Draw(canvas, theme);
+        }
     }
 
     private static void Click(UiView view, string id)

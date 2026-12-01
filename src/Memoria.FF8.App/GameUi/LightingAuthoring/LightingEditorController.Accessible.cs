@@ -16,6 +16,7 @@ public sealed partial class LightingEditorController
     private int accessiblePage;
     private float accessibleScale;
     internal bool AccessibleControlsOpen { get; private set; }
+    internal string DraftStatus => IsDirty ? T("lighting.editor.draft-state.unsaved", "Unsaved") : T("lighting.editor.draft-state.saved", "Saved");
 
     internal void OpenAccessibleControls()
     {
@@ -66,7 +67,7 @@ public sealed partial class LightingEditorController
 
         UiStack header = new() { Gap = 3, UseMeasuredSizes = true };
         header.Children.Add(AccessibleLabel(F("lighting.editor.accessible.title", "Field lighting controls · {0}", DisplayFieldName ?? Draft.FieldName), 22));
-        header.Children.Add(AccessibleLabel(F("lighting.editor.accessible.package", "Package: {0}", ModName), 16));
+        header.Children.Add(AccessibleLabel(F("lighting.editor.accessible.package", "Package: {0}", ModName) + " · " + DraftStatus, 16));
         string[] labels =
         [
             T("lighting.editor.scene-sources", "Scene sources"),
@@ -148,9 +149,9 @@ public sealed partial class LightingEditorController
                     }
                     break;
                 case 1:
-                    AddAction("lighting-light-enabled", Selected?.Enabled == true ? T("lighting.editor.enabled", "Enabled") : T("lighting.editor.disabled", "Disabled"), ToggleEnabled, Selected is not null);
-                    AddAction("lighting-primary-shadow", T("lighting.editor.primary-shadow", "Primary shadow"), TogglePrimary, Selected is not null, Draft.PrimaryLightId == SelectedId ? "✓" : "");
-                    AddAction("lighting-color-picker", T("lighting.editor.light-color", "Light color"), () => ColorPickerVisible = true, Selected is not null);
+                    AddAction("lighting-light-enabled", T("lighting.editor.source-enabled", "Light enabled"), ToggleEnabled, Selected is not null, Selected is { } source ? State(source.Enabled) : "");
+                    AddAction("lighting-primary-shadow", T("lighting.editor.primary-shadow", "Primary shadow"), TogglePrimary, Selected is not null, Selected is not null ? State(Draft.PrimaryLightId == SelectedId) : "");
+                    AddAction("lighting-color-picker", T("lighting.editor.light-color", "Light color"), () => ColorPickerVisible = true, Selected is not null, Selected is { } colorSource ? F("lighting.editor.accessible.color", "RGB {0} / {1} / {2}", (int)Math.Round(colorSource.Color.X * 255), (int)Math.Round(colorSource.Color.Y * 255), (int)Math.Round(colorSource.Color.Z * 255)) : "");
                     AddProperties(LightingProperty.Name, LightingProperty.ShadowSoftness);
                     break;
                 case 2:
@@ -338,6 +339,8 @@ public sealed partial class LightingEditorController
             RefreshAccessibleControls();
         }
     }
+
+    private string State(bool on) => on ? T("debug.addactor.value.on", "On") : T("debug.addactor.value.off", "Off");
 
     private UiLabel AccessibleLabel(string text, float size) => new() { Text = text, FontSize = size * TextScale, TextFlow = UiTextFlow.Wrap };
 

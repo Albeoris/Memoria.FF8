@@ -2,6 +2,8 @@
 
 These are the default bindings. Remapping in **Settings → Controls** changes the hints shown by the engine. Controls are shared across saves for the current user, rather than stored in each gameplay snapshot.
 
+In Settings, select a row to read what it changes and where it is saved. The right pane shows examples for options such as text size and anti-aliasing. Use the directions to move through a list or adjust a value, and Confirm to open a submenu. At larger text sizes, **Sections** opens the section list. When details move into a separate pane, **Details** opens it and Back returns to the selected option.
+
 Press **F7** to switch between **Vector** (default) and **Classic** presentation during play, including an open menu or paused game. **Settings → Interface & Language → Interface style** provides the same installation-wide choice. Switching preserves the open screen, selection and navigation history. F7 is a fixed host shortcut and is suspended while capturing a control binding.
 
 Language, menu text scale and interface style are grouped under **Settings → Interface & Language**. **UI font** changes the current skin only: Vector defaults to Georgia and Classic to Arial; each remembers its own override when switching. Dialogue font remains a separate setting.

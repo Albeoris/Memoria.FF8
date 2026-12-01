@@ -122,7 +122,7 @@ internal sealed partial class AutoPlayController
             if (next.Selection is not null)
             {
                 run.ParticipantPolicyResumeChoice = choice.Key;
-                Status = "Participant action deferred; restored the authentic pre-choice checkpoint for another native alternative.";
+                Status = StatusText("participant-deferred", "Participant action deferred; restored the authentic pre-choice checkpoint for another native alternative.");
                 return;
             }
             if (run.SceneChoices.Count != 0)
@@ -144,7 +144,7 @@ internal sealed partial class AutoPlayController
         getWorld().EnsureField();
         ClearParticipantPolicyAttempt();
         RefreshParticipantPolicies(getWorld());
-        Status = "Participant actions are policy-deferred under their observed guards; restored the authentic pre-event checkpoint without completion credit.";
+        Status = StatusText("policy-deferred", "Participant actions are policy-deferred under their observed guards; restored the authentic pre-event checkpoint without completion credit.");
     }
 
     private void ResumeParticipantChoice(string key)

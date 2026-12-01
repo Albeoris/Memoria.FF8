@@ -1,4 +1,5 @@
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
@@ -95,6 +96,25 @@ public sealed class ErrorReportPresenterTests
         Assert.DoesNotContain(trace, copied);
         buttons[3].Click!();
         Assert.True(closed);
+    }
+
+    [Fact]
+    public void Performance_report_localizes_its_controls_and_keeps_copied_diagnostics_intact()
+    {
+        string? copied = null;
+        using ErrorReportPresenter presenter = new(value => copied = value,
+            localizePerformance: (id, fallback) => SystemTextCatalog.Translate(null, id, fallback, "fr"));
+        string trace = Path.Combine(Path.GetTempPath(), "example-trace.csv");
+        presenter.ShowPerformanceReport(trace, "Field 14", () => { }, "Viewport: 1280x720");
+        UiView view = presenter.View("Enregistrement des FPS terminé");
+        UiButton[] buttons = Descendants(view.Root).OfType<UiButton>().ToArray();
+        Assert.Equal(new[] { "Signaler un problème de performances", "Détails", "Copier la description complète", "Fermer" }, buttons.Select(button => button.Text));
+        buttons[2].Click!();
+        Assert.Equal("Copié.", presenter.Status);
+        Assert.Equal("Frame timing trace recorded. Scene: Field 14\n\nViewport: 1280x720", copied);
+        buttons[1].Click!();
+        Assert.Contains(Descendants(presenter.View("Enregistrement des FPS terminé").Root).OfType<UiLabel>(),
+            label => label.Text.Contains("Fichier d’enregistrement : " + trace, StringComparison.Ordinal));
     }
 
     [Theory]

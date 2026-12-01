@@ -34,6 +34,10 @@ public sealed class LocalizationWorkbenchController : IDisposable
     private string status = "";
     private UiRect editorBounds;
     private UiRect journalBounds;
+    private float layoutScale = 1;
+    private float layoutX;
+    private float layoutY;
+    private int editorButtonCount;
     private LocalizationConflictPane? conflictPane;
     private bool draggingJournal;
     private bool resizingJournal;
@@ -197,8 +201,9 @@ public sealed class LocalizationWorkbenchController : IDisposable
     public bool CapturesSimulation => IsEditing;
     public bool OwnsKeyboard => IsEditing || journalFocus && JournalExpanded;
     public void BlurJournal() => journalFocus = false;
-    public UiRect EditorBounds => editorBounds;
-    public UiRect JournalBounds => journalBounds;
+    public UiRect EditorBounds => ToOutput(editorBounds);
+    public UiRect JournalBounds => ToOutput(journalBounds);
+    public float TextScale { get; set; } = 1;
     public int EditorLanguage => language;
     public IReadOnlyList<LocalizationWorkbenchLanguage> EditorLanguages => languages;
     public string Status => status;
@@ -733,9 +738,23 @@ public sealed class LocalizationWorkbenchController : IDisposable
         JournalWidth = Math.Max(320, float.IsFinite(width) ? width : 600);
         JournalHeight = Math.Max(160, float.IsFinite(height) ? height : 320);
     }
-    public bool OwnsPointer(float x, float y) => Enabled && (draggingJournal || resizingJournal || selectingText || IsEditing && editorBounds.Contains(x, y) || journalBounds.Contains(x, y));
+    public bool OwnsPointer(float x, float y) => OwnsLayoutPointer((x - layoutX) / layoutScale, (y - layoutY) / layoutScale);
+
+    private bool OwnsLayoutPointer(float x, float y) => Enabled && (draggingJournal || resizingJournal || selectingText || IsEditing && editorBounds.Contains(x, y) || journalBounds.Contains(x, y));
+
+    private UiRect ToOutput(UiRect bounds)
+    {
+        float left = layoutX + bounds.X * layoutScale;
+        float top = layoutY + bounds.Y * layoutScale;
+        float right = layoutX + bounds.Right * layoutScale;
+        float bottom = layoutY + bounds.Bottom * layoutScale;
+        return new UiRect(left, top, right - left, bottom - top);
+    }
+
     public bool Pointer(float x, float y, bool pressed, bool released)
     {
+        x = (x - layoutX) / layoutScale;
+        y = (y - layoutY) / layoutScale;
         if (released)
         {
             bool owned = draggingJournal || resizingJournal || selectingText;
@@ -762,7 +781,8 @@ public sealed class LocalizationWorkbenchController : IDisposable
             dragY = y;
             return true;
         }
-        if (pressed && Enabled && IsEditing && !journalBounds.Contains(x, y) && Editor.Bounds.Contains(x, y))
+        if (pressed && Enabled && IsEditing && !journalBounds.Contains(x, y) && Editor.Bounds.Contains(x, y)
+            && !buttons.Take(editorButtonCount).Any(button => button.Bounds.Contains(x, y)))
         {
             Editor.Pointer(x, y);
             selectingText = true;
@@ -787,16 +807,21 @@ public sealed class LocalizationWorkbenchController : IDisposable
             dragY = y;
             return true;
         }
-        return Pointer(x, y);
+        return LayoutPointer(x, y);
     }
-    public bool Pointer(float x, float y)
+
+    public bool Pointer(float x, float y) => LayoutPointer((x - layoutX) / layoutScale, (y - layoutY) / layoutScale);
+
+    private bool LayoutPointer(float x, float y)
     {
-        if (!OwnsPointer(x, y))
+        if (!OwnsLayoutPointer(x, y))
         {
             return false;
         }
         journalFocus = journalBounds.Contains(x, y);
-        for (int index = buttons.Count - 1; index >= 0; index--)
+        int first = journalFocus ? editorButtonCount : 0;
+        int last = journalFocus ? buttons.Count - 1 : editorButtonCount - 1;
+        for (int index = last; index >= first; index--)
         {
             if (buttons[index].Bounds.Contains(x, y))
             {
@@ -804,12 +829,12 @@ public sealed class LocalizationWorkbenchController : IDisposable
                 return true;
             }
         }
-        if (Editor.Bounds.Contains(x, y))
+        if (!journalFocus && IsEditing && Editor.Bounds.Contains(x, y))
         {
             journalFocus = false;
             Editor.Pointer(x, y);
         }
-        else if (searchEditor.Bounds.Contains(x, y))
+        else if (journalFocus && JournalExpanded && searchEditor.Bounds.Contains(x, y))
         {
             searchEditor.Pointer(x, y);
         }
@@ -886,6 +911,17 @@ public sealed class LocalizationWorkbenchController : IDisposable
         {
             return;
         }
+        if (viewport.IsEmpty)
+        {
+            return;
+        }
+        float requestedScale = float.IsFinite(TextScale) && TextScale > 0 ? TextScale : 1;
+        layoutScale = Math.Min(requestedScale, Math.Min(viewport.Width / 640, viewport.Height / 430));
+        layoutX = viewport.X;
+        layoutY = viewport.Y;
+        canvas = UiView.TransformCanvas(canvas, layoutScale, layoutX, layoutY);
+        viewport = new UiRect(0, 0, viewport.Width / layoutScale, viewport.Height / layoutScale);
+        editorBounds = default;
         UiRect chromeClip = viewport;
         void Label(string value, UiRect area, bool muted = false, bool wrap = false)
         {
@@ -898,7 +934,7 @@ public sealed class LocalizationWorkbenchController : IDisposable
             canvas.Text(value, 14, area, muted ? theme.Muted : theme.Foreground, UiAlignment.Start, wrap ? UiTextFlow.Wrap : UiTextFlow.SingleLine);
             canvas.PopClip();
         }
-        void Button(string id, string fallback, UiRect area, Action click)
+        void Button(string id, string fallback, UiRect area, Action click, bool wrap = false)
         {
             area = area.Intersect(chromeClip);
             if (area.IsEmpty)
@@ -906,14 +942,55 @@ public sealed class LocalizationWorkbenchController : IDisposable
                 return;
             }
             canvas.Fill(area.Inset(1), theme.BorderDark);
-            Label(T(id, fallback), area.Inset(4));
+            string caption = T(id, fallback);
+            Label(caption, area.Inset(4), wrap: wrap);
             buttons.Add((area, click));
-            controlHits.Add(new(id, fallback, area));
+            controlHits.Add(new(id, caption, ToOutput(area)));
+        }
+
+        UiSize MeasureLabel(string value, float width)
+        {
+            try
+            {
+                return canvas.MeasureText(value, 14, Math.Max(1, width));
+            }
+            catch (NotSupportedException)
+            {
+                float naturalWidth = value.Length * 8.4f;
+                return new UiSize(Math.Min(width, naturalWidth), Math.Max(1, MathF.Ceiling(naturalWidth / Math.Max(1, width))) * 18);
+            }
+        }
+
+        (float[] Widths, float Height) MeasureActions((string Id, string Text, Action Run)[] actions, float width)
+        {
+            float[] widths = actions.Select(action => Math.Max(42, MeasureLabel(T(action.Id, action.Text), float.PositiveInfinity).Width + 16)).ToArray();
+            float totalWidth = widths.Sum() + 4 * (widths.Length - 1);
+            if (totalWidth > width)
+            {
+                float ratio = Math.Max(0, width - 4 * (widths.Length - 1)) / widths.Sum();
+                for (int index = 0; index < widths.Length; index++)
+                {
+                    widths[index] *= ratio;
+                }
+            }
+
+            float height = Math.Max(26, actions.Select((action, index) => MeasureLabel(T(action.Id, action.Text), widths[index] - 8).Height + 8).DefaultIfEmpty().Max());
+            return (widths, height);
+        }
+
+        void DrawActions((string Id, string Text, Action Run)[] actions, float[] widths, float height, float x, float y)
+        {
+            for (int index = 0; index < actions.Length; index++)
+            {
+                (string id, string caption, Action run) = actions[index];
+                Button(id, caption, new UiRect(x, y, widths[index], height), run, wrap: true);
+                x += widths[index] + 4;
+            }
         }
         if (IsEditing)
         {
             float width = Math.Max(0, Math.Min(700, viewport.Width - 24));
-            float height = Math.Max(0, Math.Min(600, viewport.Height - 24));
+            float height = Math.Max(0, Math.Min(600, viewport.Height - 56));
             editorBounds = new(viewport.X + 12, viewport.Y + 12, width, height);
             theme.Panel(canvas, editorBounds);
             chromeClip = editorBounds.Inset(2);
@@ -953,79 +1030,97 @@ public sealed class LocalizationWorkbenchController : IDisposable
             {
                 Label(roleLabel, new(x, y + 126, Session!.Mode == LocalizationSessionMode.Preview ? Math.Max(0, width - 250) : width - 20, 22), true);
             }
-            float actionsY = editorBounds.Bottom - 148;
-            Editor.Arrange(new(x, y + 152, width - 20, Math.Max(24, actionsY - 120 - y - 152)));
-            Editor.Draw(canvas, theme);
-            if (Session!.Mode == LocalizationSessionMode.Preview && PreviewChoices.Count != 0)
+            const float gap = 4;
+            float contentWidth = width - 20;
+            List<(string Id, string Text, Action Run)> main = [("preview", "Preview", Preview)];
+            if (Session!.Mode == LocalizationSessionMode.Preview)
             {
-                float choiceY = Editor.Bounds.Bottom - 27;
-                Button("preview.choice.previous", "← Choice", new(x, choiceY, 84, 25), () => BrowsePreviewChoice(-1));
-                Label(PreviewChoices[PreviewChoice], new(x + 88, choiceY, Math.Max(0, width - 198), 25));
-                Button("preview.choice.next", "Choice →", new(editorBounds.Right - 100, choiceY, 88, 25), () => BrowsePreviewChoice(1));
+                main.Add(("save", "Save", SaveReviewed));
             }
-            if (CompatibilityReport is { } compatibility)
+            main.Add(("cancel", "Cancel", () => HandleCommand(UiEditCommand.Cancel)));
+            main.Add(("copy.raw", "Copy raw", () => CopyText?.Invoke(Editor.SelectionLength > 0 ? Editor.SelectedText : Editor.Text)));
+            main.Add(("copy.both", "Copy text + key", () => CopyText?.Invoke(Session!.Base.Identity.Key + "\n" + Editor.Text)));
+            main.Add(language != 0 ? ("use.reference", "Use as draft", UseReferenceAsDraft) : ("clear", "Clear complete Target", ClearTarget));
+
+            (string Id, string Text, Action Run)[] origin = PositionSupported
+                ? [("origin.begin", "Adjust origin", () => BeginOriginAdjustmentRequested?.Invoke()),
+                    ("origin.left", "X−", () => AdjustOriginRequested?.Invoke(-1, 0)),
+                    ("origin.right", "X+", () => AdjustOriginRequested?.Invoke(1, 0)),
+                    ("origin.up", "Y−", () => AdjustOriginRequested?.Invoke(0, -1)),
+                    ("origin.down", "Y+", () => AdjustOriginRequested?.Invoke(0, 1)),
+                    ("origin.reset", "Reset origin", () => ResetOriginRequested?.Invoke())]
+                : [];
+            (string Id, string Text, Action Run)[] review = DisableRequested
+                ? [("discard.disable", "Discard and close", DiscardAndDisable), ("cancel.disable", "Cancel closing", CancelDisable)]
+                : Session.Mode == LocalizationSessionMode.Conflict && Session.Conflict is not null
+                    ? [("conflict.use", "Preview selected candidate", PreviewConflict), ("conflict.reset", "Reset candidate", ResetConflict)]
+                    : [];
+            string shortcuts = review.Length == 0 ? T("shortcuts", "Enter: Preview / Save · Shift+Enter: line · Ctrl+Enter: page · Ctrl+Space: tags · Tab/Enter: accept tag") : "";
+            (string Id, string Text, Action Run)[] mainActions = main.ToArray();
+            (float[] mainWidths, float mainHeight) = MeasureActions(mainActions, contentWidth);
+            (float[] originWidths, float originHeight) = MeasureActions(origin, contentWidth);
+            (float[] reviewWidths, float reviewHeight) = MeasureActions(review, contentWidth);
+            float statusHeight = status.Length == 0 ? 0 : Math.Min(42, MeasureLabel(status, contentWidth).Height + gap);
+            float shortcutsHeight = shortcuts.Length == 0 ? 0 : Math.Min(38, MeasureLabel(shortcuts, contentWidth).Height);
+            float footerHeight = mainHeight + statusHeight + shortcutsHeight;
+            footerHeight += origin.Length > 0 ? originHeight + gap : 0;
+            footerHeight += review.Length > 0 ? reviewHeight + gap : 0;
+            float actionsY = editorBounds.Bottom - footerHeight - 10;
+            float fieldY = y + 152;
+            float choiceHeight = Session.Mode == LocalizationSessionMode.Preview && PreviewChoices.Count != 0 ? 29 : 0;
+            AuthoringCompatibilityReport? report = CompatibilityReport;
+            float reportHeight = report is null ? 0 : Math.Clamp(actionsY - fieldY - choiceHeight - 40, 0, 112);
+            Editor.Arrange(new(x, fieldY, contentWidth, Math.Max(0, actionsY - fieldY - reportHeight - choiceHeight - gap)));
+            Editor.Draw(canvas, theme);
+            if (choiceHeight > 0)
             {
+                float choiceY = Editor.Bounds.Bottom + 2;
+                Button("preview.choice.previous", "← Choice", new(x, choiceY, 108, 25), () => BrowsePreviewChoice(-1));
+                Label(PreviewChoices[PreviewChoice], new(x + 112, choiceY, Math.Max(0, width - 238), 25));
+                Button("preview.choice.next", "Choice →", new(editorBounds.Right - 122, choiceY, 110, 25), () => BrowsePreviewChoice(1));
+            }
+            if (report is { } compatibility && reportHeight > 0)
+            {
+                float noteY = MathF.Ceiling(actionsY - reportHeight);
+                float noteHeight = MathF.Floor((actionsY - noteY) / 3);
                 string mode = T(compatibility.PresentationMode == "Native" ? "compatibility.native" : "compatibility.system", compatibility.PresentationMode);
                 string layout = T(compatibility.LayoutMode == "Original" ? "compatibility.original" : "compatibility.modern", compatibility.LayoutMode);
                 string presentation = compatibility.CanPreview ? T("compatibility.renderable", "renderable") : string.Join("; ", compatibility.PresentationDiagnostics.Select(error => error.Message));
                 string role = T("compatibility.role." + compatibility.Role.ToLowerInvariant(), compatibility.Role);
-                Label(T("compatibility.presentation", "Presentation") + ": " + mode + " / " + layout + " · " + role + " " + compatibility.Dataset + " · " + (compatibility.ProfileId ?? "—") + " · " + presentation, new(x, actionsY - 112, width - 20, 36), wrap: true);
+                Label(T("compatibility.presentation", "Presentation") + ": " + mode + " / " + layout + " · " + role + " " + compatibility.Dataset + " · " + (compatibility.ProfileId ?? "—") + " · " + presentation, new(x, noteY, contentWidth, noteHeight), wrap: true);
                 string encoding = compatibility.NativeEncodingCompatible ? T("compatibility.compatible", "compatible (byte encoding only)") : T("compatibility.incompatible", "incompatible") + ": " + string.Join("; ", compatibility.EncodingDiagnostics.Select(error => error.Position < 0 ? error.Message : "[" + error.Position + ":" + error.Length + "] " + error.Message));
-                Label(T("compatibility.encoding", "Native encoding (advisory)") + ": " + encoding, new(x, actionsY - 74, width - 20, 36), wrap: true);
-                Label(T("compatibility.deployment", "Original deployment") + ": " + (compatibility.Deployment == "MemoriaOnly" ? T("compatibility.memoria", "Memoria-only UI") : T("compatibility.unverified", "unverified — resource limits and offsets have not been checked")), new(x, actionsY - 36, width - 20, 34), true, wrap: true);
+                Label(T("compatibility.encoding", "Native encoding (advisory)") + ": " + encoding, new(x, noteY + noteHeight, contentWidth, noteHeight), wrap: true);
+                Label(T("compatibility.deployment", "Original deployment") + ": " + (compatibility.Deployment == "MemoriaOnly" ? T("compatibility.memoria", "Memoria-only UI") : T("compatibility.unverified", "unverified — resource limits and offsets have not been checked")), new(x, noteY + noteHeight * 2, contentWidth, noteHeight), true, wrap: true);
             }
-            Button("preview", "Preview", new(x, actionsY, 90, 29), Preview);
-            if (Session!.Mode == LocalizationSessionMode.Preview)
+
+            DrawActions(mainActions, mainWidths, mainHeight, x, actionsY);
+            float footerY = actionsY + mainHeight;
+            if (origin.Length > 0)
             {
-                Button("save", "Save", new(x + 92, actionsY, 75, 29), SaveReviewed);
+                DrawActions(origin, originWidths, originHeight, x, footerY + gap);
+                footerY += originHeight + gap;
             }
-            Button("cancel", "Cancel", new(x + 169, actionsY, 75, 29), () => HandleCommand(UiEditCommand.Cancel));
-            Button("copy.raw", "Copy raw", new(x + 246, actionsY, 95, 29), () => CopyText?.Invoke(Editor.SelectionLength > 0 ? Editor.SelectedText : Editor.Text));
-            Button("copy.both", "Copy text + key", new(x + 343, actionsY, 136, 29), () => CopyText?.Invoke(Session!.Base.Identity.Key + "\n" + Editor.Text));
-            if (language != 0)
+            if (statusHeight > 0)
             {
-                Button("use.reference", "Use as draft", new(x + 481, actionsY, 130, 29), UseReferenceAsDraft);
+                Label(status, new(x, footerY + gap, contentWidth, statusHeight - gap), wrap: true);
+                footerY += statusHeight;
             }
-            else
+            if (review.Length > 0)
             {
-                Button("clear", "Clear complete Target", new(x + 481, actionsY, Math.Max(100, width - 501), 29), ClearTarget);
+                DrawActions(review, reviewWidths, reviewHeight, x, footerY + gap);
             }
-            if (PositionSupported)
+            else if (shortcutsHeight > 0)
             {
-                Button("origin.begin", "Adjust origin", new(x, actionsY + 32, 110, 24), () => BeginOriginAdjustmentRequested?.Invoke());
-                Button("origin.left", "X−", new(x + 112, actionsY + 32, 46, 24), () => AdjustOriginRequested?.Invoke(-1, 0));
-                Button("origin.right", "X+", new(x + 160, actionsY + 32, 46, 24), () => AdjustOriginRequested?.Invoke(1, 0));
-                Button("origin.up", "Y−", new(x + 208, actionsY + 32, 46, 24), () => AdjustOriginRequested?.Invoke(0, -1));
-                Button("origin.down", "Y+", new(x + 256, actionsY + 32, 46, 24), () => AdjustOriginRequested?.Invoke(0, 1));
-                Button("origin.reset", "Reset origin", new(x + 304, actionsY + 32, 110, 24), () => ResetOriginRequested?.Invoke());
+                Label(shortcuts, new(x, footerY, contentWidth, shortcutsHeight), true, wrap: true);
             }
-            else
+            if (Session.Mode == LocalizationSessionMode.Conflict && Session.Conflict is not null)
             {
-                Label(status, new(x, actionsY + 32, width - 20, 36), wrap: true);
-            }
-            if (PositionSupported)
-            {
-                Label(status, new(x, actionsY + 60, width - 20, 36), wrap: true);
-            }
-            if (DisableRequested)
-            {
-                Button("discard.disable", "Discard and close", new(x, actionsY + 102, 150, 25), DiscardAndDisable);
-                Button("cancel.disable", "Cancel closing", new(x + 154, actionsY + 102, 130, 25), CancelDisable);
-            }
-            else if (Session!.Mode != LocalizationSessionMode.Conflict)
-            {
-                Label(T("shortcuts", "Enter: Preview / Save · Shift+Enter: line · Ctrl+Enter: page · Ctrl+Space: tags · Tab/Enter: accept tag"), new(x, actionsY + 102, width - 20, 36), true, wrap: true);
-            }
-            if (Session!.Mode == LocalizationSessionMode.Conflict && Session!.Conflict is not null)
-            {
-                float paneWidth = (width - 20) / 3;
+                float paneWidth = contentWidth / 3;
                 foreach (LocalizationConflictPane pane in Enum.GetValues<LocalizationConflictPane>())
                 {
                     int index = (int)pane;
-                    Button("conflict." + pane, "Edit " + pane, new(x + index * paneWidth, y + 126, paneWidth, 24), () => EditConflict(pane));
+                    Button("conflict." + pane, "Edit " + pane, new(x + index * paneWidth, y + 126, paneWidth, 24), () => EditConflict(pane), wrap: true);
                 }
-                Button("conflict.use", "Preview selected candidate", new(x, actionsY + 102, 220, 25), PreviewConflict);
-                Button("conflict.reset", "Reset candidate", new(x + 225, actionsY + 102, 150, 25), ResetConflict);
             }
             for (int index = 0; index < Math.Min(5, CompletionItems.Count); index++)
             {
@@ -1034,11 +1129,12 @@ public sealed class LocalizationWorkbenchController : IDisposable
             }
             canvas.PopClip();
         }
-        chromeClip = viewport;
+        editorButtonCount = buttons.Count;
         float journalWidth = Math.Min(viewport.Width - 16, JournalWidth);
         float journalHeight = JournalExpanded ? Math.Min(viewport.Height - 16, JournalHeight) : 32;
         journalBounds = new(Math.Clamp(viewport.Right - journalWidth - 8 + journalOffsetX, viewport.X, Math.Max(viewport.X, viewport.Right - journalWidth)), Math.Clamp(viewport.Bottom - journalHeight - 8 + journalOffsetY, viewport.Y, Math.Max(viewport.Y, viewport.Bottom - journalHeight)), journalWidth, journalHeight);
         theme.Panel(canvas, journalBounds);
+        chromeClip = journalBounds;
         Button(JournalExpanded ? "journal.expanded" : "journal.collapsed", JournalExpanded ? "Journal ▾" : "Journal ▴", new(journalBounds.X, journalBounds.Y, 120, 30), () => JournalExpanded = !JournalExpanded);
         Button(PickText ? "picking.pick" : "picking.navigate", PickText ? "Pick text" : "Navigate", new(journalBounds.X + 122, journalBounds.Y, 110, 30), () => PickText = !PickText);
         Button(PreviewSelectedMod ? "selected.preview.on" : "selected.preview.off", PreviewSelectedMod ? "Selected mod preview: On" : "Selected mod preview: Off", new(journalBounds.X + 234, journalBounds.Y, Math.Max(60, journalWidth - 264), 30), () => PreviewSelectedMod = !PreviewSelectedMod);

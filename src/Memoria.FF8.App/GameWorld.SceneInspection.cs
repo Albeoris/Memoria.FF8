@@ -1,6 +1,7 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -12,6 +13,11 @@ internal sealed partial class GameWorld
     private readonly HashSet<(int Object, int Script)> inspectionDisabledScripts = [];
 
     public SceneInspectorSnapshot? ReadSceneInspection()
+    {
+        return ReadSceneInspection(null);
+    }
+
+    public SceneInspectorSnapshot? ReadSceneInspection(Func<string, string, object?[], string>? format)
     {
         if (session.State.Scene != SceneKind.Field)
         {
@@ -33,52 +39,64 @@ internal sealed partial class GameWorld
             bool fromMod = patchedTiles.Length > 0;
             bool inspected = inspectionBackgrounds.TryGetValue(key, out bool overrideVisible);
             bool enabled = inspected ? overrideVisible : tiles.Any(tile => modBackgrounds.TryGetValue(tile, out var mod) ? mod.Visible : tile.Draw && (key.ModuleId == 255 || Events.BackgroundStates.GetValueOrDefault(key.ModuleId, -1) == key.State));
-            string name = key.ModuleId == 255 ? $"Layer {key.Layer} / static / state {key.State}" : $"Layer {key.Layer} / module {key.ModuleId} / state {key.State}";
+            string name = key.ModuleId == 255
+                ? Text("layer-static", "Layer {0} · static · state {1}", key.Layer, key.State)
+                : Text("layer-module", "Layer {0} · module {1} · state {2}", key.Layer, key.ModuleId, key.State);
             entries.Add(new(key.ToString(), SceneInspectorKind.Layer, name, enabled,
             [
-                $"Address: {key}",
-                $"Tiles: {tiles.Length}; native selected: {native}",
-                $"Module state: {(key.ModuleId == 255 ? "static" : Events.BackgroundStates.GetValueOrDefault(key.ModuleId, -1).ToString())}",
-                $"Bounds: ({tiles.Min(tile => tile.X)}, {tiles.Min(tile => tile.Y)}) - ({tiles.Max(tile => tile.X + tile.Image.Width)}, {tiles.Max(tile => tile.Y + tile.Image.Height)})",
-                $"Depths: {string.Join(", ", tiles.Select(tile => tile.Z).Distinct().Order().Take(12))}",
-                $"Blend: {string.Join(", ", tiles.Select(tile => tile.BlendMode).Distinct())}",
-                fromMod ? $"Mod: {string.Join(", ", patchedTiles.Select(tile => modBackgrounds[tile].Package).Distinct())} / {patchedTiles.Length} of {tiles.Length} tiles" : "Mod: none",
-                inspected ? $"Temporary visibility: {overrideVisible}" : "Temporary visibility: inherited"
+                Text("address", "Address: {0}", key),
+                Text("tile-count", "Tiles: {0} · original layer active: {1}", tiles.Length, State(native)),
+                Text("module-state", "Module state: {0}", key.ModuleId == 255 ? Text("static", "static") : Events.BackgroundStates.GetValueOrDefault(key.ModuleId, -1)),
+                Text("bounds", "Bounds: ({0}, {1})–({2}, {3})", tiles.Min(tile => tile.X), tiles.Min(tile => tile.Y), tiles.Max(tile => tile.X + tile.Image.Width), tiles.Max(tile => tile.Y + tile.Image.Height)),
+                Text("depths", "Depths: {0}", string.Join(", ", tiles.Select(tile => tile.Z).Distinct().Order().Take(12))),
+                Text("blend", "Blending: {0}", string.Join(", ", tiles.Select(tile => tile.BlendMode).Distinct())),
+                fromMod ? Text("mod-tiles", "Mod: {0} · {1} of {2} tiles", string.Join(", ", patchedTiles.Select(tile => modBackgrounds[tile].Package).Distinct()), patchedTiles.Length, tiles.Length) : Text("no-mod", "Mod: none"),
+                Visibility(inspected, overrideVisible)
             ]));
         }
         foreach (ActorState actor in Events.Actors)
         {
             var visual = CreateVisual(actor, false);
             bool patched = modActors.TryGetValue(actor.ObjectId, out var mod);
-            string modelName = visual.ModelId >= 0 && visual.ModelId < presentationField!.Models.Count ? presentationField.Models[visual.ModelId].Name : "no model";
-            entries.Add(new($"object:{actor.ObjectId}", SceneInspectorKind.Object, $"Object {actor.ObjectId} / {modelName}", visual.Visible,
+            string modelName = visual.ModelId >= 0 && visual.ModelId < presentationField!.Models.Count ? presentationField.Models[visual.ModelId].Name : Text("no-model", "no model");
+            entries.Add(new($"object:{actor.ObjectId}", SceneInspectorKind.Object, Text("object-model", "Object {0} · {1}", actor.ObjectId, modelName), visual.Visible,
             [
-                $"Object: {actor.ObjectId}; character: {actor.CharacterId}",
-                $"Native active: {actor.Active}; visible: {actor.Visible}",
-                $"Talk enabled: {actor.TalkEnabled}; native model: {actor.RenderModelId}",
-                $"Render model: {visual.ModelId} / {modelName}",
-                FormattableString.Invariant($"Position: {actor.X:0.##}, {actor.Y:0.##}, {actor.Z:0.##}; triangle: {actor.WalkmeshTriangle}"),
-                FormattableString.Invariant($"Direction: {visual.Direction:0.##}; animation: {visual.AnimationId}; frame: {visual.AnimationFrame:0.##}"),
-                patched ? $"Mod: {mod.Package}; condition: {IsActorPatchActive(mod.Patch)}" : "Mod: none",
-                inspectionObjects.TryGetValue(actor.ObjectId, out bool visible) ? $"Temporary visibility: {visible}" : "Temporary visibility: inherited",
-                "Visibility affects rendering. Events and collision keep their native ownership."
+                Text("object-character", "Object: {0} · character: {1}", actor.ObjectId, actor.CharacterId),
+                Text("native-state", "Native active: {0}; visible: {1}", State(actor.Active), State(actor.Visible)),
+                Text("talk", "Talk enabled: {0}; native model: {1}", State(actor.TalkEnabled), actor.RenderModelId),
+                Text("render-model", "Rendered model: {0} · {1}", visual.ModelId, modelName),
+                Text("position", "Position: {0:0.##}, {1:0.##}, {2:0.##} · triangle: {3}", actor.X, actor.Y, actor.Z, actor.WalkmeshTriangle),
+                Text("direction", "Direction: {0:0.##} · animation: {1} · frame: {2:0.##}", visual.Direction, visual.AnimationId, visual.AnimationFrame),
+                patched ? Text("mod-condition", "Mod: {0} · condition active: {1}", mod.Package, State(IsActorPatchActive(mod.Patch))) : Text("no-mod", "Mod: none"),
+                Visibility(inspectionObjects.TryGetValue(actor.ObjectId, out bool visible), visible),
+                Text("object-effect", "Visibility changes rendering. Events and collision keep running.")
             ]));
         }
         foreach (FieldScriptInspection script in Events.InspectScripts())
         {
             bool enabled = !inspectionDisabledScripts.Contains((script.ObjectId, script.ScriptId));
-            entries.Add(new($"event:{script.ObjectId}:{script.ScriptId}", SceneInspectorKind.Event, $"Object {script.ObjectId} / script {script.ScriptId}", enabled,
+            string state = script.Status switch
+            {
+                "Idle" => Text("idle", "Idle"),
+                "Running" => Text("running", "Running"),
+                _ when script.Status.StartsWith("Waiting: ", StringComparison.Ordinal) => Text("waiting", "Waiting: {0}", script.Status["Waiting: ".Length..]),
+                _ => script.Status
+            };
+            entries.Add(new($"event:{script.ObjectId}:{script.ScriptId}", SceneInspectorKind.Event, Text("object-script", "Object {0} · script {1}", script.ObjectId, script.ScriptId), enabled,
             [
-                $"Object: {script.ObjectId}; script label: {script.ScriptId}",
-                $"Operations: {script.Start}..{script.End - 1}",
-                $"Status: {script.Status}; live fibers: {script.RunningCount}",
-                $"Current operation: {script.Operation?.ToString() ?? "none"}",
-                enabled ? "Execution: enabled" : "Execution: temporarily suspended",
-                "Suspension preserves instructions, operands and pending requests.",
-                "Other scripts may wait for this event. Existing timers continue when gameplay resumes."
+                Text("operations", "Operations: {0}–{1}", script.Start, script.End - 1),
+                Text("script-status", "Status: {0} · active fibers: {1}", state, script.RunningCount),
+                Text("current-operation", "Current operation: {0}", script.Operation?.ToString() ?? Text("no-operation", "none")),
+                enabled ? Text("execution-enabled", "Execution: enabled") : Text("execution-suspended", "Execution: temporarily suspended"),
+                Text("suspension", "Suspension preserves instructions, operands and pending requests."),
+                Text("script-dependencies", "Other scripts may wait for this event. Existing timers continue when gameplay resumes.")
             ]));
         }
         return new(Field.Id, Field.Name, Events.Frame, entries);
+
+        string Text(string id, string original, params object?[] values) => format?.Invoke("inspector.scene." + id, original, values) ?? SystemTextCatalog.Format(original, original, values);
+        string State(bool enabled) => format is null ? enabled.ToString() : enabled ? Text("on", "On") : Text("off", "Off");
+        string Visibility(bool overridden, bool visible) => overridden ? Text("visibility", "Temporary visibility: {0}", State(visible)) : Text("visibility-inherited", "Temporary visibility: inherited");
     }
 
     public void ApplySceneInspection(SceneInspectorCommand command)

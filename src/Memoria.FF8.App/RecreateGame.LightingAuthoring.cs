@@ -354,6 +354,12 @@ internal sealed partial class RecreateGame
             lightingEditor = new(lightingSavedScene.Scene, lightingStore.Package.Name, pivot, actorScale, SaveLightingScene, CloseLightingEditor, lightingShortcuts);
             lightingEditor.LocalizeText = LocalizeUiResource;
             lightingEditor.InterfaceLanguage = EffectiveUiLanguage;
+            UiPreferences preferences = ReadCurrentUiPreferences();
+            lightingEditor.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+            if (lightingEditor.TextScale > 1)
+            {
+                lightingEditor.OpenAccessibleControls();
+            }
             lightingEditor.SettingsChanged += SaveLightingShortcuts;
             lightingEditor.ShortcutConflict = LightingShortcutConflict;
             lightingEditor.ReadClipboard = authoringClipboard.Paste;

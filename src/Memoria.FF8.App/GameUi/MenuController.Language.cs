@@ -110,6 +110,18 @@ public sealed partial class MenuController
         return BuildSettingsWorkspace(new UiElement { Visible = false }, Panel(null, content), details, BuildSpecializedSettingsFooter(), title);
     }
 
+    private void SelectActiveLanguageGroup()
+    {
+        if (readLanguages is not null && languageIsCurrent is not null)
+        {
+            GameLanguageGroup? activeGroup = readLanguages().Groups.FirstOrDefault(group => group.Offers.Any(languageIsCurrent));
+            if (activeGroup is not null)
+            {
+                SelectEntry("language", "language-group-" + activeGroup.DisplayTag);
+            }
+        }
+    }
+
     private void RefreshLanguagesOnOpen(string screen)
     {
         if (screen == "language" && modLibrary is { } library && !library.View.Catalog.IsRefreshing && (library.View.Catalog.IsStale || library.View.Catalog.FetchedAt is null))
@@ -133,7 +145,7 @@ public sealed partial class MenuController
         foreach (GameLanguageGroup group in readLanguages!().Groups)
         {
             bool expanded = expandedLanguageGroups.Contains(group.DisplayTag);
-            rows.Add(new("language-group-" + group.DisplayTag, group.Label, expanded ? LanguageText("collapse", "Hide editions") : LanguageText("expand", "Show editions"), Action: new("language-expand", group.DisplayTag)));
+            rows.Add(new("language-group-" + group.DisplayTag, LanguageGroupLabel(group), expanded ? LanguageText("collapse", "Hide editions") : LanguageText("expand", "Show editions"), Action: new("language-expand", group.DisplayTag)));
             if (expanded)
             {
                 foreach (GameLanguageOffer offer in group.Offers)
@@ -148,6 +160,11 @@ public sealed partial class MenuController
         bool refreshing = modLibrary?.View.Catalog.IsRefreshing == true;
         rows.Add(new("language-refresh", refreshing ? LanguageText("refreshing", "Refreshing language catalog…") : LanguageText("refresh", "Refresh language catalog"), "", Action: new("language-refresh"), Enabled: !refreshing && modLibrary is not null));
         return rows;
+    }
+
+    private string LanguageGroupLabel(GameLanguageGroup group)
+    {
+        return interfaceLanguage?.Invoke() is { } language && !string.Equals(language, "en", StringComparison.OrdinalIgnoreCase) ? group.SelfName : group.Label;
     }
 
     private GameLanguageOffer? FindLanguageOffer(string? id)
@@ -258,7 +275,7 @@ public sealed partial class MenuController
             return [LanguageText("help", "Expand a language to see its available editions.")];
         }
         GameLanguageGroup group = readLanguages!().Groups.First(group => group.DisplayTag == offer.DisplayTag);
-        List<string> details = [group.Label, LanguageOfferTitle(offer), LanguageOfferStatus(offer)];
+        List<string> details = [LanguageGroupLabel(group), LanguageOfferTitle(offer), LanguageOfferStatus(offer)];
         if (!string.IsNullOrWhiteSpace(offer.Source))
         {
             string source = offer.Source switch

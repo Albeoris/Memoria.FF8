@@ -41,7 +41,14 @@ public sealed class GraphicsBackendPreferencesTests
         Assert.Contains("Requires restart", entry.Help);
         Assert.Equal(HostPlatforms.Current == HostPlatform.Windows, GraphicsBackendSelection.UnavailableReason(GraphicsBackend.Direct3D12, HostPlatforms.Current) is null);
         Assert.True(entry.Enabled);
-        menus.Execute(entry.Action!);
+        menus.SelectEntry("config-graphics", entry.Id);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal("config-graphics-api", menus.ScreenId);
+        Assert.Null(applied);
+        MenuEntry vulkan = Assert.Single(menus.Entries, option => option.Id == "graphics-api-Vulkan");
+        Assert.True(vulkan.Enabled);
+        menus.SelectEntry("config-graphics-api", vulkan.Id);
+        menus.Navigate(MenuInput.Confirm);
         Assert.Equal(new MenuAction("config", "Graphics backend", Value: "Vulkan"), applied);
     }
 }

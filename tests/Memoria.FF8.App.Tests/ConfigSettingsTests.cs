@@ -149,6 +149,62 @@ public sealed class ConfigSettingsTests
     }
 
     [Fact]
+    public void Controller_focus_activates_the_current_section_and_leaves_a_return_selection_at_150_percent()
+    {
+        MenuController controller = new();
+        controller.Open("config", demo: true);
+        controller.SelectEntry("config", "config-interface");
+        controller.Navigate(MenuInput.Confirm);
+        controller.SelectEntry("config-interface", "Text scale");
+        controller.Execute(new("config", "Text scale", Value: "150%"));
+        controller.PrepareViewport(1280, 720);
+        UiView view = controller.BuildView();
+        UiSettingsWorkspace workspace = Assert.Single(Descendants(view.Root).OfType<UiSettingsWorkspace>());
+        Assert.True(workspace.CompactNavigation);
+        Assert.False(workspace.CompactInspector);
+        Assert.Equal("Text scale", view.FocusedElement?.Id);
+
+        controller.Navigate(MenuInput.FocusLeft);
+        Assert.Equal("settings-nav-config-interface", view.FocusedElement?.Id);
+        controller.Navigate(MenuInput.Down);
+        controller.Navigate(MenuInput.Confirm);
+        Assert.Equal("config-gameplay", controller.ScreenId);
+        controller.Navigate(MenuInput.Cancel);
+        Assert.Equal("config", controller.ScreenId);
+        Assert.Equal("config-gameplay", controller.BuildView().FocusedElement?.Id);
+    }
+
+    [Theory]
+    [InlineData(1280, 720)]
+    [InlineData(1920, 810)]
+    public void Settings_landing_has_only_one_selectable_list_of_sections(int width, int height)
+    {
+        MenuController controller = new();
+        controller.Open("config", demo: true);
+        controller.PrepareViewport(width, height);
+        UiSettingsWorkspace workspace = Assert.Single(Descendants(controller.BuildView().Root).OfType<UiSettingsWorkspace>());
+        Assert.False(workspace.Navigation.Visible);
+        Assert.False(Assert.Single(Descendants(workspace.Header), element => element.Id == "settings-sections").Visible);
+        Assert.Equal(controller.Entries.Select(entry => entry.Id), Descendants(workspace.Content).OfType<UiActionSettingRow>().Select(row => row.Id));
+        Assert.DoesNotContain(Descendants(workspace.Inspector).OfType<UiLabel>(), label => controller.Entries.Any(entry => entry.Label == label.Text));
+    }
+
+    [Theory]
+    [InlineData("ja")]
+    [InlineData("ru")]
+    [InlineData("it")]
+    [InlineData("es")]
+    public void Graphics_samples_keep_their_technical_names_in_each_locale(string language)
+    {
+        MenuController controller = new();
+        controller.ConnectLocalizationText((_, fallback) => fallback, () => language);
+        controller.Open("config-graphics", demo: true);
+        controller.SelectEntry("config-graphics", "Anti-aliasing");
+        UiChoiceRow samples = Assert.IsType<UiChoiceRow>(controller.BuildView().FocusedElement);
+        Assert.Equal(new[] { "MSAA 2x", "MSAA 4x", "MSAA 8x" }, samples.Items.Skip(1));
+    }
+
+    [Fact]
     public void Volume_keyboard_and_pointer_share_increasing_clamped_numeric_scale()
     {
         MenuController controller = new();

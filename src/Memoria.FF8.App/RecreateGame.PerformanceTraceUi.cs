@@ -43,7 +43,10 @@ internal sealed partial class RecreateGame
 
     private void ShowTraceFailure(string failure)
     {
-        traceDecision = tracePrompt.ShowAsync(new GameConfirmationRequest(failure, "FPS trace recording failed", "Close", "Retry", ""));
+        traceDecision = tracePrompt.ShowAsync(new GameConfirmationRequest(failure,
+            LocalizeAuthored("debug.fps-report.failed", "FPS trace recording failed"),
+            LocalizeAuthored("debug.fps-report.close", "Close"),
+            LocalizeAuthored("debug.fps-report.retry", "Retry"), ""));
         SetTraceModalPause();
     }
 
@@ -76,8 +79,8 @@ internal sealed partial class RecreateGame
         string context = FinishPerformanceTraceDiagnostics();
         if (performanceTrace.FilePath is { } path)
         {
-            traceReportTitle = performanceTrace.Error is { } failure ? "FPS trace interrupted: " + failure : "FPS trace recorded";
-            traceReport = new ErrorReportPresenter(authoringClipboard.Copy);
+            traceReportTitle = performanceTrace.Error is { } failure ? FormatAuthored("debug.fps-report.interrupted", "FPS trace interrupted: {0}", failure) : LocalizeAuthored("debug.fps-report.recorded", "FPS trace recorded");
+            traceReport = new ErrorReportPresenter(authoringClipboard.Copy, localizePerformance: LocalizeAuthored);
             traceReport.ShowPerformanceReport(path, PerformanceTraceScene(), CloseTraceReport, context);
             SetTraceModalPause();
         }
@@ -175,7 +178,7 @@ internal sealed partial class RecreateGame
         {
             long bytes = performanceTrace.BytesWritten;
             string size = bytes < 1024 ? $"{bytes} B" : bytes < 1048576 ? $"{bytes / 1024d:F1} KiB" : $"{bytes / 1048576d:F1} MiB";
-            traceLabel = FormatAuthored("debug.fps-trace.recording", "Recording FPS trace · {0} written · F2 to stop", size);
+            traceLabel = FormatAuthored("debug.fps-trace.recording", "Recording FPS trace Â· {0} written Â· F2 to stop", size);
             traceLabelSize = text.MeasureWrapped(traceLabel, font, float.PositiveInfinity);
             traceLabelScale = scale;
             nextTraceLabelUpdate = now + Stopwatch.Frequency;

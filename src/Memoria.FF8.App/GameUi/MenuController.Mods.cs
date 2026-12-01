@@ -346,7 +346,11 @@ public sealed partial class MenuController
         if (view is not null)
         {
             details.Add(view.Package.Name);
-            details.Add(view.Package.Format.ToString());
+            string format = view.Package.Format.ToString();
+            if (!string.Equals(view.Package.Name, format, StringComparison.OrdinalIgnoreCase))
+            {
+                details.Add(format);
+            }
             if (IsMemoriaSettingsPackage(view.Package))
             {
                 details.Add(SystemText("mods.settings.configure-components", "Open Settings to configure Memoria components."));

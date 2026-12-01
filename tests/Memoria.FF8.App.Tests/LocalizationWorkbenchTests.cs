@@ -315,15 +315,37 @@ public sealed class LocalizationWorkbenchTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public void ScaledWorkbenchUsesOutputHitCoordinatesAndLeavesTheSceneOutsideUnowned()
+    {
+        FakeStore store = new("old");
+        LocalizationEditingSession session = new(store, new PlainSyntax(), store.Snapshot);
+        using LocalizationWorkbenchController ui = new() { Enabled = true, PositionSupported = true, TextScale = 1.5f };
+        ui.Open(session, [new("target", "Target", "old", true)], "Example project");
+        ClipCanvas canvas = new(new(16, 8, 1280, 720));
+        ui.Draw(canvas, canvas.Viewport, new UiTheme());
+
+        Assert.True(ui.EditorBounds.Bottom <= ui.JournalBounds.Y);
+        Assert.Equal(21, Assert.Single(canvas.Texts, text => text.Text == "Example project").FontSize);
+        Assert.All(ui.ControlHits, hit => Assert.Equal(hit.Bounds, hit.Bounds.Intersect(canvas.Viewport)));
+        Assert.False(ui.OwnsPointer(canvas.Viewport.Right - 4, canvas.Viewport.Y + 4));
+        UiRect preview = ui.ControlHits.Single(hit => hit.Id == "preview").Bounds;
+        float clickX = preview.X + preview.Width / 2;
+        float clickY = preview.Y + preview.Height / 2;
+        Assert.True(ui.OwnsPointer(clickX, clickY));
+        Assert.True(ui.Pointer(clickX, clickY, pressed: true, released: false));
+        Assert.Equal(LocalizationSessionMode.Preview, session.Mode);
+    }
+
     private sealed class ClipCanvas(UiRect viewport) : IUiCanvas
     {
         public UiRect Viewport { get; } = viewport;
         public Stack<UiRect> Clips { get; } = new();
-        public List<(string Text, UiRect Bounds, UiRect Clip, UiTextFlow Flow)> Texts { get; } = [];
+        public List<(string Text, UiRect Bounds, UiRect Clip, UiTextFlow Flow, float FontSize)> Texts { get; } = [];
         public UiSize MeasureText(string text, float fontSize, float maximumWidth) => new(Math.Min(maximumWidth, text.Length * fontSize / 2), fontSize * 1.5f);
         public void Text(string text, float fontSize, UiRect bounds, UiColor color) => Text(text, fontSize, bounds, color, UiAlignment.Start, UiTextFlow.SingleLine);
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment alignment) => Text(text, fontSize, bounds, color, alignment, UiTextFlow.SingleLine);
-        public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment alignment, UiTextFlow flow) => Texts.Add((text, bounds, Clips.TryPeek(out UiRect clip) ? clip : Viewport, flow));
+        public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment alignment, UiTextFlow flow) => Texts.Add((text, bounds, Clips.TryPeek(out UiRect clip) ? clip : Viewport, flow, fontSize));
         public void Fill(UiRect bounds, UiColor color)
         {
         }

@@ -65,6 +65,10 @@ public sealed partial class MenuController
         {
             summary = summary + "\n" + FormatSystemText("settings.graphics.active-api", "Current graphics API: {0}", GraphicsHostReadiness.Backend);
         }
+        if (ScreenId == "config-controller-settings" && selected?.Id == "presentation")
+        {
+            summary += "\n" + FormatSystemText("settings.controls.active-labels", "Active labels: {0}", ControllerPresentationLabel(CurrentControllerPresentation));
+        }
         UiElement? preview = selected is null ? null : BuildOptionPreview(selected.Id);
         if (IsControlsBindingList && selected?.Action is { Kind: "controls-select" } binding)
         {
@@ -74,8 +78,10 @@ public sealed partial class MenuController
         {
             summary = string.Join("\n", CurrentScreen.Details(this));
         }
-        UiElement inspector = BuildSettingsInspector(selected?.Label ?? title, summary, scope, preview);
-        return BuildSettingsWorkspace(BuildPlayerSettingsNavigation(categories), BuildSettingsPaneScroll("content", content), inspector,
+        bool landing = ScreenId == "config";
+        UiElement inspector = BuildSettingsInspector(landing ? "" : selected?.Label ?? title, summary, scope, preview);
+        UiElement navigation = landing ? new UiElement { Visible = false } : BuildPlayerSettingsNavigation(categories);
+        return BuildSettingsWorkspace(navigation, BuildSettingsPaneScroll("content", content), inspector,
             start ? BuildSettingsFooter(entries.LastOrDefault()) : null, breadcrumb);
     }
 

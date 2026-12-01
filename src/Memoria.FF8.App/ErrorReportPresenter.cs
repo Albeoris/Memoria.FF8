@@ -1,4 +1,5 @@
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework.Input;
@@ -6,7 +7,7 @@ using Microsoft.Xna.Framework.Input;
 namespace Memoria.FF8;
 
 /// <summary>Shared report preparation, recovery actions and UI; game adapters supply validated evidence.</summary>
-internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncident, Task<PreparedErrorReport>>? prepare = null, Action? returnToMainMenu = null) : IDisposable
+internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncident, Task<PreparedErrorReport>>? prepare = null, Action? returnToMainMenu = null, Func<string, string, string>? localizePerformance = null) : IDisposable
 {
     internal ErrorIncident? Incident { get; set; }
     internal Task<ErrorIncident>? Evidence { get; set; }
@@ -24,6 +25,10 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
     private bool reportDetails;
     private DateTimeOffset reportBrowserOpenedUtc;
     private DateTimeOffset reportFileRevealedUtc;
+
+    private string ReportText(string key, string fallback) => preparePerformance is null ? fallback : localizePerformance?.Invoke("debug.fps-report." + key, fallback) ?? fallback;
+
+    private string ReportFormat(string key, string fallback, params object?[] values) => SystemTextCatalog.Format(ReportText(key, fallback), fallback, values);
 
     internal void Reset(string details)
     {
@@ -149,7 +154,9 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
             }
             catch (Exception failure)
             {
-                Status = "Report preparation failed: " + failure.Message + (performanceTracePath is null ? ". Copy the error details below." : " Find the original CSV path in Details.");
+                Status = performanceTracePath is null
+                    ? "Report preparation failed: " + failure.Message + ". Copy the error details below."
+                    : ReportFormat("prepare-failed", "Report preparation failed: {0} Find the original CSV path in Details.", failure.Message);
                 reportPreparation = null;
             }
         }
@@ -188,7 +195,7 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         {
             return;
         }
-        Status = "Preparing report files...";
+        Status = ReportText("preparing", "Preparing report files...");
         if (preparePerformance is not null)
         {
             reportPreparation = preparePerformance();
@@ -211,7 +218,7 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         try
         {
             copy(value);
-            Status = "Copied.";
+            Status = ReportText("copied", "Copied.");
         }
         catch (Exception failure)
         {
@@ -224,7 +231,7 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         if (preparedReport is not null && DateTimeOffset.UtcNow - reportBrowserOpenedUtc >= TimeSpan.FromSeconds(2))
         {
             reportBrowserOpenedUtc = DateTimeOffset.UtcNow;
-            Status = ReportDesktop.OpenUrl(preparedReport.IssueUrl) ?? "GitHub form opened. Attach the ZIP and submit in your browser.";
+            Status = ReportDesktop.OpenUrl(preparedReport.IssueUrl) ?? ReportText("form-opened", "GitHub form opened. Attach the ZIP and submit in your browser.");
         }
     }
 
@@ -233,7 +240,7 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         if (preparedReport is not null && DateTimeOffset.UtcNow - reportFileRevealedUtc >= TimeSpan.FromSeconds(2))
         {
             reportFileRevealedUtc = DateTimeOffset.UtcNow;
-            Status = ReportDesktop.RevealFile(preparedReport.ArchivePath) ?? "Report file shown.";
+            Status = ReportDesktop.RevealFile(preparedReport.ArchivePath) ?? ReportText("file-shown", "Report file shown.");
         }
     }
 
@@ -247,42 +254,44 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         UiAnchorPanel root = new();
         UiPanel panel = new() { Anchors = new UiAnchors(0.03f, 0.34f, 0.97f, 0.97f), Padding = 12 };
         UiStack stack = new() { Gap = 5 };
-        stack.Children.Add(new UiLabel { Text = error ?? "Game error", FontSize = 17, Height = 48 });
-        UiStack buttons = new() { Orientation = UiOrientation.Horizontal, Gap = 5, Height = 35 };
-        buttons.Children.Add(new UiButton { Text = preparePerformance is null ? "Report error" : "Report performance", FontSize = 15, Enabled = reportPreparation is null || preparedReport is not null, Click = BeginErrorReport });
-        buttons.Children.Add(new UiButton { Text = "Details", FontSize = 15, Click = () => reportDetails = !reportDetails });
-        buttons.Children.Add(new UiButton { Text = "Copy full description", FontSize = 15, Click = () => CopyReportText(preparedReport?.Description ?? Details) });
+        stack.Children.Add(new UiLabel { Text = error ?? "Game error", TextFlow = UiTextFlow.Wrap, FontSize = 17, Height = 48 });
+        UiTextFlow actionFlow = preparePerformance is null ? UiTextFlow.SingleLine : UiTextFlow.Wrap;
+        float actionHeight = preparePerformance is null ? 35 : 48;
+        UiStack buttons = new() { Orientation = UiOrientation.Horizontal, Gap = 5, Height = actionHeight };
+        buttons.Children.Add(new UiButton { Text = preparePerformance is null ? "Report error" : ReportText("submit", "Report performance"), TextFlow = actionFlow, FontSize = 15, Enabled = reportPreparation is null || preparedReport is not null, Click = BeginErrorReport });
+        buttons.Children.Add(new UiButton { Text = ReportText("details", "Details"), TextFlow = actionFlow, FontSize = 15, Click = () => reportDetails = !reportDetails });
+        buttons.Children.Add(new UiButton { Text = ReportText("copy-description", "Copy full description"), TextFlow = actionFlow, FontSize = 15, Click = () => CopyReportText(preparedReport?.Description ?? Details) });
         if (closePerformance is not null)
         {
-            buttons.Children.Add(new UiButton { Text = "Close", FontSize = 15, Click = closePerformance });
+            buttons.Children.Add(new UiButton { Text = ReportText("close", "Close"), TextFlow = actionFlow, FontSize = 15, Click = closePerformance });
         }
         else if (returnToMainMenu is not null)
         {
-            buttons.Children.Add(new UiButton { Text = "Return to main menu", FontSize = 15, Click = returnToMainMenu });
+            buttons.Children.Add(new UiButton { Text = "Return to main menu", TextFlow = actionFlow, FontSize = 15, Click = returnToMainMenu });
         }
         stack.Children.Add(buttons);
         if (preparedReport is not null)
         {
-            UiStack recovery = new() { Orientation = UiOrientation.Horizontal, Height = 35, Gap = 5 };
-            recovery.Children.Add(new UiButton { Text = "Open GitHub again", FontSize = 15, Click = OpenReportDraft });
-            recovery.Children.Add(new UiButton { Text = "Show file", FontSize = 15, Click = RevealReport });
-            recovery.Children.Add(new UiButton { Text = "Copy issue URL", FontSize = 15, Click = () => CopyReportText(preparedReport.IssueUrl) });
-            recovery.Children.Add(new UiButton { Text = "Copy ZIP path", FontSize = 15, Click = () => CopyReportText(preparedReport.ArchivePath) });
+            UiStack recovery = new() { Orientation = UiOrientation.Horizontal, Height = actionHeight, Gap = 5 };
+            recovery.Children.Add(new UiButton { Text = ReportText("open-again", "Open GitHub again"), TextFlow = actionFlow, FontSize = 15, Click = OpenReportDraft });
+            recovery.Children.Add(new UiButton { Text = ReportText("show-file", "Show file"), TextFlow = actionFlow, FontSize = 15, Click = RevealReport });
+            recovery.Children.Add(new UiButton { Text = ReportText("copy-url", "Copy issue URL"), TextFlow = actionFlow, FontSize = 15, Click = () => CopyReportText(preparedReport.IssueUrl) });
+            recovery.Children.Add(new UiButton { Text = ReportText("copy-zip", "Copy ZIP path"), TextFlow = actionFlow, FontSize = 15, Click = () => CopyReportText(preparedReport.ArchivePath) });
             stack.Children.Add(recovery);
             stack.Children.Add(new UiLabel { Text = Path.GetFileName(preparedReport.ArchivePath) + " (" + (new FileInfo(preparedReport.ArchivePath).Length / 1024d).ToString("F1") + " KiB)", FontSize = 14, Height = 22 });
         }
-        stack.Children.Add(new UiLabel { Text = ErrorReport.PublicInstructions, FontSize = 14, Height = 42 });
-        stack.Children.Add(new UiLabel { Text = Status, FontSize = 14, Height = 40 });
+        stack.Children.Add(new UiLabel { Text = ReportText("instructions", ErrorReport.PublicInstructions), TextFlow = UiTextFlow.Wrap, FontSize = 14, Height = 42 });
+        stack.Children.Add(new UiLabel { Text = Status, TextFlow = UiTextFlow.Wrap, FontSize = 14, Height = 40 });
         if (reportDetails)
         {
             string? summary = preparedReport?.Description ?? Incident?.SaveUnavailableReason;
             string detailText = string.IsNullOrEmpty(summary) ? Details : summary + "\n\n" + Details;
             if (performanceTracePath is not null)
             {
-                detailText += "\nTrace file: " + performanceTracePath;
+                detailText += "\n" + ReportFormat("trace-file", "Trace file: {0}", performanceTracePath);
             }
             UiScrollPanel details = new() { Height = 100, ContentHeight = Math.Max(100, detailText.Split('\n').Sum(line => Math.Max(1, (line.Length + 99) / 100)) * 18) };
-            details.Children.Add(new UiLabel { Text = detailText, FontSize = 13 });
+            details.Children.Add(new UiLabel { Text = detailText, TextFlow = UiTextFlow.Wrap, FontSize = 13 });
             stack.Children.Add(details);
         }
         panel.Children.Add(stack);

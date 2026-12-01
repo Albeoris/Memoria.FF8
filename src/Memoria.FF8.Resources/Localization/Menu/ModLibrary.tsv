@@ -89,3 +89,20 @@ mods.settings.collapse	Collapse	Replier	Einklappen	Comprimi	Contraer	閉じる	�
 mods.settings.expand	Expand	Déplier	Ausklappen	Espandi	Expandir	開く	Развернуть
 mods.settings.save-failed	The mod settings could not be saved.	Impossible d’enregistrer les paramètres du mod.	Die Mod-Einstellungen konnten nicht gespeichert werden.	Impossibile salvare le impostazioni della mod.	No se pudieron guardar los ajustes del mod.	MODの設定を保存できませんでした。	Не удалось сохранить настройки мода.
 mods.settings.configure-components	Open Settings to configure Memoria components.	Ouvrez les paramètres pour configurer les composants de Memoria.	Öffne die Einstellungen, um Memoria-Komponenten anzupassen.	Apri le impostazioni per configurare i componenti di Memoria.	Abre Ajustes para configurar los componentes de Memoria.	設定を開くとMemoriaのコンポーネントを調整できます。	Откройте настройки, чтобы настроить компоненты Memoria.
+ui.drawself.canvas.mods	Mods	Mods	Mods	Mod	Mods	MOD	Моды
+ui.drawself.canvas.mod.name	Mod name	Nom du mod	Mod-Name	Nome della mod	Nombre del mod	MOD名	Название мода
+ui.drawself.canvas.format	Format	Format	Format	Formato	Formato	形式	Формат
+ui.drawself.canvas.runtime.status	Runtime status	État en jeu	Aktueller Status	Stato in gioco	Estado en juego	適用状態	Состояние в игре
+mods.library.installed-hints	Explicit choices are kept · {0} {1} · {2} Details	Vos choix sont conservés · {0} {1} · {2} Détails	Deine Auswahl bleibt erhalten · {0} {1} · {2} Details	Le scelte vengono conservate · {0} {1} · {2} Dettagli	Se conservan tus elecciones · {0} {1} · {2} Detalles	選択した設定を保持 · {0} {1} · {2} 詳細	Явные настройки сохраняются · {0} {1} · {2} Подробности
+mods.library.all-categories	All categories	Toutes les catégories	Alle Kategorien	Tutte le categorie	Todas las categorías	すべてのカテゴリ	Все категории
+mods.library.filter.all-mods	All mods	Tous les mods	Alle Mods	Tutte le mod	Todos los mods	すべてのMOD	Все моды
+mods.library.filter.check-required	Check required	Vérification nécessaire	Prüfung nötig	Verifica necessaria	Hay que verificarlo	確認が必要です	Требуется проверка
+mods.library.filter.installed	Installed	Installés	Installiert	Installate	Instalados	インストール済み	Установленные
+mods.library.filter.downloads	Downloads	Téléchargements	Downloads	Download	Descargas	ダウンロード	Загрузки
+mods.library.filter.needs-attention	Needs attention	À vérifier	Aktion nötig	Richiede attenzione	Requiere atención	要確認	Требует внимания
+mods.library.filter.official-mods	Official mods	Mods officiels	Offizielle Mods	Mod ufficiali	Mods oficiales	公式MOD	Официальные моды
+ui.drawself.canvas.on	On	Act.	Ein	Att.	Sí	オン	Вкл.
+mods.library.preview-sample.interface	Interface	Interface	Oberfläche	Interfaccia	Interfaz	インターフェース	Интерфейс
+mods.library.preview-sample.lighting	Lighting	Éclairage	Beleuchtung	Illuminazione	Iluminación	照明	Освещение
+mods.library.preview-sample.typography	A revised display font and a set of readable controller prompts.	Une police d’affichage revue et des indications de manette lisibles.	Eine überarbeitete Anzeigeschrift und gut lesbare Controller-Hinweise.	Un carattere aggiornato e indicazioni leggibili per il controller.	Una fuente renovada e indicaciones de mando fáciles de leer.	改良した表示フォントと、読みやすいコントローラーの操作表示です。	Обновлённый шрифт и читаемые подсказки для геймпада.
+mods.library.preview-sample.evening	Alternate evening lighting for selected field backgrounds.	Un éclairage du soir différent pour certains décors.	Alternative Abendbeleuchtung für ausgewählte Gebietshintergründe.	Illuminazione serale alternativa per alcune ambientazioni.	Iluminación nocturna alternativa para determinados fondos de campo.	一部のフィールド背景を、別の夕暮れの照明で表示します。	Другой вариант вечернего освещения для некоторых локаций.

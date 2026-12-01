@@ -5,6 +5,7 @@ using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources.Localization;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -16,11 +17,16 @@ internal sealed class CrossoverMappingMenu : IDisposable
 {
     private static readonly string[] StoryNames = CrossoverCharacterCatalog.StoryNames;
     private static readonly string[] AppearanceNames = CrossoverCharacterCatalog.AppearanceNames;
+    private static int nextPortrait = int.MinValue;
     private readonly Texture2D[] storyPortraits;
     private readonly Texture2D[] appearancePortraits;
     private readonly SystemTextRenderer text;
     private readonly MonoGameUiCanvas canvas;
     private readonly Func<UiTheme> theme;
+    private readonly Func<float> textScale;
+    private readonly Func<string, string, string> localize;
+    private readonly UiImageSource[] storyImages;
+    private readonly UiImageSource[] appearanceImages;
     private readonly SessionGame destinationGame;
     private readonly NativeCharacterVital[]? combatRecords;
     private readonly bool extendedRosterEnabled;
@@ -36,10 +42,18 @@ internal sealed class CrossoverMappingMenu : IDisposable
     private int selectedStory;
     private bool choosingAppearance;
     private bool showingMissing;
-    private int missingPage;
+    private UiView? view;
+    private UiScrollPanel? scroll;
+    private UiScrollPanel? inspectorScroll;
+    private float mappingOffset;
+    private float reviewOffset;
+    private CharacterCompatibility? displayedReport;
+    private int displayedCoverageCount;
+    private float displayedScale;
+    private bool disposed;
     private string? notice;
 
-    public CrossoverMappingMenu(GraphicsDevice device, Ff7Installation installation, string ff8Directory, IEnumerable<CharacterAppearanceMapping> mappings, KeyboardState keys, MouseState mouse, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme> theme, SessionGame destinationGame, NativeCharacterVital[]? combatRecords, bool extendedRosterEnabled)
+    public CrossoverMappingMenu(GraphicsDevice device, Ff7Installation installation, string ff8Directory, IEnumerable<CharacterAppearanceMapping> mappings, KeyboardState keys, MouseState mouse, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme> theme, SessionGame destinationGame, NativeCharacterVital[]? combatRecords, bool extendedRosterEnabled, Func<float>? textScale = null, Func<string, string, string>? localize = null)
     {
         Ff7MenuResources menu = Ff7MenuResources.LoadPortraits(installation);
         NativeMenuArtwork artwork = NativeMenuArtwork.Load(ff8Directory);
@@ -48,6 +62,10 @@ internal sealed class CrossoverMappingMenu : IDisposable
         this.text = text;
         this.canvas = canvas;
         this.theme = theme;
+        this.textScale = textScale ?? (() => 1);
+        this.localize = localize ?? ((_, fallback) => fallback);
+        storyImages = storyPortraits.Select(BorrowPortrait).ToArray();
+        appearanceImages = appearancePortraits.Select(BorrowPortrait).ToArray();
         this.destinationGame = destinationGame;
         this.combatRecords = combatRecords;
         this.extendedRosterEnabled = extendedRosterEnabled;
@@ -60,31 +78,69 @@ internal sealed class CrossoverMappingMenu : IDisposable
     public event Action<CharacterAppearanceMapping[]>? Confirmed;
     public event Action? Cancelled;
 
+    private UiImageSource BorrowPortrait(Texture2D portrait)
+    {
+        int id = Interlocked.Increment(ref nextPortrait);
+        canvas.SetBorrowedHostImage(id, portrait);
+        return new(UiImageKind.HostArtwork, id);
+    }
+
+    private string MappingText(string key, string fallback) => localize("world-map-ui." + key, fallback);
+    private string MappingFormat(string key, string fallback, params object?[] parts) => SystemTextCatalog.Format(MappingText(key, fallback), fallback, parts);
+    private string StoryName(int id) => MappingText("story." + id, StoryNames[id]);
+    private string AppearanceName(int id) => localize("new-game-plus.character." + id, AppearanceNames[id]);
+
     private int EntryCount => choosingAppearance ? AppearanceNames.Length : StoryNames.Length + 2;
 
     public void SetNotice(string value)
     {
         notice = value;
+        view = null;
     }
 
     public void Apply(MenuInput input)
     {
+        if (disposed)
+        {
+            return;
+        }
+        if (view?.Root.Children[0] is UiSettingsWorkspace { CompactInspector: true, InspectorOpen: true } inspector)
+        {
+            if (input is MenuInput.Cancel or MenuInput.Confirm or MenuInput.Alternate or MenuInput.Tab)
+            {
+                inspector.InspectorOpen = false;
+                view.InvalidateLayout();
+            }
+            else if (input is MenuInput.Up or MenuInput.Down or MenuInput.PageUp or MenuInput.PageDown)
+            {
+                inspectorScroll?.ScrollBy((input is MenuInput.Up or MenuInput.PageUp ? -1 : 1) * 64 * displayedScale);
+            }
+            return;
+        }
+        if (input == MenuInput.Tab && view?.Root.Children[0] is UiSettingsWorkspace { CompactInspector: true } compact)
+        {
+            compact.InspectorOpen = true;
+            view.InvalidateLayout();
+            return;
+        }
         if (showingMissing)
         {
             if (input is MenuInput.Cancel or MenuInput.Alternate or MenuInput.Confirm)
             {
                 showingMissing = false;
+                view = null;
             }
-            else if (input is MenuInput.Down or MenuInput.Right or MenuInput.PageDown)
+            else if (input is MenuInput.Down or MenuInput.Right or MenuInput.PageDown or MenuInput.Up or MenuInput.Left or MenuInput.PageUp)
             {
-                missingPage++;
-            }
-            else if (input is MenuInput.Up or MenuInput.Left or MenuInput.PageUp)
-            {
-                missingPage = Math.Max(0, missingPage - 1);
+                bool reverse = input is MenuInput.Up or MenuInput.Left or MenuInput.PageUp;
+                if (scroll is { } review)
+                {
+                    review.ScrollBy((reverse ? -1 : 1) * (input is MenuInput.PageUp or MenuInput.PageDown ? review.Bounds.Height * 0.8f : 64 * displayedScale));
+                }
             }
             return;
         }
+        view = null;
         int count = EntryCount;
         switch (input)
         {
@@ -119,12 +175,12 @@ internal sealed class CrossoverMappingMenu : IDisposable
                 if (choosingAppearance)
                 {
                     showingMissing = true;
-                    missingPage = 0;
+                    reviewOffset = 0;
                 }
                 else if (selection < StoryNames.Length)
                 {
                     mappings = mappings.Where(mapping => mapping.StoryCharacter != selection).ToArray();
-                    notice = StoryNames[selection] + " uses native appearance.";
+                    notice = MappingFormat("native-notice", "{0} uses native appearance.", StoryName(selection));
                 }
                 break;
             case MenuInput.PageUp:
@@ -132,14 +188,19 @@ internal sealed class CrossoverMappingMenu : IDisposable
                 if (choosingAppearance)
                 {
                     showingMissing = true;
-                    missingPage = 0;
+                    reviewOffset = 0;
                 }
                 break;
         }
     }
 
-    public void Update(InputFrame input, MouseState mouse, Rectangle viewport)
+    public void Update(InputFrame input, MouseState mouse, Rectangle viewport, bool detailsRequested = false)
     {
+        if (detailsRequested && viewport.Width > 0 && viewport.Height > 0)
+        {
+            GetView(viewport);
+            Apply(MenuInput.Tab);
+        }
         if (input.MenuVertical < 0)
         {
             Apply(MenuInput.Up);
@@ -172,16 +233,23 @@ internal sealed class CrossoverMappingMenu : IDisposable
         {
             Apply(MenuInput.Cancel);
         }
-        viewport = DesignViewport(viewport);
         bool clicked = mouse.LeftButton == ButtonState.Pressed && previousMouse.LeftButton == ButtonState.Released;
-        if (clicked && !showingMissing && viewport.Contains(mouse.X, mouse.Y))
+        if (!disposed && viewport.Width > 0 && viewport.Height > 0)
         {
-            Point point = new((mouse.X - viewport.X) * 640 / Math.Max(1, viewport.Width), (mouse.Y - viewport.Y) * 480 / Math.Max(1, viewport.Height));
-            int selected = Enumerable.Range(0, EntryCount).FirstOrDefault(id => Cell(id).Contains(point), -1);
-            if (selected >= 0)
+            UiView current = GetView(viewport);
+            float x = mouse.X - viewport.X;
+            float y = mouse.Y - viewport.Y;
+            if (clicked)
             {
-                selection = selected;
-                Activate(selected);
+                current.Pointer(x, y, true);
+            }
+            current.Pointer(x, y, false);
+            int wheel = mouse.ScrollWheelValue - previousMouse.ScrollWheelValue;
+            if (wheel != 0 && !disposed && current.Root.Children[0] is UiSettingsWorkspace layout)
+            {
+                (float designX, float designY) = current.ToDesignPoint(x, y);
+                UiScrollPanel? target = layout.CompactInspector && layout.InspectorOpen || inspectorScroll?.Bounds.Contains(designX, designY) == true ? inspectorScroll : scroll;
+                target?.ScrollBy(-wheel / 120f * 66 * displayedScale);
             }
         }
         previousMouse = mouse;
@@ -189,6 +257,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
 
     private void Activate(int selected)
     {
+        view = null;
         if (choosingAppearance)
         {
             if (AppearanceUnavailableReason(selected) is not null)
@@ -198,7 +267,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
             mappings = CharacterMappingAssociations.Assign(mappings, selectedStory, selected);
             choosingAppearance = false;
             selection = selectedStory;
-            notice = StoryNames[selectedStory] + " -> " + AppearanceNames[selected] + ".";
+            notice = MappingFormat("assigned", "{0} → {1}.", StoryName(selectedStory), AppearanceName(selected));
         }
         else if (selected == StoryNames.Length)
         {
@@ -209,7 +278,7 @@ internal sealed class CrossoverMappingMenu : IDisposable
                     if (AppearanceUnavailableReason(mapping.AppearanceCharacter) is not null)
                     {
                         selection = mapping.StoryCharacter;
-                        notice = $"{AppearanceNames[mapping.AppearanceCharacter]} is unavailable in this save. Change the association or clear it with Alternate.";
+                        notice = MappingFormat("mapping-unavailable", "{0} is unavailable in this save. Change or clear the association.", AppearanceName(mapping.AppearanceCharacter));
                         return;
                     }
                 }
@@ -234,13 +303,19 @@ internal sealed class CrossoverMappingMenu : IDisposable
     {
         if (combatRecords is null)
         {
-            return "The suspended FFVIII roster is unavailable.";
+            return MappingText("no-roster", "The suspended FFVIII roster is unavailable.");
         }
         if (destinationGame == SessionGame.Ff8)
         {
-            return NativeCharacterVitals.IsExtendedRosterCharacter(appearance) && !extendedRosterEnabled ? "Enable the extended FFVIII roster to map this character." : null;
+            return NativeCharacterVitals.IsExtendedRosterCharacter(appearance) && !extendedRosterEnabled ? MappingText("extended-roster", "Enable the extended FFVIII roster to map this character.") : null;
         }
-        return CrossoverFf8BattleKit.SavedRecordUnavailableReason(combatRecords, extendedRosterEnabled, appearance, out _);
+        return CrossoverFf8BattleKit.SavedRecordUnavailableReason(combatRecords, extendedRosterEnabled, appearance, out _) switch
+        {
+            "Enable the extended FFVIII roster to map this character." => MappingText("extended-roster", "Enable the extended FFVIII roster to map this character."),
+            "Mixed combat requires the selected FFVIII character's exact saved HP." => MappingText("exact-hp", "Mixed combat requires the selected FFVIII character's exact saved HP."),
+            string supplied => supplied,
+            _ => null
+        };
     }
 
     private void RequestCoverage(int story)
@@ -287,133 +362,291 @@ internal sealed class CrossoverMappingMenu : IDisposable
 
     public void Draw(SpriteBatch batch, Rectangle viewport, string fontFamily)
     {
-        Rectangle outputViewport = viewport;
-        viewport = DesignViewport(viewport);
-        text.FontFamily = fontFamily;
-        text.BeginFrame();
-        Rectangle Scale(Rectangle value) => new(viewport.X + value.X * viewport.Width / 640, viewport.Y + value.Y * viewport.Height / 480, value.Width * viewport.Width / 640, value.Height * viewport.Height / 480);
-        void Label(string value, int x, int y, Color color, int size = 16) => text.Draw(batch, value, size * viewport.Height / 480f, new Vector2(viewport.X + x * viewport.Width / 640f, viewport.Y + y * viewport.Height / 480f), color);
-        batch.Begin(samplerState: SamplerState.PointClamp);
-        UiTheme currentTheme = theme();
-        currentTheme.Panel(canvas, new UiRect(outputViewport.X, outputViewport.Y, outputViewport.Width, outputViewport.Height));
-        if (showingMissing)
+        if (viewport.Width <= 0 || viewport.Height <= 0)
         {
-            Label(StoryNames[selectedStory] + " -> " + AppearanceNames[selection] + ": animation coverage", 24, 18, Color.White, 20);
-            if (reports.TryGetValue((selectedStory, selection), out CharacterCompatibility? report))
-            {
-                Label(report.Summary + $"; {report.ExcludedSources.Count} unreadable field members excluded", 24, 54, CoverageColor(report), 13);
-                CharacterAnimationGap[] gaps = report.Missing.Concat(report.ExcludedSources).ToArray();
-                int pages = Math.Max(1, (gaps.Length + 5) / 6);
-                missingPage = Math.Min(missingPage, pages - 1);
-                if (report.Missing.Count == 0)
-                {
-                    Label("No missing native integer clip samples in the named field catalog.", 24, 92, Color.White, 14);
-                }
-                int row = 0;
-                foreach (CharacterAnimationGap gap in gaps.Skip(missingPage * 6).Take(6))
-                {
-                    Label(gap.Resource, 24, 92 + row * 48, Color.White, 14);
-                    Label(gap.Reason.Length > 88 ? gap.Reason[..85] + "..." : gap.Reason, 24, 111 + row * 48, Color.LightGray, 12);
-                    row++;
-                }
-                Label("Partial part masks need unambiguous face owners; color effects are unsupported.", 24, 384, Color.LightGray, 12);
-                Label($"Page {missingPage + 1}/{pages}. Direction/page controls browse; Confirm/Cancel returns.", 24, 405, Color.LightGray, 13);
-            }
-            else
-            {
-                Label("Checking original field clips...", 24, 64, Color.LightGray);
-            }
-            Label("Body clip execution is not artistic certification. Accessories keep local bind pose.", 24, 438, Color.LightGray, 12);
-            Label("Native waits, actor anchors, progress and inventory stay with their own games.", 24, 456, Color.LightGray, 12);
-            batch.End();
             return;
         }
-        string destination = destinationGame == SessionGame.Ff7 ? "FINAL FANTASY VII" : "FINAL FANTASY VIII";
-        Label(choosingAppearance ? "Appearance for " + StoryNames[selectedStory] : "World switch: " + destination, 24, 16, Color.White, 22);
-        int count = EntryCount;
-        for (int id = 0; id < count; id++)
-        {
-            Rectangle cell = Cell(id);
-            Rectangle panel = Scale(cell);
-            currentTheme.Panel(canvas, new UiRect(panel.X, panel.Y, panel.Width, panel.Height));
-            if (selection == id)
-            {
-                canvas.MenuPointer(new UiRect(panel.X, panel.Y + panel.Height / 3, panel.Width / 10, panel.Height / 3));
-            }
-            if (!choosingAppearance && id >= StoryNames.Length)
-            {
-                Label(id == StoryNames.Length ? "Continue in " + (destinationGame == SessionGame.Ff7 ? "FFVII" : "FFVIII") : "Cancel", cell.X + 12, cell.Y + 9, Color.White);
-                continue;
-            }
-            Texture2D portrait = choosingAppearance ? appearancePortraits[id] : storyPortraits[id];
-            Rectangle portraitBounds = FitPortrait(portrait, Scale(new Rectangle(cell.X + 8, cell.Y + 8, 48, 48)));
-            batch.Draw(portrait, portraitBounds, Color.White);
-            CharacterAppearanceMapping? mapping = choosingAppearance
-                ? mappings.SingleOrDefault(mapping => mapping.AppearanceCharacter == id)
-                : mappings.SingleOrDefault(mapping => mapping.StoryCharacter == id);
-            if (mapping is not null)
-            {
-                Texture2D mappedPortrait = choosingAppearance ? storyPortraits[mapping.StoryCharacter] : appearancePortraits[mapping.AppearanceCharacter];
-                Rectangle overlay = FitPortrait(mappedPortrait, new Rectangle(portraitBounds.X + portraitBounds.Width * 45 / 100, portraitBounds.Y + portraitBounds.Height / 5, portraitBounds.Width, portraitBounds.Height));
-                batch.Draw(mappedPortrait, overlay, Color.White * 0.9f);
-            }
-            bool unavailable = choosingAppearance && AppearanceUnavailableReason(id) is not null;
-            Label(choosingAppearance ? AppearanceNames[id] : StoryNames[id], cell.X + 70, cell.Y + 12, unavailable ? Color.Gray : Color.White, 15);
-            if (choosingAppearance)
-            {
-                if (unavailable)
-                {
-                    Label("Unavailable", cell.X + 70, cell.Y + 37, Color.Gray, 13);
-                }
-                else if (reports.TryGetValue((selectedStory, id), out CharacterCompatibility? report))
-                {
-                    Label($"{report.Percentage:0.#}%  {report.SupportedClips}/{report.TotalClips}", cell.X + 70, cell.Y + 37, CoverageColor(report), 13);
-                }
-                else
-                {
-                    Label("Checking...", cell.X + 70, cell.Y + 37, Color.LightGray, 12);
-                }
-            }
-        }
-        if (choosingAppearance)
-        {
-            Label("Field body clips = executable / readable HRC+clip pairs; exclusions in details.", 24, 405, Color.LightGray, 12);
-            Label("Page/Alternate: missing actions. Cloth, hair, weapons use target local bind pose.", 24, 423, Color.LightGray, 12);
-        }
-        else
-        {
-            string help = destinationGame == SessionGame.Ff7 && mappings.Length > 0
-                ? "Mapped FFVIII characters bring their saved equipment and junctions into battle."
-                : "Associations affect FFVII appearance. FFVIII keeps its native characters.";
-            Label(help, 24, 445, Color.LightGray, 12);
-        }
-        string? unavailableReason = choosingAppearance ? AppearanceUnavailableReason(selection) : null;
-        Label(unavailableReason ?? notice ?? "Confirm selects; Cancel returns; Alternate clears a selected association.", 24, 462, Color.LightGray, 12);
+        text.FontFamily = fontFamily;
+        text.BeginFrame();
+        batch.Begin(samplerState: SamplerState.PointClamp);
+        GetView(viewport).Draw(canvas, theme());
         batch.End();
     }
 
-    private static Color CoverageColor(CharacterCompatibility report) => CharacterCompatibility.ColorName(report.Percentage) switch
+    private UiView GetView(Rectangle viewport)
     {
-        "Cyan" => Color.Cyan,
-        "Green" => Color.Green,
-        "Yellow" => Color.Yellow,
-        "Orange" => Color.Orange,
-        _ => Color.Red
-    };
-
-    private static Rectangle DesignViewport(Rectangle viewport)
-    {
-        PixelBounds fit = ViewportLayout.Fit(640, 480, viewport.Width, viewport.Height);
-        return new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
+        float scale = textScale();
+        CharacterCompatibility? report = choosingAppearance ? reports.GetValueOrDefault((selectedStory, selection)) : null;
+        if (view is null || displayedScale != scale || report != displayedReport || displayedCoverageCount != reports.Count)
+        {
+            displayedScale = scale;
+            displayedReport = report;
+            displayedCoverageCount = reports.Count;
+            UiView next = showingMissing ? BuildReview(scale, report) : BuildMapping(scale);
+            next.Resize(viewport.Width, viewport.Height);
+            scroll!.Offset = showingMissing ? reviewOffset : mappingOffset;
+            if (!showingMissing)
+            {
+                UiGrid rows = (UiGrid)scroll.Children[0];
+                next.Focus(rows.Children[selection]);
+            }
+            view = next;
+        }
+        else
+        {
+            view.Resize(viewport.Width, viewport.Height);
+        }
+        return view;
     }
 
-    private Rectangle Cell(int id)
+    private UiView BuildMapping(float scale)
     {
-        if (!choosingAppearance && id >= StoryNames.Length)
+        string destination = destinationGame == SessionGame.Ff7 ? "FFVII" : "FFVIII";
+        string title = choosingAppearance ? MappingFormat("appearance-title", "Appearance for {0}", StoryName(selectedStory)) : MappingFormat("switch-title", "World switch: {0}", destination);
+        UiGrid cards = new() { Gap = 8 };
+        for (int column = 0; column < 3; column++)
         {
-            return new Rectangle(24 + (id - StoryNames.Length) * 304, 405, 288, 38);
+            cards.ColumnDefinitions.Add(UiGridLength.Star());
         }
-        return new Rectangle(24 + id % 3 * 202, 58 + id / 3 * (choosingAppearance ? 82 : 108), 188, choosingAppearance ? 74 : 96);
+        for (int index = 0; index < EntryCount; index++)
+        {
+            int id = index;
+            int row = index / 3;
+            if (row >= cards.RowDefinitions.Count)
+            {
+                cards.RowDefinitions.Add(UiGridLength.Auto);
+            }
+
+            string? detail = null;
+            UiImageSource? portrait = null;
+            UiImageSource? mapped = null;
+            bool available = true;
+            string label;
+            if (choosingAppearance)
+            {
+                label = AppearanceName(index);
+                portrait = appearanceImages[index];
+                CharacterAppearanceMapping? association = mappings.SingleOrDefault(mapping => mapping.AppearanceCharacter == id);
+                if (association is not null)
+                {
+                    mapped = storyImages[association.StoryCharacter];
+                }
+                available = AppearanceUnavailableReason(index) is null;
+                detail = !available ? MappingText("unavailable", "Unavailable") : reports.TryGetValue((selectedStory, index), out CharacterCompatibility? coverage)
+                    ? MappingFormat("short-coverage", "{0:0.#}% · {1}/{2}", coverage.Percentage, coverage.SupportedClips, coverage.TotalClips) : MappingText("checking", "Checking…");
+            }
+            else if (index < StoryNames.Length)
+            {
+                label = StoryName(index);
+                portrait = storyImages[index];
+                CharacterAppearanceMapping? association = mappings.SingleOrDefault(mapping => mapping.StoryCharacter == id);
+                if (association is not null)
+                {
+                    mapped = appearanceImages[association.AppearanceCharacter];
+                    detail = AppearanceName(association.AppearanceCharacter);
+                }
+            }
+            else
+            {
+                label = index == StoryNames.Length ? MappingFormat("continue", "Continue in {0}", destination) : MappingText("cancel", "Cancel");
+            }
+
+            cards.Children.Add(CreateTile(label, detail, portrait, mapped, available, scale, () =>
+            {
+                selection = id;
+                Activate(id);
+            }, row, index % 3));
+        }
+
+        string help = choosingAppearance ? MappingText("coverage-help", "Coverage counts readable field body clips that can execute. Accessories keep their local pose.")
+            : destinationGame == SessionGame.Ff7 && mappings.Length > 0 ? MappingText("mixed-combat", "Mapped FFVIII characters use their saved equipment and junctions in battle.")
+            : MappingText("association-help", "Associations affect FFVII appearance. FFVIII keeps its native characters.");
+        UiStack details = Stack();
+        details.Children.Add(Text(choosingAppearance ? AppearanceName(selection) : selection < StoryNames.Length ? StoryName(selection) : title, 23 * scale));
+        details.Children.Add(Text(choosingAppearance ? AppearanceUnavailableReason(selection) ?? notice ?? help : notice ?? help, 17 * scale));
+        if (choosingAppearance)
+        {
+            details.Children.Add(Text(MappingText("coverage-controls", "Use Page or Alternate to review missing animations."), 16 * scale));
+        }
+        else
+        {
+            details.Children.Add(Text(MappingText("mapping-controls", "Confirm selects. Alternate clears the selected association."), 16 * scale));
+        }
+
+        UiGrid footer = Footer();
+        if (choosingAppearance)
+        {
+            footer.Children.Add(Command(MappingText("review", "Review coverage"), scale, () => Apply(MenuInput.Alternate), 0));
+        }
+        else if (selection < StoryNames.Length && mappings.Any(mapping => mapping.StoryCharacter == selection))
+        {
+            footer.Children.Add(Command(MappingText("clear", "Clear association"), scale, () => Apply(MenuInput.Alternate), 0));
+        }
+        footer.Children.Add(Command(MappingText("cancel", "Cancel"), scale, () => Apply(MenuInput.Cancel), 1));
+        return CreateView(title, cards, details, footer, scale);
+    }
+
+    private UiView BuildReview(float scale, CharacterCompatibility? report)
+    {
+        string title = MappingFormat("review-title", "{0} → {1}: Animation coverage", StoryName(selectedStory), AppearanceName(selection));
+        UiStack rows = Stack();
+        if (report is null)
+        {
+            rows.Children.Add(Text(MappingText("checking-review", "Checking original field clips…"), 18 * scale));
+        }
+        else
+        {
+            rows.Children.Add(Text(MappingFormat("coverage", "{0:0.#}% ({1}/{2} native field body clips). Unreadable field members excluded: {3}.", report.Percentage, report.SupportedClips, report.TotalClips, report.ExcludedSources.Count), 19 * scale));
+            if (report.Missing.Count == 0)
+            {
+                rows.Children.Add(Text(MappingText("no-missing", "No missing native integer clip samples in the named field catalog."), 18 * scale));
+            }
+            foreach (CharacterAnimationGap gap in report.Missing.Concat(report.ExcludedSources))
+            {
+                rows.Children.Add(Text(gap.Resource + "\n" + gap.Reason, 16 * scale));
+            }
+        }
+        UiStack details = Stack();
+        details.Children.Add(Text(MappingText("coverage-not-art", "Field body clip coverage measures execution. It does not certify the artistic result. Accessories keep their local pose."), 16 * scale));
+        details.Children.Add(Text(MappingText("coverage-limits", "Partial part masks need unambiguous face owners. Color effects are unsupported."), 16 * scale));
+        details.Children.Add(Text(MappingText("retained", "Native waits, actor anchors, progress and inventory stay with their own games."), 16 * scale));
+        UiGrid footer = Footer();
+        footer.Children.Add(Command(MappingText("review-scroll", "Page or direction controls scroll the review"), scale, () => Apply(MenuInput.PageDown), 0));
+        footer.Children.Add(Command(MappingText("back", "Back"), scale, () => Apply(MenuInput.Cancel), 1));
+        return CreateView(title, rows, details, footer, scale);
+    }
+
+    private UiView CreateView(string title, UiElement content, UiElement details, UiElement footer, float scale)
+    {
+        var header = new UiGrid { Gap = 8 };
+        header.RowDefinitions.Add(UiGridLength.Auto);
+        header.ColumnDefinitions.Add(UiGridLength.Star());
+        header.ColumnDefinitions.Add(UiGridLength.Auto);
+        header.Children.Add(Panel(Text(title, 24 * scale)));
+        var info = Command(MappingText("details", "Details"), scale, () =>
+        {
+            if (view?.Root.Children[0] is UiSettingsWorkspace workspace)
+            {
+                workspace.InspectorOpen = true;
+                view.InvalidateLayout();
+            }
+        }, 1);
+        header.Children.Add(info);
+        var closeDetails = Command(MappingText("back", "Back"), scale, () =>
+        {
+            if (view?.Root.Children[0] is UiSettingsWorkspace workspace)
+            {
+                workspace.InspectorOpen = false;
+                view.InvalidateLayout();
+            }
+        }, 0);
+        details.Children.Insert(0, closeDetails);
+
+        scroll = new UiScrollPanel { Id = "mapping-scroll", MeasureContent = true, Focusable = false };
+        scroll.Children.Add(content);
+        if (showingMissing)
+        {
+            scroll.OffsetChanged = offset => reviewOffset = offset;
+        }
+        else
+        {
+            scroll.OffsetChanged = offset => mappingOffset = offset;
+        }
+        inspectorScroll = new UiScrollPanel { MeasureContent = true, Focusable = false };
+        inspectorScroll.Children.Add(details);
+        var root = new UiPanel { CaptionHeight = 0, Padding = new UiThickness(16) };
+        root.Children.Add(new UiSettingsWorkspace
+        {
+            Header = header,
+            Navigation = new UiElement { Visible = false },
+            Content = Panel(scroll),
+            Inspector = Panel(inspectorScroll),
+            Footer = Panel(footer),
+            TextScale = scale,
+            CompactLayoutChanged = (_, compact) => { info.Visible = compact; closeDetails.Visible = compact; }
+        });
+        return new UiView(root) { DesignWidth = 1280, DesignHeight = 720, ViewportMode = UiViewportMode.Expand };
+    }
+
+    internal static UiElement CreateTile(string label, string? detail, UiImageSource? portrait, UiImageSource? mapped, bool available, float scale, Action select, int row, int column)
+    {
+        var tile = new MappingTile(select) { GridRow = row, GridColumn = column };
+        var layout = new UiGrid { Gap = 8, Padding = new UiThickness(8) };
+        layout.RowDefinitions.Add(UiGridLength.Auto);
+        layout.ColumnDefinitions.Add(UiGridLength.Auto);
+        layout.ColumnDefinitions.Add(UiGridLength.Star());
+        if (portrait is { } source)
+        {
+            float portraitSize = 48 * Math.Min(scale, 1.65f);
+            var portraits = new UiAnchorPanel { Width = 1.35f * portraitSize, Height = 1.2f * portraitSize };
+            portraits.Children.Add(new UiImage { Source = source, Anchors = new UiAnchors(0, 0, 0.74f, 0.83f) });
+            if (mapped is { } overlay)
+            {
+                portraits.Children.Add(new UiImage { Source = overlay, Anchors = new UiAnchors(0.26f, 0.17f, 1, 1) });
+            }
+            layout.Children.Add(portraits);
+        }
+        UiStack labels = Stack();
+        labels.GridColumn = 1;
+        UiLabel name = Text(label, 18 * scale);
+        name.Muted = !available;
+        labels.Children.Add(name);
+        if (!string.IsNullOrEmpty(detail))
+        {
+            labels.Children.Add(Text(detail, 14 * scale));
+        }
+        layout.Children.Add(labels);
+        tile.Children.Add(layout);
+        return tile;
+    }
+
+    private sealed class MappingTile : UiElement
+    {
+        private readonly Action select;
+
+        public MappingTile(Action select)
+        {
+            this.select = select;
+            Focusable = true;
+        }
+
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            theme.Panel(canvas, Bounds);
+            if (IsFocused)
+            {
+                theme.Selection(canvas, Bounds.Inset(3));
+            }
+        }
+
+        public override void Pointer(float x, float y)
+        {
+            if (Bounds.Contains(x, y))
+            {
+                select();
+            }
+        }
+    }
+
+    private static UiStack Stack() => new() { Gap = 6, UseMeasuredSizes = true };
+    private static UiLabel Text(string content, float fontSize) => new() { Text = content, FontSize = fontSize, TextFlow = UiTextFlow.Wrap };
+
+    private static UiGrid Footer()
+    {
+        UiGrid result = new() { Gap = 8 };
+        result.RowDefinitions.Add(UiGridLength.Auto);
+        result.ColumnDefinitions.Add(UiGridLength.Star());
+        result.ColumnDefinitions.Add(UiGridLength.Auto);
+        return result;
+    }
+
+    private static UiButton Command(string label, float scale, Action run, int column) => new() { Text = label, FontSize = 16 * scale, TextFlow = UiTextFlow.Wrap, GridColumn = column, Click = run };
+
+    private static UiPanel Panel(UiElement content)
+    {
+        var panel = new UiPanel { Padding = new UiThickness(8), CaptionHeight = 0 };
+        panel.Children.Add(content);
+        return panel;
     }
 
     private static Texture2D Texture(GraphicsDevice device, PixelImage image)
@@ -444,7 +677,16 @@ internal sealed class CrossoverMappingMenu : IDisposable
 
     public void Dispose()
     {
+        if (disposed)
+        {
+            return;
+        }
+        disposed = true;
         lifetime.Cancel();
+        foreach (UiImageSource portrait in storyImages.Concat(appearanceImages))
+        {
+            canvas.SetBorrowedHostImage(portrait.Id, null);
+        }
         foreach (Texture2D portrait in storyPortraits.Concat(appearancePortraits))
         {
             portrait.Dispose();

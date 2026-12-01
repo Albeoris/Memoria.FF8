@@ -27,7 +27,7 @@ public sealed partial class MenuController
             HelpText = c => c.MagicText("ReviewHelp"),
             Entries = _ => [new MenuEntry("apply", MagicText("Apply"), MagicText("ReviewHelp"), Action: new MenuAction("magic-rules-apply")), new MenuEntry("cancel", MagicText("Cancel"), MagicText("ReviewHelp"), Action: new MenuAction("magic-rules-cancel"))],
             Details = _ => readMagicRulesReview(),
-            BuildContent = (c, root) => root.Children.Add(c.BuildPlayerSettingsReview())
+            BuildContent = (c, root) => root.Children.Add(c.BuildSettingsReview())
         });
         Push("mode-review");
     }

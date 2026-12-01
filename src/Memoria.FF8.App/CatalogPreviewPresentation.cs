@@ -173,6 +173,13 @@ internal static partial class CatalogPreviewPresentation
         }
     }
 
+    internal static PixelImage DrawSoftwareModel(EditableModel model, ModelPreviewCamera camera, int width, int height)
+    {
+        PreviewRaster raster = new();
+        ModelPreviewRenderer.Render(raster, model, width, height, camera, 0);
+        return raster.Image;
+    }
+
     private sealed class PreviewRaster : ITriangleRenderer
     {
         private float[] depth = [];

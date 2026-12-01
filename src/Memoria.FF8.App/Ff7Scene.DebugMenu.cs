@@ -27,7 +27,8 @@ internal sealed partial class Ff7Scene
     internal CrossoverMappingMenu CreateMappingMenu(string ff8Directory, KeyboardState keys, MouseState mouse)
     {
         GameplaySaveCharacters? characters = envelope.Ff8Payload is { Length: > 0 } ? CrossoverSaveAdapter.ReadFf8(envelope).Characters : null;
-        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Mappings, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false);
+        return new CrossoverMappingMenu(device, installation, ff8Directory, envelope.Mappings, keys, mouse, dialogueText!, dialogueCanvas!, SharedTheme, SessionGame.Ff8, characters?.Records, characters?.ExtendedRosterEnabled ?? false,
+            () => PresentationPreferences.TextScale / 100f * PresentationPreferences.UiFontSize / 24f, DebugText);
     }
 
     private UiTheme SharedTheme()
@@ -166,38 +167,58 @@ internal sealed partial class Ff7Scene
         detailsScroll.Children.Add(description);
         inspector.Children.Add(detailsScroll);
 
-        UiButton sectionButton = new() { Id = "ff7-debug-sections", Text = DebugText("debug.ff7.sections", "Sections"), FontSize = 16 * scale, GridColumn = 1, Click = () => debugNavigationOpen = !debugNavigationOpen };
-        UiButton detailsButton = new() { Id = "ff7-debug-details", Text = DebugText("debug.ff7.details", "Details"), FontSize = 16 * scale, GridColumn = 2, Click = () => debugInspectorOpen = !debugInspectorOpen };
+        UiButton sectionButton = new() { Id = "ff7-debug-sections", Text = DebugText("debug.ff7.sections", "Sections"), FontSize = 16 * scale, GridColumn = 1, TextFlow = UiTextFlow.Wrap, Click = () => debugNavigationOpen = !debugNavigationOpen };
+        UiButton detailsButton = new() { Id = "ff7-debug-details", Text = DebugText("debug.ff7.details", "Details"), FontSize = 16 * scale, GridColumn = 2, TextFlow = UiTextFlow.Wrap, Click = () => debugInspectorOpen = !debugInspectorOpen };
         UiGrid header = new() { Columns = 3, Gap = 8 };
         header.ColumnDefinitions.Add(UiGridLength.Star(3));
         header.ColumnDefinitions.Add(UiGridLength.Star(1));
         header.ColumnDefinitions.Add(UiGridLength.Star(1));
-        header.Children.Add(new UiLabel { Text = DebugText("debug.ff7.title", "Debug Room · FFVII"), FontSize = 22 * scale });
+        header.Children.Add(new UiLabel { Text = DebugText("debug.ff7.title", "Debug Room · FFVII"), FontSize = 22 * scale, TextFlow = UiTextFlow.Wrap });
         header.Children.Add(sectionButton);
         header.Children.Add(detailsButton);
         UiSettingsWorkspace workspace = new()
         {
-            Navigation = navigation,
-            Content = commands,
+            Navigation = DebugPanel(navigation),
+            Content = DebugPanel(commands),
             Inspector = inspector,
-            Header = header,
-            Footer = new UiLabel { Text = noticeWindow.Text ?? "", FontSize = 17 * scale },
+            Header = DebugPanel(header),
+            Footer = noticeWindow.Text is { Length: > 0 } notice ? DebugPanel(new UiLabel { Text = notice, FontSize = 17 * scale, TextFlow = UiTextFlow.Wrap }) : new UiElement { Visible = false },
             TextScale = scale,
             NavigationOpen = debugNavigationOpen,
-            InspectorOpen = debugInspectorOpen
+            InspectorOpen = debugInspectorOpen,
+            CompactLayoutChanged = (compactNavigation, compactInspector) =>
+            {
+                sectionButton.Visible = compactNavigation;
+                detailsButton.Visible = compactInspector;
+            }
         };
-        UiPanel root = new() { DrawBackground = false, Padding = 28, CaptionHeight = 0 };
-        root.Children.Add(workspace);
+        UiElement root = new DebugMenuBackdrop();
+        UiPanel surface = new() { DrawBackground = false, Padding = 28, CaptionHeight = 0 };
+        surface.Children.Add(workspace);
+        root.Children.Add(surface);
         UiView view = new(root) { DesignWidth = 1280, DesignHeight = 720, ViewportMode = UiViewportMode.Expand };
         view.Resize(width, height);
         _ = view.FocusedElement;
-        sectionButton.Visible = workspace.CompactNavigation;
-        detailsButton.Visible = workspace.CompactInspector;
         view.Focus(selected);
         detailsScroll.Offset = debugInspectorOffset;
         detailsScroll.OffsetChanged = offset => debugInspectorOffset = offset;
         debugInspectorScroll = detailsScroll;
         return view;
+    }
+
+    private static UiPanel DebugPanel(UiElement child)
+    {
+        UiPanel panel = new() { CaptionHeight = 0, Padding = 12 };
+        panel.Children.Add(child);
+        return panel;
+    }
+
+    private sealed class DebugMenuBackdrop : UiElement
+    {
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
+        {
+            canvas.Fill(Bounds, new UiColor(0, 0, 0));
+        }
     }
 
     private void UpdateDebugPointer()

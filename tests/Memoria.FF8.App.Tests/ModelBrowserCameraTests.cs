@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -22,19 +23,22 @@ public sealed class ModelBrowserCameraTests
     {
         ModelBrowserController browser = Browser();
         browser.OpenAssetPanel();
-        browser.UpdatePreviewPointer(600, 200, true, false, false, false, true);
-        browser.UpdatePreviewPointer(100, 200, true, false, false, false, true);
+        UiRect preview = browser.PreviewBounds;
+        float x = preview.X + preview.Width / 2;
+        float y = preview.Y + preview.Height / 2;
+        browser.UpdatePreviewPointer(preview.X / 2, y, true, false, false, false, true);
+        browser.UpdatePreviewPointer(x, y, true, false, false, false, true);
         Assert.False(browser.PreviewDragging);
         Assert.Equal(Quaternion.Identity, browser.Camera.Orientation);
-        browser.UpdatePreviewPointer(100, 200, false, false, false, false, true);
-        browser.UpdatePreviewPointer(100, 200, true, false, false, false, true);
-        browser.UpdatePreviewPointer(700, 800, true, false, false, false, true);
+        browser.UpdatePreviewPointer(x, y, false, false, false, false, true);
+        browser.UpdatePreviewPointer(x, y, true, false, false, false, true);
+        browser.UpdatePreviewPointer(preview.Right + 50, preview.Bottom + 50, true, false, false, false, true);
         Assert.True(browser.PreviewDragging);
         Assert.True(browser.PreviewFocused);
         Assert.NotEqual(Quaternion.Identity, browser.Camera.Orientation);
-        browser.UpdatePreviewPointer(700, 800, false, false, false, false, true);
+        browser.UpdatePreviewPointer(preview.Right + 50, preview.Bottom + 50, false, false, false, false, true);
         Quaternion released = browser.Camera.Orientation;
-        browser.UpdatePreviewPointer(100, 200, false, false, false, false, true);
+        browser.UpdatePreviewPointer(x, y, false, false, false, false, true);
         Assert.False(browser.PreviewDragging);
         Assert.Equal(released, browser.Camera.Orientation);
     }
@@ -44,15 +48,19 @@ public sealed class ModelBrowserCameraTests
     {
         ModelBrowserController browser = Browser();
         browser.OpenAssetPanel();
-        browser.UpdatePreviewPointer(100, 200, false, true, false, true, true);
-        browser.UpdatePreviewPointer(136, 218, false, true, false, true, true);
-        Assert.Equal(new Vector2(0.1f, 0.05f), browser.Camera.Pan);
-        browser.UpdatePreviewPointer(136, 218, false, false, false, false, true);
-        browser.UpdatePreviewPointer(100, 200, false, false, true, false, true);
-        browser.UpdatePreviewPointer(120, 180, false, false, true, false, true);
+        UiRect preview = browser.PreviewBounds;
+        float x = preview.X + preview.Width / 2;
+        float y = preview.Y + preview.Height / 2;
+        float size = Math.Min(preview.Width, preview.Height);
+        browser.UpdatePreviewPointer(x, y, false, true, false, true, true);
+        browser.UpdatePreviewPointer(x + size * 0.1f, y + size * 0.05f, false, true, false, true, true);
+        Assert.InRange(Vector2.Distance(new Vector2(0.1f, 0.05f), browser.Camera.Pan), 0, 0.0001f);
+        browser.UpdatePreviewPointer(x, y, false, false, false, false, true);
+        browser.UpdatePreviewPointer(x, y, false, false, true, false, true);
+        browser.UpdatePreviewPointer(x + 20, y - 20, false, false, true, false, true);
         Assert.NotEqual(Quaternion.Identity, browser.Camera.Orientation);
         Assert.True(browser.Zoom > 1);
-        browser.UpdatePreviewPointer(120, 180, false, false, true, false, false);
+        browser.UpdatePreviewPointer(x + 20, y - 20, false, false, true, false, false);
         Assert.False(browser.PreviewDragging);
         browser.ResetView();
         Assert.Equal(Quaternion.Identity, browser.Camera.Orientation);

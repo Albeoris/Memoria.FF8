@@ -1896,7 +1896,13 @@ internal sealed partial class RecreateGame : GamePresentationHost
             }
             else
             {
-                Rectangle fieldBounds = sceneInspector is null ? bounds : SceneInspectorPreviewBounds(bounds);
+                Rectangle fieldBounds = bounds;
+                if (sceneInspector is not null)
+                {
+                    UiPreferences preferences = ReadCurrentUiPreferences();
+                    sceneInspector.TextScale = preferences.TextScale / 100f * preferences.UiFontSize / 24f;
+                    fieldBounds = SceneInspectorPreviewBounds(sceneInspector, bounds);
+                }
                 PixelBounds fit = ViewportLayout.Fit(PresentedFieldTexture.Width, PresentedFieldTexture.Height, fieldBounds.Width, fieldBounds.Height);
                 batch.Draw(PresentedFieldTexture, new Rectangle(fieldBounds.X + fit.X, fieldBounds.Y + fit.Y, fit.Width, fit.Height), Color.White);
             }

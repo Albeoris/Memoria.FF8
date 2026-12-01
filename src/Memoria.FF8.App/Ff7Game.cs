@@ -160,7 +160,8 @@ internal sealed partial class Ff7Game : GamePresentationHost
             }
             else if (mappingMenu is not null)
             {
-                mappingMenu.Update(keyboard.Read(keys, pad, inputActive), mouse, GraphicsDevice.Viewport.Bounds);
+                InputFrame mappingInput = keyboard.Read(keys, pad, inputActive);
+                mappingMenu.Update(mappingInput, mouse, GraphicsDevice.Viewport.Bounds, keyboard.UiTabRequested);
             }
             else
             {

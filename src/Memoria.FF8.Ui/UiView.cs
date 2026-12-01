@@ -119,7 +119,7 @@ public sealed class UiView
         EnsureLayout();
         EnsureFocus();
         GetTransform(out float scale, out float offsetX, out float offsetY);
-        IUiCanvas transformed = scale == 1 && offsetX == 0 && offsetY == 0 ? canvas : new ScaledCanvas(canvas, scale, offsetX, offsetY);
+        IUiCanvas transformed = TransformCanvas(canvas, scale, offsetX, offsetY);
         if (theme.FontFamily is { } fontFamily)
         {
             transformed = new UiFontCanvas(transformed, fontFamily);
@@ -144,6 +144,17 @@ public sealed class UiView
         {
             canvas.PopClip();
         }
+    }
+
+    /// <summary>Maps logical drawing coordinates to an output rectangle using uniform scale and translation.</summary>
+    public static IUiCanvas TransformCanvas(IUiCanvas canvas, float scale, float offsetX, float offsetY)
+    {
+        ArgumentNullException.ThrowIfNull(canvas);
+        if (!float.IsFinite(scale) || scale <= 0 || !float.IsFinite(offsetX) || !float.IsFinite(offsetY))
+        {
+            throw new ArgumentOutOfRangeException(nameof(scale), "Canvas scale must be positive and the mapping must be finite.");
+        }
+        return scale == 1 && offsetX == 0 && offsetY == 0 ? canvas : new ScaledCanvas(canvas, scale, offsetX, offsetY);
     }
 
     private static bool BindThemeMetrics(UiElement element, UiTheme theme)

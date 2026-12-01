@@ -110,7 +110,8 @@ internal sealed partial class RecreateGame
         {
             currentMappings = CrossoverSaveAdapter.WithoutExtendedRosterMappings(currentMappings);
         }
-        CrossoverMappingMenu menu = new(GraphicsDevice, Ff7Installation.Discover(options.Ff7GameDirectory!), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled);
+        CrossoverMappingMenu menu = new(GraphicsDevice, Ff7Installation.Discover(options.Ff7GameDirectory!), options.GameDirectory, currentMappings, physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), text, uiCanvas!, () => CreateUiTheme(), destination, suspended?.Records ?? live?.Records, extendedRosterEnabled,
+            () => uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f, LocalizeAuthored);
         menu.Cancelled += CloseCrossoverSetup;
         menu.Confirmed += mappings =>
         {
@@ -322,7 +323,7 @@ internal sealed partial class RecreateGame
             keyboard.ControllerPresentation = controller!.Presentation;
             keyboard.ControllerGeneration = controller.Generation;
             var input = keyboard.Read(windowModeHotkey.Filter(physicalInput.ReadKeyboard()), physicalInput.ReadController(), physicalInput.CanRead && !focusPaused && IsActive);
-            crossoverSetup.Update(input, physicalInput.ReadMouse(), GraphicsDevice.Viewport.Bounds);
+            crossoverSetup.Update(input, physicalInput.ReadMouse(), GraphicsDevice.Viewport.Bounds, keyboard.UiTabRequested);
             return true;
         }
         if (!InFf7)

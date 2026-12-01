@@ -20,6 +20,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private Texture2D? weaponIconAtlas;
     private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage);
     private readonly Dictionary<UiImageSource, Texture2D> images = [];
+    private readonly Dictionary<UiImageSource, Texture2D> borrowedImages = [];
     private string? cardFontFamily;
     private readonly UiTextOverflow textOverflow = new();
     private long artworkGeneration = -1;
@@ -163,6 +164,19 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
     }
 
+    internal void SetBorrowedHostImage(int id, Texture2D? texture)
+    {
+        UiImageSource source = new(UiImageKind.HostArtwork, id);
+        if (texture is null)
+        {
+            borrowedImages.Remove(source);
+        }
+        else
+        {
+            borrowedImages[source] = texture;
+        }
+    }
+
     private Texture2D GetImage(UiImageSource source)
     {
         if (source.Kind is UiImageKind.Weapon or UiImageKind.WeaponVariant)
@@ -246,7 +260,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         {
             return;
         }
-        Texture2D texture = GetImage(source);
+        Texture2D texture = borrowedImages.TryGetValue(source, out Texture2D? borrowed) ? borrowed : GetImage(source);
         if (imageSources.TryGetValue(source, out var presented))
         {
             presentedTextureImages.Add(presented);
@@ -529,6 +543,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             texture.Dispose();
         }
         images.Clear();
+        borrowedImages.Clear();
         imageSources.Clear();
         itemImageVersions.Clear();
         presentedTextureImages.Clear();

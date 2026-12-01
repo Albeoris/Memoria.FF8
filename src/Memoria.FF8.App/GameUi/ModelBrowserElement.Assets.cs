@@ -2,152 +2,92 @@ using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
 
-internal sealed partial class ModelBrowserElement
+internal sealed partial class ModelBrowserWorkspace
 {
-    private static UiRect AssetButton(int index) => new(514 + index * 139, 455, 133, 28);
-    private static UiRect PlaybackButton(int index) => new(18 + index * 79, 466, 74, 27);
-    private static UiRect CameraButton(int index) => new(18 + index * 98, 580, 92, 30);
-    private static readonly UiRect AssetSearchBounds = new(514, 129, 416, 30);
-    private static readonly UiRect AssetContinueBounds = new(514, 490, 416, 30);
     private const int AssetPageSize = 7;
 
-    private void DrawAssets(IUiCanvas canvas, UiTheme theme)
+    private UiElement Assets()
     {
-        Label(canvas, (controller.ImportSelection ? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.import.selection", "IMPORT SELECTION") : controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.export.selection", "EXPORT SELECTION")) + " · " + controller.Selected?.Name + " · " + controller.CurrentVariant?.DisplayName, 16, new UiRect(24, 52, 900, 24), theme.Foreground);
-        theme.Panel(canvas, new UiRect(504, 84, 438, 440));
-        Button(canvas, theme, new UiRect(514, 92, 202, 29), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.objects", "Objects"), !controller.ClipsTab);
-        Button(canvas, theme, new UiRect(724, 92, 206, 29), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.clips", "Clips"), controller.ClipsTab);
-        Button(canvas, theme, AssetSearchBounds, controller.AssetSearch.Length == 0 ? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.search.assets", "Search assets (* / ?)") : controller.AssetSearch, controller.SearchFocused);
-        IReadOnlyList<ModelBrowserAssetRow> rows = controller.VisibleAssets;
+        UiGrid body = Columns([1.05f, 1.45f, 0.96f]);
+        UiStack rows = Stack();
+        UiGrid tabs = Grid([1, 1]);
+        tabs.Children.Add(Button("model-assets-objects", Text("inspector.ui.modelbrowserelement.assets.drawassets.objects", "Objects"), () => controller.SetAssetTab(false), value: !controller.ClipsTab ? "›" : ""));
+        tabs.Children.Add(Button("model-assets-clips", Text("inspector.ui.modelbrowserelement.assets.drawassets.clips", "Clips"), () => controller.SetAssetTab(true), value: controller.ClipsTab ? "›" : "", column: 1));
+        rows.Children.Add(tabs);
+        rows.Children.Add(Button("model-asset-search", Text("inspector.ui.modelbrowserelement.assets.drawassets.search.assets", "Search assets (* / ?)"), () => controller.SetSearchFocused(!controller.SearchFocused), value: controller.AssetSearch));
+        rows.Children.Add(Label(controller.DiscoveryStatus, 16));
+
+        IReadOnlyList<ModelBrowserAssetRow> assets = controller.VisibleAssets;
         int first = controller.AssetIndex / AssetPageSize * AssetPageSize;
-        for (int index = first; index < Math.Min(first + AssetPageSize, rows.Count); index++)
+        for (int index = first; index < Math.Min(first + AssetPageSize, assets.Count); index++)
         {
-            ModelBrowserAssetRow row = rows[index];
-            float y = 167 + (index - first) * 35;
-            string check = !row.Supported ? "[!]" : controller.SelectedAssets.Contains(row.Id) ? "[x]" : "[ ]";
-            Button(canvas, theme, new UiRect(514, y, 416, 32), check + " " + row.DisplayName, index == controller.AssetIndex && !controller.PreviewFocused);
+            int target = index;
+            ModelBrowserAssetRow row = assets[index];
+            UiGrid asset = Grid([8, 1]);
+            UiElement item = Button($"model-asset-{index}", row.DisplayName, () => controller.SelectAssetRow(target, true), enabled: row.Supported);
+            asset.Children.Add(item);
+            asset.Children.Add(Button($"model-asset-mark-{index}", controller.SelectedAssets.Contains(row.Id) ? "✓" : "□", () => controller.ToggleAsset(row.Id), enabled: row.Supported, column: 1));
+            rows.Children.Add(asset);
+            if (index == controller.AssetIndex && !controller.PreviewFocused)
+            {
+                selectedListRow = item;
+            }
         }
-        ModelBrowserAssetRow? active = rows.ElementAtOrDefault(controller.AssetIndex);
-        string state = active is null ? "" : new[] { "[ ]", "[-]", "[x]" }[controller.GroupSelection(active.Group)];
-        Button(canvas, theme, new UiRect(514, 421, 416, 27), active is null ? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.no.matching.assets", "No matching assets") : state + controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.group", " Group: ") + active.DisplayGroup);
-        Button(canvas, theme, AssetButton(0), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.select.all", "Select all"));
-        Button(canvas, theme, AssetButton(1), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.select.visible", "Select visible"));
-        Button(canvas, theme, AssetButton(2), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.clear.all", "Clear all"));
-        Button(canvas, theme, AssetContinueBounds, controller.ImportSelection ? controller.SystemText("debug.models.import-selection", "Review selected GLB replacements") : controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.export.selection.to.glb", "Export selection to GLB"));
-        Label(canvas, controller.DiscoveryStatus, 12, new UiRect(18, 94, 474, 26), theme.Foreground);
-        string[] controls = [controller.Playing ? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.pause", "Pause") : controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.play", "Play"), controller.SystemText("model.playback.previous-frame", "< frame"), controller.SystemText("model.playback.next-frame", "frame >"), controller.Loop ? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.loop.on", "Loop: on") : controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.loop.off", "Loop: off"), controller.FormatSystemText("model.playback.speed", "{0:0.##}x", controller.PlaybackSpeed), controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.reset", "Reset")];
-        for (int index = 0; index < controls.Length; index++)
+        UiGrid paging = Grid([1, 1]);
+        paging.Children.Add(Button("model-asset-previous", Text("textures.page.previous", "Previous page"), () => controller.SelectAssetRow(controller.AssetIndex - AssetPageSize, true), enabled: first > 0));
+        paging.Children.Add(Button("model-asset-next", Text("textures.page.next", "Next page"), () => controller.SelectAssetRow(controller.AssetIndex + AssetPageSize, true), enabled: first + AssetPageSize < assets.Count, column: 1));
+        rows.Children.Add(paging);
+
+        ModelBrowserAssetRow? active = assets.ElementAtOrDefault(controller.AssetIndex);
+        if (active is not null)
         {
-            Button(canvas, theme, PlaybackButton(index), controls[index]);
+            rows.Children.Add(Button("model-mark-group", controller.FormatSystemText("debug.models.mark-group", "Group: {0}", active.DisplayGroup), () => controller.ToggleGroup(active.Group), value: new[] { "", "−", "✓" }[controller.GroupSelection(active.Group)]));
+            rows.Children.Add(Label(active.DisplayDetail, 16));
         }
-        string[] cameraLabels = CameraLabels();
-        for (int index = 0; index < cameraLabels.Length; index++)
+        rows.Children.Add(Button("model-mark-all", Text("inspector.ui.modelbrowserelement.assets.drawassets.select.all", "Select all"), () => controller.SelectAssets(visibleOnly: false)));
+        rows.Children.Add(Button("model-mark-visible", Text("inspector.ui.modelbrowserelement.assets.drawassets.select.visible", "Select visible"), () => controller.SelectAssets(visibleOnly: true)));
+        rows.Children.Add(Button("model-clear-marked", Text("inspector.ui.modelbrowserelement.assets.drawassets.clear.all", "Clear all"), () => controller.SelectAssets(visibleOnly: false, clear: true)));
+        listScroll = Scroll(rows, offset => listOffset = offset);
+        body.Children.Add(Panel(listScroll));
+
+        UiElement surface = Preview(viewer: true);
+        surface.GridColumn = 1;
+        body.Children.Add(surface);
+
+        UiStack controls = Stack();
+        controls.Children.Add(Label(controller.SelectionSummary, 17));
+        AddScope(controls);
+        if (controller.ClipDuration > 0)
         {
-            Button(canvas, theme, CameraButton(index), cameraLabels[index]);
+            controls.Children.Add(new PlaybackPosition(controller) { Id = "model-clip-time", Height = Math.Max(20, 32 * controller.TextScale) });
         }
-        float fraction = controller.ClipDuration > 0 ? Math.Clamp(controller.PlaybackSeconds / controller.ClipDuration, 0, 1) : 0;
-        canvas.Fill(new UiRect(18, 505, 474, 9), theme.BorderLight);
-        canvas.Fill(new UiRect(18, 505, 474 * fraction, 9), theme.Highlight);
-        int frame = (int)MathF.Round(Math.Min(controller.PlaybackSeconds, controller.ClipDuration) / controller.ClipFrameSeconds);
-        int count = (int)MathF.Round(controller.ClipDuration / controller.ClipFrameSeconds) + 1;
-        Label(canvas, controller.FormatSystemText("model.playback.summary", "Frame {0}/{1} \u00B7 {2}", frame, count, controller.SelectionSummary), 12, new UiRect(24, 542, 894, 28), theme.Foreground);
-        Label(canvas, active?.DisplayDetail ?? controller.SystemText("inspector.ui.modelbrowserelement.assets.drawassets.rigs.materials.and.textures.are.required.dependencies", "Rigs, materials and textures are required dependencies."), 12, new UiRect(440, 578, 490, 34), theme.Muted);
+        controls.Children.Add(Button("model-toggle-playback", controller.Playing ? Text("inspector.ui.modelbrowserelement.assets.drawassets.pause", "Pause") : Text("inspector.ui.modelbrowserelement.assets.drawassets.play", "Play"), controller.TogglePlayback));
+        controls.Children.Add(Button("model-frame-back", Text("model.playback.previous-frame", "< frame"), () => controller.StepFrame(-1)));
+        controls.Children.Add(Button("model-frame-forward", Text("model.playback.next-frame", "frame >"), () => controller.StepFrame(1)));
+        controls.Children.Add(Button("model-toggle-loop", controller.Loop ? Text("inspector.ui.modelbrowserelement.assets.drawassets.loop.on", "Loop: on") : Text("inspector.ui.modelbrowserelement.assets.drawassets.loop.off", "Loop: off"), controller.ToggleLoop));
+        controls.Children.Add(Button("model-cycle-speed", Text("debug.models.clip-speed", "Playback speed"), controller.CyclePlaybackSpeed, value: controller.FormatSystemText("model.playback.speed", "{0:0.##}x", controller.PlaybackSpeed)));
+        AddCameraControls(controls);
+        AddContext(controls);
+        commandsScroll = Scroll(controls, offset => commandOffset = offset);
+        body.Children.Add(Panel(commandsScroll, column: 2));
+        return body;
     }
 
-    private void AssetsPointer(float x, float y)
+    private sealed class PlaybackPosition(ModelBrowserController controller) : UiElement
     {
-        for (int index = 0; index < 4; index++)
+        protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
-            if (CameraButton(index).Contains(x, y))
-            {
-                controller.SetCameraView((ModelPreviewView)index);
-                return;
-            }
+            float ratio = controller.ClipDuration > 0 ? Math.Clamp(controller.PlaybackSeconds / controller.ClipDuration, 0, 1) : 0;
+            theme.Progress(canvas, new UiRect(Bounds.X + 4, Bounds.Bottom - 6, Math.Max(0, Bounds.Width - 8), 5), ratio, true);
+            int frame = (int)MathF.Round(Math.Min(controller.PlaybackSeconds, controller.ClipDuration) / controller.ClipFrameSeconds);
+            int frames = (int)MathF.Round(controller.ClipDuration / controller.ClipFrameSeconds) + 1;
+            string label = controller.FormatSystemText("debug.models.clip-frame", "Frame {0}/{1}", frame, frames);
+            canvas.Text(label, 15 * controller.TextScale, Bounds, theme.Foreground, UiAlignment.Start, UiTextFlow.Wrap);
         }
-        if (BackBounds.Contains(x, y))
+
+        public override void Pointer(float x, float y)
         {
-            controller.Cancel();
-        }
-        else if (AssetSearchBounds.Contains(x, y))
-        {
-            controller.SetSearchFocused(true);
-        }
-        else if (new UiRect(514, 92, 202, 29).Contains(x, y))
-        {
-            controller.SetAssetTab(false);
-        }
-        else if (new UiRect(724, 92, 206, 29).Contains(x, y))
-        {
-            controller.SetAssetTab(true);
-        }
-        else if (AssetContinueBounds.Contains(x, y))
-        {
-            controller.ContinueAssetSelection();
-        }
-        else if (AssetButton(0).Contains(x, y))
-        {
-            controller.SelectAssets(false);
-        }
-        else if (AssetButton(1).Contains(x, y))
-        {
-            controller.SelectAssets(true);
-        }
-        else if (AssetButton(2).Contains(x, y))
-        {
-            controller.SelectAssets(false, true);
-        }
-        else if (new UiRect(514, 421, 416, 27).Contains(x, y) && controller.VisibleAssets.ElementAtOrDefault(controller.AssetIndex) is { } group)
-        {
-            controller.ToggleGroup(group.Group);
-        }
-        else if (new UiRect(514, 167, 416, AssetPageSize * 35).Contains(x, y))
-        {
-            int index = controller.AssetIndex / AssetPageSize * AssetPageSize + (int)((y - 167) / 35);
-            controller.SelectAssetRow(index, true);
-            if (x < 553 && controller.VisibleAssets.ElementAtOrDefault(index) is { } row)
-            {
-                controller.ToggleAsset(row.Id);
-            }
-        }
-        else if (new UiRect(18, 500, 474, 20).Contains(x, y))
-        {
-            controller.Seek((x - 18) / 474 * controller.ClipDuration);
-        }
-        else if (controller.PreviewBounds.Contains(x, y))
-        {
-            controller.SetPreviewFocused();
-        }
-        else
-        {
-            for (int index = 0; index < 6; index++)
-            {
-                if (!PlaybackButton(index).Contains(x, y))
-                {
-                    continue;
-                }
-                switch (index)
-                {
-                    case 0:
-                        controller.TogglePlayback();
-                        break;
-                    case 1:
-                        controller.StepFrame(-1);
-                        break;
-                    case 2:
-                        controller.StepFrame(1);
-                        break;
-                    case 3:
-                        controller.ToggleLoop();
-                        break;
-                    case 4:
-                        controller.CyclePlaybackSpeed();
-                        break;
-                    case 5:
-                        controller.ResetView();
-                        break;
-                }
-                return;
-            }
+            controller.Seek(controller.ClipDuration * Math.Clamp((x - Bounds.X) / Bounds.Width, 0, 1));
         }
     }
 }
