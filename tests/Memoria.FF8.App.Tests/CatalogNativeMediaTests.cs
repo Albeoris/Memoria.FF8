@@ -33,8 +33,9 @@ public sealed class CatalogNativeMediaTests
         Assert.Equal(expected, BinaryPrimitives.ReadUInt32LittleEndian(result.AsSpan(40, 4)));
         Assert.Contains(result.AsSpan(44, checked((int)expected)).ToArray(), sample => sample != 0);
     }
+
     [Fact]
-    public async Task DirectMusicComparisonSharesOnlyTheSelectedInstalledBank()
+    public async Task DirectMusicComparisonKeepsTheInstalledBankFromItsFirstOpen()
     {
         CancellationToken token = TestContext.Current.CancellationToken;
         using var resources = GameDataSourceFactory.Open(TestResources.GameDirectory);
@@ -43,18 +44,26 @@ public sealed class CatalogNativeMediaTests
         string bank = files.ResolveFile("music/dmusic/ff8.dls");
         DirectoryInfo directory = Directory.CreateTempSubdirectory();
         string installedBank = Path.Combine(directory.FullName, "ff8.dls");
-        File.Copy(bank, installedBank);
+        string pendingBank = Path.Combine(directory.FullName, "pending.dls");
         try
         {
+            File.WriteAllText(installedBank, "invalid bank at selection");
             ModPreviewMediaInput source = new("Victory", segment) { InstrumentBank = installedBank };
             var (before, after) = CatalogNativeMedia.WithNativeDecoders(source, source);
+            File.Copy(bank, pendingBank);
+            File.Move(pendingBank, installedBank, overwrite: true);
+
             using MemoryStream original = new();
             using MemoryStream replacement = new();
             await before!.WriteWave!(original, token);
-            File.Delete(installedBank);
+            File.WriteAllText(pendingBank, "invalid replacement bank after first open");
+            File.Move(pendingBank, installedBank, overwrite: true);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => after!.WriteWave!(replacement, new CancellationToken(canceled: true)));
             await after!.WriteWave!(replacement, token);
             Assert.Equal(original.ToArray(), replacement.ToArray());
+
+            var (reopened, _) = CatalogNativeMedia.WithNativeDecoders(source, source);
+            await Assert.ThrowsAsync<InvalidDataException>(() => reopened!.WriteWave!(Stream.Null, token));
 
             int reads = 0;
             var (_, package) = CatalogNativeMedia.WithNativeDecoders(source, source with
