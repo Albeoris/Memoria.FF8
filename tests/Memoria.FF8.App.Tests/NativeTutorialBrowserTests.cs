@@ -40,6 +40,62 @@ public sealed class NativeTutorialBrowserTests
         Assert.False(menu.IsOpen);
     }
 
+    [Theory]
+    [InlineData("open")]
+    [InlineData("push")]
+    [InlineData("action")]
+    [InlineData("exam")]
+    [InlineData("diagnostics")]
+    public void InactiveTutorialMenusLoadOnceOnActualTutorialOrDiagnosticDemand(string demand)
+    {
+        MenuController menu = new();
+        int reads = 0;
+        List<int> started = [];
+        menu.DeferNativeTutorialMenus(() =>
+        {
+            reads++;
+            using GameAssets assets = InstalledAssets();
+            NativeTutorialMenuCatalogs catalogs = assets.ReadNativeTutorialMenuCatalogs();
+            menu.ConnectNativeTutorials(catalogs.Demos, catalogs.Browser, () => new HashSet<int> { 62 }, started.Add);
+            menu.ConnectNativeTutorialExam(catalogs.Exam, () => new(0, 7, 8));
+        });
+
+        menu.Open("config");
+        Assert.NotEmpty(menu.Entries);
+        Assert.Equal(0, reads);
+
+        switch (demand)
+        {
+            case "open":
+                menu.Open("tutorial-native-online-help");
+                Assert.Equal("tutorial-0", Assert.Single(menu.Entries).Id);
+                break;
+            case "push":
+                menu.Push("tutorial");
+                Assert.Equal("tutorial", menu.ScreenId);
+                break;
+            case "action":
+                menu.Execute(new MenuAction("native-tutorial-start", "0"));
+                Assert.Equal(0, Assert.Single(started));
+                break;
+            case "exam":
+                menu.Execute(new MenuAction("native-exam-open", "information"));
+                Assert.NotNull(menu.NativeTutorialExamProgress);
+                break;
+            case "diagnostics":
+                Assert.Contains("tutorial-native-information", menu.ScreenIds);
+                break;
+        }
+
+        Assert.Equal(1, reads);
+        menu.Open("tutorial");
+        menu.SelectEntry("tutorial", "category-6");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("tutorial-native-information", menu.ScreenId);
+        Assert.NotNull(menu.CurrentNativeInformationPage);
+        Assert.Equal(1, reads);
+    }
+
     [Fact]
     public void OriginalStaticPagesKeepEveryTextAndNativePagingReturnsToTheBrowser()
     {

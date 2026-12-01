@@ -14,15 +14,8 @@ internal sealed partial class RecreateGame
     private double tutorialSeconds;
     private (ResourceService? Owner, NativeTutorialMenuCatalogs Catalogs)? nativeTutorialMenuCatalogs;
 
-    private void ConnectNativeTutorialUi()
+    private void ConnectNativeTutorialUi(MenuController menu)
     {
-        if (resourceHost is not null)
-        {
-            LocalizationBattlePresentation localization = new(resourceHost.Resources);
-            gameMenus!.ConfigureNativeTutorialLocalization(localization.Table, localization.BoundTable);
-            string occurrenceScope = Guid.NewGuid().ToString("N");
-            gameMenus.TutorialDialoguePresented += (binding, channel, id, rendered) => ObserveBoundAuthoringDialogue(binding, channel, occurrenceScope + ":" + id, rendered);
-        }
         ResourceService? owner = resourceHost?.Resources;
         if (nativeTutorialMenuCatalogs is not { } connected || !ReferenceEquals(connected.Owner, owner))
         {
@@ -31,12 +24,19 @@ internal sealed partial class RecreateGame
             connected = (owner, assets.ReadNativeTutorialMenuCatalogs());
             nativeTutorialMenuCatalogs = connected;
         }
-        gameMenus!.ConnectNativeTutorials(connected.Catalogs.Demos, connected.Catalogs.Browser, () => events?.Scene.UnlockedTutorials ?? new SortedSet<int>(), id =>
+        if (resourceHost is not null)
+        {
+            LocalizationBattlePresentation localization = new(resourceHost.Resources);
+            menu.ConfigureNativeTutorialLocalization(localization.Table, localization.BoundTable);
+            string occurrenceScope = Guid.NewGuid().ToString("N");
+            menu.TutorialDialoguePresented += (binding, channel, id, rendered) => ObserveBoundAuthoringDialogue(binding, channel, occurrenceScope + ":" + id, rendered);
+        }
+        menu.ConnectNativeTutorials(connected.Catalogs.Demos, connected.Catalogs.Browser, () => events?.Scene.UnlockedTutorials ?? new SortedSet<int>(), id =>
         {
             world ??= CreateWorld();
             world.BeginMenuTutorial(id);
         });
-        gameMenus.ConnectNativeTutorialExam(connected.Catalogs.Exam, session);
+        menu.ConnectNativeTutorialExam(connected.Catalogs.Exam, session);
     }
 
     private bool UpdateNativeTutorialUi(TimeSpan elapsed, InputFrame input)

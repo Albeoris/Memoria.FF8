@@ -8,6 +8,7 @@ public sealed partial class MenuController
 {
     private NativeTutorialCatalog? _nativeTutorialCatalog;
     private NativeTutorialBrowserCatalog? _nativeTutorialBrowser;
+    private Action? _loadNativeTutorialMenus;
     private Func<IReadOnlySet<int>>? _nativeTutorialUnlocks;
     private Action<int>? _startNativeTutorial;
     private readonly Dictionary<int, int> _nativeTutorialPageIndices = [];
@@ -18,6 +19,29 @@ public sealed partial class MenuController
         {
             NativeTutorialBrowserCategory? category = CurrentNativePageCategory();
             return category is null ? null : category.Pages[_nativeTutorialPageIndices.GetValueOrDefault(category.Id)];
+        }
+    }
+
+    internal void DeferNativeTutorialMenus(Action load)
+    {
+        _loadNativeTutorialMenus = load;
+    }
+
+    internal void EnsureNativeTutorialMenus()
+    {
+        if (_loadNativeTutorialMenus is { } load)
+        {
+            load();
+            _loadNativeTutorialMenus = null;
+        }
+    }
+
+    private void EnsureNativeTutorialScreen(string screenId)
+    {
+        if (_loadNativeTutorialMenus is not null &&
+            (screenId is "tutorial" or "seed-test" or "debug-gallery" || screenId.StartsWith("tutorial-", StringComparison.Ordinal)))
+        {
+            EnsureNativeTutorialMenus();
         }
     }
 
@@ -81,6 +105,7 @@ public sealed partial class MenuController
         {
             return false;
         }
+        EnsureNativeTutorialMenus();
         if (_nativeTutorialBrowser is null || _nativeTutorialCatalog is null || _nativeTutorialUnlocks is null || _startNativeTutorial is null)
         {
             throw new NotSupportedException("Original tutorial resources are not connected to this menu.");

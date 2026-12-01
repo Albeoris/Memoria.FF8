@@ -50,7 +50,7 @@ internal sealed partial class RecreateGame
         return true;
     }
 
-    private void InitializeGameUi(BattleDifficulty? startupDifficulty)
+    private void InitializeGameUi(BattleDifficulty? startupDifficulty, bool deferFf8Tutorials)
     {
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
@@ -67,7 +67,7 @@ internal sealed partial class RecreateGame
         {
             keyboard.Profile.Save(ControlsPreferencesPath);
         }
-        InitializeSessionMenus(startupDifficulty);
+        InitializeSessionMenus(startupDifficulty, deferFf8Tutorials);
         if (options.DebugUiScreen is string screen)
         {
             gameMenus!.Open(screen, true);
@@ -82,7 +82,7 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void InitializeSessionMenus(BattleDifficulty? startupDifficulty = null)
+    private void InitializeSessionMenus(BattleDifficulty? startupDifficulty = null, bool? deferFf8Tutorials = null)
     {
         gameMenus?.DisconnectMods();
         gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
@@ -93,7 +93,15 @@ internal sealed partial class RecreateGame
         }
         InitializeChocoboWorldIntegration();
         InitializeAutoPlayUi();
-        ConnectNativeTutorialUi();
+        MenuController sessionMenu = gameMenus;
+        if (deferFf8Tutorials ?? InFf7)
+        {
+            sessionMenu.DeferNativeTutorialMenus(() => ConnectNativeTutorialUi(sessionMenu));
+        }
+        else
+        {
+            ConnectNativeTutorialUi(sessionMenu);
+        }
         gameMenus.ScreenOpened += screen =>
         {
             if (!gameMenus.IsFixtureContext && !gameMenus.IsDemo && screen is "main" or "card")

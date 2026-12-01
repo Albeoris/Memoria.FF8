@@ -264,6 +264,10 @@ internal sealed partial class RecreateGame
             bool? extendedRosterEnabled = saved.ActiveGame == SessionGame.Ff8 ? session.State.CharacterVitals?.ExtendedRosterEnabled : null;
             saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved, extendedRosterEnabled);
         }
+        if (saved?.ActiveGame != SessionGame.Ff7)
+        {
+            gameMenus?.EnsureNativeTutorialMenus();
+        }
         Ff7Scene? prepared = saved?.ActiveGame == SessionGame.Ff7 ? PrepareFf7Scene(saved) : null;
         ff7Scene?.Dispose();
         ff7Scene = prepared;

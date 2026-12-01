@@ -138,7 +138,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             fieldAudio = new FieldAudioPresentation(options.GameDirectory, movieClock.ToolsDirectory, () => resourceHost.Mods.Catalog) { OutputFactory = () => audioOutput, OwnsSoundOutput = false };
         }
-        InitializeGameUi(startupDifficulty);
+        InitializeGameUi(startupDifficulty, initialWorlds?.ActiveGame == Memoria.FF7.Runtime.SessionGame.Ff7);
         if (initialWorlds is not null)
         {
             RestoreCrossover(initialWorlds);

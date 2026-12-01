@@ -114,8 +114,23 @@ public sealed partial class MenuController
         });
     }
 
-    public IReadOnlyCollection<MenuScreenDefinition> Definitions => _screens.Values.Select(LocalizeSystemScreen).ToArray();
-    public IReadOnlyList<string> ScreenIds => _screens.Keys.ToArray();
+    public IReadOnlyCollection<MenuScreenDefinition> Definitions
+    {
+        get
+        {
+            EnsureNativeTutorialMenus();
+            return _screens.Values.Select(LocalizeSystemScreen).ToArray();
+        }
+    }
+
+    public IReadOnlyList<string> ScreenIds
+    {
+        get
+        {
+            EnsureNativeTutorialMenus();
+            return _screens.Keys.ToArray();
+        }
+    }
     public MenuScreenDefinition CurrentScreen => LocalizeSystemScreen(_screens[ScreenId]);
     public int SelectedIndex => IsJunctionDashboard ? Math.Max(0, Entries.ToList().FindIndex(entry => entry.Id == junctionFocus)) : IsBattleLoadoutEditor ? SelectedBattleLoadoutIndex() : _selections.GetValueOrDefault(ScreenId);
     public IReadOnlyList<MenuEntry> Entries => LocalizeSystemEntries(CurrentScreen.Entries(this));
@@ -151,6 +166,13 @@ public sealed partial class MenuController
         _view = null;
     }
 
+    private string ResolveOpeningScreen(string screenId)
+    {
+        screenId = ResolveJunctionDashboard(screenId);
+        EnsureNativeTutorialScreen(screenId);
+        return screenId;
+    }
+
     public void Open(string screenId = "main", bool demo = false)
     {
         if (screenId == BattleLoadoutScreen)
@@ -169,7 +191,7 @@ public sealed partial class MenuController
         CloseModPreview();
         catalogSearchEditing = false;
         screenId = ResolveSettingsAlias(screenId);
-        screenId = ResolveJunctionDashboard(screenId);
+        screenId = ResolveOpeningScreen(screenId);
         if (!demo && screenId is "save" or "save-confirm")
         {
             throw new InvalidOperationException("Open Save from the main menu to access player save slots.");
@@ -527,7 +549,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        screenId = ResolveJunctionDashboard(screenId);
+        screenId = ResolveOpeningScreen(screenId);
         if (!_screens.ContainsKey(screenId))
         {
             SetSystemMessage(() => FormatSystemText("ui.push.message.screen.is.not.registered", "Screen \u0027{0}\u0027 is not registered.", screenId));

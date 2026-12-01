@@ -69,6 +69,7 @@ public sealed partial class MenuController
         {
             return false;
         }
+        EnsureNativeTutorialMenus();
         if (_nativeExamCatalog is null || _nativeExamContext is null)
         {
             throw new NotSupportedException("Original SeeD test and Information resources are not connected.");
