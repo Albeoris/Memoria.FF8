@@ -2416,12 +2416,12 @@ Puedes seguir jugando durante la descarga. Se pedirá confirmación antes de rei
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>La actualización está lista. ¿Reiniciar el juego ahora?
 
-Memoria creará una partida automática independiente, instalará la actualización y cargará esa partida al volver a iniciar el juego. Elige No para seguir jugando. Se conservará el paquete descargado.</value>
+Memoria creará una partida automática independiente, instalará la actualización y cargará esa partida al volver a iniciar el juego. Elige «{0}» para seguir jugando. Se conservará el paquete descargado.</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>La actualización está lista. ¿Reiniciar Memoria para instalarla ahora?
 
-Elige No para conservar el paquete e instalarlo más tarde.</value>
+Elige «{0}» para hacerlo más tarde.</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria — reinicio para actualizar</value>

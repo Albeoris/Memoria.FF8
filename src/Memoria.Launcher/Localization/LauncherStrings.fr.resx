@@ -2416,12 +2416,12 @@ Vous pouvez continuer à jouer pendant le téléchargement. Le lanceur demandera
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>La mise à jour est prête. Redémarrer le jeu maintenant ?
 
-Memoria créera une sauvegarde automatique distincte, installera la mise à jour, puis relancera le jeu et chargera cette sauvegarde. Choisissez Non pour continuer à jouer. Le paquet téléchargé sera conservé.</value>
+Memoria créera une sauvegarde automatique distincte, installera la mise à jour, puis relancera le jeu et chargera cette sauvegarde. Choisissez « {0} » pour continuer à jouer. Le paquet téléchargé sera conservé.</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>La mise à jour est prête. Redémarrer Memoria pour l’installer ?
 
-Choisissez Non pour conserver le paquet et l’installer plus tard.</value>
+Choisissez « {0} » pour le faire plus tard.</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria — redémarrer pour la mise à jour</value>

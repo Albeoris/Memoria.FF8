@@ -4,7 +4,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
-    private readonly GameConfirmationOverlay windowCloseConfirmation = new();
+    private readonly GameConfirmationOverlay windowCloseConfirmation = new(compact: true);
     private Task<bool>? windowCloseDecision;
     private bool windowCloseApproved;
     private bool windowCloseWithoutAuthoringSave;
@@ -68,8 +68,8 @@ internal sealed partial class RecreateGame
             windowCloseWithoutAuthoringSave = authoringExitRequested || authoringExitSaveFailed;
             string message = windowCloseWithoutAuthoringSave
                 ? LocalizeAuthored("game.exit.pending-save", "The editor has not finished saving. Exit without waiting? Unsaved game progress and translation changes may be lost.")
-                : LocalizeAuthored("game.exit.message", "Do you wish to exit the game? Unsaved game progress will be lost.");
-            windowCloseDecision = windowCloseConfirmation.ShowAsync(new GameConfirmationRequest(message, LocalizeAuthored("game.exit.title", "Exit game"), LocalizeAuthored("game.exit.cancel", "Cancel"), LocalizeAuthored("game.exit.accept", "Exit"), ""));
+                : LocalizeAuthored("game.exit.message", "Do you wish to exit the game?\nUnsaved game progress will be lost.");
+            windowCloseDecision = windowCloseConfirmation.ShowAsync(new GameConfirmationRequest(message, LocalizeAuthored("game.exit.title", "Exit game"), LocalizeAuthored("game.exit.cancel", "Cancel"), LocalizeAuthored("game.exit.accept", "Exit"), LocalizeAuthored("model.dialog.scroll-review", "Up / Down: scroll review")));
         }
     }
 

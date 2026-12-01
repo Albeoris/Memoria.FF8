@@ -60,6 +60,15 @@ public sealed class LauncherUiLocalizationTests
     }
 
     [Fact]
+    public void RussianUpdatePromptNamesTheCancelButton()
+    {
+        CultureInfo culture = CultureInfo.GetCultureInfo("ru-RU");
+        string cancel = Ui.Get(culture, "Dialogs.Cancel");
+        Assert.EndsWith("Нажмите «Отмена», чтобы сделать это потом.", Ui.Get(culture, "Updates.RestartLauncher", cancel));
+        Assert.Contains("Нажмите «Отмена», чтобы продолжить игру.", Ui.Get(culture, "Updates.RestartGame", cancel));
+    }
+
+    [Fact]
     public void SavingAnInterfaceLanguagePreservesTheGameLanguage()
     {
         string path = Path.Combine(Path.GetTempPath(), "memoria-launcher-language-" + Guid.NewGuid().ToString("N") + ".json");

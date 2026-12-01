@@ -2416,12 +2416,12 @@ Puoi continuare a giocare durante il download. Verrà chiesta conferma prima del
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>L’aggiornamento è pronto. Riavviare il gioco ora?
 
-Memoria creerà un salvataggio automatico separato, installerà l’aggiornamento e ricaricherà il salvataggio al riavvio. Scegli No per continuare a giocare. Il pacchetto scaricato verrà conservato.</value>
+Memoria creerà un salvataggio automatico separato, installerà l’aggiornamento e ricaricherà il salvataggio al riavvio. Scegli «{0}» per continuare a giocare. Il pacchetto scaricato verrà conservato.</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>L’aggiornamento è pronto. Riavviare Memoria per installarlo ora?
 
-Scegli No per conservare il pacchetto per dopo.</value>
+Scegli «{0}» per farlo più tardi.</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria — riavvio per aggiornamento</value>

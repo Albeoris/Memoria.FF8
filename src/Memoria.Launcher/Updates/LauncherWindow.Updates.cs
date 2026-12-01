@@ -224,9 +224,8 @@ internal sealed partial class LauncherWindow
             });
             updateProgress.IsVisible = false;
             bool gameRunning = runningGame is { HasExited: false };
-            string restartPrompt = gameRunning
-                ? Ui.Get("Updates.RestartGame")
-                : Ui.Get("Updates.RestartLauncher");
+            string cancelLabel = Ui.Get("Dialogs.Cancel");
+            string restartPrompt = Ui.Get(gameRunning ? "Updates.RestartGame" : "Updates.RestartLauncher", cancelLabel);
             if (!await LauncherDialogs.ConfirmAsync(this, Ui.Get("Updates.RestartTitle"), restartPrompt))
             {
                 updateStatus.Text = Ui.Get("Updates.KeptForLater");

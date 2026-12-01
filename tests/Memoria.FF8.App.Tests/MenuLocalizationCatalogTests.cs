@@ -26,6 +26,19 @@ public sealed class MenuLocalizationCatalogTests
     }
 
     [Fact]
+    public void PauseAndExitHaveRussianFallbacks()
+    {
+        string Translate(string id) => SystemTextCatalog.Translate(null, id, SystemTextCatalog.Defaults[id], "ru");
+
+        Assert.Equal("Пауза", Translate("game.paused"));
+        Assert.Equal("Выход из игры", Translate("game.exit.title"));
+        Assert.Equal("Выйти из игры?\nНесохранённый прогресс будет потерян.", Translate("game.exit.message"));
+        Assert.StartsWith("Редактор ещё сохраняет изменения.", Translate("game.exit.pending-save"));
+        Assert.Equal("Отмена", Translate("game.exit.cancel"));
+        Assert.Equal("Выйти", Translate("game.exit.accept"));
+    }
+
+    [Fact]
     public void ModOverridesAndLegacyKeysTakePrecedenceOverAuthoredCopy()
     {
         string? activeTranslation = "Override";

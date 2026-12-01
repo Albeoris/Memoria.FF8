@@ -2416,12 +2416,12 @@ Während des Downloads kannst du weiterspielen. Vor dem Neustart zur Installatio
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>Das Update ist bereit. Spiel jetzt zur Aktualisierung neu starten?
 
-Memoria erstellt einen separaten automatischen Spielstand, installiert das Update und lädt den Spielstand beim Neustart. Wähle „Nein“, um weiterzuspielen. Das Paket bleibt erhalten.</value>
+Memoria erstellt einen separaten automatischen Spielstand, installiert das Update und lädt den Spielstand beim Neustart. Wähle „{0}“, um weiterzuspielen. Das Paket bleibt erhalten.</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>Das Update ist bereit. Memoria jetzt zur Installation neu starten?
 
-Wähle „Nein“, um das Paket für später zu behalten.</value>
+Wähle „{0}“, um das Update später zu installieren.</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria – Neustart für das Update</value>

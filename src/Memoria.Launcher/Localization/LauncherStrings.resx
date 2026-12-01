@@ -2416,12 +2416,12 @@ You can keep playing during the download. You will be asked before restarting to
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>The update is ready. Restart the game to update now?
 
-Memoria will create a separate automatic update save, install the update, then start the game and restore that save. Choose No to keep playing; the downloaded package will be kept.</value>
+Memoria will create a separate automatic update save, install the update, then start the game and restore that save. Choose “{0}” to keep playing; the downloaded package will be kept.</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>The update is ready. Restart Memoria to install it now?
 
-Choose No to keep the downloaded package for later.</value>
+Choose “{0}” to do this later.</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria — restart for update</value>

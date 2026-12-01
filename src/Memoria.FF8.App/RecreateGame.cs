@@ -1987,7 +1987,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         if (userPaused && sceneInspector is null)
         {
-            DrawNoticeUi(bounds, "Paused", true);
+            DrawNoticeUi(bounds, LocalizeAuthored("game.paused", "Paused"), true);
         }
         DrawBattleDebugUi(bounds);
         DrawSceneInspectorUi(bounds);

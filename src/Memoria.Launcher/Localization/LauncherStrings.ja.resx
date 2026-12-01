@@ -2416,12 +2416,12 @@ Memoria は現在のゲームを独立したセーブに保存し、再開しま
   <data name="Updates.RestartGame" xml:space="preserve">
     <value>アップデートの準備ができました。今すぐゲームを再起動しますか？
 
-Memoria がアップデート用の自動セーブを作成し、インストール後にゲームを起動してそのセーブを読み込みます。「いいえ」でプレイを続けられます。パッケージは保持されます。</value>
+Memoria がアップデート用の自動セーブを作成し、インストール後にゲームを起動してそのセーブを読み込みます。「{0}」でプレイを続けられます。パッケージは保持されます。</value>
   </data>
   <data name="Updates.RestartLauncher" xml:space="preserve">
     <value>アップデートの準備ができました。今すぐ Memoria を再起動してインストールしますか？
 
-「いいえ」を選ぶとパッケージは保持され、後でインストールできます。</value>
+後でインストールする場合は「{0}」を選んでください。</value>
   </data>
   <data name="Updates.RestartTitle" xml:space="preserve">
     <value>Memoria — アップデートのための再起動</value>
