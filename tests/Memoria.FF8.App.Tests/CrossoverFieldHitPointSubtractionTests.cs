@@ -25,6 +25,22 @@ public sealed class CrossoverFieldHitPointSubtractionTests
         CombinedSessionSave envelope = new() { ActiveGame = SessionGame.Ff8, Ff8Payload = original, Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec, MixedCombatBindings = [new(0, 0)] };
         using CrossoverGuestFieldVitals guest = new(root!, () => envelope, updated => envelope = updated);
 
+        IReadOnlyList<Ff7GuestFieldVitalsView> initial = guest.ReadAll();
+        Assert.Same(initial, guest.ReadAll());
+        Assert.Equal((ushort)1, Assert.Single(initial).Hp);
+        envelope.MixedCombatBindings![0] = new(1, 0);
+        Assert.Equal(1, guest.Read().StoryCharacter);
+        envelope.MixedCombatBindings[0] = new(0, 0);
+        Assert.Equal(0, guest.Read().StoryCharacter);
+        byte marker = original[0];
+        original[0] = 0;
+        Assert.Throws<InvalidDataException>(() => guest.ReadAll());
+        original[0] = marker;
+        Assert.Equal((ushort)1, guest.Read().Hp);
+        envelope = envelope with { Ff8PayloadFormat = null };
+        Assert.Throws<NotSupportedException>(() => guest.ReadAll());
+        envelope = envelope with { Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
+
         guest.SubtractHitPoints(0, 501);
         Assert.Equal((ushort)0, guest.Read().Hp);
         guest.AddHitPoints(0, 1);

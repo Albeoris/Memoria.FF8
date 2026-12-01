@@ -1,14 +1,17 @@
 ﻿using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Runtime;
+using System.Collections.Immutable;
 
 namespace Memoria.FF8;
 
 internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposable
 {
+    private const int MaximumCachedPayloadBytes = 1024 * 1024;
     private readonly GameAssets assets;
     private readonly Func<CombinedSessionSave> read;
     private readonly Action<CombinedSessionSave> publish;
+    private ReadProjection? projection;
 
     public CrossoverGuestFieldVitals(string directory, Func<CombinedSessionSave> read, Action<CombinedSessionSave> publish)
     {
@@ -24,9 +27,28 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
     public IReadOnlyList<Ff7GuestFieldVitalsView> ReadAll()
     {
         CombinedSessionSave source = read();
+        IReadOnlyList<Ff7MixedCombatBinding> bindings = source.GetMixedCombatBindings();
+        if (projection is { } current && source.Ff8PayloadFormat == CrossoverSaveAdapter.Ff8Codec && source.Ff8Payload.AsSpan().SequenceEqual(current.Payload) && bindings.SequenceEqual(current.Bindings))
+        {
+            return current.Views;
+        }
+        projection = null;
+        // The envelope can expose mutable arrays. Keep an exact, bounded snapshot of the inputs used for a reusable projection.
+        bool cache = source.Ff8Payload is { Length: > 0 and <= MaximumCachedPayloadBytes };
+        byte[]? payload = cache ? source.Ff8Payload!.ToArray() : source.Ff8Payload;
+        if (cache)
+        {
+            bindings = bindings.ToArray();
+            source = source with { Ff8Payload = payload };
+        }
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8(source);
         NativeCharacterVitals vitals = document.RestoreCharacterVitals(assets.ReadNewGameCharacterVitals());
-        return source.GetMixedCombatBindings().Select(binding => ReadGuest(document, vitals, binding)).ToArray();
+        IReadOnlyList<Ff7GuestFieldVitalsView> views = bindings.Select(binding => ReadGuest(document, vitals, binding)).ToImmutableArray();
+        if (cache)
+        {
+            projection = new(payload!, bindings, views);
+        }
+        return views;
     }
 
     public void Recover(bool clearStatuses) => RecoverCharacters(StoryCharacters, clearStatuses);
@@ -94,5 +116,11 @@ internal sealed class CrossoverGuestFieldVitals : IFf7GuestFieldVitals, IDisposa
         return row;
     }
 
-    public void Dispose() => assets.Dispose();
+    public void Dispose()
+    {
+        projection = null;
+        assets.Dispose();
+    }
+
+    private sealed record ReadProjection(byte[] Payload, IReadOnlyList<Ff7MixedCombatBinding> Bindings, IReadOnlyList<Ff7GuestFieldVitalsView> Views);
 }
