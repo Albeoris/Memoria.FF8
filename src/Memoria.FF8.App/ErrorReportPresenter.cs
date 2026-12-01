@@ -140,6 +140,11 @@ internal sealed class ErrorReportPresenter(Action<string> copy, Func<ErrorIncide
         return true;
     }
 
+    internal void SuppressHeldPointer(MouseState mouse)
+    {
+        reportMousePressed = mouse.LeftButton == ButtonState.Pressed;
+    }
+
     internal void PollPreparation()
     {
         if (reportPreparation is { IsCompleted: true } && preparedReport is null)

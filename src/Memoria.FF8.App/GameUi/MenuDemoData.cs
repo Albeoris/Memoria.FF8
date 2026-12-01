@@ -215,7 +215,7 @@ public static class MenuSettings
         new("Field FPS", "Field and movie presentation at 30, 60 or 120 FPS. At higher rates, field movement and animation interpolate between original simulation frames. Gameplay timing is unchanged. V-Sync may limit output further.", ["30", "60", "120"]),
         new("World FPS", "World travel presentation limit. Simulation remains at its original rate; 60 and 120 FPS interpolate movement and camera between updates. V-Sync may limit output further.", ["30", "60", "120"]),
         new("Battle FPS", "Battle presentation at 15, 60 or 120 FPS. Higher rates smooth compatible motion. Gameplay and effect timing stay the same. Defaults to 60. Shared across saves.", ["15", "60", "120"]),
-        new("Menu FPS", "Title and menu presentation limit. Applies to this installation. V-Sync may limit output further.", ["15", "30", "60", "90", "120", "144", "240", "Unlimited"]),
+        new("Menu FPS", "Title and menu presentation limit. Applies to this installation. V-Sync may limit output further.", UiPreferences.MenuFrameLimits.Select(fps => fps == 0 ? "Unlimited" : fps.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),
         new("Sound", "Original stereo / mono output setting.", ["Stereo", "Mono"]),
         new("Controller", "Original normal / custom control mapping.", ["Normal", "Customize"]),
         new("Quick saves", "Number of rotating quick saves to retain. Shared by every save on this installation.", Enumerable.Range(1, 999).Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),

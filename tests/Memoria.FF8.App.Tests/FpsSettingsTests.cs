@@ -25,6 +25,46 @@ public sealed class FpsSettingsTests
     }
 
     [Fact]
+    public void Menu_limit_changes_from_90_to_120_and_survives_reload()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            UiPreferences preferences = new() { MenuFps = 90 };
+            MenuData data = new();
+            data.Settings["Menu FPS"] = "90";
+            data.SupportedActions.Add("config:Menu FPS");
+            MenuController menus = new(() => data, action =>
+            {
+                preferences = preferences.WithInstallationSetting(action.SubjectId, action.Value, activeGame: true);
+                preferences.Save(path);
+                data.Settings[action.SubjectId] = action.Value;
+            });
+
+            menus.Open("config-frame-limits");
+            menus.Navigate(MenuInput.Right);
+
+            Assert.True(menus.IsOpen);
+            Assert.Equal(120, preferences.MenuFps);
+            Assert.Equal(120, PresentationTiming.FrameLimit(preferences, menu: true, battle: false));
+            Assert.Equal(120, UiPreferences.Load(path).MenuFps);
+
+            MenuSetting setting = Assert.Single(MenuSettings.Definitions, entry => entry.Id == "Menu FPS");
+            foreach (string value in setting.Values)
+            {
+                UiPreferences changed = preferences.WithSetting(setting.Id, value);
+                changed.Save(path);
+                Assert.Equal(changed.MenuFps, UiPreferences.Load(path).MenuFps);
+            }
+            Assert.Throws<ArgumentException>(() => preferences.WithSetting(setting.Id, "119"));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Frame_counter_is_owned_by_graphics_and_immediately_updates_the_host()
     {
         UiPreferences preferences = new();

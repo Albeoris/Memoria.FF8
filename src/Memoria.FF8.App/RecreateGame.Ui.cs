@@ -363,6 +363,25 @@ internal sealed partial class RecreateGame
 
     private void ApplyLiveMenuAction(MenuAction action)
     {
+        try
+        {
+            ApplyLiveMenuActionCore(action);
+        }
+        catch (Exception exception) when (action.Kind == "config" && exception is not OperationCanceledException)
+        {
+            reportBreadcrumbs.Add("settings", action.SubjectId);
+            CaptureErrorIncident(exception, "game settings", force: true);
+            error = $"Could not apply the setting: {action.SubjectId}.";
+            ErrorReporter.SuppressHeldPointer(physicalInput.ReadMouse());
+            gameMenus?.Close();
+            keyboard.SuppressHeldUiInput();
+            drainUiButtons = true;
+            Console.Error.WriteLine(exception);
+        }
+    }
+
+    private void ApplyLiveMenuActionCore(MenuAction action)
+    {
         if (newGamePlusDraft is not null && action.Kind == "config")
         {
             if (action.SubjectId is "Shared magic stock" or "Infinite magic" or "Chocobo World")
@@ -1051,7 +1070,7 @@ internal sealed partial class RecreateGame
 
     private bool CompleteNativeNormalMenu(bool wasPresented)
     {
-        if (!wasPresented || gameMenus!.IsOpen || saveMenu.IsOpen || !IsNativeGridMenuActive)
+        if (!wasPresented || ErrorReportOwnsInput || gameMenus!.IsOpen || saveMenu.IsOpen || !IsNativeGridMenuActive)
         {
             return false;
         }
