@@ -4,6 +4,8 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7FieldHost
 {
+    private bool IsOpeningField => fieldId == 116;
+
     private Func<int, Ff7NativeSoundDescription>? nativeSoundDescription;
     public Func<int, int, bool>? NativeSoundLoopAlreadyPlaying { get; set; }
     public Action<TimeSpan, bool>? NativeSoundClockAdvanced { get; set; }
@@ -123,6 +125,22 @@ public sealed partial class Ff7FieldHost
         }
     }
 
+    internal void AdvanceFieldMusic()
+    {
+        if (IsOpeningField && Process.Movie is { Frame: 1760 })
+        {
+            // NG-021: The opening field loop starts track 2 and records its native request.
+            PlayNativeMusic(2);
+            Process = Process with { NativeMusicRequest = 2 };
+        }
+    }
+
+    private void RecordOpeningFieldMusicRequest(int track, FieldMusicCommand? music = null)
+    {
+        // NG-141: The native opening field records script requests without dispatching them to audio.
+        Process = Process with { NativeMusicRequest = track, NativeMusicTrack = Process.NativeMusicTrack ?? ReadNativeMusicPlaybackTrack(), Music = music ?? Process.Music };
+    }
+
     private void ApplyMusic(FieldMusicCommand music)
     {
         if (music.Operation == FieldMusicOperation.Lock)
@@ -150,6 +168,11 @@ public sealed partial class Ff7FieldHost
             Process = Process with { NextBattleMusicTrack = music.Track };
             return;
         }
+        if (IsOpeningField)
+        {
+            RecordOpeningFieldMusicRequest(ResolveNativeMusicTrack(music.Track), music);
+            return;
+        }
         int current = ReadNativeMusicPlaybackTrack();
         int target = music.Operation == FieldMusicOperation.SwapSaved ? Process.SavedNativeMusicTrack ?? (Process.SavedMusicTrack < 0 ? 0 : ResolveNativeMusicTrack(Process.SavedMusicTrack)) : ResolveNativeMusicTrack(music.Track);
         Process = music.Operation switch
@@ -168,6 +191,21 @@ public sealed partial class Ff7FieldHost
         {
             Process = Process with { NativeMusicTrack = current };
         }
+    }
+
+    private void ApplyMusicChange(FieldMusicChangeCommand change)
+    {
+        if (Process.MusicLock != 0)
+        {
+            return;
+        }
+        int track = ResolveNativeMusicTrack(change.Track);
+        if (IsOpeningField)
+        {
+            RecordOpeningFieldMusicRequest(track);
+            return;
+        }
+        ApplyAudio(new(change.Operation, track, change.Parameter0, change.Parameter1));
     }
 
     private void ApplyAudio(FieldAudioCommand audio)

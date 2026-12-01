@@ -307,7 +307,7 @@ public sealed partial class Ff7Session : IDisposable
             }
             Ff7NativeClock.PublishField(Clock, Machine.Variables);
             ResumeEncounter();
-            AdvanceAudio();
+            Host.AdvanceFieldMusic();
             DispatchLineScripts();
             tickContinuation = new(Machine.Input);
         }
