@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -11,6 +12,8 @@ public sealed class TripleTriadCatalogTests
     {
         string gameDirectory = GameDirectory();
         TripleTriadCatalog catalog = TripleTriadCatalog.Load(gameDirectory);
+        using var source = GameDataSourceFactory.Open(gameDirectory);
+        Assert.Equal(catalog.Cards.ToArray(), TripleTriadCatalog.ReadOriginalCards(GameDataResources.ReadNativeMemory(new ResourceService(source))).ToArray());
         Assert.Equal(110, catalog.Cards.Length);
         Assert.Equal(110, catalog.Names.Distinct().Count());
         Assert.Equal("7110DEBAA131165397435EA21EF51E52AE41FD6BAF8C450F4B2878F4566FE00A", Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', catalog.Names)))));

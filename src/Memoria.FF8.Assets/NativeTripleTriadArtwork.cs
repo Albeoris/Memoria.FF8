@@ -15,10 +15,10 @@ public sealed class NativeTripleTriadArtwork
     private readonly PixelImage[] outcomes;
     private readonly PixelImage[] captures;
 
-    private NativeTripleTriadArtwork(PixelImage[] elements, PixelImage[] fronts, PixelImage[] outcomes, PixelImage[] captures, PixelImage back, PixelImage background, PixelImage boardBackground, Func<int, PixelImage, PixelImage>? resolveFront = null)
+    private NativeTripleTriadArtwork(PixelImage[] elements, Lazy<PixelImage>[] fronts, PixelImage[] outcomes, PixelImage[] captures, PixelImage back, PixelImage background, PixelImage boardBackground)
     {
         this.elements = elements;
-        this.fronts = fronts.Select((front, id) => new Lazy<PixelImage>(() => resolveFront?.Invoke(id, front) ?? front)).ToArray();
+        this.fronts = fronts;
         this.outcomes = outcomes;
         this.captures = captures;
         Back = back;
@@ -72,19 +72,17 @@ public sealed class NativeTripleTriadArtwork
         using IResourceSource? ownedSource = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
         ResourceService active = resources ?? new ResourceService(ownedSource!);
         IResourceSource source = ownedSource ?? active.GetSource<IResourceSource>() ?? throw new NotSupportedException("Card artwork requires its resource source.");
-        NativeTripleTriadArtwork original = Read(GameDataResources.ReadNativeMemory(active));
-        PixelImage back = NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.Back, subresource: "back", resources: resources);
-        PixelImage[] elements = Enumerable.Range(0, original.elements.Length).Select(id => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.elements[id], subresource: $"element/{id}", resources: resources)).ToArray();
-        PixelImage[] outcomes = Enumerable.Range(0, original.outcomes.Length).Select(id => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.outcomes[id], subresource: $"outcome/{id}", resources: resources)).ToArray();
-        PixelImage[] captures = Enumerable.Range(0, original.captures.Length).Select(id => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.captures[id], subresource: $"capture/{id}", resources: resources)).ToArray();
-        PixelImage background = NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.Background, subresource: "background", resources: resources);
-        PixelImage boardBackground = NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original.BoardBackground, subresource: "board-background", resources: resources);
-        return new NativeTripleTriadArtwork(elements, Enumerable.Range(0, CardArtwork.CardCount).Select(original.GetFront).ToArray(), outcomes, captures, back, background, boardBackground, (id, front) =>
+        return Read(GameDataResources.ReadNativeMemory(active), (subresource, original) => NativeArtworkTexture.Resolve(source, new ResourceKey("cards/cards"), original, subresource: subresource, resources: resources), CreateFrontResolver(gameDirectory, resources));
+    }
+
+    private static Func<int, PixelImage, PixelImage> CreateFrontResolver(string gameDirectory, ResourceService? resources)
+    {
+        return (id, original) =>
         {
             using IResourceSource? ownedSource = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
             IResourceSource activeSource = ownedSource ?? resources!.GetSource<IResourceSource>() ?? throw new NotSupportedException("Card artwork requires its resource source.");
-            return NativeArtworkTexture.Resolve(activeSource, new ResourceKey("cards/cards"), front, subresource: $"front/{id}", resources: resources);
-        });
+            return NativeArtworkTexture.Resolve(activeSource, new ResourceKey("cards/cards"), original, subresource: $"front/{id}", resources: resources);
+        };
     }
 
     /// <summary>Loads only the hidden-card back, without preparing a complete Triple Triad match.</summary>
@@ -110,6 +108,11 @@ public sealed class NativeTripleTriadArtwork
 
     public static NativeTripleTriadArtwork Read(IGameNativeMemorySource memory)
     {
+        return Read(memory, null, null);
+    }
+
+    private static NativeTripleTriadArtwork Read(IGameNativeMemorySource memory, Func<string, PixelImage, PixelImage>? resolve, Func<int, PixelImage, PixelImage>? resolveFront)
+    {
         RequireSupportedMemory(memory);
         // Native 5343xx loads B96A90 via 539450. 53A100 draws each element with tpage 0xC,
         // UV (index%4*64,(index/4+1)*16), CLUT (x0,y225+index); the CLUT is 48 words wide.
@@ -129,11 +132,6 @@ public sealed class NativeTripleTriadArtwork
         // Native 53A428..53A4BA uses a separate 128-color half-row CLUT for each card.
         // Its keyed background differs from the opaque inventory-menu mcXX.TEX artwork.
         TimImage cards = ReadCards(memory);
-        PixelImage[] fronts = new PixelImage[CardArtwork.CardCount];
-        for (int cardId = 0; cardId < fronts.Length; cardId++)
-        {
-            fronts[cardId] = CropIndexed(cards, (cardId >> 3) * 128 + (cardId % 2) * 64, ((cardId >> 1) & 3) * 64, 64, 64, (cardId >> 1) * 256 + (cardId % 2) * 128);
-        }
         // Native 53A590: tpage 0x9D, UV (0,192)..(63,255), CLUT 0x3FF0.
         PixelImage back = ReadBack(cards);
         // Native 536C80 queues C4AB58 through 539410 as a raw framebuffer image.
@@ -141,7 +139,33 @@ public sealed class NativeTripleTriadArtwork
         PixelImage background = ReadFramebuffer(memory.Read(0xC4AB58, 384 * 224 * 2));
         // Native 5370E0 queues C20B44 through the same framebuffer drawing contract.
         PixelImage boardBackground = ReadFramebuffer(memory.Read(0xC20B44, 384 * 224 * 2));
-        return new NativeTripleTriadArtwork(elements, fronts, outcomes, captures, back, background, boardBackground);
+        if (resolve is not null)
+        {
+            back = resolve("back", back);
+            ResolveAll("element", elements);
+            ResolveAll("outcome", outcomes);
+            ResolveAll("capture", captures);
+            background = resolve("background", background);
+            boardBackground = resolve("board-background", boardBackground);
+        }
+        return new NativeTripleTriadArtwork(elements, CreateFronts(cards, resolveFront), outcomes, captures, back, background, boardBackground);
+
+        void ResolveAll(string group, PixelImage[] images)
+        {
+            for (int id = 0; id < images.Length; id++)
+            {
+                images[id] = resolve!($"{group}/{id}", images[id]);
+            }
+        }
+    }
+
+    private static Lazy<PixelImage>[] CreateFronts(TimImage cards, Func<int, PixelImage, PixelImage>? resolveFront)
+    {
+        return Enumerable.Range(0, CardArtwork.CardCount).Select(cardId => new Lazy<PixelImage>(() =>
+        {
+            PixelImage original = CropIndexed(cards, (cardId >> 3) * 128 + (cardId % 2) * 64, ((cardId >> 1) & 3) * 64, 64, 64, (cardId >> 1) * 256 + (cardId % 2) * 128);
+            return resolveFront?.Invoke(cardId, original) ?? original;
+        })).ToArray();
     }
 
     private static void RequireSupportedMemory(IGameNativeMemorySource memory)
@@ -155,7 +179,7 @@ public sealed class NativeTripleTriadArtwork
     private static TimImage ReadCards(IGameNativeMemorySource memory)
     {
         TimImage cards = ReadTim(memory, 0xBA9B10, 487456);
-        if (cards.PixelWidth != 1792 || cards.Height != 256 || cards.Clut is not { Width: 256, Height: 56 })
+        if (cards.PixelMode != TimPixelMode.Indexed8 || !cards.CanDecode || cards.PixelWidth != 1792 || cards.Height != 256 || cards.Clut is not { Width: 256, Height: 56 })
         {
             throw new InvalidDataException("Native Triple Triad card texture has unexpected dimensions.");
         }

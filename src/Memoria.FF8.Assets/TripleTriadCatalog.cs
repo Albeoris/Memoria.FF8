@@ -96,13 +96,16 @@ public sealed class TripleTriadCatalog
         return Read(new NativeExecutableMemory(executable), refinementData: refinementData, language: FF8TextLanguage.EN);
     }
 
+    /// <summary>Reads original card ranks and elements for artwork without loading names, AI or Card Mod resources.</summary>
+    public static ImmutableArray<TripleTriadCard> ReadOriginalCards(IGameNativeMemorySource memory)
+    {
+        RequireOriginalMemory(memory);
+        return ReadCards(ReadCardRows(memory));
+    }
+
     public static TripleTriadCatalog Read(IGameNativeMemorySource memory, byte[]? nameData = null, byte[]? refinementData = null, FF8TextLanguage? language = null)
     {
-        ArgumentNullException.ThrowIfNull(memory);
-        if (!NativeFieldRuntimeProfile.IsSupportedImage(memory.SourceHash))
-        {
-            throw new NotSupportedException("Triple Triad definitions require authenticated native data.");
-        }
+        RequireOriginalMemory(memory);
         nameData ??= memory.Read(NameTableAddress, NativeNameTableLength);
         // Native 534AD0 selectors 2..6 read the eight-byte rows at B96508.
         // 4EF750 draws selectors 2..5 at B88A68's top/bottom/left/right coordinates.
@@ -113,21 +116,13 @@ public sealed class TripleTriadCatalog
         }
         FF8TextLanguage selectedLanguage = language ?? throw new InvalidOperationException("Card text decoding requires its native language.");
         FF8Encoding encoding = selectedLanguage == FF8TextLanguage.JP ? FF8Encoding.CreateJapanese(selectedLanguage) : FF8Encoding.CreateEuropean(selectedLanguage);
-        // The match uses a second byte-identical card table at C74D00; byte5
-        // is the native reward-selection priority consumed by 535800/53ADF0.
-        byte[] ranks = memory.Read(RankTableAddress, CardCount * 8);
-        if (!ranks.AsSpan().SequenceEqual(memory.Read(0xC74D00, CardCount * 8)))
-        {
-            throw new InvalidDataException("Original menu and match card definition tables disagree.");
-        }
-        ImmutableArray<TripleTriadCard>.Builder cards = ImmutableArray.CreateBuilder<TripleTriadCard>(CardCount);
+        byte[] ranks = ReadCardRows(memory);
+        ImmutableArray<TripleTriadCard> cards = ReadCards(ranks);
         ImmutableArray<string>.Builder names = ImmutableArray.CreateBuilder<string>(CardCount);
         ImmutableArray<byte>.Builder priorities = ImmutableArray.CreateBuilder<byte>(CardCount);
         for (int id = 0; id < CardCount; id++)
         {
-            ReadOnlySpan<byte> row = ranks.AsSpan(id * 8, 8);
-            cards.Add(ReadCard(id, row));
-            priorities.Add(row[5]);
+            priorities.Add(ranks[id * 8 + 5]);
             int relative = BinaryPrimitives.ReadUInt16LittleEndian(nameData.AsSpan(2 + id * 2));
             if (relative < 2 + CardCount * 2 || relative >= nameData.Length)
             {
@@ -148,7 +143,38 @@ public sealed class TripleTriadCatalog
             profiles.Add(new TripleTriadNativeAiWeights(BinaryPrimitives.ReadInt32LittleEndian(row), BinaryPrimitives.ReadInt32LittleEndian(row[4..]), BinaryPrimitives.ReadInt32LittleEndian(row[8..]), BinaryPrimitives.ReadInt32LittleEndian(row[12..]), BinaryPrimitives.ReadInt32LittleEndian(row[16..])));
         }
         TripleTriadNativeAiParameters ai = new(memory.Read(0xC75BAF, 73).ToImmutableArray(), profiles.MoveToImmutable());
-        return new TripleTriadCatalog(cards.MoveToImmutable(), names.MoveToImmutable(), priorities.MoveToImmutable(), ai, refinementData is null ? [] : ReadRefinements(refinementData));
+        return new TripleTriadCatalog(cards, names.MoveToImmutable(), priorities.MoveToImmutable(), ai, refinementData is null ? [] : ReadRefinements(refinementData));
+    }
+
+    private static void RequireOriginalMemory(IGameNativeMemorySource memory)
+    {
+        ArgumentNullException.ThrowIfNull(memory);
+        if (!NativeFieldRuntimeProfile.IsSupportedImage(memory.SourceHash))
+        {
+            throw new NotSupportedException("Triple Triad definitions require authenticated native data.");
+        }
+    }
+
+    private static byte[] ReadCardRows(IGameNativeMemorySource memory)
+    {
+        // The match uses a second byte-identical card table at C74D00; byte5
+        // is the native reward-selection priority consumed by 535800/53ADF0.
+        byte[] ranks = memory.Read(RankTableAddress, CardCount * 8);
+        if (!ranks.AsSpan().SequenceEqual(memory.Read(0xC74D00, CardCount * 8)))
+        {
+            throw new InvalidDataException("Original menu and match card definition tables disagree.");
+        }
+        return ranks;
+    }
+
+    private static ImmutableArray<TripleTriadCard> ReadCards(byte[] ranks)
+    {
+        ImmutableArray<TripleTriadCard>.Builder cards = ImmutableArray.CreateBuilder<TripleTriadCard>(CardCount);
+        for (int id = 0; id < CardCount; id++)
+        {
+            cards.Add(ReadCard(id, ranks.AsSpan(id * 8, 8)));
+        }
+        return cards.MoveToImmutable();
     }
 
     internal static TripleTriadCard ReadCard(int id, ReadOnlySpan<byte> row)

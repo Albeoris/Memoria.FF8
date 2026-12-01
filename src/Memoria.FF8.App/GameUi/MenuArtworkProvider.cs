@@ -4,6 +4,7 @@ using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Memoria.FF8.Resources;
+using System.Collections.Immutable;
 
 namespace Memoria.FF8.GameUi;
 
@@ -16,7 +17,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private NativeMagazineArtwork? magazines;
     private NativeTripleTriadArtwork? tripleTriad;
     private PixelImage? cardBack;
-    private TripleTriadCatalog? cardDefinitions;
+    private ImmutableArray<TripleTriadCard> cardDefinitions;
     private CardFaceComposer? cardComposer;
     private string? cardFontFamily;
     private PixelImage? silverCrest;
@@ -159,8 +160,13 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
                 return image;
             }
             tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources);
-            cardDefinitions ??= TripleTriadCatalog.Load(gameDirectory);
-            var card = cardDefinitions.Cards[cardId];
+            if (cardDefinitions.IsDefault)
+            {
+                using IResourceSource? source = resources is null ? GameDataSourceFactory.Open(gameDirectory) : null;
+                ResourceService active = resources ?? new ResourceService(source!);
+                cardDefinitions = TripleTriadCatalog.ReadOriginalCards(GameDataResources.ReadNativeMemory(active));
+            }
+            TripleTriadCard card = cardDefinitions[cardId];
             PixelImage? element = card.Element == TripleTriadElement.None ? null : tripleTriad.GetElement(card.Element);
             PixelImage front = tripleTriad.GetFront(cardId);
             image = cardComposer!.Compose(front, card, owner, element, modifier);

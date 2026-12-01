@@ -74,13 +74,16 @@ public sealed class NativeTripleTriadArtworkTests
             Assert.Same(image, artwork.GetElement(element));
         }
         HashSet<string> fronts = [];
+        using IncrementalHash allFronts = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         for (int cardId = 0; cardId < CardArtwork.CardCount; cardId++)
         {
             PixelImage front = artwork.GetFront(cardId);
             Assert.Equal(64, front.Width);
             Assert.Equal(64, front.Height);
             Assert.True(fronts.Add(Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(front.Pixels.AsSpan())))));
+            allFronts.AppendData(MemoryMarshal.AsBytes(front.Pixels.AsSpan()));
         }
+        Assert.Equal("23A780485758A93A25826B27B2975F5356E3A81F6D0B5F02B29D29FAD53DBA09", Convert.ToHexString(allFronts.GetHashAndReset()));
         PixelImage geezard = artwork.GetFront(0);
         Assert.Equal(1753, geezard.Pixels.Count(pixel => pixel.A == 0));
         Assert.Equal("C926A7B340C6F23CC595AA59508A299C0CAE5FB144DC44FB895B0F61F1176A06", Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(geezard.Pixels.AsSpan()))));
