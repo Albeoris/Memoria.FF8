@@ -14,6 +14,7 @@ internal sealed partial class Ff7Scene
     private MenuController? playerMenu;
     private Ff7KernelTextResources? menuText;
     private readonly Dictionary<int, int> menuPortraits = [];
+    private MonoGameUiCanvas? nativePortraitCanvas;
     private Action<ControlsProfile>? writeSharedControls;
     private bool menuPointerPressed;
     private int? menuWheelPosition;
@@ -129,13 +130,29 @@ internal sealed partial class Ff7Scene
         {
             return new(UiImageKind.CharacterPortrait, identity.PortraitCharacter);
         }
-        if (!menuPortraits.TryGetValue(identity.PortraitCharacter, out int id))
+        return NativeMenuPortrait(identity.PortraitCharacter);
+    }
+
+    private UiImageSource NativeMenuPortrait(int characterId)
+    {
+        if (!ReferenceEquals(nativePortraitCanvas, dialogueCanvas))
         {
-            Ff7MenuPortrait portrait = Ff7MenuPortrait.Decode(Ff7MenuResources.LoadPortraits(installation).GetPortrait(identity.PortraitCharacter));
-            Color[] colors = portrait.Pixels.ToArray().Select(value => Color.FromNonPremultiplied((byte)(value >> 16), (byte)(value >> 8), (byte)value, (byte)(value >> 24))).ToArray();
+            ReleaseNativeMenuPortraits();
+            nativePortraitCanvas = dialogueCanvas;
+        }
+        if (!menuPortraits.TryGetValue(characterId, out int id))
+        {
+            Ff7MenuPortrait portrait = installation.GetMenuPortrait(characterId);
+            ReadOnlySpan<uint> pixels = portrait.Pixels.Span;
+            Color[] colors = new Color[pixels.Length];
+            for (int index = 0; index < colors.Length; index++)
+            {
+                uint value = pixels[index];
+                colors[index] = Color.FromNonPremultiplied((byte)(value >> 16), (byte)(value >> 8), (byte)value, (byte)(value >> 24));
+            }
             id = Interlocked.Increment(ref nextNamingPortrait);
-            dialogueCanvas!.RegisterHostImage(id, UploadTexture(portrait.Width, portrait.Height, colors));
-            menuPortraits.Add(identity.PortraitCharacter, id);
+            nativePortraitCanvas!.RegisterHostImage(id, UploadTexture(portrait.Width, portrait.Height, colors));
+            menuPortraits.Add(characterId, id);
         }
         return new(UiImageKind.HostArtwork, id);
     }
@@ -435,10 +452,16 @@ internal sealed partial class Ff7Scene
         guestMenuCatalog = null;
         pendingPlayerMenuRequest = false;
         playerMenuClockChanged = false;
+        ReleaseNativeMenuPortraits();
+    }
+
+    private void ReleaseNativeMenuPortraits()
+    {
         foreach (int id in menuPortraits.Values)
         {
-            dialogueCanvas?.UnregisterHostImage(id);
+            nativePortraitCanvas!.UnregisterHostImage(id);
         }
         menuPortraits.Clear();
+        nativePortraitCanvas = null;
     }
 }

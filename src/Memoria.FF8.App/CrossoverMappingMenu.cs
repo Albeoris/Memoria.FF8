@@ -55,9 +55,8 @@ internal sealed class CrossoverMappingMenu : IDisposable
 
     public CrossoverMappingMenu(GraphicsDevice device, Ff7Installation installation, string ff8Directory, IEnumerable<CharacterAppearanceMapping> mappings, KeyboardState keys, MouseState mouse, SystemTextRenderer text, MonoGameUiCanvas canvas, Func<UiTheme> theme, SessionGame destinationGame, NativeCharacterVital[]? combatRecords, bool extendedRosterEnabled, Func<float>? textScale = null, Func<string, string, string>? localize = null)
     {
-        Ff7MenuResources menu = Ff7MenuResources.LoadPortraits(installation);
         NativeMenuArtwork artwork = NativeMenuArtwork.Load(ff8Directory);
-        storyPortraits = Enumerable.Range(0, StoryNames.Length).Select(id => Texture(device, Ff7MenuPortrait.Decode(menu.GetPortrait(id)))).ToArray();
+        storyPortraits = Enumerable.Range(0, StoryNames.Length).Select(id => Texture(device, installation.GetMenuPortrait(id))).ToArray();
         appearancePortraits = Enumerable.Range(0, AppearanceNames.Length).Select(id => Texture(device, artwork.GetCharacterPortrait(id))).ToArray();
         this.text = text;
         this.canvas = canvas;

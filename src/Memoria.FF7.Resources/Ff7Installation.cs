@@ -36,6 +36,7 @@ public sealed class Ff7Installation
 {
     private readonly Lazy<Ff7PcExecutableImage> pcExecutableImage;
     private readonly Lazy<Ff7KernelTextCatalog> kernelText;
+    private readonly Lazy<Lazy<Ff7MenuPortrait>[]> menuPortraits;
 
     private Ff7Installation(string root, string data, string language, Ff7InstallationLayout layout, List<Ff7ResourceLocation> resources)
     {
@@ -46,6 +47,7 @@ public sealed class Ff7Installation
         Resources = resources.AsReadOnly();
         pcExecutableImage = new(() => Ff7PcExecutableImage.Load(RootDirectory));
         kernelText = new(() => new(GetRequired(Ff7ResourceRole.Kernel2).Path));
+        menuPortraits = new(() => Ff7MenuResources.PreparePortraits(this));
     }
 
     public string RootDirectory { get; }
@@ -55,6 +57,13 @@ public sealed class Ff7Installation
     public IReadOnlyList<Ff7ResourceLocation> Resources { get; }
     internal Ff7PcExecutableImage PcExecutableImage => pcExecutableImage.Value;
     public Ff7KernelTextCatalog KernelText => kernelText.Value;
+
+    /// <summary>Returns the original portrait pixels from this installation's menu resource generation.</summary>
+    public Ff7MenuPortrait GetMenuPortrait(int characterId)
+    {
+        Ff7MenuResources.ValidatePortraitId(characterId);
+        return menuPortraits.Value[characterId].Value;
+    }
 
     public Ff7ResourceLocation GetRequired(Ff7ResourceRole role)
     {

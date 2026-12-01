@@ -8,11 +8,27 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
 
     public PcTexture GetPortrait(int characterId)
     {
+        ValidatePortraitId(characterId);
+        string name = PortraitNames[characterId];
+        return Textures.TryGetValue(name, out PcTexture? texture) ? texture : throw MissingPortrait(name);
+    }
+
+    internal static void ValidatePortraitId(int characterId)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(characterId);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(characterId, PortraitNames.Length);
-        string name = PortraitNames[characterId];
-        return Textures.TryGetValue(name, out PcTexture? texture) ? texture : throw new InvalidDataException($"FF7 menu portrait '{name}' is absent.");
     }
+
+    internal static Lazy<Ff7MenuPortrait>[] PreparePortraits(Ff7Installation installation)
+    {
+        // A single archive selection keeps the portrait set consistent if the file is replaced.
+        Dictionary<string, byte[]> source = LoadTextures(installation, portraitsOnly: true, static bytes => bytes);
+        return PortraitNames.Select(name => PreparePortrait(name, source.GetValueOrDefault(name))).ToArray();
+    }
+
+    private static Lazy<Ff7MenuPortrait> PreparePortrait(string name, byte[]? bytes) => new(() => Ff7MenuPortrait.Decode(PcTexture.Read(bytes ?? throw MissingPortrait(name))));
+
+    private static InvalidDataException MissingPortrait(string name) => new($"FF7 menu portrait '{name}' is absent.");
 
     public PcTexture GetRequiredTexture(string memberName)
     {
@@ -31,15 +47,25 @@ public sealed record Ff7MenuResources(IReadOnlyDictionary<string, PcTexture> Tex
 
     private static Ff7MenuResources Load(Ff7Installation installation, bool portraitsOnly)
     {
+        Dictionary<string, PcTexture> textures = LoadTextures(installation, portraitsOnly, static bytes => PcTexture.Read(bytes));
+        return new Ff7MenuResources(new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
+    }
+
+    private static Dictionary<string, T> LoadTextures<T>(Ff7Installation installation, bool portraitsOnly, Func<byte[], T> select)
+    {
         using LgpArchive archive = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MenuArchive).Path);
-        Dictionary<string, PcTexture> textures = new(StringComparer.OrdinalIgnoreCase);
-        foreach (LgpEntry entry in archive.Entries.Where(entry => entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) && (!portraitsOnly || PortraitNames.Contains(entry.FullPath, StringComparer.OrdinalIgnoreCase))))
+        Dictionary<string, T> textures = new(StringComparer.OrdinalIgnoreCase);
+        foreach (LgpEntry entry in archive.Entries)
         {
-            if (!textures.TryAdd(entry.FullPath, PcTexture.Read(archive.ReadEntry(entry))))
+            if (!entry.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) || portraitsOnly && !PortraitNames.Contains(entry.FullPath, StringComparer.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (!textures.TryAdd(entry.FullPath, select(archive.ReadEntry(entry))))
             {
                 throw new InvalidDataException($"FF7 menu texture '{entry.FullPath}' is ambiguous.");
             }
         }
-        return new Ff7MenuResources(new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
+        return textures;
     }
 }
