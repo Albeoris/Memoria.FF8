@@ -64,6 +64,35 @@ public sealed class ResourceReaderTests
     }
 
     [Fact]
+    public void LgpFixedNamesPreserveAsciiPaddingHeaderChecksAndDuplicateOrder()
+    {
+        using MemoryStream source = BuildArchive();
+        byte[] bytes = source.ToArray();
+        const int conflictTable = 16 + 3 * 27 + 3600 + 2 + 2;
+        for (int index = 0; index < 3; index++)
+        {
+            int row = 16 + index * 27;
+            int header = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(row + 20));
+            "f?le  \0unused"u8.CopyTo(bytes.AsSpan(row));
+            "F!LE \0ignored"u8.CopyTo(bytes.AsSpan(header));
+            bytes[header + 1] = 0xff;
+        }
+        "ONE/  \0unused"u8.CopyTo(bytes.AsSpan(conflictTable + 130));
+        using (LgpArchive archive = new(new MemoryStream(bytes)))
+        {
+            IReadOnlyList<LgpEntry> matches = archive.Find("ONE\\F?LE");
+            Assert.Equal(new[] { 0, 1, 2 }, matches.Select(entry => entry.Index));
+            Assert.All(matches, entry => Assert.Equal("f?le", entry.Name));
+            Assert.Same(matches, archive.Find("one/f?le"));
+        }
+
+        int firstHeader = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(36));
+        bytes[firstHeader + 1] = (byte)'x';
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() => new LgpArchive(new MemoryStream(bytes)));
+        Assert.Equal("LGP member 0 name or length is invalid.", failure.Message);
+    }
+
+    [Fact]
     public void AnimationFrameCountValidatesTheSameDimensionsWithoutReadingThePayload()
     {
         byte[] clip = new byte[PcFieldAnimation.HeaderSize + 48];

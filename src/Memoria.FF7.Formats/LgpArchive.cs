@@ -127,13 +127,41 @@ public sealed class LgpArchive : IDisposable
 
     private sealed class DirectoryCatalog(IReadOnlyList<LgpEntry> entries)
     {
-        private readonly Lazy<Dictionary<string, IReadOnlyList<LgpEntry>>> byPath = new(() => entries
-            .GroupBy(entry => entry.FullPath, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(group => group.Key, group => (IReadOnlyList<LgpEntry>)Array.AsReadOnly(group.ToArray()), StringComparer.OrdinalIgnoreCase));
+        private readonly Lazy<Dictionary<string, IReadOnlyList<LgpEntry>>> byPath = new(() => IndexPaths(entries));
 
         internal IReadOnlyList<LgpEntry> Entries { get; } = entries;
 
         internal IReadOnlyList<LgpEntry> Find(string path) => byPath.Value.TryGetValue(path, out IReadOnlyList<LgpEntry>? matches) ? matches : NoEntries;
+
+        private static Dictionary<string, IReadOnlyList<LgpEntry>> IndexPaths(IReadOnlyList<LgpEntry> entries)
+        {
+            Dictionary<string, IReadOnlyList<LgpEntry>> paths = new(StringComparer.OrdinalIgnoreCase);
+            List<(string Path, List<LgpEntry> Entries)> duplicates = [];
+            foreach (LgpEntry entry in entries)
+            {
+                string path = entry.FullPath;
+                ref IReadOnlyList<LgpEntry>? matches = ref CollectionsMarshal.GetValueRefOrAddDefault(paths, path, out _);
+                if (matches is null)
+                {
+                    matches = Array.AsReadOnly(new[] { entry });
+                }
+                else if (matches is List<LgpEntry> multiple)
+                {
+                    multiple.Add(entry);
+                }
+                else
+                {
+                    List<LgpEntry> group = [matches[0], entry];
+                    matches = group;
+                    duplicates.Add((path, group));
+                }
+            }
+            foreach (var duplicate in duplicates)
+            {
+                paths[duplicate.Path] = duplicate.Entries.AsReadOnly();
+            }
+            return paths;
+        }
     }
 
     public byte[] ReadEntry(LgpEntry entry, int maximumBytes = 64 * 1024 * 1024)
@@ -201,7 +229,8 @@ public sealed class LgpArchive : IDisposable
         using BinaryReader reader = new(source, Encoding.ASCII, true);
         try
         {
-            if (reader.ReadUInt16() != 0 || ReadName(reader, 10) != "SQUARESOFT")
+            Span<byte> nameBuffer = stackalloc byte[128];
+            if (reader.ReadUInt16() != 0 || !ReadNameBytes(reader, nameBuffer[..10]).SequenceEqual("SQUARESOFT"u8))
             {
                 throw new InvalidDataException("Invalid FF7 LGP signature.");
             }
@@ -210,51 +239,53 @@ public sealed class LgpArchive : IDisposable
             {
                 throw new InvalidDataException("LGP directory count exceeds the input or configured limit.");
             }
-            LgpEntry[] entries = new LgpEntry[(int)count];
-            for (int i = 0; i < entries.Length; i++)
+            DirectoryRow[] rows = new DirectoryRow[(int)count];
+            for (int i = 0; i < rows.Length; i++)
             {
-                string name = ReadName(reader, 20);
+                string name = Encoding.ASCII.GetString(ReadNameBytes(reader, nameBuffer[..20]));
                 long offset = reader.ReadUInt32();
                 byte check = reader.ReadByte();
                 ushort conflict = reader.ReadUInt16();
-                entries[i] = new LgpEntry(i, name, "", offset, 0, check, conflict);
+                rows[i] = new(name, offset, check, conflict);
             }
             source.Seek(3600, SeekOrigin.Current);
             ushort groups = reader.ReadUInt16();
-            HashSet<int> assignedPaths = new();
             for (int group = 1; group <= groups; group++)
             {
                 ushort conflicts = reader.ReadUInt16();
                 for (int i = 0; i < conflicts; i++)
                 {
-                    string path = ReadName(reader, 128).Replace('\\', '/').TrimEnd('/');
+                    string path = Encoding.ASCII.GetString(ReadNameBytes(reader, nameBuffer)).Replace('\\', '/').TrimEnd('/');
                     ushort index = reader.ReadUInt16();
-                    if (index >= entries.Length || entries[index].ConflictGroup != group || !assignedPaths.Add(index))
+                    if (index >= rows.Length || rows[index].ConflictGroup != group || rows[index].ConflictPath is not null)
                     {
                         throw new InvalidDataException("LGP conflict table references an invalid or repeated directory entry.");
                     }
-                    entries[index] = entries[index] with { ConflictPath = path };
+                    rows[index].ConflictPath = path;
                 }
             }
             long directoryEnd = source.Position;
-            foreach (LgpEntry entry in entries)
+            LgpEntry[] entries = new LgpEntry[rows.Length];
+            Span<char> headerName = stackalloc char[20];
+            for (int index = 0; index < rows.Length; index++)
             {
-                if (entry.ConflictGroup > groups || (entry.ConflictGroup != 0 && !assignedPaths.Contains(entry.Index)))
+                ref readonly DirectoryRow row = ref rows[index];
+                if (row.ConflictGroup > groups || row.ConflictGroup != 0 && row.ConflictPath is null)
                 {
-                    throw new InvalidDataException($"LGP member {entry.Index} has no matching conflict path.");
+                    throw new InvalidDataException($"LGP member {index} has no matching conflict path.");
                 }
-                if (entry.HeaderOffset < directoryEnd || entry.HeaderOffset + 24 > source.Length)
+                if (row.HeaderOffset < directoryEnd || row.HeaderOffset + 24 > source.Length)
                 {
-                    throw new InvalidDataException($"LGP member {entry.Index} header is outside the data area.");
+                    throw new InvalidDataException($"LGP member {index} header is outside the data area.");
                 }
-                source.Position = entry.HeaderOffset;
-                string storedName = ReadName(reader, 20);
+                source.Position = row.HeaderOffset;
+                int characters = Encoding.ASCII.GetChars(ReadNameBytes(reader, nameBuffer[..20]), headerName);
                 uint length = reader.ReadUInt32();
-                if (!StringComparer.OrdinalIgnoreCase.Equals(storedName, entry.Name) || length > int.MaxValue || entry.DataOffset + length > source.Length)
+                if (!row.Name.AsSpan().Equals(headerName[..characters], StringComparison.OrdinalIgnoreCase) || length > int.MaxValue || row.HeaderOffset + 24 + length > source.Length)
                 {
-                    throw new InvalidDataException($"LGP member {entry.Index} name or length is invalid.");
+                    throw new InvalidDataException($"LGP member {index} name or length is invalid.");
                 }
-                entries[entry.Index] = entry with { Length = (int)length };
+                entries[index] = new(index, row.Name, row.ConflictPath ?? "", row.HeaderOffset, (int)length, row.Check, row.ConflictGroup);
             }
             return Array.AsReadOnly(entries);
         }
@@ -264,14 +295,19 @@ public sealed class LgpArchive : IDisposable
         }
     }
 
-    private static string ReadName(BinaryReader reader, int length)
+    private struct DirectoryRow(string name, long headerOffset, byte check, ushort conflictGroup)
     {
-        byte[] bytes = reader.ReadBytes(length);
-        if (bytes.Length != length)
-        {
-            throw new EndOfStreamException();
-        }
-        int end = Array.IndexOf(bytes, (byte)0);
-        return Encoding.ASCII.GetString(bytes, 0, end < 0 ? length : end).TrimEnd(' ');
+        internal readonly string Name = name;
+        internal readonly long HeaderOffset = headerOffset;
+        internal readonly byte Check = check;
+        internal readonly ushort ConflictGroup = conflictGroup;
+        internal string? ConflictPath;
+    }
+
+    private static ReadOnlySpan<byte> ReadNameBytes(BinaryReader reader, Span<byte> bytes)
+    {
+        reader.BaseStream.ReadExactly(bytes);
+        int end = bytes.IndexOf((byte)0);
+        return (end < 0 ? bytes : bytes[..end]).TrimEnd((byte)' ');
     }
 }
