@@ -1,3 +1,4 @@
+using Albeoris.Games.FF8.Jsm.Core;
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Assets;
@@ -51,7 +52,7 @@ internal sealed partial class Ff7ModelAppearance
 
     internal static Ff7ModelAppearance CreateFieldCharacter(GameAssets assets, int character, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, bool worldModel = false)
     {
-        Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(profile => profile.Character == character);
+        Ff8FieldAnatomy anatomy = Ff8FieldAnatomy.Profiles.Single(profile => profile.Character == (CharacterId)character);
         string[] address = anatomy.Source.Split('/');
         ModelCatalogEntry entry = assets.GetFieldModelSource(address[1], int.Parse(address[2], System.Globalization.CultureInfo.InvariantCulture));
         if (entry.ModelLibraryResource != $"field/main_chr/{anatomy.Library}.mch")
@@ -80,7 +81,7 @@ internal sealed partial class Ff7ModelAppearance
             };
         }
         bool hasFootMeshes = sourceAnatomy.Feet.All(name => original.Hierarchy.Bones.Where(bone => bone.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Any(bone => original.Geometry.Any(part => part.BoneIndex == bone.Index && part.Polygon.Vertices.Count > 0)));
-        Ff7AppearanceCalibration calibration = CalibrateNeutralGeometry(target, descriptor, original, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], sourceAnatomy.Feet, sourceAnatomy.Hands, alignHandSides: !hasFootMeshes);
+        Ff7AppearanceCalibration calibration = CalibrateNeutralGeometry(target, descriptor, original, [anatomy.LeftLeg[^1], anatomy.RightLeg[^1]], anatomy.LeftArm[^1], anatomy.RightArm[^1], sourceAnatomy.Feet, sourceAnatomy.Hands, alignHandSides: !hasFootMeshes, targetForward: anatomy.Forward);
         if (!calibration.FirstHandIsLeft)
         {
             anatomy = anatomy with { LeftArm = anatomy.RightArm, RightArm = anatomy.LeftArm, LeftLeg = anatomy.RightLeg, RightLeg = anatomy.LeftLeg };

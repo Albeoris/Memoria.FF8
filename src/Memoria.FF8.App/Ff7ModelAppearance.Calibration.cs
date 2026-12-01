@@ -6,7 +6,7 @@ using Memoria.FF8.Rendering;
 
 namespace Memoria.FF8;
 
-internal sealed record Ff7AppearanceCalibration(Matrix4x4 Transform, float FacingRadians, Vector3 SourceFootDirection, Vector3 TargetFootDirection, bool FirstHandIsLeft, float HandSideAlignment);
+internal sealed record Ff7AppearanceCalibration(Matrix4x4 Transform, float FacingRadians, Vector3 SourceForward, Vector3 TargetForward, bool FirstHandIsLeft, float HandSideAlignment);
 
 internal sealed partial class Ff7ModelAppearance
 {
@@ -96,8 +96,8 @@ internal sealed partial class Ff7ModelAppearance
         new("l_hip", 6), new("l_femur", 11), new("l_tibia", 15), new("l_foot", 19),
         new("r_hip", 7), new("r_femur", 12), new("r_tibia", 16), new("r_foot", 20)
     ]);
-    /// <summary>An explicit geometry policy: align the average ankle-to-foot-mesh direction, then match neutral height/foot anchor.</summary>
-    public static Ff7AppearanceCalibration CalibrateNeutralGeometry(FieldModel target, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, IReadOnlyList<int> targetFeet, int firstHand, int secondHand, IReadOnlyList<string>? sourceFeet = null, IReadOnlyList<string>? sourceHands = null, bool alignHandSides = false)
+    /// <summary>Aligns the neutral facing axes, then matches height and foot anchor.</summary>
+    public static Ff7AppearanceCalibration CalibrateNeutralGeometry(FieldModel target, PcFieldModelDescriptor descriptor, Ff7FieldModelResources original, IReadOnlyList<int> targetFeet, int firstHand, int secondHand, IReadOnlyList<string>? sourceFeet = null, IReadOnlyList<string>? sourceHands = null, bool alignHandSides = false, Vector3? targetForward = null)
     {
         sourceFeet ??= ["l_foot", "r_foot"];
         sourceHands ??= ["l_hand", "r_hand"];
@@ -125,14 +125,16 @@ internal sealed partial class Ff7ModelAppearance
         Vector3 sourceHandSide = Horizontal(SourceCentre(sourceHands[0]) - SourceCentre(sourceHands[1]));
         Vector3 targetHandSide = Horizontal(TargetCentre(firstHand) - TargetCentre(secondHand));
         Vector3 sourceForward = alignHandSides ? Vector3.Cross(sourceHandSide, Vector3.UnitZ) : Horizontal((SourceCentre(sourceFeet[0]) - SourcePivot(sourceFeet[0]) + SourceCentre(sourceFeet[1]) - SourcePivot(sourceFeet[1])) / 2);
-        Vector3 targetForward = alignHandSides ? Vector3.Cross(targetHandSide, Vector3.UnitZ) : Horizontal(targetFeet.Select(bone => TargetCentre(bone) - targetBones[bone].Translation).Aggregate(Vector3.Zero, (sum, vector) => sum + vector) / 2);
-        float yaw = MathF.Atan2(sourceForward.Y, sourceForward.X) - MathF.Atan2(targetForward.Y, targetForward.X);
+        Vector3 targetFacing = targetForward is Vector3 forward ? Horizontal(forward)
+            : alignHandSides ? Vector3.Cross(targetHandSide, Vector3.UnitZ)
+            : Horizontal(targetFeet.Select(bone => TargetCentre(bone) - targetBones[bone].Translation).Aggregate(Vector3.Zero, (sum, vector) => sum + vector) / 2);
+        float yaw = MathF.Atan2(sourceForward.Y, sourceForward.X) - MathF.Atan2(targetFacing.Y, targetFacing.X);
         Matrix4x4 basis = Matrix4x4.CreateRotationZ(yaw);
         Matrix4x4 calibration = MatchOriginalNeutralBounds(target, descriptor, original, basis);
         Vector3 sourceSide = Horizontal(SourceCentre(sourceHands[0]) - SourceCentre(sourceHands[1]));
         Vector3 targetSide = Horizontal(Vector3.TransformNormal(TargetCentre(firstHand) - TargetCentre(secondHand), basis));
         float alignment = Vector3.Dot(sourceSide, targetSide);
-        return new(calibration, yaw, sourceForward, targetForward, alignment > 0, alignment);
+        return new(calibration, yaw, sourceForward, targetFacing, alignment > 0, alignment);
     }
 
     private static Vector3 Centre(Vector3[] vertices)
