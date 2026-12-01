@@ -2,6 +2,7 @@ using System.Text;
 using System.Buffers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Resources.Localization;
 
 namespace Memoria.FF8.Mods.Localization;
@@ -63,10 +64,10 @@ public static partial class LocalizationProjectIO
     private static LocalizationProject ReadOnce(string packageDirectory, bool allowMissingPayloads, LocalizationProjectReadCache? cache, bool validateTargetText = true, Dictionary<string, byte[]>? originals = null, LocalizationInputRevision? inputs = null)
     {
         string root = System.IO.Path.GetFullPath(packageDirectory);
-        Dictionary<string, (LocalizationFileStamp Stamp, bool VerifiedWithRevision)> stamps = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, (VerifiedFileRevision Stamp, bool VerifiedWithRevision)> stamps = new(ApplicationInstallation.ModPathComparer);
         byte[] ReadBytes(string path)
         {
-            byte[] bytes = Snapshot(path, inputs, out LocalizationFileStamp stamp, out bool verifiedWithRevision);
+            byte[] bytes = Snapshot(path, inputs, out VerifiedFileRevision stamp, out bool verifiedWithRevision);
             stamps.Add(path, (stamp, verifiedWithRevision));
             originals?.Add(System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), bytes);
             return bytes;
@@ -193,7 +194,7 @@ public static partial class LocalizationProjectIO
         }
         foreach (var (path, version) in stamps)
         {
-            if (!version.VerifiedWithRevision && LocalizationFileStamp.Read(path) != version.Stamp)
+            if (!version.VerifiedWithRevision && LocalizationInputRevision.ReadFile(path) != version.Stamp)
             {
                 throw new IOException("The localization project changed while reading its manifest and payloads; retry after saving completes.");
             }
@@ -531,7 +532,7 @@ public static partial class LocalizationProjectIO
 
     internal static byte[] Snapshot(string path) => Snapshot(path, null, out _, out _);
 
-    private static byte[] Snapshot(string path, LocalizationInputRevision? inputs, out LocalizationFileStamp version, out bool verifiedWithRevision)
+    private static byte[] Snapshot(string path, LocalizationInputRevision? inputs, out VerifiedFileRevision version, out bool verifiedWithRevision)
     {
         string extension = Path.GetExtension(path);
         long maximumBytes = extension.Equals(".json", StringComparison.OrdinalIgnoreCase) || extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase) ? MaximumDocumentBytes : MaximumFileBytes;
@@ -539,63 +540,54 @@ public static partial class LocalizationProjectIO
         {
             try
             {
-                FileInfo before = new(path);
-                long length = before.Length;
-                long timestamp = before.LastWriteTimeUtc.Ticks;
-                long creation = before.CreationTimeUtc.Ticks;
+                using FileStream stream = OpenSnapshot(path, out bool permitsWrites);
+                long length = stream.Length;
+                VerifiedFileRevision? metadata = VerifiedFileRevision.CaptureMetadata(stream);
+                long modified = metadata?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks;
                 if (length > maximumBytes)
                 {
                     throw new InvalidDataException($"Localization payload exceeds the {maximumBytes} byte limit.");
                 }
-                byte[] bytes;
-                LocalizationSnapshotIdentity? identity;
-                using (FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan))
-                using (MemoryStream copy = new(checked((int)length)))
+                using MemoryStream copy = new(checked((int)length));
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
+                try
                 {
-                    identity = LocalizationSnapshotIdentity.Capture(stream);
-                    byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-                    try
+                    int count;
+                    while ((count = stream.Read(buffer)) != 0)
                     {
-                        int count;
-                        while ((count = stream.Read(buffer)) != 0)
+                        if (count > maximumBytes - copy.Length)
                         {
-                            if (count > maximumBytes - copy.Length)
-                            {
-                                throw new InvalidDataException($"Localization snapshot exceeds the {maximumBytes} byte limit.");
-                            }
-                            long required = copy.Length + count;
-                            if (required > copy.Capacity)
-                            {
-                                long capacity = Math.Max(required, Math.Min(maximumBytes, Math.Max(64 * 1024L, (long)copy.Capacity * 2)));
-                                copy.Capacity = checked((int)capacity);
-                            }
-                            copy.Write(buffer, 0, count);
+                            throw new InvalidDataException($"Localization snapshot exceeds the {maximumBytes} byte limit.");
                         }
-                    }
-                    finally
-                    {
-                        ArrayPool<byte>.Shared.Return(buffer);
-                    }
-                    bytes = copy.Length == copy.Capacity ? copy.GetBuffer() : copy.ToArray();
-                    if (identity != LocalizationSnapshotIdentity.Capture(stream))
-                    {
-                        throw new IOException("Localization file changed while copying its snapshot.");
+                        long required = copy.Length + count;
+                        if (required > copy.Capacity)
+                        {
+                            long capacity = Math.Max(required, Math.Min(maximumBytes, Math.Max(64 * 1024L, (long)copy.Capacity * 2)));
+                            copy.Capacity = checked((int)capacity);
+                        }
+                        copy.Write(buffer, 0, count);
                     }
                 }
-                FileInfo after = new(path);
-                if (after.Length != length || after.LastWriteTimeUtc.Ticks != timestamp || after.CreationTimeUtc.Ticks != creation || bytes.LongLength != length)
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
+                byte[] bytes = copy.Length == copy.Capacity ? copy.GetBuffer() : copy.ToArray();
+                VerifiedFileRevision? after = VerifiedFileRevision.CaptureMetadata(stream);
+                if (after != metadata || (after?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks) != modified || stream.Length != length || bytes.LongLength != length)
                 {
                     throw new IOException("Localization file changed during snapshot capture.");
                 }
-                version = new(length, timestamp, creation, identity);
-                verifiedWithRevision = inputs?.VerifyRead(path, version) == true;
-                if (!verifiedWithRevision)
+                VerifiedFileRevision? capturedContent = metadata is null || permitsWrites ? VerifiedFileRevision.FromCopiedContent(bytes, modified) : null;
+                if (permitsWrites && capturedContent != VerifiedFileRevision.CaptureContent(stream))
                 {
-                    using FileStream verification = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    if (identity != LocalizationSnapshotIdentity.Capture(verification))
-                    {
-                        throw new IOException("Localization file was replaced during snapshot capture.");
-                    }
+                    throw new IOException("Localization file changed while copying its snapshot.");
+                }
+                version = metadata ?? capturedContent!;
+                verifiedWithRevision = inputs?.VerifyRead(path, version) == true;
+                if (!verifiedWithRevision && LocalizationInputRevision.ReadFile(path) != version)
+                {
+                    throw new IOException("Localization file was replaced during snapshot capture.");
                 }
                 return bytes;
             }
@@ -612,6 +604,21 @@ public static partial class LocalizationProjectIO
                 exception.Data["LocalizationPath"] = path;
                 throw;
             }
+        }
+    }
+
+    private static FileStream OpenSnapshot(string path, out bool permitsWrites)
+    {
+        try
+        {
+            permitsWrites = false;
+            return new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
+        }
+        catch (IOException exception) when (OperatingSystem.IsWindows() && (exception.HResult & 0xFFFF) == 32)
+        {
+            // Some editors keep a writable, shareable handle open between saves.
+            permitsWrites = true;
+            return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
         }
     }
 

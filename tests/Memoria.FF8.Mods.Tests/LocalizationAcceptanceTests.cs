@@ -114,6 +114,27 @@ public sealed class LocalizationAcceptanceTests : IDisposable
     }
 
     [Fact]
+    public void SameSizeEditWithRestoredWriteTimeInvalidatesTheUnwatchedRevision()
+    {
+        ModPackage package = Package("restamped", MenuRow("first translation"));
+        string payload = Path.Combine(package.RootDirectory, "Localization", "localization.json");
+        DateTime writeTime = File.GetLastWriteTimeUtc(payload);
+        long length = new FileInfo(payload).Length;
+        using LocalizationInputRevision input = LocalizationInputRevision.Capture([package.RootDirectory]);
+        input.Validate();
+
+        string before = File.ReadAllText(payload);
+        string after = before.Replace("first translation", "other translation", StringComparison.Ordinal);
+        Assert.NotEqual(before, after);
+        File.WriteAllText(payload, after);
+        File.SetLastWriteTimeUtc(payload, writeTime);
+
+        Assert.Equal(length, new FileInfo(payload).Length);
+        Assert.Equal(writeTime, File.GetLastWriteTimeUtc(payload));
+        Assert.Contains("changed after preparation", Assert.Throws<IOException>(input.Validate).Message);
+    }
+
+    [Fact]
     public void PublicationChecksAWatchedVersionWithoutReopeningThePayload()
     {
         ModPackage package = Package("watched", MenuRow("candidate"));

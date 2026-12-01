@@ -1,3 +1,5 @@
+using Memoria.FF8.Platform;
+
 namespace Memoria.FF8.Mods.Localization;
 
 internal sealed class LocalizationInputChangedException() : IOException(LocalizationInputRevision.ChangedMessage);
@@ -6,7 +8,7 @@ internal sealed class LocalizationInputChangedException() : IOException(Localiza
 public sealed class LocalizationInputRevision : IDisposable
 {
     internal const string ChangedMessage = "Localization inputs changed after preparation. Discard this generation and retry.";
-    private readonly IReadOnlyDictionary<string, LocalizationFileStamp> files;
+    private readonly IReadOnlyDictionary<string, VerifiedFileRevision> files;
     private readonly string[] roots;
     private readonly List<FileSystemWatcher> watchers = [];
     private readonly bool watching;
@@ -66,8 +68,8 @@ public sealed class LocalizationInputRevision : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         long before = Volatile.Read(ref changes);
-        IReadOnlyDictionary<string, LocalizationFileStamp> current = Read(roots);
-        if (before != Volatile.Read(ref changes) || current.Count != files.Count || files.Any(pair => !current.TryGetValue(pair.Key, out LocalizationFileStamp stamp) || stamp != pair.Value))
+        IReadOnlyDictionary<string, VerifiedFileRevision> current = Read(roots);
+        if (before != Volatile.Read(ref changes) || current.Count != files.Count || files.Any(pair => !current.TryGetValue(pair.Key, out VerifiedFileRevision? stamp) || stamp != pair.Value))
         {
             throw new IOException(ChangedMessage);
         }
@@ -94,9 +96,9 @@ public sealed class LocalizationInputRevision : IDisposable
         }
     }
 
-    internal bool VerifyRead(string path, LocalizationFileStamp stamp)
+    internal bool VerifyRead(string path, VerifiedFileRevision stamp)
     {
-        if (!files.TryGetValue(path, out LocalizationFileStamp expected))
+        if (!files.TryGetValue(path, out VerifiedFileRevision? expected))
         {
             return false;
         }
@@ -131,9 +133,23 @@ public sealed class LocalizationInputRevision : IDisposable
         }
     }
 
-    private static IReadOnlyDictionary<string, LocalizationFileStamp> Read(IEnumerable<string> roots)
+    internal static VerifiedFileRevision ReadFile(string path)
     {
-        Dictionary<string, LocalizationFileStamp> result = new(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return VerifiedFileRevision.Capture(stream);
+        }
+        catch (IOException exception)
+        {
+            exception.Data["LocalizationPath"] = path;
+            throw;
+        }
+    }
+
+    private static IReadOnlyDictionary<string, VerifiedFileRevision> Read(IEnumerable<string> roots)
+    {
+        Dictionary<string, VerifiedFileRevision> result = new(ApplicationInstallation.ModPathComparer);
         foreach (string root in roots)
         {
             foreach (FileInfo file in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories))
@@ -142,8 +158,7 @@ public sealed class LocalizationInputRevision : IDisposable
                 {
                     continue;
                 }
-                using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                result.Add(file.FullName, LocalizationFileStamp.From(file, stream));
+                result.Add(file.FullName, ReadFile(file.FullName));
             }
         }
         return result;

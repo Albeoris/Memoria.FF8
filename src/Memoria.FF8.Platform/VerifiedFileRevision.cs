@@ -24,10 +24,25 @@ public sealed record VerifiedFileRevision
     /// <summary>Reads the revision of an already selected, readable file without changing its stream position.</summary>
     public static VerifiedFileRevision Capture(FileStream stream)
     {
+        return CaptureMetadata(stream) ?? CaptureContent(stream);
+    }
+
+    internal static VerifiedFileRevision? CaptureMetadata(FileStream stream)
+    {
         if (OperatingSystem.IsWindows() && TryReadWindowsIdentity(stream.SafeFileHandle, out FileIdentity identity, out long modified))
         {
             return new(stream.Length, modified) { Identity = identity };
         }
+        return null;
+    }
+
+    internal static VerifiedFileRevision FromCopiedContent(ReadOnlySpan<byte> content, long modifiedTicks)
+    {
+        return new(content.Length, modifiedTicks) { ContentHash = Convert.ToHexString(SHA256.HashData(content)) };
+    }
+
+    internal static VerifiedFileRevision CaptureContent(FileStream stream)
+    {
         // A timestamp and length alone cannot establish equality after a same-size edit.
         long length = stream.Length;
         long modifiedTicks = File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks;
