@@ -28,11 +28,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
-    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty)
+    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture)
     {
     }
 
-    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null)
+    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true)
     {
         PrepareEncounterPublication = PrepareEncounterModPublication;
         this.gameDirectory = gameDirectory;
@@ -60,15 +60,15 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         };
         try
         {
-            RecoverModLibrary(applicationBaseDirectory ?? Memoria.FF8.Platform.ApplicationInstallation.DataDirectory);
+            RecoverModLibrary(applicationBaseDirectory ?? Memoria.FF8.Platform.ApplicationInstallation.DataDirectory, waitForStartupCapture);
             if (startupDifficulty is { } difficulty)
             {
                 RequestGameplayDifficulty(difficulty);
             }
             if (!deferStartupPreparation)
             {
-                CompleteStartupPreparation(startupCancellationToken);
-                ValidateModLibraryStartup(startupCancellationToken);
+                CompleteStartupPreparation(startupCancellationToken, waitForStartupCapture);
+                ValidateModLibraryStartup(startupCancellationToken, waitForStartupCapture);
                 if (startupDifficulty is { } required && !HasGameplayDifficulty(required))
                 {
                     throw DifficultyPreparationException(required);

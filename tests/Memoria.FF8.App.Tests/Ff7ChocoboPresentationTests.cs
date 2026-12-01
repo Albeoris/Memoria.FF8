@@ -30,6 +30,7 @@ public sealed class Ff7ChocoboPresentationTests
         string? ff8 = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         if (!string.IsNullOrWhiteSpace(ff8))
         {
+            Ff7ProfileTestResources.Configure(scene, ff8);
             scene.ConfigureCharacterIdentity(ff8);
         }
         using SpriteBatch batch = new(device.Device);
@@ -107,6 +108,7 @@ public sealed class Ff7ChocoboPresentationTests
         string? ff8Root = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         if (!string.IsNullOrWhiteSpace(ff8Root))
         {
+            Ff7ProfileTestResources.Configure(scene, ff8Root);
             scene.ConfigureCharacterIdentity(ff8Root);
         }
         scene.Continue(departure);

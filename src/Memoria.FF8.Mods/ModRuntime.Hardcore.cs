@@ -8,6 +8,17 @@ public sealed partial class ModRuntime
 
     public static string HardcoreStatBonusesLockReason => DifficultyModPolicy.LockReason(true, "Memoria/Level-Based Stat Bonuses")!;
 
+    public bool HardcoreModeRequested
+    {
+        get
+        {
+            lock (gate)
+            {
+                return hardcore;
+            }
+        }
+    }
+
     public bool SetHardcoreMode(bool enabled)
     {
         lock (gate)

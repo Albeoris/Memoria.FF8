@@ -121,6 +121,7 @@ public sealed class CrossoverMixedBattleSceneTests(ITestOutputHelper output)
         CombinedSessionSave source = new() { ActiveGame = SessionGame.Ff7, Ff7 = initial.Capture(), Ff8Payload = payload.ToArray(), Ff8PayloadFormat = CrossoverSaveAdapter.Ff8Codec };
         using GpuTestDevice device = new();
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), Movie, source, audioEnabled: false);
+        Ff7ProfileTestResources.Configure(scene, ff8Root!);
         scene.ConfigureCharacterIdentity(ff8Root!);
         scene.Continue(source with { MixedCombat = new(0) });
         Assert.False(scene.MixedCombatEnabled);

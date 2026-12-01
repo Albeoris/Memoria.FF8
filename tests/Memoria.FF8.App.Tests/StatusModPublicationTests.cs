@@ -1,6 +1,7 @@
 using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -109,6 +110,41 @@ public sealed class StatusModPublicationTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void IndependentHardcoreProfileSharesRootWithRunningReaders(bool legacyReader)
+    {
+        string root = Path.Combine(TestResources.ArtifactDirectory, Guid.NewGuid().ToString("N"));
+        string mods = Path.Combine(root, "Mods");
+        try
+        {
+            WritePackage(mods);
+            File.WriteAllText(Path.Combine(mods, "Memoria", "memoria-settings.json"), """{"statusSettings":{"memoria-meltdown/Vit0/Vitality":80}}""");
+            Directory.CreateDirectory(Path.Combine(root, "Data", "movies"));
+            File.WriteAllText(Path.Combine(root, "Data", "movies", "opening.avi"), "fixture");
+            ModDirectories locations = new(mods, [mods], mods, mods);
+            using ModDirectoryResourceLease? legacy = legacyReader ? ModDirectoryResourceLease.Acquire(mods, requestWriter: false) : null;
+            using GameResourceHost normal = new(root, root, watch: false, modLocations: locations, startupDifficulty: BattleDifficulty.Normal);
+
+            using (IDisposable capture = Assert.IsAssignableFrom<IDisposable>(ModDirectoryResourceLease.TryAcquireGenerationCapture(mods)))
+            {
+                Assert.Throws<IOException>(() => normal.OpenIndependentGameplayProfile(BattleDifficulty.Hardcore));
+            }
+
+            using GameResourceHost hardcore = normal.OpenIndependentGameplayProfile(BattleDifficulty.Hardcore);
+            using IDisposable heldCapture = Assert.IsAssignableFrom<IDisposable>(ModDirectoryResourceLease.TryAcquireGenerationCapture(mods));
+            Assert.Equal(80, Assert.Single(normal.ReadStatusStatModifiers(BattleDifficulty.Normal), rule => rule.Stat == BattleStatId.Vitality).Value);
+            Assert.Equal(50, Assert.Single(hardcore.ReadStatusStatModifiers(BattleDifficulty.Hardcore), rule => rule.Stat == BattleStatId.Vitality).Value);
+            Assert.Throws<InvalidOperationException>(() => normal.ReadStatusStatModifiers(BattleDifficulty.Hardcore));
+            Assert.False(normal.Mods.IsReloadPending);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static int VitalityReduction(GameResourceHost host) => Modifier(host, BattleStatId.Vitality);
 
     private static int VitalityReduction(BattleDefinition battle)
@@ -121,7 +157,7 @@ public sealed class StatusModPublicationTests
         return Assert.Single(StatusStatRules.Resolve(host.GameplayPolicy.StatusStatModifiers), rule => rule.Status == NativeStatusId.Vit0 && rule.Stat == stat).Value;
     }
 
-    private static string WritePackage(string mods)
+    internal static string WritePackage(string mods)
     {
         string root = Path.Combine(mods, "Memoria", "Status tuning");
         string path = Path.Combine(root, "statuses", "defense.json");

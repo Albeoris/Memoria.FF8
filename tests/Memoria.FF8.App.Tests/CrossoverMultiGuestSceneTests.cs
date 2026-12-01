@@ -37,6 +37,8 @@ public sealed class CrossoverMultiGuestSceneTests
             origin.Records[row] = saved with
             {
                 Weapon = (byte)assets.WeaponDefinitions.Where(weapon => weapon.CharacterId == ids[slot]).OrderBy(weapon => weapon.Tier).Skip(1).First().Id,
+                BonusSources = null,
+                StatBonuses = [24, 28, 0, 0, 10, 0],
                 Junction = saved.Junction with { Commands = (uint)magicCommand, MagicJunctions = junctions }
             };
             origin = origin.WithSavedHitPoints(row, (ushort)(110 + slot * 20));
@@ -62,6 +64,7 @@ public sealed class CrossoverMultiGuestSceneTests
         using GpuTestDevice device = new();
         using SpriteBatch batch = new(device.Device);
         using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), _ => throw new InvalidOperationException("The battle fixture does not play field movies."), source, audioEnabled: false);
+        Ff7ProfileTestResources.Configure(scene, ff8Root!);
         scene.ConfigureCharacterIdentity(ff8Root!);
         scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         scene.Continue(source);
@@ -98,13 +101,14 @@ public sealed class CrossoverMultiGuestSceneTests
             {
                 if (ready < 2 && !casts.Contains(ready))
                 {
-                    Ff7BattleCommandOption cure = Assert.Single(battle.Commands(ready), option => option.Command == Ff7BattleCommand.Magic && option.Argument == 21);
                     int ally = ready + 1;
+                    Ff7BattleCommandOption cure = ReadyCure(ready, ally);
                     if ((cure.ValidTargets & 1 << ally) == 0)
                     {
                         string beforeQueue = JsonSerializer.Serialize(battle.Capture().Queue);
                         Assert.False(battle.Submit(ready, Ff7BattleCommand.Magic, 21, (ushort)(1 << ally)));
                         Assert.Equal(beforeQueue, JsonSerializer.Serialize(battle.Capture().Queue));
+                        cure = ReadyCure(ready, ready);
                     }
                     int recipient = (cure.ValidTargets & 1 << ally) != 0 ? ally : ready;
                     Assert.True(battle.Submit(ready, Ff7BattleCommand.Magic, 21, (ushort)(1 << recipient)), $"Guest {ready} recovery to {recipient} was rejected: {cure}.");
@@ -112,7 +116,7 @@ public sealed class CrossoverMultiGuestSceneTests
                 }
                 else if (battle.Commands(ready).FirstOrDefault(option => option.Command == Ff7BattleCommand.Attack && option.ValidTargets != 0) is { } attack)
                 {
-                    int enemy = battle.Actors.First(actor => actor.Actor.Slot >= 4 && (attack.ValidTargets & 1 << actor.Actor.Slot) != 0).Actor.Slot;
+                    int enemy = battle.Actors.First(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && (attack.ValidTargets & 1 << actor.Actor.Slot) != 0).Actor.Slot;
                     Assert.True(battle.SubmitGuestAttack(ready, enemy));
                     actions.Add(ready);
                 }
@@ -126,6 +130,7 @@ public sealed class CrossoverMultiGuestSceneTests
             }
             scene.Update(new(TimeSpan.FromSeconds((tick + 1) / 60d), TimeSpan.FromSeconds(1d / 60)), default);
             Assert.Null(scene.Error);
+            Assert.Null(battle.GuestAbilityFailure);
             if (battle.LastHit is { Source: < 2, AttackId: 21 } recovery)
             {
                 Assert.True(recovery.Damage.Damage < 0);
@@ -145,7 +150,8 @@ public sealed class CrossoverMultiGuestSceneTests
         Assert.Equal(new[] { 0, 1 }, casts.Order());
         Assert.Equal(new[] { 0, 1, 2 }, actions.Order());
         Assert.Equal(new[] { 0, 1, 2 }, contacts.Order());
-        Assert.Equal(Ff7BattleOutcome.Victory, battle.Outcome);
+        Ff7BattleSnapshot terminal = battle.Capture();
+        Assert.True(battle.Outcome == Ff7BattleOutcome.Victory, $"Battle {battle.Outcome} at tick {battle.Tick}, ready player {battle.ReadyPlayer}, action {battle.Action?.Command}, last hit {battle.LastHit}, reserved actor {battle.GuestDispatchPreparationSlot}, defeated presentation {string.Join(", ", battle.Actors.Where(actor => battle.HasActorDeathPresentation(actor.Actor.Slot)).Select(actor => actor.Actor.Slot))}, primary effects {terminal.PrimaryEffects?.HasCallbacks}, actor models {string.Join(", ", terminal.ActorModels.Select(model => $"{model.Slot}={model.Ready}/{model.Reaction}/{model.ReactionKnockedOut}/{model.Action}/{model.PendingSince}/{model.Pose}"))}, remaining HP {string.Join(", ", battle.Actors.Select(actor => $"{actor.Actor.Slot}={actor.Actor.HitPoints}"))}.");
         Assert.True(battle.ResultReady);
         Assert.False(session.ConfirmBattleVictory());
         CombinedSessionSave? settled = null;
@@ -169,6 +175,22 @@ public sealed class CrossoverMultiGuestSceneTests
             Assert.Equal(receipt.GetGuests()[slot].SettledHp, finalVitals.Records[row].HitPoints.Minimum);
         }
         Assert.Same(final, CrossoverBattleVitalsSettlement.PrepareResult(final, installation, game.ReadNewGameCharacterVitals(), receipt).Save);
+
+        Ff7BattleCommandOption ReadyCure(int owner, int targetSlot)
+        {
+            battle.PrioritizeGuestTargetCapability(owner, Ff7BattleCommand.Magic, 21, targetSlot);
+            long battleTick = battle.Tick;
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot) && elapsed.Elapsed < TimeSpan.FromSeconds(15))
+            {
+                scene.Update(new GameTime(), default);
+                Assert.Null(scene.Error);
+                Thread.Sleep(1);
+            }
+            Assert.False(battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot), $"Guest {owner} Cure still awaits its native target {targetSlot} presentation.");
+            Assert.Equal(battleTick, battle.Tick);
+            return Assert.Single(battle.Commands(owner), option => option.Command == Ff7BattleCommand.Magic && option.Argument == 21);
+        }
 
         void Draw()
         {

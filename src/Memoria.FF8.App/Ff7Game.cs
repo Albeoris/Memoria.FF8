@@ -54,8 +54,9 @@ internal sealed partial class Ff7Game : GamePresentationHost
         batch = GraphicsHostReadiness.Initialize(() => new SpriteBatch(GraphicsDevice));
         scene = new Ff7Scene(GraphicsDevice, installation, mediaToolsDirectory, projection, resolveMovie, initialEnvelope, appearance, launchOptions?.AudioEnabled ?? true, audioOutput);
         scene.ConfigureEnemyIntegrationMods(launchOptions?.ModsDirectory, launchOptions?.ModLocations);
-        GameResourceHost OriginResources() => originResources ??= new GameResourceHost(launchOptions?.GameDirectory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), modsDirectory: launchOptions?.ModsDirectory, resourceLanguage: launchOptions?.ResourceLanguage, modelSourceDirectory: launchOptions?.ModelSourceDirectory, modLocations: launchOptions?.ModLocations);
-        scene.ReadStatusStatModifiers = difficulty => OriginResources().ReadStatusStatModifiers(difficulty);
+        GameResourceHost OpenOriginResources(BattleDifficulty? difficulty) => new(launchOptions?.GameDirectory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), modsDirectory: launchOptions?.ModsDirectory, resourceLanguage: launchOptions?.ResourceLanguage, modelSourceDirectory: launchOptions?.ModelSourceDirectory, modLocations: launchOptions?.ModLocations, startupDifficulty: difficulty, waitForStartupCapture: difficulty is null);
+        GameResourceHost OriginResources() => scene.OriginGameplayResources ?? (originResources ??= OpenOriginResources(null));
+        scene.OpenOriginGameplayResources = difficulty => OpenOriginResources(difficulty);
         scene.ConfigureSystemTextLocalization((key, original) => OriginResources().Resources.Localize(key, original), () => OriginResources().EffectiveContentLanguage);
         scene.ConfigureCharacterIdentity(launchOptions?.GameDirectory ?? throw new InvalidOperationException("FFVII character presentation requires its primary game installation."));
         scene.RenderLimit = launchOptions?.WorldRenderLimit ?? 2048;

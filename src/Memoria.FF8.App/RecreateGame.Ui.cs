@@ -50,7 +50,7 @@ internal sealed partial class RecreateGame
         return true;
     }
 
-    private void InitializeGameUi()
+    private void InitializeGameUi(BattleDifficulty? startupDifficulty)
     {
         newGameMagicPreferences = newGameMagicPreferences with { ChocoboWorldMode = DefaultChocoboWorldMode };
         session.Restore(ChocoboWorldSettings.Migrate(session.State, resourceHost!.Resources.Source.Edition));
@@ -67,7 +67,7 @@ internal sealed partial class RecreateGame
         {
             keyboard.Profile.Save(ControlsPreferencesPath);
         }
-        InitializeSessionMenus();
+        InitializeSessionMenus(startupDifficulty);
         if (options.DebugUiScreen is string screen)
         {
             gameMenus!.Open(screen, true);
@@ -82,7 +82,7 @@ internal sealed partial class RecreateGame
         }
     }
 
-    private void InitializeSessionMenus()
+    private void InitializeSessionMenus(BattleDifficulty? startupDifficulty = null)
     {
         gameMenus?.DisconnectMods();
         gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
@@ -108,7 +108,7 @@ internal sealed partial class RecreateGame
                 }
             }
         };
-        resourceHost!.RequestGameplayDifficulty(session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty);
+        resourceHost!.RequestGameplayDifficulty(startupDifficulty ?? (session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty));
         gameMenus.ConnectMods(resourceHost.Mods);
         gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
         ConnectLanguagePicker();

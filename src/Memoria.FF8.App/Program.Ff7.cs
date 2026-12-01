@@ -52,7 +52,8 @@ internal static partial class Program
     {
         envelope.Validate();
         GameplaySaveComponentDocument document = CrossoverSaveAdapter.ReadFf8ForResume(envelope);
-        using GameResourceHost selected = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
+        BattleDifficulty difficulty = document.Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal;
+        using GameResourceHost selected = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: difficulty);
         GameState ff8 = GameplaySaveSessionLoader.Restore(document, options.GameDirectory, resources: selected.Resources, modelOverrides: selected, readGameplayPolicy: () => selected.GameplayPolicy, prepareCharacterDefinitions: initialized => GameplaySaveGuardianForceDefinitions.Select(initialized, selected));
         bool extendedRosterEnabled = envelope.ActiveGame == SessionGame.Ff7 ? document.Characters.ExtendedRosterEnabled : ff8.CharacterVitals?.ExtendedRosterEnabled ?? document.Characters.ExtendedRosterEnabled;
         envelope = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(envelope, extendedRosterEnabled);

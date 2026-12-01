@@ -9,7 +9,9 @@ internal sealed partial class Ff7Scene
     {
         CombinedSessionSave prepared = Capture() with { Mappings = mappings };
         prepared.Validate();
+        OriginGameplayProfile? profile = PrepareOriginGameplayProfile(prepared);
         envelope = prepared;
+        ReplaceOriginGameplayProfile(profile);
         RefreshCharacterIdentity();
         appearance = selected;
         renderer = null;

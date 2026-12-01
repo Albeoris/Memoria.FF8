@@ -77,7 +77,7 @@ internal sealed partial class GameResourceHost
         System.Diagnostics.Process.Start(start)?.Dispose();
     }
 
-    private void RecoverModLibrary(string applicationDataDirectory)
+    private void RecoverModLibrary(string applicationDataDirectory, bool waitForStartupCapture)
     {
         string root = Mods.PrimaryModsDirectory;
         string preferences = Mods.PreferencesDirectory;
@@ -113,15 +113,20 @@ internal sealed partial class GameResourceHost
             {
                 previousModInstallers.Add(installer);
             }
+            ModDirectoryResourceLease? captured = null;
             try
             {
-                modLibraryLeases.Add(directory, ModDirectoryResourceLease.Acquire(directory, requestWriter: true, retainStartupForReader: true, generationReader: true));
+                captured = waitForStartupCapture
+                    ? ModDirectoryResourceLease.Acquire(directory, requestWriter: true, retainStartupForReader: true, generationReader: true)
+                    : ModDirectoryResourceLease.TryAcquire(directory, requestWriter: true, retainStartupForReader: true, generationReader: true);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
             {
                 unleasedModRoots.Add(directory);
                 modLibraryStartupDiagnostics.Add(new("library-resource-lease", "Managed packages in this directory cannot be read safely: " + exception.Message));
+                continue;
             }
+            modLibraryLeases.Add(directory, captured ?? throw new IOException("Another process is publishing changes to the mods directory. Try loading again when the update finishes."));
         }
         officialModLibrarySupported = modLibraryLeases.ContainsKey(root);
         if (!officialModLibrarySupported)
@@ -409,7 +414,7 @@ internal sealed partial class GameResourceHost
             && ApplicationInstallation.ModPathComparer.Equals(package.RootDirectory, application.Destination);
     }
 
-    private void ValidateModLibraryStartup(CancellationToken cancellationToken)
+    private void ValidateModLibraryStartup(CancellationToken cancellationToken, bool waitForStartupCapture = true)
     {
         try
         {
@@ -418,7 +423,7 @@ internal sealed partial class GameResourceHost
             if (rolledBack || relocated)
             {
                 Mods.Refresh();
-                CompleteStartupPreparation(cancellationToken);
+                CompleteStartupPreparation(cancellationToken, waitForStartupCapture);
                 if (relocated && Mods.Catalog.Packages.Any(package => package.Status == ModEffectiveStatus.Active && !Directory.Exists(package.RootDirectory) && !File.Exists(package.RootDirectory)))
                 {
                     throw new InvalidDataException("The relocated mod packages could not be reloaded. Restart the game to load them from their new directory.");

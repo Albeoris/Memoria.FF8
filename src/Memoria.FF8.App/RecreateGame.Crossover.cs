@@ -21,18 +21,14 @@ internal sealed partial class RecreateGame
     private CombinedSessionSave? pendingMixedOriginResume;
     private bool InFf7 => crossover?.ActiveGame == SessionGame.Ff7;
 
-    private void InitializeCrossover()
+    private CombinedSessionSave? ReadInitialCrossover()
     {
         if (initialCrossover is not null)
         {
-            RestoreCrossover(initialCrossover);
-            return;
+            return initialCrossover;
         }
         string? path = options.CrossoverStatePath ?? options.StatePath;
-        if (path is not null)
-        {
-            RestoreCrossover(CrossoverSaveAdapter.ReadEnvelope(path));
-        }
+        return path is null ? null : CrossoverSaveAdapter.ReadEnvelope(path);
     }
 
     private string? Ff8WorldSwitchUnavailable()
@@ -182,7 +178,7 @@ internal sealed partial class RecreateGame
         try
         {
             scene.ConfigureEnemyIntegrationMods(options.ModsDirectory, options.ModLocations);
-            scene.ReadStatusStatModifiers = difficulty => resourceHost!.ReadStatusStatModifiers(difficulty);
+            scene.UseSharedOriginGameplayResources(resourceHost!);
             scene.ConfigureCharacterIdentity(options.GameDirectory);
             ConfigureFf7Presentation(scene);
             scene.ConfigureSharedControls(keyboard, gameplayClock, profile => profile.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).ControlsPreferencesPath));

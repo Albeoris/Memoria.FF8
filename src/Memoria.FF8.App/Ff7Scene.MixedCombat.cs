@@ -10,12 +10,80 @@ internal sealed partial class Ff7Scene
     private CrossoverMixedBattle? mixedCombat;
     private CrossoverGuestFieldVitals? mixedFieldVitals;
     private Ff7BattleSession? restoredNativeBattle;
-    internal Func<BattleDifficulty, ImmutableArray<StatusStatModifier>>? ReadStatusStatModifiers { get; set; }
+    private GameResourceHost? sharedOriginGameplayResources;
+    private OriginGameplayProfile? originGameplayProfile;
+    internal Func<BattleDifficulty, GameResourceHost>? OpenOriginGameplayResources { get; set; }
+    internal GameResourceHost? OriginGameplayResources => originGameplayProfile?.Resources;
     public event Action<CombinedSessionSave>? MixedCombatSettled;
     public event Action<CombinedSessionSave>? MixedOriginResumeRequested;
     internal bool MixedCombatEnabled => envelope.GetMixedCombatBindings().Count > 0;
     internal bool MixedTriggerWindowOpen => mixedCombat?.ActiveGuest is { } guest && (guest.RenzokukenTrigger?.TriggerWindowOpen ?? guest.Attack.TriggerWindowOpen);
     internal bool CanResumeMixedOrigin => Session is null && envelope.Ff8Payload is { Length: > 0 } && envelope.GuestBattleSettlements?.LastOrDefault()?.Outcome == Ff7BattleOutcome.Defeat;
+
+    internal static BattleDifficulty? ReadOriginGameplayDifficulty(CombinedSessionSave save)
+    {
+        if (save.Ff8Payload is not { Length: > 0 } || save.Mappings.Length == 0 && save.GetMixedCombatBindings().Count == 0)
+        {
+            return null;
+        }
+        return CrossoverSaveAdapter.ReadFf8(save).Progression?.Rules.Preferences.Difficulty ?? BattleDifficulty.Normal;
+    }
+
+    internal void UseSharedOriginGameplayResources(GameResourceHost resources)
+    {
+        sharedOriginGameplayResources = resources;
+        OpenOriginGameplayResources = resources.OpenIndependentGameplayProfile;
+    }
+
+    private OriginGameplayProfile? PrepareOriginGameplayProfile(CombinedSessionSave save)
+    {
+        if (ReadOriginGameplayDifficulty(save) is not { } difficulty)
+        {
+            return null;
+        }
+        if (originGameplayProfile is { } current && current.Resources.HasStableGameplayDifficulty(difficulty))
+        {
+            return current;
+        }
+        if (sharedOriginGameplayResources is { } shared && shared.HasStableGameplayDifficulty(difficulty))
+        {
+            return new(shared, OwnsResources: false);
+        }
+        // A save from another campaign can require a different profile from the suspended host.
+        GameResourceHost resources = (OpenOriginGameplayResources ?? throw new InvalidOperationException("Mixed combat requires the FFVIII gameplay resource provider."))(difficulty);
+        return new(resources, OwnsResources: true);
+    }
+
+    private void ReplaceOriginGameplayProfile(OriginGameplayProfile? prepared)
+    {
+        if (!ReferenceEquals(prepared, originGameplayProfile))
+        {
+            OriginGameplayProfile? previous = originGameplayProfile;
+            originGameplayProfile = prepared;
+            previous?.Dispose();
+        }
+    }
+
+    private ImmutableArray<StatusStatModifier> ReadOriginStatusStatModifiers(BattleDifficulty difficulty)
+    {
+        OriginGameplayProfile profile = originGameplayProfile ?? throw new InvalidOperationException("Mixed combat requires prepared FFVIII gameplay resources.");
+        if (profile.Resources.HasStableGameplayDifficulty(difficulty))
+        {
+            profile.Resources.Pump();
+        }
+        return profile.Resources.ReadStatusStatModifiers(difficulty);
+    }
+
+    private sealed record OriginGameplayProfile(GameResourceHost Resources, bool OwnsResources) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (OwnsResources)
+            {
+                Resources.Dispose();
+            }
+        }
+    }
 
     private void ResumeMixedOrigin()
     {
@@ -118,7 +186,7 @@ internal sealed partial class Ff7Scene
             DeliverGuestBattleSounds();
         }
         CombinedSessionSave source = envelope with { Ff7 = session.Capture(), ActiveGame = SessionGame.Ff7 };
-        CrossoverMixedBattle mixed = new(identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), source, battle, ReadStatusStatModifiers, previousFormation);
+        CrossoverMixedBattle mixed = new(identityFf8Directory ?? throw new InvalidOperationException("Select the FFVIII installation before entering mixed combat."), source, battle, ReadOriginStatusStatModifiers, previousFormation);
         mixed.BindForeignGeometry(slot =>
         {
             if (mixed.GuestAt(slot) is { } guest)

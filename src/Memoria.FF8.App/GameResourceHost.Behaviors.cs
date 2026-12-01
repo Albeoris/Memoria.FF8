@@ -8,10 +8,14 @@ internal sealed partial class GameResourceHost
 {
     internal const string GameplayDifficultyProfilePending = "The difficulty's mod profile is not ready. Wait for mod updates or resolve the problems shown in Mods.";
 
+    internal GameResourceHost OpenIndependentGameplayProfile(BattleDifficulty difficulty)
+    {
+        return new(gameDirectory, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, startupDifficulty: difficulty, waitForStartupCapture: false);
+    }
+
     public ImmutableArray<StatusStatModifier> ReadStatusStatModifiers(BattleDifficulty difficulty)
     {
-        Pump();
-        if (!TryPrepareGameplayDifficulty(difficulty))
+        if (!HasGameplayDifficulty(difficulty))
         {
             throw DifficultyPreparationException(difficulty);
         }
@@ -52,6 +56,11 @@ internal sealed partial class GameResourceHost
     {
         ModCatalogSnapshot catalog = Mods.Catalog;
         return catalog.Generation != 0 && catalog.Hardcore == (difficulty == BattleDifficulty.Hardcore);
+    }
+
+    internal bool HasStableGameplayDifficulty(BattleDifficulty difficulty)
+    {
+        return HasGameplayDifficulty(difficulty) && Mods.HardcoreModeRequested == (difficulty == BattleDifficulty.Hardcore);
     }
 
     internal InvalidOperationException DifficultyPreparationException(BattleDifficulty difficulty)

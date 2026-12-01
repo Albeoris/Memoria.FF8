@@ -125,9 +125,8 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         RunGuarded(() =>
         {
-            envelope = new CombinedSessionSave { ActiveGame = SessionGame.Ff7 };
-            retainedBattleAtbMode = ReadRetainedBattleAtbMode(envelope);
-            Attach(Ff7Session.NewGame(installation));
+            Ff7Session fresh = Ff7Session.NewGame(installation);
+            Attach(fresh, new CombinedSessionSave { ActiveGame = SessionGame.Ff7 }, retainedMode: null, profile: null);
         });
     }
 
@@ -138,9 +137,24 @@ internal sealed partial class Ff7Scene : IDisposable
         Ff7SessionSave ff7 = saved.Ff7 ?? throw new InvalidDataException("This save contains no FFVII continuation.");
         BattleAtbMode? retainedMode = ReadRetainedBattleAtbMode(saved);
         Ff7Session restored = Ff7Session.Restore(installation, ff7);
-        retainedBattleAtbMode = retainedMode;
-        envelope = saved;
-        Attach(restored, ff7.AudioPresentation, restoring: true);
+        OriginGameplayProfile? profile = null;
+        try
+        {
+            profile = PrepareOriginGameplayProfile(saved);
+            Attach(restored, saved, retainedMode, profile, restoring: true);
+        }
+        catch
+        {
+            if (!ReferenceEquals(profile, originGameplayProfile))
+            {
+                profile?.Dispose();
+            }
+            if (!ReferenceEquals(restored, Session))
+            {
+                restored.Dispose();
+            }
+            throw;
+        }
     }
 
     internal CombinedSessionSave CapturePlayerSave(int slot)
@@ -486,7 +500,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
     }
 
-    private void Attach(Ff7Session session, Ff7AudioPresentationState? savedAudio = null, bool restoring = false)
+    private void Attach(Ff7Session session, CombinedSessionSave saved, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
         highwayOwner = null;
         chocoboOwner = null;
@@ -508,6 +522,9 @@ internal sealed partial class Ff7Scene : IDisposable
         preparedMovieSource = null;
         preparedMovieIdentity = null;
         Session = session;
+        envelope = saved;
+        retainedBattleAtbMode = retainedMode;
+        ReplaceOriginGameplayProfile(profile);
         autoSave.Reset(restoring ? ReadAutoSaveLocation(session) : null);
         AttachEnemyIntegration();
         session.PartyChanged += RefreshMappedFieldCombat;
@@ -519,7 +536,7 @@ internal sealed partial class Ff7Scene : IDisposable
         }
         Session.Host.NativeBlinkCamera = BlinkCamera;
         Session.DialogueMessageSpeed = native => Ff7DialoguePresentationPolicy.MessageSpeed(native, dialoguePreferences?.Invoke().FieldMessageSpeed ?? 3);
-        RestoreAudioPresentation(savedAudio, restoring);
+        RestoreAudioPresentation(saved.Ff7?.AudioPresentation, restoring);
         Session.PresentationCommand = PresentationCommand;
         renderedGeneration = -1;
         renderer = null;
@@ -896,6 +913,7 @@ internal sealed partial class Ff7Scene : IDisposable
         DisposeShopMenu();
         StopAudio();
         Session?.Dispose();
+        ReplaceOriginGameplayProfile(null);
         enemyIntegrationMods?.Dispose();
         DisposeDialoguePresentation();
         errorReporter?.Dispose();

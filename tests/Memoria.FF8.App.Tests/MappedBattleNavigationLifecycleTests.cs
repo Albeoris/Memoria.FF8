@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Reflection;
 using System.Text.Json;
+using Memoria.FF7.Events;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Media;
@@ -31,6 +33,7 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
             using GpuTestDevice device = new();
             using SpriteBatch batch = new(device.Device);
             using Ff7Scene scene = new(device.Device, installation, "", new(50, 32000), Movie, source, audioEnabled: false);
+            Ff7ProfileTestResources.Configure(scene, ff8Root!);
             scene.ConfigureCharacterIdentity(ff8Root!);
             scene.Continue(source);
             scene.ConfigureSharedDialogueDefaults(batch, ff8Root!, temporary);
@@ -38,7 +41,13 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
             scene.ConfigureAutoPlayCheckpoint(Path.Combine(temporary, "current.ffsave"));
             scene.ApplyAutoPlayCommand("start");
             Ff7Session native = scene.Session!;
+            native.SetRandomEncountersEnabled(false);
+            long firstRequest = native.Progress.NextEncounterRequestId;
+            long fieldGeneration = native.FieldGeneration;
+            long fieldTickAtSettlement = native.Host.Process.Tick;
+            ushort[] formations = [633, 639];
             object policy = Field(scene, "autoPlayPolicy");
+            PropertyInfo planningPending = policy.GetType().GetProperty("NativePlanningPending", BindingFlags.Instance | BindingFlags.NonPublic)!;
             object controller = Field(scene, "autoPlay");
             object driver = Field(controller, "driver");
             object cycleHistory = Field(policy, "recentPositions");
@@ -58,7 +67,8 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
                 Assert.Same(controller, Field(scene, "autoPlay"));
                 Assert.Same(driver, Field(controller, "driver"));
                 Assert.Null(native.Battle);
-                Assert.NotNull(saved.GuestBattleSettlements?.LastOrDefault());
+                Ff7GuestBattleSettlementReceipt receipt = Assert.IsType<Ff7GuestBattleSettlementReceipt>(saved.GuestBattleSettlements?.LastOrDefault());
+                Assert.Equal(Ff7BattleOutcome.Victory, receipt.Outcome);
                 Assert.NotNull(native.GuestFieldVitals);
                 var settledGuest = saved.GuestBattleSettlements!.Last().GetGuests()[0];
                 Assert.Equal(settledGuest.SettledHp, native.GuestFieldVitals!.Read().Hp);
@@ -66,14 +76,14 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
                 string committed = JsonSerializer.Serialize(native.Capture());
                 Assert.Throws<InvalidOperationException>(() => CrossoverBattleVitalsSettlement.CommitNativeResult(native, encounteredBattle!, saved.Ff7!, saved.Ff7!));
                 Assert.Equal(committed, JsonSerializer.Serialize(native.Capture()));
+                fieldTickAtSettlement = native.Host.Process.Tick;
                 settlements++;
             };
             string? battleNavigation = null;
             string? battleHistory = null;
             bool encountered = false;
-            long firstRequest = -1;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            for (int frame = 0; frame < 15000 && settlements < 2 && elapsed.Elapsed < TimeSpan.FromMinutes(2); frame++)
+            for (int frame = 0; frame < 15000 && settlements < formations.Length && elapsed.Elapsed < TimeSpan.FromMinutes(2); frame++)
             {
                 scene.StepAutoPlay(1);
                 Assert.Null(scene.Error);
@@ -81,17 +91,28 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
                 Assert.Same(policy, Field(scene, "autoPlayPolicy"));
                 Assert.Same(controller, Field(scene, "autoPlay"));
                 Assert.Same(driver, Field(controller, "driver"));
+                Assert.Equal(fieldGeneration, native.FieldGeneration);
+                if (!encountered && native.Battle is null && native.Host.Process is { GlobalCommand: Ff7GlobalCommand.None, EncounterRequest: null, Transition: null } process && process.Tick > fieldTickAtSettlement && Field(driver, "finalTarget") is not null && ((IEnumerable)cycleHistory).Cast<object>().Any() && !(bool)planningPending.GetValue(policy)!)
+                {
+                    // Enter only after real field navigation has populated the caches under test.
+                    IReadOnlyList<PcFieldEncounterTable> tables = PcFieldEncounterTable.Read(native.Field.Container.GetSection(PcFieldSectionKind.Encounters).Span);
+                    PcFieldEncounterTable table = tables[process.BattleTable == 0 ? 0 : 1];
+                    ushort formation = formations[settlements];
+                    Assert.Contains(table.Standard.Concat(table.Special), encounter => encounter.Formation == formation && encounter.Frequency > 0);
+                    int entity = process.Actors.Single(actor => actor.PlayerControlled).Entity;
+                    native.Host.StartEncounter(new(checked(firstRequest + settlements), entity, 7, 0, new FieldBattleCommand(formation)), 0);
+                }
                 if (!encountered && native.Battle is { } battle)
                 {
-                    Assert.NotEqual(firstRequest, battle.RequestId);
-                    firstRequest = battle.RequestId;
+                    Assert.Equal(firstRequest + settlements, battle.RequestId);
+                    Assert.Equal(formations[settlements], battle.Capture().FormationId);
                     encounteredBattle = battle;
                     battleNavigation = NavigationSnapshot(driver);
                     battleHistory = SequenceSnapshot(cycleHistory);
                     Assert.NotEmpty(((IEnumerable)cycleHistory).Cast<object>());
                     Assert.NotNull(Field(driver, "finalTarget"));
                     encountered = true;
-                    Assert.False((bool)policy.GetType().GetProperty("NativePlanningPending", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(policy)!);
+                    Assert.False((bool)planningPending.GetValue(policy)!);
                 }
                 else if (encountered && native.Battle is null)
                 {
@@ -101,7 +122,7 @@ public sealed class MappedBattleNavigationLifecycleTests(ITestOutputHelper outpu
                     encountered = false;
                 }
             }
-            Assert.Equal(2, settlements);
+            Assert.Equal(formations.Length, settlements);
             Assert.False(encountered);
             Assert.True(scene.AutoPlayRunning);
             Assert.Equal(original, File.ReadAllBytes(path!));

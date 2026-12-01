@@ -24,13 +24,29 @@ public sealed class ModDirectoryResourceLease : IDisposable
 
     public static ModDirectoryResourceLease Acquire(string modsRoot, bool requestWriter, bool retainStartupForReader = false, bool generationReader = false)
     {
+        return AcquireCore(modsRoot, requestWriter, retainStartupForReader, generationReader, waitForStartup: true)!;
+    }
+
+    public static ModDirectoryResourceLease? TryAcquire(string modsRoot, bool requestWriter, bool retainStartupForReader = false, bool generationReader = false)
+    {
+        return AcquireCore(modsRoot, requestWriter, retainStartupForReader, generationReader, waitForStartup: false);
+    }
+
+    private static ModDirectoryResourceLease? AcquireCore(string modsRoot, bool requestWriter, bool retainStartupForReader, bool generationReader, bool waitForStartup)
+    {
         string state = StateDirectory(modsRoot);
         Directory.CreateDirectory(state);
         RejectLinks(state);
         ModDirectoryResourceLease lease = new(state, generationReader);
         try
         {
-            lease.startup = AcquireExclusiveFile(Path.Combine(state, "startup.lock"));
+            string startupPath = Path.Combine(state, "startup.lock");
+            lease.startup = waitForStartup ? AcquireExclusiveFile(startupPath) : TryAcquireExclusiveFile(startupPath);
+            if (lease.startup is null)
+            {
+                lease.Dispose();
+                return null;
+            }
             Initialize(lease.runtimePath);
             if (requestWriter)
             {

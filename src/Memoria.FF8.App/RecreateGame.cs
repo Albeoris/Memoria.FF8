@@ -120,7 +120,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void LoadGameContent()
     {
-        resourceHost = new GameResourceHost(options.GameDirectory, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
+        Memoria.FF7.Runtime.CombinedSessionSave? initialWorlds = ReadInitialCrossover();
+        BattleDifficulty? startupDifficulty = initialWorlds is { ActiveGame: Memoria.FF7.Runtime.SessionGame.Ff7 } ? Ff7Scene.ReadOriginGameplayDifficulty(initialWorlds) : null;
+        startupDifficulty ??= session.State.Scene == SceneKind.Title ? null : session.State.GameplayPreferences.Difficulty;
+        resourceHost = new GameResourceHost(options.GameDirectory, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: startupDifficulty);
         Console.WriteLine(resourceHost.DescribeStartupLanguage());
         resourceHost.ConfigureGlobalSceneClock(globalSettings);
         movieClock.ResolveGameFile = resourceHost.ResolveGameFile;
@@ -135,8 +138,11 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             fieldAudio = new FieldAudioPresentation(options.GameDirectory, movieClock.ToolsDirectory, () => resourceHost.Mods.Catalog) { OutputFactory = () => audioOutput, OwnsSoundOutput = false };
         }
-        InitializeGameUi();
-        InitializeCrossover();
+        InitializeGameUi(startupDifficulty);
+        if (initialWorlds is not null)
+        {
+            RestoreCrossover(initialWorlds);
+        }
         if (options.ControlDirectory is not null)
         {
             controls = new ControlQueue(options.ControlDirectory, DispatchControl);

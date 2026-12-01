@@ -53,9 +53,9 @@ internal sealed partial class GameResourceHost
     private CandidatePreparation? candidatePreparation;
     private bool completeResourcePreparationBatch;
 
-    private void CompleteStartupPreparation(CancellationToken cancellationToken)
+    private void CompleteStartupPreparation(CancellationToken cancellationToken, bool waitForStartupCapture = true)
     {
-        CompletePreparation(cancellationToken, waitForDiscovery: true);
+        CompletePreparation(cancellationToken, waitForDiscovery: waitForStartupCapture);
         SealLooseData();
     }
 
