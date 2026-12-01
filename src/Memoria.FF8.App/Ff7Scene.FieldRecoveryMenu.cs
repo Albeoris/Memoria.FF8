@@ -55,8 +55,9 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<MenuEntry> ReadNativeFieldMagic(Ff7CharacterState character)
     {
         Ff7Session session = Session!;
-        return session.ReadFieldMagic(character.Id).Select(spell =>
+        return session.ReadFieldMagicOptions(character.Id).Select(option =>
         {
+            Ff7BattleSpell spell = option.Spell;
             string id = $"spell-{spell.AttackId}";
             string label = $"{BattleSpellName(spell.AttackId)}   {spell.Attack.CastingCost} MP";
             string help = $"Current MP {character.MagicPoints}";
@@ -65,7 +66,7 @@ internal sealed partial class Ff7Scene
                 return new MenuEntry(id, label, help);
             }
 
-            bool usable = session.Progress.Party.Any(target => session.CanCastFieldMagic(character.Id, spell.AttackId, target));
+            bool usable = option.ValidTargets != 0;
             if (!usable)
             {
                 help += character.MagicPoints < spell.Attack.CastingCost ? "   Not enough MP." : "   No eligible party member.";
@@ -77,6 +78,7 @@ internal sealed partial class Ff7Scene
     private IReadOnlyList<MenuEntry> ReadNativeFieldRecoveryTargets(MenuController menu, bool magic)
     {
         Ff7Session session = Session!;
+        Ff7FieldMagicOption spell = magic ? session.ReadFieldMagicOptions(selectedNativeMenuCharacter).SingleOrDefault(option => option.Spell.AttackId == nativeRecoveryId) : default;
         return menu.Data.Characters.Where(character => character.InParty).Select(character =>
         {
             int id = NativeMenuCharacterId(character.Id);
@@ -87,7 +89,7 @@ internal sealed partial class Ff7Scene
 
             Ff7CharacterState target = session.Progress.Characters.Single(candidate => candidate.Id == id);
             ushort maxMp = BinaryPrimitives.ReadUInt16LittleEndian(target.NativeRecord.AsSpan(58));
-            bool usable = magic ? session.CanCastFieldMagic(selectedNativeMenuCharacter, nativeRecoveryId, id) : session.CanUseFieldItem(nativeRecoveryId, id);
+            bool usable = magic ? spell.CanTarget(id) : session.CanUseFieldItem(nativeRecoveryId, id);
             string help = usable
                 ? magic ? BattleSpellName(nativeRecoveryId) : menuText!.ItemNames[nativeRecoveryId]
                 : "Cannot use this on this party member.";
@@ -111,7 +113,7 @@ internal sealed partial class Ff7Scene
                 return true;
             case "ff7-field-magic-select":
                 nativeRecoveryId = int.Parse(action.SubjectId.AsSpan("spell-".Length), CultureInfo.InvariantCulture);
-                if (session.Progress.Party.Any(target => session.CanCastFieldMagic(selectedNativeMenuCharacter, nativeRecoveryId, target)))
+                if (session.ReadFieldMagicOptions(selectedNativeMenuCharacter).Any(option => option.Spell.AttackId == nativeRecoveryId && option.ValidTargets != 0))
                 {
                     menu.Push("ff7-magic-target");
                 }

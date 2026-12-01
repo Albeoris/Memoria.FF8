@@ -16,6 +16,11 @@ public sealed partial class Ff7Session
             : [];
     }
 
+    public IReadOnlyList<Ff7FieldMagicOption> ReadFieldMagicOptions(int casterId)
+    {
+        return Ff7NativeFieldRecovery.ReadMagicOptions(Progress, casterId, FieldRecoveryKernel, GuestFieldVitals?.StoryCharacters, CanUsePlayerMenu);
+    }
+
     public bool CanUseFieldItem(int itemId, int targetId)
     {
         return CanUsePlayerMenu && Ff7NativeFieldRecovery.CanUseItem(Progress, itemId, targetId, FieldRecoveryKernel, GuestFieldVitals?.StoryCharacters);

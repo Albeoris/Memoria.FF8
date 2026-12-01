@@ -3,6 +3,11 @@ using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Runtime;
 
+public readonly record struct Ff7FieldMagicOption(Ff7BattleSpell Spell, ushort ValidTargets)
+{
+    public bool CanTarget(int characterId) => (uint)characterId <= 8 && (ValidTargets & (1 << characterId)) != 0;
+}
+
 /// <summary>Resolves single-target recovery from the native field Item and Magic menus.</summary>
 public static class Ff7NativeFieldRecovery
 {
@@ -18,6 +23,38 @@ public static class Ff7NativeFieldRecovery
     }
 
     public static IReadOnlyList<Ff7BattleSpell> ReadMagic(Ff7CharacterState caster, IReadOnlyList<KernelSection> kernel) => Ff7NativeBattleSpells.Read(caster, kernel);
+
+    public static IReadOnlyList<Ff7FieldMagicOption> ReadMagicOptions(Ff7Progress progress, int casterId, IReadOnlyList<KernelSection> kernel, IReadOnlyCollection<int>? guests, bool canCast)
+    {
+        if (Resident(progress, casterId, guests) is not { } caster)
+        {
+            return [];
+        }
+        IReadOnlyList<Ff7BattleSpell> spells = ReadMagic(caster, kernel);
+        if (spells.Count == 0)
+        {
+            return [];
+        }
+        Ff7CharacterState[] targets = canCast ? progress.Party.Select(id => Resident(progress, id, guests)).OfType<Ff7CharacterState>().ToArray() : [];
+        Ff7FieldMagicOption[] options = new Ff7FieldMagicOption[spells.Count];
+        for (int index = 0; index < spells.Count; index++)
+        {
+            Ff7BattleSpell spell = spells[index];
+            ushort mask = 0;
+            if (CanSpendMagicPoints(caster, spell))
+            {
+                foreach (Ff7CharacterState target in targets)
+                {
+                    if (CanCastMagic(target, spell.AttackId))
+                    {
+                        mask |= (ushort)(1 << target.Id);
+                    }
+                }
+            }
+            options[index] = new(spell, mask);
+        }
+        return Array.AsReadOnly(options);
+    }
 
     public static bool SupportsMagic(int spellId) => spellId is 0 or 1 or 2 or 7 or 8 or 51;
 
@@ -103,8 +140,10 @@ public static class Ff7NativeFieldRecovery
             return null;
         }
         Ff7BattleSpell? spell = ReadMagic(caster, kernel).SingleOrDefault(candidate => candidate.AttackId == spellId);
-        return spell is not null && caster.MagicPoints >= spell.Attack.CastingCost ? (caster, target, spell.Attack.CastingCost) : null;
+        return spell is not null && CanSpendMagicPoints(caster, spell) ? (caster, target, spell.Attack.CastingCost) : null;
     }
+
+    private static bool CanSpendMagicPoints(Ff7CharacterState caster, Ff7BattleSpell spell) => caster.MagicPoints >= spell.Attack.CastingCost;
 
     internal static Ff7CharacterState? Resident(Ff7Progress progress, int characterId, IReadOnlyCollection<int>? guests)
     {
