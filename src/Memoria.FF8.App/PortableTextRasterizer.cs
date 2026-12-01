@@ -52,39 +52,54 @@ internal static class PortableTextRasterizer
         int margin = RasterMargin(size);
         int bitmapWidth = Math.Max(1, (int)MathF.Ceiling(width) + margin * 2);
         int bitmapHeight = Math.Max(1, (int)MathF.Ceiling(lines.Count * lineHeight) + margin * 2);
-        using SKBitmap bitmap = new(bitmapWidth, bitmapHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        using (SKCanvas canvas = new(bitmap))
-        using (SKPaint paint = new() { Color = SKColors.White, IsAntialias = true })
+        SKBitmap? bitmap = new(bitmapWidth, bitmapHeight, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        try
         {
-            canvas.Clear(SKColors.Transparent);
-            for (int index = 0; index < lines.Count; index++)
+            using (SKCanvas canvas = new(bitmap))
+            using (SKPaint paint = new() { Color = SKColors.White, IsAntialias = true })
             {
-                measurer.Draw(canvas, lines[index], margin, margin + index * lineHeight + measurer.Baseline * RasterScale, paint);
-                if (sourceMap)
+                canvas.Clear(SKColors.Transparent);
+                for (int index = 0; index < lines.Count; index++)
                 {
-                    foreach (PortableShapedCluster cluster in measurer.SourceClusters(lines[index]))
+                    measurer.Draw(canvas, lines[index], margin, margin + index * lineHeight + measurer.Baseline * RasterScale, paint);
+                    if (sourceMap)
                     {
-                        SKRect bounds = cluster.Bounds;
-                        bounds.Offset(margin / (float)RasterScale, margin / (float)RasterScale + index * measurer.LineHeight + measurer.Baseline);
-                        clusters.Add(new(mapped[index].SourcePositions.Skip(cluster.Start).Take(cluster.Length).ToArray(), bounds, index));
+                        foreach (PortableShapedCluster cluster in measurer.SourceClusters(lines[index]))
+                        {
+                            SKRect bounds = cluster.Bounds;
+                            bounds.Offset(margin / (float)RasterScale, margin / (float)RasterScale + index * measurer.LineHeight + measurer.Baseline);
+                            clusters.Add(new(mapped[index].SourcePositions.Skip(cluster.Start).Take(cluster.Length).ToArray(), bounds, index));
+                        }
                     }
                 }
             }
+            if (preserveLineMetrics)
+            {
+                var result = new PortableTextRasterResult(bitmap, clusters);
+                bitmap = null;
+                return result;
+            }
+            return Crop(bitmap, clusters, lines, measurer);
         }
-        if (preserveLineMetrics)
+        finally
         {
-            return new(bitmap.Copy(), clusters);
+            bitmap?.Dispose();
         }
-        SKColor[] pixels = bitmap.Pixels;
+    }
+
+    private static PortableTextRasterResult Crop(SKBitmap bitmap, IReadOnlyList<PortableTextCluster> clusters, IReadOnlyList<string> lines, PortableTextShaper measurer)
+    {
+        PackedBitmapAlpha alpha = new(bitmap);
         int left = bitmap.Width;
         int top = bitmap.Height;
         int right = -1;
         int bottom = -1;
         for (int y = 0; y < bitmap.Height; y++)
         {
+            ReadOnlySpan<byte> row = alpha.Row(y);
             for (int x = 0; x < bitmap.Width; x++)
             {
-                if (pixels[y * bitmap.Width + x].Alpha == 0)
+                if (PackedBitmapAlpha.Coverage(row, x) == 0)
                 {
                     continue;
                 }
@@ -103,15 +118,23 @@ internal static class PortableTextRasterizer
         float leadingAdvance = lines.Where(line => !string.IsNullOrWhiteSpace(line)).Min(line => measurer.Measure(line[..(line.Length - line.TrimStart().Length)]));
         left = Math.Max(0, left - (int)MathF.Round(leadingAdvance * RasterScale));
         SKBitmap cropped = new(right - left + 1, bottom - top + 1, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-        using SKCanvas crop = new(cropped);
-        crop.Clear(SKColors.Transparent);
-        crop.DrawBitmap(bitmap, -left, -top);
-        return new(cropped, clusters.Select(cluster =>
+        try
         {
-            SKRect bounds = cluster.Bounds;
-            bounds.Offset(-left / (float)RasterScale, -top / (float)RasterScale);
-            return cluster with { Bounds = bounds };
-        }).ToArray());
+            using SKCanvas crop = new(cropped);
+            crop.Clear(SKColors.Transparent);
+            crop.DrawBitmap(bitmap, -left, -top);
+            return new(cropped, clusters.Select(cluster =>
+            {
+                SKRect bounds = cluster.Bounds;
+                bounds.Offset(-left / (float)RasterScale, -top / (float)RasterScale);
+                return cluster with { Bounds = bounds };
+            }).ToArray());
+        }
+        catch
+        {
+            cropped.Dispose();
+            throw;
+        }
     }
 
     internal static List<string> Wrap(string text, Func<string, float> measure, float maximumWidth)
@@ -187,4 +210,27 @@ internal static class PortableTextRasterizer
         return lines;
     }
 
+}
+
+/// <summary>Reads coverage only. Color glyph channels and row padding are not uploaded as text color.</summary>
+internal readonly ref struct PackedBitmapAlpha
+{
+    private readonly ReadOnlySpan<byte> raster;
+    private readonly int rowBytes;
+    private readonly int packedWidth;
+
+    public PackedBitmapAlpha(SKBitmap bitmap)
+    {
+        if (!Supports(bitmap))
+        {
+            throw new ArgumentException("The raster must store explicit RGBA or BGRA coverage bytes.", nameof(bitmap));
+        }
+        raster = bitmap.GetPixelSpan();
+        rowBytes = bitmap.RowBytes;
+        packedWidth = checked(bitmap.Width * 4);
+    }
+
+    public static bool Supports(SKBitmap bitmap) => bitmap.ColorType is (SKColorType.Rgba8888 or SKColorType.Bgra8888) && bitmap.AlphaType is (SKAlphaType.Premul or SKAlphaType.Unpremul);
+    public ReadOnlySpan<byte> Row(int y) => raster.Slice(y * rowBytes, packedWidth);
+    public static byte Coverage(ReadOnlySpan<byte> row, int x) => row[x * 4 + 3];
 }

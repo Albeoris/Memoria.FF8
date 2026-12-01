@@ -1,4 +1,6 @@
+using System.Numerics;
 using Microsoft.Xna.Framework.Graphics;
+using SkiaSharp;
 using XnaColor = Microsoft.Xna.Framework.Color;
 using XnaVector2 = Microsoft.Xna.Framework.Vector2;
 
@@ -6,8 +8,10 @@ namespace Memoria.FF8;
 
 internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
 {
+    private const int MaximumRetainedUploadPixels = 1024 * 1024;
     private readonly Dictionary<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics), Texture2D> cache = [];
     private readonly Queue<(string Text, float Size, float Width, string Family, bool PreserveLineMetrics)> order = [];
+    private XnaColor[] uploadPixels = [];
 
     public string FontFamily { get; set; } = SystemFontCatalog.DefaultFamily;
 
@@ -106,13 +110,41 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         if (!cache.TryGetValue(key, out Texture2D? texture))
         {
             using var bitmap = SystemTextLayout.Rasterize(text, size, maximumWidth, family, preserveLineMetrics);
-            XnaColor[] pixels = SystemTextLayout.PremultipliedPixels(bitmap);
+            XnaColor[] pixels = PrepareUploadPixels(bitmap);
             texture = new Texture2D(device, bitmap.Width, bitmap.Height);
-            texture.SetData(pixels);
+            try
+            {
+                texture.SetData(0, null, pixels, 0, checked(bitmap.Width * bitmap.Height));
+            }
+            catch
+            {
+                texture.Dispose();
+                throw;
+            }
             cache.Add(key, texture);
             order.Enqueue(key);
         }
         return texture;
+    }
+
+    private XnaColor[] PrepareUploadPixels(SKBitmap bitmap)
+    {
+        int count = checked(bitmap.Width * bitmap.Height);
+        XnaColor[] pixels;
+        if (count > MaximumRetainedUploadPixels)
+        {
+            pixels = GC.AllocateUninitializedArray<XnaColor>(count);
+        }
+        else
+        {
+            if (uploadPixels.Length < count)
+            {
+                uploadPixels = GC.AllocateUninitializedArray<XnaColor>((int)BitOperations.RoundUpToPowerOf2((uint)count));
+            }
+            pixels = uploadPixels;
+        }
+        SystemTextLayout.CopyPremultipliedPixels(bitmap, pixels);
+        return pixels;
     }
 
     public void Dispose()
@@ -123,5 +155,6 @@ internal sealed class SystemTextRenderer(GraphicsDevice device) : IDisposable
         }
         cache.Clear();
         order.Clear();
+        uploadPixels = [];
     }
 }

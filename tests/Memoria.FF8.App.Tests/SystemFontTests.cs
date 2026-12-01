@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Security.Cryptography;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Ui;
+using SkiaSharp;
+using XnaColor = Microsoft.Xna.Framework.Color;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -42,10 +44,33 @@ public sealed class SystemFontTests
         Assert.NotEqual(Signature(joined), Signature(squares));
     }
 
-    private static string Signature(SkiaSharp.SKBitmap bitmap)
+    private static string Signature(SKBitmap bitmap)
     {
         byte[] alpha = SystemTextLayout.PremultipliedPixels(bitmap).Select(pixel => pixel.A).ToArray();
         return $"{bitmap.Width}x{bitmap.Height}:" + Convert.ToHexString(SHA256.HashData(alpha));
+    }
+
+    [Theory]
+    [InlineData(SKColorType.Rgba8888, SKAlphaType.Unpremul)]
+    [InlineData(SKColorType.Rgba8888, SKAlphaType.Premul)]
+    [InlineData(SKColorType.Bgra8888, SKAlphaType.Premul)]
+    [InlineData(SKColorType.Alpha8, SKAlphaType.Premul)]
+    public void Text_upload_preserves_exact_alpha_with_a_padded_raster_stride(SKColorType color, SKAlphaType alpha)
+    {
+        using SKBitmap bitmap = new(new SKImageInfo(3, 2, color, alpha), 20);
+        Assert.Equal(20, bitmap.RowBytes);
+        bitmap.Erase(SKColors.Transparent);
+        bitmap.SetPixel(1, 0, new SKColor(251, 41, 13, 17));
+        bitmap.SetPixel(2, 0, new SKColor(41, 251, 13, 128));
+        bitmap.SetPixel(0, 1, new SKColor(41, 13, 251, 255));
+        bitmap.SetPixel(2, 1, new SKColor(19, 201, 88, 63));
+        XnaColor[] expected = bitmap.Pixels.Select(pixel => new XnaColor(pixel.Alpha, pixel.Alpha, pixel.Alpha, pixel.Alpha)).ToArray();
+        Assert.Equal(new byte[] { 0, 17, 128, 255, 0, 63 }, expected.Select(pixel => pixel.A));
+        XnaColor[] staged = new XnaColor[expected.Length + 1];
+        staged[^1] = XnaColor.Magenta;
+        SystemTextLayout.CopyPremultipliedPixels(bitmap, staged);
+        Assert.Equal(expected, staged.Take(expected.Length));
+        Assert.Equal(XnaColor.Magenta, staged[^1]);
     }
 
     [Theory]

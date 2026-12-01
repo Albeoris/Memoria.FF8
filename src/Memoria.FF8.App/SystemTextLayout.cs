@@ -48,13 +48,38 @@ internal static class SystemTextLayout
 
     public static XnaColor[] PremultipliedPixels(SKBitmap bitmap)
     {
-        SKColor[] colors = bitmap.Pixels;
-        XnaColor[] pixels = new XnaColor[colors.Length];
-        for (int index = 0; index < pixels.Length; index++)
-        {
-            byte alpha = colors[index].Alpha;
-            pixels[index] = new XnaColor(alpha, alpha, alpha, alpha);
-        }
+        XnaColor[] pixels = new XnaColor[checked(bitmap.Width * bitmap.Height)];
+        CopyPremultipliedPixels(bitmap, pixels);
         return pixels;
+    }
+
+    public static void CopyPremultipliedPixels(SKBitmap bitmap, Span<XnaColor> pixels)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, checked(bitmap.Width * bitmap.Height));
+        if (PackedBitmapAlpha.Supports(bitmap))
+        {
+            PackedBitmapAlpha alpha = new(bitmap);
+            int width = bitmap.Width;
+            int height = bitmap.Height;
+            for (int y = 0; y < height; y++)
+            {
+                ReadOnlySpan<byte> source = alpha.Row(y);
+                Span<XnaColor> destination = pixels.Slice(y * width, width);
+                for (int x = 0; x < destination.Length; x++)
+                {
+                    byte coverage = PackedBitmapAlpha.Coverage(source, x);
+                    destination[x] = new XnaColor(coverage, coverage, coverage, coverage);
+                }
+            }
+            return;
+        }
+        for (int y = 0; y < bitmap.Height; y++)
+        {
+            for (int x = 0; x < bitmap.Width; x++)
+            {
+                byte alpha = bitmap.GetPixel(x, y).Alpha;
+                pixels[y * bitmap.Width + x] = new XnaColor(alpha, alpha, alpha, alpha);
+            }
+        }
     }
 }
