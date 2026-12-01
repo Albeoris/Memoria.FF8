@@ -2,7 +2,7 @@
 
 [Documentation](../README.md) / Players
 
-After the ending and final credits finish, choose **Save Completed Game** and a manual Memoria slot. Canceling the slot picker returns to the completion prompt. You can also return to the title without saving. A failed write keeps the completed progression available to try again.
+After the ending and final credits finish, the **Save Completed Game** screen opens automatically. Choose a manual Memoria slot, or cancel to return to the title screen without saving. A failed write keeps the completed progression available to try again.
 
 Completed saves show **Completed Game** with the same animated text colors as a learned GF ability. Replacing one requires a separate **Cancel / Overwrite** confirmation, initially on Cancel. Quick-save cleanup preserves completed saves even if they were copied into quick-save history.
 

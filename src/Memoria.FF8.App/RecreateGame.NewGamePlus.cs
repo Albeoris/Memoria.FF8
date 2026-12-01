@@ -48,7 +48,6 @@ internal sealed partial class RecreateGame
     private NewGamePlusDraft? newGamePlusDraft;
     private GameplayPreferences? newGamePlusPreferences;
     private GameplaySaveComponentDocument? completedTransfer;
-    private bool completedPromptStarted;
 
     private void RefreshCompletedDiscovery(bool force = false)
     {
@@ -189,38 +188,23 @@ internal sealed partial class RecreateGame
         {
             return false;
         }
-        completedTransfer ??= CompletedGameData.Capture(session.State);
-        if (saveMenu.IsOpen)
+        if (completedTransfer is null)
+        {
+            completedTransfer = CompletedGameData.Capture(session.State);
+            keyboard.SuppressHeldUiInput();
+            saveMenu.SetStore(playerSaves);
+            saveMenu.Open(PlayerSaveMenuMode.SaveCompleted);
+        }
+        else if (saveMenu.IsOpen)
         {
             UpdatePlayerSavePointer();
             UpdatePlayerSaveMenuAsync(input);
         }
-        else if (!completedPromptStarted)
-        {
-            ShowCompletedGamePrompt();
-        }
         else
         {
-            completedPromptStarted = false;
-        }
-        return true;
-    }
-
-    private async void ShowCompletedGamePrompt()
-    {
-        completedPromptStarted = true;
-        bool save = await ShowGameConfirmationAsync(new(LocalizeUiText("ngplus.completion.prompt", "Save your completed game?"), LocalizeUiText("ngplus.completed", "Completed Game"), LocalizeUiText("ngplus.return-title", "Return to Title"), LocalizeUiText("ngplus.save", "Save Completed Game")));
-        if (save)
-        {
-            saveMenu.SetStore(playerSaves);
-            saveMenu.Open(PlayerSaveMenuMode.SaveCompleted);
-        }
-        else
-        {
-            completedTransfer = null;
-            completedPromptStarted = false;
             ReturnToTitleScreen();
         }
+        return true;
     }
 
     private async Task ReviewCompletedOverwriteAsync(int slot)

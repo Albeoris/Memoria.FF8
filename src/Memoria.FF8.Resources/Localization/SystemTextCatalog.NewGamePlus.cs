@@ -110,12 +110,10 @@ public static partial class SystemTextCatalog
         defaults["new-game-plus.world.help"] = "Allow party exchange while controlling the world map before the normal story unlock.";
         defaults["ngplus.completed"] = "Completed Game";
         defaults["ngplus.completed-sources"] = "Completed Game saves";
-        defaults["ngplus.completion.prompt"] = "Save your completed game?";
         defaults["ngplus.discard"] = "Discard";
         defaults["ngplus.discard.message"] = "Discard your New Game+ setup changes?";
         defaults["ngplus.no-sources"] = "No compatible Completed Game saves are available.";
         defaults["ngplus.overwrite.message"] = "This save was created after completing the game. Are you sure you want to overwrite it?";
-        defaults["ngplus.return-title"] = "Return to Title";
         defaults["ngplus.save"] = "Save Completed Game";
         defaults["ngplus.title"] = "New Game+";
     }

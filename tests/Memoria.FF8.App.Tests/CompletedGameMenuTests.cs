@@ -1,10 +1,41 @@
+using System.Reflection;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class CompletedGameMenuTests : IDisposable
 {
+    private const BindingFlags PrivateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
     private readonly string directory = Path.Combine(Path.GetTempPath(), "Memoria-completed-picker-" + Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public void EndingOpensTheSavePickerDirectlyWithoutUsingTheOpeningInput()
+    {
+        using RecreateGame game = CreateCompletedHost(directory);
+        Assert.True(BindCompletedUpdate(game)(default(InputFrame) with { Confirm = true }));
+
+        PlayerSaveMenu menu = GetHostField<PlayerSaveMenu>(game, "saveMenu");
+        Assert.True(menu.IsOpen);
+        Assert.Equal(PlayerSaveMenuMode.SaveCompleted, menu.Mode);
+        Assert.Empty(GetHostField<PlayerSaveStore>(game, "ff8PlayerSaves").ReadCompletedEntries());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EndingReturnsToTitleAfterSaveOrCancel(bool save)
+    {
+        using RecreateGame game = CreateCompletedHost(TestResources.GameDirectory);
+        Func<InputFrame, bool> update = BindCompletedUpdate(game);
+        Assert.True(update(default));
+
+        Assert.True(update(default(InputFrame) with { Confirm = save, Cancel = !save }));
+        update(default);
+
+        Assert.Equal(SceneKind.Title, GetHostField<GameSession>(game, "session").State.Scene);
+        Assert.False(GetHostField<PlayerSaveMenu>(game, "saveMenu").IsOpen);
+        Assert.Equal(save ? 1 : 0, GetHostField<PlayerSaveStore>(game, "ff8PlayerSaves").ReadCompletedEntries().Count);
+    }
 
     [Fact]
     public async Task SourcePickerFiltersOrdinarySavesAndOwnsCardAndQuickSaveInput()
@@ -43,6 +74,22 @@ public sealed class CompletedGameMenuTests : IDisposable
         Assert.All(menu.Entries, entry => Assert.InRange(entry.Slot, 1, PlayerSaveStore.MemoriaSlotCount));
         Assert.False(menu.CanTransfer);
         Assert.False(menu.SelectBank(2));
+    }
+
+    private RecreateGame CreateCompletedHost(string gameDirectory)
+    {
+        LaunchOptions options = new() { MuteAudio = true, ControlExclusive = true, SettingsDirectory = directory, GameDirectory = gameDirectory, SavePath = Path.Combine(directory, "diagnostic.json"), AchievementsLocalOnly = true };
+        return new RecreateGame(options, new GameSession(CompletedSaveFixture.State()));
+    }
+
+    private static Func<InputFrame, bool> BindCompletedUpdate(RecreateGame game)
+    {
+        return typeof(RecreateGame).GetMethod("UpdateCompletedGame", PrivateInstance)!.CreateDelegate<Func<InputFrame, bool>>(game);
+    }
+
+    private static T GetHostField<T>(RecreateGame game, string name)
+    {
+        return (T)typeof(RecreateGame).GetField(name, PrivateInstance)!.GetValue(game)!;
     }
 
     public void Dispose()

@@ -10,7 +10,7 @@ public sealed class NewGamePlusNavigationTests
     [Fact]
     public void TranslatorCatalogIncludesDynamicPresetsCategoriesAndCompletionActions()
     {
-        foreach (string identity in new[] { "new-game-plus.preset.stored", "new-game-plus.preset.native", "new-game-plus.preset.empty", "new-game-plus.preset.custom", "new-game-plus.category.characters", "new-game-plus.category.enemy-level-cap", "new-game-plus.category.character-level-cap", "new-game-plus.category.party-level-bonus", "new-game-plus.available", "new-game-plus.configure", "ngplus.completed", "ngplus.overwrite.message", "ngplus.completion.prompt" })
+        foreach (string identity in new[] { "new-game-plus.preset.stored", "new-game-plus.preset.native", "new-game-plus.preset.empty", "new-game-plus.preset.custom", "new-game-plus.category.characters", "new-game-plus.category.enemy-level-cap", "new-game-plus.category.character-level-cap", "new-game-plus.category.party-level-bonus", "new-game-plus.available", "new-game-plus.configure", "ngplus.completed", "ngplus.overwrite.message", "ngplus.save" })
         {
             Assert.True(SystemTextCatalog.Defaults.ContainsKey(identity), identity);
         }

@@ -73,8 +73,6 @@ internal sealed partial class RecreateGame
         if (saveMenu.Mode == PlayerSaveMenuMode.SaveCompleted)
         {
             playerSaves.SaveCompleted(slot, completedTransfer ?? throw new InvalidOperationException("The completed game is unavailable."));
-            completedTransfer = null;
-            completedPromptStarted = false;
             ReturnToTitleScreen();
             RefreshCompletedDiscovery(force: true);
             return;
