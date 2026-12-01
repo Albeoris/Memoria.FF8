@@ -164,4 +164,50 @@ public sealed partial class ModPackageInstallerTests
         Assert.Equal("First", File.ReadAllText(Path.Combine(first, "texture.png")));
         Assert.Equal("Other", File.ReadAllText(Path.Combine(second, "texture.png")));
     }
+    [Fact]
+    public void DiscoveryRetainsLocalPackageDiagnosticsAndPublishesANewBackingAfterWatcherOverflow()
+    {
+        string package = Directory.CreateDirectory(Path.Combine(Mods, "Memoria", "Manual")).FullName;
+        File.WriteAllText(Path.Combine(package, NativeModDescriptor.FileName), """{"id":"manual-package","name":"Manual package","package":"General","description":{"en":"Test package."}}""");
+        string payload = Path.Combine(package, "data.bin");
+        File.WriteAllText(payload, "First");
+        string escaped = Path.Combine(Path.GetDirectoryName(Mods)!, "outside.bin");
+        File.WriteAllText(escaped, "outside package");
+        bool hasLink = true;
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(package, "escaping.bin"), escaped);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
+        {
+            hasLink = false;
+        }
+        using ModRuntime runtime = new(modsDirectory: Mods, watch: false, debounce: TimeSpan.Zero, useReadGenerations: true);
+
+        runtime.Refresh();
+        Complete();
+        ModPackage original = Assert.Single(runtime.Catalog.Packages);
+        if (hasLink)
+        {
+            Assert.Contains(runtime.Catalog.Diagnostics, diagnostic => diagnostic is { Code: "escaping-link-rejected", RelativePath: "escaping.bin" } && diagnostic.PackageId == "Memoria/Manual");
+        }
+        Assert.DoesNotContain(runtime.Catalog.Files, file => file.RelativePath == "escaping.bin");
+        ModFile originalPayload = Assert.Single(runtime.Catalog.Files, file => file.RelativePath == "data.bin");
+
+        DateTime stamp = File.GetLastWriteTimeUtc(payload);
+        File.WriteAllText(payload, "Other");
+        File.SetLastWriteTimeUtc(payload, stamp);
+        runtime.NotifyWatcherOverflow();
+        Complete();
+        ModPackage current = Assert.Single(runtime.Catalog.Packages);
+        ModFile currentPayload = Assert.Single(runtime.Catalog.Files, file => file.RelativePath == "data.bin");
+        Assert.NotEqual(original.ResourceRoot, current.ResourceRoot);
+        Assert.Equal("First", System.Text.Encoding.UTF8.GetString(originalPayload.ReadBytes()));
+        Assert.Equal("Other", System.Text.Encoding.UTF8.GetString(currentPayload.ReadBytes()));
+
+        void Complete()
+        {
+            Assert.True(SpinWait.SpinUntil(() => runtime.PreparePending() && runtime.CommitPending(), TimeSpan.FromSeconds(10)), string.Join("; ", runtime.Diagnostics.Select(item => item.Message)));
+        }
+    }
 }

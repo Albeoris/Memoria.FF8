@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -133,14 +134,30 @@ public sealed class ModPackageReadGenerations : IDisposable
     private static string ContentFingerprint(string root, IEnumerable<BackingFile> files)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        foreach (BackingFile file in files)
+        using IncrementalHash content = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(32 * 1024);
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        try
         {
-            ModRuntime.ValidateContentPath(root, file.Source);
-            hash.AppendData(Encoding.UTF8.GetBytes(file.Relative.Replace('\\', '/') + "\0"));
-            using FileStream stream = File.OpenRead(file.Source);
-            hash.AppendData(SHA256.HashData(stream));
+            foreach (BackingFile file in files)
+            {
+                ModRuntime.ValidateContentPath(root, file.Source);
+                hash.AppendData(Encoding.UTF8.GetBytes(file.Relative.Replace('\\', '/') + "\0"));
+                using FileStream stream = new(file.Source, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1);
+                int count;
+                while ((count = stream.Read(buffer)) != 0)
+                {
+                    content.AppendData(buffer.AsSpan(0, count));
+                }
+                content.GetHashAndReset(digest);
+                hash.AppendData(digest);
+            }
+            return Convert.ToHexString(hash.GetHashAndReset());
         }
-        return Convert.ToHexString(hash.GetHashAndReset());
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
     private static string SelectionPath(string state, string path)

@@ -15,7 +15,7 @@ public sealed partial class ModRuntime
     private long backingValidationRevision;
     private long capturedBackingValidationRevision;
     private bool validateBacking;
-    private readonly HashSet<string> validatedBackingPaths = new(ApplicationInstallation.ModPathComparer);
+    private Dictionary<string, (string Path, List<ModDiagnostic> Diagnostics)>? discoveryBackings;
     private bool canCreateBacking = true;
     private ModDiagnostic? publicationBoundary;
 
@@ -46,8 +46,25 @@ public sealed partial class ModRuntime
         {
             return packagePath;
         }
-        bool revalidate = validateBacking && validatedBackingPaths.Add(packagePath);
-        return readGenerations.Resolve(modsDirectory, packagePath, packageId: packageId, diagnostics: diagnostics, allowCreate: canCreateBacking, revalidate: revalidate);
+        if (discoveryBackings is null)
+        {
+            return readGenerations.Resolve(modsDirectory, packagePath, packageId: packageId, diagnostics: diagnostics);
+        }
+        if (!discoveryBackings.TryGetValue(packagePath, out var backing))
+        {
+            List<ModDiagnostic> notices = [];
+            string path = readGenerations.Resolve(modsDirectory, packagePath, diagnostics: notices, allowCreate: canCreateBacking, revalidate: validateBacking);
+            backing = (path, notices);
+            discoveryBackings.Add(packagePath, backing);
+        }
+        if (diagnostics is not null)
+        {
+            foreach (ModDiagnostic notice in backing.Diagnostics)
+            {
+                diagnostics.Add(notice with { PackageId = packageId ?? notice.PackageId });
+            }
+        }
+        return backing.Path;
     }
 
     private bool TryDiscover(out ModCatalogSnapshot candidate, out bool nextAutoEnable, out string identity, bool captureInBackground = false)
@@ -71,7 +88,7 @@ public sealed partial class ModRuntime
         uncapturedRoots.Clear();
         canCreateBacking = !background;
         validateBacking = !background && backingValidationRevision != capturedBackingValidationRevision;
-        validatedBackingPaths.Clear();
+        discoveryBackings = new(ApplicationInstallation.ModPathComparer);
         try
         {
             foreach (string root in roots)
@@ -113,7 +130,7 @@ public sealed partial class ModRuntime
         {
             canCreateBacking = true;
             validateBacking = false;
-            validatedBackingPaths.Clear();
+            discoveryBackings = null;
             foreach (IDisposable capture in captures)
             {
                 capture.Dispose();
