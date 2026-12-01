@@ -30,16 +30,35 @@ public sealed class InstalledHotelMagazineTests
             }
         }
 
+        void StepField()
+        {
+            world.Events.Step();
+            world.EnsureField();
+        }
+
         // Approach the reception and accept the original room dialogue.
         Apply(new(PlayerActionKind.Move, Horizontal: -1, Vertical: -1), 10);
         Apply(new(PlayerActionKind.Move, Vertical: -1), 20);
         Apply(new(PlayerActionKind.Confirm));
-        Apply(new(PlayerActionKind.Wait), 30);
-        Assert.Equal(0, world.Events.CurrentDialogue?.MessageId);
+        for (int index = 0; index < 120; index++)
+        {
+            if (world.Events.CurrentDialogue is { MessageId: 0, CanConfirm: true } dialogue && world.Events.CanReceiveDialogueInput(dialogue))
+            {
+                break;
+            }
+            StepField();
+        }
+        DialogueState room = Assert.IsType<DialogueState>(world.Events.CurrentDialogue);
+        Assert.Equal(0, room.MessageId);
+        Assert.True(world.Events.CanReceiveDialogueInput(room));
         Apply(new(PlayerActionKind.Choose, 2));
         for (int index = 0; index < 300 && world.Events.FieldId != 616; index++)
         {
-            Apply(world.Events.CurrentDialogue is { CanConfirm: true } dialogue ? new(dialogue.FirstChoice is null ? PlayerActionKind.Confirm : PlayerActionKind.Choose, dialogue.FirstChoice ?? 0) : new(PlayerActionKind.Wait));
+            if (world.Events.CurrentDialogue is { CanConfirm: true } dialogue && world.Events.CanReceiveDialogueInput(dialogue))
+            {
+                Apply(new(dialogue.FirstChoice is null ? PlayerActionKind.Confirm : PlayerActionKind.Choose, dialogue.FirstChoice ?? 0));
+            }
+            StepField();
         }
         Assert.Equal(616, world.Events.FieldId);
         Assert.Equal(gil - 100, session.State.Economy!.Gil);
@@ -59,8 +78,7 @@ public sealed class InstalledHotelMagazineTests
         {
             world.CommitFieldPresentation();
             world.Render(TimeSpan.Zero, fieldInterpolation: 0.0185f);
-            world.Events.Step();
-            world.EnsureField();
+            StepField();
         }
         Assert.Equal(39, world.Events.CurrentDialogue?.MessageId);
         Assert.Equal(new NativeFadeDraw(NativeFadeDrawMode.Subtract, 255, 255, 255), world.Events.FieldFade!.Draw);
@@ -78,12 +96,11 @@ public sealed class InstalledHotelMagazineTests
         }
         for (int index = 0; index < 600 && !world.Events.IsUserControlEnabled; index++)
         {
-            if (world.Events.CurrentDialogue is { CanConfirm: true })
+            if (world.Events.CurrentDialogue is { CanConfirm: true } dialogue && world.Events.CanReceiveDialogueInput(dialogue))
             {
                 world.Apply(new(PlayerActionKind.Confirm));
             }
-            world.Events.Step();
-            world.EnsureField();
+            StepField();
             world.CommitFieldPresentation();
             world.Render(TimeSpan.Zero, fieldInterpolation: 0.0185f);
         }
