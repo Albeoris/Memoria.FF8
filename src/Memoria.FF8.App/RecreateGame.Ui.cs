@@ -557,6 +557,20 @@ internal sealed partial class RecreateGame
             }
             return;
         }
+        if (action.Kind == "magic-native-sort" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
+        {
+            if (!action.TargetId.StartsWith("character-", StringComparison.Ordinal) || !int.TryParse(action.TargetId.AsSpan("character-".Length), out int row) || !int.TryParse(action.Value, out int order) || liveMenuCatalog is null)
+            {
+                throw new InvalidDataException("Magic rearrangement requires the selected character and order.");
+            }
+            NativeCharacterVitals characters = session.State.CharacterVitals ?? throw new NotSupportedException("Magic rearrangement requires saved magic stock.");
+            if (!characters.IsMenuCharacterAvailable(row, session.State.WorldControls))
+            {
+                throw new InvalidOperationException("Magic rearrangement selected a character outside the current menu roster.");
+            }
+            session.SetCharacterVitals(characters.RearrangeMagicStock(row, liveMenuCatalog.MagicSortOrder(order)), updateFieldCheckpoints: true);
+            return;
+        }
         if (action.Kind is "item-use" or "item-battle" && session.State.Scene is SceneKind.Field or SceneKind.WorldMap)
         {
             int itemId = int.Parse(action.SubjectId.AsSpan("item-".Length), System.Globalization.CultureInfo.InvariantCulture);

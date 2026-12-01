@@ -9,6 +9,10 @@ namespace Memoria.FF8.Mods;
 public sealed record JunctionModPackage(string Name, string SourcePath, IReadOnlyList<JunctionReplacement> Files, IReadOnlyList<string> Diagnostics)
 {
     public JunctionManifestMetadata Manifest { get; init; } = new();
+    public IReadOnlyList<JunctionHextDocument> HextDocuments { get; init; } = [];
+    public IReadOnlyList<JunctionHextDiagnostic> HextDiagnostics { get; init; } = [];
+    public JunctionHextAnalysis HextAnalysis { get; init; } = new([], System.Collections.Frozen.FrozenSet<string>.Empty);
+    internal Func<JunctionHextAnalysis, string, JunctionManifestMetadata>? ResolveReviewed { get; init; }
 }
 
 public sealed class JunctionReplacement
@@ -136,7 +140,6 @@ public static partial class JunctionModImporter
         {
             throw new NotSupportedException("Junction package does not support the current English game language.");
         }
-        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(sourceFiles);
         List<string> folders = [];
         foreach (XElement folder in root.Elements("ModFolder"))
         {
@@ -151,13 +154,25 @@ public static partial class JunctionModImporter
         {
             folders.Add("");
         }
-        Dictionary<string, JunctionReplacement> replacements = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<JunctionBehavior> behaviors = [];
-        Dictionary<JunctionGameplaySetting, decimal> gameplay = [];
-        foreach (ReviewedJunctionPayload payload in reviewed.Values.Where(payload => payload.Intrinsic))
+        bool IsSelected(JunctionReplacement file)
         {
-            behaviors.Add(payload.Behavior!.Value);
+            return folders.Any(folder => folder.Length == 0 || file.SourcePath.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase));
         }
+        Dictionary<string, JunctionHextDocument> hext = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ReviewedJunctionPayload> reviewed = ReadReviewedBehaviors(sourceFiles, IsSelected, hext);
+        List<JunctionHextDiagnostic> hextDiagnostics = [];
+        foreach (JunctionHextDocument document in hext.Values)
+        {
+            hextDiagnostics.AddRange(document.Diagnostics);
+            if (reviewed.TryGetValue(document.SourcePath, out ReviewedJunctionPayload? payload))
+            {
+                if (payload.Denial is string reason)
+                {
+                    hextDiagnostics.Add(new("junction-hext-denied", $"Reviewed Junction behavior is unavailable. {reason}", new(document.SourcePath, 1, 1)));
+                }
+            }
+        }
+        Dictionary<string, JunctionReplacement> replacements = new(StringComparer.OrdinalIgnoreCase);
         foreach (string folder in folders)
         {
             foreach (JunctionReplacement file in sourceFiles)
@@ -167,24 +182,8 @@ public static partial class JunctionModImporter
                 {
                     continue;
                 }
-                if (reviewed.TryGetValue(file.SourcePath, out ReviewedJunctionPayload? payload))
+                if (IsHextPayload(file.SourcePath))
                 {
-                    if (payload.Denial is string denial)
-                    {
-                        throw new NotSupportedException($"Reviewed Junction behavior is unavailable: {file.SourcePath}. {denial}");
-                    }
-                    if (payload.Behavior is JunctionBehavior behavior)
-                    {
-                        behaviors.Add(behavior);
-                    }
-                    foreach (JunctionGameplayOverride setting in payload.GameplayOverrides ?? [])
-                    {
-                        if (gameplay.TryGetValue(setting.Setting, out decimal previous) && previous != setting.Value)
-                        {
-                            throw new InvalidDataException($"Conflicting active Junction gameplay setting: {setting.Setting}.");
-                        }
-                        gameplay[setting.Setting] = setting.Value;
-                    }
                     continue;
                 }
                 string relativePath = ResourceFolderPrefix(folder) + file.SourcePath[prefix.Length..];
@@ -202,11 +201,21 @@ public static partial class JunctionModImporter
         }
         metadata = metadata with
         {
-            Behaviors = Array.AsReadOnly(behaviors.Order().ToArray()),
-            GameplayOverrides = Array.AsReadOnly(gameplay.OrderBy(pair => pair.Key).Select(pair => new JunctionGameplayOverride(pair.Key, pair.Value)).ToArray()),
             Options = ExcludeIntrinsicOptions(root, sourceFiles, reviewed, options, metadata)
         };
-        return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), diagnostics.AsReadOnly()) { Manifest = metadata };
+        JunctionHextAnalysis analysis = JunctionHextOverlap.Analyze(hext.Values.Select(document => (sourcePath, document)));
+        JunctionManifestMetadata ResolveReviewed(JunctionHextAnalysis activeAnalysis, string packageId)
+        {
+            return ApplyReviewedBehaviors(metadata, hext, reviewed, activeAnalysis, packageId);
+        }
+        return new JunctionModPackage(name, sourcePath, Array.AsReadOnly(replacements.Values.ToArray()), diagnostics.AsReadOnly())
+        {
+            Manifest = ResolveReviewed(analysis, sourcePath),
+            HextDocuments = Array.AsReadOnly(hext.Values.ToArray()),
+            HextDiagnostics = hextDiagnostics.AsReadOnly(),
+            HextAnalysis = analysis,
+            ResolveReviewed = reviewed.Count == 0 ? null : ResolveReviewed
+        };
     }
 
     internal static string NormalizePath(string value)

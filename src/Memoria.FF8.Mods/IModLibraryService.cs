@@ -5,6 +5,7 @@ public interface IModLibraryService
 {
     ModLibrarySnapshot View { get; }
     void RefreshCatalog();
+    void RetryCompatibility(string packageId) { }
     Task<ModPreviewDocument> OpenPreviewAsync(RemoteModEntry? entry, ModPackage? installed, CancellationToken cancellationToken = default) => Task.FromException<ModPreviewDocument>(new NotSupportedException("Package preview is unavailable."));
     void Queue(RemoteModEntry entry);
     void QueueReplacement(RemoteModEntry entry, ModPackageReplacement replacement) => Queue(entry);
@@ -40,6 +41,7 @@ public sealed record ModLibrarySnapshot(long Revision, RemoteCatalogSnapshot Cat
     public IReadOnlyList<RemoteModEntry> LanguageEntries { get; init; } = Array.Empty<RemoteModEntry>();
     public IReadOnlyList<ModLibraryInstallation> LanguageInstallations { get; init; } = Array.Empty<ModLibraryInstallation>();
     public IReadOnlyList<ModLibraryJob> LanguageJobs { get; init; } = Array.Empty<ModLibraryJob>();
+    internal long CompatibilityProgressRevision { get; init; }
     public bool OfficialSupported { get; init; }
     public string TargetLabel { get; init; } = TargetProfile;
 }

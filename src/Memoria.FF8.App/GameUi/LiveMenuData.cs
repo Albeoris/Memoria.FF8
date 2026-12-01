@@ -100,6 +100,11 @@ public static class LiveMenuData
         }
         if (state.CharacterVitals is { } vitals)
         {
+            if (junction is null && state.Scene is SceneKind.Field or SceneKind.WorldMap && catalog is not null)
+            {
+                result.MagicSortChoices = catalog.MagicSortChoices();
+                result.SupportedActions.Add("magic-native-sort");
+            }
             vitals.Validate();
             state.WorldControls?.Validate();
             byte[] partyRows = vitals.GetBattlePartyRows(result.PartyCapacity);
@@ -693,6 +698,9 @@ public sealed partial class LiveMenuCatalog
         byte[] itemIconKinds = assets.ReadItemIconKinds();
         LiveMenuCatalog catalog = new(tables.KernelBytes, tables.Kernel, guardianForceNames, cardDescriptions, textArchive, fieldItems, itemIconKinds, tripleTriad, assets.ReadNativeTextTerms());
         catalog.resources = assets.Resources;
+        catalog.fieldCastFlags = NativeMagicMenuTables.ReadFieldCastFlags(ReadMenu("mmagic.bin"));
+        catalog.magicSortOrders = NativeMagicMenuTables.ReadSortOrders(ReadMenu("magsort.bin"));
+        catalog.magicSortText = textArchive.GetSection<MngrpStringTableGroupSection>(1).Tables[8];
         catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), encoding);
         catalog.ReadLocations(ReadMenu("areames.dc1"), encoding, WorldMapLocations.Read(assets.Resources));
         catalog.solomonRing = assets.ReadNativeSolomonRingDefinition();
@@ -731,9 +739,38 @@ public sealed partial class LiveMenuCatalog
     public TripleTriadCard? CardDefinition(int id) => (uint)id < tripleTriad.Cards.Length ? tripleTriad.Cards[id] : null;
     public TripleTriadRefinement? CardRefinement(int id) => tripleTriad.Refinements.FirstOrDefault(recipe => recipe.CardId == id);
     public string? MagicName(int id) => FormatDescription((uint)id < kernel.MagicSpells.Count ? LocalizedKernel(nameof(kernel.MagicSpells), "Name", id, kernel.MagicSpells[id].Name) : null);
+    private ImmutableArray<byte> fieldCastFlags;
+    private ImmutableArray<ImmutableArray<byte>> magicSortOrders;
+    private MngrpStringTable? magicSortText;
+
+    public IReadOnlyList<byte> MagicSortOrder(int order) => magicSortOrders[order];
+
+    internal IReadOnlyList<MenuEntry> MagicSortChoices()
+    {
+        MngrpStringTable text = magicSortText ?? throw new InvalidDataException("Missing Magic rearrangement text.");
+        List<MenuEntry> entries = [];
+        for (int order = 0; order < magicSortOrders.Length; order++)
+        {
+            if (magicSortOrders[order].IsEmpty)
+            {
+                continue;
+            }
+            int ordinal = 30 + 2 * order;
+            string value = order.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            string? label = FormatDescription(LocalizedTable("mngrp_slot001_table008", ordinal, text[ordinal]));
+            string? help = FormatDescription(LocalizedTable("mngrp_slot001_table008", ordinal + 1, text[ordinal + 1]));
+            if (string.IsNullOrEmpty(label) || help is null)
+            {
+                throw new InvalidDataException("Magic rearrangement requires a label and description per sort order.");
+            }
+            entries.Add(new MenuEntry(value, label, help, Action: new MenuAction("magic-native-sort", Value: value)));
+        }
+        return entries;
+    }
+
     public bool IsFieldMagic(int id, NativeCommandSeal seals = NativeCommandSeal.None)
     {
-        if ((uint)id >= kernel.MagicSpells.Count || seals.HasFlag(NativeCommandSeal.Magic))
+        if ((uint)id >= kernel.MagicSpells.Count || fieldCastFlags[id] == 0 || seals.HasFlag(NativeCommandSeal.Magic))
         {
             return false;
         }

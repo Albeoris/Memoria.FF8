@@ -102,6 +102,12 @@ public static partial class JunctionEncodedResources
 
     public static ResourceKey? Address(string relativePath) => Address(relativePath, previewBattleWeapons: false);
 
+    /// <summary>Identifies portable archive targets that a verified destination-compatible package can preflight.</summary>
+    public static bool IsRemasteredJunctionResource(string relativePath)
+    {
+        return Address(relativePath) is ResourceKey key && (NativeDataResourceFiles.Classify(key) is not null || FieldGroup(key) is not null);
+    }
+
     private static ResourceKey? Address(string relativePath, bool previewBattleWeapons)
     {
         string[] parts = relativePath.Replace('\\', '/').ToLowerInvariant().Split('/');

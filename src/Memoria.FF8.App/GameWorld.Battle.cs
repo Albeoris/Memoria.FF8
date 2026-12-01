@@ -296,6 +296,8 @@ internal sealed partial class GameWorld
             Tuning = session.State.GameplayPreferences.Tuning,
             StatusStatModifiers = restoredDefinition?.StatusStatModifiers ?? GameplayPolicy.StatusStatModifiers,
             AngelWingPolicy = restoredDefinition is null ? GameplayPolicy.AngelWingPolicy : restoredDefinition.AngelWingPolicy,
+            AngelWingWeaponPolicy = restoredDefinition is null ? GameplayPolicy.AngelWingWeaponPolicy : restoredDefinition.AngelWingWeaponPolicy,
+            CompelledCommandExclusions = restoredDefinition?.CompelledCommandExclusions ?? GameplayPolicy.CompelledCommandExclusions,
             ChocoboWorldMode = session.State.GameplayPreferences.ChocoboWorldMode,
             ChocoboRewards = session.State.ChocoboRewards,
             LimitOncePerTurn = session.State.GameplayPreferences.LimitOncePerTurn,

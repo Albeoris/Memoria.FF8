@@ -255,7 +255,7 @@ internal static partial class BattleResourceReader
             int length = reader.ReadInt32();
             if (length < 12 || length > bytes.Length - start)
             {
-                throw new InvalidDataException($"Original TIM at 0x{offset:X} has a block exceeding the resource.");
+                throw new InvalidDataException($"Original TIM at 0x{offset:X} declares a {length}-byte block at 0x{start:X} with {bytes.Length - start} bytes available.");
             }
             reader.BaseStream.Position = start + length;
         }

@@ -74,6 +74,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         error = unavailableReason;
         this.openDownloadPage = openDownloadPage;
         this.officialCacheDirectory = officialCacheDirectory;
+        compatibilityDownloadDirectory = Path.Combine(cacheDirectory, "compatibility-downloads");
         this.officialSupported = officialSupported;
         this.client = client;
         this.applyPendingChanges = applyPendingChanges;
@@ -97,7 +98,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
     }
 
     /// <summary>Pending commands and active downloads, checks or installs must finish before storage maintenance.</summary>
-    public bool HasActiveWork => !commands.IsEmpty || languageAcquisition.CurrentCount == 0 ||
+    public bool HasActiveWork => !commands.IsEmpty || languageAcquisition.CurrentCount == 0 || compatibilityJob is not null ||
         Jobs.Any(job => job.Phase is ModDownloadPhase.Queued or ModDownloadPhase.Resolving or ModDownloadPhase.Downloading or ModDownloadPhase.Verifying or ModDownloadPhase.WaitingToRetry) ||
         View.Jobs.Concat(View.LanguageJobs).Any(job => job.HasActivePackageWork);
 
@@ -151,6 +152,10 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
 
     private void QueueCore(RemoteModEntry entry, bool enable, ModPackageReplacement? replacement = null)
     {
+        if (entry.Official?.IsCompatibility == true)
+        {
+            throw new InvalidOperationException("Compatibility adapters are managed from their imported parent's settings.");
+        }
         if (LanguagePackages.IsLanguage(entry))
         {
             throw new InvalidOperationException("Choose this edition in the language picker.");
@@ -444,7 +449,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         Task junction = includeJunction ? catalog.RefreshAsync(lifetime.Token) : Task.CompletedTask;
         if (officialCacheDirectory is not null)
         {
-            await Task.WhenAll(RefreshOfficialAsync(force), RefreshLanguageIndexAsync(force), junction).ConfigureAwait(false);
+            await Task.WhenAll(RefreshOfficialAsync(force), RefreshLanguageIndexAsync(force), RefreshCompatibilityIndexAsync(force), junction).ConfigureAwait(false);
             return;
         }
         await junction.ConfigureAwait(false);
@@ -598,6 +603,11 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             {
                 SetOfficial(OfficialModCatalog.ReadCached(officialCacheDirectory));
                 Volatile.Write(ref languageIndex, OfficialModCatalog.ReadCached(officialCacheDirectory, languageIndex: true));
+                CompatibilityCatalogSnapshot cachedCompatibility = OfficialModCatalog.ReadCachedCompatibility(officialCacheDirectory);
+                if (cachedCompatibility.Revision > 0)
+                {
+                    Volatile.Write(ref compatibilityIndex, cachedCompatibility);
+                }
             }
             if (refreshCatalogOnStartup || officialCacheDirectory is not null)
             {
@@ -678,6 +688,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 }
                 await ObserveSharedCatalogAsync().ConfigureAwait(false);
                 IReadOnlyList<ModPackage> localPackages = mods.InstalledPackages;
+                await ReconcileCompatibilityAsync(localPackages).ConfigureAwait(false);
                 RemoteCatalogSnapshot currentCatalog = CurrentCatalog();
                 if (TransactionsChanged() || !ReferenceEquals(reconciledCatalog, currentCatalog) || !ReferenceEquals(reconciledPackages, localPackages))
                 {
@@ -858,6 +869,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
         }
         finally
         {
+            await DisposeCompatibilityAsync().ConfigureAwait(false);
             Task[] pending = inspections.Values.SelectMany(state => new Task?[] { state.Preparation, state.Installation }).Append(refresh).OfType<Task>().ToArray();
             try
             {
@@ -911,9 +923,10 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
             && !current.Entries.Any(entry => entry.SourceId == item.SourceId && entry.Id == item.Id && LanguagePackages.IsDependency(entry))
             && !jobs.Any(job => job.Entry.SourceId == item.SourceId && job.Entry.Id == item.Id && LanguagePackages.IsDependency(job.Entry))).ToArray();
         ModLibrarySnapshot previous = View;
+        long compatibilityProgressRevision = (mods as ModRuntime)?.CompatibilityProgressRevision ?? 0;
         string? message = error ?? applyError ?? (!initialized ? "Preparing saved downloads…" : null);
         if (!ReferenceEquals(previous.Catalog, publishedOrdinaryCatalog) || !previous.Jobs.SequenceEqual(projected) || !previous.LanguageJobs.SequenceEqual(languageJobs)
-            || !previous.Installations.SequenceEqual(ordinaryInstallations) || !previous.LanguageInstallations.SequenceEqual(languageInstallations) || previous.Error != message)
+            || !previous.Installations.SequenceEqual(ordinaryInstallations) || !previous.LanguageInstallations.SequenceEqual(languageInstallations) || previous.Error != message || previous.CompatibilityProgressRevision != compatibilityProgressRevision)
         {
             Volatile.Write(ref view, new(previous.Revision + 1, publishedOrdinaryCatalog!, Array.AsReadOnly(projected), targetProfile, supported, message)
             {
@@ -921,6 +934,7 @@ public sealed partial class ModLibraryService : IModLibraryService, IDisposable,
                 LanguageEntries = publishedLanguageEntries,
                 LanguageInstallations = Array.AsReadOnly(languageInstallations),
                 LanguageJobs = Array.AsReadOnly(languageJobs),
+                CompatibilityProgressRevision = compatibilityProgressRevision,
                 TargetLabel = targetLabel,
                 OfficialSupported = officialSupported && (officialDownloads is null || officialDownloadsAvailable)
             });

@@ -6,6 +6,7 @@ namespace Memoria.FF8.Mods;
 
 public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
 {
+    public AngelWingWeaponPolicy? WeaponPolicy { get; init; }
     public const string PayloadPath = "gameplay/angel-wing.json";
     private const int MaximumDocumentBytes = 128 * 1024;
     internal const string InvalidDocument = "Memoria.InvalidAngelWingRules";
@@ -32,7 +33,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
             return true;
         }
 
-        Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package is { Format: ModFormat.Memoria, Status: ModEffectiveStatus.Active }).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         List<ModDiagnostic> errors = [];
         foreach (ModDiagnostic notice in catalog.Diagnostics)
         {
@@ -45,7 +46,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
         }
 
         result = Empty;
-        foreach (ModFile file in catalog.FindAll(ModFormat.Memoria, PayloadPath))
+        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && (file.CompatibilityContract == CompatibilityPackages.AngelWingContract || file.CompatibilityContract is null && file.RelativePath.Equals(PayloadPath, StringComparison.OrdinalIgnoreCase))))
         {
             if (!packages.TryGetValue(file.PackageId, out ModPackage? package))
             {
@@ -53,7 +54,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
             }
             try
             {
-                if (package.Descriptor is null)
+                if (package.Descriptor is null && file.CompatibilityDescriptor is null)
                 {
                     throw new InvalidDataException("Angel Wing rules require a native mod descriptor.");
                 }
@@ -61,14 +62,14 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
                 {
                     throw new InvalidDataException("The Angel Wing rules document must be inside its mod directory.");
                 }
-                AngelWingPolicy policy = Read(file);
+                AngelWingDocument document = Read(file);
                 if (result.PackageId is { } owner)
                 {
                     errors.Add(new("Memoria.ConflictingAngelWingRules", $"Angel Wing rules in '{owner}' and '{file.PackageId}' both own '{PayloadPath}'. Enable one package that supplies Angel Wing rules.", file.PackageId, file.RelativePath));
                 }
                 else
                 {
-                    result = new(policy, file.PackageId);
+                    result = new(document.Policy, file.PackageId) { WeaponPolicy = document.WeaponPolicy };
                 }
             }
             catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
@@ -86,7 +87,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
         return false;
     }
 
-    internal static AngelWingPolicy Read(ModFile file)
+    internal static AngelWingDocument Read(ModFile file)
     {
         if (file.ContentStamp is { Length: > MaximumDocumentBytes })
         {
@@ -98,13 +99,14 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
             throw new InvalidDataException("The Angel Wing rules document exceeds its size limit.");
         }
         AngelWingDocument? document = JsonSerializer.Deserialize<AngelWingDocument>(content, DocumentOptions);
-        if (document?.SchemaVersion != 1 || document.Policy is null)
+        if (document?.SchemaVersion != 1 || (document.Policy is null) == (document.WeaponPolicy is null))
         {
-            throw new InvalidDataException("Angel Wing rules require schemaVersion 1 and a policy object.");
+            throw new InvalidDataException("Angel Wing rules require schemaVersion 1 and exactly one policy or weaponPolicy object.");
         }
-        document.Policy.Validate();
-        return document.Policy;
+        document.Policy?.Validate();
+        document.WeaponPolicy?.Validate();
+        return document;
     }
 
-    private sealed record AngelWingDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] AngelWingPolicy? Policy);
+    internal sealed record AngelWingDocument([property: JsonRequired] int SchemaVersion, AngelWingPolicy? Policy, AngelWingWeaponPolicy? WeaponPolicy);
 }

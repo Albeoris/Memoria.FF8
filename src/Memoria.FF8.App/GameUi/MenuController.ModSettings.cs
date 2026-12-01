@@ -59,6 +59,10 @@ public sealed partial class MenuController
 
     private string ModSettingLabel(BehaviorModSetting setting)
     {
+        if (setting.Behavior == "compatibility")
+        {
+            return setting.LabelForLanguage(interfaceLanguage?.Invoke());
+        }
         if (setting.Stat is { } stat)
         {
             return setting.LabelTranslations is null ? StatusStatLabel(stat) : setting.LabelForLanguage(interfaceLanguage?.Invoke());
@@ -74,6 +78,10 @@ public sealed partial class MenuController
 
     private string ModSettingDescription(BehaviorModSetting setting)
     {
+        if (setting.Behavior == "compatibility")
+        {
+            return setting.DescriptionForLanguage(interfaceLanguage?.Invoke());
+        }
         if (setting.Descriptor is { } descriptor)
         {
             return descriptor.DescriptionForLanguage(interfaceLanguage?.Invoke());
@@ -117,6 +125,12 @@ public sealed partial class MenuController
             foreach (int settingIndex in category)
             {
                 BehaviorModSetting setting = modSettings[settingIndex];
+                if (setting is { Behavior: "compatibility", Parameter: "status/summary" })
+                {
+                    string label = modLibrary is null ? setting.Label : setting.Label + " · " + SystemText("mods.retry", "Retry");
+                    rows.Add(new(new("mod-compatibility-status", label, setting.Description, Action: new("mod-compatibility-retry"), Enabled: modLibrary is not null)));
+                    continue;
+                }
                 if (setting.ParentComponent is not null)
                 {
                     continue;
@@ -308,6 +322,14 @@ public sealed partial class MenuController
         {
             return true;
         }
+        if (action.Kind == "mod-compatibility-retry")
+        {
+            if (modSettingsPackageId is { } packageId)
+            {
+                modLibrary?.RetryCompatibility(packageId);
+            }
+            return true;
+        }
         if (action.Kind == "mod-settings-value")
         {
             return true;
@@ -339,6 +361,10 @@ public sealed partial class MenuController
                     modSettingsPackageId = packageId;
                     modSettingsCategories = Enumerable.Range(0, modSettings.Length).GroupBy(index => modSettings[index].Category, StringComparer.Ordinal).ToArray();
                     modSettingsExpanded.Clear();
+                    if (modSettings.Any(setting => setting.Behavior == "compatibility"))
+                    {
+                        modSettingsExpanded.Add("Compatibility");
+                    }
                     modSettingsComponentExpansion.Clear();
                     modSettingsScrollOffset = 0;
                     focusedModSettingsId = null;

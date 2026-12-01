@@ -32,7 +32,7 @@ public static class NativeDataResourceFiles
         {
             return NativeDataResourceKind.BattleScenes;
         }
-        if (IsStandaloneRefinementTable(key) || path is "menu/shop.bin" or "menu/price.bin" or "menu/mwepon.bin" or "menu/mwepon.msg" or "menu/mthomas.bin" or "menu/mitem.bin" or "menu/cyocobo.bin" or "menu/mtmag.bin" or "menu/mmag.bin" or "menu/pet_exp.bin" or "menu/pet_exp.msg")
+        if (IsStandaloneRefinementTable(key) || path is "menu/shop.bin" or "menu/price.bin" or "menu/mwepon.bin" or "menu/mwepon.msg" or "menu/mthomas.bin" or "menu/mitem.bin" or "menu/cyocobo.bin" or "menu/mtmag.bin" or "menu/mmag.bin" or "menu/pet_exp.bin" or "menu/pet_exp.msg" or "menu/magsort.bin" or "menu/mmagic.bin")
         {
             return NativeDataResourceKind.MenuTable;
         }

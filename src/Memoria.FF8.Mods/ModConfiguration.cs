@@ -64,6 +64,33 @@ internal static class ModConfiguration
         return value;
     }
 
+    public static IReadOnlyDictionary<string, bool> ReadBooleans(string path, string prefix)
+    {
+        Dictionary<string, bool> values = new(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(path))
+        {
+            return values;
+        }
+        foreach (string line in File.ReadLines(path))
+        {
+            string text = line.Trim().TrimStart('\uFEFF');
+            int equals = text.IndexOf('=');
+            if (equals < 0 || !text[..equals].Trim().StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            string key = text[..equals].Trim();
+            string value = text[(equals + 1)..].Split([';', '#'], 2)[0].Trim();
+            values[key] = value switch
+            {
+                "0" => false,
+                "1" => true,
+                _ => throw new InvalidDataException($"Invalid {key} value in {path}: expected 0 or 1.")
+            };
+        }
+        return values;
+    }
+
     public static IReadOnlyDictionary<string, int> ReadJunctionOptions(string path)
     {
         Dictionary<string, int> options = new(StringComparer.OrdinalIgnoreCase);
@@ -105,9 +132,25 @@ internal static class ModConfiguration
         WriteSetting(path, "option." + key, value.ToString(CultureInfo.InvariantCulture));
     }
 
+    public static void WriteBooleans(string path, IEnumerable<(string Key, bool Value)> values)
+    {
+        using FileStream settingsLock = LockMemoriaSettings(path);
+        string content = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+        foreach ((string key, bool value) in values)
+        {
+            content = UpdateSetting(content, key, value ? "1" : "0");
+        }
+        WriteAtomic(path, Encoding.UTF8.GetBytes(content));
+    }
+
     private static void WriteSetting(string path, string key, string value)
     {
         string original = File.Exists(path) ? File.ReadAllText(path) : string.Empty;
+        WriteAtomic(path, Encoding.UTF8.GetBytes(UpdateSetting(original, key, value)));
+    }
+
+    private static string UpdateSetting(string original, string key, string value)
+    {
         string newline = original.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : Environment.NewLine;
         List<string> lines = original.Length == 0 ? [] : original.Replace("\r\n", "\n").Split('\n').ToList();
         bool replaced = false;
@@ -133,7 +176,7 @@ internal static class ModConfiguration
             lines.Add($"{key} = {value}");
             lines.Add(string.Empty);
         }
-        WriteAtomic(path, Encoding.UTF8.GetBytes(string.Join(newline, lines)));
+        return string.Join(newline, lines);
     }
 
     public static FileStream LockMemoriaSettings(string path)

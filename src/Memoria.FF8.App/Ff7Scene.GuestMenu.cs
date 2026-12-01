@@ -120,7 +120,7 @@ internal sealed partial class Ff7Scene
             var selection = NativeMagicMenuInput.Validate(input);
             LiveMenuCatalog catalog = guestMenuCatalog!;
             BattleNativePlayerStatRules Rules(int row) => catalog.ReadStatRules(vitals, row);
-            NativeCharacterVitals next = NativeMagicMenuInput.Apply(vitals, input, action.Kind == "magic-use" ? Rules(selection.Source) : null, state.WorldControls, Rules);
+            NativeCharacterVitals next = NativeMagicMenuInput.Apply(vitals, input, action.Kind == "magic-use" ? Rules(selection.Source) : null, state.WorldControls, Rules, isFieldMagic: catalog.IsFieldMagic);
             if (action.Kind == "magic-use")
             {
                 NativeCharacterVital before = vitals.Records[selection.Target];

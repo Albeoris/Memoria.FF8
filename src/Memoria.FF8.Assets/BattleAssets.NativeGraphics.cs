@@ -77,7 +77,7 @@ public sealed partial class BattleAssets
         resource.Validate();
         if (model == 126)
         {
-            NativeExecutableMemory memory = new(GameDataResources.ReadNativeExecutable(resources));
+            IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(resources);
             NativeBattlePoseSource source = resource.PoseSource ?? throw new InvalidDataException("Native model142/143 requires its shared skeleton source.");
             resource = resource with { PoseSource = source with { Model8FBoneAliases = memory.Read(0xB8B7DC, 16).ToImmutableArray() }, ModelLoadSources = [dat, ReadNativeModelDatSource(143, false, 0)] };
         }

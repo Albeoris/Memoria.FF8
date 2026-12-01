@@ -10,6 +10,7 @@ public sealed partial class ModRuntime
     private void DiscoverJunction(bool nextAutoEnable, List<ModPackage> packages, List<ModFile> files, List<ModDiagnostic> notices, List<string> identities, HashSet<string> visitedFiles)
     {
         HashSet<string> packageIds = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers = new(StringComparer.OrdinalIgnoreCase);
         IEnumerable<(string ModRoot, string Root, string Name)> roots = ModsDirectories.SelectMany(modRoot =>
         {
             string directory = Path.Combine(modRoot, "Junction");
@@ -43,6 +44,7 @@ public sealed partial class ModRuntime
             identities.Add($"{id}\0{resourceRoot}\0{explicitEnabled}\0{requested}\0{compatible}");
             ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
             JunctionManifestMetadata? manifestMetadata = null;
+            IReadOnlyList<JunctionHextDocument> hextDocuments = [];
             try
             {
                 bool isFolder = Directory.Exists(resourceRoot);
@@ -58,6 +60,16 @@ public sealed partial class ModRuntime
                 ValidateJunctionVersion(resourceRoot, metadataPath, metadataStamp);
                 name = imported.Name;
                 manifestMetadata = imported.Manifest;
+                hextDocuments = imported.HextDocuments;
+                if (!compatible && CanConsiderCompatibilityDestination(manifestMetadata, hextDocuments, id, name, root))
+                {
+                    compatible = true;
+                    status = requested ? ModEffectiveStatus.Active : ModEffectiveStatus.Disabled;
+                }
+                if (imported.ResolveReviewed is not null)
+                {
+                    reviewedResolvers.Add(id, imported.ResolveReviewed);
+                }
                 if (explicitEnabled is null && LanguagePackages.IsLanguage(new ModPackage(id, name, ModFormat.Junction, null, requested, status, root) { JunctionMetadata = manifestMetadata }))
                 {
                     requested = false;
@@ -72,6 +84,15 @@ public sealed partial class ModRuntime
                 {
                     notices.Add(new("junction-setting-ignored", diagnostic, id));
                     identities.Add(diagnostic);
+                }
+                foreach (JunctionHextDocument document in hextDocuments)
+                {
+                    identities.Add($"{id}\0hext\0{document.SourcePath}\0{document.TargetProfile}\0{document.Length}\0{document.SourceDigest}\0{document.IsComplete}");
+                }
+                foreach (JunctionHextDiagnostic diagnostic in imported.HextDiagnostics)
+                {
+                    notices.Add(new(diagnostic.Code, $"{diagnostic.Source}: {diagnostic.Message}", id, diagnostic.Source.Path));
+                    identities.Add(diagnostic.ToString());
                 }
                 foreach (JunctionReplacement replacement in imported.Files)
                 {
@@ -108,7 +129,7 @@ public sealed partial class ModRuntime
                         files.Add(previous.File);
                     }
                 }
-                if (status == ModEffectiveStatus.Active && imported.Files.Count == 0 && imported.Manifest.Behaviors.Count == 0 && imported.Manifest.GameplayOverrides.Count == 0)
+                if (status == ModEffectiveStatus.Active && imported.Files.Count == 0 && imported.Manifest.Behaviors.Count == 0 && imported.Manifest.GameplayOverrides.Count == 0 && hextDocuments.Count == 0)
                 {
                     status = ModEffectiveStatus.NoUsableEntries;
                 }
@@ -120,9 +141,55 @@ public sealed partial class ModRuntime
                 notices.Add(new("junction-import-failed", exception.Message, id));
                 identities.Add(exception.Message);
             }
-            packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root) { BackingPath = resourceRoot == root ? null : resourceRoot, JunctionMetadata = manifestMetadata });
+            packages.Add(new(id, name, ModFormat.Junction, explicitEnabled, requested, status, root)
+            {
+                BackingPath = resourceRoot == root ? null : resourceRoot,
+                JunctionMetadata = manifestMetadata,
+                JunctionHextDocuments = hextDocuments
+            });
         }
         ApplyJunctionRelationships(packages, files, notices);
+        ApplyJunctionHextAnalysis(packages, notices, reviewedResolvers);
+    }
+
+    private static void ApplyJunctionHextAnalysis(List<ModPackage> packages, List<ModDiagnostic> notices, Dictionary<string, Func<JunctionHextAnalysis, string, JunctionManifestMetadata>> reviewedResolvers)
+    {
+        JunctionHextAnalysis analysis = JunctionHextOverlap.Analyze(packages.Where(package => package.Format == ModFormat.Junction && package.Status == ModEffectiveStatus.Active)
+            .SelectMany(package => package.JunctionHextDocuments.Select(document => (package.Id, document))));
+        Dictionary<string, List<JunctionHextConflict>> related = new(StringComparer.OrdinalIgnoreCase);
+        foreach (JunctionHextConflict conflict in analysis.Conflicts)
+        {
+            string spans = string.Join(", ", conflict.Intersections.Select(span => $"RVA 0x{span.StartRva:X}–0x{span.EndRva - 1:X} ({span.First}, {span.Second})"));
+            string message = $"HEXT write conflict between {conflict.First.PackageId} “{conflict.First.Section.Heading}” and {conflict.Second.PackageId} “{conflict.Second.Section.Heading}”. {spans}.";
+            foreach (JunctionHextOwner owner in new[] { conflict.First, conflict.Second }.DistinctBy(owner => owner.PackageId, StringComparer.OrdinalIgnoreCase))
+            {
+                notices.Add(new("junction-hext-overlap", message, owner.PackageId, owner.Document.SourcePath));
+                if (!related.TryGetValue(owner.PackageId, out List<JunctionHextConflict>? conflicts))
+                {
+                    conflicts = [];
+                    related.Add(owner.PackageId, conflicts);
+                }
+                conflicts.Add(conflict);
+            }
+        }
+        for (int index = 0; index < packages.Count; index++)
+        {
+            ModPackage package = packages[index];
+            if (package.Format != ModFormat.Junction || package.Status != ModEffectiveStatus.Active || package.JunctionHextDocuments.Count == 0)
+            {
+                continue;
+            }
+            foreach (string profile in package.JunctionHextDocuments.Select(document => document.TargetProfile).Distinct().Where(analysis.IndeterminateProfiles.Contains))
+            {
+                notices.Add(new("junction-hext-indeterminate", $"HEXT recognition is unavailable for {profile} because the selected sources could not be fully analyzed.", package.Id));
+            }
+            packages[index] = package with
+            {
+                JunctionMetadata = reviewedResolvers.TryGetValue(package.Id, out var resolver) ? resolver(analysis, package.Id) : package.JunctionMetadata,
+                JunctionHextConflicts = related.GetValueOrDefault(package.Id)?.AsReadOnly() ?? (IReadOnlyList<JunctionHextConflict>)[],
+                JunctionHextIndeterminateProfiles = analysis.IndeterminateProfiles
+            };
+        }
     }
 
     private static IEnumerable<string> EnumerateJunctionRoots(string directory)

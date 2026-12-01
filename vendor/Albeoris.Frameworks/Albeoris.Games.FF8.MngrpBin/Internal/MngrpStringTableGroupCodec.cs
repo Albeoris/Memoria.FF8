@@ -11,7 +11,7 @@ internal static class MngrpStringTableGroupCodec
     private sealed record OriginalLayout(Byte[] Body, Byte[] State);
     private static readonly ConditionalWeakTable<MngrpStringTableGroupSection, OriginalLayout> OriginalLayouts = new();
 
-    public static MngrpStringTableGroupSection Read(Int32 slotIndex, ReadOnlySpan<Byte> body, Encoding encoding)
+    public static MngrpStringTableGroupSection Read(Int32 slotIndex, ReadOnlySpan<Byte> body, Encoding encoding, IReadOnlyDictionary<Int32, MngrpNestedStringTableDescriptor> layouts)
     {
         if (body.Length < 2)
         {
@@ -37,17 +37,61 @@ internal static class MngrpStringTableGroupCodec
         Dictionary<Int32, Int32> ends = physicalOffsets.Select((offset, index) => (offset, end: index + 1 < physicalOffsets.Length ? physicalOffsets[index + 1] : bodyLength)).ToDictionary(item => item.offset, item => item.end);
         MngrpStringTableGroupSection section = new(slotIndex);
         section.LeadingBytes = physicalOffsets.Length > 0 ? body[headerLength..physicalOffsets[0]].ToArray() : MngrpFormat.TrimTrailingZeros(body[headerLength..]).ToArray();
-        foreach (Int32 offset in offsets)
+        for (Int32 index = 0; index < offsets.Length; index++)
         {
+            Int32 offset = offsets[index];
             if (offset == 0)
             {
                 section.Tables.Add(null);
                 continue;
             }
-            section.Tables.Add(MngrpStringTableCodec.Read(body[offset..], encoding, trimLastEntry: ends[offset] == body.Length, storageLength: ends[offset] - offset));
+            Int32 length = ends[offset] - offset;
+            MngrpNestedStringTableDescriptor? layout = layouts.GetValueOrDefault(index);
+            if (layout is not null)
+            {
+                Int32 preceding = Array.BinarySearch(physicalOffsets, offset) - 1;
+                if (preceding < 0 || !HasOverlappingString(body, physicalOffsets[preceding], offset, layout))
+                {
+                    layout = null;
+                }
+            }
+            section.Tables.Add(MngrpStringTableCodec.Read(body[offset..], encoding, trimLastEntry: ends[offset] == body.Length, storageLength: length, nativeEntryCount: layout?.NativeEntryCount, reservedLeadingEntries: layout?.ReservedLeadingEntries ?? 0));
         }
         OriginalLayouts.Add(section, new OriginalLayout(body.ToArray(), State(section, encoding)));
         return section;
+    }
+
+    private static Boolean HasOverlappingString(ReadOnlySpan<Byte> group, Int32 previousOffset, Int32 offset, MngrpNestedStringTableDescriptor layout)
+    {
+        // A preceding table can own a string crossing into storage occupied by
+        // the next table's count and vacant leading ordinal pointers.
+        Int32 precedingLength = offset - previousOffset;
+        Int32 reservedEnd = offset + 2 + 2 * layout.ReservedLeadingEntries;
+        if (precedingLength < 2 || reservedEnd >= group.Length || offset > group.Length - (2 + 2 * layout.NativeEntryCount))
+        {
+            return false;
+        }
+        ReadOnlySpan<Byte> preceding = group.Slice(previousOffset, precedingLength);
+        Int32 headerLength = 2 + 2 * BinaryPrimitives.ReadUInt16LittleEndian(preceding);
+        if (headerLength > preceding.Length)
+        {
+            return false;
+        }
+        for (Int32 pointer = 2; pointer < headerLength; pointer += 2)
+        {
+            Int32 title = BinaryPrimitives.ReadUInt16LittleEndian(preceding[pointer..]);
+            if (title < headerLength || title >= precedingLength)
+            {
+                continue;
+            }
+            Int32 start = previousOffset + title;
+            Int32 terminator = group[start..(reservedEnd + 1)].IndexOf((Byte)0);
+            if (terminator >= offset - start)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void Write(MngrpStringTableGroupSection section, Encoding encoding, MngrpByteWriter writer)

@@ -17,10 +17,10 @@ public static class NativeMagicMenuInput
         return (source, spell, target);
     }
 
-    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null, NativeInputConfiguration? input = null)
+    public static NativeCharacterVitals Apply(NativeCharacterVitals vitals, PlayerAction action, BattleNativePlayerStatRules? sourceRules = null, NativeWorldControlState? controls = null, Func<int, BattleNativePlayerStatRules>? readRules = null, NativeInputConfiguration? input = null, Func<int, NativeCommandSeal, bool>? isFieldMagic = null)
     {
         var selection = Validate(action);
-        if (action.Kind == PlayerActionKind.UseFieldMagic && NativeFieldMenuSeals.Blocks(action.Kind, input))
+        if (action.Kind == PlayerActionKind.UseFieldMagic && (NativeFieldMenuSeals.Blocks(action.Kind, input) || isFieldMagic?.Invoke(selection.Spell, input?.CommandSeals ?? NativeCommandSeal.None) == false))
         {
             return vitals;
         }
@@ -53,6 +53,7 @@ public static class NativeMagicMenuInput
 public sealed partial class EventEngine
 {
     public Func<NativeCharacterVitals, int, BattleNativePlayerStatRules>? ReadFieldMagicStatRules { get; set; }
+    public Func<int, NativeCommandSeal, bool>? IsFieldMagicAvailable { get; set; }
 
     private bool ApplyMagicMenuAction(PlayerAction action)
     {
@@ -64,7 +65,7 @@ public sealed partial class EventEngine
         }
         NativeCharacterVitals source = services.CharacterVitals ?? throw new NotSupportedException("Magic input requires authentic saved characters.");
         BattleNativePlayerStatRules? rules = action.Kind == PlayerActionKind.UseFieldMagic ? ReadFieldMagicStatRules?.Invoke(source, NativeMagicMenuInput.Validate(action).Source) : null;
-        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row), services.InputConfiguration);
+        NativeCharacterVitals next = NativeMagicMenuInput.Apply(source, action, rules, services.WorldControls, ReadFieldMagicStatRules is null ? null : row => ReadFieldMagicStatRules(source, row), services.InputConfiguration, IsFieldMagicAvailable);
         if (activeMenu)
         {
             PublishPartyMenuCallback(next, services.Economy!, services.ShotAvailability!, services.SalaryPresentation!.Advance(1), advanceVibration: true);

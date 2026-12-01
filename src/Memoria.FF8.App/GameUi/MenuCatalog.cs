@@ -68,7 +68,8 @@ public static class MenuCatalog
         Add("item-rearrange", "Item · Rearrange", "Choose the item to move.", true, c => c.Data.Items.Select(i => new MenuEntry(i.Id, $"{i.Name}   {i.Quantity}", c.SystemText("ui.register.entry.help.choose.its.destination.position.next", "Choose its destination position next."), "item-position", new MenuAction("select-item", i.Id))).ToArray(), InventoryDetails);
         Add("item-position", "Item · Destination", "Choose the inventory position to exchange.", true, c => c.Data.Items.Select(i => Action(c, i.Id, i.Name, c.SystemText("ui.register.entry.help.exchange.the.fixture.item.positions", "Exchange the fixture item positions."), "item-move", target: i.Id)).ToArray(), c => [c.FormatSystemText("ui.register.details.moving", "Moving: {0}", c.Item?.Name), .. Boundary(c)]);
 
-        Add("magic", "Magic", "Use, rearrange and exchange stocked magic.", true, c => [ApplySeal(c, Link(c, "magic-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.field.magic.and.a.target", "Choose field magic and a target.")), NativeCommandSeal.Magic), Link(c, "magic-stock", c.SystemText("ui.register.entry.help.stock", "Stock"), c.SystemText("ui.register.entry.help.browse.the.selected.character.s.magic.stock", "Browse the selected character's magic stock.")), new MenuEntry("magic-exchange", c.SystemText("ui.register.entry.label.exchange", "Exchange"), c.SystemText("ui.register.entry.help.transfer.stock.to.another.character", "Transfer stock to another character."), "magic-exchange", Enabled: !c.Data.SharedMagicStock), Action(c, "sort", c.SystemText("ui.register.entry.help.rearrange", "Rearrange"), c.SystemText("ui.register.entry.help.sort.explicit.fixture.magic.stocks.by.name", "Sort explicit fixture magic stocks by name."), "magic-sort")], MagicDetails, MenuLayout.Character, true);
+        Add("magic", "Magic", "Use, rearrange and exchange stocked magic.", true, c => [ApplySeal(c, Link(c, "magic-use", c.SystemText("ui.register.entry.help.use", "Use"), c.SystemText("ui.register.entry.help.choose.field.magic.and.a.target", "Choose field magic and a target.")), NativeCommandSeal.Magic), Link(c, "magic-stock", c.SystemText("ui.register.entry.help.stock", "Stock"), c.SystemText("ui.register.entry.help.browse.the.selected.character.s.magic.stock", "Browse the selected character's magic stock.")), new MenuEntry("magic-exchange", c.SystemText("ui.register.entry.label.exchange", "Exchange"), c.SystemText("ui.register.entry.help.transfer.stock.to.another.character", "Transfer stock to another character."), "magic-exchange", Enabled: !c.Data.SharedMagicStock), MagicSortEntry(c)], MagicDetails, MenuLayout.Character, true);
+        Add("magic-native-sort", "Magic Rearrangement", "Choose the order of the selected character's spells.", true, c => c.Data.MagicSortChoices, MagicDetails, MenuLayout.Character);
         Add("magic-use", "Magic · Use", "Select a field spell.", true, c => MagicEntries(c, "magic-target"), MagicDetails, MenuLayout.Character);
         Add("magic-stock", "Magic · Stock", "Stock list and descriptions.", true, c => MagicEntries(c, "magic-detail"), MagicDetails, MenuLayout.Character);
         Add("magic-detail", "Magic · Details", "Inspect selected magic stock.", true, c => [], c => [c.FormatSystemText("ui.register.details.spell", "Spell: {0}", c.Magic?.Name ?? c.SystemText("ui.register.value.unavailable", "Unavailable")), c.FormatSystemText("ui.register.details.stock", "Stock: {0}", c.Magic?.Quantity.ToString() ?? "?"), c.Magic?.Description ?? c.SystemText("ui.register.details.no.stock.owner.projection", "No stock owner projection."), .. Boundary(c)], MenuLayout.Character);
@@ -188,6 +189,16 @@ public static class MenuCatalog
             entries = entries.OrderByDescending(entry => entry.Enabled);
         }
         return entries.ToArray();
+    }
+
+    private static MenuEntry MagicSortEntry(MenuController c)
+    {
+        string title = c.SystemText("ui.register.entry.help.rearrange", "Rearrange");
+        if (c.Data.SupportedActions.Contains("magic-native-sort"))
+        {
+            return new MenuEntry("sort", title, c.SystemText("ui.magic.sort.help", "Choose the order of the selected character's spells."), "magic-native-sort", Enabled: c.Data.MagicSortChoices.Count > 0);
+        }
+        return Action(c, "sort", title, c.SystemText("ui.register.entry.help.sort.explicit.fixture.magic.stocks.by.name", "Sort explicit fixture magic stocks by name."), "magic-sort");
     }
     private static IReadOnlyList<MenuEntry> CommandChoices(MenuController c)
     {

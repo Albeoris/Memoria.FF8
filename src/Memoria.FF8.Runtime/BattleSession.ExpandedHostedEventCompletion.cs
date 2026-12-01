@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         bool continuesAngelWingTurn = !hostedEvent.Command.AngelWingCasts.IsEmpty && candidate.actions.Any(command => command.ActorId == actor.Id && !command.AngelWingCasts.IsEmpty);
         if (receipt.Callback == 0x47DE70 && !continuesAngelWingTurn)
         {
-            candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command);
+            candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command, hostedEvent.ExecutedCostedAction);
         }
 
         bool hasAftercare = candidate.expandedOperationCursor.Operations.Length != beforeAftercare;
@@ -132,13 +132,22 @@ public sealed partial class BattleSession
         PublishHostedGuardianFormAudio(form);
     }
 
-    private void PrepareExpandedHostedAftercare(BattleCombatant actor, BattleActionPresentation original)
+    private void PrepareExpandedHostedAftercare(BattleCombatant actor, BattleActionPresentation original, bool executedCostedAction)
     {
         byte? actionCommand = original.ExpandedAiCallback is not null ? nativeActionScratch.Command : original.NativeQueuedCommand ?? original.NativeAction?.Command;
         // A form can defeat its own GF by targeting itself. Its Darkside cost belongs to that GF's HP pool.
-        if ((NativeSavedStatusBits(actor) & 1) == 0 && actionCommand is 28 or 243 && (!original.HasGuardianFormAction || actor.GuardianFormVitals is not null))
+        if ((NativeSavedStatusBits(actor) & 1) == 0 && (!original.HasGuardianFormAction || actor.GuardianFormVitals is not null))
         {
-            StageExpandedHostedInternalContact(actor, 6);
+            PostActionHpCost? cost = actor.IsPlayer && executedCostedAction && original.NativeAction is { } native
+                ? definition.PostActionHpCosts.FirstOrDefault(cost => cost.Command == actionCommand && cost.ActionId == native.ActionId) : null;
+            if (cost is not null)
+            {
+                StageExpandedHostedInternalContact(actor, 6, cost.Calculate(actor.MaximumHp), original.NativeAction!.Name);
+            }
+            else if (actionCommand is 28 or 243)
+            {
+                StageExpandedHostedInternalContact(actor, 6);
+            }
         }
         if ((NativeSavedStatusBits(actor) & 3) == 2)
         {
@@ -146,9 +155,13 @@ public sealed partial class BattleSession
         }
     }
 
-    private void StageExpandedHostedInternalContact(BattleCombatant actor, ushort id)
+    private void StageExpandedHostedInternalContact(BattleCombatant actor, ushort id, int? hpCostAmount = null, string? actionName = null)
     {
         BattleNativeAction native = NativePostActionEffect(id);
+        if (hpCostAmount.HasValue)
+        {
+            native = native with { Name = actionName is null ? "HP cost" : $"{actionName} HP cost" };
+        }
         BattleActionPresentation command = new(actor.Id, actor.Id, BattleActionPhase.Recovery, SelectBattleTarget(actor), BattleAbility.EnemyAbility, id) { NativeQueuedCommand = 0, NativeAction = native, NativeSequence = 0 };
         BattleActionDefinition definition = new(command.Ability, id, native.Name!, BattleActionEffect.Native, 0, true) { NativeAction = native };
         NativeBattleActionHeaderPreparation header = BuildExpandedActionHeaderPreparation(command, native);
@@ -163,7 +176,7 @@ public sealed partial class BattleSession
         try
         {
             actor.NativeRemainingHits = 1;
-            NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, actor, command, definition, native);
+            NativeBattleContactPacket contact = ResolveInstalledNativeHitWithContact(actor, actor, command, definition, native, hpCostAmount: hpCostAmount);
             ImmutableArray<ExpandedBattleContact> contacts = [new(actor.Id, contact)];
             StageExpandedHostedInvocation(command, header, contacts, TakePendingHostedEnemyDraw());
         }

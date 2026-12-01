@@ -130,7 +130,7 @@ public sealed partial class BattleSession
                 case 12:
                     return (command, 0, null, side == 0);
                 case 2:
-                    if ((rules & 2) == 0)
+                    if ((rules & 2) == 0 && !ExcludesCompelledCommand(actor, CompelledCommandKind.Magic))
                     {
                         NativeCharacterVitals? stockOwner = actor.MagicOwner?.Invoke();
                         bool logicalStock = stockOwner is not null && actor.MagicRecordId is int record && (stockOwner.MagicSystem.SharedMagicStock || stockOwner.MagicSystem.InfiniteMagic || stockOwner.MagicSystem.UnlimitedMagic || record == 0 && stockOwner.MagicSystem.RecordZeroExtension.Length != 0);
@@ -149,7 +149,7 @@ public sealed partial class BattleSession
                     }
                     break;
                 case 4:
-                    if ((rules & 1) == 0)
+                    if ((rules & 1) == 0 && !ExcludesCompelledCommand(actor, CompelledCommandKind.Item))
                     {
                         if (SelectNativeConfuseItem() is { } action)
                         {
@@ -162,6 +162,12 @@ public sealed partial class BattleSession
             commandSlot = (commandSlot + 1) & 3;
         }
         throw new NotSupportedException("Native Confuse command rejection has no supported available physical command and would not terminate.");
+    }
+
+    private bool ExcludesCompelledCommand(BattleCombatant actor, CompelledCommandKind command)
+    {
+        ulong statuses = ((ulong)NativeBattleStatusBits(actor) << 16) | NativeSavedStatusBits(actor);
+        return definition.CompelledCommandExclusions.Any(rule => rule.Command == command && (statuses & (1UL << (int)rule.Status)) != 0);
     }
 
     private bool RequiresExpandedCompelledReplacement(BattleCombatant actor, BattleAttackCommand command)
@@ -313,6 +319,11 @@ public sealed partial class BattleSession
 
     private byte? SelectNativeAngelWingSpell(BattleCombatant actor)
     {
+        if (definition.AngelWingWeaponPolicy is { } policy)
+        {
+            AngelWingWeaponTable table = policy.ForWeapon(actor.WeaponId) ?? throw new NotSupportedException("The selected weapon has no Angel Wing spell table.");
+            return table.Select((byte)NextRandomByte());
+        }
         //483D60 scans the stocked spells from RNG & 31. Logical stock calls use their own bounded bank.
         (NativeMagicStock[] inventory, bool logical, NativeCharacterVitals? owner) = NativeAngelWingInventory(actor);
         bool Eligible(NativeMagicStock stock) => IsNativeAngelWingSpell(actor, stock.SpellId, owner);

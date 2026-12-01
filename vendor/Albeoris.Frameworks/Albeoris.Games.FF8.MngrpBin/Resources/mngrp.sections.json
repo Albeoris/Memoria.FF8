@@ -1,7 +1,7 @@
 [
   { "slot": 0, "layout": "StringTableGroup" },
   { "slot": 1, "layout": "StringTableGroup" },
-  { "slot": 2, "layout": "StringTableGroup" },
+  { "slot": 2, "layout": "StringTableGroup", "nestedStringTables": { "4": { "nativeEntryCount": 18, "reservedLeadingEntries": 1 } } },
   { "slot": 87, "layout": "StringTable" },
   { "slot": 88, "layout": "StringTable" },
   { "slot": 89, "layout": "StringTable" },

@@ -123,7 +123,7 @@ public sealed partial class BattleSession
         return checked((uint)(100 * (party.Sum(member => member.Level) / party.Length)));
     }
 
-    private void ResolveInstalledNativeHitCore(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native)
+    private void ResolveInstalledNativeHitCore(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, int? hpCostAmount)
     {
         if (native.PresentationOnly)
         {
@@ -167,7 +167,7 @@ public sealed partial class BattleSession
             ApplyDamage(actor, recipient, 0, action.Name, counterEligible: false, publishDamage: false, cause: EncounterHpCause.DeathStatus);
             return;
         }
-        if (ResolveNativeGraphicHit(actor, recipient, native) || ResolveNativePostActionHit(actor, recipient, native))
+        if (ResolveNativeGraphicHit(actor, recipient, native) || ResolveNativePostActionHit(actor, recipient, native, hpCostAmount))
         {
             return;
         }

@@ -7,7 +7,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameResourceHost
 {
-    private IReadOnlyList<ModDiagnostic> ValidateFieldReplacementResources(ModCatalogSnapshot catalog, IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<EncodedResource> acceptedResources)
+    private IReadOnlyList<ModDiagnostic> ValidateFieldReplacementResources(ModCatalogSnapshot catalog, IReadOnlyList<EncodedResource> encodedResources, IResourceSource installedFallback, out IReadOnlyList<EncodedResource> acceptedResources)
     {
         acceptedResources = encodedResources;
         IGrouping<string, EncodedResource>[] fields = encodedResources.Where(resource => JunctionEncodedResources.FieldGroup(resource.Key) is not null).GroupBy(resource => JunctionEncodedResources.FieldGroup(resource.Key)!, StringComparer.OrdinalIgnoreCase).ToArray();
@@ -15,8 +15,9 @@ internal sealed partial class GameResourceHost
         {
             return [];
         }
-        ResourceService candidate = new(source);
-        candidate.Prepare(null, encodedResources: encodedResources).Commit();
+        ResourceService candidate = new(source, resourceLanguage);
+        Dictionary<ResourceKey, EncodedResource> current = encodedResources.ToDictionary(resource => resource.Key);
+        candidate.Prepare(null, encodedResources: current.Values).Commit();
         using GameAssets assets = new(gameDirectory, resources: candidate);
         List<ModDiagnostic> diagnostics = [];
         HashSet<string> rejectedFields = new(StringComparer.OrdinalIgnoreCase);
@@ -25,6 +26,12 @@ internal sealed partial class GameResourceHost
             ModFile[] owners = field.Select(resource => catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == resource.Content.Provenance)).ToArray();
             try
             {
+                if (owners.Length == 1 && field.First().Key.Path.EndsWith("/chara.one", StringComparison.Ordinal) && assets.IsUnlistedFieldModelLibrary(field.Key))
+                {
+                    rejectedFields.Add(field.Key);
+                    diagnostics.Add(new("Junction.ArchiveOnlyFieldModel", $"{field.Key} is a model-only native archive with no runtime field-map identity.", owners[0].PackageId, owners[0].RelativePath));
+                    continue;
+                }
                 FieldLogicResources inputs = assets.ReadFieldLogicResources(field.Key);
                 if (!inputs.HasColorCorrections)
                 {
@@ -55,7 +62,36 @@ internal sealed partial class GameResourceHost
                 }
                 if (field.Any(resource => Path.GetExtension(resource.Key.Path) is ".map" or ".mim" or ".id" or ".ca" or ".one" or ".msk"))
                 {
-                    assets.LoadField(inputs.Id);
+                    ResourceKey models = new($"field/{field.Key}/chara.one");
+                    List<ModDiagnostic> fallback = [];
+                    HashSet<int> replacedSlots = [];
+                    GameAssets? repairedAssets = null;
+                    try
+                    {
+                        while (true)
+                        {
+                            try
+                            {
+                                (repairedAssets ?? assets).LoadField(inputs.Id);
+                                diagnostics.AddRange(fallback);
+                                break;
+                            }
+                            catch (NativeFieldModelRigMismatchException exception) when (exception.ModelIndex is int slot && replacedSlots.Add(slot) && current.TryGetValue(models, out EncodedResource? selected) && installedFallback.Find(models) is { } original)
+                            {
+                                current[models] = GameAssets.UseOriginalForFieldModelSlot(selected, original, slot);
+                                repairedAssets?.Dispose();
+                                ResourceService repaired = new(source, resourceLanguage);
+                                repaired.Prepare(null, encodedResources: current.Values).Commit();
+                                repairedAssets = new GameAssets(gameDirectory, resources: repaired);
+                                ModFile owner = owners.First(file => $"{file.PackageId}:{file.RelativePath}" == selected.Content.Provenance);
+                                fallback.Add(new("Junction.FieldModelFallback", $"{models} slot {slot}: {exception.Message} The complete installed {source.Descriptor.Edition} model slot is used.", owner.PackageId, owner.RelativePath));
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        repairedAssets?.Dispose();
+                    }
                 }
                 if (field.Any(resource => Path.GetExtension(resource.Key.Path) == ".sfx"))
                 {
@@ -71,7 +107,7 @@ internal sealed partial class GameResourceHost
                 }
             }
         }
-        acceptedResources = encodedResources.Where(resource => JunctionEncodedResources.FieldGroup(resource.Key) is not string field || !rejectedFields.Contains(field)).ToArray();
+        acceptedResources = current.Values.Where(resource => JunctionEncodedResources.FieldGroup(resource.Key) is not string field || !rejectedFields.Contains(field)).ToArray();
         return diagnostics;
     }
 }

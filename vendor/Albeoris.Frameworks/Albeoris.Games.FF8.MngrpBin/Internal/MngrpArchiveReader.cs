@@ -120,7 +120,7 @@ internal static class MngrpArchiveReader
             }
 
             case MngrpSectionLayout.StringTableGroup:
-                return MngrpStringTableGroupCodec.Read(location.SlotIndex, body, encoding);
+                return MngrpStringTableGroupCodec.Read(location.SlotIndex, body, encoding, descriptor.NestedStringTables);
 
             case MngrpSectionLayout.TextBlockList:
             {

@@ -23,7 +23,7 @@ public sealed class RemasteredBattleModelTextureTailTests
         ResourceKey key = new("battle/c0m102.dat");
         byte[] selected = resources.Read(key);
         byte[] original = new ResourceService(embedded, "en").Read(key);
-        Assert.True(RemasteredGameDataSource.TryReadTerminalTextureExtent(selected, out int start, out int extent));
+        Assert.True(NativeBattleTextureSelection.TryReadTerminalTextureExtent(selected, out int start, out int extent));
         Assert.SkipUnless(selected.Length - start < extent, "The installed loose model already contains its complete texture pack.");
         Assert.Equal(280, start + extent - selected.Length);
         Assert.Equal(5, battle.LoadEnemy(102).Textures.Count);

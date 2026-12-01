@@ -32,6 +32,7 @@ public sealed class MenuData
     public List<MenuGuardianForce> GuardianForces { get; } = [];
     public List<MenuItem> Items { get; } = [];
     public List<MenuMagic> Magic { get; } = [];
+    public IReadOnlyList<MenuEntry> MagicSortChoices { get; set; } = [];
     public List<MenuCard> Cards { get; } = [];
     public List<MenuRecipe> Recipes { get; } = [];
     public Dictionary<int, string> RefinementAbilities { get; } = [];

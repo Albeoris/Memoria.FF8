@@ -45,7 +45,7 @@ public sealed partial class BattleSession
         NativeBattleContactPacket packet = ResolveInstalledNativeHitWithContact(actor, recipient, command, action, native);
     }
 
-    private NativeBattleContactPacket ResolveInstalledNativeHitWithContact(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, BattleModelOwner? coverSource = null, bool preliminary = false)
+    private NativeBattleContactPacket ResolveInstalledNativeHitWithContact(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleActionDefinition action, BattleNativeAction native, BattleModelOwner? coverSource = null, bool preliminary = false, int? hpCostAmount = null)
     {
         DecrementNativeRemainingHits(recipient);
         bool? deferred = native.Command switch
@@ -83,7 +83,7 @@ public sealed partial class BattleSession
             }
             else
             {
-                ResolveInstalledNativeHitCore(actor, recipient, command, action, native);
+                ResolveInstalledNativeHitCore(actor, recipient, command, action, native, hpCostAmount);
             }
             if (!contact.PrimaryCommitted && recipient.IsActive)
             {

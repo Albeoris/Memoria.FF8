@@ -10,17 +10,17 @@ internal static class MngrpStringTableCodec
     private sealed record OriginalLayout(Byte[] Body, Byte[] State);
     private static readonly ConditionalWeakTable<MngrpStringTable, OriginalLayout> OriginalLayouts = new();
 
-    public static MngrpStringTable Read(ReadOnlySpan<Byte> body, Encoding encoding, Boolean trimLastEntry, Int32? storageLength = null)
+    public static MngrpStringTable Read(ReadOnlySpan<Byte> body, Encoding encoding, Boolean trimLastEntry, Int32? storageLength = null, Int32? nativeEntryCount = null, Int32 reservedLeadingEntries = 0)
     {
         Int32 ownedLength = storageLength ?? body.Length;
-        UInt16 count = ReadUInt16(body, 0, "entry count");
+        Int32 count = nativeEntryCount ?? ReadUInt16(body, 0, "entry count");
         Int32 headerLength = 2 + count * 2;
         if (ownedLength < headerLength || ownedLength > body.Length)
         {
             throw new InvalidDataException($"A string table declares {count} entries but has only {ownedLength} owned bytes.");
         }
         Int32[] offsets = new Int32[count];
-        for (Int32 index = 0; index < count; index++)
+        for (Int32 index = reservedLeadingEntries; index < count; index++)
         {
             offsets[index] = ReadUInt16(body, 2 + index * 2, "entry offset");
             if (offsets[index] != 0 && (offsets[index] < headerLength || offsets[index] >= body.Length))

@@ -232,6 +232,17 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         }
     }
 
+    public byte[]? ReadOptionalEncoded(ResourceKey key)
+    {
+        ResourceContent? content;
+        lock (encodedGate)
+        {
+            consumedResources.Add(key);
+            content = Volatile.Read(ref published).Encoded.GetValueOrDefault(key)?.Content;
+        }
+        return content is null ? null : ReadBytes(content);
+    }
+
     public StaticTextResource? FindText(ResourceKey key) => Volatile.Read(ref published).Texts.GetValueOrDefault(key);
 
     public string? ReadText(ResourceKey key, int index, string? original = null) => FindText(key)?.At(index) ?? original;
@@ -296,6 +307,11 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         provenance = null;
         ResourceContent content = Get(key);
         provenance = content.Provenance;
+        return ReadBytes(content);
+    }
+
+    private static byte[] ReadBytes(ResourceContent content)
+    {
         using Stream stream = content.OpenRead();
         if (stream is DetachedResourceStream snapshot && snapshot.Position == 0)
         {

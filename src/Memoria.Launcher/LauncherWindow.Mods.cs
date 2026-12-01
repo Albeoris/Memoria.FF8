@@ -35,6 +35,7 @@ internal sealed partial class LauncherWindow
     private string launcherModDetailText = "";
     private RemoteModEntry[] launcherModMissing = [];
     private readonly TextBlock launcherModActionStatus = new() { Foreground = LauncherMuted, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    private readonly HashSet<string> expandedLauncherCompatibility = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ListBoxItem> launcherModItems = new(StringComparer.Ordinal);
     private LauncherModRow[] launcherModVisible = [];
     private string? launcherModSelectedKey;
@@ -1042,6 +1043,10 @@ internal sealed partial class LauncherWindow
                 RenderLauncherMods();
             };
             actions.Children.Add(enabled);
+            if (installed.Package.Compatibility is { } compatibility && (compatibility.Support != CompatibilitySupport.Full || installed.CompatibilityAcquisition is not null))
+            {
+                AddAction(Ui.Get("Mods.Retry"), () => launcherModLibrary?.RetryCompatibility(installed.Package.Id));
+            }
         }
         void AddAction(string label, Action action)
         {
@@ -1132,6 +1137,10 @@ internal sealed partial class LauncherWindow
             details.Add(problem);
         }
         AddDetail(null, job?.Details);
+        if (installed?.Package.Compatibility is not null && launcherMods is { } runtime)
+        {
+            AddLauncherCompatibilitySettings(body, details, runtime, installed.Package.Id);
+        }
         AddDetail(null, description);
         if (entry is not null)
         {
@@ -1153,6 +1162,64 @@ internal sealed partial class LauncherWindow
             string text = heading is null ? content : heading + "\n" + content;
             body.Children.Add(LauncherDescription(text));
             details.Add(text);
+        }
+    }
+
+    private void AddLauncherCompatibilitySettings(StackPanel body, List<string> details, ModRuntime runtime, string packageId)
+    {
+        IReadOnlyList<BehaviorModSetting> settings = runtime.ReadBehaviorSettings(packageId);
+        if (settings.FirstOrDefault(setting => setting.Parameter == "status/summary") is { } summary)
+        {
+            body.Children.Add(LauncherDescription(summary.Label));
+            body.Children.Add(LauncherDescription(summary.Description));
+            details.Add(summary.Label + "\n" + summary.Description);
+        }
+        StackPanel rows = new() { Spacing = 6 };
+        foreach (BehaviorModSetting setting in settings.Where(setting => setting.Parameter != "status/summary"))
+        {
+            string label = setting.LabelForLanguage(SelectedResourceLanguage);
+            string? unavailable = runtime.GetBehaviorSettingLockReason(packageId, setting.Behavior, setting.Parameter);
+            string help = string.Join("\n", new[] { setting.DescriptionForLanguage(SelectedResourceLanguage), unavailable }.OfType<string>().Distinct());
+            CheckBox option = new() { Content = label, IsChecked = setting.Value != 0, IsEnabled = LauncherModCommandsAvailable && unavailable is null };
+            ToolTip.SetTip(option, help);
+            option.IsCheckedChanged += async (_, _) =>
+            {
+                if (!LauncherModCommandsAvailable)
+                {
+                    return;
+                }
+                ModOperationResult result = runtime.SetBehaviorSetting(packageId, setting.Behavior, setting.Parameter, option.IsChecked == true ? 1 : 0);
+                if (!result.Success)
+                {
+                    await LauncherDialogs.ShowAsync(this, Ui.Get("Mods.ChangeModFailed"), result.Error ?? Ui.Get("Mods.SavePreferenceFailed"));
+                }
+                PollLauncherMods();
+            };
+            rows.Children.Add(option);
+            if (unavailable is not null)
+            {
+                rows.Children.Add(LauncherDescription(help));
+            }
+            details.Add(label + "\n" + help);
+        }
+        if (rows.Children.Count > 0)
+        {
+            Expander panel = new() { Header = "Compatibility", Content = rows, IsExpanded = expandedLauncherCompatibility.Contains(packageId) };
+            panel.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == Expander.IsExpandedProperty)
+                {
+                    if (panel.IsExpanded)
+                    {
+                        expandedLauncherCompatibility.Add(packageId);
+                    }
+                    else
+                    {
+                        expandedLauncherCompatibility.Remove(packageId);
+                    }
+                }
+            };
+            body.Children.Add(panel);
         }
     }
 

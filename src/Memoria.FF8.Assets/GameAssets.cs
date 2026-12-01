@@ -75,7 +75,7 @@ public sealed partial class GameAssets : IDisposable
         {
             return nativeDrawPointCatalog;
         }
-        NativeDrawPointCatalog selected = NativeDrawPointCatalogReader.Read(ReadNativeMemory(), Read("main", "kernel.bin"), ReadResource(new ResourceKey("text/draw-points")), resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.DrawPoints ?? default);
+        NativeDrawPointCatalog selected = NativeDrawPointCatalogReader.Read(resources);
         nativeDrawPointCatalog = selected;
         nativeDrawPointGeneration = generation;
         return selected;

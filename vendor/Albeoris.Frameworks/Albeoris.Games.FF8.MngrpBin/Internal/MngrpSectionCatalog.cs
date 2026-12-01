@@ -60,4 +60,7 @@ internal sealed class MngrpSectionDescriptor
     public MngrpSectionLayout Layout { get; init; } = MngrpSectionLayout.Opaque;
 
     public Int32? TextSlot { get; init; }
+    public Dictionary<Int32, MngrpNestedStringTableDescriptor> NestedStringTables { get; init; } = [];
 }
+
+internal sealed record MngrpNestedStringTableDescriptor(Int32 NativeEntryCount, Int32 ReservedLeadingEntries);

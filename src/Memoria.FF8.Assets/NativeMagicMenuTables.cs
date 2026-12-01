@@ -1,0 +1,50 @@
+using System.Collections.Immutable;
+
+namespace Memoria.FF8.Assets;
+
+public static class NativeMagicMenuTables
+{
+    public static ImmutableArray<ImmutableArray<byte>> ReadSortOrders(ReadOnlySpan<byte> bytes)
+    {
+        const int rowSize = 64;
+        const int rowCount = 7;
+        if (bytes.Length != rowSize * rowCount)
+        {
+            throw new InvalidDataException("Magic sort data requires seven 64-byte rows.");
+        }
+        ImmutableArray<ImmutableArray<byte>>.Builder orders = ImmutableArray.CreateBuilder<ImmutableArray<byte>>(rowCount);
+        for (int row = 0; row < rowCount; row++)
+        {
+            ReadOnlySpan<byte> record = bytes.Slice(row * rowSize, rowSize);
+            int terminator = record.IndexOf((byte)0);
+            ReadOnlySpan<byte> entries = terminator < 0 ? record : record[..terminator];
+            ulong seen = 0;
+            foreach (byte spell in entries)
+            {
+                if (spell > 56 || (seen & (1UL << spell)) != 0)
+                {
+                    throw new InvalidDataException($"Magic sort row {row} has an invalid or repeated spell ID ({spell}).");
+                }
+                seen |= 1UL << spell;
+            }
+            orders.Add(ImmutableArray.Create(entries));
+        }
+        return orders.MoveToImmutable();
+    }
+
+    public static ImmutableArray<byte> ReadFieldCastFlags(ReadOnlySpan<byte> bytes)
+    {
+        const int rowSize = 4;
+        const int rowCount = 57;
+        if (bytes.Length != rowSize * rowCount)
+        {
+            throw new InvalidDataException("Field spell data requires 57 four-byte rows.");
+        }
+        ImmutableArray<byte>.Builder flags = ImmutableArray.CreateBuilder<byte>(rowCount);
+        for (int spell = 0; spell < rowCount; spell++)
+        {
+            flags.Add((byte)(bytes[spell * rowSize] & 1));
+        }
+        return flags.MoveToImmutable();
+    }
+}

@@ -9,6 +9,16 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeDrawPointCatalogReader
 {
+    public static ResourceKey DefinitionsKey { get; } = new("tables/draw-point-definitions");
+
+    public static NativeDrawPointCatalog Read(ResourceService resources)
+    {
+        ImmutableArray<byte> definitions = resources.ReadOptionalEncoded(DefinitionsKey) is { } selected
+            ? selected.ToImmutableArray() : resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.DrawPoints ?? default;
+        return Read(GameDataResources.ReadNativeMemory(resources), resources.Read(new ResourceKey("main/kernel.bin")), resources.Read(new ResourceKey("text/draw-points")),
+            resources.FindText(StaticTextResource.DrawPointMessages), resources.Source.Language, definitions);
+    }
+
     public static NativeDrawPointCatalog Read(byte[] executable, byte[] kernel)
     {
         return Read(new NativeExecutableMemory(executable), kernel, language: "en");

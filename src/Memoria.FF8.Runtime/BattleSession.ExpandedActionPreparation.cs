@@ -150,7 +150,10 @@ public sealed partial class BattleSession
             hostedEvent = new(command, candidate.ActiveAction!, callback, admission.Completion?.Request.Token, CompletionOwner: completionOwner)
             {
                 ExecutesPlayerCommand = strategicActionUses is not null &&
-                    candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0)
+                    candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0),
+                ExecutedCostedAction = command.NativeAction is { } source && candidate.definition.PostActionHpCosts.Any(cost => cost.Command == (command.NativeQueuedCommand ?? source.Command) && cost.ActionId == source.ActionId)
+                    && candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation =>
+                        invocation.Command.ActorId == command.ActorId && invocation.Command.NativeAction is { } invoked && invoked.Command == source.Command && invoked.ActionId == source.ActionId)
             };
             if (hostedEvent.ExecutesPlayerCommand)
             {

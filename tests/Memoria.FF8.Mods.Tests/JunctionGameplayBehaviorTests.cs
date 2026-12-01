@@ -37,7 +37,7 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
         Assert.Empty(JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }).Manifest.GameplayOverrides);
         bytes[0] ^= 1;
         File.WriteAllBytes(Path.Combine(root, "Selection0/hext/ff8/en_nv/neutral.hext"), bytes);
-        Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }));
+        Assert.Empty(JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }).Manifest.GameplayOverrides);
     }
 
     [Theory]
@@ -50,14 +50,15 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
     [InlineData("23929F707190078B02431D92D4F5A82B323F88940A926F00EDD1D501F5CEFF4B")]
     [InlineData("6D565374CC49E03145313B0FF91DAA760D6970605FD79595C072BC0BD9F5CEE4")]
     [InlineData("5C73BAE0D1F5E7479B354F86AFE0FAF993CEC9C16107E9F773CDD605287052DD")]
-    public void Denied_reviewed_payloads_are_allowed_unselected_and_fail_with_reason_when_selected(string hash)
+    public void Denied_reviewed_payloads_are_allowed_unselected_and_report_reason_when_selected(string hash)
     {
         WritePackage([Payload(hash)]);
         JunctionModPackage inactive = JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 });
         Assert.Empty(inactive.Files);
         Assert.Empty(inactive.Manifest.GameplayOverrides);
-        NotSupportedException error = Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(root));
-        Assert.Contains("Reviewed Junction behavior is unavailable", error.Message);
+        JunctionModPackage active = JunctionModImporter.Open(root);
+        Assert.Empty(active.Manifest.GameplayOverrides);
+        Assert.Contains(active.HextDiagnostics, diagnostic => diagnostic.Code == "junction-hext-denied");
     }
 
     [Theory]
@@ -74,13 +75,15 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
     }
 
     [Fact]
-    public void Rare_item_rule_is_exact_and_conflicting_numeric_selections_fail()
+    public void Rare_item_rule_is_exact_and_overlapping_numeric_selections_are_disabled()
     {
         WritePackage([Payload("4D2B44E846637A02542A70DFF04F66CBB810E566515C3DE6D8B4B8E23C2ABD26")]);
         Assert.Equal(new decimal[] { 46.875m, 31.25m, 11.71875m, 10.15625m }, JunctionModImporter.Open(root).Manifest.GameplayOverrides.Select(rule => rule.Value));
         Directory.Delete(root, recursive: true);
         WritePackage([Payload("04114651C4527D7C86D56C33E42AC2F247D34C24412DC1EA4254A8C4D3A62CFB"), Payload("D6F1A2AC603E3D6C0212E7404A571A66D759E7A85D585D850EC63CEC1AC36ABE")]);
-        Assert.Throws<InvalidDataException>(() => JunctionModImporter.Open(root));
+        JunctionModPackage conflicting = JunctionModImporter.Open(root);
+        Assert.Empty(conflicting.Manifest.GameplayOverrides);
+        Assert.NotEmpty(conflicting.HextAnalysis.Conflicts);
     }
 
     [Fact]

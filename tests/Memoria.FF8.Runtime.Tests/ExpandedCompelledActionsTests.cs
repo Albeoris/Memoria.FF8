@@ -7,6 +7,25 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class ExpandedCompelledActionsTests
 {
     [Theory]
+    [InlineData(false, BattleAbility.Magic)]
+    [InlineData(true, BattleAbility.Attack)]
+    public void ConfusionCommandPolicySkipsAutomaticMagicWithoutSpendingStock(bool excluded, BattleAbility expected)
+    {
+        NativeBattleRandomState.ForecastPhase(8).Draw(out byte commandRoll);
+        ImmutableArray<byte> commands = ImmutableArray.Create<byte>(1, 1, 1, 1).SetItem(commandRoll & 3, 2);
+        BattleSession battle = CreateHostedCompelledMagic(0x44, 8, commands, excluded ? [new(NativeStatusId.Confuse, CompelledCommandKind.Magic)] : []);
+        DetachedExpandedAiFixture.InvokeBattle(battle, "DispatchNativeCompelledActors");
+        Assert.Equal(expected, Assert.Single(battle.QueuedActions).Ability);
+        Assert.Equal(2, Assert.Single(battle.Combatants[0].MagicStocks).Count);
+        if (excluded)
+        {
+            Assert.Null(Assert.Single(battle.QueuedActions).MagicReservationId);
+        }
+        BattleSession continuation = battle.ForkForContinuation();
+        DetachedExpandedAiFixture.AssertSameContinuation(battle, continuation);
+    }
+
+    [Theory]
     [InlineData(0x20, 0, 0, "enemy-0")]
     [InlineData(0x20, 0x4000, 0, "ally-0")]
     [InlineData(0, 0x4000, 2, "ally-6")]
@@ -169,19 +188,20 @@ public sealed class ExpandedCompelledActionsTests
         Assert.Single(battle.Events, entry => entry.Kind == "ActionComplete");
     }
 
-    private static BattleSession CreateHostedCompelledMagic(byte flags, byte phase)
+    private static BattleSession CreateHostedCompelledMagic(byte flags, byte phase, ImmutableArray<byte> commands = default, ImmutableArray<CompelledCommandExclusion> exclusions = default)
     {
         BattleNativeAction spell = new(2, 1, 1, 1) { Name = "Magic", MagicId = 2, AttackType = 2, Power = 22, HitCount = 1, TargetFlags = flags, AttackFlags = 1, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [.. new byte[60]], SupplementalRecord = [] };
         BattleCombatantDefinition caster = Combatant("caster") with
         {
             IsPlayer = true, ModelId = 1, Magic = 20, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Attack, BattleAbility.Magic],
-            NativeStatus1 = 0x4000, NativeCommandSlots = [2, 2, 2, 2], NativeMagicInventory = BattleCombatant.ExpandMagicStocks([new BattleStock(1, 2)])
+            NativeStatus1 = 0x4000, NativeCommandSlots = commands.IsDefault ? [2, 2, 2, 2] : commands, NativeMagicInventory = BattleCombatant.ExpandMagicStocks([new BattleStock(1, 2)])
         };
         BattleDefinition definition = new()
         {
             Combatants = [caster, Combatant("ally") with { IsPlayer = true, ModelId = 2 }, Combatant("enemy-0") with { ModelId = 3 }, Combatant("enemy-1") with { ModelId = 4 }],
             ActionDefinitions = [new(BattleAbility.Magic, 1, "Magic", BattleActionEffect.Native, 22, false) { NativeAction = spell }],
             NativeActions = [spell],
+            CompelledCommandExclusions = exclusions.IsDefault ? [] : exclusions,
             InitialRandom = NativeBattleRandomState.ForecastPhase(phase)
         };
         return NativeBattleLogicalHostFixture.CreateHosted(definition);

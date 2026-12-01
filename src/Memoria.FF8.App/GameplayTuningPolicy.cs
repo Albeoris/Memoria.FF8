@@ -16,6 +16,9 @@ internal sealed class GameplayTuningPolicy
     public bool LevelBasedStatBonusesEnabled { get; private init; }
     public ImmutableArray<StatusStatModifier> StatusStatModifiers { get; private init; } = [];
     public AngelWingPolicy? AngelWingPolicy { get; private init; }
+    public AngelWingWeaponPolicy? AngelWingWeaponPolicy { get; private init; }
+    public string? AngelWingPackageId { get; private init; }
+    public ImmutableArray<CompelledCommandExclusion> CompelledCommandExclusions { get; private init; } = [];
 
     public static GameplayTuningPolicy FromCatalog(ModCatalogSnapshot catalog, StatusMods? statusMods = null)
     {
@@ -27,10 +30,17 @@ internal sealed class GameplayTuningPolicy
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, angelWingDiagnostics.Select(diagnostic => diagnostic.Message)));
         }
+        if (!CommandSelectionMods.TryPrepare(catalog, out CommandSelectionMods commandSelectionMods, out IReadOnlyList<ModDiagnostic> commandSelectionDiagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, commandSelectionDiagnostics.Select(diagnostic => diagnostic.Message)));
+        }
         GameplayTuningPolicy policy = new()
         {
             StatusStatModifiers = statusMods.Modifiers,
             AngelWingPolicy = angelWingMods.Policy,
+            AngelWingWeaponPolicy = angelWingMods.WeaponPolicy,
+            AngelWingPackageId = angelWingMods.PackageId,
+            CompelledCommandExclusions = commandSelectionMods.Exclusions,
             ExtendedRosterEnabled = catalog.Packages.Any(package => package.IsBundled && package.Status == ModEffectiveStatus.Active && package.Id.Equals(ExtendedRosterPackageId, StringComparison.OrdinalIgnoreCase)),
             LevelBasedStatBonusesEnabled = catalog.Packages.Any(package => package.IsBundled && package.Status == ModEffectiveStatus.Active && package.Id.Equals(LevelBasedStatBonusesPackageId, StringComparison.OrdinalIgnoreCase))
         };

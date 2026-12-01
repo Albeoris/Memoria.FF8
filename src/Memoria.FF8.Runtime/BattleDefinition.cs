@@ -250,6 +250,9 @@ public sealed record BattleDefinition
     public GameplayTuning Tuning { get; init; } = new();
     public ImmutableArray<StatusStatModifier> StatusStatModifiers { get; init; } = [];
     public AngelWingPolicy? AngelWingPolicy { get; init; }
+    public AngelWingWeaponPolicy? AngelWingWeaponPolicy { get; init; }
+    public ImmutableArray<CompelledCommandExclusion> CompelledCommandExclusions { get; init; } = [];
+    public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; init; } = [];
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }

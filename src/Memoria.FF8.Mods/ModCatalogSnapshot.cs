@@ -28,6 +28,7 @@ public sealed class ModCatalogSnapshot
     internal StatusMods? PreparedStatusMods { get; set; }
     internal GuardianForceRules? PreparedGuardianForceRules { get; set; }
     internal AngelWingMods? PreparedAngelWingMods { get; set; }
+    internal CommandSelectionMods? PreparedCommandSelectionMods { get; set; }
     public bool Hardcore { get; init; }
     public long Generation { get; }
     public ReadOnlyCollection<ModPackage> Packages { get; }

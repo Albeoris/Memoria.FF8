@@ -10,7 +10,7 @@ public sealed class NativeModDescriptor
     public const string FileName = "mod.json";
     private const int MaximumBytes = 64 * 1024;
 
-    private NativeModDescriptor(string id, string name, string group, IReadOnlyDictionary<string, string> descriptions, IReadOnlyList<LanguageOfferMetadata> languageOffers, IReadOnlyList<LanguageNativeVariant> nativeVariants, IReadOnlyList<string> dependencies, bool requiresExplicitEnable)
+    private NativeModDescriptor(string id, string name, string group, IReadOnlyDictionary<string, string> descriptions, IReadOnlyList<LanguageOfferMetadata> languageOffers, IReadOnlyList<LanguageNativeVariant> nativeVariants, IReadOnlyList<string> dependencies, bool requiresExplicitEnable, bool isCompatibility)
     {
         Id = id;
         Name = name;
@@ -20,6 +20,7 @@ public sealed class NativeModDescriptor
         NativeVariants = nativeVariants;
         Dependencies = dependencies;
         RequiresExplicitEnable = requiresExplicitEnable;
+        IsCompatibility = isCompatibility;
     }
 
     public string Id { get; }
@@ -32,6 +33,7 @@ public sealed class NativeModDescriptor
     public IReadOnlyList<string> Dependencies { get; }
     public bool IsLanguageDependency => NativeVariants.Count > 0;
     public bool RequiresExplicitEnable { get; }
+    public bool IsCompatibility { get; }
 
     public string DescriptionForLanguage(string? language)
     {
@@ -61,6 +63,15 @@ public sealed class NativeModDescriptor
         }
         byte[] bytes = new byte[input.Length];
         input.ReadExactly(bytes);
+        return Read(bytes);
+    }
+
+    internal static NativeModDescriptor Read(byte[] bytes)
+    {
+        if (bytes.Length > MaximumBytes)
+        {
+            throw new InvalidDataException("Native mod descriptor exceeds its size limit.");
+        }
         try
         {
             using JsonDocument document = JsonDocument.Parse(bytes);
@@ -102,6 +113,7 @@ public sealed class NativeModDescriptor
             }
             requiresExplicitEnable = explicitEnable.GetBoolean();
         }
+        bool isCompatibility = false;
         IReadOnlyList<LanguageOfferMetadata> languageOffers = [];
         IReadOnlyList<LanguageNativeVariant> nativeVariants = [];
         string[] dependencies = [];
@@ -112,6 +124,10 @@ public sealed class NativeModDescriptor
             {
                 languageOffers = declarations.Deserialize<LanguageOfferMetadata[]>(OfficialModCatalog.Json) ?? [];
                 LanguagePackages.ValidateOffers(languageOffers);
+            }
+            else if (kind == "compatibility" && group == "Compatibility" && !properties.ContainsKey("languageOffers") && !properties.ContainsKey("nativeVariants") && !properties.ContainsKey("dependencies"))
+            {
+                isCompatibility = true;
             }
             else if (kind == "dependency" && properties.TryGetValue("nativeVariants", out JsonElement variants) && !properties.ContainsKey("languageOffers"))
             {
@@ -135,7 +151,7 @@ public sealed class NativeModDescriptor
                 }
             }
         }
-        return new(id, name, group, ReadTranslations(properties.GetValueOrDefault("description"), "description", multiline: true), languageOffers, nativeVariants, Array.AsReadOnly(dependencies), requiresExplicitEnable);
+        return new(id, name, group, ReadTranslations(properties.GetValueOrDefault("description"), "description", multiline: true), languageOffers, nativeVariants, Array.AsReadOnly(dependencies), requiresExplicitEnable, isCompatibility);
     }
 
     internal static string TextForLanguage(IReadOnlyDictionary<string, string> translations, string? language)

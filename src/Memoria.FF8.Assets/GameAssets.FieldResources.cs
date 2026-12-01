@@ -12,6 +12,31 @@ public sealed record FieldLogicResources(int Id, string Name, byte[] Program, IR
 
 public sealed partial class GameAssets
 {
+    public bool IsUnlistedFieldModelLibrary(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (fieldNames.Contains(name, StringComparer.OrdinalIgnoreCase) || resources.GetSource<IGameArchiveMetadata>() is not { } archives || archives.FindMemberPath("field", name + ".fl") is null)
+        {
+            return false;
+        }
+        return archives.ListMemberPaths($"field/{name}") is [string member] && Path.GetFileName(member.Replace('\\', '/')).Equals("chara.one", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static EncodedResource UseOriginalForFieldModelSlot(EncodedResource selected, ResourceContent original, int index)
+    {
+        byte[] replacement = FieldModelReader.UseOriginalSlot(ReadContent(selected.Content), ReadContent(original), index);
+        ResourceContent content = selected.Content;
+        return new EncodedResource(content.Key, content.Format, content.Revision, content.Provenance, replacement, selected.ExclusiveScope);
+
+        static byte[] ReadContent(ResourceContent source)
+        {
+            using Stream input = source.OpenRead();
+            using MemoryStream data = new();
+            input.CopyTo(data);
+            return data.ToArray();
+        }
+    }
+
     /// <summary>Reads a coherent resource snapshot without initializing actors or rendering the field.</summary>
     public FieldLogicResources ReadFieldLogicResources(string fieldName)
     {

@@ -24,15 +24,16 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly ModDirectories? configuredModLocations;
     private readonly bool watchModFiles;
     private readonly string? modelSourceDirectory;
+    private readonly string? compatibilityCatalogDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
-    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture)
+    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty, waitForStartupCapture: waitForStartupCapture, compatibilityCatalogDirectory: compatibilityCatalogDirectory)
     {
     }
 
-    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true)
+    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null, bool waitForStartupCapture = true, string? compatibilityCatalogDirectory = null)
     {
         PrepareEncounterPublication = PrepareEncounterModPublication;
         this.gameDirectory = gameDirectory;
@@ -41,10 +42,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         configuredModLocations = modLocations;
         watchModFiles = watch;
         this.modelSourceDirectory = modelSourceDirectory;
+        this.compatibilityCatalogDirectory = compatibilityCatalogDirectory;
         this.resourceLanguage = Memoria.FF8.Platform.GameResourceLanguages.Normalize(resourceLanguage);
         source = GameDataSourceFactory.Open(gameDirectory, modelSourceDirectory, this.resourceLanguage);
         Resources = new ResourceService(source, this.resourceLanguage);
-        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root));
+        Mods = new ModRuntime(applicationBaseDirectory ?? ApplicationInstallation.DataDirectory, format => ModCompatibility.IsCompatible(source.Descriptor.Edition, format), PrepareWithLooseData, watch, additionalBaseDirectories: modLocations is null ? [gameDirectory] : null, modsDirectory: modsDirectory, junctionPackageAllowed: CanReadJunctionPackage, nativeRootUnavailable: NativeRootUnavailable, edition: source.Descriptor.Edition.ToString(), language: this.resourceLanguage ?? source.Descriptor.Language, obsoleteBundledPackage: path => Path.GetFileName(path) == OfficialModCatalog.LegacyGirlNextDoorSettingsKey && GirlNextDoorMigration.IsComplete(Mods!.LegacyModsDirectory), modLocations: modLocations, remasteredGameDirectory: source.Descriptor.Edition == GameDataEdition.Remastered ? gameDirectory : null, useReadGenerations: true, ownsDiscoveryCapture: root => holdingStartupCaptures && modLibraryLeases.ContainsKey(root), compatibilityCatalogDirectory: compatibilityCatalogDirectory);
         Resources.ReplacementFailed += (key, exception) =>
         {
             ModTextureLoadException? rejected = exception as ModTextureLoadException;
@@ -295,6 +297,33 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             return new ModPreparationResult(false, Diagnostics: encodedDiagnostics);
         }
         List<ModDiagnostic> staticFileDiagnostics = [];
+        List<ModDiagnostic> invalidDataDiagnostics = [];
+        EncodedResource[] preparedData = encodedResources.ToArray();
+        using IResourceSource? embeddedSource = source.Descriptor.Edition == GameDataEdition.Remastered && preparedData.Any(resource => NativeDataResourceFiles.Classify(resource.Key) == NativeDataResourceKind.Enemy || resource.Key.Path.EndsWith("/chara.one", StringComparison.Ordinal)) ? GameDataSourceFactory.Open(gameDirectory, null, resourceLanguage) : null;
+        IResourceSource installedFallback = embeddedSource ?? source;
+        for (int index = 0; index < preparedData.Length; index++)
+        {
+            EncodedResource selected = preparedData[index];
+            if (NativeDataResourceFiles.Classify(selected.Key) != NativeDataResourceKind.Enemy)
+            {
+                continue;
+            }
+            try
+            {
+                if (installedFallback.Find(selected.Key) is { } original && NativeBattleTextureSelection.UseOriginalForIncompleteImage(selected, original, out int texture) is { } repaired)
+                {
+                    preparedData[index] = repaired;
+                    ModFile owner = catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == selected.Content.Provenance);
+                    staticFileDiagnostics.Add(new("Junction.BattleTextureFallback", $"{selected.Key} texture {texture} is incomplete. The complete installed {source.Descriptor.Edition} texture is used for that slot.", owner.PackageId, owner.RelativePath));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or ArgumentException or NotSupportedException or OverflowException or UnauthorizedAccessException)
+            {
+                ModFile owner = catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == selected.Content.Provenance);
+                invalidDataDiagnostics.Add(new("Junction.InvalidEncodedResource", $"{selected.Key}: {exception.Message}", owner.PackageId, owner.RelativePath));
+            }
+        }
+        encodedResources = preparedData;
         ResourceService dataCandidate = new(source, resourceLanguage);
         dataCandidate.Prepare(null, encodedResources: encodedResources).Commit();
         using NativeDataResourceValidator dataValidator = new(dataCandidate);
@@ -355,10 +384,14 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             {
                 string? group = NativeDataResourceFiles.Group(resource.Key);
                 ModFile[] relatedOwners = group is null ? [owner] : encodedResources.Where(member => NativeDataResourceFiles.Group(member.Key) == group).Select(member => catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == member.Content.Provenance)).ToArray();
-                return new ModPreparationResult(false, Diagnostics: relatedOwners.Select(related => new ModDiagnostic("Junction.InvalidEncodedResource", exception.Message, related.PackageId, related.RelativePath)).ToArray());
+                invalidDataDiagnostics.AddRange(relatedOwners.Select(related => new ModDiagnostic("Junction.InvalidEncodedResource", $"{resource.Key}: {exception.Message}", related.PackageId, related.RelativePath)));
             }
         }
-        IReadOnlyList<ModDiagnostic> fieldResourceDiagnostics = ValidateFieldReplacementResources(catalog, encodedResources, out IReadOnlyList<EncodedResource> acceptedFieldResources);
+        IReadOnlyList<ModDiagnostic> fieldResourceDiagnostics = ValidateFieldReplacementResources(catalog, encodedResources, installedFallback, out IReadOnlyList<EncodedResource> acceptedFieldResources);
+        if (invalidDataDiagnostics.Count > 0)
+        {
+            return new ModPreparationResult(false, Diagnostics: encodedDiagnostics.Concat(staticFileDiagnostics).Concat(invalidDataDiagnostics).Concat(fieldResourceDiagnostics).ToArray());
+        }
         encodedResources = acceptedFieldResources;
         if (!JunctionTextResources.TryPrepare(catalog, out IReadOnlyList<StaticTextResource> textResources, out IReadOnlyList<ModDiagnostic> textDiagnostics))
         {
@@ -407,6 +440,18 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         if (!GuardianForceRules.TryPrepare(catalog, out GuardianForceRules guardianRules, out IReadOnlyList<ModDiagnostic> guardianRuleDiagnostics))
         {
             return new ModPreparationResult(false, Diagnostics: guardianRuleDiagnostics);
+        }
+        if (gameplayPolicy.AngelWingWeaponPolicy is { } weighted)
+        {
+            try
+            {
+                using BattleAssets candidateBattle = new(gameDirectory, dataCandidate, modelMods);
+                weighted.ValidateBindings(candidateBattle.WeaponDefinitions.Select(weapon => weapon.Id), candidateBattle.NativeActions);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or IOException or NotSupportedException)
+            {
+                return new ModPreparationResult(false, Diagnostics: [new("Memoria.InvalidAngelWingBindings", exception.Message, gameplayPolicy.AngelWingPackageId)]);
+            }
         }
         if (!GuardianFormMods.TryPrepare(catalog, () => new BattleAssets(gameDirectory, dataCandidate, modelMods), out GuardianFormMods guardianForms, out IReadOnlyList<ModDiagnostic> guardianFormDiagnostics))
         {
@@ -465,6 +510,16 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             return ModPreparationResult.RejectPackagePayloads(itemDiagnostics);
         }
         usable.AddRange(itemOverrides.PackageIds);
+        if (!DrawPointMods.TryPrepare(catalog, out DrawPointMods drawPointMods, out IReadOnlyList<ModDiagnostic> drawPointDiagnostics)
+            || !drawPointMods.TryBuildResource(dataCandidate, catalog.Generation, out EncodedResource? drawPointDefinitions, out drawPointDiagnostics))
+        {
+            return ModPreparationResult.RejectPackagePayloads(drawPointDiagnostics);
+        }
+        if (drawPointDefinitions is not null)
+        {
+            encodedResources = encodedResources.Append(drawPointDefinitions).ToArray();
+            usable.AddRange(drawPointMods.PackageIds);
+        }
         if (gameplayPolicy.ExtendedRosterEnabled)
         {
             usable.Add(GameplayTuningPolicy.ExtendedRosterPackageId);

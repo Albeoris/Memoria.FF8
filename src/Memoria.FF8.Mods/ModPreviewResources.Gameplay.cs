@@ -124,7 +124,13 @@ public static partial class ModPreviewResources
 
     private static ModPreviewComparison CompareAngelWingRules(ModFile file)
     {
-        AngelWingPolicy policy = AngelWingMods.Read(file);
+        AngelWingMods.AngelWingDocument document = AngelWingMods.Read(file);
+        if (document.WeaponPolicy is { } weighted)
+        {
+            string[] tables = weighted.Tables.Select(table => $"Weapon {table.WeaponId}: " + string.Join(", ", table.Spells.Select(spell => $"{spell.SpellId} ({spell.Weight}/256)"))).ToArray();
+            return new(new("Angel Wing selects one spell using the original battle rules."), new(string.Join("\n", tables)));
+        }
+        AngelWingPolicy policy = document.Policy!;
         IEnumerable<string> sequences = policy.Sequences.Select(sequence =>
         {
             string condition = sequence.RequiredStatuses.IsEmpty ? "Default" : string.Join(" + ", sequence.RequiredStatuses);

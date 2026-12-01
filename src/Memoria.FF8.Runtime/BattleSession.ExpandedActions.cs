@@ -488,7 +488,8 @@ public sealed partial class BattleSession
         }
         return command.Ability switch
         {
-            BattleAbility.EnemyAbility when actor.IsPlayer && command.FreeNativeMagic && SupportsExpandedAngelWingSpell(command.NativeAction) => FindAction(BattleAbility.Magic, command.ActionId),
+            BattleAbility.EnemyAbility when actor.IsPlayer && command.FreeNativeMagic &&
+                (SupportsExpandedAngelWingSpell(command.NativeAction) || definition.AngelWingWeaponPolicy is not null && HasNativeAngelWing(actor) && AngelWingWeaponPolicy.Supports(command.NativeAction)) => FindAction(BattleAbility.Magic, command.ActionId),
             BattleAbility.EnemyAbility when command.NativeAction is { } enemyAction => new(BattleAbility.EnemyAbility, command.ActionId, enemyAction.Name ?? $"Enemy ability {command.ActionId}", BattleActionEffect.Native, enemyAction.Power, false) { NativeAction = enemyAction },
             BattleAbility.NativeCommand when command.NativeAction is { } ordinary => ExpandedOrdinaryCommandDefinition(actor, ordinary),
             BattleAbility.LimitBreak when command.NativeAction is { } limit => ExpandedLimitDefinition(actor, limit),

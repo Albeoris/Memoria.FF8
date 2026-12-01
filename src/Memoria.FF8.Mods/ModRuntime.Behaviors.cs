@@ -20,6 +20,10 @@ public sealed partial class ModRuntime
                 }
 
                 ModPackage? package = installedPackages.FirstOrDefault(item => item.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
+                if (package?.Compatibility is not null)
+                {
+                    return ReadCompatibilitySettings(package);
+                }
                 return package?.Descriptor is null ? [] : ReadStatusSettings(package, ReadMemoriaSettings(), applyLocks: true);
             }
             catch (Exception exception) when (StatusMods.IsDocumentError(exception))
@@ -53,8 +57,12 @@ public sealed partial class ModRuntime
                 return SaveMemoriaSettings(packageId, changes);
             }
 
-            ModPackage? package = installedPackages.FirstOrDefault(item => item.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase) && item.Descriptor is not null);
-            if (package is null || changes.Any(change => change.Behavior != StatusMods.SettingsBehavior || !change.Parameter.StartsWith(package.Descriptor!.Id + "/", StringComparison.Ordinal)))
+            ModPackage? package = installedPackages.FirstOrDefault(item => item.Id.Equals(packageId, StringComparison.OrdinalIgnoreCase));
+            if (package?.Compatibility is not null)
+            {
+                return WriteCompatibilitySettings(package, changes);
+            }
+            if (package?.Descriptor is null || changes.Any(change => change.Behavior != StatusMods.SettingsBehavior || !change.Parameter.StartsWith(package.Descriptor!.Id + "/", StringComparison.Ordinal)))
             {
                 return new(false, $"Invalid status settings for {packageId}.");
             }

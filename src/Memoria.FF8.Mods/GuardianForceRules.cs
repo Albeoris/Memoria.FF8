@@ -43,7 +43,7 @@ public sealed class GuardianForceRules
             return true;
         }
 
-        var packages = catalog.Packages.Where(package => package is { Format: ModFormat.Memoria, Status: ModEffectiveStatus.Active }).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
+        var packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         List<ModDiagnostic> errors = [];
         foreach (ModDiagnostic notice in catalog.Diagnostics)
         {
@@ -73,7 +73,7 @@ public sealed class GuardianForceRules
             return false;
         }
 
-        foreach (ModFile file in catalog.FindAll(ModFormat.Memoria, PayloadPath))
+        foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && (file.CompatibilityContract == CompatibilityPackages.GuardianForceContract || file.CompatibilityContract is null && file.RelativePath.Equals(PayloadPath, StringComparison.OrdinalIgnoreCase))))
         {
             if (!packages.TryGetValue(file.PackageId, out ModPackage? package))
             {
@@ -116,7 +116,7 @@ public sealed class GuardianForceRules
 
     private static RuleDocument Read(ModPackage package, ModFile file)
     {
-        if (package.Descriptor is null)
+        if (package.Descriptor is null && file.CompatibilityDescriptor is null)
         {
             throw new InvalidDataException("GF rules require a native mod descriptor.");
         }

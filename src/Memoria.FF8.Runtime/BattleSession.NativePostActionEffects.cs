@@ -9,7 +9,7 @@ public sealed partial class BattleSession
         return new(0, id, -1, -1) { Name = id == 2 ? "Poison" : id == 4 ? "Regen" : "Darkside cost", MagicId = 0, AttackType = 0, Power = 0, HitCount = 1, TargetFlags = null, AttackFlags = 3, DamagePresentation = id == 2 ? (byte)5 : (byte)0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = ImmutableArray<byte>.Empty, SupplementalRecord = ImmutableArray<byte>.Empty };
     }
 
-    private bool ResolveNativePostActionHit(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native)
+    private bool ResolveNativePostActionHit(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native, int? hpCostAmount)
     {
         if (native.Command != 0 || native.ActionId is not (2 or 4 or 6))
         {
@@ -35,14 +35,21 @@ public sealed partial class BattleSession
             }
             return true;
         }
-        int damage = native.ActionId == 2 ? (NextRandomByte() % 5 + 5) * recipient.MaximumHp / 100 : recipient.MaximumHp / 10;
+        int damage = native.ActionId == 2 ? (NextRandomByte() % 5 + 5) * recipient.MaximumHp / 100 : hpCostAmount ?? recipient.MaximumHp / 10;
         if (native.ActionId == 2)
         {
             damage = Math.Min(damage, definition.Tuning.MaximumDamage);
         }
         SetNativeContactDamage(damage);
         FinalizeNativeContactPresentation();
-        ApplyDamage(actor, recipient, damage, native.Name!, counterEligible: false, bypassDamageLimit: native.ActionId == 6);
+        if (hpCostAmount.HasValue)
+        {
+            ApplyDamage(actor, recipient, damage, native.Name!, counterEligible: false, bypassDamageLimit: true, cause: EncounterHpCause.HpCost);
+        }
+        else
+        {
+            ApplyDamage(actor, recipient, damage, native.Name!, counterEligible: false, bypassDamageLimit: native.ActionId == 6);
+        }
         return true;
     }
 }

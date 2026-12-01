@@ -1194,6 +1194,7 @@ public sealed partial class MenuController
             {
                 "party-switch" or "junction-exchange" => action with { SubjectId = _exchangeId },
                 "item-use" => action with { SubjectId = Item?.Id ?? "" },
+                "magic-native-sort" => action with { TargetId = Character?.Id ?? "" },
                 "junction-gf" => action with { TargetId = Character?.Id ?? "" },
                 "junction-off" => action with { TargetId = Character?.Id ?? "" },
                 "junction-auto" => action with { TargetId = Character?.Id ?? "" },

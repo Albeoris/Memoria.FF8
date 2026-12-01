@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Xml.Linq;
 
 namespace Memoria.FF8.Mods;
@@ -66,50 +65,132 @@ public static partial class JunctionModImporter
     private static ReviewedJunctionPayload Setting(JunctionGameplaySetting setting, decimal value) => new(GameplayOverrides: [new(setting, value)]);
     private static ReviewedJunctionPayload Denied(string reason) => new(Denial: reason);
 
-    private static Dictionary<string, ReviewedJunctionPayload> ReadReviewedBehaviors(IReadOnlyList<JunctionReplacement> files)
+    private static Dictionary<string, ReviewedJunctionPayload> ReadReviewedBehaviors(IReadOnlyList<JunctionReplacement> files, Func<JunctionReplacement, bool> isSelected, Dictionary<string, JunctionHextDocument> documents)
     {
         Dictionary<string, ReviewedJunctionPayload> reviewed = new(StringComparer.OrdinalIgnoreCase);
-        foreach (JunctionReplacement file in files)
+        const int fileLimit = 128;
+        const int packageByteLimit = 8 * 1024 * 1024;
+        int scannedFiles = 0;
+        long scannedBytes = 0;
+        bool reportedLimit = false;
+        foreach (JunctionReplacement file in files.OrderByDescending(isSelected))
         {
             string[] parts = file.SourcePath.Split('/');
-            bool hext = parts.Contains("hext", StringComparer.OrdinalIgnoreCase) || Path.GetExtension(file.SourcePath).Equals(".hext", StringComparison.OrdinalIgnoreCase);
+            string extension = Path.GetExtension(file.SourcePath);
+            bool legacyExtension = extension.Equals(".hext", StringComparison.OrdinalIgnoreCase);
+            bool hext = IsHextPayload(file.SourcePath);
             if (!hext)
             {
-                if (CodeExtensions.Contains(Path.GetExtension(file.SourcePath)))
+                if (CodeExtensions.Contains(extension))
                 {
                     throw new NotSupportedException($"Junction executable content is unsupported: {file.SourcePath}.");
                 }
                 continue;
             }
-            if (parts.Length < 4 || !parts[^4].Equals("hext", StringComparison.OrdinalIgnoreCase) || !parts[^3].Equals("ff8", StringComparison.OrdinalIgnoreCase) || !parts[^2].Equals("en_nv", StringComparison.OrdinalIgnoreCase) || !Path.GetExtension(file.SourcePath).Equals(".hext", StringComparison.OrdinalIgnoreCase))
+            if (parts.Length < 4 || !parts[^4].Equals("hext", StringComparison.OrdinalIgnoreCase) || !parts[^3].Equals("ff8", StringComparison.OrdinalIgnoreCase) || !parts[^2].Equals("en_nv", StringComparison.OrdinalIgnoreCase) || !(legacyExtension || extension.Equals(".txt", StringComparison.OrdinalIgnoreCase)))
             {
                 throw new NotSupportedException($"Junction HEXT requires individual review for this target profile: {file.SourcePath}.");
             }
-            const int limit = 64 * 1024;
-            if (file.Length > limit)
+            bool selected = isSelected(file);
+            if (!selected && !legacyExtension)
             {
-                throw new NotSupportedException($"Junction HEXT requires individual review (payload exceeds recognition limit): {file.SourcePath}.");
+                continue;
             }
-            using Stream stream = file.OpenRead();
-            using MemoryStream bytes = new();
-            byte[] buffer = new byte[8192];
-            int count;
-            while ((count = stream.Read(buffer)) > 0)
+            if (scannedFiles == fileLimit || scannedBytes >= packageByteLimit)
             {
-                if (bytes.Length + count > limit)
+                if (selected && !reportedLimit)
                 {
-                    throw new NotSupportedException($"Junction HEXT requires individual review (payload exceeds recognition limit): {file.SourcePath}.");
+                    documents.Add(file.SourcePath, UnreadHext(file, "junction-hext-limit", "The package exceeds the HEXT discovery limit."));
+                    reportedLimit = true;
                 }
-                bytes.Write(buffer, 0, count);
+                continue;
             }
-            string hash = Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))));
-            if (!ReviewedBehaviors.TryGetValue(hash, out ReviewedJunctionPayload? behavior))
+            scannedFiles++;
+            JunctionHextDocument document = ReadHext(file);
+            scannedBytes += document.Length;
+            bool intrinsic = false;
+            if (legacyExtension && document.SourceDigest is string hash && ReviewedBehaviors.TryGetValue(hash.ToUpperInvariant(), out ReviewedJunctionPayload? behavior))
             {
-                throw new NotSupportedException($"Junction HEXT requires individual review and human approval of its exact bytes and engine behavior: {file.SourcePath} (SHA256 {hash}).");
+                reviewed.Add(file.SourcePath, behavior);
+                intrinsic = behavior.Intrinsic;
             }
-            reviewed.Add(file.SourcePath, behavior);
+            if (selected || intrinsic)
+            {
+                documents.Add(file.SourcePath, document);
+            }
         }
         return reviewed;
+    }
+
+    private static bool IsHextPayload(string path)
+    {
+        return path.StartsWith("hext/", StringComparison.OrdinalIgnoreCase) || path.Contains("/hext/", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".hext", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static JunctionHextDocument ReadHext(JunctionReplacement file)
+    {
+        if (file.Length > JunctionHext.MaximumFileBytes)
+        {
+            return UnreadHext(file, "junction-hext-limit", $"HEXT source exceeds the {JunctionHext.MaximumFileBytes}-byte limit.");
+        }
+        try
+        {
+            using Stream stream = file.OpenRead();
+            return JunctionHext.Read(stream, file.SourcePath);
+        }
+        catch (IOException exception)
+        {
+            return UnreadHext(file, "junction-hext-read", exception.Message);
+        }
+    }
+
+    private static JunctionHextDocument UnreadHext(JunctionReplacement file, string code, string message)
+    {
+        return new(file.SourcePath, JunctionHext.ClassicEnglishNv, file.Length ?? 0, null, [], [new(code, message, new(file.SourcePath, 1, 1))], false);
+    }
+
+    private static JunctionManifestMetadata ApplyReviewedBehaviors(JunctionManifestMetadata metadata, IReadOnlyDictionary<string, JunctionHextDocument> documents,
+        IReadOnlyDictionary<string, ReviewedJunctionPayload> reviewed, JunctionHextAnalysis analysis, string packageId)
+    {
+        HashSet<JunctionBehavior> behaviors = [];
+        Dictionary<JunctionGameplaySetting, decimal> gameplay = [];
+        HashSet<string> conflicted = analysis.Conflicts.SelectMany(conflict => new[] { conflict.First, conflict.Second })
+            .Where(owner => owner.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))
+            .Select(owner => owner.Document.SourcePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (JunctionHextDocument document in documents.Values)
+        {
+            if (!reviewed.TryGetValue(document.SourcePath, out ReviewedJunctionPayload? payload) || payload.Denial is not null)
+            {
+                continue;
+            }
+            if (payload.Behavior == JunctionBehavior.InstantManualSkip)
+            {
+                // Manual startup skipping is an intrinsic engine capability.
+                behaviors.Add(JunctionBehavior.InstantManualSkip);
+                continue;
+            }
+            if (!document.IsComplete || document.Sections.Any(section => !section.IsValid) || analysis.IndeterminateProfiles.Contains(document.TargetProfile) || conflicted.Contains(document.SourcePath))
+            {
+                continue;
+            }
+            if (payload.Behavior is JunctionBehavior behavior)
+            {
+                behaviors.Add(behavior);
+            }
+            foreach (JunctionGameplayOverride setting in payload.GameplayOverrides ?? [])
+            {
+                if (gameplay.TryGetValue(setting.Setting, out decimal previous) && previous != setting.Value)
+                {
+                    throw new InvalidDataException($"Conflicting active Junction gameplay setting: {setting.Setting}.");
+                }
+                gameplay[setting.Setting] = setting.Value;
+            }
+        }
+        return metadata with
+        {
+            Behaviors = Array.AsReadOnly(behaviors.Order().ToArray()),
+            GameplayOverrides = Array.AsReadOnly(gameplay.OrderBy(pair => pair.Key).Select(pair => new JunctionGameplayOverride(pair.Key, pair.Value)).ToArray())
+        };
     }
 
     private static IReadOnlyDictionary<string, int> ExcludeIntrinsicOptions(XElement root, IReadOnlyList<JunctionReplacement> files, IReadOnlyDictionary<string, ReviewedJunctionPayload> reviewed, Dictionary<string, int> options, JunctionManifestMetadata metadata)

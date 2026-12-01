@@ -144,6 +144,14 @@ public sealed partial class ModRuntime
                     return TextureImportApplyResult.Failed;
                 }
                 candidate.PreparedAngelWingMods = angelWingMods;
+                if (!CommandSelectionMods.TryPrepare(candidate, out CommandSelectionMods commandSelectionMods, out IReadOnlyList<ModDiagnostic> commandSelectionErrors))
+                {
+                    diagnostics = Array.AsReadOnly(commandSelectionErrors.Append(new ModDiagnostic("texture-import-failed", "Automatic command rule preparation failed; destination and live generation remain unchanged.", candidatePackage.Id)).ToArray());
+                    active.Preparation?.Discard?.Invoke();
+                    explicitTextureImport = null;
+                    return TextureImportApplyResult.Failed;
+                }
+                candidate.PreparedCommandSelectionMods = commandSelectionMods;
                 result = prepare(candidate);
                 active.Preparation = result;
             }
@@ -188,7 +196,8 @@ public sealed partial class ModRuntime
                 StatusPreferences = candidate.StatusPreferences,
                 PreparedStatusMods = candidate.PreparedStatusMods,
                 PreparedGuardianForceRules = candidate.PreparedGuardianForceRules,
-                PreparedAngelWingMods = candidate.PreparedAngelWingMods
+                PreparedAngelWingMods = candidate.PreparedAngelWingMods,
+                PreparedCommandSelectionMods = candidate.PreparedCommandSelectionMods
             };
             installedPackages = catalog.Packages;
             memoriaSettingsViews.Clear();

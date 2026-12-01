@@ -40,8 +40,14 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public bool TextureContentOnly { get; init; }
     public bool MoviePresentationOnly { get; init; }
     public bool GuardianFormContentOnly { get; init; }
+    public bool NativeGameplayContentOnly { get; init; }
     public int Priority { get; init; }
+    public ModCompatibilityState? Compatibility { get; init; }
+    internal IReadOnlyList<CompatibilityRelease> PinnedCompatibilityReleases { get; init; } = [];
     public JunctionManifestMetadata? JunctionMetadata { get; init; }
+    public IReadOnlyList<JunctionHextDocument> JunctionHextDocuments { get; init; } = [];
+    public IReadOnlyList<JunctionHextConflict> JunctionHextConflicts { get; init; } = [];
+    public IReadOnlySet<string> JunctionHextIndeterminateProfiles { get; init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
 }
 
 /// <summary>A seekable, uncompressed payload inside a physical file.</summary>
@@ -81,6 +87,8 @@ public sealed class ModFile
     public ModFormat Format { get; }
     public string RelativePath { get; }
     public long Revision { get; }
+    internal NativeModDescriptor? CompatibilityDescriptor { get; init; }
+    internal string? CompatibilityContract { get; init; }
     public TextureLayoutMetadata? TextureLayout { get; init; }
     public string? AbsolutePath { get; init; }
     public Func<FileStream>? OpenPhysicalVersion { get; init; }

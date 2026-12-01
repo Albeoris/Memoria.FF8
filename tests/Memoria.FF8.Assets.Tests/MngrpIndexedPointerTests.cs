@@ -57,6 +57,39 @@ public sealed class MngrpIndexedPointerTests
     }
 
     [Fact]
+    public void ReservedNestedPrefixCanShareStorageWithAPrecedingString()
+    {
+        byte[] body = new byte[2048];
+        Word(body, 0, 5);
+        Word(body, 8, 12);
+        Word(body, 10, 20);
+        Word(body, 12, 1);
+        Word(body, 14, 4);
+        "LastShop\0"u8.CopyTo(body.AsSpan(16));
+        Word(body, 26, 38);
+        "Party\0"u8.CopyTo(body.AsSpan(58));
+        MngrpFilePair files = Files(2, body);
+        MngrpArchive archive = MngrpArchive.Read(files, Encoding.UTF8);
+        MngrpStringTableGroupSection group = archive.GetSection<MngrpStringTableGroupSection>(2);
+        Assert.Equal("LastShop", group.Tables[3]![0]);
+        MngrpStringTable party = group.Tables[4]!;
+        Assert.Equal(18, party.Entries.Count);
+        Assert.Null(party[0]);
+        Assert.Equal("Party", party[2]);
+        Assert.Equal(files.Content, archive.Write().Content);
+        Assert.Equal(files.Header, archive.Write().Header);
+
+        group.Tables[3]![0] = "Changed Shop";
+        party[2] = "Changed Party";
+        MngrpStringTableGroupSection edited = MngrpArchive.Read(archive.Write(), Encoding.UTF8).GetSection<MngrpStringTableGroupSection>(2);
+        Assert.Equal("Changed Shop", edited.Tables[3]![0]);
+        Assert.Equal("Changed Party", edited.Tables[4]![2]);
+        Assert.Throws<InvalidDataException>(() => MngrpArchive.Read(Files(1, body), Encoding.UTF8));
+        Word(body, 26, 12);
+        Assert.Throws<InvalidDataException>(() => MngrpArchive.Read(Files(2, body), Encoding.UTF8));
+    }
+
+    [Fact]
     public void ReorderedAndSharedNestedTablePointersKeepLogicalGroups()
     {
         byte[] body = new byte[2048];

@@ -41,6 +41,25 @@ public sealed partial record NativeCharacterVitals
 
     public int GetMagicCount(int physicalRow, int spellId) => GetMagicInventory(physicalRow).FirstOrDefault(stock => stock.SpellId == spellId)?.Count ?? 0;
 
+    public NativeCharacterVitals RearrangeMagicStock(int physicalRow, IReadOnlyList<byte> order)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+        if (order.Count == 0)
+        {
+            return this;
+        }
+        Dictionary<byte, int> ranking = order.Select((spell, index) => (spell, index)).ToDictionary(entry => entry.spell, entry => entry.index);
+        NativeMagicStock[] ordered = GetMagicInventory(physicalRow).OrderBy(stock => ranking.GetValueOrDefault(stock.SpellId, int.MaxValue)).ToArray();
+        int bank = MagicSystem.SharedMagicStock ? 0 : physicalRow;
+        NativeMagicStock[] native = Records[bank].MagicInventory;
+        NativeMagicStock[] sorted = Enumerable.Repeat(new NativeMagicStock(0, 0), native.Length).ToArray();
+        Array.Copy(ordered, sorted, Math.Min(sorted.Length, ordered.Length));
+        NativeCharacterVital[] records = Records.ToArray();
+        records[bank] = records[bank] with { MagicInventory = sorted };
+        MagicSystemState system = bank == 0 ? MagicSystem with { RecordZeroExtension = ordered.Skip(sorted.Length).ToArray() } : MagicSystem;
+        return this with { Records = records, MagicSystem = system };
+    }
+
     public int GetMagicCapacity(int physicalRow, int spellId)
     {
         if (spellId is < 1 or > 56)

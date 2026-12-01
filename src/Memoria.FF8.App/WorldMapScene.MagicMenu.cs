@@ -6,6 +6,7 @@ namespace Memoria.FF8;
 internal sealed partial class WorldMapScene
 {
     public Func<NativeCharacterVitals, int, BattleNativePlayerStatRules>? ReadFieldMagicStatRules { get; set; }
+    public Func<int, NativeCommandSeal, bool>? IsFieldMagicAvailable { get; set; }
     private PlayerActionResult ApplyMagicMenuAction(PlayerAction action)
     {
         NativeMagicMenuInput.Validate(action);
@@ -15,7 +16,7 @@ internal sealed partial class WorldMapScene
         }
         NativeCharacterVitals source = session.State.CharacterVitals ?? throw new NotSupportedException("Magic input requires authentic saved characters.");
         BattleNativePlayerStatRules? rules = action.Kind == PlayerActionKind.UseFieldMagic ? ReadFieldMagicStatRules?.Invoke(source, NativeMagicMenuInput.Validate(action).Source) : null;
-        session.SetCharacterVitals(NativeMagicMenuInput.Apply(source, action, rules, session.State.WorldControls, row => ReadFieldMagicStatRules!(source, row), session.InputConfiguration));
+        session.SetCharacterVitals(NativeMagicMenuInput.Apply(source, action, rules, session.State.WorldControls, row => ReadFieldMagicStatRules!(source, row), session.InputConfiguration, IsFieldMagicAvailable));
         return new PlayerActionResult(true, new PlayerTrigger(PlayerTriggerKind.WorldMap, session.State.FieldId, State.Frame, null, null), 0);
     }
 }

@@ -13,7 +13,17 @@ public sealed partial class BattleSession
     {
         return actor.NativeLimit is { Command: 19, InvocationChoices.Length: 2 } &&
             (definition.NativeSavedBattleFlagsKnownMask & 0x20) != 0 && (CurrentNativeSavedBattleFlags() & 0x20) != 0 &&
-            IsExpandedAngelWingLimit(FindInstalledNativeAction(19, 4)) && (definition.AngelWingPolicy is not null || CanCastExpandedAngelWingStock(actor));
+            IsExpandedAngelWingLimit(FindInstalledNativeAction(19, 4)) && CanCastAngelWing(actor);
+    }
+
+    private bool CanCastAngelWing(BattleCombatant actor)
+    {
+        if (definition.AngelWingWeaponPolicy is { } weighted)
+        {
+            return weighted.ForWeapon(actor.WeaponId) is { } table &&
+                table.Spells.All(spell => AngelWingWeaponPolicy.Supports(FindInstalledNativeAction(2, spell.SpellId)));
+        }
+        return definition.AngelWingPolicy is not null || CanCastExpandedAngelWingStock(actor);
     }
 
     private bool CanCastExpandedAngelWingStock(BattleCombatant actor)
@@ -76,18 +86,35 @@ public sealed partial class BattleSession
                 continue;
             }
             BattleNativeAction native = FindInstalledNativeAction(2, spellId);
-            if (!SupportsExpandedAngelWingSpell(native))
+            bool weighted = definition.AngelWingWeaponPolicy is not null;
+            if (weighted ? !AngelWingWeaponPolicy.Supports(native) : !SupportsExpandedAngelWingSpell(native))
             {
                 throw new NotSupportedException("The selected Angel Wing spell requires a contact contract outside the expanded battle host.");
             }
             byte flags = native.TargetFlags!.Value;
-            BattleCombatant target = (flags & 0x30) == 0x10 ? enemies[NextRandomByte() % enemies.Length] : enemies[0];
+            BattleCombatant target;
+            BattleTargetRequest request;
+            if (weighted)
+            {
+                (BattleTargetRequest weightedRequest, BattleCombatant? selected) = SelectExpandedCompelledTargets(flags, true);
+                if (selected is null)
+                {
+                    actor.Atb = 0;
+                    continue;
+                }
+                target = selected;
+                request = new(weightedRequest.Selection, BattleTargetEligibility.AiAvailable, weightedRequest.AllowsKnockedOutAllies, weightedRequest.Replacement);
+            }
+            else
+            {
+                target = (flags & 0x30) == 0x10 ? enemies[NextRandomByte() % enemies.Length] : enemies[0];
+                BattleTargetSelection selection = (flags & 2) != 0 ? new BattleTargetSelection.RandomOnSide(BattleSide.Enemies)
+                    : (flags & 0x30) == 0x10 ? new BattleTargetSelection.Explicit([TargetActorReference(target)])
+                    : new BattleTargetSelection.SideGroup(BattleTargetSide.Enemies);
+                request = new(selection, BattleTargetEligibility.AiAvailable, false, BattleTargetReplacement.None);
+            }
             byte sequence = NativeBattleActionGraphics.ResolvePlayerSequence(2, 0, spellId, definition.NativeCommandSequences);
             OnNativePlayerCommandSubmitted(actor, 2);
-            BattleTargetSelection selection = (flags & 2) != 0 ? new BattleTargetSelection.RandomOnSide(BattleSide.Enemies)
-                : (flags & 0x30) == 0x10 ? new BattleTargetSelection.Explicit([TargetActorReference(target)])
-                : new BattleTargetSelection.SideGroup(BattleTargetSide.Enemies);
-            BattleTargetRequest request = new(selection, BattleTargetEligibility.AiAvailable, false, BattleTargetReplacement.None);
             actions.Enqueue(new(actor.Id, target.Id, request, BattleAbility.EnemyAbility, spellId)
             {
                 NativeQueuedCommand = 2,
@@ -106,6 +133,26 @@ public sealed partial class BattleSession
     {
         return action is { Command: 2, KernelSection: 1, TargetFlags: byte flags } && (flags & 0x40) != 0 &&
             ExpandedBattleActionRules.SupportsPlayerAction(BattleAbility.Magic, action);
+    }
+
+    private bool MatchesExpandedAngelWingSpell(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, BattleTargetRequest request)
+    {
+        if (!HasNativeAngelWing(actor))
+        {
+            return false;
+        }
+        if (definition.AngelWingWeaponPolicy is not { } weighted)
+        {
+            return !target.IsPlayer && SupportsExpandedAngelWingSpell(action);
+        }
+        if (!AngelWingWeaponPolicy.Supports(action) || weighted.ForWeapon(actor.WeaponId)?.Spells.Any(spell => spell.SpellId == action.ActionId) != true ||
+            request.Eligibility != BattleTargetEligibility.AiAvailable)
+        {
+            return false;
+        }
+        byte flags = action.TargetFlags!.Value;
+        bool bothSides = (flags & 0x30) == 0x20;
+        return (bothSides || target.IsPlayer == ((flags & 0x40) == 0)) && MatchesExpandedCompelledTargets(request, target, flags);
     }
 
     private static bool SupportsExpandedAngelWingTacticSpell(BattleNativeAction? action)

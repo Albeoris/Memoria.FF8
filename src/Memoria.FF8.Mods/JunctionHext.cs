@@ -17,6 +17,7 @@ public sealed record JunctionHextProtection(uint Address, uint Length);
 public sealed record JunctionHextContext(uint ImageBase, int AddressOrigin, IReadOnlyList<JunctionHextProtection> ProtectionRequests);
 public sealed record JunctionHextWrite(uint Rva, int Length, JunctionHextSource Source)
 {
+    internal byte? SingleByteValue { get; init; }
     public ulong EndRva => (ulong)Rva + (uint)Length;
 }
 
@@ -259,7 +260,7 @@ public static class JunctionHext
             BinaryPrimitives.WriteUInt32LittleEndian(record[4..], (uint)payload.Length);
             section.WriteHash.AppendData(record);
             section.WriteHash.AppendData(payload);
-            section.Writes.Add(new(rva, payload.Length, new(path, lineNumber, lineNumber)));
+            section.Writes.Add(new(rva, payload.Length, new(path, lineNumber, lineNumber)) { SingleByteValue = payload.Length == 1 ? payload[0] : null });
             section.OperationCount++;
         }
 

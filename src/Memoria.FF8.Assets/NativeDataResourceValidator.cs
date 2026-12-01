@@ -179,6 +179,12 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 _ = NativeMenuDataReader.ReadSolomonRingItemId(bytes);
                 ValidateInventoryMagazines();
                 break;
+            case "menu/magsort.bin":
+                _ = NativeMagicMenuTables.ReadSortOrders(bytes);
+                break;
+            case "menu/mmagic.bin":
+                _ = NativeMagicMenuTables.ReadFieldCastFlags(bytes);
+                break;
         }
     }
 

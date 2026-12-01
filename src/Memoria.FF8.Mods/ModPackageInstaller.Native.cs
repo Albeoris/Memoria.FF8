@@ -217,7 +217,7 @@ public sealed partial class ModPackageInstaller
         bool languageOffersMatch = JsonSerializer.Serialize(component.LanguageOffers ?? [], OfficialModCatalog.Json) == JsonSerializer.Serialize(descriptor.LanguageOffers, OfficialModCatalog.Json)
             && (component.NativeVariants ?? []).SequenceEqual(descriptor.NativeVariants)
             && (component.Dependencies ?? []).Select(pin => pin.Id).ToHashSet(StringComparer.Ordinal).SetEquals(descriptor.Dependencies);
-        if (descriptor.Id != component.Id || descriptor.RuntimePackageId != component.RuntimePackageId || descriptor.Id != component.SettingsKey
+        if (descriptor.IsCompatibility || component.IsCompatibility || descriptor.Id != component.Id || descriptor.RuntimePackageId != component.RuntimePackageId || descriptor.Id != component.SettingsKey
             || descriptor.Group != (language ? "Localization" : component.GroupId) || descriptor.Name != component.Name || descriptor.DescriptionForLanguage("en") != component.Description
             || descriptor.RequiresExplicitEnable != component.RequiresExplicitEnable || !languageOffersMatch)
         {
@@ -250,7 +250,8 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
         }
-        if (!AngelWingMods.TryPrepare(catalog, out _, out diagnostics))
+        if (!AngelWingMods.TryPrepare(catalog, out _, out diagnostics) || !CommandSelectionMods.TryPrepare(catalog, out _, out diagnostics)
+            || !DrawPointMods.TryPrepare(catalog, out _, out diagnostics))
         {
             throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
         }

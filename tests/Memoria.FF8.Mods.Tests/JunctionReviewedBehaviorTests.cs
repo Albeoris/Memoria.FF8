@@ -8,12 +8,10 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-reviewed-behavior-" + Guid.NewGuid().ToString("N"));
 
     [Theory]
-    [InlineData("Selection/hext/ff8/en_nv/example.hext", 1)]
-    [InlineData("Selection/hext/ff8/en_nv/example.hext", 0)]
     [InlineData("Selection/hext/ff8/fr_nv/example.hext", 0)]
     [InlineData("Selection/example.hext", 1)]
     [InlineData("Selection/hext/ff8/en_nv/example.dll", 0)]
-    public void UnreviewedPayloadsFailEvenWhenUnselected(string path, int selected)
+    public void UnsupportedTargetAndExecutablePayloadsFailEvenWhenUnselected(string path, int selected)
     {
         Write("mod.xml", Manifest(1));
         Write(path, "unreviewed payload"u8.ToArray());
@@ -33,9 +31,10 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
     public void RecognitionReadHasAPerFileBound()
     {
         Write("mod.xml", Manifest(1));
-        Write("Selection/hext/ff8/en_nv/large.hext", new byte[64 * 1024 + 1]);
-        NotSupportedException exception = Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(root));
-        Assert.Contains("limit", exception.Message);
+        Write("Selection/hext/ff8/en_nv/large.hext", new byte[JunctionHext.MaximumFileBytes + 1]);
+        JunctionModPackage package = JunctionModImporter.Open(root);
+        Assert.False(Assert.Single(package.HextDocuments).IsComplete);
+        Assert.Contains(package.HextDiagnostics, diagnostic => diagnostic.Code == "junction-hext-limit");
     }
 
     [Fact]
@@ -75,7 +74,7 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
             byte[] mutation = bytes.ToArray();
             mutation[0] ^= 1;
             Write("Selection/hext/ff8/en_nv/neutral.hext", mutation);
-            Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }));
+            Assert.Empty(JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }).Manifest.Behaviors);
             File.Delete(Path.Combine(root, "Selection/hext/ff8/en_nv/neutral.hext"));
             Write("Selection/hext/ff8/fr_nv/neutral.hext", bytes.ToArray());
             Assert.Throws<NotSupportedException>(() => JunctionModImporter.Open(root));
@@ -119,7 +118,7 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
         runtime.RequestRefresh();
         Publish(runtime);
         Assert.True(runtime.Catalog.Generation > generation);
-        Assert.Equal(ModEffectiveStatus.ReloadFailure, Assert.Single(runtime.Catalog.Packages).Status);
+        Assert.Empty(Assert.Single(runtime.Catalog.Packages).JunctionMetadata!.Behaviors);
         Assert.Empty(runtime.Catalog.Files);
         File.WriteAllBytes(payloadPath, payload);
         File.SetLastWriteTimeUtc(payloadPath, payloadTimestamp);

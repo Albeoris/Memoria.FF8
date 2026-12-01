@@ -10,13 +10,14 @@ namespace Memoria.FF8.Assets;
 /// <summary>Selected field ONE/MCH structures. Archive, image and text formats are handled by Albeoris.</summary>
 internal static class FieldModelReader
 {
-    internal static IReadOnlyList<NativeFieldOneModelEntry> ReadDirectory(byte[] one, long? containerLength = null)
+    internal static IReadOnlyList<NativeFieldOneModelEntry> ReadDirectory(byte[] one, long? containerLength = null, List<(int Start, int Length)>? directoryRanges = null)
     {
         using BinaryReader reader = Reader(one);
         int count = Count(reader.ReadUInt32(), 100, "ONE models");
         List<NativeFieldOneModelEntry> headers = [];
         for (int i = 0; i < count; i++)
         {
+            int entryStart = checked((int)reader.BaseStream.Position);
             int offset = checked((int)reader.ReadUInt32() + 4);
             int size = checked((int)reader.ReadUInt32());
             uint sourceWord8 = reader.ReadUInt32();
@@ -58,8 +59,33 @@ internal static class FieldModelReader
             }
             NativeFieldOneModelEntry entry = new(offset, size, flag, modelOffset, textures.ToImmutableArray(), name) { RawTextureWords = rawTextureWords.ToImmutableArray(), SourceWord8 = sourceWord8, RawName = rawName.ToImmutableArray() };
             headers.Add(entry);
+            directoryRanges?.Add((entryStart, checked((int)reader.BaseStream.Position) - entryStart));
         }
         return headers;
+    }
+
+    internal static byte[] UseOriginalSlot(byte[] selected, byte[] original, int index)
+    {
+        List<(int Start, int Length)> selectedRanges = [];
+        List<(int Start, int Length)> originalRanges = [];
+        IReadOnlyList<NativeFieldOneModelEntry> selectedModels = ReadDirectory(selected, directoryRanges: selectedRanges);
+        IReadOnlyList<NativeFieldOneModelEntry> originalModels = ReadDirectory(original, directoryRanges: originalRanges);
+        if (selectedModels.Count != originalModels.Count || (uint)index >= selectedModels.Count)
+        {
+            throw new InvalidDataException("The selected and installed ONE files do not have matching physical model slots.");
+        }
+        NativeFieldOneModelEntry slot = selectedModels[index];
+        NativeFieldOneModelEntry installedSlot = originalModels[index];
+        (int start, int length) = selectedRanges[index];
+        if (selectedRanges[index] != originalRanges[index] || slot.Offset != installedSlot.Offset || slot.Size != installedSlot.Size || slot.Offset < selectedRanges[^1].Start + selectedRanges[^1].Length || slot.Offset < originalRanges[^1].Start + originalRanges[^1].Length ||
+            selectedModels.Where((_, ordinal) => ordinal != index).Any(other => other.Offset < slot.Offset + slot.Size && other.Offset + other.Size > slot.Offset))
+        {
+            throw new InvalidDataException("The installed model slot cannot be substituted without changing the layout of other selected ONE members.");
+        }
+        byte[] result = selected.ToArray();
+        original.AsSpan(start, length).CopyTo(result.AsSpan(start, length));
+        original.AsSpan(slot.Offset, slot.Size).CopyTo(result.AsSpan(slot.Offset, slot.Size));
+        return result;
     }
 
     public static IReadOnlyList<FieldModel> Read(byte[] one, Func<string, byte[]> mainCharacter, Action<NativeFieldOneModelEntry>? retainEntry = null)
@@ -136,14 +162,30 @@ internal static class FieldModelReader
             }
             NativeFieldOneModelEntry header = headers[index];
             FieldModel result;
+            try
+            {
+                result = Decode(header);
+            }
+            catch (NativeFieldModelRigMismatchException exception)
+            {
+                exception.ModelIndex ??= index;
+                throw;
+            }
+            models[index] = result;
+            resolving.Remove(index);
+            return result;
+        }
+
+        FieldModel Decode(NativeFieldOneModelEntry header)
+        {
             if ((header.Flag >> 28) == 0xD)
             {
                 string referenceName = header.Name[..4];
                 byte[] main = mainCharacter(referenceName);
                 (int[] textures, int modelOffset) = ReadMainCharacterTable(main);
-                result = ReadModel(header.Name, main, modelOffset, textures, 0, one, header.Offset) with { TextureResourceName = referenceName, MainCharacterTextures = true, MainCharacterSourceId = referenceName };
+                return ReadModel(header.Name, main, modelOffset, textures, 0, one, header.Offset) with { TextureResourceName = referenceName, MainCharacterTextures = true, MainCharacterSourceId = referenceName };
             }
-            else if ((header.Flag >> 28) == 0xA)
+            if ((header.Flag >> 28) == 0xA)
             {
                 // Native 0x532A40 keeps this model's geometry/animation and aliases texture slot0.
                 FieldModel source = Resolve((byte)(header.Flag >> 20));
@@ -151,19 +193,13 @@ internal static class FieldModelReader
                 {
                     throw new InvalidDataException($"ONE model {header.Name} aliases an absent texture slot0.");
                 }
-                result = ReadModel(header.Name, one, header.Offset + header.ModelOffset, [], header.Offset, null, 0, decodedTextures: [source.Textures[0]], nativeEyeTexture: source.NativeEyes?.Texture) with { TextureRegions = source.TextureRegions.Take(1).ToArray(), TextureResourceName = source.TextureResourceName, MainCharacterTextures = source.MainCharacterTextures, TextureSourceVariant = source.TextureSourceVariant };
+                return ReadModel(header.Name, one, header.Offset + header.ModelOffset, [], header.Offset, null, 0, decodedTextures: [source.Textures[0]], nativeEyeTexture: source.NativeEyes?.Texture) with { TextureRegions = source.TextureRegions.Take(1).ToArray(), TextureResourceName = source.TextureResourceName, MainCharacterTextures = source.MainCharacterTextures, TextureSourceVariant = source.TextureSourceVariant };
             }
-            else if (header.ModelOffset >= 0)
+            if (header.ModelOffset >= 0)
             {
-                result = ReadModel(header.Name, one, header.Offset + header.ModelOffset, header.Textures, header.Offset, null, 0) with { TextureResourceName = header.Name[..Math.Min(4, header.Name.Length)] };
+                return ReadModel(header.Name, one, header.Offset + header.ModelOffset, header.Textures, header.Offset, null, 0) with { TextureResourceName = header.Name[..Math.Min(4, header.Name.Length)] };
             }
-            else
-            {
-                throw new InvalidDataException($"ONE model {header.Name} has no supported geometry binding.");
-            }
-            models[index] = result;
-            resolving.Remove(index);
-            return result;
+            throw new InvalidDataException($"ONE model {header.Name} has no supported geometry binding.");
         }
         return selected.Select(Resolve).ToArray();
     }
@@ -381,9 +417,13 @@ internal static class FieldModelReader
         {
             int frameCount = Count(reader.ReadUInt16(), 10000, "animation frames");
             int animationBones = reader.ReadUInt16();
-            if (animationBones != boneCount || frameCount == 0)
+            if (animationBones != boneCount)
             {
-                throw new InvalidDataException($"Animation {animation} has {animationBones} bones for a {boneCount}-bone model.");
+                throw new NativeFieldModelRigMismatchException(animation, animationBones, boneCount);
+            }
+            if (frameCount == 0)
+            {
+                throw new InvalidDataException($"Animation {animation} has no frames.");
             }
             AnimationFrame[] frames = new AnimationFrame[frameCount];
             for (int frame = 0; frame < frames.Length; frame++)

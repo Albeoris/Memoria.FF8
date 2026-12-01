@@ -1,4 +1,4 @@
-﻿namespace Memoria.FF8.Mods;
+namespace Memoria.FF8.Mods;
 
 public sealed partial class ModRuntime
 {
@@ -64,6 +64,10 @@ public sealed partial class ModRuntime
             if (package is null)
             {
                 return null;
+            }
+            if (behavior == CompatibilityBehavior)
+            {
+                return parameter == "status/summary" ? "Compatibility status" : package.Compatibility?.Features.FirstOrDefault(feature => feature.Id == parameter)?.UnavailableReason ?? RequiredPackageReason(package.Id);
             }
             if (behavior == StatusMods.SettingsBehavior && !DifficultyModPolicy.LocksDefaults(hardcore, package.Id))
             {

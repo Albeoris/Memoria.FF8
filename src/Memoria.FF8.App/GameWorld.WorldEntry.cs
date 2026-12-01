@@ -64,6 +64,7 @@ internal sealed partial class GameWorld
         scene.PrepareFieldEntry = PrepareNativeWorldFieldEntry;
         scene.PublishPartySelection = PublishWorldPartySelection;
         scene.ReadFieldMagicStatRules = (vitals, row) => BattleResources.ReadPlayerNativeStatRules(vitals, row, session.State.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
+        scene.IsFieldMagicAvailable = (spell, seals) => FieldItemCatalog.IsFieldMagic(spell, seals);
         scene.ResolveNativeAutoJunction = Events.ResolveNativeAutoJunction;
         scene.PrepareSalaryEffects = Events.PrepareSalaryEffects;
         scene.SelectedSalaryTable = Events.SelectedSalaryTable;

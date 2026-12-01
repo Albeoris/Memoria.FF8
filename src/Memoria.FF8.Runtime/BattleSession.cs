@@ -53,6 +53,22 @@ public sealed partial class BattleSession
         if (ownedDefinition is null)
         {
             this.definition.AngelWingPolicy?.Validate();
+            this.definition.AngelWingWeaponPolicy?.Validate();
+            if (this.definition.AngelWingPolicy is not null && this.definition.AngelWingWeaponPolicy is not null ||
+                this.definition.CompelledCommandExclusions.IsDefault ||
+                this.definition.CompelledCommandExclusions.Any(rule => rule is null || !Enum.IsDefined(rule.Status) || !Enum.IsDefined(rule.Command)))
+            {
+                throw new InvalidDataException("The battle has an invalid or conflicting automatic command policy.");
+            }
+            if (this.definition.PostActionHpCosts.IsDefault || this.definition.PostActionHpCosts.Any(rule => rule is null) ||
+                this.definition.PostActionHpCosts.Select(rule => (rule.Command, rule.ActionId)).Distinct().Count() != this.definition.PostActionHpCosts.Length)
+            {
+                throw new InvalidDataException("The battle has invalid or conflicting post-action HP costs.");
+            }
+            foreach (PostActionHpCost hpCost in this.definition.PostActionHpCosts)
+            {
+                hpCost.Validate();
+            }
         }
         nativeGil = this.definition.NativeGil;
         chocoboRewards = this.definition.ChocoboRewards.ObserveInventory(this.definition.NativeItemInventory ?? []);
@@ -1583,7 +1599,7 @@ public sealed partial class BattleSession
         }
         if (ability == BattleAbility.EnemyAbility && actor.IsPlayer && nativeAction?.Command == 2 &&
             (nativeQueuedCommand != 2 || actionId != nativeAction.ActionId ||
-                (angelWingTactics ? !SupportsExpandedAngelWingTacticSpell(nativeAction) : !HasNativeAngelWing(actor) || target.IsPlayer || !SupportsExpandedAngelWingSpell(nativeAction)) ||
+                (angelWingTactics ? !SupportsExpandedAngelWingTacticSpell(nativeAction) : !MatchesExpandedAngelWingSpell(actor, target, nativeAction, targetRequest)) ||
                 !allowDefeatedTarget && ExpandedActionTargets(actor, targetId, ability, actionId, targetRequest, nativeAction).Length == 0))
         {
             throw new InvalidDataException("Saved expanded Angel Wing spell lacks its installed command or logical recipient.");

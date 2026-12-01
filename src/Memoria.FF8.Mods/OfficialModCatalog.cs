@@ -20,6 +20,10 @@ public sealed record OfficialModComponent(string Id, string GroupId, string Runt
 {
     public IReadOnlyList<string>? RequiredCapabilities { get; init; }
     public IReadOnlyList<LanguageOfferMetadata>? LanguageOffers { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Kind { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsCompatibility => Kind == "compatibility";
     public IReadOnlyList<LanguageNativeVariant>? NativeVariants { get; init; }
     public IReadOnlyList<LanguageDependencyPin>? Dependencies { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
@@ -72,7 +76,7 @@ public sealed record OfficialModCompatibilityIssue(OfficialModCompatibilityKind 
     };
 }
 
-public static class OfficialModCatalog
+public static partial class OfficialModCatalog
 {
     private sealed record Document(int SchemaVersion, string SourceId, long Revision, DateTimeOffset PublishedAt, IReadOnlyList<OfficialModComponent> Components, IReadOnlyList<string>? RequiredCapabilities = null, IReadOnlyList<OfficialModComponent>? Dependencies = null);
     private const int MaximumBytes = 2 * 1024 * 1024;
@@ -231,7 +235,7 @@ public static class OfficialModCatalog
         foreach ((OfficialModComponent component, bool dependency) in document.Components.Select(component => (component, false)).Concat((document.Dependencies ?? []).Select(component => (component, true))))
         {
             if (component is null || !NativeModDescriptor.IsId(component.Id) || !ids.Add(component.Id) || !componentIds.Add(component.CatalogId)
-                || !IsRuntimeId(component.RuntimePackageId) || !runtimeIds.Add(component.RuntimePackageId) || component.GroupId != "Memoria" || component.Format != "memoria-native" || component.Delivery != "download"
+                || !IsRuntimeId(component.RuntimePackageId) || !runtimeIds.Add(component.RuntimePackageId) || component.Kind is not null || component.GroupId != "Memoria" || component.Format != "memoria-native" || component.Delivery != "download"
                 || (languageIndex ? component.DefaultEnabled || component.RequiresExplicitEnable : !component.DefaultEnabled || component.LanguageOffers is not null || component.NativeVariants is not null || component.Dependencies is not null)
                 || string.IsNullOrWhiteSpace(component.Name) || string.IsNullOrWhiteSpace(component.Description) || string.IsNullOrWhiteSpace(component.Category) || string.IsNullOrWhiteSpace(component.SettingsKey) || !settingsKeys.Add(component.SettingsKey))
             {
