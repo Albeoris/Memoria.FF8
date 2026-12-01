@@ -90,20 +90,30 @@ public static class LocalizationRuntime
         return Prepare(candidate, acceptedOrder, source, cancellation, allowMissingPayloads, watchForPublication, readCache, readOnly: false, nativeCatalog, keyCatalog, identifyPackageFailures);
     }
 
+    /// <summary>Reads a watched candidate whose inputs must be validated after resource binding and before publication.</summary>
+    public static LocalizationPreparation PrepareForBinding(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, LocalizationProjectReadCache? readCache, Func<LocalizationSourceCatalog>? nativeCatalog = null, bool identifyPackageFailures = false, Func<LocalizationSourceCatalog>? keyCatalog = null)
+    {
+        return Prepare(candidate, acceptedOrder, source, cancellation, allowMissingPayloads, watchForPublication: true, readCache, readOnly: false, nativeCatalog, keyCatalog, identifyPackageFailures, verifyAfterBinding: true);
+    }
+
     /// <summary>Reads an installed stack for presentation previews without package recovery or migration writes.</summary>
     public static LocalizationPreparation PrepareReadOnly(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, Func<LocalizationSourceCatalog>? nativeCatalog = null, Func<LocalizationSourceCatalog>? keyCatalog = null)
     {
         return Prepare(candidate, acceptedOrder, source, CancellationToken.None, allowMissingPayloads: false, watchForPublication: false, readCache: null, readOnly: true, nativeCatalog, keyCatalog);
     }
 
-    private static LocalizationPreparation Prepare(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, bool watchForPublication, LocalizationProjectReadCache? readCache, bool readOnly, Func<LocalizationSourceCatalog>? nativeCatalog, Func<LocalizationSourceCatalog>? keyCatalog, bool identifyPackageFailures = false)
+    private static LocalizationPreparation Prepare(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, bool watchForPublication, LocalizationProjectReadCache? readCache, bool readOnly, Func<LocalizationSourceCatalog>? nativeCatalog, Func<LocalizationSourceCatalog>? keyCatalog, bool identifyPackageFailures = false, bool verifyAfterBinding = false)
     {
         LocalizationInputRevision inputs = LocalizationInputRevision.Capture(candidate.Packages.Where(package => package.Status == ModEffectiveStatus.Active && package.HasLocalization).Select(package => package.ResourceRoot), watchForPublication);
         try
         {
             var verified = Index(nativeCatalog);
             var byKey = keyCatalog is null ? verified : Index(keyCatalog);
-            return PrepareCore(candidate, acceptedOrder, source, cancellation, allowMissingPayloads, inputs, readCache, readOnly, verified, byKey, identifyPackageFailures);
+            if (verifyAfterBinding)
+            {
+                inputs.RequirePreparedProjectVerification();
+            }
+            return PrepareCore(candidate, acceptedOrder, source, cancellation, allowMissingPayloads, inputs, readCache, readOnly, verified, byKey, identifyPackageFailures, verifyAfterBinding);
         }
         catch
         {
@@ -117,7 +127,7 @@ public static class LocalizationRuntime
         return readCatalog is null ? null : new(() => readCatalog().Entries.ToDictionary(row => row.Key, StringComparer.Ordinal));
     }
 
-    private static LocalizationPreparation PrepareCore(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, LocalizationInputRevision inputs, LocalizationProjectReadCache? readCache, bool readOnly, Lazy<IReadOnlyDictionary<string, LocalizationSourceEntry>>? nativeEntries, Lazy<IReadOnlyDictionary<string, LocalizationSourceEntry>>? keyEntries, bool identifyPackageFailures)
+    private static LocalizationPreparation PrepareCore(ModCatalogSnapshot candidate, IReadOnlyList<string>? acceptedOrder, ResourceSourceDescriptor source, CancellationToken cancellation, bool allowMissingPayloads, LocalizationInputRevision inputs, LocalizationProjectReadCache? readCache, bool readOnly, Lazy<IReadOnlyDictionary<string, LocalizationSourceEntry>>? nativeEntries, Lazy<IReadOnlyDictionary<string, LocalizationSourceEntry>>? keyEntries, bool identifyPackageFailures, bool verifyAfterBinding)
     {
         Stopwatch elapsed = Stopwatch.StartNew();
         List<LocalizationLayer> layers = [];
@@ -127,7 +137,8 @@ public static class LocalizationRuntime
             LocalizationProject project;
             try
             {
-                project = readOnly ? LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot, allowMissingPayloads, readCache) : LocalizationProjectIO.Read(package.ResourceRoot, allowMissingPayloads, readCache);
+                LocalizationInputRevision? projectInputs = verifyAfterBinding ? inputs : null;
+                project = readOnly ? LocalizationProjectIO.ReadForAuthoring(package.ResourceRoot, allowMissingPayloads, readCache) : LocalizationProjectIO.ReadPrepared(package.ResourceRoot, allowMissingPayloads, readCache, projectInputs);
             }
             catch (Exception exception) when (identifyPackageFailures && exception is InvalidDataException or JsonException or FormatException)
             {
@@ -218,7 +229,10 @@ public static class LocalizationRuntime
             }
             priorityLayers.Add(contribution);
         }
-        inputs.Validate();
+        if (!verifyAfterBinding)
+        {
+            inputs.Validate();
+        }
         return new(new LocalizationCatalog(values, priorityLayers, artwork), layers.AsReadOnly(), order, selection, elapsed.Elapsed.TotalMilliseconds) { InputRevision = inputs, DormantFieldKeys = dormant.AsReadOnly() };
     }
 

@@ -1,15 +1,18 @@
 namespace Memoria.FF8.Mods.Localization;
 
+internal sealed class LocalizationInputChangedException() : IOException(LocalizationInputRevision.ChangedMessage);
+
 /// <summary>A bounded metadata snapshot used again immediately before publication.</summary>
 public sealed class LocalizationInputRevision : IDisposable
 {
-    private sealed record Stamp(long Length, long Modified, LocalizationSnapshotIdentity? Identity);
-    private readonly IReadOnlyDictionary<string, Stamp> files;
+    internal const string ChangedMessage = "Localization inputs changed after preparation. Discard this generation and retry.";
+    private readonly IReadOnlyDictionary<string, LocalizationFileStamp> files;
     private readonly string[] roots;
     private readonly List<FileSystemWatcher> watchers = [];
     private readonly bool watching;
     private long changes;
     private long validatedChanges;
+    private bool pendingProjectVerification;
     private bool disposed;
 
     private LocalizationInputRevision(string[] roots, bool watch)
@@ -63,12 +66,13 @@ public sealed class LocalizationInputRevision : IDisposable
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         long before = Volatile.Read(ref changes);
-        IReadOnlyDictionary<string, Stamp> current = Read(roots);
-        if (before != Volatile.Read(ref changes) || current.Count != files.Count || files.Any(pair => !current.TryGetValue(pair.Key, out Stamp? stamp) || stamp != pair.Value))
+        IReadOnlyDictionary<string, LocalizationFileStamp> current = Read(roots);
+        if (before != Volatile.Read(ref changes) || current.Count != files.Count || files.Any(pair => !current.TryGetValue(pair.Key, out LocalizationFileStamp stamp) || stamp != pair.Value))
         {
-            throw new IOException("Localization inputs changed after preparation. Discard this generation and retry.");
+            throw new IOException(ChangedMessage);
         }
         Volatile.Write(ref validatedChanges, before);
+        pendingProjectVerification = false;
     }
 
     /// <summary>Checks the background-validated generation without opening files on the publication thread.</summary>
@@ -84,11 +88,26 @@ public sealed class LocalizationInputRevision : IDisposable
 
     private void ValidatePublicationVersion()
     {
-        if (Volatile.Read(ref validatedChanges) != Volatile.Read(ref changes))
+        if (pendingProjectVerification || Volatile.Read(ref validatedChanges) != Volatile.Read(ref changes))
         {
-            throw new IOException("Localization inputs changed after preparation. Discard this generation and retry.");
+            throw new IOException(ChangedMessage);
         }
     }
+
+    internal bool VerifyRead(string path, LocalizationFileStamp stamp)
+    {
+        if (!files.TryGetValue(path, out LocalizationFileStamp expected))
+        {
+            return false;
+        }
+        if (expected != stamp)
+        {
+            throw new LocalizationInputChangedException();
+        }
+        return true;
+    }
+
+    internal void RequirePreparedProjectVerification() => pendingProjectVerification = true;
 
     private void Changed(string path)
     {
@@ -112,18 +131,24 @@ public sealed class LocalizationInputRevision : IDisposable
         }
     }
 
-    private static IReadOnlyDictionary<string, Stamp> Read(IEnumerable<string> roots)
+    private static IReadOnlyDictionary<string, LocalizationFileStamp> Read(IEnumerable<string> roots)
     {
-        Dictionary<string, Stamp> result = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, LocalizationFileStamp> result = new(StringComparer.OrdinalIgnoreCase);
         foreach (string root in roots)
         {
-            foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(path => !Path.GetFileName(path).StartsWith('~') && !Path.GetFileName(path).StartsWith('.') && (path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".png", StringComparison.OrdinalIgnoreCase))))
+            foreach (FileInfo file in new DirectoryInfo(root).EnumerateFiles("*", SearchOption.AllDirectories))
             {
-                FileInfo file = new(path);
-                using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                result.Add(Path.GetFullPath(path), new(file.Length, file.LastWriteTimeUtc.Ticks, LocalizationSnapshotIdentity.Capture(stream)));
+                if (file.Name.StartsWith('~') || file.Name.StartsWith('.') || !Included(file.Extension))
+                {
+                    continue;
+                }
+                using FileStream stream = new(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                result.Add(file.FullName, LocalizationFileStamp.From(file, stream));
             }
         }
         return result;
     }
+
+    private static bool Included(string extension) => extension.Equals(".json", StringComparison.OrdinalIgnoreCase)
+        || extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase) || extension.Equals(".png", StringComparison.OrdinalIgnoreCase);
 }

@@ -148,7 +148,7 @@ internal sealed partial class GameResourceHost
             localizationTask = Task.Run(() =>
             {
                 Stopwatch clock = Stopwatch.StartNew();
-                var preparation = LocalizationRuntime.Prepare(candidate, order, source.Descriptor, localizationCancellation.Token, stableRemoval, watchForPublication: true, readCache: localizationReadCache,
+                var preparation = LocalizationRuntime.PrepareForBinding(candidate, order, source.Descriptor, localizationCancellation.Token, stableRemoval, readCache: localizationReadCache,
                     nativeCatalog: () => knownEditionLocalizationCatalog ??= LocalizationSourceExporter.Read(gameDirectory, source.Descriptor.Language, localizationCancellation.Token), identifyPackageFailures: true,
                     keyCatalog: () => knownKeyLocalizationCatalog ??= LocalizationSourceExporter.Read(gameDirectory, source.Descriptor.Language, localizationCancellation.Token, includeFingerprints: false));
                 try

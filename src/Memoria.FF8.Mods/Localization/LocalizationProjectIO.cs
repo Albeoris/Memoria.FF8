@@ -16,9 +16,14 @@ public static partial class LocalizationProjectIO
 
     public static LocalizationProject Read(string packageDirectory, bool allowMissingPayloads = false, LocalizationProjectReadCache? cache = null)
     {
+        return ReadPrepared(packageDirectory, allowMissingPayloads, cache, null);
+    }
+
+    internal static LocalizationProject ReadPrepared(string packageDirectory, bool allowMissingPayloads, LocalizationProjectReadCache? cache, LocalizationInputRevision? inputs)
+    {
         using FileStream coordination = AcquireReadCoordination(packageDirectory);
         LocalizationAuthoringTransaction.Recover(System.IO.Path.GetFullPath(packageDirectory));
-        return ReadForAuthoring(packageDirectory, allowMissingPayloads, cache);
+        return ReadForAuthoring(packageDirectory, allowMissingPayloads, cache, inputs);
     }
 
     private static FileStream AcquireReadCoordination(string packageDirectory)
@@ -36,15 +41,15 @@ public static partial class LocalizationProjectIO
         }
     }
 
-    internal static LocalizationProject ReadForAuthoring(string packageDirectory, bool allowMissingPayloads = false, LocalizationProjectReadCache? cache = null)
+    internal static LocalizationProject ReadForAuthoring(string packageDirectory, bool allowMissingPayloads = false, LocalizationProjectReadCache? cache = null, LocalizationInputRevision? inputs = null)
     {
         for (int attempt = 0; ; attempt++)
         {
             try
             {
-                return ReadOnce(packageDirectory, allowMissingPayloads, cache);
+                return ReadOnce(packageDirectory, allowMissingPayloads, cache, inputs: inputs);
             }
-            catch (IOException exception) when (attempt < 2 && exception is not LocalizationFileAccessException && exception is not FileNotFoundException && exception is not DirectoryNotFoundException)
+            catch (IOException exception) when (attempt < 2 && exception is not (LocalizationInputChangedException or LocalizationFileAccessException or FileNotFoundException or DirectoryNotFoundException))
             {
                 Thread.Sleep(50 * (attempt + 1));
             }
@@ -55,28 +60,14 @@ public static partial class LocalizationProjectIO
         }
     }
 
-    private static LocalizationProject ReadOnce(string packageDirectory, bool allowMissingPayloads, LocalizationProjectReadCache? cache, bool validateTargetText = true, Dictionary<string, byte[]>? originals = null)
+    private static LocalizationProject ReadOnce(string packageDirectory, bool allowMissingPayloads, LocalizationProjectReadCache? cache, bool validateTargetText = true, Dictionary<string, byte[]>? originals = null, LocalizationInputRevision? inputs = null)
     {
         string root = System.IO.Path.GetFullPath(packageDirectory);
-        Dictionary<string, (long Length, DateTime Modified, DateTime Created, LocalizationSnapshotIdentity? Identity)> stamps = new(StringComparer.OrdinalIgnoreCase);
-        (long Length, DateTime Modified, DateTime Created, LocalizationSnapshotIdentity? Identity) Stamp(string path)
-        {
-            try
-            {
-                FileInfo info = new(path);
-                using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                return (info.Length, info.LastWriteTimeUtc, info.CreationTimeUtc, LocalizationSnapshotIdentity.Capture(stream));
-            }
-            catch (IOException exception)
-            {
-                exception.Data["LocalizationPath"] = path;
-                throw;
-            }
-        }
+        Dictionary<string, (LocalizationFileStamp Stamp, bool VerifiedWithRevision)> stamps = new(StringComparer.OrdinalIgnoreCase);
         byte[] ReadBytes(string path)
         {
-            stamps.Add(path, Stamp(path));
-            byte[] bytes = Snapshot(path);
+            byte[] bytes = Snapshot(path, inputs, out LocalizationFileStamp stamp, out bool verifiedWithRevision);
+            stamps.Add(path, (stamp, verifiedWithRevision));
             originals?.Add(System.IO.Path.GetRelativePath(root, path).Replace('\\', '/'), bytes);
             return bytes;
         }
@@ -200,9 +191,9 @@ public static partial class LocalizationProjectIO
                 ValidatePlayerRecord(row);
             }
         }
-        foreach (var (path, stamp) in stamps)
+        foreach (var (path, version) in stamps)
         {
-            if (Stamp(path) != stamp)
+            if (!version.VerifiedWithRevision && LocalizationFileStamp.Read(path) != version.Stamp)
             {
                 throw new IOException("The localization project changed while reading its manifest and payloads; retry after saving completes.");
             }
@@ -538,7 +529,9 @@ public static partial class LocalizationProjectIO
         }
     }
 
-    internal static byte[] Snapshot(string path)
+    internal static byte[] Snapshot(string path) => Snapshot(path, null, out _, out _);
+
+    private static byte[] Snapshot(string path, LocalizationInputRevision? inputs, out LocalizationFileStamp version, out bool verifiedWithRevision)
     {
         string extension = Path.GetExtension(path);
         long maximumBytes = extension.Equals(".json", StringComparison.OrdinalIgnoreCase) || extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase) ? MaximumDocumentBytes : MaximumFileBytes;
@@ -548,7 +541,8 @@ public static partial class LocalizationProjectIO
             {
                 FileInfo before = new(path);
                 long length = before.Length;
-                DateTime timestamp = before.LastWriteTimeUtc;
+                long timestamp = before.LastWriteTimeUtc.Ticks;
+                long creation = before.CreationTimeUtc.Ticks;
                 if (length > maximumBytes)
                 {
                     throw new InvalidDataException($"Localization payload exceeds the {maximumBytes} byte limit.");
@@ -589,12 +583,15 @@ public static partial class LocalizationProjectIO
                     }
                 }
                 FileInfo after = new(path);
-                if (after.Length != length || after.LastWriteTimeUtc != timestamp || bytes.LongLength != length)
+                if (after.Length != length || after.LastWriteTimeUtc.Ticks != timestamp || after.CreationTimeUtc.Ticks != creation || bytes.LongLength != length)
                 {
                     throw new IOException("Localization file changed during snapshot capture.");
                 }
-                using (FileStream verification = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                version = new(length, timestamp, creation, identity);
+                verifiedWithRevision = inputs?.VerifyRead(path, version) == true;
+                if (!verifiedWithRevision)
                 {
+                    using FileStream verification = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                     if (identity != LocalizationSnapshotIdentity.Capture(verification))
                     {
                         throw new IOException("Localization file was replaced during snapshot capture.");
@@ -602,13 +599,18 @@ public static partial class LocalizationProjectIO
                 }
                 return bytes;
             }
-            catch (IOException) when (attempt < 2)
+            catch (IOException exception) when (attempt < 2 && exception is not LocalizationInputChangedException)
             {
                 Thread.Sleep(50 * (attempt + 1));
             }
             catch (IOException exception) when ((exception.HResult & 0xffff) == 32)
             {
                 throw new LocalizationFileAccessException(path, exception);
+            }
+            catch (IOException exception)
+            {
+                exception.Data["LocalizationPath"] = path;
+                throw;
             }
         }
     }

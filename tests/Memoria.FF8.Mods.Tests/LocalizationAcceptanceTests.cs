@@ -57,20 +57,35 @@ public sealed class LocalizationAcceptanceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("edit")]
-    [InlineData("add")]
-    [InlineData("remove")]
-    [InlineData("replace")]
-    public void APreparedInputRevisionRejectsChangesBeforeThePublicationBoundary(string operation)
+    [InlineData("edit", false)]
+    [InlineData("add", false)]
+    [InlineData("remove", false)]
+    [InlineData("replace", false)]
+    [InlineData("edit", true)]
+    [InlineData("add", true)]
+    [InlineData("remove", true)]
+    [InlineData("replace", true)]
+    public void APreparedInputRevisionRejectsChangesBeforeThePublicationBoundary(string operation, bool verifyAfterBinding)
     {
         if (operation == "replace")
         {
             Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows file identity is required to detect equal-metadata replacement.");
         }
         ModPackage package = Package("revision", MenuRow("candidate translation"));
-        LocalizationPreparation prepared = Prepare(package);
-        Assert.NotNull(prepared.InputRevision);
-        prepared.InputRevision.Validate();
+        ModCatalogSnapshot catalog = new(1, [package], []);
+        CancellationToken token = TestContext.Current.CancellationToken;
+        LocalizationPreparation prepared = verifyAfterBinding
+            ? LocalizationRuntime.PrepareForBinding(catalog, [package.Id], Source, token, allowMissingPayloads: false, readCache: null)
+            : LocalizationRuntime.Prepare(catalog, [package.Id], Source, token, watchForPublication: true);
+        using LocalizationInputRevision revision = Assert.IsType<LocalizationInputRevision>(prepared.InputRevision);
+        if (verifyAfterBinding)
+        {
+            Assert.Throws<IOException>(revision.ValidatePublication);
+        }
+        else
+        {
+            revision.ValidatePublication();
+        }
         string payload = Path.Combine(package.RootDirectory, "Localization", "localization.json");
         switch (operation)
         {
@@ -94,7 +109,7 @@ public sealed class LocalizationAcceptanceTests : IDisposable
                 Assert.Equal(timestamp, File.GetLastWriteTimeUtc(payload));
                 break;
         }
-        IOException error = Assert.Throws<IOException>(() => prepared.InputRevision.Validate());
+        IOException error = Assert.Throws<IOException>(revision.Validate);
         Assert.Contains("changed after preparation", error.Message);
     }
 
