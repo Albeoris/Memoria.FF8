@@ -84,6 +84,40 @@ public sealed class ButtonPromptTextTests
     }
 
     [Fact]
+    public void Prepared_system_prompts_match_uncached_pixels_after_wrap_font_and_binding_changes()
+    {
+        ButtonPromptText.LayoutCache cache = new();
+        UiTextOverflow expectedOverflow = new();
+        UiTextOverflow actualOverflow = new();
+        string keyboard = $"Select {ButtonPromptText.Mark("Left Ctrl")} + {ButtonPromptText.Mark("K")} · É 日本語";
+        string gamepad = $"Select {ButtonPromptText.MarkController(Buttons.A, "A")} · É 日本語";
+        (string Text, string Font, int Width, UiTextFlow Flow)[] phases =
+        [
+            (keyboard, "Arial", 136, UiTextFlow.Auto),
+            (keyboard, "Arial", 136, UiTextFlow.Auto),
+            (keyboard, "Arial", 260, UiTextFlow.Wrap),
+            (keyboard, "Consolas", 260, UiTextFlow.Wrap),
+            (gamepad, "Consolas", 260, UiTextFlow.SingleLine)
+        ];
+        for (int frame = 0; frame < phases.Length; frame++)
+        {
+            var (value, family, width, flow) = phases[frame];
+            TimeSpan time = TimeSpan.FromSeconds(frame * 2);
+            expectedOverflow.BeginFrame(time);
+            actualOverflow.BeginFrame(time);
+            using Bitmap expected = new(280, 100);
+            using Bitmap actual = new(280, 100);
+            using BattlePreviewCanvas expectedCanvas = new(expected, gameDirectory: "");
+            using BattlePreviewCanvas actualCanvas = new(actual, gameDirectory: "");
+            UiRect bounds = new(10, 10, width, 34);
+            UiColor color = new(231, 236, 244);
+            ButtonPromptText.Draw(expectedCanvas, value, 20, bounds, color, family, UiAlignment.Center, expectedOverflow, flow);
+            ButtonPromptText.Draw(actualCanvas, value, 20, bounds, color, family, UiAlignment.Center, actualOverflow, flow, cache);
+            Assert.Equal(expected.Bytes, actual.Bytes);
+        }
+    }
+
+    [Fact]
     public void Renderer_draws_keycap_faces_and_obeys_its_clip_and_parent_clip()
     {
         using Bitmap marked = new(180, 80);

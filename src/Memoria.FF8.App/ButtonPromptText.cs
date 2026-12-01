@@ -155,18 +155,23 @@ internal static class ButtonPromptText
         return new UiSize(measuredWidth, lines.Length * (lineHeight ?? SystemTextLayout.LineHeight(size, family)));
     }
 
-    internal static void Draw(IUiCanvas canvas, string value, float size, UiRect bounds, UiColor color, string? family, UiAlignment alignment, UiTextOverflow overflow, UiTextFlow flow = UiTextFlow.Auto)
+    internal static void Draw(IUiCanvas canvas, string value, float size, UiRect bounds, UiColor color, string? family, UiAlignment alignment, UiTextOverflow overflow, UiTextFlow flow = UiTextFlow.Auto, LayoutCache? cache = null)
     {
         if (value.Length == 0 || size <= 0 || bounds.IsEmpty)
         {
             return;
         }
         INativeButtonTextMetrics? native = canvas is INativeButtonTextMetrics { UsesNativeButtonMetrics: true } metrics ? metrics : null;
-        Func<string, float>? nativeMeasure = native is null ? null : text => native.NativeButtonAdvance(text, size);
-        float? nativeHeight = native is null ? null : native.NativeButtonMetrics("", size).Height;
-        UiTextViewport viewport = overflow.Layout(value, size, bounds, family, width => Measure(value, size, width, family, nativeMeasure, nativeHeight, native is null ? null : text => native.NativeButtonMetrics(text, size).Width), flow);
-        DialogueVisualLine[] lines = Lines(value, size, viewport.WrapWidth, family, nativeMeasure, nativeHeight);
-        using SystemTextMeasurer? measurer = native is null ? SystemTextLayout.CreateMeasurer(size, family) : null;
+        bool reuse = native is null && cache is not null && value.Length <= LayoutCache.MaximumTextLength && !LocalizationTextTrace.Enabled;
+        PreparedLayout? prepared = null;
+        float preparedWidth = 0;
+        UiTextViewport viewport = overflow.Layout(value, size, bounds, family, width =>
+        {
+            preparedWidth = width;
+            prepared = Prepare(width);
+            return prepared.Content;
+        }, flow);
+        PreparedLayout layout = prepared is not null && preparedWidth == viewport.WrapWidth ? prepared : Prepare(viewport.WrapWidth);
         float y = bounds.Y - viewport.OffsetY;
         if (alignment is UiAlignment.Center or UiAlignment.End)
         {
@@ -175,34 +180,96 @@ internal static class ButtonPromptText
         canvas.PushClip(bounds);
         try
         {
-            foreach (DialogueVisualLine line in lines)
+            foreach (PreparedRun[] line in layout.Lines)
             {
-                foreach (DialoguePlacedRun placed in line.Runs)
+                foreach (PreparedRun placed in line)
                 {
                     float x = bounds.X + placed.X - viewport.OffsetX;
-                    float lineHeight = nativeHeight ?? measurer!.LineHeight;
-                    float width = DialogueLayout.MeasureRun(placed.Run, nativeMeasure ?? (text => measurer!.Measure(text)), lineHeight);
-                    float paintWidth = native is not null && !placed.Run.IsButton ? Math.Max(width, native.NativeButtonMetrics(placed.Run.Text, size).Width) : width;
-                    UiRect runBounds = new(x, y, Math.Max(1, MathF.Ceiling(paintWidth) + 2), lineHeight);
+                    UiRect runBounds = new(x, y, placed.Width, layout.LineHeight);
                     if (placed.Run.IsButton)
                     {
                         if (canvas is IUiTextFragmentInspector inspector)
                         {
                             inspector.InspectTextFragment(placed.Run.Text, runBounds, size * 0.82f, family);
                         }
-                        ButtonPrompt.DrawCanvas(canvas, placed.Run.Text, size, runBounds, color.A / 255f, family);
+                        ButtonPrompt.DrawCanvas(canvas, placed.Run.Text, size, runBounds, color.A / 255f, family, placed.SystemMetrics);
                     }
                     else
                     {
                         canvas.Text(placed.Run.Text, size, runBounds, color, family);
                     }
                 }
-                y += nativeHeight ?? measurer!.LineHeight;
+                y += layout.LineHeight;
             }
         }
         finally
         {
             canvas.PopClip();
         }
+
+        PreparedLayout Prepare(float width) => reuse ? cache!.Get(value, size, width, SystemFontCatalog.ResolveFamily(family)) : CreateLayout(value, size, width, family, native);
+    }
+
+    private static PreparedLayout CreateLayout(string value, float size, float width, string? family, INativeButtonTextMetrics? native)
+    {
+        using SystemTextMeasurer? system = native is null ? SystemTextLayout.CreateMeasurer(size, family) : null;
+        Func<string, float> advance = system is null ? text => native!.NativeButtonAdvance(text, size) : system.Measure;
+        float lineHeight = system?.LineHeight ?? native!.NativeButtonMetrics("", size).Height;
+        float? labelHeight = null;
+        DialogueVisualLine[] lines = Lines(value, size, width, family, advance, lineHeight);
+        PreparedRun[][] prepared = new PreparedRun[lines.Length][];
+        float contentWidth = 0;
+        for (int lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+        {
+            DialogueVisualLine line = lines[lineIndex];
+            contentWidth = Math.Max(contentWidth, line.Width);
+            PreparedRun[] runs = new PreparedRun[line.Runs.Count];
+            for (int index = 0; index < runs.Length; index++)
+            {
+                DialoguePlacedRun placed = line.Runs[index];
+                float paintWidth = DialogueLayout.MeasureRun(placed.Run, advance, lineHeight);
+                ButtonPrompt.SystemMetrics? buttonMetrics = null;
+                if (placed.Run.IsButton && system is not null)
+                {
+                    labelHeight ??= SystemTextLayout.LineHeight(size * 0.82f, family);
+                    buttonMetrics = new(advance(ButtonPrompt.Label(placed.Run.Text)), labelHeight.Value);
+                }
+                else if (native is not null && !placed.Run.IsButton)
+                {
+                    float nativeWidth = native.NativeButtonMetrics(placed.Run.Text, size).Width;
+                    contentWidth = Math.Max(contentWidth, placed.X + nativeWidth);
+                    paintWidth = Math.Max(paintWidth, nativeWidth);
+                }
+                runs[index] = new(placed.Run, placed.X, Math.Max(1, MathF.Ceiling(paintWidth) + 2), buttonMetrics);
+            }
+            prepared[lineIndex] = runs;
+        }
+        return new(prepared, new(contentWidth, lines.Length * lineHeight), lineHeight);
+    }
+
+    internal readonly record struct PreparedRun(DialogueRun Run, float X, float Width, ButtonPrompt.SystemMetrics? SystemMetrics);
+    internal sealed record PreparedLayout(PreparedRun[][] Lines, UiSize Content, float LineHeight);
+
+    internal sealed class LayoutCache
+    {
+        internal const int MaximumTextLength = 512;
+        private readonly Dictionary<(string Text, float Size, float Width, string Family), PreparedLayout> layouts = [];
+
+        internal PreparedLayout Get(string value, float size, float width, string family)
+        {
+            var key = (value, size, width, family);
+            if (!layouts.TryGetValue(key, out PreparedLayout? layout))
+            {
+                layout = CreateLayout(value, size, width, family, null);
+                if (layouts.Count >= 256)
+                {
+                    layouts.Clear();
+                }
+                layouts.Add(key, layout);
+            }
+            return layout;
+        }
+
+        internal void Clear() => layouts.Clear();
     }
 }

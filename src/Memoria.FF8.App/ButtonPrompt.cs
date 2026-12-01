@@ -12,6 +12,8 @@ internal interface IControllerButtonCanvas
 
 internal static class ButtonPrompt
 {
+    internal readonly record struct SystemMetrics(float Advance, float LabelHeight);
+
     internal static bool HasVectorArtwork(string label) => ControllerIcon(label) is int icon && ControllerVectorArtwork.Supports(icon, Presentation(label));
 
     internal static float Measure(string label, Func<string, float> measure, float lineHeight) => HasVectorArtwork(label) ? lineHeight * 1.24f : Advance(measure(Label(label)), lineHeight);
@@ -82,7 +84,7 @@ internal static class ButtonPrompt
         }
     }
 
-    internal static void DrawCanvas(IUiCanvas canvas, string label, float size, UiRect bounds, float opacity, string? family)
+    internal static void DrawCanvas(IUiCanvas canvas, string label, float size, UiRect bounds, float opacity, string? family, SystemMetrics? system = null)
     {
         float lineHeight = bounds.Height;
         int? icon = ControllerIcon(label);
@@ -90,7 +92,7 @@ internal static class ButtonPrompt
         bool vector = HasVectorArtwork(label);
         label = Label(label);
         INativeButtonTextMetrics? native = canvas is INativeButtonTextMetrics { UsesNativeButtonMetrics: true } metrics ? metrics : null;
-        float textWidth = native?.NativeButtonAdvance(label, size) ?? SystemTextLayout.MeasureAdvance(label, size, family);
+        float textWidth = native?.NativeButtonAdvance(label, size) ?? system?.Advance ?? SystemTextLayout.MeasureAdvance(label, size, family);
         float width = vector ? lineHeight : Advance(textWidth, lineHeight) - lineHeight * 0.24f;
         float inset = Math.Max(1, lineHeight * 0.055f);
         float top = bounds.Y + lineHeight * 0.04f;
@@ -107,9 +109,8 @@ internal static class ButtonPrompt
             canvas.Text(label, labelSize, new UiRect(bounds.X + (width - nativeBounds.Width) / 2, top + (height - nativeBounds.Height) / 2, width, nativeBounds.Height), new UiColor(255, 255, 255, (byte)(255 * opacity)), family);
             return;
         }
-        using SystemTextMeasurer measurer = SystemTextLayout.CreateMeasurer(labelSize, family);
-        float labelHeight = measurer.LineHeight;
-        canvas.Text(label, labelSize, new UiRect(bounds.X + (width - textWidth * 0.82f) / 2, top + (height - labelHeight) / 2, width, measurer.LineHeight), new UiColor(255, 255, 255, (byte)(255 * opacity)), family);
+        float labelHeight = system?.LabelHeight ?? SystemTextLayout.LineHeight(labelSize, family);
+        canvas.Text(label, labelSize, new UiRect(bounds.X + (width - textWidth * 0.82f) / 2, top + (height - labelHeight) / 2, width, labelHeight), new UiColor(255, 255, 255, (byte)(255 * opacity)), family);
     }
 
     internal static int? ControllerIcon(string label) => label.Length > 0 && label[0] is >= '\uF100' and <= '\uF10F' ? 128 + label[0] - '\uF100' : null;

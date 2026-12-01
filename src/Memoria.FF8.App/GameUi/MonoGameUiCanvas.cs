@@ -26,11 +26,16 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private readonly Dictionary<UiImageSource, Texture2D> borrowedImages = [];
     private string? cardFontFamily;
     private readonly UiTextOverflow textOverflow = new();
+    private readonly ButtonPromptText.LayoutCache buttonPromptLayouts = new();
     private long artworkGeneration = -1;
     private readonly Dictionary<(int Icon, ControllerPresentation Presentation, int Size), Texture2D> controllerButtons = [];
     private readonly Dictionary<(string Text, float Size, float Width, string Family), UiSize> textMeasurements = [];
 
-    internal void ClearTextMeasurements() => textMeasurements.Clear();
+    internal void ClearTextMeasurements()
+    {
+        textMeasurements.Clear();
+        buttonPromptLayouts.Clear();
+    }
 
     public void BeginFrame(TimeSpan time)
     {
@@ -446,7 +451,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         size = UiTextOverflow.FitFontSize(size, bounds.Height, lineHeight);
         if (ButtonPromptText.Contains(value))
         {
-            ButtonPromptText.Draw(this, value, size, bounds, color, fontFamily ?? text.FontFamily, verticalAlignment, textOverflow, flow);
+            ButtonPromptText.Draw(this, value, size, bounds, color, fontFamily ?? text.FontFamily, verticalAlignment, textOverflow, flow, buttonPromptLayouts);
             return;
         }
         DrawSystemFontText(value, size, bounds, color, fontFamily, verticalAlignment, flow);
