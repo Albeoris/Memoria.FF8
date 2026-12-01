@@ -1,5 +1,4 @@
 using System.Text;
-using System.Buffers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Memoria.FF8.Platform;
@@ -548,33 +547,10 @@ public static partial class LocalizationProjectIO
                 {
                     throw new InvalidDataException($"Localization payload exceeds the {maximumBytes} byte limit.");
                 }
-                using MemoryStream copy = new(checked((int)length));
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(64 * 1024);
-                try
-                {
-                    int count;
-                    while ((count = stream.Read(buffer)) != 0)
-                    {
-                        if (count > maximumBytes - copy.Length)
-                        {
-                            throw new InvalidDataException($"Localization snapshot exceeds the {maximumBytes} byte limit.");
-                        }
-                        long required = copy.Length + count;
-                        if (required > copy.Capacity)
-                        {
-                            long capacity = Math.Max(required, Math.Min(maximumBytes, Math.Max(64 * 1024L, (long)copy.Capacity * 2)));
-                            copy.Capacity = checked((int)capacity);
-                        }
-                        copy.Write(buffer, 0, count);
-                    }
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
-                byte[] bytes = copy.Length == copy.Capacity ? copy.GetBuffer() : copy.ToArray();
+                byte[] bytes = new byte[checked((int)length)];
+                stream.ReadExactly(bytes);
                 VerifiedFileRevision? after = VerifiedFileRevision.CaptureMetadata(stream);
-                if (after != metadata || (after?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks) != modified || stream.Length != length || bytes.LongLength != length)
+                if (after != metadata || (after?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks) != modified || stream.Length != length)
                 {
                     throw new IOException("Localization file changed during snapshot capture.");
                 }
