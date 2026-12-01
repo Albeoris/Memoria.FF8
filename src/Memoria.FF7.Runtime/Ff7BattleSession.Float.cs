@@ -12,14 +12,15 @@ public sealed partial class Ff7BattleSession
 
     public int RenderActorFloatOffset(int slot)
     {
-        Ff7BattleActorModelState? model = state.ActorModels.SingleOrDefault(model => model.Slot == slot);
+        Ff7BattleActorModelState? model = FindActorModelState(slot);
         return model?.Render?.FloatOffset ?? model?.Float?.Offset ?? 0;
     }
 
     private Ff7BattlePlacement PosedActorPlacement(int slot)
     {
-        Ff7BattlePlacement placement = VisualPlacement(slot);
-        int offset = state.ActorModels.SingleOrDefault(model => model.Slot == slot)?.Float?.Offset ?? 0;
+        Ff7BattleActorModelState? model = FindActorModelState(slot);
+        Ff7BattlePlacement placement = VisualPlacement(slot, model);
+        int offset = model?.Float?.Offset ?? 0;
         return placement with { Position = placement.Position + new Vector3(0, offset, 0) };
     }
 
@@ -27,7 +28,7 @@ public sealed partial class Ff7BattleSession
     {
         if ((GetOriginBattleStatuses(model.Slot) & Ff7GuestBattleStatuses.OriginFloat) == 0)
         {
-            return model with { Float = null };
+            return model.Float is null ? model : model with { Float = null };
         }
         bool admitted = IsAlive(Actor(model.Slot)) && model.Ready && !(state.Action is { } action && action.Command.ActorSlot == model.Slot);
         return model with { Float = AdvanceOriginFloat(model.Float, Tick, admitted) };

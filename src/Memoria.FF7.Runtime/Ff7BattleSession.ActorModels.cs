@@ -39,7 +39,11 @@ public sealed partial class Ff7BattleSession
     public short ActorProjectedScreenX(int slot) => ActorModelState(slot).Render?.ProjectedScreenX ?? -1;
 
     public bool NativeActorModelsReady => state.ActorModels.All(model => model.Ready && model.Fade is null) && (state.ActorSizePresentation is null or { ActiveSlot: null, SmallScales.IsEmpty: true });
-    public Ff7BattleActorModelModifiers ActorModelOutput(int slot) => ActorModelState(slot).Render?.Modifiers ?? LiveActorModelOutput(slot);
+    public Ff7BattleActorModelModifiers ActorModelOutput(int slot)
+    {
+        Ff7BattleActorModelState model = ActorModelState(slot);
+        return model.Render?.Modifiers ?? LiveActorModelOutput(model);
+    }
     public (int Clip, int Frame) RenderActorPose(int slot) => ActorModelState(slot).Render is { } render ? (render.Clip, render.Frame) : VisualPose(slot);
     public Ff7BattlePlacement RenderActorPlacement(int slot) => ActorModelState(slot).Render is { } render ? new(render.Position.ToVector(), render.Yaw) : PosedActorPlacement(slot);
     public BattleLimitAnimation? RenderActorLimit(int slot) => ActorModelState(slot).Render is { } render ? render.Limit is ushort limit ? animations!.GetLimit(limit) : null : VisualLimit(slot);
@@ -51,7 +55,9 @@ public sealed partial class Ff7BattleSession
             || state.PrimaryEffects?.Slots.Any(callback => callback is Ff7BattlePrimaryDeathController death && death.State.Target == slot) == true;
     }
 
-    private Ff7BattleActorModelModifiers LiveActorModelOutput(int slot) => ActorModelState(slot).Modifiers! with { NativeScale = GetActorScale(slot), NativeUvOffset = ActorModelState(slot).NativeUvOffset };
+    private Ff7BattleActorModelModifiers LiveActorModelOutput(int slot) => LiveActorModelOutput(ActorModelState(slot));
+
+    private Ff7BattleActorModelModifiers LiveActorModelOutput(Ff7BattleActorModelState model) => model.Modifiers! with { NativeScale = GetActorScale(model.Slot), NativeUvOffset = model.NativeUvOffset };
 
     private void InitializeActorModels(bool fresh = false)
     {
@@ -81,24 +87,33 @@ public sealed partial class Ff7BattleSession
         }
         foreach (Ff7BattleActorModelState model in state.ActorModels.Where(model => model.Joints is null).ToArray())
         {
-            Ff7BattleWorldJoint[] joints = new Ff7BattleWorldJoint[animations.BoneCount(ActorModel(model.Slot))];
-            if (!fresh || cameraScripts is null)
+            string prefix = ActorModel(model.Slot);
+            Ff7BattleWorldJoint[] joints = new Ff7BattleWorldJoint[animations.BoneCount(prefix)];
+            if ((!fresh || cameraScripts is null) && joints.Length != 0)
             {
-                for (int bone = 0; bone < joints.Length; bone++)
-                {
-                    Vector3 point = LiveBonePosition(model.Slot, bone);
-                    joints[bone] = new(point.X, point.Y, point.Z);
-                }
+                ReadLiveJoints(joints, prefix, VisualPose(model.Slot), model.Slot, PosedActorPlacement(model.Slot), LiveActorModelOutput(model).PoseTransform);
             }
             ReplaceActorModel(model with { Joints = joints });
         }
     }
 
-    private Ff7BattleActorModelState ActorModelState(int slot) => state.ActorModels.Single(model => model.Slot == slot);
+    private Ff7BattleActorModelState? FindActorModelState(int slot)
+    {
+        int index = ActorIndex(slot);
+        return (uint)index < state.ActorModels.Length ? state.ActorModels[index] : null;
+    }
+
+    private Ff7BattleActorModelState ActorModelState(int slot) => FindActorModelState(slot) ?? throw new InvalidOperationException("The FFVII actor slot has no model state.");
 
     private void ReplaceActorModel(Ff7BattleActorModelState model)
     {
-        state = state with { ActorModels = state.ActorModels.Select(current => current.Slot == model.Slot ? model : current).ToArray() };
+        int index = ActorIndex(model.Slot);
+        if ((uint)index < state.ActorModels.Length)
+        {
+            Ff7BattleActorModelState[] models = (Ff7BattleActorModelState[])state.ActorModels.Clone();
+            models[index] = model;
+            state = state with { ActorModels = models };
+        }
     }
 
     private void BeginSourceModel(Ff7BattleActionState action)
@@ -174,7 +189,7 @@ public sealed partial class Ff7BattleSession
 
     private void ApplyActorPaletteColor(int actor, ReadOnlySpan<byte> operands)
     {
-        if (actor is < 6 or >= 10 || operands[0] is < 1 or > 7 || state.ActorModels.SingleOrDefault(model => model.Slot == 4) is not { } model)
+        if (actor is < 6 or >= 10 || operands[0] is < 1 or > 7 || FindActorModelState(4) is not { } model)
         {
             throw new NotSupportedException("FFVII battle palette opcode requires the original paired enemy texture layout.");
         }
@@ -191,7 +206,7 @@ public sealed partial class Ff7BattleSession
     {
         ReadOnlySpan<byte> operands = instruction.Operands.Span;
         int target = source + BinaryPrimitives.ReadInt16LittleEndian(operands);
-        if (target is < 4 or >= 10 || state.ActorModels.SingleOrDefault(model => model.Slot == target) is not { } model)
+        if (target is < 4 or >= 10 || FindActorModelState(target) is not { } model)
         {
             return;
         }
@@ -499,10 +514,10 @@ public sealed partial class Ff7BattleSession
         {
             return;
         }
-        foreach (Ff7BattleActorModelState current in state.ActorModels.ToArray())
+        foreach (Ff7BattleActorModelState current in state.ActorModels)
         {
             Ff7BattleActorModelState model = current;
-            Ff7BattleActorModelModifiers modifiers = LiveActorModelOutput(model.Slot);
+            Ff7BattleActorModelModifiers modifiers = LiveActorModelOutput(model);
             if (deferred && !deferredActorSubmissions.Contains(model.Slot))
             {
                 continue;
@@ -533,15 +548,18 @@ public sealed partial class Ff7BattleSession
             }
             (int clip, int frame) = VisualPose(model.Slot);
             model = AdvanceOriginFloatPresentation(model);
-            ReplaceActorModel(model);
-            Ff7BattlePlacement placement = PosedActorPlacement(model.Slot);
-            Ff7BattleWorldJoint[] joints = new Ff7BattleWorldJoint[animations.BoneCount(ActorModel(model.Slot))];
-            for (int bone = 0; bone < joints.Length; bone++)
+            if (!ReferenceEquals(model, current))
             {
-                Vector3 point = LiveBonePosition(model.Slot, bone);
-                joints[bone] = new(point.X, point.Y, point.Z);
+                ReplaceActorModel(model);
             }
-            int selector = animations.JointSelector(ActorModel(model.Slot), 0);
+            Ff7BattlePlacement placement = PosedActorPlacement(model.Slot);
+            string prefix = ActorModel(model.Slot);
+            Ff7BattleWorldJoint[] joints = new Ff7BattleWorldJoint[animations.BoneCount(prefix)];
+            if (joints.Length != 0)
+            {
+                ReadLiveJoints(joints, prefix, (clip, frame), model.Slot, placement, modifiers.PoseTransform);
+            }
+            int selector = animations.JointSelector(prefix, 0);
             Vector3 projected = BattleCameraBasis.Create(RenderCameraOutput).Transform(joints[selector].ToVector());
             short screenX = projected.Z <= 0 ? (short)-1 : unchecked((short)(int)(160 + projected.X * 512 / projected.Z));
             ReplaceActorModel(model with { Joints = joints, Render = new(clip, frame, Ff7BattlePosition.FromVector(placement.Position), placement.Yaw, modifiers, VisualLimitId(model.Slot), screenX) { FloatOffset = model.Float?.Offset ?? 0 } });

@@ -37,10 +37,11 @@ public sealed record Ff7BattleMotion(Ff7BattlePosition Position, Ff7BattlePositi
 
 public sealed partial class Ff7BattleSession
 {
-    public Ff7BattlePlacement VisualPlacement(int slot)
+    public Ff7BattlePlacement VisualPlacement(int slot) => VisualPlacement(slot, FindActorModelState(slot));
+
+    private Ff7BattlePlacement VisualPlacement(int slot, Ff7BattleActorModelState? model)
     {
         Ff7BattlePlacement home = HomePlacement(slot);
-        Ff7BattleActorModelState? model = state.ActorModels.SingleOrDefault(model => model.Slot == slot);
         Vector3 position = model?.Position?.ToVector() ?? home.Position;
         int yaw = model?.FacingYaw ?? home.Yaw;
         if (state.Action is { } action && action.Command.ActorSlot == slot)
@@ -67,7 +68,7 @@ public sealed partial class Ff7BattleSession
     public (int Clip, int Frame) VisualPose(int slot)
     {
         Ff7BattleActorState actor = Actor(slot);
-        Ff7BattleActorModelState? modelState = state.ActorModels.SingleOrDefault(model => model.Slot == slot);
+        Ff7BattleActorModelState? modelState = FindActorModelState(slot);
         if (IsGuestActorPosePaused(slot) && modelState?.Render is { } held)
         {
             return (held.Clip, held.Frame);
@@ -80,7 +81,7 @@ public sealed partial class Ff7BattleSession
         {
             return (pose.ClipIndex, pose.ClipFrame);
         }
-        string prefix = ActorModel(slot);
+        string prefix = ActorModelPrefix(actor, modelState);
         bool knockedOut = (actor.Actor.Statuses & 1) != 0;
         if (slot < 3 && state.Action is { Applied: true } && state.Sounds?.PreparedImpacts.Any(impact => impact.Target == slot) == true)
         {
@@ -132,7 +133,7 @@ public sealed partial class Ff7BattleSession
 
     private ushort? VisualLimitId(int slot)
     {
-        Ff7BattleActorModelState? model = state.ActorModels.SingleOrDefault(model => model.Slot == slot);
+        Ff7BattleActorModelState? model = FindActorModelState(slot);
         if (model is not null)
         {
             return model.Limit;
@@ -142,8 +143,13 @@ public sealed partial class Ff7BattleSession
 
     public string ActorModelPrefix(int slot)
     {
-        bool frog = state.ActorModels.SingleOrDefault(model => model.Slot == slot)?.PresentedFrog ?? (Actor(slot).Actor.Statuses & 0x800) != 0;
-        return ActorModelPrefix(Actor(slot), frog && !IsGuestVitalsSlot(slot));
+        return ActorModelPrefix(Actor(slot), FindActorModelState(slot));
+    }
+
+    private string ActorModelPrefix(Ff7BattleActorState actor, Ff7BattleActorModelState? model)
+    {
+        bool frog = model?.PresentedFrog ?? (actor.Actor.Statuses & 0x800) != 0;
+        return ActorModelPrefix(actor, frog && !IsGuestVitalsSlot(actor.Actor.Slot));
     }
 
     private static string ActorModelPrefix(Ff7BattleActorState actor, bool frog) => frog ? "rs" : Ff7BattleAnimationResources.ModelPrefix(actor.Identity, actor.Actor.Slot >= 4);
@@ -152,7 +158,7 @@ public sealed partial class Ff7BattleSession
 
     private Vector3 BonePosition(int slot, int bone)
     {
-        Ff7BattleActorModelState? model = state.ActorModels.SingleOrDefault(model => model.Slot == slot);
+        Ff7BattleActorModelState? model = FindActorModelState(slot);
         if (model?.Joints is { } joints && (uint)bone < joints.Length)
         {
             return joints[bone].ToVector();
@@ -163,11 +169,36 @@ public sealed partial class Ff7BattleSession
     private Vector3 LiveBonePosition(int slot, int bone)
     {
         (int clip, int frame) = VisualPose(slot);
-        if (VisualLimit(slot) is not null)
+        ushort? limit = ReadLiveLimit(slot);
+        return LiveBonePosition(ActorModel(slot), (clip, frame), PosedActorPlacement(slot), limit, LiveActorModelOutput(slot).PoseTransform, bone);
+    }
+
+    private void ReadLiveJoints(Span<Ff7BattleWorldJoint> joints, string prefix, (int Clip, int Frame) pose, int slot, Ff7BattlePlacement placement, BattleActorPoseTransform? transform)
+    {
+        ushort? limit = ReadLiveLimit(slot);
+        for (int bone = 0; bone < joints.Length; bone++)
         {
-            return animations!.LimitBonePosition(ActorModel(slot), clip, frame, PosedActorPlacement(slot), VisualLimitId(slot)!.Value, bone, Vector3.Zero, LiveActorModelOutput(slot).PoseTransform);
+            Vector3 point = LiveBonePosition(prefix, pose, placement, limit, transform, bone);
+            joints[bone] = new(point.X, point.Y, point.Z);
         }
-        return animations!.BonePosition(ActorModel(slot), clip, frame, PosedActorPlacement(slot), bone, LiveActorModelOutput(slot).PoseTransform);
+    }
+
+    private ushort? ReadLiveLimit(int slot)
+    {
+        ushort? limit = VisualLimitId(slot);
+        if (limit is ushort id)
+        {
+            // The live body still requires the selected Limit bank while using a base clip.
+            _ = animations!.GetLimit(id);
+        }
+        return limit;
+    }
+
+    private Vector3 LiveBonePosition(string prefix, (int Clip, int Frame) pose, Ff7BattlePlacement placement, ushort? limit, BattleActorPoseTransform? transform, int bone)
+    {
+        return limit is ushort id
+            ? animations!.LimitBonePosition(prefix, pose.Clip, pose.Frame, placement, id, bone, Vector3.Zero, transform)
+            : animations!.BonePosition(prefix, pose.Clip, pose.Frame, placement, bone, transform);
     }
 
     private Ff7BattlePlacement HomePlacement(int slot)
@@ -177,10 +208,9 @@ public sealed partial class Ff7BattleSession
             Vector3 position = Enemy(slot).Placement.Position;
             return new(position, Ff7BattlePlacementTables.EnemyYaw(Layout, position));
         }
-        Ff7BattleActorState[] members = state.Actors.Where(actor => actor.Actor.Slot < 3).ToArray();
-        int index = Array.FindIndex(members, member => member.Actor.Slot == slot);
-        bool backRow = (members[index].Actor.Conditions & 0x40) != 0;
-        return animations!.Placement.Party(Layout, members.Length, slot, index, backRow);
+        int index = slot < 3 ? ActorIndex(slot) : -1;
+        bool backRow = (state.Actors[index].Actor.Conditions & 0x40) != 0;
+        return animations!.Placement.Party(Layout, partyActorCount, slot, index, backRow);
     }
 
     private Ff7BattleMotion? BeginApproach(Ff7BattleActionState action, int standoff, int steps, short[]? verticalSteps = null, int? actor = null)

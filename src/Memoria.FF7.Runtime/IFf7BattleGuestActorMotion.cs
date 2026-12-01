@@ -10,6 +10,13 @@ public sealed partial class Ff7BattleSession
 {
     private bool IsGuestActorPosePaused(int slot)
     {
-        return guestAttacks.OfType<IFf7BattleGuestActorMotion>().Any(owner => owner.IsActorPosePaused(slot));
+        foreach (IFf7BattleGuestAttack? guest in guestAttacks)
+        {
+            if (guest is IFf7BattleGuestActorMotion owner && owner.IsActorPosePaused(slot))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 }

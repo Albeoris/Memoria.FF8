@@ -172,6 +172,8 @@ public sealed partial class Ff7BattleSession
     private readonly Ff7BattlePlayerStats?[] party = new Ff7BattlePlayerStats?[3];
     private readonly Ff7CharacterState?[] characters = new Ff7CharacterState?[3];
     private readonly string?[] displayNames = new string?[3];
+    private readonly int[] actorSlotIndices = new int[10];
+    private readonly int partyActorCount;
     private readonly ConcurrentDictionary<int, string> enemyNames = new(1, 6);
     private readonly ConcurrentDictionary<int, string> attackNames = new(1, 32);
     private readonly int[] limitDivisors = new int[3];
@@ -233,11 +235,19 @@ public sealed partial class Ff7BattleSession
             uint conditions = stats.Actor.BackRow ? 0x48u : 8u;
             initialActors.Add(new(id, new(slot, statuses, conditions, (ushort)character.MagicPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[58..]), (uint)character.HitPoints, BinaryPrimitives.ReadUInt16LittleEndian(record[56..]), stats.Actor.Defense, stats.Actor.MagicDefense, Variant: (byte)(id + 0x10), HurtAction: 5) { ExperienceReward = 0, GilReward = 0 }, 0, [], LimitGauge: record[15], AllUses: new(Ff7NativeBattleAll.Read(character, kernel))));
         }
+        partyActorCount = initialActors.Count;
         speedDenominator = Ff7NativeAtb.SpeedDenominator(partyDexterity.ToArray());
         foreach (Ff7NativeEnemyState enemy in Ff7NativeEnemyInitialization.Create(Data))
         {
             Ff7BattleAiActor actor = new(enemy.ActorSlot, enemy.Statuses, enemy.Conditions, enemy.MagicPoints, enemy.MaxMagicPoints, enemy.HitPoints, enemy.MaxHitPoints, enemy.Defense, enemy.MagicDefense, IdleAction: enemy.IdleAction, HurtAction: enemy.HurtAction);
             initialActors.Add(new(enemy.EnemyId, actor with { ExperienceReward = Ff7BattleAi.ReadExperienceReward(Data, actor), GilReward = Ff7BattleAi.ReadGilReward(Data, actor) }, 0, []));
+        }
+        // The encounter never changes its physical roster or the order of its actor/model rows.
+        // Restored and projected state may replace the actual arrays, so retain indices only.
+        Array.Fill(actorSlotIndices, -1);
+        for (int index = 0; index < initialActors.Count; index++)
+        {
+            actorSlotIndices[initialActors[index].Actor.Slot] = index;
         }
         random = new(kernel[2].Data.Span, snapshot?.Random ?? previousFormation?.Random ?? Ff7BattleRng.BeginBattle(progress.BattleRng?.CrtSeed ?? 1));
         if (snapshot is not null)
@@ -821,7 +831,7 @@ public sealed partial class Ff7BattleSession
 
     private void Replace(Ff7BattleActorState actor)
     {
-        int index = Array.FindIndex(state.Actors, candidate => candidate.Actor.Slot == actor.Actor.Slot);
+        int index = ActorIndex(actor.Actor.Slot);
         actor = NormalizeOriginKnockout(actor);
         if ((actor.Actor.Statuses & Ff7NativeBattleStatuses.Reflect) == 0)
         {
@@ -834,8 +844,27 @@ public sealed partial class Ff7BattleSession
         state.Actors[index] = actor;
     }
 
-    private Ff7BattleActorState Actor(int slot) => state.Actors.Single(candidate => candidate.Actor.Slot == slot);
-    private SceneBattleEnemy Enemy(int slot) => Data.Enemies.Single(enemy => enemy.FormationSlot + 4 == slot);
+    private int ActorIndex(int slot) => (uint)slot < actorSlotIndices.Length ? actorSlotIndices[slot] : -1;
+
+    private Ff7BattleActorState Actor(int slot)
+    {
+        int index = ActorIndex(slot);
+        return index >= 0 ? state.Actors[index] : throw new InvalidOperationException("The FFVII actor slot is not occupied.");
+    }
+
+    private SceneBattleEnemy Enemy(int slot)
+    {
+        IReadOnlyList<SceneBattleEnemy> enemies = Data.Enemies;
+        for (int index = 0; index < enemies.Count; index++)
+        {
+            SceneBattleEnemy enemy = enemies[index];
+            if (enemy.FormationSlot + 4 == slot)
+            {
+                return enemy;
+            }
+        }
+        throw new InvalidOperationException("The FFVII enemy slot is not occupied.");
+    }
     private static ushort Mask(IEnumerable<Ff7BattleActorState> actors) => (ushort)actors.Aggregate(0, (mask, actor) => mask | 1 << actor.Actor.Slot);
     private static bool IsAlive(Ff7BattleActorState actor) => actor.Actor.HitPoints != 0 && (actor.Actor.Statuses & 0x4001) == 0;
     private bool CanAct(Ff7BattleActorState actor) => IsAlive(actor) && (Ff7NativeBattleStatuses.ProjectClockStatuses(actor.Actor.Statuses, NativeImprisonedType) & 0x02004404) == 0;

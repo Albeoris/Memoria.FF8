@@ -119,6 +119,18 @@ internal static class OriginFloatPresentationTests
         }
         Check(paused.RenderActorPose(target) == reference.RenderActorPose(target), "Releasing the pose lease must resume one ordinary callback without catching up the held idle interval.");
         Check(JsonSerializer.Serialize(paused.Capture()) == JsonSerializer.Serialize(restoredPaused.Capture()), "Lease release must continue identically after JSON restoration.");
+
+        Ff7Progress sparseParty = original.Progress with { Party = [0, 255, 1] };
+        Ff7BattleSession sparse = CreateSparse();
+        Ff7BattleActorState second = sparse.Actors.Single(actor => actor.Actor.Slot == 2);
+        Ff7BattlePlacement pairedPlacement = animations.Placement.Party(sparse.Layout, 2, 2, 1, (second.Actor.Conditions & 0x40) != 0);
+        Check(sparse.ActorModelPrefix(2) == "sb" && sparse.VisualPlacement(2) == pairedPlacement && sparse.RenderActorFloatOffset(1) == 0, "Sparse physical actor slots must keep their model, compact party placement and absent model semantics.");
+        Ff7BattleSession sparseRestore = CreateSparse(JsonSerializer.Deserialize<Ff7BattleSnapshot>(JsonSerializer.Serialize(sparse.Capture()))!);
+        sparse.Advance(waitForCommand: true);
+        sparseRestore.Advance(waitForCommand: true);
+        Check(JsonSerializer.Serialize(sparse.Capture()) == JsonSerializer.Serialize(sparseRestore.Capture()), "A sparse roster changed its next actor poses after cold restoration.");
+
+        Ff7BattleSession CreateSparse(Ff7BattleSnapshot? snapshot = null) => new(formation, sparseParty, kernel, modifiers, 1, snapshot: snapshot, animations: animations);
     }
 
     private static void AttachLease(Ff7BattleSession session, PoseLease lease)
