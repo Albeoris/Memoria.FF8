@@ -432,7 +432,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         usable.AddRange(catalog.Files.Where(file => file.Format == ModFormat.Memoria && (MoviePackagePaths.IsNativeMovieVideo(file.RelativePath) || MoviePackagePaths.IsNativeMovieCamera(file.RelativePath))).Select(file => file.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         NativeTextureMods nativeTextures = nativePreparation.Textures;
         IReadOnlyList<ModDiagnostic> nativeTextureDiagnostics = nativePreparation.Diagnostics;
-        resolvers.Add(nativeTextures);
+        if (nativeTextures.Variants.Count != 0)
+        {
+            resolvers.Add(nativeTextures);
+        }
         usable.AddRange(nativeTextures.Variants.Select(variant => variant.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(localization!.Layers.Select(layer => layer.PackageId));
         usable.AddRange(guardianMods.Layers.Select(layer => layer.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));

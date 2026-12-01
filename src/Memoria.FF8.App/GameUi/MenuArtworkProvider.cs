@@ -27,6 +27,7 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     private long artworkGeneration = -1;
 
     public long Generation => resources?.Generation ?? 0;
+    private NativeMenuArtwork Portraits => portraits ??= resources is null ? NativeMenuArtwork.Load(gameDirectory) : NativeMenuArtwork.LoadForCurrentPublication(resources);
 
     internal static bool IsCardImage(UiImageSource source) => source.Kind is UiImageKind.TripleTriadCapture or UiImageKind.TripleTriadOutcome or UiImageKind.Card or UiImageKind.CardElement or UiImageKind.CardFace or UiImageKind.CardFaceGrayscale or UiImageKind.CardBack or UiImageKind.TripleTriadBackground or UiImageKind.TripleTriadBoardBackground;
 
@@ -39,14 +40,13 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             return null;
         }
         Refresh();
-        portraits ??= NativeMenuArtwork.Load(gameDirectory, resources);
-        return portraits.HasControllerArtwork ? portraits.GetControllerButtonIcon(nativeIconId) : null;
+        return Portraits.HasControllerArtwork ? Portraits.GetControllerButtonIcon(nativeIconId) : null;
     }
 
     public (int X, int Y, int Width, int Height) GetIconBounds(int index)
     {
         Refresh();
-        return (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetIconBounds(index);
+        return Portraits.GetIconBounds(index);
     }
 
     public PixelImage Read(UiImageSource source, string? fontFamily = null)
@@ -85,17 +85,17 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
     {
         return source.Kind switch
         {
-            UiImageKind.ControllerButton => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetControllerButtonIcon(source.Id),
+            UiImageKind.ControllerButton => Portraits.GetControllerButtonIcon(source.Id),
             UiImageKind.SilverCrest => silverCrest ??= ReadSilverCrest(),
             UiImageKind.SystemTimerDigit => ReadTimerDigit(source.Id),
             UiImageKind.StatusSymbol => BattleStatusSymbolArtwork.Read((NativeStatusId)source.Id),
-            UiImageKind.CharacterPortrait => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetCharacterPortrait(source.Id),
-            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale((portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetCharacterPortrait(source.Id)),
-            UiImageKind.GuardianForcePortrait => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetGuardianForcePortrait(source.Id),
-            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale((portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetGuardianForcePortrait(source.Id)),
-            UiImageKind.AngeloPortrait => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).AngeloPortrait,
-            UiImageKind.ChocoboPortrait => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).ChocoboPortrait,
-            UiImageKind.GrieverPortrait => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GrieverPortrait,
+            UiImageKind.CharacterPortrait => Portraits.GetCharacterPortrait(source.Id),
+            UiImageKind.CharacterPortraitGrayscale => TrackGrayscale(Portraits.GetCharacterPortrait(source.Id)),
+            UiImageKind.GuardianForcePortrait => Portraits.GetGuardianForcePortrait(source.Id),
+            UiImageKind.GuardianForcePortraitGrayscale => TrackGrayscale(Portraits.GetGuardianForcePortrait(source.Id)),
+            UiImageKind.AngeloPortrait => Portraits.AngeloPortrait,
+            UiImageKind.ChocoboPortrait => Portraits.ChocoboPortrait,
+            UiImageKind.GrieverPortrait => Portraits.GrieverPortrait,
             UiImageKind.Card => (cards ??= CardArtwork.Load(gameDirectory, resources)).GetFront(source.Id),
             UiImageKind.CardElement => (tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources)).GetElement((TripleTriadElement)source.Id),
             UiImageKind.CardFace => ReadCardFace(source.Id, source.Palette, fontFamily, modifier: source.RankModifier),
@@ -105,11 +105,11 @@ internal sealed class MenuArtworkProvider(string gameDirectory, ResourceService?
             UiImageKind.CardBack => cardBack ??= tripleTriad?.Back ?? NativeTripleTriadArtwork.LoadBack(gameDirectory, resources),
             UiImageKind.TripleTriadBackground => (tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources)).Background,
             UiImageKind.TripleTriadBoardBackground => (tripleTriad ??= NativeTripleTriadArtwork.Load(gameDirectory, resources)).BoardBackground,
-            UiImageKind.Icon => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetIcon(source.Id, source.Palette),
+            UiImageKind.Icon => Portraits.GetIcon(source.Id, source.Palette),
             UiImageKind.NativeTutorialPage => (tutorials ??= NativeTutorialArtwork.Load(gameDirectory, resources)).Read(source.Id),
             UiImageKind.Magazine => (magazines ??= resources is null ? NativeMagazineArtwork.Load(gameDirectory) : NativeMagazineArtwork.LoadForCurrentPublication(gameDirectory, resources)).GetImage(source.Id),
             UiImageKind.Weapon or UiImageKind.WeaponVariant => WeaponIconAtlas.ReadIcon(source),
-            UiImageKind.MagazineButton => (portraits ??= NativeMenuArtwork.Load(gameDirectory, resources)).GetOriginalButtonIcon(source.Id),
+            UiImageKind.MagazineButton => Portraits.GetOriginalButtonIcon(source.Id),
             UiImageKind.ItemUseImage => ModImageDecoder.Decode(findItemUseImage?.Invoke(source.Id) ?? throw new NotSupportedException($"Use image is unavailable for inventory item {source.Id}.")).Image,
             _ => throw new NotSupportedException($"Unsupported menu artwork kind {source.Kind}.")
         };

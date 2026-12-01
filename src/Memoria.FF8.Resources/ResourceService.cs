@@ -84,6 +84,7 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
     public long Generation => Volatile.Read(ref published).Generation;
     /// <summary>Advances only when a prepared resolver, encoded-resource or localization catalog is committed; native texture context updates and residency changes do not advance it.</summary>
     public long CatalogGeneration => Volatile.Read(ref published).CatalogGeneration;
+    internal bool UsesSourceArtworkOnly(ResourceKey owner) => resolver is null && !Volatile.Read(ref published).Localization.Artwork.Keys.Any(key => key.Owner == owner);
     public int ResidentTextureCount => handles.Count;
     public event Action<TextureKey, Exception>? ReplacementFailed;
 

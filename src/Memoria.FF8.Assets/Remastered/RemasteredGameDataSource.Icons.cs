@@ -1,11 +1,50 @@
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Resources;
+using System.Buffers.Binary;
 
 namespace Memoria.FF8.Assets.Remastered;
 
 public sealed partial class RemasteredGameDataSource
 {
     private readonly Dictionary<int, PixelImage> iconAtlases = [];
+
+    internal int? ReadUniformStockSplitIconScale(int paletteCount)
+    {
+        int scale = 0;
+        Span<byte> header = stackalloc byte[24];
+        for (int palette = 0; palette < paletteCount; palette++)
+        {
+            for (int page = 0; page < 4; page++)
+            {
+                string path = RemasteredArtworkPaths.SplitIconStem(language, palette, page) + ".png";
+                if (FindExternalFile(path) is not { PhysicalPath: null } stock)
+                {
+                    return null;
+                }
+                try
+                {
+                    using Stream stream = stock.OpenRead();
+                    stream.ReadExactly(header);
+                    if (BinaryPrimitives.ReadUInt32BigEndian(header[8..]) != 13 || !header.Slice(12, 4).SequenceEqual("IHDR"u8))
+                    {
+                        return null;
+                    }
+                    (int width, int height) = TextureImageDecoder.ReadPngDimensions(header, path);
+                    int pageScale = width / 128;
+                    if (pageScale < 1 || width != pageScale * 128 || height != width || scale != 0 && scale != pageScale)
+                    {
+                        return null;
+                    }
+                    scale = pageScale;
+                }
+                catch (Exception exception) when (exception is IOException or InvalidDataException)
+                {
+                    return null;
+                }
+            }
+        }
+        return scale == 0 ? null : scale;
+    }
 
     private PixelImage? ReadSplitIconAtlas(int palette)
     {

@@ -72,6 +72,32 @@ public sealed class RemasteredInstalledSplitIconTests
         }
     }
 
+    [Fact]
+    public void Live_stock_artwork_resolves_the_demanded_native_palette_and_matches_every_eager_palette()
+    {
+        string directory = InstalledDirectory();
+        using RemasteredGameDataSource source = new(directory, "en");
+        ResourceService resources = new(source);
+        NativeMenuArtwork demand = NativeMenuArtwork.LoadForCurrentPublication(resources);
+        Assert.NotEmpty(demand.GetCharacterPortrait(0).Pixels);
+        _ = demand.GetIconBounds(0);
+        Assert.Empty(PaletteContexts());
+        var first = demand.GetIcon(0);
+        Assert.Equal(NativeMenuPointer.Palette, Assert.Single(PaletteContexts()).Key.Palette);
+        Assert.Same(first, demand.GetIcon(0));
+        PixelImage[] scales = Enumerable.Range(0, 16).Select(palette => demand.GetIcon(0, palette - NativeMenuPointer.Palette)).ToArray();
+        Assert.Equal(Enumerable.Range(0, 16), PaletteContexts().Select(context => context.Key.Palette).Order());
+        NativeMenuArtwork eager = NativeMenuArtwork.Load(directory, resources);
+        for (int palette = 0; palette < scales.Length; palette++)
+        {
+            PixelImage expected = eager.GetIcon(0, palette - NativeMenuPointer.Palette);
+            Assert.Equal((expected.Width, expected.Height), (scales[palette].Width, scales[palette].Height));
+            Assert.True(expected.Pixels.AsSpan().SequenceEqual(scales[palette].Pixels), $"Palette {palette} changed native icon pixels.");
+        }
+
+        IEnumerable<TextureBuildContext> PaletteContexts() => resources.CaptureTextureContextsForPreparation().Where(context => context.Key.Owner.Path == "menu/icon.tex" && context.Key.Subresource == "atlas");
+    }
+
     private static string InstalledDirectory()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");

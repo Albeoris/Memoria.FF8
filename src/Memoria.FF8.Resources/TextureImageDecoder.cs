@@ -35,15 +35,15 @@ public static class TextureImageDecoder
         return new(image, Array.AsReadOnly(new[] { image }));
     }
 
-    private static (int Width, int Height) ReadPngDimensions(byte[] bytes, string path)
+    internal static (int Width, int Height) ReadPngDimensions(ReadOnlySpan<byte> bytes, string path)
     {
         ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
-        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || bytes.Length < 24 || !bytes.AsSpan(0, 8).SequenceEqual(signature))
+        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || bytes.Length < 24 || !bytes[..8].SequenceEqual(signature))
         {
             throw new InvalidDataException($"Unsupported texture image '{path}'. Expected PNG or a two-dimensional DDS.");
         }
-        uint width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16));
-        uint height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20));
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(bytes[16..]);
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(bytes[20..]);
         if (width > PixelImage.MaximumDimension || height > PixelImage.MaximumDimension)
         {
             throw new InvalidDataException($"Texture dimensions {width}x{height} are unsupported.");
