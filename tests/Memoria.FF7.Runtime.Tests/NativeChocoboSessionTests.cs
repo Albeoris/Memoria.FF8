@@ -37,7 +37,7 @@ internal static class NativeChocoboSessionTests
         Ff7SessionSave wrong = middle with { ChocoboRace = middle.ChocoboRace! with { Request = middle.ChocoboRace.Request with { Id = middle.ChocoboRace.Request.Id + 1 } } };
         Reject(wrong);
         using Ff7Session resumed = Ff7Session.Restore(installation, middle);
-        Ff7ChocoboResources sourceResources = resumed.ActiveChocoboResources ?? throw new InvalidOperationException("The restored race lost its original resources.");
+        Ff7ChocoboPresentationResources sourceResources = resumed.ActiveChocoboResources ?? throw new InvalidOperationException("The restored race lost its original resources.");
         Check(!ReferenceEquals(sourceResources, initial.ActiveChocoboResources) && ReferenceEquals(sourceResources.Course, resumed.ChocoboRace!.Course), "Cold restoration did not own an independent original race resource reader.");
         Check(JsonSerializer.Serialize(middle.ChocoboRace) == JsonSerializer.Serialize(resumed.Capture().ChocoboRace), "Cold session restoration changed the race.");
         Ff7AutoPlayController secondController = Controller(resumed, saved.FieldGeneration);
@@ -51,7 +51,7 @@ internal static class NativeChocoboSessionTests
         Check(resumed.ActiveChocoboResources is null, "The original resource reader survived a completed race.");
         try
         {
-            sourceResources.ReadTexture(sourceResources.Native.LongPresentation.SpriteTextures[0]);
+            sourceResources.ReadTexture(sourceResources.LongPresentation.SpriteTextures[0]);
             throw new InvalidOperationException("A completed race still permits resource reads.");
         }
         catch (ObjectDisposedException)

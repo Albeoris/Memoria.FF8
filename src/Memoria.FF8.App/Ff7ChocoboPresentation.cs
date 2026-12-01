@@ -22,11 +22,11 @@ internal sealed class Ff7ChocoboPresentation
     private readonly SortedList<int, List<Submission>> batches = new();
     private PcChocoboCourse? batchCourse;
 
-    public Ff7ChocoboPresentation(Ff7ChocoboResources resources)
+    public Ff7ChocoboPresentation(Ff7ChocoboPresentationResources resources)
     {
-        presentation = resources.ShortCourse ? resources.Native.ShortPresentation : resources.Native.LongPresentation;
+        presentation = resources.ShortCourse ? resources.ShortPresentation : resources.LongPresentation;
         Dictionary<(string Hrc, bool Transparent), Ff7ChocoboPresentationModel> sources = [];
-        foreach (Ff7ChocoboPresentationModel descriptor in resources.Native.LongPresentation.Models.Concat(resources.Native.ShortPresentation.Models))
+        foreach (Ff7ChocoboPresentationModel descriptor in resources.LongPresentation.Models.Concat(resources.ShortPresentation.Models))
         {
             sources.TryAdd(ModelKey(descriptor), descriptor);
         }
@@ -330,7 +330,7 @@ internal sealed class Ff7ChocoboPresentation
         batchCourse = null;
     }
 
-    private static Model Load(Ff7ChocoboResources resources, Ff7ChocoboPresentationModel source)
+    private static Model Load(Ff7ChocoboPresentationResources resources, Ff7ChocoboPresentationModel source)
     {
         string name = source.Hrc;
         string[] clips = source.Animations.ToArray();

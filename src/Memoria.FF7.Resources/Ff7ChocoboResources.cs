@@ -14,21 +14,20 @@ public sealed class Ff7ChocoboResources : IDisposable
         this.archive = archive;
         models = new(archive);
         Course = course;
-        Native = native;
-        ShortCourse = shortCourse;
+        Presentation = new(this, course, native.LongPresentation, native.ShortPresentation, shortCourse);
     }
 
     public PcChocoboCourse Course { get; }
-    public Ff7ChocoboNativeData Native { get; }
-    public bool ShortCourse { get; }
+    public Ff7ChocoboPresentationResources Presentation { get; }
 
-    public static Ff7ChocoboResources Load(Ff7Installation installation, bool shortCourse)
+    public static Ff7ChocoboResources Load(Ff7Installation installation, bool shortCourse, out Ff7ChocoboNativeData native)
     {
         LgpArchive archive = Open(installation);
         try
         {
             PcChocoboCourse course = LoadCourse(archive, shortCourse);
-            return new(installation, archive, course, Ff7PcExecutableData.LoadChocoboData(installation, archive), shortCourse);
+            native = Ff7PcExecutableData.LoadChocoboData(installation, archive);
+            return new(installation, archive, course, native, shortCourse);
         }
         catch
         {
@@ -53,13 +52,21 @@ public sealed class Ff7ChocoboResources : IDisposable
         return PcChocoboCourse.Read(archive.ReadEntry(entries[0]), shortCourse);
     }
 
-    public Ff7ChocoboHudData ReadHud() => Ff7PcExecutableData.LoadChocoboHudData(installation);
+    internal Ff7ChocoboHudData ReadHud()
+    {
+        ObjectDisposedException.ThrowIf(archive.IsDisposed, this);
+        return Ff7PcExecutableData.LoadChocoboHudData(installation);
+    }
 
-    public PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+    internal PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
 
-    public Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => models.Load(descriptor);
+    internal Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => models.Load(descriptor);
 
-    public void Dispose() => archive.Dispose();
+    public void Dispose()
+    {
+        archive.Dispose();
+        models.Clear();
+    }
 
     public static LgpArchive Open(Ff7Installation installation)
     {
@@ -74,4 +81,27 @@ public sealed class Ff7ChocoboResources : IDisposable
         };
         return LgpArchive.Open(Path.Combine(installation.DataDirectory, "minigame", name));
     }
+}
+
+/// <summary>Read-only access to the original resources of one active race.</summary>
+public sealed class Ff7ChocoboPresentationResources
+{
+    private readonly Ff7ChocoboResources owner;
+
+    internal Ff7ChocoboPresentationResources(Ff7ChocoboResources owner, PcChocoboCourse course, Ff7ChocoboPresentationData longPresentation, Ff7ChocoboPresentationData shortPresentation, bool shortCourse)
+    {
+        this.owner = owner;
+        Course = course;
+        LongPresentation = longPresentation;
+        ShortPresentation = shortPresentation;
+        ShortCourse = shortCourse;
+    }
+
+    public PcChocoboCourse Course { get; }
+    public Ff7ChocoboPresentationData LongPresentation { get; }
+    public Ff7ChocoboPresentationData ShortPresentation { get; }
+    public bool ShortCourse { get; }
+    public Ff7ChocoboHudData ReadHud() => owner.ReadHud();
+    public PcTexture ReadTexture(string name) => owner.ReadTexture(name);
+    public Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => owner.ReadModel(descriptor);
 }

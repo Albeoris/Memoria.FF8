@@ -10,7 +10,7 @@ internal sealed partial class Ff7Scene
     private Ff7ChocoboRuntime? chocoboOwner;
     private Ff7ChocoboPresentation? chocoboPresentation;
     private Ff7ChocoboHud? chocoboHud;
-    private Ff7ChocoboResources? chocoboVisualSource;
+    private Ff7ChocoboPresentationResources? chocoboVisualSource;
     private readonly CommittedPresentationHistory<(Ff7ChocoboRuntime Owner, long Tick), Ff7ChocoboFrame> chocoboHistory = new(
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Tick == second.Tick,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Tick == first.Tick + 1,
@@ -31,7 +31,7 @@ internal sealed partial class Ff7Scene
 
     private void RenderChocobo(Ff7ChocoboRuntime race, Rectangle bounds)
     {
-        Ff7ChocoboResources resources = Session?.ActiveChocoboResources ?? throw new InvalidOperationException("FFVII Chocobo presentation requires the active race resources.");
+        Ff7ChocoboPresentationResources resources = Session?.ActiveChocoboResources ?? throw new InvalidOperationException("FFVII Chocobo presentation requires the active race resources.");
         if (!ReferenceEquals(chocoboVisualSource, resources))
         {
             ReleaseChocoboVisuals();

@@ -13,7 +13,7 @@ internal sealed class Ff7ChocoboHud
     private readonly PcTexture[] textures;
     private readonly Dictionary<(int Texture, int Palette), PixelImage> images = new();
 
-    public Ff7ChocoboHud(Ff7ChocoboResources resources)
+    public Ff7ChocoboHud(Ff7ChocoboPresentationResources resources)
     {
         data = resources.ReadHud();
         textures = data.Textures.Select(resources.ReadTexture).ToArray();

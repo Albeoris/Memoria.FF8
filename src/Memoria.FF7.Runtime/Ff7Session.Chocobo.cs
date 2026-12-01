@@ -6,9 +6,10 @@ namespace Memoria.FF7.Runtime;
 public sealed partial class Ff7Session
 {
     private Ff7ChocoboCarryState? chocoboCarry;
+    private Ff7ChocoboResources? chocoboResources;
 
     public Ff7ChocoboRuntime? ChocoboRace { get; private set; }
-    public Ff7ChocoboResources? ActiveChocoboResources { get; private set; }
+    public Ff7ChocoboPresentationResources? ActiveChocoboResources => chocoboResources?.Presentation;
 
     public void SetChocoboInput(ushort held)
     {
@@ -27,13 +28,13 @@ public sealed partial class Ff7Session
 
     private void StartChocobo(FieldHostRequest request, byte[] parameters, uint randomSeed, Ff7ChocoboSnapshot? snapshot = null)
     {
-        Ff7ChocoboResources resources = Ff7ChocoboResources.Load(installation, parameters[7] != 0);
+        Ff7ChocoboResources resources = Ff7ChocoboResources.Load(installation, parameters[7] != 0, out Ff7ChocoboNativeData native);
         try
         {
-            Ff7ChocoboRuntime race = new(request, parameters, resources.Course, resources.Native, randomSeed, snapshot, snapshot is null ? chocoboCarry : null);
+            Ff7ChocoboRuntime race = new(request, parameters, resources.Course, native, randomSeed, snapshot, snapshot is null ? chocoboCarry : null);
             race.Audio += command => Host.SubmitNativeAudio(command);
             ChocoboRace = race;
-            ActiveChocoboResources = resources;
+            chocoboResources = resources;
         }
         catch
         {
@@ -44,8 +45,8 @@ public sealed partial class Ff7Session
 
     private void DisposeChocoboResources()
     {
-        ActiveChocoboResources?.Dispose();
-        ActiveChocoboResources = null;
+        chocoboResources?.Dispose();
+        chocoboResources = null;
     }
 
     private void AdvanceChocobo(FieldHostRequest request, bool advanceClock)

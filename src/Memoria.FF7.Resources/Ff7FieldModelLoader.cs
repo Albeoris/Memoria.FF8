@@ -56,4 +56,14 @@ public sealed class Ff7FieldModelLoader
             return (value, bytes);
         }
     }
+
+    internal void Clear()
+    {
+        lock (members)
+        {
+            members.Clear();
+            admission.Clear();
+            sourceBytes = 0;
+        }
+    }
 }
