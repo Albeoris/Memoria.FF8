@@ -119,6 +119,8 @@ public sealed class CompletedGameMenuTests : IDisposable
         GameResourceHost resources = new(gameDirectory, watch: false, modLocations: options.ModLocations);
         typeof(RecreateGame).GetField("resourceHost", PrivateInstance)!.SetValue(game, resources);
         typeof(RecreateGame).GetField("gameMenus", PrivateInstance)!.SetValue(game, new MenuController());
+        // Session menu replacement connects settings callbacks even in this logic-only fixture.
+        typeof(RecreateGame).GetField("uiCanvas", PrivateInstance)!.SetValue(game, new MonoGameUiCanvas(null!, null!, null!, null!, gameDirectory, resources.Resources));
         Assert.False(resources.Mods.Catalog.Hardcore);
         Assert.Contains(resources.Mods.Catalog.Packages, candidate => candidate.Id == "Memoria/texture-preparation" && candidate.Status == ModEffectiveStatus.Active);
         Assert.Equal("Memoria/encounter-preparation", Assert.Single(resources.EncounterMods.Layers).PackageId);
