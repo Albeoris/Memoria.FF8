@@ -371,7 +371,7 @@ public static class CombinedSessionCodec
         TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { UsePackedAutoplayReceipts } }
     };
 
-    private sealed record PackedSave(CombinedSessionSave Session, Ff7PackedAutoplayHistory History);
+    private sealed record PackedSave([property: JsonRequired] CombinedSessionSave Session, [property: JsonRequired] Ff7PackedAutoplayHistory History);
 
     private static void UsePackedAutoplayReceipts(JsonTypeInfo info)
     {

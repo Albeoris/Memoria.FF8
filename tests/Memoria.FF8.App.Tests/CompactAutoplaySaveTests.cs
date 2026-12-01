@@ -47,6 +47,11 @@ public sealed class CompactAutoplaySaveTests
         compact.Position += 32;
         using BrotliStream payload = new(compact, CompressionMode.Decompress, leaveOpen: true);
         JsonNode damaged = JsonNode.Parse(payload)!;
+        JsonNode missingOwner = damaged.DeepClone();
+        Assert.True(missingOwner["History"]!["Events"]![0]!.AsObject().Remove("Visit"));
+        using MemoryStream ownerless = new();
+        WriteRawSave(ownerless, JsonSerializer.SerializeToUtf8Bytes(missingOwner), packed: true);
+        Assert.Throws<InvalidDataException>(() => CombinedSessionCodec.Read(ownerless));
         damaged["History"]!["Events"]![0]!["Receipts"]![0]![0] = int.MaxValue;
         using MemoryStream invalid = new();
         WriteRawSave(invalid, JsonSerializer.SerializeToUtf8Bytes(damaged), packed: true);

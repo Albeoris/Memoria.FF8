@@ -5,12 +5,12 @@ using Memoria.AutoPlay;
 namespace Memoria.FF7.Runtime;
 
 /// <summary>Save-only representation of ordered refusal receipts. The live planner owns independent event lists.</summary>
-internal sealed record Ff7PackedAutoplayHistory(string[] Strings, Ff7PackedAutoplayHistory.EventHistory[] Events)
+internal sealed record Ff7PackedAutoplayHistory([property: JsonRequired] string[] Strings, [property: JsonRequired] Ff7PackedAutoplayHistory.EventHistory[] Events)
 {
     private const int MaximumExpandedBytes = 128 * 1024 * 1024;
     private const int ReceiptOverhead = 64;
 
-    internal sealed record EventHistory(int Visit, int Event, Receipt[] Receipts);
+    internal sealed record EventHistory([property: JsonRequired] int Visit, [property: JsonRequired] int Event, [property: JsonRequired] Receipt[] Receipts);
     internal readonly record struct Receipt(int Source, int Destination, int Guard, int Fingerprint, int Target);
 
     internal static Ff7PackedAutoplayHistory? Capture(Ff7AutoPlayState? state)
@@ -41,6 +41,10 @@ internal sealed record Ff7PackedAutoplayHistory(string[] Strings, Ff7PackedAutop
                 for (int row = 0; row < receipts.Length; row++)
                 {
                     AutoPlayUnavailableAttempt receipt = attempts[row];
+                    if (receipt?.SourceConditionSignature is null || receipt.DestinationVisitKey is null || receipt.GuardKey is null || receipt.GuardFingerprint is null)
+                    {
+                        throw new InvalidDataException("An autoplay receipt is missing required source or guard data.");
+                    }
                     expandedBytes += ReceiptOverhead + StringBytes(receipt.SourceConditionSignature) + StringBytes(receipt.DestinationVisitKey) + StringBytes(receipt.GuardKey) + StringBytes(receipt.GuardFingerprint) + StringBytes(receipt.TargetId);
                     if (expandedBytes > MaximumExpandedBytes)
                     {
