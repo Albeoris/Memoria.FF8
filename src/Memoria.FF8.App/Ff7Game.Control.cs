@@ -35,15 +35,7 @@ internal sealed partial class Ff7Game
         return ReadPhysicalKeys();
     }
 
-    private KeyboardState ReadPhysicalKeys() => windowModeHotkey.Filter(physicalInput.ReadKeyboard());
-
-    private void UpdateWindowModeHotkey(KeyboardState keys, bool active)
-    {
-        if (windowModeHotkey.Read(keys, active))
-        {
-            scene.ToggleWindowMode();
-        }
-    }
+    private KeyboardState ReadPhysicalKeys() => windowHotkeys.Filter(physicalInput.ReadKeyboard());
 
     private object DispatchControl(ControlRequest request)
     {

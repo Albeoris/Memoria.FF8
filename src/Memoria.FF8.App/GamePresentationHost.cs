@@ -25,7 +25,7 @@ internal abstract class GamePresentationHost : Game
 #endif
 
     protected WindowModeController? windowMode;
-    protected readonly WindowModeHotkey windowModeHotkey = new();
+    protected readonly WindowHotkeys windowHotkeys = new();
     protected readonly PresentationPacer presentationPacer = new();
     protected readonly PcmAudioOutput audioOutput = new();
     protected int? appliedFrameLimit;

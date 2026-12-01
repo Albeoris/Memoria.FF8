@@ -201,6 +201,16 @@ internal sealed partial class RecreateGame : GamePresentationHost
         // Keep launcher handoff and recovery responsive during native pickers and exit confirmation.
         updateControls?.Poll();
         SynchronizePhysicalInputFocus();
+        bool allowModeToggle = lightingEditor is null && lightingRebinding is null;
+        (bool close, bool toggleMode) = windowHotkeys.Read(physicalInput.ReadKeyboard(), physicalInput.CanRead, allowModeToggle);
+        if (close)
+        {
+            if (ConfirmWindowClose())
+            {
+                ExitGame();
+            }
+            return;
+        }
         if (UpdateWindowCloseConfirmation())
         {
             PollModalRecoveryControls();
@@ -228,9 +238,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
             drainUiButtons = true;
             dialogInputBlocked = false;
         }
-        if (lightingEditor is null && lightingRebinding is null)
+        if (toggleMode)
         {
-            UpdateWindowModeHotkey();
+            ToggleWindowMode();
         }
         if (UpdateCrossover(gameTime))
         {
@@ -329,8 +339,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             SynchronizeNativeNamePrompt();
         }
-        KeyboardState keys = physicalInput.ReadKeyboard();
-        keys = windowModeHotkey.Filter(keys);
+        KeyboardState keys = windowHotkeys.Filter(physicalInput.ReadKeyboard());
         if (gameMenus?.IsLightingNameEditing == true)
         {
             if (pendingCapture is null)

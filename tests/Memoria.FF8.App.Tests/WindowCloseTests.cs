@@ -2,12 +2,38 @@ using System.Reflection;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Input;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class WindowCloseTests : IDisposable
 {
     private readonly string directory = Path.Combine(Path.GetTempPath(), "memoria-close-" + Guid.NewGuid().ToString("N"));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AltF4RequestsWindowCloseDuringAnotherDialog(bool authoring)
+    {
+        HostPhysicalInput input = new(true, () => true, () => new KeyboardState(Keys.LeftAlt, Keys.F4), () => default, () => default);
+        using RecreateGame game = CreateGame(input);
+        Set(game, "authoringWorkspaceInitialized", authoring);
+        GameDialogContext context = Get<GameDialogContext>(game, "dialogContext");
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        context.OperationStarted();
+        try
+        {
+            Invoke(game, "Update", new GameTime(TimeSpan.Zero, TimeSpan.FromMilliseconds(16)));
+        }
+        finally
+        {
+            context.OperationCompleted();
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        Assert.Equal(!authoring, Get<bool>(game, "windowCloseApproved"));
+        Assert.Equal(authoring, Get<GameConfirmationOverlay>(game, "windowCloseConfirmation").IsOpen);
+    }
 
     [Fact]
     public void CloseDuringReportCanBeCancelledWithoutDismissingAnotherDialog()
@@ -106,10 +132,10 @@ public sealed class WindowCloseTests : IDisposable
         Assert.False(Close(game).Cancel);
     }
 
-    private RecreateGame CreateGame()
+    private RecreateGame CreateGame(HostPhysicalInput? input = null)
     {
         Directory.CreateDirectory(directory);
-        return new RecreateGame(new LaunchOptions { MuteAudio = true, SettingsDirectory = directory, GameDirectory = directory, ControlExclusive = true }, new GameSession(new GameState()));
+        return new RecreateGame(new LaunchOptions { MuteAudio = true, SettingsDirectory = directory, GameDirectory = directory, ControlExclusive = true }, new GameSession(new GameState()), inputSource: input);
     }
 
     public void Dispose()

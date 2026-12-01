@@ -15,17 +15,13 @@ internal sealed partial class RecreateGame
         return !focusDisposed && HasWindowInputFocus();
     }
 
-    private void UpdateWindowModeHotkey()
+    private void ToggleWindowMode()
     {
-        Microsoft.Xna.Framework.Input.KeyboardState keys = physicalInput.ReadKeyboard();
-        if (windowModeHotkey.Read(keys, physicalInput.CanRead))
-        {
-            var preferences = uiPreferences with { BorderlessWindow = !uiPreferences.BorderlessWindow };
-            preferences.Save(UiPreferencesPath);
-            uiPreferences = preferences;
-            ApplyWindowMode(preferences.BorderlessWindow);
-            gameMenus?.InvalidateLiveData();
-        }
+        var preferences = uiPreferences with { BorderlessWindow = !uiPreferences.BorderlessWindow };
+        preferences.Save(UiPreferencesPath);
+        uiPreferences = preferences;
+        ApplyWindowMode(preferences.BorderlessWindow);
+        gameMenus?.InvalidateLiveData();
     }
 
 }

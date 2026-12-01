@@ -44,7 +44,7 @@ internal sealed partial class RecreateGame
         lightingEditor?.Poll(physicalInput.ReadKeyboard(), physicalInput.ReadMouse(), false, GraphicsDevice.Viewport.Width, GraphicsDevice.Viewport.Height);
         keyboard.Read(default, default, false);
         movieSkipGesture.Reset();
-        windowModeHotkey.Read(default, false);
+        windowHotkeys.Read(default, false);
         previousMenuWheel = null;
     }
 

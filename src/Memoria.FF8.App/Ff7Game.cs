@@ -116,7 +116,7 @@ internal sealed partial class Ff7Game : GamePresentationHost
     {
         physicalInput.LoseFocus();
         keyboard.Read(default, default, false);
-        windowModeHotkey.Read(default, false);
+        windowHotkeys.Read(default, false);
         base.OnDeactivated(sender, args);
     }
 
@@ -144,7 +144,16 @@ internal sealed partial class Ff7Game : GamePresentationHost
         physicalInput.BeginFrame();
         updateControls?.Poll();
         controls?.Poll();
-        UpdateWindowModeHotkey(physicalInput.ReadKeyboard(), physicalInput.CanRead);
+        (bool close, bool toggleMode) = windowHotkeys.Read(physicalInput.ReadKeyboard(), physicalInput.CanRead);
+        if (close)
+        {
+            Exit();
+            return;
+        }
+        if (toggleMode)
+        {
+            scene.ToggleWindowMode();
+        }
         scene.SetFocusPaused(mappingMenu is not null || saveMenu.IsOpen || updateSave.Paused || !IsActive && launchOptions?.ControlDirectory is null);
         if (!updateSave.Paused && launchOptions?.ControlStep != true)
         {
