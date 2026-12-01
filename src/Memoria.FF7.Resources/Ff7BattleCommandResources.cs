@@ -19,8 +19,7 @@ public sealed class Ff7BattleCommandResources
         {
             throw new NotSupportedException("The battle command text profile requires the original English string tables.");
         }
-        IReadOnlyList<ReadOnlyMemory<byte>> sections = KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path));
-        return Read(sections[8].Span);
+        return installation.KernelText.BattleCommands;
     }
 
     public static Ff7BattleCommandResources Read(ReadOnlySpan<byte> commandNameSection)

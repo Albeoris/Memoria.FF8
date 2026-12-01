@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
@@ -8,8 +7,7 @@ public sealed partial class Ff7PcExecutableData
 {
     public static IReadOnlyList<Ff7BattleHitmarkDefinition> LoadBattleHitmarks(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
         using LgpArchive magic = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.MagicArchive).Path);
         int[] frames = new int[9];
         for (int index = 0; index < 8; index++)
@@ -17,8 +15,8 @@ public sealed partial class Ff7PcExecutableData
             frames[index] = Ff7BattleHitmarkResources.ReadSprite(magic, index).Count;
         }
         frames[8] = frames[5];
-        byte[] table = ReadVirtual(stream, pe, 0x7C3098, 72 * 4);
-        byte[] subroutines = ReadVirtual(stream, pe, 0x7C2CD0, 17 * 4);
+        byte[] table = image.ReadVirtual(0x7C3098, 72 * 4);
+        byte[] subroutines = image.ReadVirtual(0x7C2CD0, 17 * 4);
         Ff7BattleHitmarkDefinition[] definitions = new Ff7BattleHitmarkDefinition[72];
         for (int index = 0; index < definitions.Length; index++)
         {
@@ -32,19 +30,19 @@ public sealed partial class Ff7PcExecutableData
         {
             for (int count = 0; count < 256; count++)
             {
-                byte frame = ReadVirtual(stream, pe, address++, 1)[0];
+                byte frame = image.ReadVirtual(address++, 1)[0];
                 if (frame == 255)
                 {
                     return;
                 }
-                byte opcode = ReadVirtual(stream, pe, address, 1)[0];
+                byte opcode = image.ReadVirtual(address, 1)[0];
                 if (frame > 127)
                 {
                     throw new InvalidDataException("FFVII hitmark cue has a negative native frame.");
                 }
                 if (opcode == 254 && allowSubroutines)
                 {
-                    byte subroutine = ReadVirtual(stream, pe, address + 1, 1)[0];
+                    byte subroutine = image.ReadVirtual(address + 1, 1)[0];
                     if (subroutine >= 17)
                     {
                         throw new InvalidDataException("FFVII hitmark references an absent native subroutine.");
@@ -53,7 +51,7 @@ public sealed partial class Ff7PcExecutableData
                     address += 2;
                     continue;
                 }
-                byte[] operands = ReadVirtual(stream, pe, address, 5);
+                byte[] operands = image.ReadVirtual(address, 5);
                 int sprite = operands[0] - 1;
                 int scale = (sbyte)operands[3] << 8;
                 if ((uint)sprite >= frames.Length || scale <= 0)

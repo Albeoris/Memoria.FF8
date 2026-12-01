@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection.PortableExecutable;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
@@ -75,10 +74,9 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7WorldSkyColors LoadWorldSkyColors(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] upper = ReadVirtual(stream, pe, 0x969B58, 3);
-        byte[] lower = ReadVirtual(stream, pe, 0x969B5C, 3);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] upper = image.ReadVirtual(0x969B58, 3);
+        byte[] lower = image.ReadVirtual(0x969B5C, 3);
         return new(new(upper[0], upper[1], upper[2]), new(lower[0], lower[1], lower[2]));
     }
 }

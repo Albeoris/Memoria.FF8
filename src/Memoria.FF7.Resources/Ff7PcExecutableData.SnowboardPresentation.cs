@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Numerics;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -13,25 +12,24 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7SnowboardPresentationData LoadSnowboardPresentationData(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] bindings = ReadVirtual(stream, pe, 0x957CE0, 19 * 20);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] bindings = image.ReadVirtual(0x957CE0, 19 * 20);
         Ff7SnowboardJointBinding[] joints = new Ff7SnowboardJointBinding[19];
         for (int index = 0; index < joints.Length; index++)
         {
             ReadOnlySpan<byte> record = bindings.AsSpan(index * 20, 20);
             joints[index] = new(ReadBasis(BinaryPrimitives.ReadUInt32LittleEndian(record)), ReadBasis(BinaryPrimitives.ReadUInt32LittleEndian(record[4..])), ReadBasis(BinaryPrimitives.ReadUInt32LittleEndian(record[8..])), BinaryPrimitives.ReadInt16LittleEndian(record[12..]), BinaryPrimitives.ReadInt16LittleEndian(record[14..]), BinaryPrimitives.ReadInt16LittleEndian(record[16..]), BinaryPrimitives.ReadInt16LittleEndian(record[18..]) != 0);
         }
-        byte[] drawRecords = ReadVirtual(stream, pe, 0x9581A0, 16 * 8);
+        byte[] drawRecords = image.ReadVirtual(0x9581A0, 16 * 8);
         Ff7SnowboardDrawBinding[] draws = new Ff7SnowboardDrawBinding[16];
         for (int index = 0; index < draws.Length; index++)
         {
             ReadOnlySpan<byte> record = drawRecords.AsSpan(index * 8, 8);
             draws[index] = new(BinaryPrimitives.ReadInt16LittleEndian(record), BinaryPrimitives.ReadInt16LittleEndian(record[2..]), BinaryPrimitives.ReadInt16LittleEndian(record[4..]), BinaryPrimitives.ReadInt16LittleEndian(record[6..]));
         }
-        byte[] angles = ReadVirtual(stream, pe, 0x958340, 209 * 29 * 4);
-        byte[] offsets = ReadVirtual(stream, pe, 0x9615A8, 209 * 12);
-        float angleScale = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(ReadVirtual(stream, pe, 0x7B7DC0, 4)));
+        byte[] angles = image.ReadVirtual(0x958340, 209 * 29 * 4);
+        byte[] offsets = image.ReadVirtual(0x9615A8, 209 * 12);
+        float angleScale = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(image.ReadVirtual(0x7B7DC0, 4)));
         Ff7SnowboardPoseFrame[] poses = new Ff7SnowboardPoseFrame[209];
         for (int pose = 0; pose < poses.Length; pose++)
         {
@@ -48,7 +46,7 @@ public sealed partial class Ff7PcExecutableData
 
         Matrix4x4 ReadBasis(uint address)
         {
-            byte[] raw = ReadVirtual(stream, pe, address, 18);
+            byte[] raw = image.ReadVirtual(address, 18);
             float[] values = new float[9];
             for (int index = 0; index < values.Length; index++)
             {

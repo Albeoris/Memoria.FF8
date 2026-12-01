@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -168,12 +167,6 @@ public sealed partial class Ff7PcExecutableData
 {
     internal static Ff7CharacterNamingResources LoadCharacterNamingResources(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        if (pe.PEHeaders.PEHeader?.Magic != PEMagic.PE32)
-        {
-            throw new InvalidDataException("Native character naming requires the supported 32-bit image profile.");
-        }
-        return Ff7CharacterNamingResources.Read((address, count) => ReadVirtual(stream, pe, address, count));
+        return Ff7CharacterNamingResources.Read(GetNativeImage(installation).ReadVirtual);
     }
 }

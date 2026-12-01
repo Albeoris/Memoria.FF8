@@ -25,10 +25,8 @@ public sealed class Ff7BattleSystemMessages
 
     public static Ff7BattleSystemMessages Load(Ff7Installation installation)
     {
-        ArgumentNullException.ThrowIfNull(installation);
-        Ff7KernelTextResources names = Ff7KernelTextResources.Load(installation);
-        IReadOnlyList<ReadOnlyMemory<byte>> sections = KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path));
-        return Read(sections[16].Span, names.ItemNames);
+        Ff7KernelTextResources.RequireEnglish(installation);
+        return installation.KernelText.BattleSystemMessages;
     }
 
     /// <summary>Reads the original 128-entry battle system text category and its single-argument economy templates.</summary>

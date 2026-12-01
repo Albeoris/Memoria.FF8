@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using System.Text;
 
 namespace Memoria.FF7.Resources;
@@ -17,15 +16,14 @@ public sealed partial class Ff7PcExecutableData
             3 => (0x96A320u, 0x96A7B8u, 4),
             _ => throw new NotSupportedException("FFVII world texture tables require an original supported world number.")
         };
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] pointers = ReadVirtual(stream, pe, namesAddress, count * 4);
-        byte[] offsets = ReadVirtual(stream, pe, offsetsAddress, count * 4);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] pointers = image.ReadVirtual(namesAddress, count * 4);
+        byte[] offsets = image.ReadVirtual(offsetsAddress, count * 4);
         Dictionary<int, IReadOnlyList<string>> animations = new();
         if (world == 0)
         {
-            byte[] ids = ReadVirtual(stream, pe, 0x96B448, 22 * 2);
-            byte[] framePointers = ReadVirtual(stream, pe, 0x96A150, 108 * 4);
+            byte[] ids = image.ReadVirtual(0x96B448, 22 * 2);
+            byte[] framePointers = image.ReadVirtual(0x96A150, 108 * 4);
             int firstFrame = 0;
             for (int group = 0; group < 22; group++)
             {
@@ -34,7 +32,7 @@ public sealed partial class Ff7PcExecutableData
                 string[] frames = new string[frameCount];
                 for (int frame = 0; frame < frameCount; frame++)
                 {
-                    frames[frame] = ReadWorldTextureName(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(framePointers.AsSpan((firstFrame + frame) * 4)));
+                    frames[frame] = ReadWorldTextureName(image, BinaryPrimitives.ReadUInt32LittleEndian(framePointers.AsSpan((firstFrame + frame) * 4)));
                 }
                 animations.Add(textureIndex, Array.AsReadOnly(frames));
                 firstFrame += frameCount;
@@ -44,15 +42,15 @@ public sealed partial class Ff7PcExecutableData
         for (int index = 0; index < count; index++)
         {
             animations.TryGetValue(index, out IReadOnlyList<string>? frames);
-            string name = frames?[0] ?? ReadWorldTextureName(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(pointers.AsSpan(index * 4)));
+            string name = frames?[0] ?? ReadWorldTextureName(image, BinaryPrimitives.ReadUInt32LittleEndian(pointers.AsSpan(index * 4)));
             result[index] = new(name, BinaryPrimitives.ReadUInt16LittleEndian(offsets.AsSpan(index * 4)), BinaryPrimitives.ReadUInt16LittleEndian(offsets.AsSpan(index * 4 + 2)), frames);
         }
         return Array.AsReadOnly(result);
     }
 
-    private static string ReadWorldTextureName(Stream stream, PEReader pe, uint address)
+    private static string ReadWorldTextureName(Ff7PcExecutableImage image, uint address)
     {
-        byte[] bytes = ReadVirtual(stream, pe, address, 32);
+        byte[] bytes = image.ReadVirtual(address, 32);
         int terminator = Array.IndexOf(bytes, (byte)0);
         if (terminator < 1 || bytes.AsSpan(0, terminator).ContainsAnyInRange((byte)128, byte.MaxValue))
         {

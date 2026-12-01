@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using System.Text;
 using Memoria.FF7.Formats;
 
@@ -24,9 +23,8 @@ public sealed partial class Ff7PcExecutableData
 {
     internal static int[] LoadWorldTextureAnimationIds(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] source = ReadVirtual(stream, pe, 0x96B448, 44);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] source = image.ReadVirtual(0x96B448, 44);
         return Enumerable.Range(0, 22).Select(index => (int)BinaryPrimitives.ReadUInt16LittleEndian(source.AsSpan(index * 2))).ToArray();
     }
 
@@ -42,19 +40,17 @@ public sealed partial class Ff7PcExecutableData
         {
             angles[index] = BinaryPrimitives.ReadInt16LittleEndian(source.AsSpan(index * 2));
         }
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        float degrees = BitConverter.ToSingle(ReadVirtual(stream, pe, 0x7B7A60, 4));
-        double radians = BitConverter.ToDouble(ReadVirtual(stream, pe, 0x7B7AD8, 8));
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        float degrees = BitConverter.ToSingle(image.ReadVirtual(0x7B7A60, 4));
+        double radians = BitConverter.ToDouble(image.ReadVirtual(0x7B7AD8, 8));
         return new(LoadWorldCameraProfiles(installation), Array.AsReadOnly(angles), degrees, radians);
     }
 
     public static IReadOnlyList<Ff7WorldCameraProfile> LoadWorldCameraProfiles(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] pitches = ReadVirtual(stream, pe, 0x969A58, 16);
-        byte[] distances = ReadVirtual(stream, pe, 0x969A68, 16);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] pitches = image.ReadVirtual(0x969A58, 16);
+        byte[] distances = image.ReadVirtual(0x969A68, 16);
         return Array.AsReadOnly(Enumerable.Range(0, 4).Select(index => new Ff7WorldCameraProfile(BinaryPrimitives.ReadInt32LittleEndian(pitches.AsSpan(index * 4)), BinaryPrimitives.ReadInt32LittleEndian(distances.AsSpan(index * 4)))).ToArray());
     }
 
@@ -76,8 +72,7 @@ public sealed partial class Ff7PcExecutableData
         {
             throw new ArgumentOutOfRangeException(nameof(resourceArea));
         }
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
         uint address;
         if (character < 3)
         {
@@ -85,7 +80,7 @@ public sealed partial class Ff7PcExecutableData
         }
         else
         {
-            int slot = unchecked((sbyte)ReadVirtual(stream, pe, 0x96DF10u + (uint)(area * 32 + character), 1)[0]);
+            int slot = unchecked((sbyte)image.ReadVirtual(0x96DF10u + (uint)(area * 32 + character), 1)[0]);
             if (slot < 1)
             {
                 descriptor = null;
@@ -112,16 +107,16 @@ public sealed partial class Ff7PcExecutableData
             }
             address = table + (uint)((slot - 1) * 20);
         }
-        byte[] row = ReadVirtual(stream, pe, address, 20);
-        string hrc = ReadWorldPresentationName(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(row.AsSpan(4))).TrimStart('/');
+        byte[] row = image.ReadVirtual(address, 20);
+        string hrc = ReadWorldPresentationName(image, BinaryPrimitives.ReadUInt32LittleEndian(row.AsSpan(4))).TrimStart('/');
         int count = row[8];
-        byte[] pointers = ReadVirtual(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(row.AsSpan(16)), checked(count * 4));
+        byte[] pointers = image.ReadVirtual(BinaryPrimitives.ReadUInt32LittleEndian(row.AsSpan(16)), checked(count * 4));
         string[] animations = new string[count];
         for (int index = 0; index < count; index++)
         {
-            animations[index] = ReadWorldPresentationName(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(pointers.AsSpan(index * 4)));
+            animations[index] = ReadWorldPresentationName(image, BinaryPrimitives.ReadUInt32LittleEndian(pointers.AsSpan(index * 4)));
         }
-        string name = ReadWorldPresentationName(stream, pe, BinaryPrimitives.ReadUInt32LittleEndian(row));
+        string name = ReadWorldPresentationName(image, BinaryPrimitives.ReadUInt32LittleEndian(row));
         descriptor = new(hrc, BinaryPrimitives.ReadInt32LittleEndian(row.AsSpan(12)), Array.AsReadOnly(animations)) { Transparent = name.Equals("barrier", StringComparison.Ordinal) };
         int? colorRow = (world, character, tint) switch
         {
@@ -132,15 +127,15 @@ public sealed partial class Ff7PcExecutableData
         };
         if (colorRow is int paletteRow)
         {
-            byte[] color = ReadVirtual(stream, pe, 0x96DD78u + (uint)paletteRow * 8, 6);
+            byte[] color = image.ReadVirtual(0x96DD78u + (uint)paletteRow * 8, 6);
             descriptor = descriptor with { ColorOffset = (BinaryPrimitives.ReadInt16LittleEndian(color), BinaryPrimitives.ReadInt16LittleEndian(color.AsSpan(2)), BinaryPrimitives.ReadInt16LittleEndian(color.AsSpan(4))) };
         }
         return true;
     }
 
-    private static string ReadWorldPresentationName(Stream stream, PEReader pe, uint address)
+    private static string ReadWorldPresentationName(Ff7PcExecutableImage image, uint address)
     {
-        byte[] bytes = ReadVirtual(stream, pe, address, 64);
+        byte[] bytes = image.ReadVirtual(address, 64);
         int length = Array.IndexOf(bytes, (byte)0);
         if (length < 1 || bytes.AsSpan(0, length).ContainsAnyInRange((byte)128, byte.MaxValue))
         {

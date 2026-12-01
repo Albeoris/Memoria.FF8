@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Numerics;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -56,8 +55,7 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7BattlePlacementTables LoadBattlePlacement(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        return new(ReadVirtual(stream, pe, 0x7C21F0, 9 * 18), ReadVirtual(stream, pe, 0x7C2340, 9 * 12), ReadVirtual(stream, pe, 0x7C2420, 9 * 6), ReadVirtual(stream, pe, 0x7C2490, 9 * 4));
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        return new(image.ReadVirtual(0x7C21F0, 9 * 18), image.ReadVirtual(0x7C2340, 9 * 12), image.ReadVirtual(0x7C2420, 9 * 6), image.ReadVirtual(0x7C2490, 9 * 4));
     }
 }

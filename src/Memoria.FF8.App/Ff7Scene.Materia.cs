@@ -1,6 +1,4 @@
 using System.Globalization;
-using Memoria.FF7.Formats;
-using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
 
@@ -10,7 +8,6 @@ internal sealed partial class Ff7Scene
 {
     private int materiaCharacter;
     private int materiaEquippedSlot;
-    private IReadOnlyList<string>? materiaNames;
 
     private void RegisterMateriaMenus(MenuController menu)
     {
@@ -86,7 +83,6 @@ internal sealed partial class Ff7Scene
         {
             return "Empty";
         }
-        materiaNames ??= KernelTextArchive.ReadPlainStrings(KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path))[14].Span, 96);
-        return materiaNames[id];
+        return installation.KernelText.MateriaNames[id];
     }
 }

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -9,19 +8,17 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7BattleCameraMath LoadBattleCameraMath(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        return new(BitConverter.ToSingle(ReadVirtual(stream, pe, 0x7B7A60, 4)), BitConverter.ToDouble(ReadVirtual(stream, pe, 0x7B7AD8, 8)), BitConverter.ToDouble(ReadVirtual(stream, pe, 0x7B7AE0, 8)), BitConverter.ToSingle(ReadVirtual(stream, pe, 0x7B7A70, 4)));
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        return new(BitConverter.ToSingle(image.ReadVirtual(0x7B7A60, 4)), BitConverter.ToDouble(image.ReadVirtual(0x7B7AD8, 8)), BitConverter.ToDouble(image.ReadVirtual(0x7B7AE0, 8)), BitConverter.ToSingle(image.ReadVirtual(0x7B7A70, 4)));
     }
 
     public static IReadOnlyList<Ff7BattleCameraEntryScript> LoadBattleCameraEntryScripts(Ff7Installation installation)
     {
         const int count = 103;
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] positions = ReadVirtual(stream, pe, 0x9010D0, count * sizeof(uint));
-        byte[] focuses = ReadVirtual(stream, pe, 0x901270, count * sizeof(uint));
-        byte[] scripts = ReadVirtual(stream, pe, 0x9001A0, 0x9010D0 - 0x9001A0);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] positions = image.ReadVirtual(0x9010D0, count * sizeof(uint));
+        byte[] focuses = image.ReadVirtual(0x901270, count * sizeof(uint));
+        byte[] scripts = image.ReadVirtual(0x9001A0, 0x9010D0 - 0x9001A0);
         int[][] offsets = new int[2][];
         SortedSet<int> boundaries = [scripts.Length];
         for (int component = 0; component < 2; component++)

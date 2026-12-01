@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using System.Text;
 
 namespace Memoria.FF7.Resources;
@@ -71,10 +70,10 @@ public sealed class Ff7PcFieldPresentationData(Ff7NativeModelPresentation[][] fi
 
 public sealed partial class Ff7PcExecutableData
 {
-    private static Ff7PcFieldPresentationData ReadFieldPresentationData(Stream stream, PEReader pe)
+    private static Ff7PcFieldPresentationData ReadFieldPresentationData(Ff7PcExecutableImage image)
     {
-        int I32(uint address) => BinaryPrimitives.ReadInt32LittleEndian(ReadVirtual(stream, pe, address, 4));
-        byte U8(uint address) => ReadVirtual(stream, pe, address, 1)[0];
+        int I32(uint address) => BinaryPrimitives.ReadInt32LittleEndian(image.ReadVirtual(address, 4));
+        byte U8(uint address) => image.ReadVirtual(address, 1)[0];
         if (I32(0x60EED7) != 1200 || I32(0x60EEE6) != 208 || U8(0x60F018) != 18)
         {
             throw new InvalidDataException("The native field presentation initializer dimensions are unsupported.");
@@ -83,7 +82,7 @@ public sealed partial class Ff7PcExecutableData
         int slots = U8(0x60F018);
         float NearLiteral(uint instruction)
         {
-            byte[] code = ReadVirtual(stream, pe, instruction, 10);
+            byte[] code = image.ReadVirtual(instruction, 10);
             if (code[0] != 0xC7 || ((code[1] & 0xF8) != 0x80 || (code[1] & 7) > 2) || BinaryPrimitives.ReadUInt32LittleEndian(code.AsSpan(2)) != 0xCC2284)
             {
                 throw new InvalidDataException("The native field near-plane initializer store is unsupported.");
@@ -130,7 +129,7 @@ public sealed partial class Ff7PcExecutableData
         void Store(uint fieldOperand, uint instruction, int axis, bool all = false)
         {
             int field = I32(fieldOperand);
-            byte[] code = ReadVirtual(stream, pe, instruction, 11);
+            byte[] code = image.ReadVirtual(instruction, 11);
             bool indexed = code[0] == 0xC7 && code[1] == 0x84;
             bool mask = code[0] == 0xC6;
             if ((uint)field >= count || code[0] is not (0xC7 or 0xC6) || indexed != all)
@@ -191,7 +190,7 @@ public sealed partial class Ff7PcExecutableData
         Store(0x60F42F, 0x60F459, 1, true);
         string Text(uint address)
         {
-            byte[] bytes = ReadVirtual(stream, pe, address, 64);
+            byte[] bytes = image.ReadVirtual(address, 64);
             int end = Array.IndexOf(bytes, (byte)0);
             if (end <= 0 || bytes.AsSpan(0, end).ContainsAnyInRange((byte)128, byte.MaxValue))
             {
@@ -215,7 +214,7 @@ public sealed partial class Ff7PcExecutableData
         }
         void RequirePartyFilterCode(uint address, params byte[] expected)
         {
-            if (!ReadVirtual(stream, pe, address, expected.Length).AsSpan().SequenceEqual(expected))
+            if (!image.ReadVirtual(address, expected.Length).AsSpan().SequenceEqual(expected))
             {
                 throw new InvalidDataException("The native party presentation publication contract is unsupported.");
             }
@@ -238,7 +237,7 @@ public sealed partial class Ff7PcExecutableData
             throw new InvalidDataException("The native party presentation field or allocated-slot bounds are unsupported.");
         }
         Dictionary<int, Ff7NativePartyPresentationFilter> partyFilters = new() { [partyField] = new(lastPartySlot) };
-        short[] modelScales = Enumerable.Range(0, count).Select(field => BinaryPrimitives.ReadInt16LittleEndian(ReadVirtual(stream, pe, 0x906C68 + checked((uint)field * 4), 2))).ToArray();
+        short[] modelScales = Enumerable.Range(0, count).Select(field => BinaryPrimitives.ReadInt16LittleEndian(image.ReadVirtual(0x906C68 + checked((uint)field * 4), 2))).ToArray();
         return new(fields, new System.Collections.ObjectModel.ReadOnlyDictionary<string, int>(roles), Array.AsReadOnly(eyes), Array.AsReadOnly(nearPlanes), new System.Collections.ObjectModel.ReadOnlyDictionary<int, Ff7NativePartyPresentationFilter>(partyFilters)) { ModelScales = Array.AsReadOnly(modelScales) };
     }
 }

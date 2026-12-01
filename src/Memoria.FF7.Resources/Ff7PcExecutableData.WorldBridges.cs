@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -7,9 +6,8 @@ public sealed partial class Ff7PcExecutableData
 {
     public static IReadOnlyList<Ff7WorldBridgeDefinition> LoadWorldBridges(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] bytes = ReadVirtual(stream, pe, 0x969CA8, 3 * 20);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] bytes = image.ReadVirtual(0x969CA8, 3 * 20);
         (int X, int Z)[] chunks = [(5, 18), (4, 17), (4, 14)];
         List<Ff7WorldBridgeDefinition> result = [];
         for (int index = 0; index < chunks.Length; index++)

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -9,10 +8,9 @@ public sealed partial class Ff7PcExecutableData
     {
         const int patternCount = 8;
         const int rowSize = 8 * sizeof(short);
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] selectors = ReadVirtual(stream, pe, 0x424AE6, patternCount);
-        byte[] table = ReadVirtual(stream, pe, 0x7C1178, patternCount * rowSize);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] selectors = image.ReadVirtual(0x424AE6, patternCount);
+        byte[] table = image.ReadVirtual(0x7C1178, patternCount * rowSize);
         short[][] patterns = new short[patternCount][];
         for (int pattern = 0; pattern < patterns.Length; pattern++)
         {

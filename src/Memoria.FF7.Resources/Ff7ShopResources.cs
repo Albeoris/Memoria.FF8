@@ -51,13 +51,13 @@ public sealed class Ff7ShopResources
                 restrictions[first + index] = BinaryPrimitives.ReadUInt16LittleEndian(kernel[section].Data.Span.Slice(index * stride + offset));
             }
         }
-        IReadOnlyList<ReadOnlyMemory<byte>> text = KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path));
+        Ff7KernelTextCatalog text = installation.KernelText;
         byte[] materiaFlags = new byte[96];
         for (int id = 0; id < materiaFlags.Length; id++)
         {
             materiaFlags[id] = (byte)((native.MateriaClasses[kernel[8].Data.Span[id * 20 + 13] & 15] == 10 ? 1 : 0) | (id == 44 ? 2 : 0));
         }
-        return new(native.Definitions, native.Prices, restrictions, Ff7KernelTextResources.Load(installation), KernelTextArchive.ReadPlainStrings(text[14].Span, 96), KernelTextArchive.ReadPlainStrings(text[6].Span, 96), materiaFlags);
+        return new(native.Definitions, native.Prices, restrictions, Ff7KernelTextResources.Load(installation), text.MateriaNames, text.MateriaDescriptions, materiaFlags);
     }
 
     public Ff7ShopDefinition Get(int shopId)

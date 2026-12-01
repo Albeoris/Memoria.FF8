@@ -1,4 +1,3 @@
-using System.Reflection.PortableExecutable;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
@@ -7,17 +6,15 @@ public sealed partial class Ff7PcExecutableData
 {
     public static IReadOnlyList<byte> LoadBeatRushReel(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        return Array.AsReadOnly(ReadVirtual(stream, pe, 0x91EAD0, 16));
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        return Array.AsReadOnly(image.ReadVirtual(0x91EAD0, 16));
     }
 
     public static IReadOnlyList<Ff7BattleAttack> LoadBattleLimits(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
         const int limitCount = 0x38;
-        byte[] records = ReadVirtual(stream, pe, 0x91F6D4, limitCount * Ff7BattleAttack.RecordSize);
+        byte[] records = image.ReadVirtual(0x91F6D4, limitCount * Ff7BattleAttack.RecordSize);
         Ff7BattleAttack[] attacks = new Ff7BattleAttack[limitCount];
         for (int index = 0; index < attacks.Length; index++)
         {

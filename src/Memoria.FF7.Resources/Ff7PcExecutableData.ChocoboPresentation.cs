@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using System.Text;
 
 namespace Memoria.FF7.Resources;
@@ -15,8 +14,7 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7ChocoboPresentationData LoadChocoboPresentationData(Ff7Installation installation, bool shortCourse)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
         int[] spriteMap = ReadIntegers(shortCourse ? 0x970350u : 0x96FF50u, shortCourse ? 90 : 255);
         int[] texturePointers = ReadIntegers(shortCourse ? 0x96FCF0u : 0x96FEC0u, shortCourse ? 7 : 36);
         string[] textures = texturePointers.Select(pointer => Path.ChangeExtension(ReadName(unchecked((uint)pointer)), ".tex")).ToArray();
@@ -34,7 +32,7 @@ public sealed partial class Ff7PcExecutableData
             models[index] = new(hrc, Array.AsReadOnly(clips), modelMap[index * 2 + 1] == 1, shortCourse && index is 0x11 or 0x13 or 0x16 or 0x1F) { StoryCharacter = modelMap[index * 2] switch { 2 => 0, 37 => 8, 38 => 2, _ => -1 } };
         }
         int sceneryCount = shortCourse ? 19 : 15;
-        byte[] sceneryBytes = ReadVirtual(stream, pe, shortCourse ? 0x972B68u : 0x972A78u, sceneryCount * 16);
+        byte[] sceneryBytes = image.ReadVirtual(shortCourse ? 0x972B68u : 0x972A78u, sceneryCount * 16);
         Ff7ChocoboSceneryDescriptor[] scenery = new Ff7ChocoboSceneryDescriptor[sceneryCount];
         for (int index = 0; index < scenery.Length; index++)
         {
@@ -45,7 +43,7 @@ public sealed partial class Ff7PcExecutableData
 
         int[] ReadIntegers(uint address, int count)
         {
-            byte[] bytes = ReadVirtual(stream, pe, address, checked(count * 4));
+            byte[] bytes = image.ReadVirtual(address, checked(count * 4));
             int[] values = new int[count];
             for (int index = 0; index < count; index++)
             {
@@ -56,7 +54,7 @@ public sealed partial class Ff7PcExecutableData
 
         string ReadName(uint address)
         {
-            byte[] bytes = ReadVirtual(stream, pe, address, 256);
+            byte[] bytes = image.ReadVirtual(address, 256);
             int terminator = Array.IndexOf(bytes, (byte)0);
             if (terminator < 1)
             {

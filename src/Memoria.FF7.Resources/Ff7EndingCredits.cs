@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 using Memoria.FF7.Formats;
 
 namespace Memoria.FF7.Resources;
@@ -129,10 +128,9 @@ public sealed partial class Ff7PcExecutableData
 {
     internal static int[] ReadEndingCreditGlyphWidths(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
         int[] widths = new int[48];
-        ReadOnlySpan<byte> data = ReadVirtual(stream, pe, 0x99C5F0, widths.Length * sizeof(int));
+        ReadOnlySpan<byte> data = image.ReadVirtual(0x99C5F0, widths.Length * sizeof(int));
         for (int glyph = 0; glyph < widths.Length; glyph++)
         {
             widths[glyph] = BinaryPrimitives.ReadInt32LittleEndian(data[(glyph * sizeof(int))..]);

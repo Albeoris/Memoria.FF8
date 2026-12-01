@@ -1,4 +1,3 @@
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -14,8 +13,7 @@ public sealed partial class Ff7PcExecutableData
             12 => 0x96D5B0,
             _ => throw new ArgumentOutOfRangeException(nameof(area))
         };
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        return Array.AsReadOnly(ReadVirtual(stream, pe, address, 8));
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        return Array.AsReadOnly(image.ReadVirtual(address, 8));
     }
 }

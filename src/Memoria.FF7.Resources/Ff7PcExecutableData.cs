@@ -1,6 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace Memoria.FF7.Resources;
@@ -80,15 +78,9 @@ public sealed partial class Ff7PcExecutableData
 
     public static Ff7PcExecutableData Load(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        PEHeader header = pe.PEHeaders.PEHeader ?? throw new InvalidDataException("FF7 native execution data has no PE header.");
-        if (header.Magic != PEMagic.PE32)
-        {
-            throw new InvalidDataException("FF7 native execution data is not the supported 32-bit profile.");
-        }
-        byte[] directions = ReadVirtual(stream, pe, 0x908E30, 1024);
-        byte[] arc = ReadVirtual(stream, pe, 0x9067C0, 258);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] directions = image.ReadVirtual(0x908E30, 1024);
+        byte[] arc = image.ReadVirtual(0x9067C0, 258);
         short[] sinCos = new short[512];
         ushort[] angles = new ushort[129];
         for (int i = 0; i < sinCos.Length; i++)
@@ -109,7 +101,7 @@ public sealed partial class Ff7PcExecutableData
         }
         (string[] Videos, string[] Cameras) ReadMovies(uint video, uint camera, int count)
         {
-            return (ReadMovieNames(stream, pe, video, count, ".avi"), ReadMovieNames(stream, pe, camera, count, ".cam"));
+            return (ReadMovieNames(image, video, count, ".avi"), ReadMovieNames(image, camera, count, ".cam"));
         }
 
         var commonMovies = ReadMovies(0x7BAE80, 0x7BB028, 20);
@@ -119,12 +111,12 @@ public sealed partial class Ff7PcExecutableData
             ReadMovies(0x7BAF58, 0x7BB100, 41),
             ReadMovies(0x7BB000, 0x7BB1A8, 10)
         ];
-        byte[] musicPointers = ReadVirtual(stream, pe, 0x9684C8, 99 * 4);
+        byte[] musicPointers = image.ReadVirtual(0x9684C8, 99 * 4);
         string[] musicNames = new string[99];
         for (int index = 0; index < musicNames.Length; index++)
         {
             uint address = BinaryPrimitives.ReadUInt32LittleEndian(musicPointers.AsSpan(index * 4));
-            byte[] name = ReadVirtual(stream, pe, address, 32);
+            byte[] name = image.ReadVirtual(address, 32);
             int terminator = Array.IndexOf(name, (byte)0);
             if (terminator < 1 || name.AsSpan(0, terminator).ContainsAnyInRange((byte)128, byte.MaxValue))
             {
@@ -137,7 +129,7 @@ public sealed partial class Ff7PcExecutableData
             }
             musicNames[index] = music;
         }
-        byte[] nativePan = ReadVirtual(stream, pe, 0x967860, 128 * 4);
+        byte[] nativePan = image.ReadVirtual(0x967860, 128 * 4);
         int[] soundPan = new int[128];
         for (int index = 0; index < soundPan.Length; index++)
         {
@@ -147,7 +139,7 @@ public sealed partial class Ff7PcExecutableData
                 throw new InvalidDataException("FF7 native sound panning exceeds the device range.");
             }
         }
-        byte[] nativeVolume = ReadVirtual(stream, pe, 0x967660, 128 * 4);
+        byte[] nativeVolume = image.ReadVirtual(0x967660, 128 * 4);
         int[] soundVolume = new int[128];
         for (int index = 0; index < soundVolume.Length; index++)
         {
@@ -161,46 +153,27 @@ public sealed partial class Ff7PcExecutableData
         {
             throw new InvalidDataException("FF7 native sound volume endpoints are invalid.");
         }
-        byte[] materiaIndices = ReadVirtual(stream, pe, 0x91ABF8, 16);
-        byte[] materiaClasses = ReadVirtual(stream, pe, 0x91ABF0, materiaIndices.Max() + 1);
+        byte[] materiaIndices = image.ReadVirtual(0x91ABF8, 16);
+        byte[] materiaClasses = image.ReadVirtual(0x91ABF0, materiaIndices.Max() + 1);
         byte[] resolvedMateriaClasses = materiaIndices.Select(index => materiaClasses[index]).ToArray();
-        byte[] nativeStatModifiers = ReadVirtual(stream, pe, 0x8FEEC8, 17 * 16);
+        byte[] nativeStatModifiers = image.ReadVirtual(0x8FEEC8, 17 * 16);
         short[] materiaStatModifiers = new short[17 * 8];
         for (int index = 0; index < materiaStatModifiers.Length; index++)
         {
             materiaStatModifiers[index] = BinaryPrimitives.ReadInt16LittleEndian(nativeStatModifiers.AsSpan(index * 2));
         }
-        byte[] fieldEntryFadeAlpha = ReadVirtual(stream, pe, 0x906A78, 257);
+        byte[] fieldEntryFadeAlpha = image.ReadVirtual(0x906A78, 257);
         if (fieldEntryFadeAlpha[0] != 0 || fieldEntryFadeAlpha[256] != 255 || fieldEntryFadeAlpha.Zip(fieldEntryFadeAlpha.Skip(1)).Any(pair => pair.First > pair.Second))
         {
             throw new InvalidDataException("FF7 native field-entry fade alpha table has invalid endpoints or ordering.");
         }
-        return new Ff7PcExecutableData(sinCos, angles, commonMovies, discMovies, musicNames, ReadVirtual(stream, pe, 0x9059A0, 256), ReadVirtual(stream, pe, 0x905E50, 1)[0], soundPan, soundVolume, resolvedMateriaClasses, materiaStatModifiers, ReadVirtual(stream, pe, 0x905920, 256), ReadFieldPresentationData(stream, pe), fieldEntryFadeAlpha) { NativeMateriaRequirementGroups = ReadMateriaRequirementGroups(stream, pe) };
+        return new Ff7PcExecutableData(sinCos, angles, commonMovies, discMovies, musicNames, image.ReadVirtual(0x9059A0, 256), image.ReadVirtual(0x905E50, 1)[0], soundPan, soundVolume, resolvedMateriaClasses, materiaStatModifiers, image.ReadVirtual(0x905920, 256), ReadFieldPresentationData(image), fieldEntryFadeAlpha) { NativeMateriaRequirementGroups = ReadMateriaRequirementGroups(image) };
     }
 
-    private static FileStream OpenSupportedImage(Ff7Installation installation)
+    private static Ff7PcExecutableImage GetNativeImage(Ff7Installation installation)
     {
         ArgumentNullException.ThrowIfNull(installation);
-        string path = Path.Combine(installation.RootDirectory, "ff7", "resources", "ff7_1.02", "ff7_en");
-        if (!File.Exists(path))
-        {
-            throw new InvalidDataException("The selected FF7 installation has no supported native execution-data profile.");
-        }
-        FileStream stream = File.OpenRead(path);
-        try
-        {
-            if (stream.Length > 64 * 1024 * 1024 || !Convert.ToHexString(SHA256.HashData(stream)).Equals(SupportedSha256, StringComparison.Ordinal))
-            {
-                throw new InvalidDataException("The installed FF7 native execution-data content hash is unsupported.");
-            }
-            stream.Position = 0;
-            return stream;
-        }
-        catch
-        {
-            stream.Dispose();
-            throw;
-        }
+        return installation.PcExecutableImage;
     }
 
     internal (string Video, string? Camera) ReadMovie(int movieId, int disc)
@@ -220,14 +193,14 @@ public sealed partial class Ff7PcExecutableData
         return (table.Videos[index], withoutCamera ? null : table.Cameras[index]);
     }
 
-    private static string[] ReadMovieNames(Stream stream, PEReader pe, uint tableAddress, int count, string extension)
+    private static string[] ReadMovieNames(Ff7PcExecutableImage image, uint tableAddress, int count, string extension)
     {
-        byte[] pointers = ReadVirtual(stream, pe, tableAddress, count * 4);
+        byte[] pointers = image.ReadVirtual(tableAddress, count * 4);
         string[] movies = new string[count];
         for (int index = 0; index < movies.Length; index++)
         {
             uint address = BinaryPrimitives.ReadUInt32LittleEndian(pointers.AsSpan(index * 4));
-            byte[] name = ReadVirtual(stream, pe, address, 64);
+            byte[] name = image.ReadVirtual(address, 64);
             int terminator = Array.IndexOf(name, (byte)0);
             if (terminator < 1 || name.AsSpan(0, terminator).ContainsAnyInRange((byte)128, byte.MaxValue))
             {
@@ -241,29 +214,5 @@ public sealed partial class Ff7PcExecutableData
             movies[index] = movie;
         }
         return movies;
-    }
-
-    private static byte[] ReadVirtual(Stream stream, PEReader pe, uint address, int count)
-    {
-        PEHeader header = pe.PEHeaders.PEHeader!;
-        long rva = address - (long)header.ImageBase;
-        foreach (SectionHeader section in pe.PEHeaders.SectionHeaders)
-        {
-            long relative = rva - section.VirtualAddress;
-            if (relative < 0 || relative + count > section.SizeOfRawData)
-            {
-                continue;
-            }
-            long offset = section.PointerToRawData + relative;
-            if (offset < 0 || offset + count > stream.Length)
-            {
-                break;
-            }
-            stream.Position = offset;
-            byte[] data = new byte[count];
-            stream.ReadExactly(data);
-            return data;
-        }
-        throw new InvalidDataException("FF7 native execution table is outside its PE section data.");
     }
 }

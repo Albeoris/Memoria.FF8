@@ -21,7 +21,6 @@ internal sealed partial class Ff7Scene
     private Ff7BattleRenderer? battleRenderer;
     private CrossoverArenaSurfaceCapture? arenaSurfaceCapture;
     private Ff7BattleSession? presentedBattle;
-    private IReadOnlyList<string>? battleSpellNames;
     private BattleMenuView? battleMenuView;
     private Ff7BattleCommandOption? selectedBattleCommand;
     private DeferredBattleConfirmation? deferredBattleConfirmation;
@@ -596,8 +595,7 @@ internal sealed partial class Ff7Scene
 
     private string BattleSpellName(int spell)
     {
-        battleSpellNames ??= KernelTextArchive.ReadPlainStrings(KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path))[9].Span, 128);
-        return battleSpellNames[spell];
+        return installation.KernelText.SpellNames[spell];
     }
 
     private static string BattleLimitName(int limit)

@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Reflection.PortableExecutable;
 
 namespace Memoria.FF7.Resources;
 
@@ -33,9 +32,8 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7SnowboardObjectData LoadSnowboardObjectData(Ff7Installation installation)
     {
-        using FileStream stream = OpenSupportedImage(installation);
-        using PEReader pe = new(stream, PEStreamOptions.LeaveOpen);
-        byte[] table = ReadVirtual(stream, pe, 0x9661B0, 601 * 4);
+        Ff7PcExecutableImage image = GetNativeImage(installation);
+        byte[] table = image.ReadVirtual(0x9661B0, 601 * 4);
         Ff7SnowboardObjectProducer[] producers = new Ff7SnowboardObjectProducer[604];
         for (int index = 0; index < producers.Length; index++)
         {
@@ -47,7 +45,7 @@ public sealed partial class Ff7PcExecutableData
             uint callback = BinaryPrimitives.ReadUInt32LittleEndian(table.AsSpan(index * 4));
             producers[index] = callback == 0 ? Empty(Ff7SnowboardObjectProducerKind.None) : Decode(callback, index);
         }
-        byte[] scores = ReadVirtual(stream, pe, 0x964F70, 10);
+        byte[] scores = image.ReadVirtual(0x964F70, 10);
         short[] values = new short[5];
         for (int index = 0; index < values.Length; index++)
         {
@@ -57,10 +55,10 @@ public sealed partial class Ff7PcExecutableData
 
         Ff7SnowboardObjectProducer Decode(uint address, int logicalDistance)
         {
-            byte[] code = ReadVirtual(stream, pe, address, 512);
+            byte[] code = image.ReadVirtual(address, 512);
             if (address is 0x73FEEF or 0x73FF73)
             {
-                byte[] rawThresholds = ReadVirtual(stream, pe, 0x965EA8, 24);
+                byte[] rawThresholds = image.ReadVirtual(0x965EA8, 24);
                 short[] thresholds = new short[12];
                 for (int index = 0; index < thresholds.Length; index++)
                 {
@@ -100,8 +98,8 @@ public sealed partial class Ff7PcExecutableData
             }
             if (address is 0x73E4E7 or 0x73E659 or 0x73E689 or 0x73E6B9 or 0x73E6E9 or 0x73E719 or 0x73E749)
             {
-                byte[] offsets = ReadVirtual(stream, pe, 0x965468u + ((uint)logicalDistance & 3) * 24, 24);
-                byte[] jitters = ReadVirtual(stream, pe, 0x9654C8, 8);
+                byte[] offsets = image.ReadVirtual(0x965468u + ((uint)logicalDistance & 3) * 24, 24);
+                byte[] jitters = image.ReadVirtual(0x9654C8, 8);
                 List<Ff7SnowboardObjectProducer> group = [];
                 if (address != 0x73E4E7)
                 {
@@ -203,7 +201,7 @@ public sealed partial class Ff7PcExecutableData
                         return Empty(Ff7SnowboardObjectProducerKind.Unsupported);
                     }
                     int displacement = (variant & 1) == 0 ? 192 << 12 : -192 << 12;
-                    byte[] velocity = ReadVirtual(stream, pe, 0x965140u + (uint)variant * 2, 2);
+                    byte[] velocity = image.ReadVirtual(0x965140u + (uint)variant * 2, 2);
                     int horizontal = BinaryPrimitives.ReadInt16LittleEndian(velocity) << 12;
                     Ff7SnowboardBounceInitialization bounce = new(unchecked(producer.X + displacement), unchecked(producer.Y - 0x400000), unchecked(producer.Z + displacement), unchecked(producer.Y - 0x80000), horizontal, (short)((variant & 2) == 0 ? 144 : 104));
                     producer = producer with { X = 0, Y = 0, Z = 0, Bounce = bounce };
@@ -215,11 +213,11 @@ public sealed partial class Ff7PcExecutableData
 
         Ff7SnowboardObjectProducer Read(Ff7SnowboardObjectProducerKind kind, uint templateAddress, uint position, short heading, short variant)
         {
-            byte[] xyz = ReadVirtual(stream, pe, position, 12);
-            byte[] template = ReadVirtual(stream, pe, templateAddress, 72);
+            byte[] xyz = image.ReadVirtual(position, 12);
+            byte[] template = image.ReadVirtual(templateAddress, 72);
             if (kind == Ff7SnowboardObjectProducerKind.StaticDecoration)
             {
-                byte[] model = ReadVirtual(stream, pe, 0x965220, 2);
+                byte[] model = image.ReadVirtual(0x965220, 2);
                 model.CopyTo(template, 0);
             }
             return new(kind, template, BinaryPrimitives.ReadInt32LittleEndian(xyz), BinaryPrimitives.ReadInt32LittleEndian(xyz.AsSpan(4)), BinaryPrimitives.ReadInt32LittleEndian(xyz.AsSpan(8)), heading, variant);

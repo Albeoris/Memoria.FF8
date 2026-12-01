@@ -10,7 +10,6 @@ internal sealed partial class Ff7Scene
 {
     private int pendingNativeLimitLevel;
     private IReadOnlyList<KernelSection>? nativeMenuLimitKernel;
-    private IReadOnlyList<string>? nativeMenuLimitNames;
 
     private void RegisterNativeLimitMenu(MenuController menu)
     {
@@ -57,7 +56,7 @@ internal sealed partial class Ff7Scene
     {
         Ff7CharacterState character = Session!.Progress.Characters.Single(candidate => candidate.Id == selectedNativeMenuCharacter);
         nativeMenuLimitKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        IReadOnlyList<string> names = nativeMenuLimitNames ??= KernelTextArchive.ReadPlainStrings(KernelTextArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel2).Path))[9].Span, 0xB8);
+        IReadOnlyList<string> names = installation.KernelText.LimitAbilityNames;
 
         List<MenuEntry> entries = new(4);
         for (int level = 1; level <= 4; level++)
