@@ -45,8 +45,9 @@ public sealed class LocalizationHostReloadTests(ITestOutputHelper output) : IDis
         File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nname=Host acceptance\nenabled=1\n");
         File.WriteAllText(Path.Combine(mods, "localization-stack.json"), JsonSerializer.Serialize(new[] { "Memoria/HostAcceptance" }));
 
-        using GameResourceHost host = new(game!, Path.Combine(root, "application"), watch: true, modsDirectory: mods);
+        using GameResourceHost host = new(game!, Path.Combine(root, "application"), watch: true, modLocations: new(mods, [mods], mods, mods));
         PumpUntil(host, () => host.CommittedLocalizations is not null, "initial activation");
+        Assert.Equal("Memoria/HostAcceptance", Assert.Single(host.Mods.Catalog.Packages).Id);
         Assert.Equal("Initial translation", host.Resources.Localize(TargetKey, "Original presentation"));
         Assert.Single(host.Resources.Localization.Values);
         Assert.Equal(SourceRows + 1, Assert.Single(host.CommittedLocalizations!.Layers, layer => layer.PackageId == "Memoria/HostAcceptance").Project.Entries.Count);
