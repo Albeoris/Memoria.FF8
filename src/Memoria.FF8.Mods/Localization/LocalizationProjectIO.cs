@@ -426,7 +426,7 @@ public static partial class LocalizationProjectIO
         {
             throw new InvalidDataException("Localization manifest collections and payload declarations cannot be null.");
         }
-        if (manifest.SchemaVersion is not (1 or 2) || manifest.PayloadKind != "localization")
+        if (manifest.SchemaVersion is not (1 or 2 or 3) || manifest.PayloadKind != "localization")
         {
             throw new InvalidDataException("Unsupported localization manifest schema or payload kind.");
         }
@@ -446,9 +446,13 @@ public static partial class LocalizationProjectIO
         {
             throw new InvalidDataException("Ambiguous localization role columns.");
         }
-        if (manifest.PlayerExport && (manifest.SchemaVersion != 2 || manifest.SourceEdition is null || manifest.BaseProjectId is not null || manifest.ExtensionsPath is not null || manifest.Artwork.Count != 0 || manifest.Format != "json"))
+        if (manifest.PlayerExport && (manifest.SchemaVersion < 2 || manifest.SourceEdition is null || manifest.BaseProjectId is not null || manifest.ExtensionsPath is not null || manifest.Artwork.Count != 0 || manifest.Format != "json"))
         {
             throw new InvalidDataException("Player localization requires a standalone JSON project without artwork or authoring metadata.");
+        }
+        if (manifest.SchemaVersion == 3 && (!manifest.PlayerExport || manifest.Layout != "split" || manifest.ReferenceLanguages.Count != 0))
+        {
+            throw new InvalidDataException("Compact localization requires a split player export without reference columns.");
         }
         if (manifest.Format is not ("json" or "xlsx") || manifest.Layout is not ("single" or "split"))
         {
@@ -472,13 +476,18 @@ public static partial class LocalizationProjectIO
             {
                 throw new InvalidDataException("Split payload ownership must be declared.");
             }
+            if (manifest.SchemaVersion == 3)
+            {
+                SafeStem(payload.Category!);
+                SafeStem(payload.File!);
+            }
             if (manifest.Layout == "split" && payload.Path != "Localization/" + payload.Category + "/" + payload.File + "." + manifest.Format)
             {
                 throw new InvalidDataException("Split payload paths must use the declared category/file identity.");
             }
             yield return payload;
         }
-        if (manifest.Layout != "split")
+        if (manifest.Layout != "split" || manifest.SchemaVersion == 3)
         {
             yield break;
         }

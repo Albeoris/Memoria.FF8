@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Resources.Localization;
 
 namespace Memoria.FF8.Mods.Localization;
@@ -9,6 +10,10 @@ internal static class LocalizationProjectJson
     {
         using JsonDocument document = LocalizationProjectIO.ParseJson(bytes);
         RequireObject(document.RootElement, "payload");
+        if (manifest.SchemaVersion == 3)
+        {
+            return ReadCompactPlayer(document.RootElement, payload);
+        }
         List<LocalizationRecord> result = [];
         foreach (JsonProperty category in document.RootElement.EnumerateObject())
         {
@@ -74,6 +79,50 @@ internal static class LocalizationProjectJson
             }
         }
         return result;
+    }
+
+    private static IReadOnlyList<LocalizationRecord> ReadCompactPlayer(JsonElement document, LocalizationPayload payload)
+    {
+        Dictionary<string, (string? BaseTarget, Dictionary<string, string>? EditionTargets)> entries = new(StringComparer.Ordinal);
+        foreach (JsonProperty property in document.EnumerateObject())
+        {
+            string? target = property.Value.ValueKind == JsonValueKind.String ? property.Value.GetString() : null;
+            if (target is null || target.Contains('\0'))
+            {
+                throw new InvalidDataException($"{payload.Path}: translation for {property.Name} must be a string without NUL.");
+            }
+            int separator = property.Name.IndexOf(':');
+            string key = separator < 0 ? property.Name : property.Name[..separator];
+            var entry = entries.GetValueOrDefault(key);
+            if (separator < 0)
+            {
+                entry.BaseTarget = target;
+            }
+            else
+            {
+                string profile = property.Name[(separator + 1)..] switch
+                {
+                    "classic" => nameof(GameDataEdition.Classic) + ":en",
+                    "remastered" => nameof(GameDataEdition.Remastered) + ":en",
+                    _ => throw new InvalidDataException($"{payload.Path}: invalid edition suffix on compact localization key {property.Name}.")
+                };
+                entry.EditionTargets ??= new(StringComparer.Ordinal);
+                entry.EditionTargets.Add(profile, target);
+            }
+            entries[key] = entry;
+        }
+        return entries.Select(pair => new LocalizationRecord
+        {
+            Category = payload.Category!,
+            File = payload.File!,
+            Key = pair.Key,
+            SourcePresent = false,
+            Target = pair.Value.BaseTarget,
+            TargetPresent = pair.Value.BaseTarget is not null,
+            ExtensionData = pair.Value.EditionTargets is { } targets
+                ? new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [LocalizationNativeEdition.TargetsMember] = JsonSerializer.SerializeToElement(targets) }
+                : new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        }).ToArray();
     }
 
     public static byte[] Write(IReadOnlyList<LocalizationRecord> rows, LocalizationManifest manifest)

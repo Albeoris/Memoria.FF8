@@ -116,6 +116,24 @@ dotnet run --project tools/Memoria.FF8.Localization -c Release -- export-player 
 
 The player export writes UTF-8 JSON split by category and logical file. It retains Targets, edition overrides, native identities, binding fingerprints and authored choice maps. The engine reconstructs native bindings from the installed resources. A player row can omit both `Source Text SHA256` and `sourceContext` to bind by its canonical key in the selected compatible edition without source text or resource fingerprint checks. Keep any authored choice map and edition overrides. Add a package descriptor, attribution and any separately cleared distribution assets before publishing. Original and reference text, artwork, movie files and local settings stay in the authoring project. Make translation edits in that project and regenerate the player files.
 
+### Compact player packages
+
+Schema 3 uses a standalone player manifest with `schemaVersion` set to `3`, `playerExport` set to `true`, `format` set to `"json"`, `layout` set to `"split"`, and an empty `referenceLanguages` object. Declare the original English game edition and each compatible variant in the manifest. Each entry in `payloads` declares a `category`, a `file`, and the corresponding `Localization/<category>/<file>.json` path. The engine reads the declared payloads.
+
+Each payload is a flat JSON object. Use canonical native keys as properties and translated strings as values. For example, `Localization/Items/items.json` can contain:
+
+```json
+{
+  "$en_items_0000": "Healing potion",
+  "$en_items_0000:classic": "Potion",
+  "$en_items_0001:remastered": "Greater potion"
+}
+```
+
+An edition suffix applies only to that edition. When the suffix is absent for the selected edition, the engine uses the unsuffixed value if present. A missing target or an empty string leaves the key untranslated in that package. Use `"{Empty}"` to explicitly display an empty string where the native message contract allows it.
+
+The engine binds compact targets to canonical keys and call sites from the installed compatible edition. Preserve field controls and choice operands in target strings. Use schema 2 player exports for translations that require authored choice line maps or native fingerprints. Edit compact payloads in a UTF-8 text editor and use the `validate` command above to check their structure. The authoring and review commands continue to write their existing formats.
+
 ### Add reading columns and review a Russian translation
 
 Run the localization CLI from the product directory. Set the variables below to the existing mod root, the two installed game roots and a directory for private reports outside the mod.

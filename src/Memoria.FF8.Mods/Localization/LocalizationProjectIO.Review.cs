@@ -46,6 +46,10 @@ public static partial class LocalizationProjectIO
         Dictionary<string, byte[]> originals = new(StringComparer.OrdinalIgnoreCase);
         LocalizationProject project = ReadOnce(root, false, null, validateTargetText: false, originals);
         RequireReviewJson(project.Manifest);
+        if (project.Manifest.SchemaVersion == 3)
+        {
+            throw new InvalidDataException("Translation review updates require an authoring or schema 2 JSON project. Edit compact player payloads directly.");
+        }
         LocalizationPayload[] payloads = DiscoverPayloads(root, project.Manifest).ToArray();
         LocalizationProject updated = transform(project);
         if (updated.Entries.Count != project.Entries.Count || updated.Entries.Zip(project.Entries).Any(pair => Identity(pair.First) != Identity(pair.Second)))
