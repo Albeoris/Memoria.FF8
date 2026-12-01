@@ -116,10 +116,8 @@ public sealed class NativeMenuArtwork
         PixelImage[] characters = Enumerable.Range(0, CharacterCount).Select(id => DecodePortrait(characterAtlases, faces, id, resources)).ToArray();
         PixelImage[] guardianForces = Enumerable.Range(0, GuardianForceCount).Select(id => DecodePortrait(guardianForceAtlases, faces, 32 + id, resources)).ToArray();
         byte[] iconTexture = resources.Read(new ResourceKey("menu/icon.tex"));
-        NativeMenuArtworkDataReader.ValidateTexture(new ResourceKey("menu/icon.tex"), iconTexture);
-        TexFile texture = TexFile.Read(iconTexture);
-        PixelImage[] originals = Enumerable.Range(0, texture.Palettes.Count).Select(texture.Decode).ToArray();
-        PixelImage[] palettes = Enumerable.Range(0, texture.Palettes.Count).Select(palette => NativeArtworkTexture.Resolve(provider, new ResourceKey("menu/icon.tex"), originals[palette], palette, resources: resources)).ToArray();
+        PixelImage[] originals = NativeMenuArtworkDataReader.DecodeIconPalettes(TexFile.Read(iconTexture));
+        PixelImage[] palettes = Enumerable.Range(0, originals.Length).Select(palette => NativeArtworkTexture.Resolve(provider, new ResourceKey("menu/icon.tex"), originals[palette], palette, resources: resources)).ToArray();
         PixelImage angelo = DecodePortrait(characterAtlases, faces, 15, resources);
         PixelImage chocobo = DecodePortrait(characterAtlases, faces, 14, resources);
         PixelImage griever = DecodePortrait(characterAtlases, faces, 12, resources);

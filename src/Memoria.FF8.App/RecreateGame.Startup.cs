@@ -12,7 +12,9 @@ internal sealed partial class RecreateGame
     private readonly StartupSequence startup;
     private MoviePresentation? startupMovie;
     private Task<(string Path, MovieInformation Information, MovieSubtitleTrack? Subtitles)>? startupMovieSource;
-    private Task<NativeStartupArtwork>? startupArtwork;
+    private (int Picture, Task<PixelImage> Decode)? startupArtwork;
+    private NativeStartupArtwork.PictureReader? startupArtworkReader;
+    private CancellationTokenSource? startupArtworkCancellation;
     private readonly Dictionary<int, Texture2D> startupTextures = [];
     private long? startupArtworkGeneration;
     private bool startupMusicStarted;
@@ -90,11 +92,6 @@ internal sealed partial class RecreateGame
                 return true;
             }
 
-            startupArtwork ??= Task.Run(() => NativeStartupArtwork.Load(options.GameDirectory, resourceHost?.Resources));
-            if (!startupArtwork.IsCompleted)
-            {
-                return true;
-            }
             long? artworkGeneration = resourceHost?.Resources.CatalogGeneration;
             if (startupArtworkGeneration != artworkGeneration)
             {
@@ -105,7 +102,7 @@ internal sealed partial class RecreateGame
                 startupTextures.Clear();
                 startupArtworkGeneration = artworkGeneration;
             }
-            NativeStartupCreditsFrame frame = startup.Stage == StartupStage.SquareLogo ? NativeStartupCredits.SampleSquare(startup.Elapsed) : NativeStartupCredits.SampleCredits(startup.Elapsed, startup.Policy.SkipCreditsPause);
+            NativeStartupCreditsFrame frame = SampleStartupPicture(startup.Elapsed);
             if (frame.Finished)
             {
                 if (startup.Stage == StartupStage.Credits)
@@ -123,7 +120,12 @@ internal sealed partial class RecreateGame
             }
             if (!startupTextures.ContainsKey(frame.ResourceIndex))
             {
-                PixelImage image = startupArtwork.GetAwaiter().GetResult().Read(frame.ResourceIndex);
+                if (!TryReadStartupPicture(frame.ResourceIndex, out PixelImage? original))
+                {
+                    fieldAudio?.Update();
+                    return true;
+                }
+                PixelImage image = NativeStartupArtwork.ResolvePicture(frame.ResourceIndex, original!, resourceHost?.Resources);
                 Texture2D texture = new(GraphicsDevice, image.Width, image.Height);
                 texture.SetData(image.Pixels.Select(color => Color.FromNonPremultiplied(color.R, color.G, color.B, color.A)).ToArray());
                 startupTextures.Add(frame.ResourceIndex, texture);
@@ -134,6 +136,11 @@ internal sealed partial class RecreateGame
                 startupMusicStarted = true;
             }
             startupCreditFrame = frame;
+            NativeStartupCreditsFrame upcoming = SampleStartupPicture(startup.Elapsed + TimeSpan.FromMilliseconds(500));
+            if (!upcoming.Finished && !startupTextures.ContainsKey(upcoming.ResourceIndex) && startupArtwork is null)
+            {
+                StartStartupPicture(upcoming.ResourceIndex);
+            }
             startup.Advance(elapsed);
             fieldAudio?.Update();
         }
@@ -145,6 +152,38 @@ internal sealed partial class RecreateGame
             Console.Error.WriteLine(exception);
         }
         return true;
+    }
+
+    private NativeStartupCreditsFrame SampleStartupPicture(TimeSpan elapsed) =>
+        startup.Stage == StartupStage.SquareLogo ? NativeStartupCredits.SampleSquare(elapsed) : NativeStartupCredits.SampleCredits(elapsed, startup.Policy.SkipCreditsPause);
+
+    private bool TryReadStartupPicture(int index, out PixelImage? image)
+    {
+        image = null;
+        if (startupArtwork is { } pending)
+        {
+            if (!pending.Decode.IsCompleted)
+            {
+                return false;
+            }
+            startupArtwork = null;
+            if (pending.Picture == index)
+            {
+                image = pending.Decode.GetAwaiter().GetResult();
+                return true;
+            }
+            _ = pending.Decode.Exception;
+        }
+        StartStartupPicture(index);
+        return false;
+    }
+
+    private void StartStartupPicture(int index)
+    {
+        startupArtworkCancellation ??= new();
+        CancellationToken token = startupArtworkCancellation.Token;
+        NativeStartupArtwork.PictureReader reader = startupArtworkReader ??= NativeStartupArtwork.OpenPictures(options.GameDirectory);
+        startupArtwork = (index, Task.Run(() => reader.Read(index, token), token));
     }
 
     private void DrawStartup(Rectangle bounds)
@@ -202,6 +241,24 @@ internal sealed partial class RecreateGame
         startupMovie?.Dispose();
         startupMovie = null;
         startupMovieSource = null;
+        startupArtworkCancellation?.Cancel();
+        startupArtworkCancellation?.Dispose();
+        startupArtworkCancellation = null;
+        NativeStartupArtwork.PictureReader? reader = startupArtworkReader;
+        startupArtworkReader = null;
+        if (startupArtwork is { } pending)
+        {
+            _ = pending.Decode.ContinueWith(task =>
+            {
+                _ = task.Exception;
+                reader?.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            startupArtwork = null;
+        }
+        else
+        {
+            reader?.Dispose();
+        }
         if (startupMusicStarted)
         {
             fieldAudio?.StopAll();

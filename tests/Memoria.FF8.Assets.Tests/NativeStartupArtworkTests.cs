@@ -57,6 +57,15 @@ public sealed class NativeStartupArtworkTests
                 Assert.Equal(new Rgba32(255, 0, 0, 255), image[0, 0]);
                 Assert.Equal(new Rgba32(0, 0, 0, 255), image[1, 0]);
             }
+            using (FileStream content = File.OpenWrite(Path.Combine(archiveDirectory, "main.fs")))
+            {
+                content.Position = imageBytes.Length * 29L;
+                content.WriteByte(unchecked((byte)(imageBytes[0] + 1)));
+            }
+            using NativeStartupArtwork.PictureReader reader = NativeStartupArtwork.OpenPictures(directory);
+            Assert.Equal(artwork.Read(4).Pixels, reader.Read(4, TestContext.Current.CancellationToken).Pixels);
+            Assert.Throws<InvalidDataException>(() => reader.Read(33, TestContext.Current.CancellationToken));
+            Assert.Throws<InvalidDataException>(() => NativeStartupArtwork.Load(directory));
         }
         finally
         {
@@ -85,6 +94,7 @@ public sealed class NativeStartupArtworkTests
     private static void AssertInstalledStartupArtwork(string directory)
     {
         NativeStartupArtwork artwork = NativeStartupArtwork.Load(directory);
+        using NativeStartupArtwork.PictureReader reader = NativeStartupArtwork.OpenPictures(directory);
         HashSet<string> hashes = [];
         for (int index = 4; index <= 33; index++)
         {
@@ -92,6 +102,7 @@ public sealed class NativeStartupArtworkTests
             Assert.Equal(640, image.Width);
             Assert.Equal(400, image.Height);
             Assert.Same(image, artwork.Read(index));
+            Assert.Equal(image.Pixels, reader.Read(index, TestContext.Current.CancellationToken).Pixels);
             Assert.True(image.Pixels.All(pixel => pixel.A == 255));
             Assert.Contains(image.Pixels, pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0);
             hashes.Add(Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(image.Pixels.AsSpan()))));

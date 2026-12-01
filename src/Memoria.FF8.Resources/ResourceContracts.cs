@@ -30,6 +30,24 @@ public readonly record struct ResourceKey
 
 public sealed record ResourceContent(ResourceKey Key, string Format, long Revision, string Provenance, Func<Stream> OpenRead);
 
+/// <summary>Wraps a freshly detached archive buffer, owned exclusively by this open.</summary>
+internal sealed class DetachedResourceStream(byte[] snapshot, bool exposesBuffer) : MemoryStream(snapshot, 0, snapshot.Length, false, exposesBuffer)
+{
+    internal byte[] Snapshot { get; } = snapshot;
+
+    public override void CopyTo(Stream destination, int bufferSize)
+    {
+        ValidateCopyToArguments(destination, bufferSize);
+        int offset = checked((int)Position);
+        int remaining = Snapshot.Length - offset;
+        if (remaining > 0)
+        {
+            Position += remaining;
+            destination.Write(Snapshot, offset, remaining);
+        }
+    }
+}
+
 public sealed record ResourcePrefix(byte[] Bytes, long? Length);
 
 /// <summary>Optional bounded reads for sources whose ordinary resources require materializing nested storage.</summary>

@@ -1,11 +1,75 @@
 using System.Buffers.Binary;
 using System.Text;
 using Memoria.FF8.Assets.Remastered;
+using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Remastered.Tests;
 
 public sealed class ZzzArchiveTests
 {
+    [Fact]
+    public void ExistingCatalogAndStreamsFollowTheirOpenedFileAfterRename()
+    {
+        using SyntheticResources files = new();
+        string path = files.Write(SyntheticResources.Zzz(("data/entry.bin", [1, 2, 3]), ("data/other.bin", [4, 5])));
+        using ZzzArchive previous = new(path);
+        using Stream retained = previous.Open("data/entry.bin");
+        Assert.Equal(1, retained.ReadByte());
+        File.Move(path, path + ".previous");
+        File.WriteAllBytes(path, SyntheticResources.Zzz(("data/entry.bin", [6, 7, 8]), ("data/other.bin", [9, 0])));
+        using ZzzArchive current = new(path);
+        using Stream previousOther = previous.Open("data/other.bin");
+        using Stream currentEntry = current.Open("data/entry.bin");
+        previous.Dispose();
+        Assert.Equal(6, currentEntry.ReadByte());
+        Assert.Equal(4, previousOther.ReadByte());
+        Assert.Equal(2, retained.ReadByte());
+        Assert.Equal(3, retained.Seek(-1, SeekOrigin.End) + 1);
+        Assert.Equal(3, retained.ReadByte());
+        Assert.Equal(7, currentEntry.ReadByte());
+        Assert.Equal(-1, retained.ReadByte());
+    }
+
+    [Fact]
+    public void ReopenedCatalogRejectsSameLengthReplacementsEvenWithRestoredWriteTime()
+    {
+        using SyntheticResources files = new();
+        string path = files.Write(SyntheticResources.Zzz(("original.bin", [1, 2, 3])));
+        DateTime priorWriteTime = File.GetLastWriteTimeUtc(path);
+        IReadOnlyDictionary<string, ZzzArchiveEntry> previous;
+        using (ZzzArchive first = new(path))
+        using (ZzzArchive second = new(path))
+        using (FileStream selected = File.OpenRead(path))
+        {
+            previous = first.Entries;
+            if (!VerifiedFileRevision.Capture(selected).UsesContentHash)
+            {
+                Assert.Same(previous, second.Entries);
+            }
+            using Stream firstEntry = first.Open("original.bin");
+            using Stream secondEntry = second.Open("original.bin");
+            first.Dispose();
+            Assert.Equal(1, firstEntry.ReadByte());
+            Assert.Equal(0, secondEntry.Position);
+            Assert.Equal(1, secondEntry.ReadByte());
+        }
+        byte[] replacement = SyntheticResources.Zzz(("replaced.bin", [7, 8, 9]));
+        Assert.Equal(new FileInfo(path).Length, replacement.LongLength);
+        File.WriteAllBytes(path, replacement);
+        File.SetLastWriteTimeUtc(path, priorWriteTime);
+        using (ZzzArchive reopened = new(path))
+        {
+            Assert.NotSame(previous, reopened.Entries);
+            Assert.Null(reopened.Find("original.bin"));
+            using Stream entry = reopened.Open("replaced.bin");
+            Assert.Equal(7, entry.ReadByte());
+        }
+        replacement[8] = 0xFF;
+        File.WriteAllBytes(path, replacement);
+        File.SetLastWriteTimeUtc(path, priorWriteTime);
+        Assert.Throws<InvalidDataException>(() => new ZzzArchive(path));
+    }
+
     [Fact]
     public void EntryStreamsAreIndependentSeekableBoundedAndSurviveArchiveDisposal()
     {

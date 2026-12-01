@@ -43,6 +43,36 @@ public sealed class ClassicGameDataSourceConcurrencyTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void FullArchiveReadsTransferOneDetachedBufferWithoutStaging(bool remastered)
+    {
+        using Corpus corpus = new();
+        corpus.Write("main", ("namedic.bin", [4, 5, 6]));
+        using IResourceSource source = corpus.Open(remastered);
+        ResourceService resources = new(source);
+        ResourceKey key = new("main/namedic.bin");
+        ResourceContent selected = resources.Get(key);
+        using Stream retained = selected.OpenRead();
+        List<(int Site, long Bytes)> staging = [];
+        using (ResourceTrafficTelemetry.BeginScope((site, bytes) => staging.Add((site, bytes))))
+        {
+            byte[] first = resources.Read(key, out string? provenance);
+            Assert.Equal(selected.Provenance, provenance);
+            first[2] = 77;
+            Assert.Equal(new byte[] { 4, 5, 6 }, resources.Read(key));
+        }
+        Assert.Empty(staging);
+        Assert.Equal(new byte[] { 4, 5, 6 }, ReadRemaining(retained));
+        ResourceService replacementResources = new(source);
+        replacementResources.Prepare(null, encodedResources: [new EncodedResource(key, "bin", 1, "test-replacement", [9, 8])]).Commit();
+        byte[] replacement = replacementResources.Read(key, out string? replacementProvenance);
+        Assert.Equal("test-replacement", replacementProvenance);
+        replacement[1] = 77;
+        Assert.Equal(new byte[] { 9, 8 }, replacementResources.Read(key));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void OpenContentSnapshotSurvivesSourceDisposalButNewOpensAreRejected(bool remastered)
     {
         using Corpus corpus = new();

@@ -296,6 +296,10 @@ public sealed class ResourceService : IResourceChangeFeed, IResourceLanguageSour
         ResourceContent content = Get(key);
         provenance = content.Provenance;
         using Stream stream = content.OpenRead();
+        if (stream is DetachedResourceStream snapshot && snapshot.Position == 0)
+        {
+            return snapshot.Snapshot;
+        }
         using ResourceTrafficTelemetry.StagingStream bytes = new();
         stream.CopyTo(bytes);
         return bytes.ToArray();

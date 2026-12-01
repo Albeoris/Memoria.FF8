@@ -8,6 +8,7 @@
     <ProjectReference Include="../../vendor/Albeoris.Frameworks/Albeoris.Games.FF8.Imaging/Albeoris.Games.FF8.Imaging.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Memoria.FF8.Assets" />
     <EmbeddedResource Include="Localization/Menu/*.tsv" />
   </ItemGroup>
 </Project>

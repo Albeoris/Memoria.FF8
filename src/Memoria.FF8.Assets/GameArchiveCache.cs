@@ -175,14 +175,14 @@ internal sealed class GameArchiveCache(bool repairRelocatedFieldColors = false)
         }
         byte[] bytes = new byte[checked((int)entry.Size)];
         using Stream stream = entry.OpenForRead();
-        stream.ReadExactly(bytes);
+        stream.ReadExactly(bytes, 0, bytes.Length);
         return bytes;
     }
 
     public static Stream OpenSnapshot(IFlArchiveEntry entry, bool authoring)
     {
         byte[] bytes = ReadEntry(entry, authoring);
-        return new MemoryStream(bytes, 0, bytes.Length, false, authoring);
+        return new DetachedResourceStream(bytes, authoring);
     }
 
     private sealed record Nested(string Path, IFlArchive Archive, long Bytes);

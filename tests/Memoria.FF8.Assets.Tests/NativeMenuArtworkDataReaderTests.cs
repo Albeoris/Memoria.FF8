@@ -56,6 +56,16 @@ public sealed class NativeMenuArtworkDataReaderTests
     }
 
     [Fact]
+    public void ReusedIconPalettesStillRejectInvalidPixelIndices()
+    {
+        byte[] bytes = Texture(256, 256, 16, 16);
+        Assert.Equal(16, NativeMenuArtworkDataReader.DecodeIconPalettes(TexFile.Read(bytes)).Length);
+        bytes[^1] = 16;
+        Assert.Throws<InvalidDataException>(() => NativeMenuArtworkDataReader.DecodeIconPalettes(TexFile.Read(bytes)));
+        Assert.Throws<InvalidDataException>(() => NativeMenuArtworkDataReader.ValidateTexture(new ResourceKey("menu/icon.tex"), bytes));
+    }
+
+    [Fact]
     public void MenuCardAndPointerLoadersUseTheSelectedEncodedResources()
     {
         string directory = TestResources.GameDirectory;
@@ -135,7 +145,7 @@ public sealed class NativeMenuArtworkDataReaderTests
         return bytes;
     }
 
-    private static byte[] Texture(int width, int height, int palettes = 1)
+    private static byte[] Texture(int width, int height, int palettes = 1, int colors = 256)
     {
         TexHeader header = new()
         {
@@ -148,10 +158,10 @@ public sealed class NativeMenuArtworkDataReaderTests
             BitsPerIndex = 8,
             PaletteFlags = TexPaletteFlags.HasPalette,
             PaletteCount = palettes,
-            ColorsPerPalette = 256,
-            RepeatedColorsPerPalette = 256,
-            PaletteSize = palettes * 256
+            ColorsPerPalette = colors,
+            RepeatedColorsPerPalette = colors,
+            PaletteSize = palettes * colors
         };
-        return new TexFile(header, Enumerable.Range(0, palettes).Select(_ => Enumerable.Repeat(0xFF112233u, 256).ToArray()), new byte[width * height]).Write();
+        return new TexFile(header, Enumerable.Range(0, palettes).Select(_ => Enumerable.Repeat(0xFF112233u, colors).ToArray()), new byte[width * height]).Write();
     }
 }

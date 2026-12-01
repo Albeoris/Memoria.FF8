@@ -3,6 +3,8 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Memoria.FF8.Assets;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
@@ -26,11 +28,15 @@ public sealed class StartupWindowSizeTests
         {
             try
             {
+                string mods = TestResources.ArtifactFile("startup-window-mods");
                 LaunchOptions options = new()
                 {
                     GameDirectory = gameDirectory,
                     MediaToolsDirectory = toolsDirectory,
                     SavePath = TestResources.ArtifactFile("startup-window-unused-save.json"),
+                    SettingsDirectory = TestResources.ArtifactFile("startup-window-settings"),
+                    ModsDirectory = mods,
+                    ModLocations = new ModDirectories(mods, [mods], mods, mods),
                     ExitAfterSeconds = 15,
                     MuteAudio = true
                 };
@@ -49,7 +55,7 @@ public sealed class StartupWindowSizeTests
                 Assert.Null(ReadField<string>(game, "error"));
                 Assert.Contains(observer.Samples, sample => sample.Stage == StartupStage.SquareEnixMovie && sample.HasMovieFrame);
                 Assert.Contains(observer.Samples, sample => sample.Stage == StartupStage.PublisherMovie && sample.HasMovieFrame);
-                Assert.Contains(observer.Samples, sample => sample.Stage == StartupStage.SquareLogo);
+                Assert.Contains(observer.Samples, sample => sample.Stage == StartupStage.SquareLogo && sample.HasArtworkFrame);
                 Assert.NotEmpty(observer.Samples);
                 WindowSample initial = observer.Samples[0];
                 Assert.True(initial.ClientWidth > 0 && initial.ClientHeight > 0, $"Invalid initial client dimensions. See {logPath}.");
@@ -91,12 +97,6 @@ public sealed class StartupWindowSizeTests
 
         public List<WindowSample> Samples { get; } = [];
 
-        public override void Initialize()
-        {
-            ObserveWindow();
-            base.Initialize();
-        }
-
         public override void Draw(GameTime gameTime)
         {
             ObserveWindow();
@@ -111,8 +111,9 @@ public sealed class StartupWindowSizeTests
             Viewport viewport = GraphicsDevice.Viewport;
             Assert.True(GetWindowRect(game.Window.Handle, out NativeRectangle nativeWindow));
             Assert.True(GetClientRect(game.Window.Handle, out NativeRectangle nativeClient));
-            GraphicsDeviceManager graphics = ReadField<GraphicsDeviceManager>(game, "graphics")!;
-            WindowSample sample = new(startup.Stage, ReadField<MoviePresentation>(game, "startupMovie")?.HasFrame == true, client.Width, client.Height, presentation.BackBufferWidth, presentation.BackBufferHeight, viewport.Width, viewport.Height, graphics.PreferredBackBufferWidth, graphics.PreferredBackBufferHeight, nativeWindow.Right - nativeWindow.Left, nativeWindow.Bottom - nativeWindow.Top, nativeClient.Right, nativeClient.Bottom, GetDpiForWindow(game.Window.Handle), GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(game.Window.Handle)));
+            GraphicsDeviceManager graphics = Assert.IsType<GraphicsDeviceManager>(game.Services.GetService<IGraphicsDeviceManager>());
+            bool hasArtworkFrame = ReadField<NativeStartupCreditsFrame>(game, "startupCreditFrame") is { } frame && ReadField<Dictionary<int, Texture2D>>(game, "startupTextures")!.ContainsKey(frame.ResourceIndex);
+            WindowSample sample = new(startup.Stage, ReadField<MoviePresentation>(game, "startupMovie")?.HasFrame == true, hasArtworkFrame, client.Width, client.Height, presentation.BackBufferWidth, presentation.BackBufferHeight, viewport.Width, viewport.Height, graphics.PreferredBackBufferWidth, graphics.PreferredBackBufferHeight, nativeWindow.Right - nativeWindow.Left, nativeWindow.Bottom - nativeWindow.Top, nativeClient.Right, nativeClient.Bottom, GetDpiForWindow(game.Window.Handle), GetAwarenessFromDpiAwarenessContext(GetWindowDpiAwarenessContext(game.Window.Handle)));
             if (Samples.Count == 0 || Samples[^1] != sample)
             {
                 Samples.Add(sample);
@@ -129,7 +130,7 @@ public sealed class StartupWindowSizeTests
         }
     }
 
-    private sealed record WindowSample(StartupStage Stage, bool HasMovieFrame, int ClientWidth, int ClientHeight, int BackBufferWidth, int BackBufferHeight, int ViewportWidth, int ViewportHeight, int PreferredWidth, int PreferredHeight, int NativeWindowWidth, int NativeWindowHeight, int NativeClientWidth, int NativeClientHeight, uint Dpi, int DpiAwareness);
+    private sealed record WindowSample(StartupStage Stage, bool HasMovieFrame, bool HasArtworkFrame, int ClientWidth, int ClientHeight, int BackBufferWidth, int BackBufferHeight, int ViewportWidth, int ViewportHeight, int PreferredWidth, int PreferredHeight, int NativeWindowWidth, int NativeWindowHeight, int NativeClientWidth, int NativeClientHeight, uint Dpi, int DpiAwareness);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativeRectangle

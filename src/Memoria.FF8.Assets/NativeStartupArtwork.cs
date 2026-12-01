@@ -1,5 +1,4 @@
 using Memoria.FF8.Resources;
-using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Runtime;
@@ -28,8 +27,7 @@ public sealed class NativeStartupArtwork
         {
             throw new ArgumentOutOfRangeException(nameof(resourceIndex));
         }
-        TextureKey key = resourceIndex == SquareLogoResourceIndex ? SquareLogoTexture : new(new ResourceKey("main/" + ResourceName(resourceIndex)), "atlas");
-        return resources is null ? image : resources.GetTexture(new(key, resources.Source, 1, "native-artwork", Width, Height, () => image)).Value.Image;
+        return ResolvePicture(resourceIndex, image, resources);
     }
 
     public static PixelBounds PictureBounds(int resourceIndex, int pictureWidth, int pictureHeight, int viewWidth, int viewHeight)
@@ -57,19 +55,80 @@ public sealed class NativeStartupArtwork
 
     public static NativeStartupArtwork Load(string gameDirectory, ResourceService? resources = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
-        using IResourceSource provider = GameDataSourceFactory.Open(gameDirectory);
-        using IFlArchive archive = (provider as IGameArchiveSource ?? throw new NotSupportedException("The resource source does not support archive enumeration.")).OpenArchive("main");
+        using PictureReader reader = OpenPictures(gameDirectory);
         Dictionary<int, PixelImage> images = [];
         for (int index = SquareLogoResourceIndex; index <= 33; index++)
         {
-            string name = ResourceName(index);
-            using Stream source = archive.Entries.Single(entry => entry.RelativePath.Replace('\\', '/').Split('/')[^1].Equals(name, StringComparison.OrdinalIgnoreCase)).OpenForRead();
-            using MemoryStream compressed = new();
-            source.CopyTo(compressed);
-            images.Add(index, Decode(compressed.ToArray()));
+            images.Add(index, reader.Read(index));
         }
         return new NativeStartupArtwork(images, resources);
+    }
+
+    /// <summary>Creates a reader that mounts its original archive on the first requested picture.</summary>
+    public static PictureReader OpenPictures(string gameDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
+        return new(gameDirectory);
+    }
+
+    public static PixelImage ResolvePicture(int resourceIndex, PixelImage original, ResourceService? resources)
+    {
+        string name = ResourceName(resourceIndex);
+        TextureKey key = resourceIndex == SquareLogoResourceIndex ? SquareLogoTexture : new(new ResourceKey("main/" + name), "atlas");
+        return resources is null ? original : resources.GetTexture(new(key, resources.Source, 1, "native-artwork", Width, Height, () => original)).Value.Image;
+    }
+
+    public sealed class PictureReader : IDisposable
+    {
+        private readonly string gameDirectory;
+        private readonly object gate = new();
+        private IResourceSource? provider;
+        private IFlArchive? archive;
+        private bool disposed;
+
+        internal PictureReader(string gameDirectory)
+        {
+            this.gameDirectory = Path.GetFullPath(gameDirectory);
+        }
+
+        public PixelImage Read(int resourceIndex, CancellationToken token = default)
+        {
+            string name = ResourceName(resourceIndex);
+            byte[] bytes;
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+                token.ThrowIfCancellationRequested();
+                provider ??= GameDataSourceFactory.Open(gameDirectory);
+                archive ??= ((IGameArchiveSource)provider).OpenArchive("main");
+                IFlArchiveEntry entry = GameArchiveCache.FindEntry(archive, name) ?? throw new FileNotFoundException($"Startup artwork '{name}' is unavailable.");
+                bytes = GameArchiveCache.ReadEntry(entry);
+            }
+            token.ThrowIfCancellationRequested();
+            return Decode(bytes);
+        }
+
+        public void Dispose()
+        {
+            lock (gate)
+            {
+                if (disposed)
+                {
+                    return;
+                }
+                disposed = true;
+                try
+                {
+                    archive?.Dispose();
+                }
+                finally
+                {
+                    provider?.Dispose();
+                    archive = null;
+                    provider = null;
+                }
+            }
+        }
     }
 
     public static PixelImage Decode(byte[] bytes)

@@ -28,7 +28,7 @@ public static class NativeLzsArtwork
         try
         {
             byte[] header = new byte[8];
-            decoder.ReadExactly(header);
+            decoder.ReadExactly(header, 0, header.Length);
             int width = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(4));
             int height = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(6));
             if (expectedWidth is not null && (width != expectedWidth || height != expectedHeight))
@@ -43,7 +43,7 @@ public static class NativeLzsArtwork
             byte[] row = new byte[width * 2];
             for (int y = 0; y < height; y++)
             {
-                decoder.ReadExactly(row);
+                decoder.ReadExactly(row, 0, row.Length);
                 for (int x = 0; x < width; x++)
                 {
                     ushort value = BinaryPrimitives.ReadUInt16LittleEndian(row.AsSpan(x * 2));
