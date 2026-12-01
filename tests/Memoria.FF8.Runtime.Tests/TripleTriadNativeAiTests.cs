@@ -47,6 +47,7 @@ public sealed class TripleTriadNativeAiTests
     [Theory]
     [InlineData(2, 2, 3)]
     [InlineData(5, 2, 5)]
+    [InlineData(5, 5, 5)]
     [InlineData(5, 5, 13)]
     public void OptionalBoardsUseBoundedNativeSearchAndGuessEveryHandSlot(int width, int height, int handSize)
     {
@@ -61,6 +62,29 @@ public sealed class TripleTriadNativeAiTests
         Assert.InRange(result.EvaluatedMoves, 1, 20000);
         Assert.Equal(handSize * 2, result.RandomDraws);
         Assert.All(match.Board, card => Assert.Null(card));
+    }
+
+    [Theory]
+    [InlineData(TripleTriadRules.Open)]
+    [InlineData(TripleTriadRules.None)]
+    public void NativeSearchStopsAtTheLastCardsWithEmptyCellsRemaining(TripleTriadRules rules)
+    {
+        TripleTriadCard[] cards = Cards();
+        TripleTriadMatch match = TripleTriadMatch.Create(cards, [0, 1, 2, 3, 4], [5, 6, 7, 8, 9], rules, width: 5, height: 5);
+        TripleTriadNativeAiParameters parameters = Parameters() with { Depths = Parameters().Depths.SetItem(9, 4) };
+        for (int turn = 0; turn < 8; turn++)
+        {
+            match.Play(turn / 2, turn);
+        }
+        for (int expectedDepth = 2; expectedDepth > 0; expectedDepth--)
+        {
+            TripleTriadNativeAiResult result = TripleTriadNativeAi.ChooseMove(cards, new byte[110], match, parameters, 0, 0, 123);
+            Assert.Equal(expectedDepth, result.Depth);
+            Assert.Contains(result.Move, match.GetLegalMoves());
+            match.Play(result.Move.HandIndex, result.Move.CellIndex);
+        }
+        Assert.Equal(TripleTriadOutcome.Draw, match.Outcome);
+        Assert.Equal(15, match.Board.Count(card => card is null));
     }
 
     [Fact]

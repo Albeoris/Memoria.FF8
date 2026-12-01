@@ -310,7 +310,8 @@ public sealed partial class MenuController
         }
         if (input is MenuInput.Up or MenuInput.Down or MenuInput.PageLeft or MenuInput.PageRight or MenuInput.PageUp or MenuInput.PageDown)
         {
-            UiElement[] controls = FocusableDescendants(workspace.Content).Concat(FocusableDescendants(workspace.Footer)).Where(control => control.Enabled && control.Visible && control.Id is not ("settings-back" or "settings-actions")).ToArray();
+            UiElement[] controls = FocusableDescendants(workspace.Content).Concat(FocusableDescendants(workspace.Footer))
+                .Where(control => control.Enabled && control.Visible && control.Id is not ("settings-back" or "settings-actions") && control.Id?.StartsWith("binding-device-", StringComparison.Ordinal) != true).ToArray();
             if (controls.Length == 0)
             {
                 return true;
@@ -328,7 +329,16 @@ public sealed partial class MenuController
             {
                 return true;
             }
-            if (ScreenId == "quick-save-editor" && focused?.Id == "quick-save-value")
+            if (IsControlsBindingList && focused?.Id == "device")
+            {
+                ControlDevice target = input == MenuInput.Left ? ControlDevice.Keyboard : ControlDevice.Controller;
+                if (target != _controlsDevice)
+                {
+                    Execute(new("controls-switch-device"));
+                    SoundRequested?.Invoke(MenuSound.Move);
+                }
+            }
+            else if (ScreenId == "quick-save-editor" && focused?.Id == "quick-save-value")
             {
                 ChangeQuickSaveDraft(input == MenuInput.Left ? -1 : 1);
             }

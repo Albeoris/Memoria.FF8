@@ -88,7 +88,7 @@ public sealed class TripleTriadSettingsTests
             ("Triple Triad width", 4f, 5f),
             ("Triple Triad height", 4f, 5f),
             ("Triple Triad blocked cells", 2f, 8f),
-            ("Triple Triad hand size", 12f, 50f),
+            ("Triple Triad hand size", 2f, 50f),
             ("Triple Triad Random redraws", 0f, 1f)
         })
         {
@@ -99,7 +99,7 @@ public sealed class TripleTriadSettingsTests
         }
         menus.SelectEntry(screen, "Triple Triad hand size");
         menus.Navigate(MenuInput.Left);
-        Assert.Equal("12", actions.Last().Value);
+        Assert.Equal("11", actions.Last().Value);
         menus.SelectEntry(screen, "Triple Triad Random redraws");
         menus.Navigate(MenuInput.Right);
         Assert.Equal("1", actions.Last().Value);
@@ -116,19 +116,20 @@ public sealed class TripleTriadSettingsTests
     }
 
     [Fact]
-    public void Normal_hand_slider_minimum_tracks_board_capacity()
+    public void Normal_hand_slider_minimum_is_independent_of_board_capacity()
     {
         MenuData data = new();
         data.SupportedActions.Add("config");
         data.Settings["Difficulty"] = "Normal";
-        data.Settings["Triple Triad width"] = "2";
+        data.Settings["Triple Triad width"] = "5";
         data.Settings["Triple Triad height"] = "5";
         data.Settings["Triple Triad hand size"] = "5";
         data.Settings["Triple Triad blocked cells"] = "2";
         MenuController menus = new(() => data, _ => { });
         menus.Open("config-triple-triad");
         UiNumericSlider hand = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiNumericSlider>(), row => row.Id == "Triple Triad hand size");
-        Assert.Equal(4, hand.Min);
+        Assert.Equal(2, hand.Min);
+        Assert.Equal(5, hand.Value);
         UiChoiceRow assistance = Assert.Single(Descendants(menus.BuildView().Root).OfType<UiChoiceRow>(), row => row.Id == "Triple Triad assistance");
         Assert.Equal(["Off", "Direct", "Rules", "Combo", "Hand"], assistance.Items);
     }
@@ -146,16 +147,16 @@ public sealed class TripleTriadSettingsTests
     }
 
     [Fact]
-    public void Title_defaults_normalize_hand_capacity_and_hardcore_limits()
+    public void Title_preserves_hand_size_across_board_edits_and_hardcore_normalization()
     {
         UiPreferences preferences = new UiPreferences().WithSetting("Triple Triad width", "5").WithSetting("Triple Triad height", "5");
-        Assert.Equal(13, preferences.TripleTriad.HandSize);
+        Assert.Equal(5, preferences.TripleTriad.HandSize);
         preferences = preferences.WithSetting("Triple Triad hand size", "50").WithSetting("Triple Triad Random redraws", "3").WithSetting("Triple Triad assistance", "Hand").WithSetting("Difficulty", "Hardcore");
         Assert.Equal(50, preferences.TripleTriad.HandSize);
         Assert.Equal(1, preferences.TripleTriad.RandomRedraws);
         Assert.Equal(TripleTriadAssistance.Direct, preferences.TripleTriad.Assistance);
         preferences = preferences.WithSetting("Triple Triad width", "2").WithSetting("Triple Triad hand size", "2");
         Assert.Equal(4, preferences.TripleTriad.Width);
-        Assert.Equal(9, preferences.TripleTriad.HandSize);
+        Assert.Equal(2, preferences.TripleTriad.HandSize);
     }
 }

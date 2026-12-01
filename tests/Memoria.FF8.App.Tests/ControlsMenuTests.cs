@@ -6,6 +6,28 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class ControlsMenuTests
 {
+    [Fact]
+    public void Device_tabs_switch_horizontally_and_vertical_navigation_leaves_the_tab_bar()
+    {
+        ControlsProfile profile = ControlsProfile.CreateDefault();
+        MenuController menus = Connected(() => profile, next => profile = next);
+        menus.Open("config-keyboard");
+        Assert.Equal("device", menus.BuildView().FocusedElement?.Id);
+
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("config-controller", menus.ScreenId);
+        Assert.Equal("device", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Left);
+        Assert.Equal("config-keyboard", menus.ScreenId);
+
+        menus.Navigate(MenuInput.Down);
+        Assert.Equal("group", menus.BuildView().FocusedElement?.Id);
+        menus.Navigate(MenuInput.Right);
+        Assert.Equal("config-keyboard", menus.ScreenId);
+        menus.Navigate(MenuInput.Up);
+        Assert.Equal("device", menus.BuildView().FocusedElement?.Id);
+    }
+
     [Theory]
     [InlineData("config-keyboard")]
     [InlineData("config-controller")]

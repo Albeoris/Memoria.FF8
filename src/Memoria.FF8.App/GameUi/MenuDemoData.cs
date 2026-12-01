@@ -109,6 +109,7 @@ public static class MenuDemoData
             data.Settings[setting.Id] = setting.Values[0];
         }
         data.Settings["Scan hints"] = nameof(BattleScanHintMode.Targets);
+        data.Settings["Achievement progress"] = nameof(AchievementNotificationMode.Unlocks);
         data.Settings["Triple Triad width"] = "3";
         data.Settings["Triple Triad height"] = "3";
         data.Settings["Triple Triad hand size"] = "5";
@@ -206,7 +207,7 @@ public static class MenuSettings
         new("Show FPS", "Show presentation FPS and visual Changes/s. A static scene can present frames while Changes/s is zero.", ["Off", "On"]),
         new("Enemy spell names", "Show brief names of spells and abilities used by enemies. Off by default; shared by all saves.", ["Off", "On"]),
         new("Scan hints", SystemTextCatalog.Defaults["setting.scan-hints.help"], ["Off", "Targets", "Full"]),
-        new("Achievement progress", "Show achievement progress at the top of the screen. Achievement tracking and unlock notifications remain active when Off.", ["Off", "On"]),
+        new("Achievement progress", "Choose which achievement notifications appear during play. Achievements are tracked in all modes.", Enum.GetNames<AchievementNotificationMode>()),
         new("Window mode", "Choose a resizable window or borderless full-screen display. Alt+Enter toggles the mode. Shared across saves and retained across launches.", ["Windowed", "Borderless"]),
         new("Native field shadows", "Show original circular character shadows in FFVIII fields, including when used as the lighting fallback.", ["On", "Off"]),
         new("V-Sync", "Synchronize presentation with display refresh; frame limits may cap it further. Shared across saves for this user.", ["On", "Off"]),
@@ -245,7 +246,7 @@ public static class MenuSettings
         new("Triple Triad width", "Board columns, from 2 to 5. Hardcore requires at least 4.", ["2", "3", "4", "5"]),
         new("Triple Triad height", "Board rows, from 2 to 5. Hardcore requires at least 4.", ["2", "3", "4", "5"]),
         new("Triple Triad blocked cells", "Unplayable board cells, from zero to one third of the board rounded down. Hardcore requires at least two. Each match chooses their positions.", Enumerable.Range(0, 9).Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),
-        new("Triple Triad hand size", "Cards dealt to each player; at least half the playable board cells rounded up. Extra cards remain in hand.", Enumerable.Range(2, 49).Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),
+        new("Triple Triad hand size", "Cards dealt to each player. The round ends when the board is full or both players run out of cards.", Enumerable.Range(TripleTriadSettings.MinimumHandSize, TripleTriadSettings.MaximumHandSize - TripleTriadSettings.MinimumHandSize + 1).Select(value => value.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray()),
         new("Triple Triad Random redraws", "Times you may replace your whole hand under the Random rule. Hardcore allows at most 1.", ["0", "1", "2", "3"]),
         new("Triple Triad assistance", "Off: no hints. Direct: ordinary captures. Rules: Same and Plus. Combo: chained captures. Hand: best move across your hand. Hardcore allows Off or Direct.", ["Off", "Direct", "Rules", "Combo", "Hand"]),
         new("Triple Triad modified Same/Plus", "On: Same and Plus compare effective ranks after elemental bonuses and penalties. Off: Same and Plus compare original ranks. Saved with this game; Title sets the new-game default.", ["Off", "On"]),
@@ -266,7 +267,7 @@ public static class MenuSettings
         new("Effect volume", "Sound effects output volume, 0–100%. Shared across saves for this user.", ["100%", "75%", "50%", "25%", "0%"]),
         new("UI presentation", "Vector or classic interface presentation. F7 switches immediately; shared by every save on this installation.", ["Vector", "Classic"]),
         new("Text fonts", "System fonts or the selected native bitmap font profile. Workbench controls retain their readable system font.", ["System", "Native"]),
-        new("Text layout", "Original-compatible selects native fonts and original line/page layout; Adaptive retains automatic presentation.", ["Adaptive", "Original-compatible"]),
+        new("Text layout", "Native fonts support original line and page breaks or automatic layout.", ["Adaptive", "Original-compatible"]),
         new("Native font profile", "Auto uses the active translation's explicit Target assignment, otherwise the installed font. Profiles can map characters to several atlases.", ["Auto"]),
         new("Text scale", "Menu text scale, multiplied by the menu font size. Shared across saves for this user.", ["100%", "125%", "150%"]),
         new("UI font", "Installed OS font for menus and interface text in the current presentation. Each presentation remembers its own choice.", SystemFontCatalog.Families.ToArray()),

@@ -19,13 +19,16 @@ public sealed class TripleTriadPreparationTests
     }
 
     [Theory]
-    [InlineData(5, 0)]
-    [InlineData(50, 0)]
-    [InlineData(50, 3)]
-    public void RewardPoolIncludesPlayedInstancesAndSamplesOnlyToFullBoardQuota(int handSize, int blockedCount)
+    [InlineData(3, 5, 0)]
+    [InlineData(3, 50, 0)]
+    [InlineData(3, 50, 3)]
+    [InlineData(5, 5, 0)]
+    [InlineData(5, 5, 3)]
+    public void RewardPoolIncludesPlayedInstancesAndSamplesOnlyToFullBoardQuota(int side, int handSize, int blockedCount)
     {
         TripleTriadCard[] cards = Enumerable.Range(0, 110).Select(id => new TripleTriadCard(id, 1, 1, 1, 1, TripleTriadElement.None)).ToArray();
-        TripleTriadMatch match = TripleTriadMatch.Create(cards, Enumerable.Range(0, handSize).ToArray(), Enumerable.Range(50, handSize).ToArray(), blockedCells: Enumerable.Range(0, blockedCount).ToArray());
+        TripleTriadMatch match = TripleTriadMatch.Create(cards, Enumerable.Range(0, handSize).ToArray(), Enumerable.Range(50, handSize).ToArray(), width: side, height: side, blockedCells: Enumerable.Range(0, blockedCount).ToArray());
+        Assert.Throws<InvalidOperationException>(() => TripleTriadPreparation.GenerateRewardPool(match.CaptureSnapshot(), 123));
         while (match.Outcome == TripleTriadOutcome.InProgress)
         {
             TripleTriadMove move = match.GetLegalMoves().First();

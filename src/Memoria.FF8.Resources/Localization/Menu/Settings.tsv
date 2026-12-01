@@ -17,7 +17,7 @@ setting.menu-scale	Menu text scale	Échelle du texte des menus	Textskalierung im
 setting.interface-style	Interface style	Style de l’interface	Oberflächenstil	Stile dell’interfaccia	Estilo de la interfaz	インターフェースのスタイル	Стиль интерфейса
 setting.dialogue-speed	Dialogue text speed	Vitesse du texte des dialogues	Dialogtextgeschwindigkeit	Velocità del testo dei dialoghi	Velocidad del texto de los diálogos	メッセージ速度	Скорость текста диалогов
 setting.cursor-memory	Remember battle cursor	Mémoriser le curseur en combat	Kampf-Cursor merken	Memorizza cursore in battaglia	Recordar el cursor en combate	バトルカーソル記憶	Запоминать курсор в бою
-setting.achievement-progress	Show achievement progress	Afficher la progression des succès	Erfolgsfortschritt anzeigen	Mostra progressi degli obiettivi	Mostrar progreso de los logros	実績の進捗を表示	Показывать прогресс достижений
+setting.achievement-progress	Achievement notifications	Notifications de succès	Erfolgsmeldungen	Notifiche obiettivi	Avisos de logros	実績の通知	Уведомления о достижениях
 setting.enemy-spell-names	Show enemy ability names	Afficher le nom des attaques ennemies	Namen gegnerischer Aktionen anzeigen	Mostra nomi delle abilità nemiche	Mostrar nombres de habilidades enemigas	敵の技名を表示	Показывать названия приёмов врагов
 setting.scan-hints	Scan hints	Aide après Scan	Tipps nach Analyse	Suggerimenti dopo Scan	Ayuda tras Libra	ライブラ後のヒント	Подсказки после Сканирования
 setting.text-font-source	Font source	Source des polices	Schriftquelle	Origine dei caratteri	Origen de las fuentes	フォントの種類	Источник шрифтов

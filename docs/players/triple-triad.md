@@ -2,9 +2,9 @@
 
 Settings → Triple Triad stores board dimensions, hand size, blocked cells, Random redraws, assistance and Elemental Same/Plus with the current game. At Title these settings apply to new games. Settings cannot change during a match.
 
-Boards range from 2×2 to 5×5, with width and height independently editable. The default is 3×3 with five cards per hand. Each hand needs at least half the number of playable cells, rounded up; increasing the board raises the hand size when needed. You can deal up to 50 cards per hand, including more cards than fit on the board. Large hands use multiple columns. Unplayed cards still count toward their owner's score. A bounded pool determines which cards participate in the trade.
+Boards range from 2×2 to 5×5, with width and height independently editable. Choose 2 to 50 cards per hand independently of the board dimensions. The default is 3×3 with five cards per hand. The round ends when all playable cells are filled or both players run out of cards. Large hands use multiple columns. Unplayed cards still count toward their owner's score. A bounded pool determines which cards participate in the trade.
 
-Hardcore uses at least 4×4 with at least two blocked cells. With exactly two blocks, the minimum hand is seven cards. Larger boards and hands remain available. Hardcore permits at most one Random redraw and only Off or Direct assistance.
+Hardcore uses at least 4×4 with at least two blocked cells. Hardcore permits at most one Random redraw and only Off or Direct assistance.
 
 ## Blocked cells
 

@@ -4,7 +4,10 @@ using Albeoris.Games.FF8.Imaging;
 
 namespace Memoria.FF8.Resources.Text;
 
-public sealed record NativeFontProfileEntry(NativeFontProfile Profile, IReadOnlyDictionary<string, PixelImage> Atlases, string Revision);
+public sealed record NativeFontProfileEntry(NativeFontProfile Profile, IReadOnlyDictionary<string, PixelImage> Atlases, string Revision)
+{
+    public bool UsesInstalledTexture { get; init; }
+}
 public sealed record NativeFontSelection(NativeFontProfileEntry? Entry, string? Diagnostic)
 {
     public bool Success => Entry is not null;

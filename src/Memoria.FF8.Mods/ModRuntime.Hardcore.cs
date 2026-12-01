@@ -4,6 +4,8 @@ public sealed partial class ModRuntime
 {
     private bool hardcore;
 
+    public static IReadOnlyCollection<HardcoreModRequirement> HardcoreRequiredPackages => DifficultyModPolicy.RequiredPackages;
+
     public static string HardcoreStatBonusesLockReason => DifficultyModPolicy.LockReason(true, "Memoria/Level-Based Stat Bonuses")!;
 
     public bool SetHardcoreMode(bool enabled)

@@ -449,6 +449,19 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
             ButtonPromptText.Draw(this, value, size, bounds, color, fontFamily ?? text.FontFamily, verticalAlignment, textOverflow, flow);
             return;
         }
+        DrawSystemFontText(value, size, bounds, color, fontFamily, verticalAlignment, flow);
+    }
+
+    public void SystemFontText(string value, float size, UiRect bounds, UiColor color, string fontFamily)
+    {
+        if (!bounds.IsEmpty && size > 0 && !string.IsNullOrEmpty(value))
+        {
+            DrawSystemFontText(value, size, bounds, color, fontFamily, UiAlignment.Start, UiTextFlow.Wrap);
+        }
+    }
+
+    private void DrawSystemFontText(string value, float size, UiRect bounds, UiColor color, string? fontFamily, UiAlignment verticalAlignment, UiTextFlow flow)
+    {
         UiTextViewport layout = textOverflow.Layout(value, size, bounds, fontFamily ?? text.FontFamily, width =>
         {
             Vector2 measured = text.MeasureWrapped(value, size, width, fontFamily);

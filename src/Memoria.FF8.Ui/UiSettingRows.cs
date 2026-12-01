@@ -24,6 +24,7 @@ public abstract class UiSettingRow : UiElement
     internal float SharedValueWidth { get; set; }
     /// <summary>Mutes the label and appends a padlock without changing the value color or input policy.</summary>
     public bool LabelLocked { get; set; }
+    public UiColor? LabelColor { get; set; }
     public float PointerSize { get; set; } = 10;
     public float TextInset { get; set; } = 24;
     public float RightInset { get; set; } = 8;
@@ -194,7 +195,7 @@ public abstract class UiSettingRow : UiElement
     protected void DrawLabel(IUiCanvas canvas, UiTheme theme)
     {
         float fontSize = FontSize > 0 ? FontSize : theme.FontSize;
-        UiColor color = Enabled && !LabelLocked ? theme.Foreground : theme.Muted;
+        UiColor color = Enabled && !LabelLocked ? LabelColor ?? theme.Foreground : theme.Muted;
         if (!ContentMeasured)
         {
             DrawDecoratedText(canvas, Text, fontSize, LabelBounds, color, LabelLocked);

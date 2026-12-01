@@ -558,6 +558,11 @@ public sealed class UiView
             canvas.Text(text, fontSize * scale, MapText(bounds), color, fontFamily);
         }
 
+        public void SystemFontText(string text, float fontSize, UiRect bounds, UiColor color, string fontFamily)
+        {
+            canvas.SystemFontText(text, fontSize * scale, MapText(bounds), color, fontFamily);
+        }
+
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment)
         {
             canvas.Text(text, fontSize * scale, MapText(bounds), color, verticalAlignment);

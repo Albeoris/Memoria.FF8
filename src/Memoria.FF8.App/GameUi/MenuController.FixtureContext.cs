@@ -40,6 +40,10 @@ public sealed partial class MenuController
                 Presentation = demoFontPreferences.MenuPresentation;
             }
             Data.Settings[action.SubjectId] = action.Value;
+            if (action.SubjectId is "Text fonts" or "Text layout" && ConfigValue("Text fonts") == "System")
+            {
+                Data.Settings["Text layout"] = "Adaptive";
+            }
             SetSystemMessage(() => FormatSystemText("ui.executefixtureaction.message.preview.fixture.template", "Preview / Fixture: {0} = {1}", action.SubjectId, action.Value));
             return true;
         }

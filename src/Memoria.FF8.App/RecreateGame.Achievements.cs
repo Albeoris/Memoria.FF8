@@ -1,3 +1,4 @@
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF7.Runtime;
@@ -157,18 +158,22 @@ internal sealed partial class RecreateGame
         if (achievementFailure != message)
         {
             Console.Error.WriteLine("achievements persistence unavailable; accepted facts remain pending: " + message);
-            ShowSaveNotice("Achievement progress pending: " + message);
+            if (uiPreferences.AchievementNotifications != AchievementNotificationMode.Off)
+            {
+                ShowSaveNotice("Achievement progress pending: " + message);
+            }
             achievementFailure = message;
         }
     }
 
     private void PresentAchievementChange(AchievementChange change)
     {
-        if (change.NewlyUnlocked)
+        AchievementNotificationMode mode = uiPreferences.AchievementNotifications;
+        if (mode != AchievementNotificationMode.Off && change.NewlyUnlocked)
         {
             ShowSaveNotice("Achievement unlocked: " + change.Current.Name, 6);
         }
-        else if (uiPreferences.ShowAchievementProgress && !change.Current.Unlocked && change.Current.ProgressKnown)
+        else if (mode == AchievementNotificationMode.Progress && !change.Current.Unlocked && change.Current.ProgressKnown)
         {
             ShowSaveNotice($"{change.Current.Name}: {change.Current.DisplayProgress}/{change.Current.Target}", 3);
         }

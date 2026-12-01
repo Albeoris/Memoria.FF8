@@ -1,7 +1,16 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.GameUi;
+
+[JsonConverter(typeof(JsonStringEnumConverter<AchievementNotificationMode>))]
+internal enum AchievementNotificationMode
+{
+    Off,
+    Unlocks,
+    Progress
+}
 
 /// <summary>Local presentation preferences and battle settings applied to the running game.</summary>
 internal sealed record UiPreferences
@@ -14,7 +23,7 @@ internal sealed record UiPreferences
     public bool VSync { get; init; } = true;
     public bool NativeFieldShadows { get; init; } = true;
     public bool ShowFps { get; init; }
-    public bool ShowAchievementProgress { get; init; }
+    public AchievementNotificationMode AchievementNotifications { get; init; } = AchievementNotificationMode.Unlocks;
     public bool ShowEnemySpellNames { get; init; }
     public BattleScanHintMode BattleScanHints { get; init; } = BattleScanHintMode.Targets;
     public int FieldFps { get; init; } = 60;
@@ -124,9 +133,16 @@ internal sealed record UiPreferences
         {
             return new UiPreferences();
         }
-        UiPreferences preferences = JsonSerializer.Deserialize<UiPreferences>(File.ReadAllText(path)) ?? throw new InvalidDataException("Empty UI preferences.");
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+        UiPreferences preferences = document.RootElement.Deserialize<UiPreferences>() ?? throw new InvalidDataException("Empty UI preferences.");
+        if (!document.RootElement.TryGetProperty(nameof(AchievementNotifications), out _) &&
+            document.RootElement.TryGetProperty("ShowAchievementProgress", out JsonElement legacyProgress) && legacyProgress.GetBoolean())
+        {
+            preferences = preferences with { AchievementNotifications = AchievementNotificationMode.Progress };
+        }
         preferences = preferences with
         {
+            TextLayoutMode = preferences.TextFontMode == GameTextFontMode.System && preferences.TextLayoutMode == GameTextLayoutMode.OriginalCompatible ? GameTextLayoutMode.Adaptive : preferences.TextLayoutMode,
             WorldMovementSpeedPercent = Math.Clamp(preferences.WorldMovementSpeedPercent, 50, 300),
             FieldMovementSpeedPercent = Math.Clamp(preferences.FieldMovementSpeedPercent, 50, 300),
             BattleSpeedPercent = Math.Clamp(preferences.BattleSpeedPercent, 50, 300),
@@ -237,9 +253,10 @@ internal sealed record UiPreferences
         {
             return value switch
             {
-                "On" => this with { ShowAchievementProgress = true },
-                "Off" => this with { ShowAchievementProgress = false },
-                _ => throw new ArgumentException("Achievement progress requires On or Off.")
+                nameof(AchievementNotificationMode.Off) => this with { AchievementNotifications = AchievementNotificationMode.Off },
+                nameof(AchievementNotificationMode.Unlocks) => this with { AchievementNotifications = AchievementNotificationMode.Unlocks },
+                nameof(AchievementNotificationMode.Progress) => this with { AchievementNotifications = AchievementNotificationMode.Progress },
+                _ => throw new ArgumentException("Achievement notifications require Off, Unlocks or Progress.")
             };
         }
         if (key == "Window mode")
@@ -361,7 +378,7 @@ internal sealed record UiPreferences
         if (key == "Text layout")
         {
             GameTextLayoutMode mode = value == "Original-compatible" ? GameTextLayoutMode.OriginalCompatible : value == "Adaptive" ? GameTextLayoutMode.Adaptive : throw new ArgumentException("Unknown text presentation policy.");
-            return this with { TextLayoutMode = mode, TextFontMode = mode == GameTextLayoutMode.OriginalCompatible ? GameTextFontMode.Native : TextFontMode };
+            return this with { TextLayoutMode = TextFontMode == GameTextFontMode.System ? GameTextLayoutMode.Adaptive : mode };
         }
         if (key == "Native font profile")
         {
@@ -576,6 +593,10 @@ internal sealed record UiPreferences
             throw new InvalidDataException("Graphics preferences must be an object.");
         }
         Graphics.Validate();
+        if (!Enum.IsDefined(AchievementNotifications))
+        {
+            throw new InvalidDataException("Invalid achievement notification mode.");
+        }
         if (!Enum.IsDefined(BattleScanHints))
         {
             throw new InvalidDataException("Invalid Scan hint mode.");

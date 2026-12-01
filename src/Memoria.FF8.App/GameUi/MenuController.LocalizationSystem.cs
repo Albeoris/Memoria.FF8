@@ -110,10 +110,12 @@ public sealed partial class MenuController
         string? identity = SettingsPlacement.All.FirstOrDefault(item => item.LegacyKey == setting)?.Identity;
         MenuSetting? definition = MenuSettings.Definitions.FirstOrDefault(item => item.Id == setting);
         int index = definition is null ? -1 : Array.IndexOf(definition.Values, original);
-        string fallback = original switch
+        string fallback = (setting, original) switch
         {
-            "On" => SystemText("setting.value.on", "On"),
-            "Off" => SystemText("setting.value.off", "Off"),
+            (_, "On") => SystemText("setting.value.on", "On"),
+            (_, "Off") => SystemText("setting.value.off", "Off"),
+            ("Achievement progress", nameof(AchievementNotificationMode.Unlocks)) => "Unlocks only",
+            ("Achievement progress", nameof(AchievementNotificationMode.Progress)) => "Full progress",
             _ => original
         };
         return identity is null || index < 0 ? fallback : SystemText("setting." + identity + ".option." + index.ToString(System.Globalization.CultureInfo.InvariantCulture), fallback);

@@ -7,14 +7,14 @@ public sealed class AchievementProgressSettingsTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Interface_toggle_applies_and_persists_from_title_and_active_game(bool activeGame)
+    public void Interface_choice_applies_and_persists_all_modes_from_title_and_active_game(bool activeGame)
     {
         string path = Path.GetTempFileName();
         try
         {
             UiPreferences preferences = new();
             MenuData data = new();
-            data.Settings["Achievement progress"] = "Off";
+            data.Settings["Achievement progress"] = preferences.AchievementNotifications.ToString();
             data.SupportedActions.Add("config:Achievement progress");
             MenuController menus = new(() => data, action =>
             {
@@ -23,14 +23,14 @@ public sealed class AchievementProgressSettingsTests
                 data.Settings[action.SubjectId] = action.Value;
             });
             menus.Open("config-interface");
-            MenuEntry toggle = Assert.Single(menus.Entries, entry => entry.Id == "Achievement progress");
-            Assert.Equal("On", toggle.Action!.Value);
-            menus.Execute(toggle.Action);
-            Assert.True(preferences.ShowAchievementProgress);
-            Assert.True(UiPreferences.Load(path).ShowAchievementProgress);
-            menus.Execute(menus.Entries.Single(entry => entry.Id == "Achievement progress").Action!);
-            Assert.False(preferences.ShowAchievementProgress);
-            Assert.False(UiPreferences.Load(path).ShowAchievementProgress);
+            foreach (AchievementNotificationMode expected in new[] { AchievementNotificationMode.Progress, AchievementNotificationMode.Off, AchievementNotificationMode.Unlocks })
+            {
+                MenuEntry choice = Assert.Single(menus.Entries, entry => entry.Id == "Achievement progress");
+                Assert.Equal(expected.ToString(), choice.Action!.Value);
+                menus.Execute(choice.Action);
+                Assert.Equal(expected, preferences.AchievementNotifications);
+                Assert.Equal(expected, UiPreferences.Load(path).AchievementNotifications);
+            }
             Assert.Throws<ArgumentException>(() => preferences.WithSetting("Achievement progress", "Sometimes"));
             SettingPlacement placement = Assert.Single(SettingsPlacement.All, item => item.LegacyKey == "Achievement progress");
             Assert.Equal("config-interface", placement.Page);
@@ -43,16 +43,16 @@ public sealed class AchievementProgressSettingsTests
     }
 
     [Fact]
-    public void Progress_notifications_default_off_for_new_and_existing_configuration()
+    public void Unlock_only_notifications_are_the_default()
     {
         string path = Path.GetTempFileName();
         try
         {
-            Assert.False(new UiPreferences().ShowAchievementProgress);
+            Assert.Equal(AchievementNotificationMode.Unlocks, new UiPreferences().AchievementNotifications);
             File.WriteAllText(path, "{}");
-            Assert.False(UiPreferences.Load(path).ShowAchievementProgress);
+            Assert.Equal(AchievementNotificationMode.Unlocks, UiPreferences.Load(path).AchievementNotifications);
             File.Delete(path);
-            Assert.False(UiPreferences.Load(path).ShowAchievementProgress);
+            Assert.Equal(AchievementNotificationMode.Unlocks, UiPreferences.Load(path).AchievementNotifications);
         }
         finally
         {
@@ -66,14 +66,15 @@ public sealed class AchievementProgressSettingsTests
     public void Explicit_progress_notification_preference_survives_other_settings_changes(bool enabled)
     {
         string path = Path.GetTempFileName();
+        AchievementNotificationMode expected = enabled ? AchievementNotificationMode.Progress : AchievementNotificationMode.Unlocks;
         try
         {
             File.WriteAllText(path, enabled ? "{\"ShowAchievementProgress\":true}" : "{\"ShowAchievementProgress\":false}");
             UiPreferences preferences = UiPreferences.Load(path);
-            Assert.Equal(enabled, preferences.ShowAchievementProgress);
+            Assert.Equal(expected, preferences.AchievementNotifications);
             preferences.WithSetting("Music volume", "25%").Save(path);
             UiPreferences reloaded = UiPreferences.Load(path);
-            Assert.Equal(enabled, reloaded.ShowAchievementProgress);
+            Assert.Equal(expected, reloaded.AchievementNotifications);
             Assert.Equal(25, reloaded.MusicVolume);
         }
         finally

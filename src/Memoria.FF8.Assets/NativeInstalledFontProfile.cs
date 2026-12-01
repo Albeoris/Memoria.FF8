@@ -10,6 +10,10 @@ namespace Memoria.FF8.Assets;
 /// <summary>Uses actual installed font pixels and nibble widths. No proprietary data is embedded in the product.</summary>
 public static class NativeInstalledFontProfile
 {
+    public const int EuropeanAtlasWidth = 256;
+    public const int EuropeanAtlasHeight = 128;
+    public const int WhitePalette = 7;
+
     public static PixelImage DecodeAtlas(byte[] bytes, string path, int palette = 0)
     {
         if (Path.GetExtension(path).Equals(".tex", StringComparison.OrdinalIgnoreCase))
@@ -32,8 +36,36 @@ public static class NativeInstalledFontProfile
         return TextureImageDecoder.Decode(bytes, path).Image;
     }
 
-    /// <summary>European PC grid: 21 columns, 12×12 images; encoded printable byte minus 0x20 selects the image. Widths use the original glyph index.</summary>
+    /// <summary>Joins the original PC pages at their shared physical edge, which passes through a column of glyph cells.</summary>
+    public static PixelImage DecodeEuropeanPcAtlas(byte[] leftPage, byte[] rightPage)
+    {
+        TexFile left = TexFile.Read(leftPage);
+        TexFile right = TexFile.Read(rightPage);
+        const int pageHeight = EuropeanAtlasHeight * 2;
+        if (left.Header.Width != EuropeanAtlasWidth || right.Header.Width != EuropeanAtlasWidth || left.Header.Height != pageHeight || right.Header.Height != pageHeight || left.Palettes.Count <= WhitePalette || right.Palettes.Count <= WhitePalette)
+        {
+            throw new InvalidDataException("The European PC font requires two 256×256 pages with the original white palette.");
+        }
+        PixelImage leftImage = left.Decode(WhitePalette);
+        PixelImage rightImage = right.Decode(WhitePalette);
+        PixelImage result = new(EuropeanAtlasWidth * 2, pageHeight);
+        for (int row = 0; row < pageHeight; row++)
+        {
+            int pageOffset = row * EuropeanAtlasWidth;
+            int resultOffset = row * result.Width;
+            leftImage.Pixels.AsSpan(pageOffset, EuropeanAtlasWidth).CopyTo(result.Pixels.AsSpan(resultOffset));
+            rightImage.Pixels.AsSpan(pageOffset, EuropeanAtlasWidth).CopyTo(result.Pixels.AsSpan(resultOffset + EuropeanAtlasWidth));
+        }
+        return result;
+    }
+
     public static NativeFontProfile CreateEuropean(string id, string displayName, string language, NativeTextContext context, string relativeAtlasPath, PixelImage atlas, byte[] tdwBytes)
+    {
+        return CreateEuropean(id, displayName, language, context, relativeAtlasPath, atlas.Width, atlas.Height, tdwBytes);
+    }
+
+    /// <summary>European PC grid: 21 columns, 12×12 images; encoded printable byte minus 0x20 selects the image. Widths use the original glyph index.</summary>
+    public static NativeFontProfile CreateEuropean(string id, string displayName, string language, NativeTextContext context, string relativeAtlasPath, int atlasWidth, int atlasHeight, byte[] tdwBytes)
     {
         if (language.Equals("jp", StringComparison.OrdinalIgnoreCase) || language.Equals("ja", StringComparison.OrdinalIgnoreCase))
         {
@@ -51,7 +83,7 @@ public static class NativeInstalledFontProfile
             int glyph = value - 0x20;
             int x = glyph % 21 * 12;
             int y = glyph / 21 * 12;
-            if (glyph >= widths.Length || x + 12 > atlas.Width || y + 12 > atlas.Height)
+            if (glyph >= widths.Length || x + 12 > atlasWidth || y + 12 > atlasHeight)
             {
                 // A source can declare fewer metrics/cells than the encoding namespace.
                 // Keep valid glyphs; layout and the strict codec diagnose unsupported requests.
@@ -104,7 +136,7 @@ public static class NativeInstalledFontProfile
             DisplayName = displayName,
             LineHeight = 16,
             Domains = [new(context.Edition, context.ResourceFamily, context.Field, context.DictionaryLanguage)],
-            Atlases = [new("native", relativeAtlasPath, atlas.Width, atlas.Height)],
+            Atlases = [new("native", relativeAtlasPath, atlasWidth, atlasHeight)],
             Images = images,
             Glyphs = mappings,
             Codec = codec,

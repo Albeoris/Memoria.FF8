@@ -63,7 +63,7 @@ Set **Settings → Interface & Language → Remember battle cursor** to restore 
 
 These shortcuts use the defaults below. Player shortcuts, including instant victory and instant defeat, can also be assigned to controller buttons or combinations under Settings → Controls. Debug Room and battle laboratory shortcuts are edited under Debug Room → Diagnostics → Debug shortcuts.
 
-Instant victory and instant defeat appear at the top of Debug Room only while a battle or Triple Triad session is open. They are disabled outside your turn. In Triple Triad they fill the board with cards in the winning side's color and show the normal result; confirmation continues to the applicable card trade.
+Instant victory and instant defeat appear at the top of Debug Room only while a battle or Triple Triad session is open. They are disabled outside your turn. In Triple Triad they complete the round with cards in the winning side's color and show the normal result. Confirm to continue to the applicable card trade.
 
 | Shortcut | Default key | Effect |
 | --- | --- | --- |
@@ -146,11 +146,9 @@ In **Full**, a light-blue spell name means at least one eligible enemy has a kno
 
 ## Achievement notifications
 
-Achievement unlock notifications appear automatically. Progress notifications are disabled by default; achievement tracking continues while they are hidden.
+Open **Settings → Interface & Language → Achievement notifications** and choose **Off**, **Unlocks only** (default), or **Full progress**. The choice applies immediately across saves and launches. Achievements are tracked in all three modes.
 
-To show progress notifications, open **Settings → Interface & Language → Show achievement progress** and select **On**. Select **Off** to hide them again. The change applies immediately and is retained across saves and launches.
-
-The preference is stored as `ShowAchievementProgress` in `ui-settings.json`; existing configurations without the property default to Off.
+The preference is stored as `AchievementNotifications` in `ui-settings.json`. Legacy configurations with progress enabled use **Full progress**. Legacy configurations with progress disabled or unspecified use **Unlocks only**.
 
 ## Movies and naming
 
@@ -160,7 +158,7 @@ When a name-entry interface accepts keyboard text, type the name and use its on-
 
 ## Remapping and device settings
 
-Open **Settings → Controls** and choose Keyboard bindings or Controller bindings. Use Navigation, Interaction, Camera and battle, or Shortcuts to select a group. Each row shows an action and its current bindings. Confirm or click the row to capture a new binding: release all controls, hold the desired combination together, and release it to finish. Escape cancels capture. Press **Card / Actions** to open the binding options for the selected action.
+Open **Settings → Controls → Button bindings**. Press Left or Right on the tab bar to switch between **Keyboard** and **Controller**. Use **Binding group** to choose Navigation, Interaction, Camera and battle, or Shortcuts. Each row shows an action and its current bindings. Confirm or click the row, release all controls, then hold the desired combination together and release it to finish. Escape cancels capture. Press **Card / Actions** to open the binding options for the selected action.
 
 If the exact combination already belongs to another action, choose whether to keep the current bindings or replace the conflicting bindings. Controller Confirm and Cancel must remain bound; permanent keyboard alternatives remain available even after clearing custom bindings. **Restore player bindings** affects only player actions on the selected device. **Debug Room → Diagnostics → Debug shortcuts → Restore debug shortcuts** affects only its three service actions on the selected device. A conflict with the untouched group is reviewed before replacement; cancellation preserves the profile. Accepted binding changes save automatically.
 

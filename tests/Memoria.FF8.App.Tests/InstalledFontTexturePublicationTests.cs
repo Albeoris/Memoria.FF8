@@ -29,7 +29,7 @@ public sealed class InstalledFontTexturePublicationTests
         }
         Assert.True(font.Ready, font.Diagnostic);
         NativeTextContext context = new(source.Descriptor.Edition.ToString(), "Fields", "synthetic", "en");
-        const string text = "AB12";
+        const string text = "AB129";
         float advance = font.Measure(text, context);
         Assert.True(advance > 0, font.Diagnostic);
         using RenderTarget2D target = new(graphics.Device, 128, 48);
@@ -47,6 +47,17 @@ public sealed class InstalledFontTexturePublicationTests
         Color[] before = Draw();
         TextureSourceSnapshot snapshot = Assert.Single(resources.CaptureTextureSourcesForImages(font.PresentedTextureImages));
         Assert.Equal("menu/sysfnt.tex", snapshot.Target.Owner);
+        Assert.Equal(512, snapshot.Original.Width);
+        Assert.Equal(256, snapshot.Original.Height);
+        PixelImage left = NativeInstalledFontProfile.DecodeAtlas(resources.Read(new("menu/sysfld00.tex")), "sysfld00.tex", 7);
+        PixelImage right = NativeInstalledFontProfile.DecodeAtlas(resources.Read(new("menu/sysfld01.tex")), "sysfld01.tex", 7);
+        Assert.Contains(left.Pixels, pixel => pixel == new Rgba32(255, 255, 255, 255));
+        for (int row = 0; row < snapshot.Original.Height; row++)
+        {
+            int offset = row * snapshot.Original.Width;
+            Assert.True(left.Pixels.AsSpan(row * left.Width, left.Width).SequenceEqual(snapshot.Original.Pixels.AsSpan(offset, left.Width)));
+            Assert.True(right.Pixels.AsSpan(row * right.Width, right.Width).SequenceEqual(snapshot.Original.Pixels.AsSpan(offset + left.Width, right.Width)));
+        }
         PixelImage painted = new(snapshot.Original.Width * 2, snapshot.Original.Height * 2, Enumerable.Repeat(new Rgba32(255, 0, 255), snapshot.Original.Width * snapshot.Original.Height * 4).ToArray());
         byte[] png = LocalizationArtworkExporter.EncodePng(painted);
         ModFile file = new("Memoria/font-texture", ModFormat.Memoria, snapshot.Target.CanonicalPath(), 1, () => png);

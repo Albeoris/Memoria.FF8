@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Albeoris.Games.FF8.Imaging;
+using Albeoris.Games.FF8.Imaging.Tex;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Mods.EncodingProfiles;
@@ -14,11 +15,16 @@ namespace Memoria.FF8;
 /// <summary>Graphics adapter over immutable profile namespaces and the editor's shared glyph layout.</summary>
 internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposable
 {
+    private static readonly ResourceKey InstalledAtlasOwner = new("menu/sysfnt.tex");
+    private static readonly ResourceKey InstalledLeftPage = new("menu/sysfld00.tex");
+    private static readonly ResourceKey InstalledRightPage = new("menu/sysfld01.tex");
     private readonly Dictionary<(string ProfileId, string AtlasId), Texture2D> textures = [];
     private readonly Dictionary<(string ProfileId, string AtlasId), PixelImage> textureSources = [];
     private ResourceService? installedResources;
     private AssetHandle<TextureValue>? installedTexture;
-    private long installedTextureRevision = -1;
+    private long installedTextureRevision;
+    private (ResourceContent Primary, ResourceContent? Left, ResourceContent? Right)? installedTextureSources;
+    private string? installedTextureFailure;
     private readonly HashSet<PixelImage> presentedTextureImages = new(ReferenceEqualityComparer.Instance);
     private readonly System.Collections.Concurrent.ConcurrentQueue<Texture2D> discardedTexturePublications = new();
     public IReadOnlyCollection<PixelImage> PresentedTextureImages => presentedTextureImages;
@@ -42,7 +48,14 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
     {
         presentedTextureImages.Clear();
         DrainDiscardedTextures();
-        PrepareInstalledTexture(resources);
+        if (resources.ResourceLanguage is not ("jp" or "ja"))
+        {
+            PrepareInstalledTexture(resources);
+        }
+        else if (installedTexture is not null)
+        {
+            ReleaseInstalledTexture();
+        }
         requestedProfileId = profileId;
         targetDataset = target;
         string identity = resources.CatalogGeneration + ":" + resources.ResourceLanguage + ":" + string.Join("|", packages.Where(package => package.Status == ModEffectiveStatus.Active).Select(package => package.Id + ":" + package.Priority));
@@ -144,7 +157,6 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
             }
         }
         byte[]? tdw = null;
-        byte[]? texture = null;
         string? installedFailure = null;
         if (resources.ResourceLanguage is "jp" or "ja")
         {
@@ -155,9 +167,13 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
             try
             {
                 tdw = resources.Read(new("main/sysfnt.tdw"));
-                texture = resources.Read(new("menu/sysfnt.tex"));
+                resources.Get(InstalledAtlasOwner);
+                if (!resources.HasEncodedReplacement(InstalledAtlasOwner))
+                {
+                    resources.Get(InstalledLeftPage);
+                    resources.Get(InstalledRightPage);
+                }
                 catalogHash.AppendData(SHA256.HashData(tdw));
-                catalogHash.AppendData(SHA256.HashData(texture));
             }
             catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException)
             {
@@ -188,12 +204,11 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
             entries.Add(new(item.Profile, atlases, item.Revision));
         }
         NativeFontProfileEntry? installed = null;
-        if (tdw is not null && texture is not null && installedFailure is null)
+        if (tdw is not null && installedFailure is null)
         {
-            PixelImage image = NativeInstalledFontProfile.DecodeAtlas(texture, "sysfnt.tex");
-            NativeFontProfile font = NativeInstalledFontProfile.CreateEuropean("installed:" + resources.ResourceLanguage, "Installed native font", resources.ResourceLanguage, new(resources.Source.Edition.ToString(), "Fields", DictionaryLanguage: resources.ResourceLanguage), "sysfnt.tex", image, tdw);
+            NativeFontProfile font = NativeInstalledFontProfile.CreateEuropean("installed:" + resources.ResourceLanguage, "Installed native font", resources.ResourceLanguage, new(resources.Source.Edition.ToString(), "Fields", DictionaryLanguage: resources.ResourceLanguage), "sysfnt.tex", NativeInstalledFontProfile.EuropeanAtlasWidth, NativeInstalledFontProfile.EuropeanAtlasHeight, tdw);
             font = font with { Domains = new[] { "Fields", "World", "System", "Menus", "Battle" }.Select(family => new NativeTextDomain(resources.Source.Edition.ToString(), family, DictionaryLanguage: resources.ResourceLanguage)).ToArray() };
-            installed = new(font, new Dictionary<string, PixelImage> { ["native"] = image }, catalogRevision);
+            installed = new(font, new Dictionary<string, PixelImage>(), catalogRevision) { UsesInstalledTexture = true };
         }
         return new(entries, installed, catalogRevision, installedFailure);
     }
@@ -229,6 +244,12 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
         {
             return false;
         }
+        PixelImage? installedImage = entry.UsesInstalledTexture ? installedTexture?.Value.Image : null;
+        if (entry.UsesInstalledTexture && installedImage is null)
+        {
+            Diagnostic = installedTextureFailure ?? "Installed font texture is unavailable.";
+            return false;
+        }
         NativeFontLayoutResult layout = NativeFontLayout.Layout(entry.Profile, value, context, maximumWidth, maximumHeight);
         if (!layout.Success)
         {
@@ -239,7 +260,7 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
         {
             NativeGlyphImage image = glyph.Image;
             var key = (entry.Profile.Id, image.AtlasId);
-            PixelImage pixels = entry.Profile.Id.StartsWith("installed:", StringComparison.Ordinal) && image.AtlasId == "native" && installedTexture is not null ? installedTexture.Value.Image : entry.Atlases[image.AtlasId];
+            PixelImage pixels = entry.UsesInstalledTexture ? installedImage! : entry.Atlases[image.AtlasId];
             presentedTextureImages.Add(pixels);
             if (!textures.TryGetValue(key, out Texture2D? atlas) || !textureSources.TryGetValue(key, out PixelImage? previous) || !ReferenceEquals(previous, pixels))
             {
@@ -288,37 +309,59 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
         }
         ClearTextures();
         DrainDiscardedTextures();
-        if (installedTexture?.TextureKey is { } key)
-        {
-            installedResources?.Release([key]);
-        }
+        ReleaseInstalledTexture();
     }
 
     private void PrepareInstalledTexture(ResourceService resources)
     {
+        if (!ReferenceEquals(installedResources, resources))
+        {
+            ReleaseInstalledTexture();
+            installedResources = resources;
+        }
         try
         {
-            ResourceKey owner = new("menu/sysfnt.tex");
-            ResourceContent encoded = resources.Get(owner);
-            if (ReferenceEquals(installedResources, resources) && installedTexture is not null && installedTextureRevision == encoded.Revision)
+            ResourceContent encoded = resources.Get(InstalledAtlasOwner);
+            bool replaced = resources.HasEncodedReplacement(InstalledAtlasOwner);
+            var sources = (encoded, replaced ? null : resources.Get(InstalledLeftPage), replaced ? null : resources.Get(InstalledRightPage));
+            if (installedTexture is not null && installedTextureSources == sources)
             {
                 return;
             }
-            var source = Albeoris.Games.FF8.Imaging.Tex.TexFile.Read(resources.Read(owner));
-            TextureBuildContext context = new(new(owner, "atlas"), resources.Source, encoded.Revision, "native-artwork", source.Header.Width, source.Header.Height, () => source.Decode(), encodedSource: encoded);
-            if (installedTexture is not null && !ReferenceEquals(installedResources, resources) && installedTexture.TextureKey is { } old)
+            Func<PixelImage> original;
+            if (replaced)
             {
-                installedResources?.Release([old]);
-                installedTexture = null;
+                TexFile texture = TexFile.Read(resources.Read(InstalledAtlasOwner));
+                original = () => texture.Decode(texture.Palettes.Count > NativeInstalledFontProfile.WhitePalette ? NativeInstalledFontProfile.WhitePalette : 0);
             }
-            installedResources = resources;
+            else
+            {
+                byte[] left = resources.Read(InstalledLeftPage);
+                byte[] right = resources.Read(InstalledRightPage);
+                original = () => NativeInstalledFontProfile.DecodeEuropeanPcAtlas(left, right);
+            }
+            // Keep the whole-atlas replacement address and its logical canvas stable.
+            TextureBuildContext context = new(new(InstalledAtlasOwner, "atlas"), resources.Source, ++installedTextureRevision, "native-artwork", NativeInstalledFontProfile.EuropeanAtlasWidth, NativeInstalledFontProfile.EuropeanAtlasHeight, original, encodedSource: encoded);
             installedTexture = resources.GetTexture(context, retain: installedTexture is null);
-            installedTextureRevision = encoded.Revision;
+            installedTextureSources = sources;
+            installedTextureFailure = null;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException)
         {
-            Diagnostic = "Installed font texture unavailable: " + exception.Message;
+            installedTextureFailure = "Installed font texture unavailable: " + exception.Message;
+            Diagnostic = installedTextureFailure;
         }
+    }
+
+    private void ReleaseInstalledTexture()
+    {
+        if (installedTexture?.TextureKey is { } key)
+        {
+            installedResources?.Release([key]);
+        }
+        installedTexture = null;
+        installedTextureSources = null;
+        installedTextureFailure = null;
     }
 
     private Texture2D CreateTexture(PixelImage pixels)
@@ -338,11 +381,12 @@ internal sealed class NativeFontPresentation(GraphicsDevice device) : IDisposabl
 
     internal TexturePublication? PrepareTexturePublication(IReadOnlyDictionary<TextureKey, TextureValue> changed)
     {
-        if (installedTexture?.TextureKey is not { } key || !changed.TryGetValue(key, out TextureValue? value))
+        if (installedTexture is not { TextureKey: { } key } texture || !changed.TryGetValue(key, out TextureValue? value))
         {
             return null;
         }
-        var keys = textures.Keys.Where(key => key.ProfileId.StartsWith("installed:", StringComparison.Ordinal) && key.AtlasId == "native").ToArray();
+        PixelImage currentImage = texture.Value.Image;
+        var keys = textureSources.Where(item => ReferenceEquals(item.Value, currentImage)).Select(item => item.Key).ToArray();
         if (keys.Length == 0)
         {
             return null;

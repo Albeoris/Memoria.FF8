@@ -1,4 +1,5 @@
 using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
 
@@ -76,6 +77,19 @@ public sealed class StatusModPublicationTests
             Assert.True(host.Mods.SetEnabled(PackageId, false).Success);
             Assert.True(host.Pump(force: true));
             Assert.Equal(100, VitalityReduction(host));
+
+            MenuData data = new();
+            data.SupportedActions.Add("config");
+            data.Settings["Difficulty"] = "Normal";
+            MenuController menus = new(() => data, _ => { });
+            menus.ConnectMods(host.Mods);
+            menus.Open("config-combat");
+            menus.Execute(new("config", "Difficulty", Value: "Hardcore"));
+            IReadOnlyList<string> details = menus.CurrentScreen.Details(menus);
+            Assert.Contains("Meltdown · Vitality: 50% (locked default).", details);
+            Assert.Contains("Meltdown · Spirit: 25% (locked default).", details);
+            Assert.False(host.Mods.Catalog.Hardcore);
+            menus.DisconnectMods();
 
             Assert.True(host.TryPrepareGameplayDifficulty(BattleDifficulty.Hardcore));
             Assert.Equal(50, VitalityReduction(host));

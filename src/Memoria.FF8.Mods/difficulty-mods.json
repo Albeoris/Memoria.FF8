@@ -2,13 +2,16 @@
   "Hardcore": [
     {
       "packageId": "Memoria/memoria-meltdown",
+      "name": "Meltdown",
       "reason": "Hardcore requires Meltdown and its default settings.",
       "lockDefaults": true
     },
     {
       "packageId": "Memoria/Level-Based Stat Bonuses",
+      "name": "Level-Based Stat Bonuses",
       "reason": "Hardcore requires Level-Based Stat Bonuses. The mod cannot be disabled.",
-      "lockDefaults": false
+      "lockDefaults": false,
+      "descriptionKey": "mods.level-based-stat-bonuses.description"
     }
   ]
 }

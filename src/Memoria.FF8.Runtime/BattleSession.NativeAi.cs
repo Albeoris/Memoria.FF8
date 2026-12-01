@@ -133,14 +133,14 @@ public sealed partial class BattleSession
                         NativeBattleAiCondition condition = instruction.Condition;
                         bool passed = EvaluateNativeAiCondition(actor, condition.Subject, condition.Selector, condition.Comparison, condition.Value);
                         int falsePc = instruction.BranchOffset;
-                        if (passed && Difficulty == BattleDifficulty.Hardcore && callback == 2 && actor.ModelId == 114 &&
+                        if (passed && Difficulty.PreservesOmegaTurnAfterPotion() && callback == 2 && actor.ModelId == 114 &&
                             actor.LastNativeAction is { Command: 4 } && condition is { Subject: 10, Selector: 4, Comparison: 0, Value: 1 } &&
                             code.AsSpan(pc).StartsWith((ReadOnlySpan<byte>)[0x0E, 0xDF, 1]))
                         {
                             // Omega's Potion reaction sets the local flag that skips its next turn.
                             pc += 3;
                         }
-                        if (callback == 1 && Difficulty >= BattleDifficulty.Hard && condition.Subject == 2)
+                        if (callback == 1 && Difficulty.SkipsRandomEnemyIdleTurns() && condition.Subject == 2)
                         {
                             // Only side-effect-free random exits are omitted; state guards and reaction callbacks retain their authored control flow.
                             bool trueReturns = NativeAiPathOnlyReturns(code, pc);

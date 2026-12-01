@@ -206,6 +206,7 @@ public sealed class TripleTriadMatchTests
     [InlineData(2, 2, 2)]
     [InlineData(2, 5, 5)]
     [InlineData(5, 2, 7)]
+    [InlineData(5, 5, 5)]
     [InlineData(5, 5, 13)]
     public void RectangularBoardsRetainEveryPlayedAndUnusedInstance(int width, int height, int handSize)
     {
@@ -217,22 +218,29 @@ public sealed class TripleTriadMatchTests
         Assert.Equal(height, match.Height);
         Assert.Equal(handSize, match.HandSize);
         Assert.Equal(handSize * width * height, match.GetLegalMoves().Count);
-        for (int cell = 0; cell < width * height; cell++)
+        int moveCount = Math.Min(width * height, handSize * 2);
+        for (int cell = 0; cell < moveCount; cell++)
         {
+            Assert.Equal(TripleTriadOutcome.InProgress, match.Outcome);
             match.Play(cell / 2, cell);
         }
         Assert.Equal(TripleTriadOutcome.Draw, match.Outcome);
-        Assert.Equal(handSize * 2 - width * height, match.Hands.SelectMany(hand => hand).Count(card => card.HasValue));
+        Assert.Empty(match.GetLegalMoves());
+        Assert.Equal(width * height - moveCount, match.Board.Count(card => card is null));
+        Assert.Equal(handSize * 2 - moveCount, match.Hands.SelectMany(hand => hand).Count(card => card.HasValue));
         Assert.Equal(handSize * 2, match.OriginalInstanceFinalOwners.Count);
         TripleTriadMatch restored = TripleTriadMatch.Restore(cards, JsonSerializer.Deserialize<TripleTriadSnapshot>(JsonSerializer.Serialize(match.CaptureSnapshot()))!);
         Assert.Equal(width, restored.Width);
         Assert.Equal(height, restored.Height);
+        Assert.Equal(match.Outcome, restored.Outcome);
+        Assert.Equal(match.Board, restored.Board);
         Assert.Equal(match.OriginalInstanceFinalOwners, restored.OriginalInstanceFinalOwners);
     }
 
     [Theory]
     [InlineData(2, 2, 3)]
     [InlineData(5, 4, 12)]
+    [InlineData(5, 5, 5)]
     [InlineData(5, 5, 13)]
     public void RectangularSuddenDeathPreservesOriginalInstancesAcrossRounds(int width, int height, int handSize)
     {
@@ -289,11 +297,11 @@ public sealed class TripleTriadMatchTests
     }
 
     [Fact]
-    public void InvalidDimensionsOrInsufficientAndUnequalHandsFail()
+    public void InvalidDimensionsAndInvalidOrUnequalHandsFail()
     {
         TripleTriadCard[] cards = Catalog();
         Assert.Throws<ArgumentOutOfRangeException>(() => TripleTriadMatch.Create(cards, [0, 1], [2, 3], width: 1));
-        Assert.Throws<InvalidDataException>(() => TripleTriadMatch.Create(cards, [0, 1], [2, 3], width: 5, height: 5));
+        Assert.Throws<InvalidDataException>(() => TripleTriadMatch.Create(cards, [0], [1], width: 5, height: 5));
         Assert.Throws<InvalidDataException>(() => TripleTriadMatch.Create(cards, [0, 1, 2], [3, 4], width: 2, height: 2));
     }
 

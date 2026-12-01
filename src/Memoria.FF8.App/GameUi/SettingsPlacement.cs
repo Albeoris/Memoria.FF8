@@ -158,7 +158,7 @@ internal static class SettingsPlacement
             string target = setting.Id switch
             {
                 "Show FPS" => "UiPreferences.ShowFps",
-                "Achievement progress" => "UiPreferences.ShowAchievementProgress",
+                "Achievement progress" => "UiPreferences.AchievementNotifications",
                 "Enemy spell names" => "UiPreferences.ShowEnemySpellNames",
                 "Scan hints" => "UiPreferences.BattleScanHints",
                 "Window mode" => "UiPreferences.BorderlessWindow",

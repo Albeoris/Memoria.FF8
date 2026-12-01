@@ -186,6 +186,12 @@ public interface IUiCanvas
     {
         Text(text, fontSize, bounds, color);
     }
+
+    void SystemFontText(string text, float fontSize, UiRect bounds, UiColor color, string fontFamily)
+    {
+        Text(text, fontSize, bounds, color, fontFamily);
+    }
+
     void Line(float x1, float y1, float x2, float y2, UiColor color, float thickness);
     void PushClip(UiRect bounds);
     void PopClip();

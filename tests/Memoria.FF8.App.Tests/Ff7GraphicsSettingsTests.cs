@@ -92,7 +92,7 @@ public sealed class Ff7GraphicsSettingsTests
         Invoke(game, "ApplyDisplaySettings");
         Assert.Equal(90, Field(typeof(GamePresentationHost), "appliedFrameLimit").GetValue(game));
         Choose("Graphics backend", "Vulkan");
-        Assert.True((bool)Field(typeof(RecreateGame), "graphicsRestartPromptOpen").GetValue(game)!);
+        Assert.Equal(GraphicsHostReadiness.Backend != "Vulkan", (bool)Field(typeof(RecreateGame), "graphicsRestartPromptOpen").GetValue(game)!);
         Assert.Equal(Memoria.FF8.Platform.GraphicsBackend.Vulkan, UiPreferences.Load(paths.UiPreferencesPath).Graphics.Backend);
         Assert.Null(Field(typeof(RecreateGame), "error").GetValue(game));
     }

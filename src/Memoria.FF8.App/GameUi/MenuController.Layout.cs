@@ -213,9 +213,9 @@ public sealed partial class MenuController
         var menus = Grid([1, 2], [1], 4);
         var dialogue = Grid([1, 2], [1], 4);
         Place(menus, Label(FormatSystemText("ui.buildfontpreviews.label.menus.px", "Menus: {0}px / {1}%", preferences.UiFontSize, preferences.TextScale), 15), 0);
-        Place(menus, new FontPreviewElement(preferences.GetUiFontFamily(Presentation), preferences.UiFontSize * preferences.TextScale / 100f) { Id = "ui-font-preview" }, 1);
+        Place(menus, new FontPreviewElement(preferences.GetUiFontFamily(Presentation), preferences.UiFontSize * preferences.TextScale / 100f, FontPreviewSentence()) { Id = "ui-font-preview" }, 1);
         Place(dialogue, Label(FormatSystemText("ui.buildfontpreviews.label.dialogue.px.field", "Dialogue: {0}px (field)", preferences.DialogueFontSize), 15), 0);
-        Place(dialogue, new FontPreviewElement(preferences.DialogueFontFamily, preferences.DialogueFontSize * 3) { Id = "dialogue-font-preview" }, 1);
+        Place(dialogue, new FontPreviewElement(preferences.DialogueFontFamily, preferences.DialogueFontSize * 3, FontPreviewSentence()) { Id = "dialogue-font-preview" }, 1);
         Place(previews, menus, 0);
         Place(previews, dialogue, 0, 1);
         return previews;

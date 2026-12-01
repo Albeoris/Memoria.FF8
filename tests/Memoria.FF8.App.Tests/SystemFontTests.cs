@@ -163,6 +163,7 @@ public sealed class SystemFontTests
         }
         MenuController menus = new(ReadData, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
         menus.ConnectPreferences(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menus.ConnectLocalizationText((_, fallback) => fallback, () => "de");
         menus.Open("config-text", false);
         int fontIndex = menus.Entries.Select((entry, index) => (entry, index)).Single(pair => pair.entry.Id == "UI font").index;
         for (int index = 0; index < fontIndex; index++)
@@ -174,6 +175,13 @@ public sealed class SystemFontTests
         Assert.Equal("font-picker", menus.ScreenId);
         string nextFamily = SystemFontCatalog.Families.First(family => family != before);
         menus.SelectEntry("font-picker", "family:" + nextFamily);
+        FontCanvas canvas = new();
+        menus.BuildView().Draw(canvas, menus.CreateTheme());
+        var sample = Assert.Single(canvas.SystemFontSamples);
+        Assert.Equal(nextFamily, sample.Family);
+        Assert.StartsWith("Der Zug fährt im Morgengrauen ab.", sample.Text);
+        Assert.Contains("0123456789", sample.Text);
+        Assert.All(Enumerable.Range(33, 94).Select(value => (char)value).Where(character => !char.IsAsciiLetterOrDigit(character)), character => Assert.Contains(character, sample.Text));
         menus.Navigate(MenuInput.Confirm);
         Assert.Equal(nextFamily, preferences.UiFontFamily);
         Assert.Equal("config-text", menus.ScreenId);
@@ -183,6 +191,7 @@ public sealed class SystemFontTests
     private sealed class FontCanvas : IUiCanvas
     {
         public List<(string? Family, float Size)> Samples { get; } = [];
+        public List<(string Family, string Text)> SystemFontSamples { get; } = [];
 
         public void Text(string text, float fontSize, UiRect bounds, UiColor color)
         {
@@ -191,6 +200,11 @@ public sealed class SystemFontTests
         public void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily)
         {
             Samples.Add((fontFamily, fontSize));
+        }
+
+        public void SystemFontText(string text, float fontSize, UiRect bounds, UiColor color, string fontFamily)
+        {
+            SystemFontSamples.Add((fontFamily, text));
         }
 
         public void Fill(UiRect bounds, UiColor color)

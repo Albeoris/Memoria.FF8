@@ -27,7 +27,11 @@ public sealed class HardcoreSettingsTests
         Assert.Empty(applied);
         Assert.Equal("Hard", data.Settings["Difficulty"]);
         Assert.Contains(screen == "new-game-options" ? "until Begin" : "cannot be disabled", menus.CurrentScreen.Help);
-        Assert.Equal(GameplayPreferences.NewGameOptions.Count(option => option.RequiredOnHardcore) + 1, menus.CurrentScreen.Details(menus).Count);
+        Assert.All(GameplayPreferences.NewGameOptions.Where(option => option.RequiredOnHardcore), option =>
+        {
+            string label = option.Label == "Infinite magic" ? "Spend spell uses instead of stock" : MagicUiText.SettingLabel(option.Label);
+            Assert.Contains(label + ": On (locked)", menus.CurrentScreen.Details(menus));
+        });
         menus.Navigate(MenuInput.Cancel);
         Assert.Equal(screen, menus.ScreenId);
         Assert.Equal("Difficulty", menus.SelectedEntry!.Id);
@@ -46,6 +50,39 @@ public sealed class HardcoreSettingsTests
         Assert.Equal("Hardcore", Assert.Single(applied).Value);
         menus.Execute(new("hardcore-confirm"));
         Assert.Single(applied);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Confirmation_shows_the_effective_Hardcore_settings(bool newGamePlus)
+    {
+        MenuData data = new();
+        data.SupportedActions.Add("config");
+        data.Settings["Difficulty"] = "Normal";
+        data.Settings["Triple Triad width"] = "5";
+        data.Settings["Triple Triad height"] = "3";
+        data.Settings["Triple Triad blocked cells"] = "1";
+        data.Settings["Triple Triad Random redraws"] = "3";
+        data.Settings["Triple Triad assistance"] = "Hand";
+        MenuController menus = new(() => data, _ => { }) { HasNewGamePlusLevelRules = () => newGamePlus };
+        menus.Open("config-combat");
+        menus.Execute(new("config", "Difficulty", Value: "Hardcore"));
+
+        IReadOnlyList<string> details = menus.CurrentScreen.Details(menus);
+        Assert.Contains("Enemies deal full magic damage.", details);
+        Assert.Contains("Random idle rolls are bypassed during enemy turns.", details);
+        Assert.Contains("Omega Weapon continues its attack cycle after Potion heals it.", details);
+        Assert.Contains("Additional enemies: requests at least 1 in eligible random encounters.", details);
+        Assert.Contains("Triple Triad board: 5 × 4 (minimum 4 × 4).", details);
+        Assert.Contains("Blocked cells: 2 (minimum 2).", details);
+        Assert.Contains("Random redraws: 1 (maximum 1).", details);
+        Assert.Contains("Move assistance: Direct (up to Direct).", details);
+        Assert.Contains("Level-Based Stat Bonuses: On (locked)", details);
+        Assert.Contains("Meltdown: On (locked)", details);
+        Assert.Contains("Saving this difficulty requires a Memoria save slot.", details);
+        Assert.Equal(!newGamePlus, details.Contains("Enemy level cap: 110. Scaled enemies use the party's average level +10."));
+        Assert.Equal(newGamePlus, details.Contains("New Game+ uses the level rules set for its run."));
     }
 
     [Theory]
@@ -72,7 +109,7 @@ public sealed class HardcoreSettingsTests
         view.Draw(canvas, menus.CreateTheme());
         UiScrollPanel scroll = Assert.Single(Descendants(view.Root).OfType<UiScrollPanel>(), pane => pane.Id == "settings-scroll-review");
         UiLabel[] labels = Descendants(scroll).OfType<UiLabel>().ToArray();
-        Assert.Equal(GameplayPreferences.NewGameOptions.Count(option => option.RequiredOnHardcore) + 1, labels.Length);
+        Assert.Equal(menus.CurrentScreen.Details(menus), labels.Select(label => label.Text).ToArray());
         Assert.All(labels, rule => Assert.Equal(UiTextFlow.Wrap, rule.TextFlow));
         foreach (UiLabel label in labels)
         {

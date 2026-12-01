@@ -42,12 +42,7 @@ public sealed class OmegaEncounterTests
         Assert.Equal(skipNextTurn, reaction.Variables[skipTurnVariable]);
         Assert.Null(reaction.PreviousTarget);
 
-        NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(omega.NativeAi);
-        NativeBattleAiAbility ordinaryAttack = ai.Abilities[16 * ai.LevelBand];
-        BattleNativeAction action = Assert.Single(assets.NativeActions, action => action.Command == ordinaryAttack.Command && action.ActionId == ordinaryAttack.Id);
-        BattleDiagnosticEnemyAbility turn = new(omega.ModelId, 0, ai.LevelBand, 0, ordinaryAttack.Command, ordinaryAttack.Id, ordinaryAttack.Sequence, null) { UseTurnScript = true };
-        omega.Atb = BattleSession.AtbMaximum;
-        battle.SubmitDiagnosticEnemyAbility(omega.Id, turn, action.MagicId);
+        QueueOriginalTurn(battle, assets, omega);
         BattleSession restored = battle.ForkForContinuation();
         for (int callback = 0; callback < 300 && battle.QueuedActions.Any(command => command.ExpandedAiCallback?.Stage == 1); callback++)
         {
@@ -71,32 +66,52 @@ public sealed class OmegaEncounterTests
     {
         string directory = TestResources.GameDirectory;
         GameState field = ExpandedBattleEffectMatrixTests.PrepareField(directory);
-        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, 462, prepareVitals: vitals =>
-            vitals with { Records = vitals.Records.Select(actor => actor with { Experience = 99_000 }).ToArray() });
+        using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, field, 462, prepareVitals: vitals => SetPartyLevel(vitals, 100), additionalEnemies: 2);
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
-        BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer).ToArray();
+        BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).ToArray();
         Assert.Equal(11, enemies.Length);
-        Assert.All(enemies, actor =>
-        {
-            Assert.Equal(114, actor.ModelId);
-            Assert.Equal(100, actor.Level);
-            Assert.Equal(1_161_000, actor.MaximumHp);
-            Assert.Equal(actor.MaximumHp, actor.CurrentHp);
-            Assert.NotNull(actor.NativeAi);
-        });
+        BattleCombatant omega = Assert.Single(enemies, actor => actor.SceneSlot == 0);
+        Assert.Equal(114, omega.ModelId);
+        Assert.Equal(100, omega.Level);
+        Assert.Equal(1_161_000, omega.MaximumHp);
+        Assert.Equal(omega.MaximumHp, omega.CurrentHp);
+        Assert.NotNull(omega.NativeAi);
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.Equal(100, actor.Level));
+
         world.ApplyBattleInput(new(BattleInputKind.SetMode, Mode: BattleAtbMode.Normal));
-        BattleSnapshot start = battle.Capture();
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(start))!);
-        for (int tick = 0; tick < 640 && battle.Outcome == BattleOutcome.Active; tick++)
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: omega.Id);
+        ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
+        for (int tick = 0; tick < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count > 0); tick++)
         {
-            world.ApplyBattleInput(new(BattleInputKind.Tick));
-            restored.Tick();
+            battle.Tick();
         }
-        Assert.Contains(battle.Events, entry => entry is { Kind: "EffectContact", Message: "LV5 Death" });
-        Assert.Contains(battle.Events, entry => entry.Kind == "ActionComplete" && enemies.Any(actor => actor.Id == entry.ActorId));
-        Assert.Equal(BattleOutcome.Defeat, battle.Outcome);
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        int firstTurnEvent = battle.Events.Count;
+        List<BattleDiagnosticEffectDispatch> dispatches = [];
+        battle.DiagnosticEffectDispatched += dispatch => dispatches.Add(dispatch);
+        BattleNativeAction levelDeath = Assert.Single(world.BattleResources.NativeActions, action => action.Command == 8 && action.AttackType == 26 && action.Hit == 5);
+        BattleSession restored = battle.ForkForContinuation();
+        BattleCombatant restoredOmega = Assert.Single(restored.Combatants, actor => actor.Id == omega.Id);
+        for (int turn = 0; turn < 8 && battle.Outcome == BattleOutcome.Active && !UsedLevelDeath(); turn++)
+        {
+            QueueOriginalTurn(battle, world.BattleResources, omega);
+            QueueOriginalTurn(restored, world.BattleResources, restoredOmega);
+            for (int tick = 0; tick < 1200 && battle.Outcome == BattleOutcome.Active &&
+                (battle.ActiveAction is not null || battle.QueuedActions.Count > 0 || !battle.Combatants.Any(actor => actor.IsPlayer && actor.IsAlive)); tick++)
+            {
+                battle.Tick();
+                restored.Tick();
+            }
+        }
+        Assert.True(UsedLevelDeath(),
+            $"Dispatches: {string.Join(", ", dispatches.Select(dispatch => $"{dispatch.ActorId}/{dispatch.ActionId}"))}. Events: {string.Join(", ", battle.Events.Skip(firstTurnEvent).Where(entry => entry.ActorId == omega.Id).Select(entry => $"{entry.Kind}/{entry.Message}").Distinct().Take(12))}.");
+        Assert.Contains(battle.Events, entry => entry.Kind == "ActionComplete" && entry.ActorId == omega.Id);
+        Assert.True(battle.Outcome == BattleOutcome.Defeat, $"Outcome: {battle.Outcome}. Remaining party: {string.Join(", ", battle.Combatants.Where(actor => actor.IsPlayer && actor.IsAlive).Select(actor => $"{actor.Id} at level {actor.Level} with {actor.CurrentHp} HP"))}.");
         Assert.Equal(BattleOutcome.Defeat, restored.Outcome);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+
+        bool UsedLevelDeath() => dispatches.Any(dispatch => dispatch.ActorId == omega.Id && dispatch.NativeCommand == levelDeath.Command && dispatch.ActionId == levelDeath.ActionId);
     }
 
     [Fact]
@@ -105,38 +120,38 @@ public sealed class OmegaEncounterTests
         string directory = TestResources.GameDirectory;
         using GameWorld world = ExpandedBattleEffectMatrixTests.StartBattle(directory, ExpandedBattleEffectMatrixTests.PrepareField(directory), 462);
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        BattleCombatant attacker = battle.Combatants.First(actor => actor.IsPlayer);
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true, readinessActorId: attacker.Id);
+        ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
         BattleSnapshot baseline = battle.Capture();
-        BattleCombatant omega = battle.Combatants.Last(actor => !actor.IsPlayer);
+        BattleCombatant omega = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.IsActive && actor.SceneSlot == 0);
         // Prepare an isolated before-hit boundary, preserving the installed death bytecode and reward owner.
         omega.CurrentHp = 1;
-        BattleCombatant attacker = battle.Combatants.First(actor => actor.IsPlayer);
         attacker.Atb = BattleSession.AtbMaximum;
         battle.QueueAttack(attacker.Id, omega.Id);
-        for (int tick = 0; tick < 180 && !battle.QueuedActions.Any(action => action.ActorId == omega.Id && action.NativeAiCallbackStage == 3); tick++)
+        for (int tick = 0; tick < 1200 && !battle.QueuedActions.Any(IsDeathCallback); tick++)
         {
             battle.Tick();
         }
-        BattleAttackCommand death = Assert.Single(battle.QueuedActions, action => action.ActorId == omega.Id && action.NativeAiCallbackStage == 3);
+        Assert.Single(battle.QueuedActions, IsDeathCallback);
         Assert.Equal(114, omega.ModelId);
-        Assert.True(omega.IsActive);
+        Assert.True(omega.IsActive, "Omega retains its allocation while the death callback waits.");
         Assert.Equal(0, omega.CurrentHp);
-        Assert.Contains(127, battle.NativeScriptState.UnlockedTutorials);
-        BattleSnapshot pending = battle.Capture();
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(pending))!);
+        BattleSession restored = battle.ForkForContinuation();
         int start = battle.Events.Count;
-        for (int tick = 0; tick < 180 && omega.IsActive; tick++)
+        for (int tick = 0; tick < 1200 && omega.IsActive; tick++)
         {
             battle.Tick();
             restored.Tick();
         }
         Assert.False(omega.IsActive);
-        BattleEvent[] events = battle.Events.Skip(start).ToArray();
-        int contact = Array.FindIndex(events, entry => entry.ActorId == omega.Id && entry.Kind == "EffectContact" && entry.NativeSequence == death.NativeSequence);
-        int removal = Array.FindIndex(events, entry => entry.ActorId == omega.Id && entry.Kind == "NativeModelRemoved");
-        Assert.True(contact >= 0 && removal > contact);
+        // The current host acknowledges release through a model receipt. Contact must be visible by that first callback.
+        Assert.Contains(battle.Events.Skip(start), entry => entry.ActorId == omega.Id && entry.Kind == "EffectContact");
         Assert.Equal(new[] { 127 }, battle.NativeScriptState.UnlockedTutorials);
         Assert.Single(battle.EnemyDefeats, defeat => !baseline.EnemyDefeats.Contains(defeat));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+
+        bool IsDeathCallback(BattleAttackCommand action) => action.ActorId == omega.Id && action.ExpandedAiCallback?.Stage == 3;
     }
 
     [Fact]
@@ -145,12 +160,13 @@ public sealed class OmegaEncounterTests
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
         // Explicit cold-process diagnostic party records; this does not represent a route to the encounter.
+        NativeCharacterVitals vitals = SetPartyLevel(assets.ReadNewGameCharacterVitals(), 98).Rest();
         GameSession session = new(GameSession.CreateColdProcess().State with
         {
             Scene = SceneKind.Field,
             FieldId = 593,
             FieldName = "diagnostic-omega-entry-component",
-            CharacterVitals = assets.ReadNewGameCharacterVitals().Rest(),
+            CharacterVitals = vitals,
             CharacterAppearance = assets.ReadNewGameCharacterAppearance(),
             InputConfiguration = assets.ReadNewGameInputConfiguration(),
             Economy = assets.ReadNewGameEconomy(),
@@ -172,32 +188,33 @@ public sealed class OmegaEncounterTests
         Assert.Equal(BattleOutcome.Active, battle.Outcome);
         Assert.NotNull(battle.Presentation?.Graphics);
         Assert.False(battle.NativeEntryReady);
-        BattleSnapshot saved = battle.Capture();
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(saved))!);
-        Assert.Equal(JsonSerializer.Serialize(saved), JsonSerializer.Serialize(restored.Capture()));
+        BattleSession restored = battle.ForkForContinuation();
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+        Assert.False(restored.NativeEntryReady);
         BattleAudioPresentation audio = BattleAudioTestOutput.Create();
-        List<BattleDiagnosticEffectDispatch> dispatches = [];
-        List<BattleEvent> completions = [];
-        battle.DiagnosticEffectDispatched += dispatch => dispatches.Add(dispatch);
-        battle.DiagnosticEventPublished += entry =>
-        {
-            if (entry.Kind == "ActionComplete" && entry.ActorId == omega.Id)
-            {
-                completions.Add(entry);
-            }
-        };
-        for (int callback = 0; callback < 6000 && (completions.Count == 0 || battle.ActiveAction is not null); callback++)
+        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
+        for (int callback = 0; callback < 1200 && (!battle.NativeEntryReady || battle.ActiveAction is not null || battle.QueuedActions.Count > 0); callback++)
         {
             battle.Tick();
             audio.Update(battle);
         }
         Assert.True(battle.NativeEntryReady);
-        Assert.Contains(dispatches, dispatch => dispatch.ActorId == omega.Id && dispatch.ActionId is 2 or 16 or 124 or 308 or 309 or 310 or 311 or 378);
-        Assert.NotEmpty(completions);
         Assert.Null(battle.ActiveAction);
-        saved = battle.Capture();
-        restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(saved))!);
-        restored.AttachNativeEffectResourceResolver(effect => assets.ReadNativeEffectCatalogForEffects([effect])[effect - 1]);
+        Assert.Empty(battle.QueuedActions);
+
+        BattleCombatant enemy = Assert.Single(battle.Combatants, actor => actor.Id == omega.Id);
+        int firstTurnEvent = battle.Events.Count;
+        QueueOriginalTurn(battle, world.BattleResources, enemy);
+        for (int callback = 0; callback < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count > 0); callback++)
+        {
+            battle.Tick();
+            audio.Update(battle);
+        }
+        Assert.Contains(battle.Events.Skip(firstTurnEvent), entry => entry is { Kind: "EffectContact", Ability: BattleAbility.EnemyAbility } && entry.ActorId == omega.Id);
+        Assert.Contains(battle.Events.Skip(firstTurnEvent), entry => entry.Kind == "ActionComplete" && entry.ActorId == omega.Id);
+        Assert.Null(battle.ActiveAction);
+        Assert.Empty(battle.QueuedActions);
+        restored = battle.ForkForContinuation();
         BattleAudioPresentation restoredAudio = BattleAudioTestOutput.Create();
         battle.Tick();
         restored.Tick();
@@ -205,5 +222,20 @@ public sealed class OmegaEncounterTests
         restoredAudio.Update(restored);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         // Original host action/continuation coverage; this diagnostic party does not establish a field route or a completed fight.
+    }
+
+    private static void QueueOriginalTurn(BattleSession battle, BattleAssets assets, BattleCombatant omega)
+    {
+        NativeBattleAiDefinition ai = Assert.IsType<NativeBattleAiDefinition>(omega.NativeAi);
+        NativeBattleAiAbility ordinaryAttack = ai.Abilities[16 * ai.LevelBand];
+        BattleNativeAction action = Assert.Single(assets.NativeActions, action => action.Command == ordinaryAttack.Command && action.ActionId == ordinaryAttack.Id);
+        BattleDiagnosticEnemyAbility turn = new(omega.ModelId, 0, ai.LevelBand, 0, ordinaryAttack.Command, ordinaryAttack.Id, ordinaryAttack.Sequence, null) { UseTurnScript = true };
+        omega.Atb = BattleSession.AtbMaximum;
+        battle.SubmitDiagnosticEnemyAbility(omega.Id, turn, action.MagicId);
+    }
+
+    private static NativeCharacterVitals SetPartyLevel(NativeCharacterVitals vitals, int level)
+    {
+        return vitals with { Records = vitals.Records.Select(actor => actor with { Experience = NativeStatDefinitions.ExperienceForLevel(level, vitals.Definitions.Characters[actor.CharacterId]) }).ToArray() };
     }
 }

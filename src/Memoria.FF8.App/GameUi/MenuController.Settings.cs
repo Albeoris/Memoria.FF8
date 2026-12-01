@@ -141,7 +141,7 @@ public sealed partial class MenuController
             "Battle FPS" => preferences.BattleFps.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Menu FPS" => preferences.MenuFps == 0 ? "Unlimited" : preferences.MenuFps.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Show FPS" => preferences.ShowFps ? "On" : "Off",
-            "Achievement progress" => preferences.ShowAchievementProgress ? "On" : "Off",
+            "Achievement progress" => preferences.AchievementNotifications.ToString(),
             "Enemy spell names" => preferences.ShowEnemySpellNames ? "On" : "Off",
             "Scan hints" => preferences.BattleScanHints.ToString(),
             "Quick saves" => preferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture),

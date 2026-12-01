@@ -1,4 +1,5 @@
 using System.Globalization;
+using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.GameUi;
@@ -41,6 +42,7 @@ public sealed partial class MenuController
         "Effect volume" => "Sound effects volume",
         "Quick saves" => "Quick saves to keep",
         "Cursor" => "Battle cursor memory",
+        "Achievement progress" => "Achievement notifications",
         "UI presentation" => "Interface style",
         "Text scale" => "Menu text scale",
         "UI font" => "Menu font family",
@@ -61,7 +63,7 @@ public sealed partial class MenuController
         {
             MenuSetting graphicsApi = MenuSettings.Definitions.Single(setting => setting.Id == "Graphics backend");
             return graphicsApi.Values.Select(value => new MenuEntry("graphics-api-" + value, LocalizeSettingValue(graphicsApi.Id, value), LocalizeSettingHelp(graphicsApi.Id, graphicsApi.Description),
-                Action: new("config", graphicsApi.Id, Value: value), Enabled: ConfigValue(graphicsApi.Id) != value)).ToArray();
+                Action: new("config", graphicsApi.Id, Value: value))).ToArray();
         }
         bool newGame = ScreenId == "new-game-options";
         string[] ids = newGame ? NewGameSettings.Ids : SettingsPlacement.Pages[ScreenId].Items;
@@ -104,6 +106,7 @@ public sealed partial class MenuController
             int next = (Array.IndexOf(setting.Values, value) + 1) % setting.Values.Length;
             string? unavailableReason = setting.Id switch
             {
+                "Text layout" when ConfigValue("Text fonts") == "System" => SystemText("setting.text-layout.system", "System fonts always use Adaptive layout."),
                 "Chocobo World" => Data.ChocoboWorldUnavailableReason,
                 "GF Transformations" when Data.GuardianFormsPreferenceLocked => newGame ? SystemText("ui.configentries.unavailablereason.gf.transformations.is.unavailable.until.the.battle.ends", "GF Transformations is unavailable until the battle ends.") : SystemText("ui.configentries.unavailablereason.gf.transformations.is.unavailable.until.the.active.or", "GF Transformations is unavailable until the active or pending battle ends."),
                 "Invincibility once per battle" when Data.InvincibilityOncePerBattlePreferenceLocked => SystemText("setting.invincibility-once-per-battle.locked", "Invincibility once per battle is unavailable until the active or pending battle ends."),
@@ -154,7 +157,12 @@ public sealed partial class MenuController
         return entries;
     }
 
-    private string ConfigValue(string id) => id == "UI font" ? (IsFixtureContext ? demoFontPreferences : _readPreferences?.Invoke() ?? demoFontPreferences).GetUiFontFamily(Presentation) : Data.Settings.GetValueOrDefault(id, MenuSettings.Definitions.Single(setting => setting.Id == id).Values[0]);
+    private string ConfigValue(string id) => id switch
+    {
+        "UI font" => FontPreferences.GetUiFontFamily(Presentation),
+        "Text layout" when ConfigValue("Text fonts") == "System" => "Adaptive",
+        _ => Data.Settings.GetValueOrDefault(id, MenuSettings.Definitions.Single(setting => setting.Id == id).Values[0])
+    };
 
     internal IReadOnlyList<MenuEntry> Ff7CombatSettingsEntries()
     {
@@ -190,18 +198,15 @@ public sealed partial class MenuController
         int height = int.TryParse(Data.Settings.GetValueOrDefault("Triple Triad height"), CultureInfo.InvariantCulture, out int configuredHeight) ? configuredHeight : 3;
         if (hardcore)
         {
-            width = Math.Max(4, width);
-            height = Math.Max(4, height);
+            width = Math.Max(TripleTriadSettings.HardcoreMinimumBoardSide, width);
+            height = Math.Max(TripleTriadSettings.HardcoreMinimumBoardSide, height);
         }
-        int blocked = int.TryParse(Data.Settings.GetValueOrDefault("Triple Triad blocked cells"), CultureInfo.InvariantCulture, out int configuredBlocked) ? configuredBlocked : 0;
-        blocked = Math.Clamp(blocked, hardcore ? 2 : 0, width * height / 3);
         string[] values = setting.Id switch
         {
-            "Triple Triad width" or "Triple Triad height" when hardcore => setting.Values.Where(value => int.Parse(value, CultureInfo.InvariantCulture) >= 4).ToArray(),
-            "Triple Triad blocked cells" => setting.Values.Where(value => int.Parse(value, CultureInfo.InvariantCulture) >= (hardcore ? 2 : 0) && int.Parse(value, CultureInfo.InvariantCulture) <= width * height / 3).ToArray(),
-            "Triple Triad hand size" => setting.Values.Where(value => int.Parse(value, CultureInfo.InvariantCulture) >= (width * height - blocked + 1) / 2).ToArray(),
-            "Triple Triad Random redraws" when hardcore => setting.Values.Take(2).ToArray(),
-            "Triple Triad assistance" when hardcore => setting.Values.Take(2).ToArray(),
+            "Triple Triad width" or "Triple Triad height" when hardcore => setting.Values.Where(value => int.Parse(value, CultureInfo.InvariantCulture) >= TripleTriadSettings.HardcoreMinimumBoardSide).ToArray(),
+            "Triple Triad blocked cells" => setting.Values.Where(value => int.Parse(value, CultureInfo.InvariantCulture) >= (hardcore ? TripleTriadSettings.HardcoreMinimumBlockedCells : 0) && int.Parse(value, CultureInfo.InvariantCulture) <= width * height / 3).ToArray(),
+            "Triple Triad Random redraws" when hardcore => setting.Values.Take(TripleTriadSettings.HardcoreMaximumRandomRedraws + 1).ToArray(),
+            "Triple Triad assistance" when hardcore => setting.Values.Take((int)TripleTriadSettings.HardcoreMaximumAssistance + 1).ToArray(),
             _ => setting.Values
         };
         return setting with { Values = values };
@@ -324,12 +329,13 @@ public sealed partial class MenuController
         return row;
     }
 
-    private UiElement BuildSettingsActionRow(MenuEntry entry, int index, string value = "", Action? openDetails = null)
+    private UiElement BuildSettingsActionRow(MenuEntry entry, int index, string value = "", Action? openDetails = null, UiColor? labelColor = null)
     {
         return new UiActionSettingRow
         {
             Id = entry.Id,
             Text = entry.Label,
+            LabelColor = labelColor,
             Value = value,
             ContentMeasured = true,
             FontSize = 21 * TextScale,

@@ -76,6 +76,11 @@ internal sealed class UiFontCanvas(IUiCanvas canvas, string fontFamily) : IUiCan
         canvas.Text(text, fontSize, bounds, color, explicitFamily ?? fontFamily);
     }
 
+    public void SystemFontText(string text, float fontSize, UiRect bounds, UiColor color, string family)
+    {
+        canvas.SystemFontText(text, fontSize, bounds, color, family);
+    }
+
     public void Text(string text, float fontSize, UiRect bounds, UiColor color, UiAlignment verticalAlignment)
     {
         canvas.Text(text, fontSize, bounds, color, fontFamily, verticalAlignment, UiTextFlow.Auto);

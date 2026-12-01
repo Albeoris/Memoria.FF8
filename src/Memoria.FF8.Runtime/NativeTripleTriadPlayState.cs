@@ -43,7 +43,7 @@ public sealed record NativeTripleTriadPlayState
         {
             throw new InvalidDataException("An active card module cannot contain a returned quit prompt or random draws during its initial fade.");
         }
-        if (RedrawsUsed is < 0 or > 3 || Width is < 2 or > 5 || Height is < 2 or > 5 || BlockedCellCount < 0 || BlockedCellCount > Width * Height / 3 || HandSize < (Width * Height - BlockedCellCount + 1) / 2 || HandSize > 50 || Version != 1 || string.IsNullOrWhiteSpace(RequestIdentity) || OpponentHand is null || OpponentHand.Length != (RulesAccepted ? HandSize : 0) || OpponentHand.Any(id => id is < 0 or >= 110) || DealRandomState.HasValue != RulesAccepted || SelectedCards is null || SelectedCards.Length > HandSize || SelectedCards.Any(id => id is < 0 or >= 110) || (Match is not null) != (SelectedCards.Length == HandSize))
+        if (RedrawsUsed is < 0 or > 3 || !TripleTriadSettings.IsValidDeal(Width, Height, HandSize, BlockedCellCount) || Version != 1 || string.IsNullOrWhiteSpace(RequestIdentity) || OpponentHand is null || OpponentHand.Length != (RulesAccepted ? HandSize : 0) || OpponentHand.Any(id => id is < 0 or >= 110) || DealRandomState.HasValue != RulesAccepted || SelectedCards is null || SelectedCards.Length > HandSize || SelectedCards.Any(id => id is < 0 or >= 110) || (Match is not null) != (SelectedCards.Length == HandSize))
         {
             throw new InvalidDataException("Native Triple Triad requires its exact suspended request, deal and selected cards.");
         }
@@ -57,9 +57,9 @@ public sealed record NativeTripleTriadPlayState
         }
         if (RewardParticipants is { } participants)
         {
-            if (Match is null || participants.Length != HandSize * 2 || Match.Board.Where((_, cell) => !Match.BlockedCells.Contains(cell)).Any(card => card is null))
+            if (Match is null || participants.Length != HandSize * 2 || !TripleTriadMatch.IsRoundComplete(Match))
             {
-                throw new InvalidDataException("A reward pool requires a complete final board.");
+                throw new InvalidDataException("A reward pool requires a completed final round.");
             }
             int score = Match.Board.Count(card => card?.Owner == 0) + Match.Hands[0].Count(card => card.HasValue);
             if (Match.Rules.HasFlag(TripleTriadRules.SuddenDeath) && score == HandSize)

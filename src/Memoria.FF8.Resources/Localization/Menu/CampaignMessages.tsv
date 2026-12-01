@@ -121,7 +121,8 @@ screen.config.title	Config	Configuration	Konfiguration	Configurazione	Configurac
 screen.new-game-options.help	Choose difficulty, ATB mode and gameplay assistance. More settings are available in Config.	Choisissez la difficulté, le mode ATB et l'aide au jeu. Plus de réglages sont disponibles dans Config.	Schwierigkeit, ATB-Modus und Spielhilfen wählen. Weitere Einstellungen sind im Konfigurationsmenü verfügbar.	Scegli il livello di difficoltà, il modo ATB e l'assistenza al gioco. Altre impostazioni sono disponibili in Config.	Elige la dificultad, el modo ATB y la ayuda en el juego. Más opciones están disponibles en Config.	難易度、ATBモードおよびゲームプレイ支援を設定できます。詳細設定は「設定」で可能です。	Выберите сложность, режим ATB и помощь в игре. Дополнительные настройки доступны в Настройках.
 search.timeout	Search time limit reached; narrow the search.	Limite de temps de recherche atteinte ; restreindre la recherche.	Suchzeitgrenze erreicht; verengen Sie die Suche.	Tempo di ricerca superato; restringi la ricerca.	Límite de tiempo de búsqueda alcanzado; reduzca la búsqueda.	検索時間制限に達しました。検索範囲を狭めましょう	достигнут лимит поиска; узкую поисковую область
 setting.achievement-progress.option.0	Off	Désactivé	AUS	Spento	Apagado	オフ	Выключено
-setting.achievement-progress.option.1	On	Activé	Ein	Attivo	Encendido	オン	Включено
+setting.achievement-progress.option.1	Unlocks only	Succès obtenus	Nur Freischaltungen	Solo sblocchi	Solo desbloqueos	解除のみ	Только полученные
+setting.achievement-progress.option.2	Full progress	Progression complète	Gesamter Fortschritt	Progressi completi	Progreso completo	すべての進捗	Полный прогресс
 setting.autosave-on-location-entry.option.0	On	Activé	Ein	Attivo	Encendido	オン	Включено
 setting.autosave-on-location-entry.option.1	Off	Désactivé	AUS	Spento	Apagado	オフ	Выключено
 setting.autosaves.option.0	On	Activé	Ein	Attivo	Encendido	オン	Включено

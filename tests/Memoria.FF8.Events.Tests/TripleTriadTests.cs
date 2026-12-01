@@ -20,11 +20,12 @@ internal static partial class Program
         talk.AddRange(raw.Select(value => (Jsm.Opcode.PSHN_L, value)));
         talk.AddRange([(Jsm.Opcode.CARDGAME, 0), (Jsm.Opcode.PSHI_L, 0), (Jsm.Opcode.POPM_L, 904), (Jsm.Opcode.PSHI_L, 1), (Jsm.Opcode.POPM_L, 908), (Jsm.Opcode.RET, 8)]);
         byte[] content = SyntheticObjects([2], [[(Jsm.Opcode.LBL, 0), (Jsm.Opcode.RET, 8)], [(Jsm.Opcode.LBL, 1), (Jsm.Opcode.HALT, 0), (Jsm.Opcode.RET, 8)], talk.ToArray()]);
-        (GameSession Session, EventEngine Engine) Create(NativeCardInventory inventory, bool host)
+        (GameSession Session, EventEngine Engine) Create(NativeCardInventory inventory, bool host, int boardSize = 3)
         {
             NativeWorldControlState controls = NativeWorldControlState.CreateNewGame();
             GameSession fresh = GameSession.CreateColdProcess();
             fresh.StartNewGame();
+            fresh.SetGameplayPreferences(fresh.GameplayPreferences with { TripleTriad = new TripleTriadSettings { Width = boardSize, Height = boardSize } });
             GameSession session = new(fresh.State with { Scene = SceneKind.Field, FieldId = 600, FieldLoadContext = NativeFieldLoadContext.FromOriginalSave(600), CardInventory = inventory, SeeD = null, WorldControls = controls with { EventFlags104 = controls.EventFlags104 | 0x10 } });
             EventEngine engine = new(session);
             if (host)
@@ -67,6 +68,15 @@ internal static partial class Program
             Require(restoredSession.State.Variables[904] == 5 && restoredSession.State.Variables[908] == nativeResult, "CARDGAME completion lost native R0=count or R1=win/loss/draw/cancel.");
             Require(restored.Capture().GetProperty("EventMemory").ValueKind != JsonValueKind.Null, "CARDGAME lost canonical event memory.");
         }
+        (GameSession _, EventEngine largeBoard) = Create(cards, true, boardSize: 5);
+        Require(largeBoard.TalkTo(0, true), "The enlarged board did not queue its card challenge.");
+        largeBoard.Step();
+        NativeTripleTriadRequest largeRequest = largeBoard.PendingTripleTriad ?? throw new InvalidOperationException("The enlarged board requires only the five configured cards.");
+        Require((largeRequest.Width, largeRequest.Height, largeRequest.HandSize, largeRequest.AvailableCards) == (5, 5, 5, 5), "The enlarged board changed the configured hand size.");
+        JsonElement largeSnapshot = largeBoard.Capture();
+        (GameSession _, EventEngine restoredLargeBoard) = Create(cards, true, boardSize: 5);
+        restoredLargeBoard.Restore(largeSnapshot);
+        Require(JsonElement.DeepEquals(largeSnapshot, restoredLargeBoard.Capture()), "The enlarged board did not restore its five-card request.");
         foreach (bool gainedCard in new[] { false, true })
         {
             (GameSession session, EventEngine engine) = Create(cards, true);

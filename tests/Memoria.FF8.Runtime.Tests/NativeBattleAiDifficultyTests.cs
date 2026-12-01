@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.DetachedExpandedAiFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -13,8 +14,8 @@ public sealed class NativeBattleAiDifficultyTests
             {
                 BattleSession hard = Create(script, BattleDifficulty.Hard, seed);
                 BattleSession hardcore = Create(script, BattleDifficulty.Hardcore, seed);
-                hard.Tick();
-                hardcore.Tick();
+                InterpretTurn(hard);
+                InterpretTurn(hardcore);
                 Assert.Equal(hard.Capture().NativeAiVariables, hardcore.Capture().NativeAiVariables);
                 Assert.Equal(hard.QueuedActions.Count, hardcore.QueuedActions.Count);
                 AssertRandomEqual(hard.Capture().Random!, hardcore.Capture().Random!);
@@ -33,8 +34,8 @@ public sealed class NativeBattleAiDifficultyTests
             choices[emptyPosition] = 253;
             BattleSession battle = Create([11, .. choices, 0], BattleDifficulty.Hard, seed);
             BattleSession normal = Create([11, .. choices, 0], BattleDifficulty.Normal, seed);
-            battle.Tick();
-            normal.Tick();
+            InterpretTurn(battle);
+            InterpretTurn(normal);
             NativeBattleRandomState.Initialize(seed).Draw(out byte roll);
             Assert.Equal(roll % 3 == emptyPosition ? 0 : 1, battle.QueuedActions.Count);
             Assert.Equal(normal.QueuedActions.Count, battle.QueuedActions.Count);
@@ -48,7 +49,7 @@ public sealed class NativeBattleAiDifficultyTests
         foreach (byte[] script in new byte[][] { [12, 1, 0], [11, 1, 253, 1, 0], [11, 253, 253, 253, 0], [0] })
         {
             BattleSession battle = Create(script, BattleDifficulty.Hard);
-            battle.Tick();
+            InterpretTurn(battle);
             Assert.Empty(battle.QueuedActions);
         }
     }
@@ -63,7 +64,7 @@ public sealed class NativeBattleAiDifficultyTests
         {
             NativeBattleRandomState.Initialize(seed).Draw(out byte roll);
             BattleSession weighted = Create([11, 0, 0, 2, 0], BattleDifficulty.Hard, seed, band: band);
-            weighted.Tick();
+            InterpretTurn(weighted);
             Assert.Equal((ushort)(roll % 3 == 2 ? 2 : 1), Assert.Single(weighted.QueuedActions).NativeAction!.ActionId);
         }
     }
@@ -77,7 +78,7 @@ public sealed class NativeBattleAiDifficultyTests
         {
             // False edge skips return and its unconditional jump; true edge has no side effects.
             BattleSession battle = Create([2, 2, 3, comparison, 0, 0, 4, 0, 0, 35, 0, 0, 15, 96, 7, 0], BattleDifficulty.Hard, seed);
-            battle.Tick();
+            InterpretTurn(battle);
             Assert.Equal(7u, battle.Capture().NativeAiVariables![0]);
             NativeBattleRandomState expected = NativeBattleRandomState.Initialize(seed).Draw(out _);
             AssertRandomEqual(expected, battle.Capture().Random!);
@@ -88,7 +89,7 @@ public sealed class NativeBattleAiDifficultyTests
     public void HardSkipsFalseReturnEdgeThroughUnconditionalJump()
     {
         BattleSession battle = Create([2, 2, 3, 0, 0, 0, 4, 0, 15, 96, 7, 0, 35, 0, 0, 0], BattleDifficulty.Hard);
-        battle.Tick();
+        InterpretTurn(battle);
         Assert.Equal(7u, battle.Capture().NativeAiVariables![0]);
     }
 
@@ -96,13 +97,13 @@ public sealed class NativeBattleAiDifficultyTests
     public void StateBasedReturnsAndSideEffectfulRandomBranchesRemainAuthored()
     {
         BattleSession stateGuard = Create([2, 96, 0, 0, 0, 0, 1, 0, 0, 15, 96, 7, 0], BattleDifficulty.Hard);
-        stateGuard.Tick();
+        InterpretTurn(stateGuard);
         Assert.Equal(0u, stateGuard.Capture().NativeAiVariables![0]);
         BattleSession bothEmpty = Create([2, 2, 3, 0, 0, 0, 1, 0, 0, 0], BattleDifficulty.Hard);
-        bothEmpty.Tick();
+        InterpretTurn(bothEmpty);
         Assert.Empty(bothEmpty.QueuedActions);
         BattleSession sideEffects = Create([2, 2, 1, 0, 0, 0, 4, 0, 15, 96, 9, 0, 15, 96, 7, 0], BattleDifficulty.Hard);
-        sideEffects.Tick();
+        InterpretTurn(sideEffects);
         Assert.Equal(9u, sideEffects.Capture().NativeAiVariables![0]);
     }
 
@@ -117,17 +118,17 @@ public sealed class NativeBattleAiDifficultyTests
             NativeBattleRandomState.Initialize(seed).Draw(out byte roll);
             uint expected = roll % 3 == 0 ? 0u : 7u;
             BattleSession normalGuard = Create(guard, BattleDifficulty.Normal, seed);
-            normalGuard.Tick();
+            InterpretTurn(normalGuard);
             Assert.Equal(expected, normalGuard.Capture().NativeAiVariables![0]);
             BattleSession initialGuard = Create([0], BattleDifficulty.Hard, seed, guard);
-            initialGuard.Tick();
+            InterpretLeadingInitializers(initialGuard);
             Assert.Equal(expected, initialGuard.Capture().NativeAiVariables![0]);
             BattleSession normal = Create([11, 0, 253, 253, 0], BattleDifficulty.Normal, seed);
-            normal.Tick();
+            InterpretTurn(normal);
             observedEmpty |= normal.QueuedActions.Count == 0;
             observedAction |= normal.QueuedActions.Count == 1;
             BattleSession initial = Create([0], BattleDifficulty.Hard, seed, [11, 0, 253, 253, 0]);
-            initial.Tick();
+            InterpretLeadingInitializers(initial);
             Assert.Equal(normal.QueuedActions.Count, initial.QueuedActions.Count);
         }
         Assert.True(observedEmpty);
@@ -138,9 +139,9 @@ public sealed class NativeBattleAiDifficultyTests
     public void HardRandomPolicyContinuesIdenticallyAfterPrivateRestore()
     {
         BattleSession original = Create([2, 2, 3, 0, 0, 0, 1, 0, 0, 11, 0, 0, 0, 0], BattleDifficulty.Hard);
-        BattleSession restored = BattleSession.Restore(original.Capture());
-        original.Tick();
-        restored.Tick();
+        BattleSession restored = Restore(original.Capture());
+        InterpretTurn(original);
+        InterpretTurn(restored);
         Assert.Equal(JsonSerializer.Serialize(original.Capture()), JsonSerializer.Serialize(restored.Capture()));
         Assert.Single(restored.QueuedActions);
     }
@@ -156,9 +157,8 @@ public sealed class NativeBattleAiDifficultyTests
         {
             BattleSession normal = Create(script, BattleDifficulty.Normal, seed, callback: callback);
             BattleSession hard = Create(script, BattleDifficulty.Hard, seed, callback: callback);
-            System.Reflection.MethodInfo invoke = typeof(BattleSession).GetMethod("RunNativeAi", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
-            invoke.Invoke(normal, [normal.Combatants[1], callback, null]);
-            invoke.Invoke(hard, [hard.Combatants[1], callback, null]);
+            InterpretScalarCallback(normal, "enemy", callback);
+            InterpretScalarCallback(hard, "enemy", callback);
             Assert.Equal(normal.Capture().NativeAiVariables, hard.Capture().NativeAiVariables);
             AssertRandomEqual(normal.Capture().Random!, hard.Capture().Random!);
         }
@@ -168,6 +168,11 @@ public sealed class NativeBattleAiDifficultyTests
     {
         Assert.Equal(expected.Indexes.ToArray(), actual.Indexes.ToArray());
         Assert.Equal(expected.Lane, actual.Lane);
+    }
+
+    private static void InterpretTurn(BattleSession battle)
+    {
+        InterpretScalarCallback(battle, "enemy", 1);
     }
 
     private static BattleSession Create(byte[] turn, BattleDifficulty difficulty, byte seed = 0, byte[]? initial = null, int callback = 1, int band = 0)
@@ -195,7 +200,7 @@ public sealed class NativeBattleAiDifficultyTests
         }, BattleAtbMode.Normal);
         if (initial is null)
         {
-            battle.Tick();
+            InterpretLeadingInitializers(battle);
         }
         battle.SetDifficulty(difficulty);
         return battle;

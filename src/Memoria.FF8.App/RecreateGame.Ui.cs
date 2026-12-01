@@ -137,6 +137,7 @@ internal sealed partial class RecreateGame
         ConnectScene3DAuthoring();
         ConnectScene3DEditorDetails();
         gameMenus.ConnectPreferences(ReadCurrentUiPreferences, ApplyLiveMenuAction);
+        gameMenus.HasNewGamePlusLevelRules = () => session.State.NewGamePlus is not null;
         gameMenus.ConnectQuickSaveRetention(count => playerSaves.PreviewQuickSaveCount(count), CommitQuickSaveRetention);
         gameMenus.ConnectNaming(ReadDebugNames, (subject, name) => world!.Rename(subject, name));
         gameMenus.ConnectEncounterPolicyConsequence(() => world?.HasPendingBattle == true || world?.Battle?.Outcome == BattleOutcome.Active);
@@ -199,7 +200,7 @@ internal sealed partial class RecreateGame
         data.Settings["Scan hints"] = uiPreferences.BattleScanHints.ToString();
         data.SupportedActions.Add("config:Scan hints");
         data.Settings["Quick saves"] = uiPreferences.QuickSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        data.Settings["Achievement progress"] = uiPreferences.ShowAchievementProgress ? "On" : "Off";
+        data.Settings["Achievement progress"] = uiPreferences.AchievementNotifications.ToString();
         data.SupportedActions.Add("config:Achievement progress");
         data.SupportedActions.Add("config:Quick saves");
         gameMenus?.PopulateHostSettingValues(data, UiPreferences.AutoSaveSettingKeys);
@@ -624,7 +625,7 @@ internal sealed partial class RecreateGame
             {
                 ApplyDisplaySettings();
             }
-            if (action.SubjectId == "Graphics backend")
+            if (action.SubjectId == "Graphics backend" && uiPreferences.Graphics.Backend.ToString() != GraphicsHostReadiness.Backend)
             {
                 RequestGraphicsRestartConfirmation(uiPreferences.Graphics.Backend);
             }

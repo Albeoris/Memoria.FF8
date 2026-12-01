@@ -45,7 +45,7 @@ public sealed partial class MenuController
 
         string? scope = selected is null ? null : PlayerSettingsScope(selected.Id);
         string? summary = selected?.Help ?? CurrentScreen.Help;
-        if (!string.IsNullOrEmpty(Message))
+        if (!string.IsNullOrEmpty(Message) && summary != Message)
         {
             summary = summary + "\n" + Message;
         }
@@ -56,6 +56,11 @@ public sealed partial class MenuController
         if (selected is { Id: "Graphics backend" } || ScreenId == "config-graphics-api")
         {
             summary = summary + "\n" + FormatSystemText("settings.graphics.active-api", "Current graphics API: {0}", GraphicsHostReadiness.Backend);
+            if (ScreenId == "config-graphics-api")
+            {
+                string next = LocalizeSettingValue("Graphics backend", ConfigValue("Graphics backend"));
+                summary += "\n" + FormatSystemText("settings.graphics.next-api", "Graphics API on next launch: {0}", next);
+            }
         }
         if (ScreenId == "config-controller-settings" && selected?.Id == "presentation")
         {
@@ -83,6 +88,10 @@ public sealed partial class MenuController
 
     private UiElement BuildPlayerSettingsRow(MenuEntry entry, int index)
     {
+        if (ScreenId == "config-graphics-api" && entry.Action?.Value == GraphicsHostReadiness.Backend)
+        {
+            return BuildSettingsActionRow(entry, index, labelColor: new UiColor(139, 226, 151));
+        }
         if (IsControlsBindingList && entry.Action is { Kind: "controls-select" } binding && Enum.TryParse(entry.Id, out ControlAction action))
         {
             return BuildSettingsActionRow(entry, index, ControlsBindingText(action, _controlsDevice) + " ›", () => OpenBindingOptions(binding));
@@ -105,16 +114,18 @@ public sealed partial class MenuController
         for (int index = 0; index < 2; index++)
         {
             ControlDevice device = index == 0 ? ControlDevice.Keyboard : ControlDevice.Controller;
+            bool active = device == _controlsDevice;
             string label = device == ControlDevice.Keyboard ? SystemText("controls.device.keyboard", "Keyboard") : SystemText("controls.device.controller", "Controller");
-            Place(tabs, new SettingsSectionRow(device == _controlsDevice)
+            Place(tabs, new SettingsSectionRow(active)
             {
-                Id = "binding-device-" + device,
+                Id = active ? "device" : "binding-device-" + device,
                 Text = label,
                 FontSize = 17 * TextScale,
                 TextInset = 18 * TextScale,
+                FocusChanged = focused => SelectConfigRow(focused, 0),
                 Click = () =>
                 {
-                    if (device != _controlsDevice)
+                    if (!active)
                     {
                         Execute(new("controls-switch-device"));
                     }

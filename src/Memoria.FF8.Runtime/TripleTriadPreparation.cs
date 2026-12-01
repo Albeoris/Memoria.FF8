@@ -97,9 +97,9 @@ public static class TripleTriadPreparation
         ArgumentNullException.ThrowIfNull(match);
         int handSize = match.InitialHands[0].Length;
         int quota = Math.Min(handSize, (match.Width * match.Height + 1) / 2);
-        if (match.Board.Where((_, cell) => !match.BlockedCells.Contains(cell)).Any(card => card is null))
+        if (!TripleTriadMatch.IsRoundComplete(match))
         {
-            throw new InvalidOperationException("Finish the board before selecting the reward pool.");
+            throw new InvalidOperationException("Finish the round before selecting the reward pool.");
         }
         bool[] participants = new bool[handSize * 2];
         TripleTriadRandom random = new(randomState);

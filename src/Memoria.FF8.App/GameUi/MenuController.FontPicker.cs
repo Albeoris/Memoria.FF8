@@ -9,6 +9,7 @@ public sealed partial class MenuController
     private string? selectedFontId;
 
     private UiPreferences FontPreferences => IsFixtureContext ? demoFontPreferences : _readPreferences?.Invoke() ?? demoFontPreferences;
+    private string FontPreviewSentence() => SystemText("font.preview.sentence", "The train leaves at dawn.");
 
     private string FontDisplayValue(string key)
     {
@@ -35,7 +36,7 @@ public sealed partial class MenuController
             Title = "Config / Text and fonts / Font family",
             Help = "Search installed families with the keyboard or the Search characters action. Confirm applies; Back returns without changing the family.",
             Entries = c => c.FontPickerEntries(),
-            Details = c => [FormatSystemText("ui.registerfontpickerscreen.details.search.template", "Search: {0}", c.fontSearch), FormatSystemText("ui.registerfontpickerscreen.details.current.template", "Current: {0}", c.FontDisplayValue(c.fontPickerKey)), SystemText("ui.registerfontpickerscreen.details.latin.0123456789", "Latin / Кириллица · 0123456789 !?"), SystemText("ui.registerfontpickerscreen.details.families.use.os.shaping.and.fallback", "Families use OS shaping and fallback.")]
+            Details = c => [FormatSystemText("ui.registerfontpickerscreen.details.search.template", "Search: {0}", c.fontSearch), FormatSystemText("ui.registerfontpickerscreen.details.current.template", "Current: {0}", c.FontDisplayValue(c.fontPickerKey))]
         });
         Register(new MenuScreenDefinition
         {
@@ -65,8 +66,8 @@ public sealed partial class MenuController
         string currentFamily = fontPickerKey == "Dialogue font" ? preferences.DialogueFontFamily : preferences.GetUiFontFamily(Presentation);
         string candidate = SelectedEntry?.Action is { Kind: "font-picker-select", Value: { Length: > 0 } family } ? family : currentFamily;
         float sampleSize = fontPickerKey == "Dialogue font" ? preferences.DialogueFontSize * 3 : preferences.UiFontSize * preferences.TextScale / 100f;
-        var sample = new FontPreviewElement(candidate, sampleSize) { Id = "font-picker-sample", Height = Math.Max(46, sampleSize * 2.5f) };
-        string summary = string.Join("\n", CurrentScreen.Details(this).Take(2));
+        var sample = new FontPreviewElement(candidate, sampleSize, FontPreviewSentence()) { Id = "font-picker-sample" };
+        string summary = string.Join("\n", CurrentScreen.Details(this));
         var inspector = BuildSettingsInspector(ResolvedFontDisplay(candidate), summary, CurrentScreen.Help, sample);
         return BuildSettingsWorkspace(new UiElement { Visible = false }, Panel(null, families), inspector, BuildSpecializedSettingsFooter());
     }

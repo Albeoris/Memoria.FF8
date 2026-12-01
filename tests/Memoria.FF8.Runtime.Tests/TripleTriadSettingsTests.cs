@@ -6,19 +6,18 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class TripleTriadSettingsTests
 {
     [Theory]
-    [InlineData(2, 2, 1, 2)]
-    [InlineData(3, 3, 3, 3)]
-    [InlineData(4, 4, 2, 7)]
-    [InlineData(5, 5, 8, 9)]
-    public void Blocked_cells_reduce_hand_capacity_and_are_limited_to_one_third(int width, int height, int blocked, int minimum)
+    [InlineData(2, 2, 1)]
+    [InlineData(3, 3, 3)]
+    [InlineData(4, 4, 2)]
+    [InlineData(5, 5, 8)]
+    public void Blocked_cells_are_limited_to_one_third_and_preserve_hand_size(int width, int height, int blocked)
     {
-        TripleTriadSettings settings = new() { Width = width, Height = height, BlockedCellCount = blocked, HandSize = minimum };
+        TripleTriadSettings settings = new() { Width = width, Height = height, BlockedCellCount = blocked };
         settings.Validate();
-        Assert.Equal(minimum, settings.MinimumHandSize);
         Assert.Throws<InvalidDataException>(() => (settings with { BlockedCellCount = width * height / 3 + 1 }).Validate());
         TripleTriadSettings smaller = (settings with { Width = 2, Height = 2 }).NormalizeForDifficulty(BattleDifficulty.Normal);
         Assert.InRange(smaller.BlockedCellCount, 0, 1);
-        Assert.Equal(minimum, smaller.HandSize);
+        Assert.Equal(settings.HandSize, smaller.HandSize);
     }
 
     [Fact]
@@ -41,12 +40,14 @@ public sealed class TripleTriadSettingsTests
         preferences.Validate();
     }
 
-    [Fact]
-    public void Save_owned_settings_round_trip_and_new_game_resets_them()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(50)]
+    public void Save_owned_settings_round_trip_and_new_game_resets_them(int handSize)
     {
         GameSession session = GameSession.CreateColdProcess();
         session.StartNewGame();
-        TripleTriadSettings settings = new() { Width = 5, Height = 4, HandSize = 50, RandomRedraws = 3, Assistance = TripleTriadAssistance.Hand, UseModifiedSamePlus = true };
+        TripleTriadSettings settings = new() { Width = 5, Height = 5, HandSize = handSize, RandomRedraws = 3, Assistance = TripleTriadAssistance.Hand, UseModifiedSamePlus = true };
         session.SetGameplayPreferences(session.State.GameplayPreferences with { TripleTriad = settings });
         string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         try
@@ -63,28 +64,25 @@ public sealed class TripleTriadSettingsTests
     }
 
     [Theory]
-    [InlineData(2, 2, 2)]
-    [InlineData(3, 3, 5)]
-    [InlineData(4, 5, 10)]
-    [InlineData(5, 5, 13)]
-    public void Hand_minimum_tracks_board_capacity(int width, int height, int minimum)
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    [InlineData(4, 5)]
+    [InlineData(5, 5)]
+    public void Hand_minimum_is_independent_of_board_capacity(int width, int height)
     {
         TripleTriadSettings settings = new() { Width = width, Height = height, HandSize = 2 };
-        Assert.Equal(minimum, settings.MinimumHandSize);
-        Assert.Equal(minimum, settings.NormalizeForDifficulty(BattleDifficulty.Normal).HandSize);
-        if (minimum > 2)
-        {
-            Assert.Throws<InvalidDataException>(() => settings.Validate());
-        }
+        Assert.Equal(2, settings.NormalizeForDifficulty(BattleDifficulty.Normal).HandSize);
+        settings.Validate();
+        Assert.Throws<InvalidDataException>(() => (settings with { HandSize = 1 }).Validate());
     }
 
     [Fact]
-    public void Hardcore_enforces_board_hand_redraw_and_assistance_limits()
+    public void Hardcore_enforces_board_redraw_and_assistance_limits_and_preserves_hand_size()
     {
         GameplayPreferences preferences = new GameplayPreferences { Difficulty = BattleDifficulty.Hardcore, TripleTriad = new() { RandomRedraws = 3, Assistance = TripleTriadAssistance.Hand } }.NormalizeForDifficulty();
         Assert.Equal(4, preferences.TripleTriad.Width);
         Assert.Equal(4, preferences.TripleTriad.Height);
-        Assert.Equal(7, preferences.TripleTriad.HandSize);
+        Assert.Equal(5, preferences.TripleTriad.HandSize);
         Assert.Equal(2, preferences.TripleTriad.BlockedCellCount);
         Assert.Equal(1, preferences.TripleTriad.RandomRedraws);
         Assert.Equal(TripleTriadAssistance.Direct, preferences.TripleTriad.Assistance);

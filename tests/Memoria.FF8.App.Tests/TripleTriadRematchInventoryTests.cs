@@ -91,6 +91,7 @@ public sealed class TripleTriadRematchInventoryTests
     [Theory]
     [InlineData(2, 2, false, 0)]
     [InlineData(4, 8, false, 0)]
+    [InlineData(5, 5, false, 0)]
     [InlineData(5, 13, false, 0)]
     [InlineData(4, 8, true, 0)]
     [InlineData(2, 2, true, 1)]
@@ -149,7 +150,7 @@ public sealed class TripleTriadRematchInventoryTests
         Assert.Equal(expectedRedraw.RandomState, session.State.TripleTriadPlay!.RandomState);
         Assert.Equal(1, controller.RedrawsRemaining);
         Assert.Equal(1, session.State.TripleTriadPlay!.RedrawsUsed);
-        string path = TestResources.ArtifactFile($"configured-triad-{size}-{useModifiedSamePlus}-{blockedCount}-redraw.json");
+        string path = TestResources.ArtifactFile($"configured-triad-{size}-{handSize}-{useModifiedSamePlus}-{blockedCount}-redraw.json");
         session.Save(path);
         GameSession loadedSession = new(GameSession.Load(path) with { GameplayPreferences = session.GameplayPreferences with { TripleTriad = session.GameplayPreferences.TripleTriad with { UseModifiedSamePlus = !useModifiedSamePlus } } });
         using GameWorld loadedWorld = CreateWorld(loadedSession, directory, TripleTriadTradeRule.All, true);
@@ -193,6 +194,7 @@ public sealed class TripleTriadRematchInventoryTests
             }
         }
         NativeTripleTriadPlayState finalPlay = session.State.TripleTriadPlay!;
+        Assert.Equal(Math.Min(size * size - blockedCount, handSize * 2), controller.Match.Board.Count(card => card is not null));
         Assert.NotNull(finalPlay.RewardParticipants);
         Assert.Equal(2 * Math.Min(handSize, (size * size + 1) / 2), finalPlay.RewardParticipants.Count(value => value));
         bool[] tamperedPool = finalPlay.RewardParticipants.ToArray();

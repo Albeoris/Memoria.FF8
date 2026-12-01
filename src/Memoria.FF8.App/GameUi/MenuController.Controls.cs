@@ -347,7 +347,7 @@ public sealed partial class MenuController
                 if (!_developerControls)
                 {
                     ScreenId = _controlsDevice == ControlDevice.Keyboard ? "config-keyboard" : "config-controller";
-                    string restore = _controlsGroupSelection.GetValueOrDefault(_controlsGroup, selectedAction ?? "device");
+                    string restore = selectedAction == "device" ? "device" : _controlsGroupSelection.GetValueOrDefault(_controlsGroup, selectedAction ?? "device");
                     int selectedIndex = Entries.ToList().FindIndex(entry => entry.Id == restore);
                     _selections[ScreenId] = Math.Max(0, selectedIndex);
                     RememberSettingsEntry(_selections[ScreenId]);

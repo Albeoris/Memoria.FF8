@@ -21,15 +21,12 @@ public static class TripleTriadNativeAi
         ArgumentNullException.ThrowIfNull(match);
         ArgumentNullException.ThrowIfNull(parameters);
         int emptyCells = match.Board.Where((card, cell) => !match.IsBlocked(cell)).Count(card => card is null);
-        if (!SupportsParameters(parameters, intelligence, personality, emptyCells) || catalog.Count != 110 || tradePriorities.Count != 110)
+        int remainingMoves = match.RemainingMoveCount;
+        if (remainingMoves == 0 || !SupportsParameters(parameters, intelligence, personality, emptyCells) || catalog.Count != 110 || tradePriorities.Count != 110)
         {
             throw new NotSupportedException("Native Triple Triad AI requires all original cards and a supported original search profile.");
         }
-        int depth = parameters.Depths[(intelligence & 7) * 9 + Math.Min(emptyCells, 9)];
-        if (depth > emptyCells)
-        {
-            throw new InvalidDataException("Native Triple Triad search depth exceeds the remaining board cells.");
-        }
+        int depth = Math.Min(remainingMoves, parameters.Depths[(intelligence & 7) * 9 + Math.Min(emptyCells, 9)]);
         // Larger optional boards retain the native score channels and traversal order.
         // Bound the exhaustive horizon by its worst-case leaf count to keep interaction responsive.
         if (match.Width != 3 || match.Height != 3 || match.HandSize != 5)

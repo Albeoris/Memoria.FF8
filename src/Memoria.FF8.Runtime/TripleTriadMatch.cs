@@ -121,6 +121,7 @@ public sealed class TripleTriadMatch
         instanceOrder = snapshot.InstanceOrder.ToArray();
         hands = snapshot.Hands.Select(hand => hand.ToArray()).ToArray();
         board = snapshot.Board.ToArray();
+        PlayableCellCount = board.Length - snapshot.BlockedCells.Length;
         blocked = new bool[board.Length];
         foreach (int cell in snapshot.BlockedCells)
         {
@@ -132,7 +133,9 @@ public sealed class TripleTriadMatch
     public int Width { get; }
     public int Height { get; }
     public int HandSize => initialHands[0].Length;
-    public int PlayableCellCount => blocked.Count(value => !value);
+    public int PlayableCellCount { get; }
+    // Hidden-hand AI simulations can replace hand entries for already played cards.
+    internal int RemainingMoveCount => CountRemainingMoves(board, HandSize, PlayableCellCount);
     public IReadOnlyList<int> BlockedCells => Array.AsReadOnly(Enumerable.Range(0, blocked.Length).Where(cell => blocked[cell]).ToArray());
     public bool IsBlocked(int cellIndex) => (uint)cellIndex < blocked.Length ? blocked[cellIndex] : throw new ArgumentOutOfRangeException(nameof(cellIndex));
     public bool UseModifiedSamePlus { get; }
@@ -159,8 +162,16 @@ public sealed class TripleTriadMatch
 
     public int PlayerScore => Score(0);
     public int OpponentScore => Score(1);
-    public TripleTriadOutcome Outcome => board.Where((card, cell) => !blocked[cell]).Any(card => card is null) ? TripleTriadOutcome.InProgress : PlayerScore > OpponentScore ? TripleTriadOutcome.PlayerWin : PlayerScore < OpponentScore ? TripleTriadOutcome.OpponentWin : TripleTriadOutcome.Draw;
+    public TripleTriadOutcome Outcome => RemainingMoveCount > 0 ? TripleTriadOutcome.InProgress : PlayerScore > OpponentScore ? TripleTriadOutcome.PlayerWin : PlayerScore < OpponentScore ? TripleTriadOutcome.OpponentWin : TripleTriadOutcome.Draw;
     public bool CanRestartSuddenDeath => Rules.HasFlag(TripleTriadRules.SuddenDeath) && Outcome == TripleTriadOutcome.Draw;
+
+    internal static bool IsRoundComplete(TripleTriadSnapshot snapshot)
+    {
+        return snapshot.BlockedCells.All(cell => (uint)cell < snapshot.Board.Length && snapshot.Board[cell] is null)
+            && CountRemainingMoves(snapshot.Board, snapshot.InitialHands[0].Length, snapshot.Board.Length - snapshot.BlockedCells.Length) == 0;
+    }
+
+    private static int CountRemainingMoves(TripleTriadPlacedCard?[] board, int handSize, int playableCellCount) => Math.Min(playableCellCount, handSize * 2) - board.Count(card => card is not null);
 
     public static TripleTriadMatch Create(IReadOnlyList<TripleTriadCard> definitions, IReadOnlyList<int> playerHand, IReadOnlyList<int> opponentHand, TripleTriadRules rules = TripleTriadRules.None, int startingPlayer = 0, IReadOnlyList<TripleTriadElement>? boardElements = null, int width = 3, int height = 3, bool useModifiedSamePlus = false, IReadOnlyList<int>? blockedCells = null)
     {
@@ -432,7 +443,7 @@ public sealed class TripleTriadMatch
         };
     }
 
-    /// <summary>Completes the board deterministically for a debug result while preserving every card instance and the unplayed hand.</summary>
+    /// <summary>Completes the round deterministically for a debug result while preserving every card instance and any unplayed cards.</summary>
     public void CompleteInstantly(bool victory)
     {
         if (Outcome != TripleTriadOutcome.InProgress)
@@ -565,8 +576,7 @@ public sealed class TripleTriadMatch
         {
             throw new InvalidDataException("Blocked cells must be unique board indices and cover at most one third of the board.");
         }
-        int playableCells = cells - snapshot.BlockedCells.Length;
-        if (snapshot.Width is < 2 or > 5 || snapshot.Height is < 2 or > 5 || handSize < (playableCells + 1) / 2 || snapshot.Version != 1 || snapshot.CatalogHash != hash || (snapshot.Rules & ~SupportedRules) != 0 || (uint)snapshot.StartingPlayer > 1 || (uint)snapshot.CurrentPlayer > 1 || snapshot.Round < 0 || snapshot.Round > 0 && !snapshot.Rules.HasFlag(TripleTriadRules.SuddenDeath) || snapshot.InitialHands is not { Length: 2 } || snapshot.Hands is not { Length: 2 } || snapshot.InitialHands.Any(hand => hand is null || hand.Length != handSize || hand.Any(id => (uint)id >= 110)) || snapshot.Hands.Any(hand => hand is null || hand.Length != handSize) || snapshot.Board is null || snapshot.Board.Length != cells || snapshot.BlockedCells.Any(cell => snapshot.Board[cell] is not null) || snapshot.InstanceOrder is null || snapshot.InstanceOrder.Length != instanceCount || snapshot.InstanceOrder.Distinct().Count() != instanceCount || snapshot.InstanceOrder.Any(source => (uint)source >= instanceCount))
+        if (snapshot.Width is < 2 or > 5 || snapshot.Height is < 2 or > 5 || handSize < TripleTriadSettings.MinimumHandSize || snapshot.Version != 1 || snapshot.CatalogHash != hash || (snapshot.Rules & ~SupportedRules) != 0 || (uint)snapshot.StartingPlayer > 1 || (uint)snapshot.CurrentPlayer > 1 || snapshot.Round < 0 || snapshot.Round > 0 && !snapshot.Rules.HasFlag(TripleTriadRules.SuddenDeath) || snapshot.InitialHands is not { Length: 2 } || snapshot.Hands is not { Length: 2 } || snapshot.InitialHands.Any(hand => hand is null || hand.Length != handSize || hand.Any(id => (uint)id >= 110)) || snapshot.Hands.Any(hand => hand is null || hand.Length != handSize) || snapshot.Board is null || snapshot.Board.Length != cells || snapshot.BlockedCells.Any(cell => snapshot.Board[cell] is not null) || snapshot.InstanceOrder is null || snapshot.InstanceOrder.Length != instanceCount || snapshot.InstanceOrder.Distinct().Count() != instanceCount || snapshot.InstanceOrder.Any(source => (uint)source >= instanceCount))
         {
             throw new InvalidDataException("Malformed or incompatible Triple Triad snapshot.");
         }
