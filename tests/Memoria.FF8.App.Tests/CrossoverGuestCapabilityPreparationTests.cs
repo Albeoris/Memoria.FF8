@@ -20,7 +20,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         TimeSpan limit = TimeSpan.FromSeconds(15);
         TaskCompletionSource running = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource interrupted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<string?> background = work.Enqueue("background", round.Token, (_, _, token) =>
+        Task<string?> background = work.Enqueue("background", round.Token, (_, token) =>
         {
             running.TrySetResult();
             token.WaitHandle.WaitOne();
@@ -30,7 +30,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         });
 
         await running.Task.WaitAsync(limit, stop);
-        Task<string?> selected = work.Enqueue("selected", round.Token, (_, _, _) => "Exact refusal");
+        Task<string?> selected = work.Enqueue("selected", round.Token, (_, _) => "Exact refusal");
         work.Prioritize("selected");
         Assert.Equal("Exact refusal", await selected.WaitAsync(limit, stop));
         await interrupted.Task.WaitAsync(limit, stop);
@@ -54,7 +54,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         int attempts = 0;
         CrossoverMenuChoice other = new(Ff7BattleCommand.Magic, 2);
         work.SetInterest(new(0, ImmutableHashSet.Create(other), null, 0));
-        Task<string?> background = work.Enqueue("other-ability", round.Token, (_, _, token) =>
+        Task<string?> background = work.Enqueue("other-ability", round.Token, (_, token) =>
         {
             if (Interlocked.Increment(ref attempts) == 1)
             {
@@ -69,14 +69,14 @@ public sealed class CrossoverGuestCapabilityPreparationTests
 
         CrossoverMenuChoice fire = new(Ff7BattleCommand.Magic, 1);
         work.SetInterest(new(0, null, fire, 1 << 4));
-        Task<string?> otherTarget = work.Enqueue("other-target", round.Token, (_, _, _) => "other target", menu: new(0, fire, 1 << 5));
-        Task<string?> selection = work.Enqueue("selected", round.Token, (_, _, _) => "selected target", urgent: true, menu: new(0, new(Ff7BattleCommand.Magic, 3), 1 << 4, [fire]));
+        Task<string?> otherTarget = work.Enqueue("other-target", round.Token, (_, _) => "other target", menu: new(0, fire, 1 << 5));
+        Task<string?> selection = work.Enqueue("selected", round.Token, (_, _) => "selected target", urgent: true, menu: new(0, new(Ff7BattleCommand.Magic, 3), 1 << 4, [fire]));
         Assert.Equal("selected target", await selection.WaitAsync(limit, stop));
         await backgroundInterrupted.Task.WaitAsync(limit, stop);
         Assert.False(otherTarget.IsCompleted);
         Assert.False(background.IsCompleted);
 
-        Task<string?> exact = work.Enqueue("authoritative", round.Token, (_, _, _) => "authoritative result", urgent: true);
+        Task<string?> exact = work.Enqueue("authoritative", round.Token, (_, _) => "authoritative result", urgent: true);
         Assert.Equal("authoritative result", await exact.WaitAsync(limit, stop));
         work.SetInterest(null);
         Assert.False(otherTarget.IsCompleted);
@@ -109,13 +109,13 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         CrossoverMenuChoice fire = new(Ff7BattleCommand.Magic, 1);
         CrossoverMenuChoice shiva = new(Ff7BattleCommand.Magic, CrossoverGuestAbilityCatalog.Key(254, 0));
         TaskCompletionSource shivaStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task<string?> fireProof = work.Enqueue("fire", round.Token, (_, _, _) => "fire", menu: new(0, fire, 1 << 4));
-        Task<string?> shivaProof = work.Enqueue("shiva", round.Token, (_, _, _) =>
+        Task<string?> fireProof = work.Enqueue("fire", round.Token, (_, _) => "fire", menu: new(0, fire, 1 << 4));
+        Task<string?> shivaProof = work.Enqueue("shiva", round.Token, (_, _) =>
         {
             shivaStarted.TrySetResult();
             return "shiva";
         }, menu: new(0, shiva, 1 << 4));
-        Task<string?> checkpoint = work.Enqueue("independent exact check", round.Token, (_, _, _) => "exact", urgent: true);
+        Task<string?> checkpoint = work.Enqueue("independent exact check", round.Token, (_, _) => "exact", urgent: true);
         Assert.Equal("exact", await checkpoint.WaitAsync(limit, stop));
         Assert.False(fireProof.IsCompleted);
         Assert.False(shivaStarted.Task.IsCompleted);

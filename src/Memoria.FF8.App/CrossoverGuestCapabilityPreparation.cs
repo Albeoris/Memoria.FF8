@@ -57,7 +57,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         }
     }
 
-    internal Task<string?> Enqueue(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe, bool urgent = false, CrossoverMenuProbe? menu = null)
+    internal Task<string?> Enqueue(object key, CancellationToken round, Func<GameAssets, CancellationToken, string?> probe, bool urgent = false, CrossoverMenuProbe? menu = null)
     {
         Job job = new(key, round, probe, menu) { Urgent = urgent };
         lock (pending)
@@ -178,7 +178,6 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
     {
         IResourceSource? source = null;
         GameAssets? game = null;
-        BattleAssets? battle = null;
         try
         {
             while (true)
@@ -212,8 +211,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                     job.Attempt!.Token.ThrowIfCancellationRequested();
                     source ??= openSource?.Invoke() ?? GameDataSourceFactory.Open(installation);
                     game ??= new(installation, resources: new(source));
-                    battle ??= new(installation, resources: new(source));
-                    job.Result.TrySetResult(job.Probe(game, battle, job.Attempt.Token));
+                    job.Result.TrySetResult(job.Probe(game, job.Attempt.Token));
                 }
                 catch (OperationCanceledException) when (job.Attempt!.IsCancellationRequested)
                 {
@@ -258,7 +256,6 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         }
         finally
         {
-            battle?.Dispose();
             game?.Dispose();
             source?.Dispose();
         }
@@ -299,12 +296,12 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         }, TaskScheduler.Default);
     }
 
-    private sealed class Job(object key, CancellationToken round, Func<GameAssets, BattleAssets, CancellationToken, string?> probe, CrossoverMenuProbe? menu)
+    private sealed class Job(object key, CancellationToken round, Func<GameAssets, CancellationToken, string?> probe, CrossoverMenuProbe? menu)
     {
         public object Key { get; } = key;
         public CrossoverMenuProbe? Menu { get; } = menu;
         public CancellationToken Round { get; } = round;
-        public Func<GameAssets, BattleAssets, CancellationToken, string?> Probe { get; } = probe;
+        public Func<GameAssets, CancellationToken, string?> Probe { get; } = probe;
         public TaskCompletionSource<string?> Result { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource? Attempt { get; set; }
         public bool Urgent { get; set; }

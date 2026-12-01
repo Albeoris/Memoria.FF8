@@ -152,7 +152,7 @@ internal sealed partial class CrossoverGuestHostActions
                 // demand outside the ordinary command menu or target picker.
                 CrossoverMenuProbe? menu = process.HasValue || prioritizedOnly ? null : new(ActorSlot, choice, request.Targets, aliases);
                 bool zombie = group.Key.Zombie;
-                Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, assets, stop) => context.ProbeMenu(game, assets, request, zombie, stop), urgentlyRequested, menu);
+                Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, stop) => context.ProbeMenu(game, request, zombie, stop), urgentlyRequested, menu);
                 foreach (var entry in group)
                 {
                     current.Results.Add((entry.Key, queueKey, proof));
@@ -323,8 +323,8 @@ internal sealed partial class CrossoverGuestHostActions
         }
         CapturedProbeContext context = capture.Complete();
         DeferredDispatchProbe dispatch = new();
-        dispatch.Proof = capabilityPreparation!.Enqueue(dispatch, dispatch.Cancel.Token, (game, assets, stop) =>
-            context.Probe(game, assets, action, contacts[0].HostSlot, contacts[0].Contact, targets, contacts, allowSingleTargetGeometry, stop), urgent: true);
+        dispatch.Proof = capabilityPreparation!.Enqueue(dispatch, dispatch.Cancel.Token, (game, stop) =>
+            context.Probe(game, action, contacts[0].HostSlot, contacts[0].Contact, targets, contacts, allowSingleTargetGeometry, stop), urgent: true);
         dispatchProbe = dispatch;
         return dispatch.Result.Task;
     }
@@ -452,7 +452,7 @@ internal sealed partial class CrossoverGuestHostActions
         ushort geometrySlots = (ushort)slots.Where(slot => hasGeometry || encounter.GuestAt(slot) is not null).Sum(slot => 1 << slot);
         Func<int, BattleModelOwner> readOwner = process ? ReadProcessParticipantOwner : ReadPresentationOwner;
         ImmutableArray<CrossoverNativeMagicParticipant> processBindings = process ? ProcessParticipantBindings : [];
-        return new(ActorSlot, limitResource, kit.Limit.Command == 5, source, encounter.CrtRandom, encounter.GlobalRandom, slots, participants, host.Actors.Count(actor => actor.Actor.Slot < 3), geometrySlots, processBindings,
+        return new(ActorSlot, limitResource, fireProgram.CaptureStandingInputs(), source, encounter.CrtRandom, encounter.GlobalRandom, slots, participants, host.Actors.Count(actor => actor.Actor.Slot < 3), geometrySlots, processBindings,
             CaptureProbeValue(() => CrossoverNativeSpriteRenderer.Camera(host.RenderCameraOutput, placement.Matrix)),
             () => readArenaGeometry is null ? null : CrossoverNativeArena.Read(readArenaGeometry(), placement.Matrix),
             readOwner, slot => ReadAbilityForeign(placement, slot), slot => ReadAbilityAnchor(placement, slot), slot => ReadAbilityTransform(placement, slot),
@@ -495,7 +495,7 @@ internal sealed partial class CrossoverGuestHostActions
         internal Task<string?> Proof { get; set; } = null!;
     }
 
-    private sealed class ProbeCapture(int sourceSlot, NativeBattleGraphicsResource resource, bool readSourcePrograms, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
+    private sealed class ProbeCapture(int sourceSlot, NativeBattleGraphicsResource resource, CrossoverNativeMagicPresentation.StandingInputs standing, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
         int[] slots, ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
         Func<int, BattleModelOwner> readOwner, Func<int, CrossoverNativeForeignTarget> readForeign, Func<int, NativeBattleModuleAnchor> readAnchor, Func<int, NativeBattleModelTransform> readTransform,
         Func<int, NativeBattleForeignActor> readFallback)
@@ -530,21 +530,21 @@ internal sealed partial class CrossoverGuestHostActions
             return true;
         }
 
-        internal CapturedProbeContext Complete() => new(sourceSlot, resource, readSourcePrograms, source, random, globalRandom, participants, partyCount, geometrySlots, processBindings, readProjection,
+        internal CapturedProbeContext Complete() => new(sourceSlot, resource, standing, source, random, globalRandom, participants, partyCount, geometrySlots, processBindings, readProjection,
             arena ?? throw new InvalidOperationException("The guest probe capture is incomplete."), owners.ToImmutableDictionary(), foreign.ToImmutableDictionary(), anchors.ToImmutableDictionary(), transforms.ToImmutableDictionary(), fallbacks.ToImmutableDictionary());
     }
 
-    private sealed class CapturedProbeContext(int sourceSlot, NativeBattleGraphicsResource resource, bool readSourcePrograms, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
+    private sealed class CapturedProbeContext(int sourceSlot, NativeBattleGraphicsResource resource, CrossoverNativeMagicPresentation.StandingInputs standing, NativeBattleGraphicsModel source, NativeCrtRandomState random, NativeGlobalRandomState? globalRandom,
         ImmutableArray<int> participants, int partyCount, ushort geometrySlots, ImmutableArray<CrossoverNativeMagicParticipant> processBindings, Func<NativeBattleCameraProjection> readProjection, Func<NativeBattleArenaGeometry?> readArena,
         ImmutableDictionary<int, Func<BattleModelOwner>> owners, ImmutableDictionary<int, Func<CrossoverNativeForeignTarget>> foreign,
         ImmutableDictionary<int, Func<NativeBattleModuleAnchor>> anchors, ImmutableDictionary<int, Func<NativeBattleModelTransform>> transforms, ImmutableDictionary<int, Func<NativeBattleForeignActor>> fallbacks)
     {
-        internal string? ProbeMenu(GameAssets game, BattleAssets assets, MenuProbe request, bool zombie, CancellationToken stop)
+        internal string? ProbeMenu(GameAssets game, MenuProbe request, bool zombie, CancellationToken stop)
         {
             BattleNativeAction action = request.Action;
             ImmutableArray<CrossoverNativeMagicTarget> targets = ReadMenuTargets(action, request.Targets, zombie);
             ImmutableArray<CrossoverNativeMagicTarget> contacts = NominalContactSchedule(action, request.Target, targets);
-            return Probe(game, assets, action, request.Target, targets[0].Contact, targets, contacts, allowSingleTargetGeometry: true, stop);
+            return Probe(game, action, request.Target, targets[0].Contact, targets, contacts, allowSingleTargetGeometry: true, stop);
         }
 
         internal CrossoverNativeMagicPresentation.Preflight BeginRetained(CrossoverNativeMagicPresentation program, BattleNativeAction action, int target, ushort mask, bool zombie, CrossoverNativeMagicPresentationState retained)
@@ -564,10 +564,9 @@ internal sealed partial class CrossoverGuestHostActions
             owners.Keys.Where(slot => (mask & (1 << slot)) != 0).Order()
                 .Select(slot => new CrossoverNativeMagicTarget(slot, NominalContact(action, owners[slot](), zombie))).ToImmutableArray();
 
-        internal string? Probe(GameAssets game, BattleAssets assets, BattleNativeAction action, int target, NativeBattleContactHalf contact, ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> contacts, bool allowSingleTargetGeometry, CancellationToken stop)
+        internal string? Probe(GameAssets game, BattleNativeAction action, int target, NativeBattleContactHalf contact, ImmutableArray<CrossoverNativeMagicTarget> targets, ImmutableArray<CrossoverNativeMagicTarget> contacts, bool allowSingleTargetGeometry, CancellationToken stop)
         {
-            CrossoverNativeMagicPresentation program = new(game, resource, assets, sourceSlot, slot => owners[slot](), () => participants,
-                ReadParticipant, ReadSceneContext, () => partyCount, sourcePrograms: readSourcePrograms ? game.ReadNativeRenzokukenResources() : default);
+            CrossoverNativeMagicPresentation program = new(game, resource, standing, sourceSlot, slot => owners[slot](), () => participants, ReadParticipant, ReadSceneContext, () => partyCount);
             NativeBattleArenaHost? arena = readArena() is { } geometry ? new(geometry) : null;
             CrossoverNativeMagicPresentationState state = program.Begin(source, target, random, contact, action, globalRandom, arena, participantBindings: processBindings, targets: targets, contacts: contacts);
             Func<CrossoverNativeForeignTarget>? readTarget = allowSingleTargetGeometry && (geometrySlots & (1 << target)) != 0 ? () => ReadForeign(target) : null;

@@ -23,3 +23,9 @@ public sealed partial class BattleAssets
     private NativeSoftwarePrimitiveTable? nativeSoftwarePrimitiveTable;
     public NativeSoftwarePrimitiveTable ReadNativeSoftwarePrimitiveTable() => nativeSoftwarePrimitiveTable ??= NativeSoftwarePrimitiveTableReader.Read(GameDataResources.ReadNativeMemory(this.resources));
 }
+
+public sealed partial class GameAssets
+{
+    private NativeSoftwarePrimitiveTable? nativeSoftwarePrimitiveTable;
+    public NativeSoftwarePrimitiveTable ReadNativeSoftwarePrimitiveTable() => nativeSoftwarePrimitiveTable ??= NativeSoftwarePrimitiveTableReader.Read(ReadNativeMemory());
+}

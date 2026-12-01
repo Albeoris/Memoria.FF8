@@ -92,10 +92,27 @@ internal sealed class CrossoverNativePreflightParticipants
 }
 
 /// <summary>Original command casting and the shared FFVIII effect dispatcher on the host presentation clock.</summary>
-internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, BattleAssets battle, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants = null, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry = null, Func<NativeBattleEffectSceneContext>? readSceneContext = null, Func<int>? readPartyActorCount = null, ImmutableArray<BattleNativeRenzokukenResource> sourcePrograms = default)
+internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, BattleAssets? battle, CrossoverNativeMagicPresentation.StandingInputs? standing, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry, Func<NativeBattleEffectSceneContext>? readSceneContext, Func<int>? readPartyActorCount, ImmutableArray<BattleNativeRenzokukenResource> sourcePrograms)
 {
     private const int MaximumProbeCallbacks = 4096;
-    private readonly ImmutableArray<NativeBattleModuleResource> sprites = game.ReadNativeBattleModuleResources();
+    internal sealed record StandingInputs(NativeBattleGraphicsRules Rules, NativeBattlePrimitiveTables PrimitiveTables, ImmutableArray<byte> Sequences, ImmutableArray<NativeBattleModuleResource> Sprites, ImmutableArray<BattleNativeRenzokukenResource> SourcePrograms);
+    private readonly ImmutableArray<NativeBattleModuleResource> sprites = standing?.Sprites ?? game.ReadNativeBattleModuleResources();
+    private StandingInputs? capturedStanding;
+
+    internal CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, BattleAssets battle, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants = null, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry = null, Func<NativeBattleEffectSceneContext>? readSceneContext = null, Func<int>? readPartyActorCount = null, ImmutableArray<BattleNativeRenzokukenResource> sourcePrograms = default)
+        : this(game, resource, battle, null, sourceSlot, readOwner, readParticipants, readParticipantGeometry, readSceneContext, readPartyActorCount, sourcePrograms)
+    {
+    }
+
+    internal CrossoverNativeMagicPresentation(GameAssets game, NativeBattleGraphicsResource resource, StandingInputs standing, int sourceSlot, Func<int, BattleModelOwner> readOwner, Func<ImmutableArray<int>>? readParticipants = null, Func<int, BattleModelOwner, NativeBattleForeignActor>? readParticipantGeometry = null, Func<NativeBattleEffectSceneContext>? readSceneContext = null, Func<int>? readPartyActorCount = null)
+        : this(game, resource, null, standing, sourceSlot, readOwner, readParticipants, readParticipantGeometry, readSceneContext, readPartyActorCount, standing.SourcePrograms)
+    {
+    }
+
+    internal StandingInputs CaptureStandingInputs() => standing ?? (capturedStanding ??= new(ReadGraphicsRules(), ReadPrimitiveTables(), ReadSequences(), sprites, sourcePrograms));
+    private NativeBattleGraphicsRules ReadGraphicsRules() => standing?.Rules ?? game.ReadNativeBattleGraphicsRules();
+    private NativeBattlePrimitiveTables ReadPrimitiveTables() => standing?.PrimitiveTables ?? battle!.ReadNativePrimitiveTables();
+    private ImmutableArray<byte> ReadSequences() => standing?.Sequences ?? game.ReadNativeBattleCommandSequences();
 
     public CrossoverNativeMagicPresentationState Begin(NativeBattleGraphicsModel source, int hostTarget, NativeCrtRandomState random, NativeBattleContactHalf contact, BattleNativeAction action, NativeGlobalRandomState? globalRandom = null, NativeBattleArenaHost? arena = null, NativeBattleEffectPresentation? retained = null, ImmutableArray<CrossoverNativeMagicParticipant> participantBindings = default, CrossoverNativeMagicPresentationState? processState = null, NativeBattleEffectTextureState? sourceTextures = null, NativeBattleEffectMemory? sourceMemory = null, ImmutableArray<CrossoverNativeMagicTarget> targets = default, ImmutableArray<CrossoverNativeMagicTarget> contacts = default)
     {
@@ -118,7 +135,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         {
             source = retained.Source;
         }
-        byte sequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, game.ReadNativeBattleCommandSequences());
+        byte sequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, ReadSequences());
         NativeBattleActionHeaderSlot header = new(sourceOwner, command, sequence, -1, invocation.Argument, action.MagicId, default, null, contacts.Length, 0);
         uint service = NativeBattleActionGraphics.SelectService(header).Callback;
         NativeBattleEffectTextureState textures;
@@ -135,7 +152,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             textures = retained.Memory.Textures ?? throw new InvalidDataException("The native Limit process lost its texture owner.");
         }
         source = NativeBattlePoseMatrices.PublishShadowBounds5086F0(source, currentResource.PoseSource ?? throw new NotSupportedException("Native source presentation requires its posed skeleton."));
-        NativeBattleSummonColors colors = game.ReadNativeBattleGraphicsRules().SummonColors!;
+        NativeBattleSummonColors colors = ReadGraphicsRules().SummonColors!;
         source = source with { Color40 = source.Color40 ?? colors.Transition, Color44 = source.Color44 ?? colors.Normal };
         if (retained is null && sourceTextures is null)
         {
@@ -143,7 +160,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             (textures, _) = textures.EnqueueTim505E30(new(common.Name, common.Data));
             textures = textures.Drain505D20().State;
         }
-        CrossoverNativeCastState cast = CrossoverNativeCastPresentation.Begin(source, currentResource, game.ReadNativeBattleCommandSequences(), command, action.ActionId, service);
+        CrossoverNativeCastState cast = CrossoverNativeCastPresentation.Begin(source, currentResource, ReadSequences(), command, action.ActionId, service);
         return new(cast, processState?.Auxiliary ?? NativeBattleAuxiliaryState.Clear(), processState?.Modules ?? NativeBattleModuleState.Clear(), textures, source.BodyTextureSlots!, currentResource.TextureAnimations ?? throw new InvalidDataException("Native casting requires the source texture animation table."), random, hostTarget, contact) { Ability = action.ActionId, Command = command, Action = action, GlobalRandom = globalRandom, Arena = retained?.Arena ?? arena, Effect = retained, ReinvokePending = retained is not null, ParticipantBindings = participants, Targets = targets, Contacts = contacts, Roster = roster, Aliases = aliases, InheritedSequenceGlobals = sourceMemory is null ? null : new(sourceMemory.SequenceSine, sourceMemory.SequenceCosine) };
     }
 
@@ -196,7 +213,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
 
     internal CrossoverNativeMagicPresentation WithProbeReaders(Func<int, BattleModelOwner> owner, Func<ImmutableArray<int>> participants, Func<int, BattleModelOwner, NativeBattleForeignActor> actor, Func<NativeBattleEffectSceneContext> scene, Func<int> partyCount)
     {
-        return new(game, resource, battle, sourceSlot, owner, participants, actor, scene, partyCount, sourcePrograms);
+        return new(game, resource, battle, standing, sourceSlot, owner, participants, actor, scene, partyCount, sourcePrograms);
     }
 
     internal Preflight BeginPreflight(CrossoverNativeMagicPresentationState source, Func<NativeBattleModuleAnchor> readTargetAnchor, Func<NativeBattleModelTransform> readTargetTransform, NativeBattleCameraProjection projection, Func<CrossoverNativeForeignTarget>? readForeign, Func<int, CrossoverNativeForeignTarget>? readGroupForeign,
@@ -342,7 +359,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
         }
         if (cast.GuardianInvocation)
         {
-            NativeBattleSummonColors colors = game.ReadNativeBattleGraphicsRules().SummonColors!;
+            NativeBattleSummonColors colors = ReadGraphicsRules().SummonColors!;
             NativeBattleGraphicsModel model = NativeBattleGraphicsModels.AdvanceAppearance(cast.Model, false, colors);
             if (model.Kind5 == 3)
             {
@@ -408,7 +425,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             NativeBattleActionPacketsState packets = NativeBattleActionPacketsState.Create(roster, NativeBattleRetainedActionPackets.FromColdLoaderStorage(new byte[640], new byte[1176]), aliases);
             BattleNativePresentationInvocation invocation = action.ReadPresentationInvocation();
             byte command = invocation.Command;
-            byte sourceSequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, game.ReadNativeBattleCommandSequences());
+            byte sourceSequence = invocation.SourceSequence ?? NativeBattleActionGraphics.ResolvePlayerSequence(command, 0, action.ActionId, ReadSequences());
             (packets, _) = packets.Prepare(new(sourceOwner, command, sourceSequence, -1, invocation.Argument, action.MagicId, null));
             foreach (CrossoverNativeMagicTarget target in source.BoundContacts)
             {
@@ -426,8 +443,8 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
                 random = effect.Random;
                 return;
             }
-            NativeBattleGraphicsDefinition graphics = new(game.ReadNativeBattleGraphicsRules(), [new("source", checked((byte)cast.Model.ModelId4!.Value), resource)], []) { PrimitiveTables = battle.ReadNativePrimitiveTables(), SoftwarePrimitiveTable = battle.ReadNativeSoftwarePrimitiveTable(), PrimitiveCapabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() };
-            BattleDefinition definition = new() { NativeModuleResources = sprites, NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects([action.MagicId]), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeCommandSequences = game.ReadNativeBattleCommandSequences(), NativeGlobalRandom = source.GlobalRandom, NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(), NativeRenzokukenResources = sourcePrograms.IsDefault ? [] : sourcePrograms };
+            NativeBattleGraphicsDefinition graphics = new(ReadGraphicsRules(), [new("source", checked((byte)cast.Model.ModelId4!.Value), resource)], []) { PrimitiveTables = ReadPrimitiveTables(), SoftwarePrimitiveTable = battle?.ReadNativeSoftwarePrimitiveTable() ?? game.ReadNativeSoftwarePrimitiveTable(), PrimitiveCapabilities = NativeBattlePrimitiveCapabilities.PrimaryRgba8() };
+            BattleDefinition definition = new() { NativeModuleResources = sprites, NativeEffectCatalog = game.ReadNativeEffectCatalogForEffects([action.MagicId]), NativeCommonEffectTexture = game.ReadNativeCommonEffectTexture(), NativeCommandSequences = ReadSequences(), NativeGlobalRandom = source.GlobalRandom, NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(), NativeRenzokukenResources = sourcePrograms.IsDefault ? [] : sourcePrograms };
             BattlePresentationResources resources = new(definition, graphics);
             effect = new(new(resources, cast.Model, resource, new NativeBattleEffectInvocation.Combat(packets, parameters), action.MagicId, textures, random, projection ?? throw new NotSupportedException("Native effects require the current host camera."), ForeignActors())
             {
