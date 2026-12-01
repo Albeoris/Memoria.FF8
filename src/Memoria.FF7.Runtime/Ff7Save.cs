@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Memoria.FF7.Events;
 using Memoria.AutoPlay;
 
@@ -364,6 +365,21 @@ public static class CombinedSessionCodec
     private static readonly byte[] Signature = "MEMORIA-CROSSOVER\0"u8.ToArray();
     private const int MaximumPayloadBytes = 64 * 1024 * 1024;
     private static readonly JsonSerializerOptions Options = new() { Converters = { new JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions PackedOptions = new(Options)
+    {
+        Converters = { new Ff7PackedAutoplayHistory.ReceiptConverter() },
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { UsePackedAutoplayReceipts } }
+    };
+
+    private sealed record PackedSave(CombinedSessionSave Session, Ff7PackedAutoplayHistory History);
+
+    private static void UsePackedAutoplayReceipts(JsonTypeInfo info)
+    {
+        if (info.Type == typeof(AutoPlayEventCoverage<Ff7AutoPlayDeferral>))
+        {
+            info.Properties.Single(property => property.Name == nameof(AutoPlayEventCoverage<Ff7AutoPlayDeferral>.UnavailableAttempts)).ShouldSerialize = static (_, _) => false;
+        }
+    }
 
     public static bool HasSignature(Stream source)
     {
@@ -389,14 +405,16 @@ public static class CombinedSessionCodec
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(save);
         save.Validate();
-        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(save, Options);
+        Ff7PackedAutoplayHistory? history = Ff7PackedAutoplayHistory.Capture(save.Ff7?.AutoPlay);
+        byte[] payload = history is null ? JsonSerializer.SerializeToUtf8Bytes(save, Options) : JsonSerializer.SerializeToUtf8Bytes(new PackedSave(save, history), PackedOptions);
         if (payload.Length > MaximumPayloadBytes)
         {
             throw new InvalidDataException("The crossover save exceeds the supported payload limit.");
         }
         using BinaryWriter writer = new(destination, Encoding.UTF8, true);
         writer.Write(Signature);
-        writer.Write(payload.Length);
+        // The negative length marks the compact variant of the same checksummed container.
+        writer.Write(history is null ? payload.Length : -payload.Length);
         writer.Write(SHA256.HashData(payload));
         using BrotliStream compressed = new(destination, CompressionLevel.Optimal, true);
         compressed.Write(payload);
@@ -412,11 +430,13 @@ public static class CombinedSessionCodec
             {
                 throw new InvalidDataException("The file is not a crossover session save.");
             }
-            int length = reader.ReadInt32();
-            if (length is < 1 or > MaximumPayloadBytes)
+            int storedLength = reader.ReadInt32();
+            if (storedLength == 0 || storedLength is < -MaximumPayloadBytes or > MaximumPayloadBytes)
             {
                 throw new InvalidDataException("The crossover save payload length is invalid.");
             }
+            bool packed = storedLength < 0;
+            int length = Math.Abs(storedLength);
             byte[] hash = reader.ReadBytes(32);
             byte[] payload = new byte[length];
             using BrotliStream compressed = new(source, CompressionMode.Decompress, true);
@@ -425,7 +445,18 @@ public static class CombinedSessionCodec
             {
                 throw new InvalidDataException("The crossover save payload is corrupt.");
             }
-            CombinedSessionSave save = JsonSerializer.Deserialize<CombinedSessionSave>(payload, Options) ?? throw new InvalidDataException("The crossover save is empty.");
+            CombinedSessionSave save;
+            if (packed)
+            {
+                PackedSave document = JsonSerializer.Deserialize<PackedSave>(payload, PackedOptions) ?? throw new InvalidDataException("The compact crossover save is empty.");
+                save = document.Session ?? throw new InvalidDataException("The compact crossover save has no session.");
+                Ff7PackedAutoplayHistory history = document.History ?? throw new InvalidDataException("The compact crossover save has no autoplay history.");
+                history.Restore(save.Ff7?.AutoPlay);
+            }
+            else
+            {
+                save = JsonSerializer.Deserialize<CombinedSessionSave>(payload, Options) ?? throw new InvalidDataException("The crossover save is empty.");
+            }
             return save.RestoreLegacyFieldBattleResults();
         }
         catch (Exception exception) when (exception is EndOfStreamException or JsonException or InvalidOperationException)
