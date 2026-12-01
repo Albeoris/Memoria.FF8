@@ -154,8 +154,31 @@ public sealed record InputChord(Keys[] Keys, Buttons[] Buttons)
 
     internal bool Matches(KeyboardState keyboard, GamePadState controller, Keys allowedExtraModifier = Microsoft.Xna.Framework.Input.Keys.None)
     {
-        return Keys.All(keyboard.IsKeyDown) && Buttons.All(controller.IsButtonDown) && (!HasExactKeyboardModifiers || !Modifiers.Any(modifier =>
-            modifier.Left != allowedExtraModifier && (keyboard.IsKeyDown(modifier.Left) || keyboard.IsKeyDown(modifier.Right)) && !Keys.Contains(modifier.Left) && !Keys.Contains(modifier.Right)));
+        foreach (Keys key in Keys)
+        {
+            if (!keyboard.IsKeyDown(key))
+            {
+                return false;
+            }
+        }
+        foreach (Buttons button in Buttons)
+        {
+            if (!controller.IsButtonDown(button))
+            {
+                return false;
+            }
+        }
+        if (HasExactKeyboardModifiers)
+        {
+            foreach (var modifier in Modifiers)
+            {
+                if (modifier.Left != allowedExtraModifier && (keyboard.IsKeyDown(modifier.Left) || keyboard.IsKeyDown(modifier.Right)) && !Keys.Contains(modifier.Left) && !Keys.Contains(modifier.Right))
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     internal int Count => Keys.Length + Buttons.Length;
