@@ -14,7 +14,8 @@ internal sealed class CatalogMediaComparison(ModPreviewMediaSources sources, Cat
         ModPreviewMediaSources sources = await document.OpenMediaAsync(entry, profile, token).ConfigureAwait(false);
         try
         {
-            CatalogMediaPlayback player = await CatalogMediaPlayback.OpenAsync(tools, CatalogNativeMedia.WithNativeDecoder(sources.Before), CatalogNativeMedia.WithNativeDecoder(sources.After), sources.Video, token, audioEnabled: audioEnabled, output: output).ConfigureAwait(false);
+            var (before, after) = CatalogNativeMedia.WithNativeDecoders(sources.Before, sources.After);
+            CatalogMediaPlayback player = await CatalogMediaPlayback.OpenAsync(tools, before, after, sources.Video, token, audioEnabled: audioEnabled, output: output).ConfigureAwait(false);
             player.ListenAfter = !player.Before.HasAudio && player.After.HasAudio;
             return new(sources, player);
         }

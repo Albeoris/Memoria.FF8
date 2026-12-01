@@ -103,6 +103,25 @@ public sealed class ModPreviewGameplayTests
         Assert.Contains(document.Entries, entry => entry.Group == "test01" && entry.Name == "Module 5, state 1");
     }
 
+    [Fact]
+    public async Task OriginalDirectMusicPreviewResolvesThePackageBankOnlyForTheModifiedSide()
+    {
+        string? install = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR") ?? Environment.GetEnvironmentVariable("FF8_GAME_DIRECTORY");
+        Assert.SkipUnless(install is not null && Directory.Exists(install), "An original game installation is required.");
+        await using PreviewFixture fixture = new();
+        fixture.Write("music/dmusic/001s-win.sgt", "Local segment");
+        fixture.Write("direct/music/dmusic/ff8.dls", "Local instrument bank");
+        ModPackage package = new("Memoria/fixture", "Fixture", ModFormat.Memoria, false, false, ModEffectiveStatus.Disabled, fixture.PackagePath);
+        ModPreviewDocument document = await fixture.Open(package);
+        ModPreviewEntry track = Assert.Single(document.Entries, entry => entry.IsMedia && entry.Id.EndsWith(".sgt", StringComparison.OrdinalIgnoreCase));
+
+        ModPreviewMediaSources media = await document.OpenMediaAsync(track, new(install!), TestContext.Current.CancellationToken);
+        Assert.NotNull(media.Before?.InstrumentBank);
+        Assert.Null(media.Before.ReadInstrumentBank);
+        Assert.NotNull(media.After?.ReadInstrumentBank);
+        Assert.Equal("Local instrument bank", System.Text.Encoding.UTF8.GetString(media.After.ReadInstrumentBank()));
+    }
+
     private sealed class PreviewFixture : IAsyncDisposable
     {
         private readonly string root = Path.Combine(Path.GetTempPath(), $"mod-preview-gameplay-{Guid.NewGuid():N}");

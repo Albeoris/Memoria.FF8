@@ -11,7 +11,42 @@ internal static class CatalogNativeMedia
     private const int SampleRate = 44100;
     private const int StereoFrameBytes = 4;
 
-    public static ModPreviewMediaInput? WithNativeDecoder(ModPreviewMediaInput? input)
+    public static (ModPreviewMediaInput? Before, ModPreviewMediaInput? After) WithNativeDecoders(ModPreviewMediaInput? before, ModPreviewMediaInput? after)
+    {
+        Lazy<DlsBank>? first = InstrumentBank(before);
+        Lazy<DlsBank>? second = SharesInstalledBank(before, after) ? first : InstrumentBank(after);
+        return (WithNativeDecoder(before, first), WithNativeDecoder(after, second));
+    }
+
+    public static ModPreviewMediaInput? WithNativeDecoder(ModPreviewMediaInput? input) => WithNativeDecoder(input, InstrumentBank(input));
+
+    private static Lazy<DlsBank>? InstrumentBank(ModPreviewMediaInput? input)
+    {
+        if (!IsSegment(input))
+        {
+            return null;
+        }
+        if (input!.ReadInstrumentBank is { } read)
+        {
+            return new(() => new DlsBank(read()));
+        }
+        return input.InstrumentBank is { } path ? new(() => new DlsBank(File.ReadAllBytes(path))) : null;
+    }
+
+    private static bool SharesInstalledBank(ModPreviewMediaInput? before, ModPreviewMediaInput? after)
+    {
+        // The resolver supplies one fully qualified installed path for both sides. A package
+        // bank is a distinct content owner even if the package uses that same resource name.
+        return IsSegment(before) && IsSegment(after)
+            && before is { InstrumentBank: { } path, ReadInstrumentBank: null }
+            && after is { InstrumentBank: { } other, ReadInstrumentBank: null }
+            && string.Equals(path, other, StringComparison.Ordinal);
+    }
+
+    private static bool IsSegment(ModPreviewMediaInput? input) =>
+        input is not null && Path.GetExtension(input.Path ?? input.Name).Equals(".sgt", StringComparison.OrdinalIgnoreCase);
+
+    private static ModPreviewMediaInput? WithNativeDecoder(ModPreviewMediaInput? input, Lazy<DlsBank>? bank)
     {
         if (input is null)
         {
@@ -20,7 +55,7 @@ internal static class CatalogNativeMedia
         string extension = Path.GetExtension(input.Path ?? input.Name);
         if (extension.Equals(".sgt", StringComparison.OrdinalIgnoreCase))
         {
-            return input with { WriteWave = (stream, token) => WriteSegmentAsync(input, stream, token) };
+            return input with { WriteWave = (stream, token) => WriteSegmentAsync(input, bank, stream, token) };
         }
         if (extension.Equals(".psf", StringComparison.OrdinalIgnoreCase) || extension.Equals(".minipsf", StringComparison.OrdinalIgnoreCase))
         {
@@ -29,19 +64,21 @@ internal static class CatalogNativeMedia
         return input;
     }
 
-    private static Task WriteSegmentAsync(ModPreviewMediaInput input, Stream output, CancellationToken token)
+    private static Task WriteSegmentAsync(ModPreviewMediaInput input, Lazy<DlsBank>? bank, Stream output, CancellationToken token)
     {
         return Task.Run(() =>
         {
             token.ThrowIfCancellationRequested();
-            if (input.InstrumentBank is not { } bank)
+            if (bank is null)
             {
                 throw new NotSupportedException("The installed DirectMusic instrument bank could not be resolved.");
             }
             byte[] segment = input.Path is { } path ? File.ReadAllBytes(path) : input.Read?.Invoke() ?? throw new InvalidDataException("The DirectMusic segment is missing.");
             MusicSegment music = new(segment);
-            SegmentSynthesizer synthesizer = new(new DlsBank(File.ReadAllBytes(bank)), SampleRate);
-            // The authored repeats belong to gameplay looping. One full pass also includes any tail after the loop point.
+            DlsBank instruments = bank.Value;
+            token.ThrowIfCancellationRequested();
+            SegmentSynthesizer synthesizer = new(instruments, SampleRate);
+            // Each side owns its complete authored playback, including any tail after the loop point.
             synthesizer.PlayPreview(music);
             PcmMixer mixer = new(SampleRate);
             mixer.Add(synthesizer);

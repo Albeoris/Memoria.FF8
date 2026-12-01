@@ -55,6 +55,7 @@ public sealed record ModPreviewMediaInput(string Name, string? Path, Func<byte[]
     public Action<Stream>? CopyTo { get; init; }
     public ModFileSegment? Segment { get; init; }
     public string? InstrumentBank { get; init; }
+    public Func<byte[]>? ReadInstrumentBank { get; init; }
     public ExternalMusicSelection? ExternalMusic { get; init; }
     public Func<Stream, CancellationToken, Task>? WriteWave { get; init; }
 }
@@ -436,8 +437,12 @@ public sealed class ModPreviewDocument
                     break;
                 }
             }
+            const string instrumentPath = "music/dmusic/ff8.dls";
             string? bank = !video && (IsSegment(name) || before?.Path is { } originalPath && IsSegment(originalPath))
-                ? FindFile("music/dmusic/ff8.dls")
+                ? FindFile(instrumentPath)
+                : null;
+            ModFile? replacementBank = !video && IsSegment(name)
+                ? files.GetValueOrDefault(instrumentPath) ?? files.GetValueOrDefault("direct/" + instrumentPath)
                 : null;
             if (before is not null)
             {
@@ -449,6 +454,7 @@ public sealed class ModPreviewDocument
                 CopyTo = file.CopyTo,
                 Segment = file.ResolveFileSegment(),
                 InstrumentBank = bank,
+                ReadInstrumentBank = replacementBank is null ? null : replacementBank.ReadBytes,
                 ExternalMusic = external
             };
 

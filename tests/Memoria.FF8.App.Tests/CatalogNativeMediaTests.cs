@@ -33,4 +33,46 @@ public sealed class CatalogNativeMediaTests
         Assert.Equal(expected, BinaryPrimitives.ReadUInt32LittleEndian(result.AsSpan(40, 4)));
         Assert.Contains(result.AsSpan(44, checked((int)expected)).ToArray(), sample => sample != 0);
     }
+    [Fact]
+    public async Task DirectMusicComparisonSharesOnlyTheSelectedInstalledBank()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        using var resources = GameDataSourceFactory.Open(TestResources.GameDirectory);
+        IGameFileSource files = Assert.IsAssignableFrom<IGameFileSource>(resources);
+        string segment = files.ResolveFile("music/dmusic/001s-win.sgt");
+        string bank = files.ResolveFile("music/dmusic/ff8.dls");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory();
+        string installedBank = Path.Combine(directory.FullName, "ff8.dls");
+        File.Copy(bank, installedBank);
+        try
+        {
+            ModPreviewMediaInput source = new("Victory", segment) { InstrumentBank = installedBank };
+            var (before, after) = CatalogNativeMedia.WithNativeDecoders(source, source);
+            using MemoryStream original = new();
+            using MemoryStream replacement = new();
+            await before!.WriteWave!(original, token);
+            File.Delete(installedBank);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => after!.WriteWave!(replacement, new CancellationToken(canceled: true)));
+            await after!.WriteWave!(replacement, token);
+            Assert.Equal(original.ToArray(), replacement.ToArray());
+
+            int reads = 0;
+            var (_, package) = CatalogNativeMedia.WithNativeDecoders(source, source with
+            {
+                ReadInstrumentBank = () =>
+                {
+                    reads++;
+                    return File.ReadAllBytes(bank);
+                }
+            });
+            replacement.SetLength(0);
+            await package!.WriteWave!(replacement, token);
+            Assert.Equal(1, reads);
+            Assert.Equal(original.ToArray(), replacement.ToArray());
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }
