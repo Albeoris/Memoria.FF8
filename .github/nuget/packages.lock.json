@@ -157,6 +157,21 @@
       "sha512": "221a05a0c910f7a87b620d8f3831ed392b4eb95d112bee274d35f27009ad2a26445de9d7cd235fe6fb4a03f2550874bda3be3dddd96edaf9c0852a9c23d7b099"
     },
     {
+      "id": "microsoft.codeanalysis.analyzers",
+      "version": "3.3.4",
+      "sha512": "23e462c3affa5a33480b276888da438cdfc618feeee17b0be95b08f651bf3a316e7c7ddf96f484cbf7f1361183546c195b0abfe41967a97f8b1f676685e68f7e"
+    },
+    {
+      "id": "microsoft.codeanalysis.common",
+      "version": "4.11.0",
+      "sha512": "2117173565f5886ac65312ba1d804fa633e684c296d2922ca764ca52dadb06389c6da632077c775ec878db642a9e6f6117851a6122af03254854137db81b52f1"
+    },
+    {
+      "id": "microsoft.codeanalysis.csharp",
+      "version": "4.11.0",
+      "sha512": "23ba156592e8ca19ca6d286c11183883eb8967393a3e8d51ec959cd7e06f7b4081c768d44e0921da4e3016289b9a8408871e6d2f1f305e3fafde13e748e850f3"
+    },
+    {
       "id": "microsoft.net.illink.tasks",
       "version": "10.0.12",
       "sha512": "a294f93f5a7e086ef4c466af79382add0e4e64a77b319d11b35d31e137b097a6dc3dbbb848ba381749fa4410889ef04ac68475d13d75f97d0cf5d8232847ee73"
@@ -452,6 +467,16 @@
       "sha512": "445bfd7c9305522e385110a672a43f15acbfb36b5c985c5af540db534f99ceb3a7ddf933a20587ee0527b14edf1b19cb9b167e781bea275ca2b3b77d9a0259cf"
     },
     {
+      "id": "system.buffers",
+      "version": "4.5.1",
+      "sha512": "80da6158e55b9bcf7e0b5e6379b9cf45a632914f037b53c5bf5609576e3cd7821f7861956b73d74470d2d0c2e56dd235a5ef4ca6ffe7e192b820dc2d023aaff2"
+    },
+    {
+      "id": "system.collections.immutable",
+      "version": "8.0.0",
+      "sha512": "057a9591c22b8629afbde9baab60a15a4b96e976188abbdbe85961beec1a32806a05da5caf89de84904a3fae53c38d14a9c50cea80e8383b1e70cd328d9e8053"
+    },
+    {
       "id": "system.io.hashing",
       "version": "10.0.12",
       "sha512": "6a398cdcfa9db790ce4712ef0eb4ea219524dbf6ca5b84a4dcd059269d993e513dbe4defda958fe0c0da1157d7419bf5387d5875391cc0ef428bee1d5a9d7707"
@@ -462,9 +487,39 @@
       "sha512": "d917755a3005a8ce0c5068b16d956edc73b774844d71bd84c8fa4c493016561ee84348aafb6421f844997a5f8599e118bf342b6b22a8bd5b5cd2cd983488576d"
     },
     {
+      "id": "system.memory",
+      "version": "4.5.5",
+      "sha512": "e8c8e536c97b94ac3443c940b30dad43cf6e97dc7a8c3d989371048fe74e168606384f5e0143bdc0d86f7783bf9fdee8417964cb3a8a5d752713e90b125172dc"
+    },
+    {
+      "id": "system.numerics.vectors",
+      "version": "4.5.0",
+      "sha512": "9c04ec0530f608aaf801837a791b33857e2ca6d2265a6049c01fd4e972825967e709cad3070f174829b7400f608e9a641d3afc3a45d4636d4c47dd43dd0657b3"
+    },
+    {
+      "id": "system.reflection.metadata",
+      "version": "8.0.0",
+      "sha512": "fbab0c76426379ed01ea79b702504197b710688d283e788bbef92b90586610dddfa3f84638d685770a4068ef8645395b65ee24459cc5c14ee4497416d11c89c6"
+    },
+    {
+      "id": "system.runtime.compilerservices.unsafe",
+      "version": "6.0.0",
+      "sha512": "d4057301be4ec4936f24b9ce003b5ec4d99681ab6d9b65d5393dd38d04cdec37784aaa12c1a8b50ac3767ed878dae425749490773fec01e734f93cf1045822b3"
+    },
+    {
       "id": "system.security.accesscontrol",
       "version": "6.0.1",
       "sha512": "e1beba70b45f8cc5ae06fdecf365f0bb5b58b9af6d7c79accfef15b5a7c7bbef65e10cf9f299418eb413aac86ffefaa0eab9d91650ce77cc398d390f0597ed42"
+    },
+    {
+      "id": "system.text.encoding.codepages",
+      "version": "7.0.0",
+      "sha512": "485abfaeb1f9dac307249b2d84375a7d63c4bb175109107ba59e3ab6b476c52a62d677ca3c06f0e9a999afd5bf2f21d396a4b4d534563bb9da8d1b8ed6fc458a"
+    },
+    {
+      "id": "system.threading.tasks.extensions",
+      "version": "4.5.4",
+      "sha512": "68052086e77d3c7198737a3da163d67740b7c44f93250c39659b3bf21b6547a9abf64cbf40481f5c78f24361af3aaf47d52d188b371554a0928a7f7665c1fc14"
     },
     {
       "id": "tmds.dbus.protocol",
