@@ -14,16 +14,23 @@ internal sealed class Ff7SnowboardPresentation
     private readonly IReadOnlyList<Ff7SnowboardTextureBinding> bindings;
     private readonly PixelImage[] textures;
 
-    public Ff7SnowboardPresentation(Ff7Installation installation)
-        : this(Ff7SnowboardResources.LoadStory(installation), Ff7PcExecutableData.LoadSnowboardTextureBindings(installation))
-    {
-    }
-
     internal Ff7SnowboardPresentation(Ff7SnowboardAssets assets, IReadOnlyList<Ff7SnowboardTextureBinding> bindings)
     {
+        Assets = assets;
         model = assets.Model;
         this.bindings = bindings;
         textures = bindings.Select(binding => Ff7FieldRenderer.DecodeTexture(assets.Textures[binding.Name])).ToArray();
+    }
+
+    internal Ff7SnowboardAssets Assets { get; }
+
+    internal static Ff7SnowboardPresentation ForAssets(Ff7SnowboardPresentation? current, Ff7Installation installation, Ff7SnowboardAssets assets)
+    {
+        if (current is not null && ReferenceEquals(current.Assets, assets))
+        {
+            return current;
+        }
+        return new(assets, Ff7PcExecutableData.LoadSnowboardTextureBindings(installation));
     }
 
     public void Render(ITriangleRenderer renderer, Ff7SnowboardFrame frame, int width, int height)

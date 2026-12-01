@@ -17,12 +17,17 @@ public static class Ff7SnowboardResources
                 throw new InvalidDataException("The FFVII snowboard archive contains an ambiguous texture resource.");
             }
         }
-        return new(LoadStoryModel(installation), new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
+        return new(ReadStoryModel(archive), new System.Collections.ObjectModel.ReadOnlyDictionary<string, PcTexture>(textures));
     }
 
     public static PcSnowboardModel LoadStoryModel(Ff7Installation installation)
     {
         using LgpArchive archive = Open(installation);
+        return ReadStoryModel(archive);
+    }
+
+    private static PcSnowboardModel ReadStoryModel(LgpArchive archive)
+    {
         IReadOnlyList<LgpEntry> entries = archive.Find("for_ev.tmd");
         if (entries.Count != 1)
         {

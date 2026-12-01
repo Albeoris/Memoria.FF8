@@ -41,6 +41,38 @@ public sealed class Ff7SnowboardPresentationTests
         Assert.Equal(1, Render(0, 0, 0, nativeGround: true).Triangles);
     }
 
+    [Fact]
+    public void OriginalFirstDrawUsesTheActiveRuntimeResourcesAndMatchesAnIndependentLoad()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        string? fixture = Environment.GetEnvironmentVariable("MEMORIA_FF7_SNOWBOARD_MODULE_SAVE");
+        Assert.SkipUnless(Directory.Exists(directory) && File.Exists(fixture), "Select installed FFVII resources and its original snowboard departure.");
+        Ff7Installation installation = Ff7Installation.Discover(directory!);
+        using FileStream source = File.OpenRead(fixture!);
+        Ff7SessionSave saved = CombinedSessionCodec.Read(source).Ff7!;
+        using Ff7Session session = Ff7Session.Restore(installation, saved);
+        session.AdvanceTick(advanceClock: false);
+        Ff7SnowboardRuntime snowboard = Assert.IsType<Ff7SnowboardRuntime>(session.Snowboard);
+
+        Ff7SnowboardPresentation presentation = Ff7SnowboardPresentation.ForAssets(null, installation, snowboard.Resources);
+        Assert.Same(snowboard.Resources, presentation.Assets);
+        Assert.Same(presentation, Ff7SnowboardPresentation.ForAssets(presentation, installation, snowboard.Resources));
+        Ff7SnowboardAssets separatelyLoaded = Ff7SnowboardResources.LoadStory(installation);
+        Ff7SnowboardPresentation next = Ff7SnowboardPresentation.ForAssets(presentation, installation, separatelyLoaded);
+        Assert.NotSame(presentation, next);
+        Assert.Same(separatelyLoaded, next.Assets);
+
+        Capture existing = new();
+        Capture independent = new();
+        presentation.Render(existing, snowboard.Frame, 640, 480);
+        next.Render(independent, snowboard.Frame, 640, 480);
+        Assert.True(existing.Ended);
+        Assert.True(independent.Ended);
+        Assert.NotEmpty(existing.Draws);
+        Assert.Equal(independent.ClearColor, existing.ClearColor);
+        Assert.Equal(independent.Draws, existing.Draws);
+    }
+
     private static Capture Render(short firstZ, short secondZ, short thirdZ, int kind = 0, Capture? renderer = null, bool nativeGround = false)
     {
         byte[] bytes = new byte[88];
@@ -95,6 +127,8 @@ public sealed class Ff7SnowboardPresentationTests
         internal bool Ended { get; private set; }
         internal Vector4 ClearColor { get; private set; }
         internal List<Vector4> Colors { get; } = [];
+        internal List<(TriangleVertex A, TriangleVertex B, TriangleVertex C, TriangleMaterial Material, string? Texture)> Draws { get; } = [];
+        private readonly Dictionary<Albeoris.Games.FF8.Imaging.PixelImage, string> textureHashes = [];
 
         public void Begin(int width, int height, Vector4 clearColor, float clearDepth = 1)
         {
@@ -105,6 +139,14 @@ public sealed class Ff7SnowboardPresentationTests
         {
             Triangles++;
             Colors.AddRange([a.Color, b.Color, c.Color]);
+            string? texture = null;
+            if (material.Texture is { } image && !textureHashes.TryGetValue(image, out texture))
+            {
+                var pixels = System.Runtime.InteropServices.MemoryMarshal.AsBytes(image.Pixels.AsSpan());
+                texture = $"{image.Width}×{image.Height}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(pixels))}";
+                textureHashes.Add(image, texture);
+            }
+            Draws.Add((a, b, c, material with { Texture = null }, texture));
             Assert.InRange(a.Depth, 0, 1);
             Assert.InRange(b.Depth, 0, 1);
             Assert.InRange(c.Depth, 0, 1);

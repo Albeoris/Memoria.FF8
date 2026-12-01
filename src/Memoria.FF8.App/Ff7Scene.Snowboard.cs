@@ -27,12 +27,22 @@ internal sealed partial class Ff7Scene
         snowboardPressed |= (ushort)(input & ~snowboardHeld);
         snowboardHeld = input;
         AdvanceMinigameCallbacks(time, session, snowboard, static current => current.Snowboard, () => session.SetSnowboardInput(snowboardHeld, snowboardPressed), () => snowboardPressed = 0);
+        if (session.Snowboard is null)
+        {
+            ReleaseSnowboardPresentation();
+        }
     }
 
     private void RenderSnowboard(Ff7SnowboardRuntime snowboard, Rectangle bounds)
     {
-        snowboardPresentation ??= new(installation);
+        snowboardPresentation = Ff7SnowboardPresentation.ForAssets(snowboardPresentation, installation, snowboard.Resources);
         Memoria.FF8.Runtime.PixelBounds fit = Memoria.FF8.Runtime.ViewportLayout.Fit(4, 3, bounds.Width, bounds.Height);
         snowboardPresentation.Render(triangles, snowboard.Frame, fit.Width, fit.Height);
+    }
+
+    private void ReleaseSnowboardPresentation()
+    {
+        snowboardPresentation = null;
+        snowboardOwner = null;
     }
 }
