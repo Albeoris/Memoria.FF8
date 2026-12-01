@@ -585,16 +585,17 @@ public static partial class LocalizationProjectIO
 
     private static FileStream OpenSnapshot(string path, out bool permitsWrites)
     {
+        // ReadExactly fills the snapshot array directly. Do not allocate a second file buffer.
         try
         {
             permitsWrites = false;
-            return new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
+            return new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
         }
         catch (IOException exception) when (OperatingSystem.IsWindows() && (exception.HResult & 0xFFFF) == 32)
         {
             // Some editors keep a writable, shareable handle open between saves.
             permitsWrites = true;
-            return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 64 * 1024, FileOptions.SequentialScan);
+            return new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.SequentialScan);
         }
     }
 
