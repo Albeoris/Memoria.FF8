@@ -3,6 +3,8 @@ namespace Memoria.FF8.Ui;
 /// <summary>Applies a presentation font while preserving explicit per-element font choices.</summary>
 internal sealed class UiFontCanvas(IUiCanvas canvas, string fontFamily) : IUiCanvas
 {
+    public UiRect OutputBounds(UiRect bounds) => canvas.OutputBounds(bounds);
+
     public void Fill(UiRect bounds, UiColor color)
     {
         canvas.Fill(bounds, color);

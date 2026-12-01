@@ -75,6 +75,11 @@ public sealed partial class FieldRenderer
     private ProjectedPoint[] projected = [];
 
     public FieldRenderer(FieldAssets field, int outputWidth = Width, int outputHeight = Height, ModelTextureSampling modelTextureSampling = ModelTextureSampling.Bilinear, bool nativeMovieViewport = false)
+        : this(field, outputWidth, outputHeight, allocateSoftwareFramebuffer: true, modelTextureSampling, nativeMovieViewport)
+    {
+    }
+
+    public FieldRenderer(FieldAssets field, int outputWidth, int outputHeight, bool allocateSoftwareFramebuffer, ModelTextureSampling modelTextureSampling = ModelTextureSampling.Bilinear, bool nativeMovieViewport = false)
     {
         if (outputWidth < 1 || outputHeight < 1 || outputWidth > 8192 || outputHeight > 8192)
         {
@@ -89,8 +94,8 @@ public sealed partial class FieldRenderer
         camera = field.Camera;
         OutputWidth = outputWidth;
         OutputHeight = outputHeight;
-        pixels = new byte[checked(outputWidth * outputHeight * 4)];
-        depth = new float[outputWidth * outputHeight];
+        pixels = allocateSoftwareFramebuffer ? new byte[checked(outputWidth * outputHeight * 4)] : [];
+        depth = allocateSoftwareFramebuffer ? new float[outputWidth * outputHeight] : [];
         int presentationHeight = nativeMovieViewport ? NativeDrawingHeight : Height;
         scale = Math.Min(outputWidth / (float)Width, outputHeight / (float)presentationHeight);
         // Native 471F70 installs a 320x224 DRAWENV. 45B6F0 scales that
@@ -107,7 +112,7 @@ public sealed partial class FieldRenderer
         widescreen = !nativeMovieViewport;
         originalClipLeft = clipLeft;
         originalClipRight = clipRight;
-        background = field.Background.Select(tile => CreateTileRaster(tile, Vector2.Zero, prepareSoftware: true)).ToArray();
+        background = field.Background.Select(tile => CreateTileRaster(tile, Vector2.Zero, prepareSoftware: allocateSoftwareFramebuffer)).ToArray();
         backgroundPublication = field.Background.Select(tile => tile.Texture).FirstOrDefault(texture => texture is not null);
         backgroundTextureGeneration = backgroundPublication?.Generation ?? 0;
         backgroundSources = background.Select(raster => raster.Tile.ResolvedImage).ToArray();
@@ -125,9 +130,10 @@ public sealed partial class FieldRenderer
     public int OutputWidth { get; }
     public int OutputHeight { get; }
 
-    /// <summary>The returned reusable framebuffer is valid until the next Render call.</summary>
+    /// <summary>The returned reusable software framebuffer is valid until the next render and is empty when omitted at construction.</summary>
     public byte[] Render(IReadOnlyDictionary<int, int> backgroundStates, IEnumerable<ActorVisual> actors, TimeSpan elapsed, Vector3? backgroundShade = null, int cameraIndex = 0, IReadOnlyDictionary<int, Vector3>? backgroundModuleShades = null, bool backgroundVisible = true, IReadOnlySet<int>? hiddenBackgroundModules = null, IReadOnlyDictionary<int, Vector2>? backgroundScrollOffsets = null, Vector2 actorScrollOffset = default, FieldNativeBackgroundWrapFrame? nativeWrapFrame = null, sbyte drawingJitterX = 0, sbyte drawingJitterY = 0, IReadOnlyList<CardMarkerVisual>? cardMarkers = null, NativeDrawPointParticles? drawPointParticles = null, NativeDrawPointParticleTables? drawPointParticleTables = null, ushort? drawPointDisplayMask = null, NativeFadeDraw? fade = null, IReadOnlyDictionary<FieldBackgroundKey, bool>? backgroundVisibility = null, FieldBackgroundBlend? backgroundBlend = null, IReadOnlyDictionary<int, short>? backgroundLayerScales = null, IReadOnlyDictionary<BackgroundTile, bool>? backgroundTileVisibility = null, bool revealHiddenDrawPoint = false, IReadOnlyList<NativeFieldParticleSprite>? fieldParticles = null, PixelImage? fieldParticleTexture = null, DrawPointParticleBlend? drawPointBlend = null, FieldParticleBlend? fieldParticleBlend = null, FieldFadeSample? presentationFade = null)
     {
+        RequireRenderTarget();
         presentationFade?.Validate();
         ActorVisual[] preparedActors = actors.ToArray();
         foreach (ActorVisual actor in preparedActors.Where(actor => actor.Visible && (uint)actor.ModelId < field.Models.Count && field.Models[actor.ModelId].Bones.Count > 0 && field.Models[actor.ModelId].Faces.Count > 0))
@@ -279,6 +285,14 @@ public sealed partial class FieldRenderer
         return pixels;
     }
 
+    private void RequireRenderTarget()
+    {
+        if (pixels.Length == 0 && TriangleRenderer is null)
+        {
+            throw new InvalidOperationException("Rendering without a software framebuffer requires a triangle renderer.");
+        }
+    }
+
     private void ValidateNativeWrapFrame(FieldNativeBackgroundWrapFrame? frame, int cameraIndex, Vector2 actorOffset, IReadOnlyDictionary<int, Vector2> offsets)
     {
         if (frame is null)
@@ -405,7 +419,7 @@ public sealed partial class FieldRenderer
         Vector2 end = new(ProjectBackgroundX(tile.X + 16, scrollOffset.X), offsetY + (tile.Y + 16 + drawingOrigin.Y + scrollOffset.Y) * verticalScale);
         Vector2 samplingSize = new(16 * scale, 16 * verticalScale);
         TileRaster raster = new(tile, [], []) { Origin = origin, End = end, SamplingSize = samplingSize, Clip = clip, Depth = depth };
-        return TriangleRenderer is not null && !prepareSoftware ? raster : PrepareSoftwareTileRaster(raster, scrollOffset, rasterLeft, rasterRight);
+        return pixels.Length > 0 && (TriangleRenderer is null || prepareSoftware) ? PrepareSoftwareTileRaster(raster, scrollOffset, rasterLeft, rasterRight) : raster;
     }
 
     private float ProjectBackgroundX(int x, float scrollOffset)

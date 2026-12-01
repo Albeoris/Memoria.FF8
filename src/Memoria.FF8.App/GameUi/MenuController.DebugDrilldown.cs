@@ -45,7 +45,9 @@ public sealed partial class MenuController
         MenuEntry? selected = SelectedEntry;
         if (ScreenId == "debug-shortcuts" && selected?.Action is { Kind: "controls-select" } selectedBinding)
         {
-            detailRows.Children.Add(SettingsCommand("settings-preview-binding-options", SystemText("ui.registercontrolsscreens.title.change.binding", "Change binding"), () => OpenBindingOptions(selectedBinding)));
+            SettingsAction action = BindingSettingsAction(selectedBinding);
+            settingsActions = [action];
+            detailRows.Children.Add(SettingsCommand("settings-preview-binding-options", action.Label, action.Invoke));
         }
         foreach (string line in CurrentScreen.Details(this).Where(line => !string.IsNullOrWhiteSpace(line) && line != selected?.Help))
         {

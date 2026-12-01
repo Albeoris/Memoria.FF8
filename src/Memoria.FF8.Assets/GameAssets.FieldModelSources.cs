@@ -126,10 +126,14 @@ public sealed partial class GameAssets
         };
     }
     /// <summary>Decodes and registers one original field model without initializing its scene.</summary>
-    public FieldModel LoadFieldModelSource(ModelCatalogEntry entry)
+    public FieldModel LoadFieldModelSource(ModelCatalogEntry entry) => LoadFieldModelSource(entry, applyModelOverride: false);
+
+    /// <summary>Decodes and registers a field model, optionally applying the selected model override.</summary>
+    public FieldModel LoadFieldModelSource(ModelCatalogEntry entry, bool applyModelOverride)
     {
         FieldModel model = ReadFieldModelCatalogSource(entry);
-        return RegisterFieldModelTextures(textureScope, fieldNames[entry.FieldId!.Value], entry.ModelIndex, model);
+        model = RegisterFieldModelTextures(textureScope, fieldNames[entry.FieldId!.Value], entry.ModelIndex, model);
+        return applyModelOverride ? modelOverrides?.Apply(entry.Id, model) ?? model : model;
     }
 
     private FieldModel ReadFieldModelCatalogSource(ModelCatalogEntry entry)

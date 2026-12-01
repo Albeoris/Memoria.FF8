@@ -45,14 +45,6 @@ public sealed partial class MenuController
 
         string? scope = selected is null ? null : PlayerSettingsScope(selected.Id);
         string? summary = selected?.Help ?? CurrentScreen.Help;
-        if (IsControlsBindingList)
-        {
-            string advanced = ControlsBindingText(ControlAction.Card, _controlsDevice);
-            string advancedHelp = CurrentControls.GetBindings(ControlAction.Card, _controlsDevice).Count == 0
-                ? SystemText("ui.buildcontrolspage.advancedhelp.card.details.is.unbound.assign.it.to.open", "Card / Details is unbound. Assign it to open advanced options.")
-                : FormatSystemText("ui.buildcontrolspage.advancedhelp.press.for.advanced.options", "Press {0} for advanced options.", advanced);
-            summary = summary + "\n" + advancedHelp;
-        }
         if (!string.IsNullOrEmpty(Message))
         {
             summary = summary + "\n" + Message;
@@ -69,11 +61,15 @@ public sealed partial class MenuController
         {
             summary += "\n" + FormatSystemText("settings.controls.active-labels", "Active labels: {0}", ControllerPresentationLabel(CurrentControllerPresentation));
         }
-        UiElement? preview = selected is null ? null : BuildOptionPreview(selected.Id);
+        List<SettingsAction> actions = [];
+        UiElement? preview = selected is null ? null : BuildOptionPreview(selected.Id, actions);
         if (IsControlsBindingList && selected?.Action is { Kind: "controls-select" } binding)
         {
-            preview = SettingsCommand("settings-preview-binding-options", SystemText("ui.registercontrolsscreens.title.change.binding", "Change binding"), () => OpenBindingOptions(binding));
+            var action = BindingSettingsAction(binding);
+            actions.Add(action);
+            preview = SettingsCommand("settings-preview-binding-options", action.Label, action.Invoke);
         }
+        settingsActions = actions;
         if (ScreenId == "ff7-enemy-integration")
         {
             summary = string.Join("\n", CurrentScreen.Details(this));

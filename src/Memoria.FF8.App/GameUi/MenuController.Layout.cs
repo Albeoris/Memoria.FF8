@@ -34,13 +34,18 @@ public sealed partial class MenuController
         {
             return _view;
         }
+        settingsWorkspace = null;
+        settingsActions = [];
+        if (IsSettingsModalOpen)
+        {
+            return BuildSettingsModalView();
+        }
         if (IsPlayerWorkspaceScreen)
         {
             RestorePlayerSettingsSelection();
         }
         var root = new UiPanel { Id = "menu-root", DrawBackground = false, Padding = IsItemImageOpen ? 0 : IsJunctionDashboard || IsBattleLoadoutEditor ? 16 : PresentationProvider.Padding(this), CaptionHeight = 0 };
         var anchored = new UiAnchorPanel();
-        settingsWorkspace = null;
         root.Children.Add(anchored);
         anchored.Children.Add(IsJunctionDashboard ? BuildJunctionDashboard() : IsBattleLoadoutEditor ? BuildBattleLoadoutView() : IsPlayerWorkspaceScreen ? BuildPlayerSettingsWorkspace() : IsDebugWorkspaceScreen ? BuildDebugWorkspacePage() : IsDebugDrilldownScreen ? BuildDebugDrilldownWorkspace() : IsResponsiveSpecializedSettingsScreen ? BuildResponsiveSpecializedSettingsScreen() : PresentationProvider.Compose(this));
         if (IsJunctionDashboard && BuildJunctionTransferModal() is { } junctionModal)

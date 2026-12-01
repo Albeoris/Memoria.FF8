@@ -56,3 +56,6 @@ setting.text-font-source.option.0	System	Système	System	Sistema	Sistema	シス�
 setting.text-font-source.option.1	Native	D’origine	Original	Originale	Original	オリジナル	Оригинальный
 setting.text-layout.option.0	Adaptive	Adaptative	Adaptiv	Adattiva	Adaptable	自動調整	Адаптивная
 setting.text-layout.option.1	Original-compatible	Fidèle à l’original	Originalgetreu	Come l’originale	Compatible con el original	オリジナル準拠	Как в оригинале
+settings.workspace.actions	Actions	Actions	Aktionen	Azioni	Acciones	アクション	Действия
+settings.workspace.action-binding	{0} {1}	{0} {1}	{0} {1}	{0} {1}	{0} {1}	{0} {1}	{0} {1}
+settings.workspace.binding-options	Binding options	Options d’affectation	Belegungsoptionen	Opzioni di assegnazione	Opciones de asignación	割り当てオプション	Параметры привязки

@@ -1,26 +1,20 @@
 id	en	fr	de	it	es	ja	ru
-settings.preview.requested-samples	Requested {0}× MSAA	MSAA {0}× demandé	{0}× MSAA angefordert	MSAA {0}× richiesto	MSAA {0}× solicitado	要求値：MSAA {0}×	Запрошено MSAA {0}×
-settings.preview.scene	Illustration · Railing and selected edge	Illustration · Garde-corps et bord sélectionné	Illustration · Geländer und markierte Kante	Illustrazione · Ringhiera e bordo selezionato	Ilustración · Barandilla y borde seleccionado	参考図・手すりと選択範囲	Иллюстрация · Перила и выбранный край
-settings.preview.samples	{0}× MSAA illustration	Illustration du MSAA {0}×	Beispiel für {0}× MSAA	Esempio di MSAA {0}×	Ejemplo de MSAA {0}×	MSAA {0}× の参考図	Пример MSAA {0}×
-settings.preview.effective-samples	{0}× effective MSAA	MSAA {0}× effectif	{0}× effektives MSAA	MSAA {0}× effettivo	MSAA {0}× efectivo	適用値：MSAA {0}×	Применено MSAA {0}×
 settings.preview.item.potion	Potion	Potion	Potion	Pozione	Poción	ポーション	Зелье
 settings.preview.item.hi-potion	Hi-Potion	Super-Potion	Superpotion	Granpozione	Ultrapoción	ハイポーション	Суперзелье
 settings.preview.item.phoenix-down	Phoenix Down	Queue de phénix	Phoenix-Feder	Coda di fenice	Cola de fénix	フェニックスの尾	Перо феникса
 settings.preview.inventory	Inventory sample	Exemple d’inventaire	Inventarbeispiel	Esempio di inventario	Ejemplo de inventario	所持品のサンプル	Пример списка предметов
 settings.preview.dialogue-line	The next train leaves in five minutes.	Le prochain train part dans cinq minutes.	Der nächste Zug fährt in fünf Minuten ab.	Il prossimo treno parte tra cinque minuti.	El próximo tren sale en cinco minutos.	次の列車は5分後に出発します。	Следующий поезд отправляется через пять минут.
 settings.preview.replay	Replay	Relire	Erneut abspielen	Riproduci di nuovo	Repetir	再生	Повторить
-settings.preview.fps	{0} FPS	{0} i/s	{0} FPS	{0} FPS	{0} FPS	{0} FPS	{0} кадр/с
-settings.preview.fps-counter	Example frame-rate overlay	Exemple d’affichage de la fréquence d’images	Beispiel für die FPS-Anzeige	Esempio di indicatore dei fotogrammi	Ejemplo de contador de fotogramas	フレームレート表示の例	Пример счётчика кадров
-settings.preview.frame-limit	Selected value: {0}. Vertical sync and the display refresh rate can limit presentation further.	Valeur choisie : {0}. La synchronisation verticale et le rafraîchissement de l’écran peuvent aussi limiter l’affichage.	Gewählter Wert: {0}. V-Sync und die Bildwiederholrate können die Ausgabe weiter begrenzen.	Valore selezionato: {0}. La sincronizzazione verticale e l’aggiornamento dello schermo possono limitare ulteriormente i fotogrammi.	Valor seleccionado: {0}. La sincronización vertical y la frecuencia de actualización pueden limitar aún más la salida.	設定値：{0}。垂直同期や画面のリフレッシュレートでさらに制限される場合があります。	Выбрано: {0}. Вертикальная синхронизация и частота обновления экрана могут дополнительно ограничить вывод.
 settings.preview.stick-range	Stick travel	Course du stick	Stick-Ausschlag	Corsa della levetta	Recorrido de la palanca	スティックの可動範囲	Диапазон отклонения стика
 settings.preview.controller-labels	Current controller labels	Icônes actuelles de la manette	Aktuelle Controller-Symbole	Icone attuali del controller	Iconos actuales del mando	現在のボタン表示	Текущие обозначения кнопок
 settings.preview.triad	{0} × {1} board · {2} blocked · {3} cards	Plateau {0} × {1} · {2} cases bloquées · {3} cartes	{0} × {1} Felder · {2} gesperrt · {3} Karten	Tavola {0} × {1} · {2} caselle bloccate · {3} carte	Tablero {0} × {1} · {2} casillas bloqueadas · {3} cartas	盤面 {0} × {1}・使用不可 {2} マス・カード {3} 枚	Поле {0} × {1} · Закрыто клеток: {2} · Карт: {3}
-settings.preview.enemy-action	Enemy casts Thunder	L’ennemi lance Foudre	Der Gegner wirkt Blitz	Il nemico lancia Thunder	El enemigo lanza Electro	敵がサンダーを唱えた	Противник применяет «Гром»
-settings.preview.scan	Weak against fire	Vulnérable au feu	Schwach gegen Feuer	Debole al fuoco	Débil al fuego	火属性に弱い	Слабость к огню
-settings.preview.achievement	Achievement progress  3 / 10	Progression du succès  3 / 10	Erfolgsfortschritt  3 / 10	Avanzamento obiettivo  3 / 10	Progreso del logro  3 / 10	実績の進行状況  3 / 10	Прогресс достижения  3 / 10
-settings.preview.cursor	Previous target	Cible précédente	Vorheriges Ziel	Bersaglio precedente	Objetivo anterior	前のターゲット	Предыдущая цель
-settings.preview.selected	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓	{0} ✓
 setting.value.off	Off	Non	Aus	No	No	オフ	Выкл.
 setting.value.on	On	Oui	Ein	Sì	Sí	オン	Вкл.
 settings.preview.audio	Play reference sound	Écouter le son de référence	Testton abspielen	Riproduci suono di prova	Reproducir sonido de prueba	テスト音を再生	Воспроизвести тестовый звук
 settings.preview.audio-unavailable	The reference sound could not be played.	Le son de référence n’a pas pu être lu.	Der Testton konnte nicht abgespielt werden.	Impossibile riprodurre il suono di prova.	No se pudo reproducir el sonido de prueba.	テスト音を再生できませんでした。	Не удалось воспроизвести тестовый звук.
+settings.preview.expand-model	Full-screen preview	Aperçu plein écran	Vollbildvorschau	Anteprima a schermo intero	Vista previa a pantalla completa	全画面プレビュー	Полноэкранный просмотр
+settings.preview.model-unavailable	Model preview unavailable	Aperçu du modèle indisponible	Modellvorschau nicht verfügbar	Anteprima del modello non disponibile	Vista previa del modelo no disponible	モデルのプレビューを表示できません	Просмотр модели недоступен
+settings.preview.msaa-value	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}×	MSAA {0}×
+settings.preview.msaa-limited	{0} ({1} active)	{0} ({1} appliqué)	{0} ({1} aktiv)	{0} ({1} attivo)	{0} ({1} activo)	{0}（適用：{1}）	{0} (применено: {1})
+settings.preview.zoom-fit	Fit	Vue entière	Ganzes Modell	Adatta	Ajustar	全体表示	Вписать
+settings.preview.zoom-close	Close-up	Gros plan	Nahansicht	Primo piano	Primer plano	拡大表示	Крупный план

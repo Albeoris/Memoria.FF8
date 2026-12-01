@@ -8,6 +8,7 @@ public sealed record NativeActorShadowLevel(int Version, int FieldId, int Object
 public sealed record NativeActorShadowAllocation(int Version, int FieldId, int ObjectId, string ProgramHash, string ExecutableHash, byte Level609)
 {
     public const byte DefaultRadius601To608 = 12;
+    public const byte DefaultLevel609 = 96;
 }
 
 public sealed partial class EventEngine
@@ -65,7 +66,7 @@ public sealed partial class EventEngine
     {
         foreach (ActorState actor in saved.Actors)
         {
-            if (actor.NativeShadowAllocation is NativeActorShadowAllocation allocation && (allocation.Version != 1 || allocation.FieldId != saved.FieldId || allocation.ObjectId != actor.ObjectId || allocation.Level609 != 96 || allocation.ProgramHash != saved.ProgramHash || allocation.ExecutableHash != NativeRuntimeProfile?.ExecutableHash || saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) != true || !program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId) || actor.NativeShadowLevel is null && actor.ShadeLevel != 96))
+            if (actor.NativeShadowAllocation is NativeActorShadowAllocation allocation && (allocation.Version != 1 || allocation.FieldId != saved.FieldId || allocation.ObjectId != actor.ObjectId || allocation.Level609 != NativeActorShadowAllocation.DefaultLevel609 || allocation.ProgramHash != saved.ProgramHash || allocation.ExecutableHash != NativeRuntimeProfile?.ExecutableHash || saved.Scene.NativeFieldInitialization?.IsFrom(NativeRuntimeProfile, saved.FieldId, saved.ProgramHash) != true || !program!.NativeObjects.Take(program.NativeActorCount).Contains(actor.ObjectId) || actor.NativeShadowLevel is null && actor.ShadeLevel != NativeActorShadowAllocation.DefaultLevel609))
             {
                 throw new InvalidDataException("Saved actor shadow level lacks its authenticated original52BC00 allocation.");
             }

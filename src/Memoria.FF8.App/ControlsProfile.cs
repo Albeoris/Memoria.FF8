@@ -373,7 +373,7 @@ public sealed class ControlsProfile
         ControlAction.HoldFieldButtons => "Hold field action buttons",
         ControlAction.Confirm => "Confirm / Talk",
         ControlAction.Cancel => "Cancel / Walk",
-        ControlAction.Card => "Card / Details",
+        ControlAction.Card => "Card / Actions",
         ControlAction.Select => "Select / World map",
         ControlAction.CameraLeft => "Escape battle (left)",
         ControlAction.CameraRight => "Camera mode / Escape battle (right)",

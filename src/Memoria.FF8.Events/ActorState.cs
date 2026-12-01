@@ -205,7 +205,7 @@ public sealed class ActorState
     [JsonInclude]
     public short RootTranslationZ { get; internal set; }
     [JsonInclude]
-    public int ShadeLevel { get; internal set; } = 96;
+    public int ShadeLevel { get; internal set; } = NativeActorShadowAllocation.DefaultLevel609;
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeActorShadowSet? NativeShadowSet { get; internal set; }

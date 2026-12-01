@@ -305,7 +305,7 @@ public sealed partial class EventEngine
                 // 52BC00 initializes DWORD352 to 0x10080002, including automatic eyes.
                 actors[^1].NativeEyes = new NativeActorEyes(1, 0x80000, null, null, null);
                 actors[^1].NativeAnimationBackup = new NativeActorAnimationBackup(1, 0, 0, 0, 0, 0, 0);
-                actors[^1].NativeShadowAllocation = new NativeActorShadowAllocation(1, fieldId, obj.Index, programHash, nativeRuntimeProfile.ExecutableHash, 96);
+                actors[^1].NativeShadowAllocation = new NativeActorShadowAllocation(1, fieldId, obj.Index, programHash, nativeRuntimeProfile.ExecutableHash, NativeActorShadowAllocation.DefaultLevel609);
                 //Fresh52BC00 writes actual actor BYTE394/395/396=128; generic objects have no such producer.
                 actors[^1].PolygonColor = NativeFieldActorInitialPolygonColor;
                 actors[^1].NativeLadderAnimation = new NativeLadderAnimationState(0, 0, 0);

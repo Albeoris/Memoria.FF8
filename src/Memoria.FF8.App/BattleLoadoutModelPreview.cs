@@ -11,18 +11,20 @@ internal sealed class BattleLoadoutModelPreview
 {
     private const int Width = 300;
     private const int Height = 350;
-    private readonly BattleRenderer renderer = new(Width * BattleRenderer.ModelPreviewSampleScale, Height * BattleRenderer.ModelPreviewSampleScale);
+    private BattleRenderer? renderer;
     private readonly CrossoverFf8BattleActorVisual[] idle;
-    private readonly BattleCamera camera;
-    private readonly PixelImage image = new(Width, Height);
+    private readonly Vector3 front = Vector3.Normalize(new Vector3(0.24f, 0.12f, 1));
+    private readonly Vector3 up;
+    private readonly Vector3 extents;
+    private readonly Vector3 target;
+    private PixelImage? image;
     private int renderedFrame = -1;
 
     private BattleLoadoutModelPreview(CrossoverFf8BattleActorVisual[] idle)
     {
         this.idle = idle;
-        Vector3 front = Vector3.Normalize(new Vector3(0.24f, 0.12f, 1));
         Vector3 right = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, front));
-        Vector3 up = Vector3.Cross(front, right);
+        up = Vector3.Cross(front, right);
         Vector3 minimum = new(float.PositiveInfinity);
         Vector3 maximum = new(float.NegativeInfinity);
         foreach (CrossoverFf8BattleActorVisual pose in idle)
@@ -34,17 +36,22 @@ internal sealed class BattleLoadoutModelPreview
                 maximum = Vector3.Max(maximum, viewPoint);
             }
         }
-        Vector3 extents = (maximum - minimum) * 0.5f;
+        extents = (maximum - minimum) * 0.5f;
         if (!float.IsFinite(extents.LengthSquared()) || extents.LengthSquared() <= 0)
         {
             throw new InvalidDataException("The selected battle model has no visible idle geometry.");
         }
         Vector3 midpoint = (minimum + maximum) * 0.5f;
-        Vector3 target = right * midpoint.X + up * midpoint.Y + front * midpoint.Z;
+        target = right * midpoint.X + up * midpoint.Y + front * midpoint.Z;
+    }
+
+    private BattleCamera FrameCamera(int width, int height, bool closeUp = false)
+    {
         const float fieldOfView = 0.48f;
         const float fill = 0.84f;
-        float distance = extents.Z + MathF.Max(extents.X * Height / Width, extents.Y) / (fill * MathF.Tan(fieldOfView / 2));
-        camera = new(target + front * distance, target, fieldOfView);
+        float distance = MathF.Max(extents.X * height / width, extents.Y) / (fill * MathF.Tan(fieldOfView / 2));
+        Vector3 focus = closeUp ? target + up * (extents.Y * 0.47f) : target;
+        return new(focus + front * (extents.Z + distance * (closeUp ? 0.56f : 1)), focus, fieldOfView);
     }
 
     internal static BattleLoadoutModelPreview Prepare(BattleAssets resources, int character, int costume, int weaponId)
@@ -106,13 +113,27 @@ internal sealed class BattleLoadoutModelPreview
 
     internal PixelImage Render(float seconds)
     {
-        int frame = (int)(seconds * ModelExchange.FramesPerSecond) % idle.Length;
+        int frame = IdleFrame(seconds);
+        image ??= new(Width, Height);
         if (frame != renderedFrame)
         {
-            renderer.RenderModelPreview(idle[frame], camera, image);
+            renderer ??= new(Width * BattleRenderer.ModelPreviewSampleScale, Height * BattleRenderer.ModelPreviewSampleScale);
+            renderer.RenderModelPreview(idle[frame], FrameCamera(Width, Height), image);
             renderedFrame = frame;
         }
         return image;
+    }
+
+    internal int IdleFrame(float seconds)
+    {
+        return (int)(seconds * ModelExchange.FramesPerSecond) % idle.Length;
+    }
+
+    internal void Render(ITriangleRenderer renderer, int width, int height, int frame, bool closeUp)
+    {
+        var background = SettingsModelAppearance.Background;
+        Vector4 clearColor = new(background.R / 255f, background.G / 255f, background.B / 255f, 1);
+        BattleRenderer.RenderModelPreview(renderer, width, height, idle[frame], FrameCamera(width, height, closeUp), clearColor);
     }
 
     internal int CurrentFrame => renderedFrame;

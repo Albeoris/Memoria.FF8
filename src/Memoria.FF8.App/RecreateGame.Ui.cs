@@ -86,6 +86,7 @@ internal sealed partial class RecreateGame
     {
         gameMenus?.DisconnectMods();
         gameMenus = new MenuController(ReadLiveMenuData, ApplyLiveMenuAction) { Presentation = uiPreferences.MenuPresentation, IsSettingsTitle = () => session.State.Scene == SceneKind.Title, ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(GraphicsDevice, requested) };
+        uiCanvas!.ConnectSettingsModel(gameMenus, resourceHost);
         if (options.AudioEnabled)
         {
             gameMenus.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
@@ -791,14 +792,20 @@ internal sealed partial class RecreateGame
         {
             gameMenus.EditCatalogSearch(edit.Command, edit.Extend);
         }
+        int settingsModalVersion = gameMenus.SettingsModalVersion;
+        bool SettingsModalChanged() => gameMenus.SettingsModalVersion != settingsModalVersion;
         void DispatchMenuInput(MenuInput command)
         {
-            if (searchOwnershipChanged)
+            if (searchOwnershipChanged || SettingsModalChanged())
             {
                 return;
             }
             string previousScreen = gameMenus.ScreenId;
             gameMenus.Navigate(command);
+            if (SettingsModalChanged())
+            {
+                keyboard.SuppressHeldUiInput();
+            }
             if (previousScreen != gameMenus.ScreenId && previousScreen is "mods-actions" or "mods-diagnostics" or "gf-mod-review")
             {
                 searchOwnershipChanged = true;
@@ -811,7 +818,7 @@ internal sealed partial class RecreateGame
             }
         }
         bool openMenu = keyboard.GameMenuRequested && (gameMenus.IsOpen || !ControllerGameplayInput.WorldOwnsMenu(session.State));
-        if (openMenu && (gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
+        if (openMenu && (gameMenus.IsSettingsModalOpen || gameMenus.IsModSearchEditing || gameMenus.ScreenId is "mods-preview" or "mods-library-details" or "mods-actions" or "mods-diagnostics" or "gf-mod-review"))
         {
             DispatchMenuInput(MenuInput.Cancel);
             return true;
@@ -821,7 +828,7 @@ internal sealed partial class RecreateGame
             DispatchMenuInput(MenuInput.Actions);
             return true;
         }
-        if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt)
+        if (keyboard.DebugRoomRequested && !gameMenus.IsNamePrompt && !gameMenus.IsSettingsModalOpen)
         {
             if (gameMenus.IsDebugRoomOpen || gameMenus.IsSelectingCharacter || gameMenus.IsGuardianAbilityWorkspace || gameMenus.IsJunctionDashboard || gameMenus.IsBattleLoadoutEditor)
             {
@@ -967,9 +974,13 @@ internal sealed partial class RecreateGame
                     view.Key(UiKey.Tab);
                 }
             }
-            if (!searchOwnershipChanged)
+            if (!searchOwnershipChanged && !SettingsModalChanged())
             {
                 view.Pointer(mouse.X, mouse.Y, mousePressEdge);
+                if (SettingsModalChanged())
+                {
+                    keyboard.SuppressHeldUiInput();
+                }
                 if (searchOwnedInput != (gameMenus.IsGuardianSearchEditing || gameMenus.IsModSearchEditing))
                 {
                     searchOwnershipChanged = true;
@@ -992,7 +1003,7 @@ internal sealed partial class RecreateGame
             {
                 gameMenus.HandleBattleLoadoutWheel(mouse.X, mouse.Y, wheelDelta);
             }
-            if (!searchOwnershipChanged && physicalInput.CanRead && gameMenus.UsesSettingsWorkspace && wheelDelta != 0)
+            if (!searchOwnershipChanged && !SettingsModalChanged() && physicalInput.CanRead && gameMenus.UsesSettingsWorkspace && wheelDelta != 0)
             {
                 gameMenus.HandleSettingsWheel(mouse.X, mouse.Y, wheelDelta);
             }

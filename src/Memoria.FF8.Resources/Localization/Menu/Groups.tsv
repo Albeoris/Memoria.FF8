@@ -15,7 +15,6 @@ settings.controls.left-deadzone	Left stick deadzone	Zone morte du stick gauche	T
 settings.controls.right-deadzone	Right stick deadzone	Zone morte du stick droit	Totzone des rechten Sticks	Zona morta levetta destra	Zona muerta del stick derecho	右スティックのデッドゾーン	Мёртвая зона правого стика
 settings.controls.run-threshold	Run threshold	Seuil de course	Laufschwelle	Soglia di corsa	Umbral de carrera	走り始める入力のしきい値	Отклонение стика для бега
 settings.graphics.active-api	Current graphics API: {0}	API graphique active : {0}	Aktive Grafik-API: {0}	API grafica attiva: {0}	API gráfica activa: {0}	使用中のグラフィックスAPI：{0}	Текущий графический API: {0}
-settings.preview.edge-off	Off · Enlarged edge	Désactivé · Bord agrandi	Aus · Vergrößerte Kante	Disattivo · Bordo ingrandito	No · Borde ampliado	オフ・輪郭の拡大	Без сглаживания · Увеличено
 settings.preview.default-menu-scale	100% menu text	Texte des menus à 100 %	Menütext bei 100 %	Testo del menu al 100%	Texto del menú al 100 %	メニューテキスト 100%	Текст меню при 100%
 settings.preview.menu-scale	{0}% menu text	Texte des menus à {0} %	Menütext bei {0} %	Testo del menu al {0}%	Texto del menú al {0} %	メニューテキスト {0}%	Текст меню при {0}%
 settings.preview.dialogue	Dialogue	Dialogue	Dialog	Dialogo	Diálogo	会話	Диалог

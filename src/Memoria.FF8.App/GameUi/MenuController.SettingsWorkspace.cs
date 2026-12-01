@@ -55,7 +55,7 @@ public sealed partial class MenuController
             CompactLayoutChanged = (compactNavigation, compactInspector) =>
             {
                 sections.Visible = compactNavigation;
-                moreDetails.Visible = compactInspector;
+                moreDetails.Visible = inspector.Visible;
                 if (closeNavigation is not null)
                 {
                     closeNavigation.Visible = compactNavigation;
@@ -76,25 +76,33 @@ public sealed partial class MenuController
         footer.ColumnDefinitions.Add(UiGridLength.Star());
         footer.ColumnDefinitions.Add(UiGridLength.Auto);
         footer.ColumnDefinitions.Add(UiGridLength.Auto);
+        footer.ColumnDefinitions.Add(UiGridLength.Auto);
         string moveUp = CurrentBindingText(ControlAction.MoveUp);
         string moveDown = CurrentBindingText(ControlAction.MoveDown);
         string confirm = CurrentBindingText(ControlAction.Confirm);
         string hints = showSections
             ? FormatSystemText("settings.workspace.input-hints", "{0} / {1} Move   {2} Select   {3} Sections", moveUp, moveDown, confirm, CurrentBindingText(ControlAction.UiTab))
             : FormatSystemText("settings.workspace.input-hints-basic", "{0} / {1} Move   {2} Select", moveUp, moveDown, confirm);
-        if (IsControlsBindingList && !_developerControls)
-        {
-            hints += "   " + FormatSystemText("settings.controls.binding-options", "{0} Binding options", ControlsBindingText(ControlAction.Card, _controlsDevice));
-        }
         Place(footer, Panel(null, Label(hints, 15, UiTextFlow.Wrap)), 0);
+        if (settingsActions.Count > 0)
+        {
+            string label = settingsActions.Count == 1 ? settingsActions[0].Label : SettingsText("actions", "Actions");
+            ControlDevice device = CurrentControlDevice;
+            if (CurrentControls.GetBindings(ControlAction.Card, device).Count > 0 || device == ControlDevice.Controller && CurrentControls.GetBindings(ControlAction.Card, ControlDevice.Keyboard).Count > 0)
+            {
+                label = FormatSystemText("settings.workspace.action-binding", "{0} {1}", CurrentBindingText(ControlAction.Card), label);
+            }
+            IReadOnlyList<SettingsAction> actions = settingsActions;
+            Place(footer, SettingsCommand("settings-actions", label, () => InvokeSettingsActions(actions)), 0, 1);
+        }
         if (primary is not null)
         {
             UiButton begin = SettingsCommand(primary.Id, primary.Label, () => Activate(Entries.Count - 1));
             begin.FocusChanged = focused => SelectConfigRow(focused, Entries.Count - 1);
-            Place(footer, begin, 0, 1);
+            Place(footer, begin, 0, 2);
         }
         string back = FormatSystemText("settings.workspace.back-binding", "{0} Back", CurrentBindingText(ControlAction.Cancel));
-        Place(footer, SettingsCommand("settings-back", back, Back), 0, 2);
+        Place(footer, SettingsCommand("settings-back", back, Back), 0, 3);
         return footer;
     }
 
@@ -157,7 +165,8 @@ public sealed partial class MenuController
                 scroll.Offset = settingsScrollOffsets.GetValueOrDefault((ScreenId, name));
             }
         }
-        FocusSettingsControl(view, workspace, settingsPane);
+        FocusSettingsControl(view, workspace, settingsPane, reveal: !restoreSettingsModalScroll);
+        restoreSettingsModalScroll = false;
     }
 
     private void FocusSettingsPane(SettingsPane pane)
@@ -179,7 +188,7 @@ public sealed partial class MenuController
         RestoreSettingsWorkspaceFocus(view);
     }
 
-    private void FocusSettingsControl(UiView view, UiSettingsWorkspace workspace, SettingsPane pane)
+    private void FocusSettingsControl(UiView view, UiSettingsWorkspace workspace, SettingsPane pane, bool reveal)
     {
         UiElement container = pane switch
         {
@@ -196,7 +205,7 @@ public sealed partial class MenuController
             preferred ??= footer.FirstOrDefault(control => control.Id == selected) ?? controls.FirstOrDefault() ?? footer.FirstOrDefault();
         }
         preferred ??= controls.FirstOrDefault();
-        if (!view.Focus(preferred))
+        if (!view.Focus(preferred, reveal))
         {
             view.Focus(null);
         }
@@ -228,12 +237,17 @@ public sealed partial class MenuController
         {
             settingsPane = SettingsPane.Inspector;
         }
+        if ((IsPlayerWorkspaceScreen || IsControlsBindingList) && input is MenuInput.Actions or MenuInput.Alternate)
+        {
+            InvokeSettingsActions(settingsActions);
+            return true;
+        }
         if (workspace.Navigation.Visible && (input is MenuInput.Tab or MenuInput.FocusLeft))
         {
             FocusSettingsPane(SettingsPane.Navigation);
             return true;
         }
-        if (input is MenuInput.ReverseTab or MenuInput.FocusRight || IsPlayerWorkspaceScreen && (input == MenuInput.Actions || input == MenuInput.Alternate && !IsControlsBindingList))
+        if (workspace.Inspector.Visible && input is MenuInput.ReverseTab or MenuInput.FocusRight)
         {
             FocusSettingsPane(SettingsPane.Inspector);
             return true;
@@ -296,7 +310,7 @@ public sealed partial class MenuController
         }
         if (input is MenuInput.Up or MenuInput.Down or MenuInput.PageLeft or MenuInput.PageRight or MenuInput.PageUp or MenuInput.PageDown)
         {
-            UiElement[] controls = FocusableDescendants(workspace.Content).Concat(FocusableDescendants(workspace.Footer)).Where(control => control.Enabled && control.Visible && control.Id != "settings-back").ToArray();
+            UiElement[] controls = FocusableDescendants(workspace.Content).Concat(FocusableDescendants(workspace.Footer)).Where(control => control.Enabled && control.Visible && control.Id is not ("settings-back" or "settings-actions")).ToArray();
             if (controls.Length == 0)
             {
                 return true;
@@ -337,6 +351,15 @@ public sealed partial class MenuController
 
     internal void HandleSettingsWheel(float x, float y, int delta)
     {
+        if (delta != 0 && settingsModelOption == "Anti-aliasing" && _view is { } previewView)
+        {
+            (float previewX, float previewY) = previewView.ToDesignPoint(x, y);
+            if (settingsFullscreenModel?.Bounds.Contains(previewX, previewY) == true)
+            {
+                SetSettingsModelCloseUp(delta > 0);
+            }
+            return;
+        }
         if (settingsWorkspace is not { } workspace || _view is not { } view || delta == 0)
         {
             return;

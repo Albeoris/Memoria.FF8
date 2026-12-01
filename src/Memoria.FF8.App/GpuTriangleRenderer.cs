@@ -115,6 +115,8 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
     internal BattleRenderTraceTiming? BattleTrace { get; set; }
     internal long CachedTextureBytes => cachedTextureBytes;
     internal long TextureCacheBudget => maximumCachedTextureBytes;
+    internal int? RequestedMsaaSamples { get; set; }
+    internal bool ReuseResolvedTarget { get; init; }
 
     internal void InvalidatePresentation()
     {
@@ -133,7 +135,12 @@ public sealed partial class GpuTriangleRenderer : ITriangleRenderer, ILineRender
         {
             throw new ArgumentOutOfRangeException(nameof(width));
         }
-        device.Adapter.QueryRenderTargetFormat(device.GraphicsProfile, SurfaceFormat.Color, DepthFormat.Depth24, GraphicsDeviceSettings.SceneMsaaSamples(device), out _, out _, out int multiSampleCount);
+        int multiSampleCount = GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, RequestedMsaaSamples ?? GraphicsDeviceSettings.SceneMsaaSamples(device));
+        if (ReuseResolvedTarget && workingTarget is null)
+        {
+            // The caller has submitted its previous presentation before drawing the next one.
+            (workingTarget, target) = (target, null);
+        }
         if (workingTarget is null || workingTarget.Width != width || workingTarget.Height != height || workingTarget.MultiSampleCount != multiSampleCount)
         {
             InvalidateFieldShadow();

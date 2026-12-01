@@ -11,6 +11,7 @@ public sealed partial class FieldRenderer
     /// <summary>Composites the current original CAM/MSK and actors over the actual decoded movie pixels.</summary>
     public byte[] RenderMovieFrame(ReadOnlySpan<byte> moviePixels, int movieWidth, int movieHeight, FieldCamera movieCamera, IEnumerable<ActorVisual> actors, FieldMovieMask? mask)
     {
+        RequireRenderTarget();
         if (movieWidth < 1 || movieHeight < 1 || moviePixels.Length != checked(movieWidth * movieHeight * 4))
         {
             throw new InvalidDataException("Movie compositing requires a complete actual decoded RGBA frame.");

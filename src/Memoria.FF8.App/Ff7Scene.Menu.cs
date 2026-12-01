@@ -1,4 +1,4 @@
-﻿using Memoria.FF7.Events;
+using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.GameUi;
@@ -83,6 +83,7 @@ internal sealed partial class Ff7Scene
         {
             menu.ReadEffectiveMsaaSamples = requested => GraphicsDeviceSettings.EffectiveSceneMsaaSamples(device, requested);
         }
+        dialogueCanvas?.ConnectSettingsModel(menu);
         if (audioEnabled)
         {
             menu.PlaySettingsReferenceSound = audioOutput.PlayReferenceSample;
@@ -306,45 +307,57 @@ internal sealed partial class Ff7Scene
     {
         if (!menu.UpdateControlsCapture(keys, pad, acceptsInput))
         {
+            int settingsModalVersion = menu.SettingsModalVersion;
+            void Navigate(MenuInput input)
+            {
+                if (settingsModalVersion == menu.SettingsModalVersion)
+                {
+                    menu.Navigate(input);
+                    if (settingsModalVersion != menu.SettingsModalVersion)
+                    {
+                        sharedInput.SuppressHeldUiInput();
+                    }
+                }
+            }
             if (device is not null)
             {
                 menu.PrepareViewport(device.Viewport.Width, device.Viewport.Height);
             }
             if (menu.UsesSettingsWorkspace && sharedInput.UiPaneFocus != 0)
             {
-                menu.Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
+                Navigate(sharedInput.UiPaneFocus < 0 ? MenuInput.FocusLeft : MenuInput.FocusRight);
             }
             if (menu.UsesSettingsWorkspace && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
             {
-                menu.Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
+                Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
             }
             if (menu.UsesSettingsWorkspace && sharedInput.UiDetailRequested)
             {
-                menu.Navigate(MenuInput.Alternate);
+                Navigate(MenuInput.Alternate);
             }
             if (semanticInput.MenuVertical != 0)
             {
-                menu.Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
+                Navigate(semanticInput.MenuVertical < 0 ? MenuInput.Up : MenuInput.Down);
             }
             if (semanticInput.MenuHorizontal != 0)
             {
-                menu.Navigate(semanticInput.MenuHorizontal < 0 ? MenuInput.Left : MenuInput.Right);
+                Navigate(semanticInput.MenuHorizontal < 0 ? MenuInput.Left : MenuInput.Right);
             }
             if (semanticInput.MenuPage != 0)
             {
-                menu.Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
+                Navigate(semanticInput.MenuPage < 0 ? MenuInput.PageUp : MenuInput.PageDown);
             }
             if (ReferenceEquals(menu, guestPlayerMenu) && sharedInput.UiCharacterPage != 0)
             {
-                menu.Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
+                Navigate(sharedInput.UiCharacterPage < 0 ? MenuInput.PageLeft : MenuInput.PageRight);
             }
             if (semanticInput.Confirm)
             {
-                menu.Navigate(MenuInput.Confirm);
+                Navigate(MenuInput.Confirm);
             }
             if (semanticInput.Cancel)
             {
-                menu.Navigate(MenuInput.Cancel);
+                Navigate(MenuInput.Cancel);
             }
             MouseState mouse = pointerState;
             bool pressed = mouse.LeftButton == ButtonState.Pressed;
@@ -352,11 +365,15 @@ internal sealed partial class Ff7Scene
             {
                 UiView view = menu.BuildView();
                 view.Resize(device.Viewport.Width, device.Viewport.Height);
-                if (pressed && !pointerPressed)
+                if (pressed && !pointerPressed && settingsModalVersion == menu.SettingsModalVersion)
                 {
                     view.Pointer(mouse.X, mouse.Y, true);
+                    if (settingsModalVersion != menu.SettingsModalVersion)
+                    {
+                        sharedInput.SuppressHeldUiInput();
+                    }
                 }
-                if (menu.UsesSettingsWorkspace && menuWheelPosition is int wheel)
+                if (settingsModalVersion == menu.SettingsModalVersion && menu.UsesSettingsWorkspace && menuWheelPosition is int wheel)
                 {
                     menu.HandleSettingsWheel(mouse.X, mouse.Y, mouse.ScrollWheelValue - wheel);
                 }

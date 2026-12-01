@@ -107,6 +107,9 @@ public readonly record struct UiGridLength
 /// <summary>Renderer-neutral drawing. Clip rectangles must intersect the current clip.</summary>
 public interface IUiCanvas
 {
+    /// <summary>Maps a destination in canvas coordinates to the output pixel coordinate system.</summary>
+    UiRect OutputBounds(UiRect bounds) => bounds;
+
     void Fill(UiRect bounds, UiColor color);
     /// <summary>Procedural paper, evaluated at the output resolution by the renderer.</summary>
     void Paper(UiRect bounds, UiColor color)

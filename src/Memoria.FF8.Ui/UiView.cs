@@ -21,6 +21,7 @@ public sealed class UiView
     private bool _layoutDirty = true;
     private UiViewportMode _viewportMode;
     private UiElement? _focusedElement;
+    private bool _revealFocusedElement = true;
 
     public UiView(UiElement root)
     {
@@ -128,7 +129,7 @@ public sealed class UiView
         {
             UiRect previousFocusBounds = _focusedElement?.Bounds ?? default;
             Root.Arrange(LayoutBounds());
-            if (_focusedElement is { } focused && focused.Bounds != previousFocusBounds)
+            if (_revealFocusedElement && _focusedElement is { } focused && focused.Bounds != previousFocusBounds)
             {
                 RevealScrollAncestors(Root, focused, measuredOnly: true);
             }
@@ -203,7 +204,10 @@ public sealed class UiView
         return measured;
     }
 
-    public bool Focus(UiElement? element)
+    public bool Focus(UiElement? element) => Focus(element, reveal: true);
+
+    /// <summary>Focuses a control. Set reveal to false when restoring a saved scroll position.</summary>
+    public bool Focus(UiElement? element, bool reveal)
     {
         EnsureLayout();
         if (element != null && !FocusableElements().Contains(element))
@@ -211,7 +215,7 @@ public sealed class UiView
             return false;
         }
 
-        SetFocus(element);
+        SetFocus(element, reveal);
         return true;
     }
 
@@ -430,11 +434,12 @@ public sealed class UiView
         }
     }
 
-    private void SetFocus(UiElement? element)
+    private void SetFocus(UiElement? element, bool reveal = true)
     {
+        _revealFocusedElement = reveal;
         if (ReferenceEquals(_focusedElement, element))
         {
-            if (element != null)
+            if (reveal && element != null)
             {
                 RevealScrollAncestors(Root, element);
             }
@@ -450,7 +455,10 @@ public sealed class UiView
         _focusedElement = element;
         if (element != null)
         {
-            RevealScrollAncestors(Root, element);
+            if (reveal)
+            {
+                RevealScrollAncestors(Root, element);
+            }
             element.IsFocused = true;
         }
 
@@ -506,6 +514,8 @@ public sealed class UiView
 
     private sealed class ScaledCanvas(IUiCanvas canvas, float scale, float offsetX, float offsetY) : IUiCanvas
     {
+        public UiRect OutputBounds(UiRect bounds) => canvas.OutputBounds(Map(bounds));
+
         public UiSize MeasureText(string text, float fontSize, float maximumWidth)
         {
             UiSize measured = canvas.MeasureText(text, fontSize * scale, maximumWidth * scale);

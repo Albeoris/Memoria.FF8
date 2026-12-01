@@ -2,7 +2,9 @@
 
 These are the default bindings. Remapping in **Settings → Controls** changes the hints shown by the engine. Controls are shared across saves for the current user, rather than stored in each gameplay snapshot.
 
-In Settings, select a row to read what it changes and where it is saved. The right pane shows examples for options such as text size and anti-aliasing. Use the directions to move through a list or adjust a value, and Confirm to open a submenu. At larger text sizes, **Sections** opens the section list. When details move into a separate pane, **Details** opens it and Back returns to the selected option.
+In Settings, select a row to read what it changes and where it is saved. Use the directions to move or change a value. Confirm opens a submenu. At larger text sizes, **Sections** opens the section list. **Details** opens the inspector and Back returns to the selected option.
+
+**Card / Actions** shows the available action for the selected row. If there is just one action, pressing Card performs it immediately. On **Anti-aliasing** and **Field character shadows**, use **Full-screen preview** to inspect Squall. Left and Right change the same setting as in the list. Choose **Close-up** for a closer look at the gunblade and character edges, or toggle field shadows to compare the ground under Squall’s feet. Back returns to the same row.
 
 Press **F7** to switch between **Vector** (default) and **Classic** presentation during play, including an open menu or paused game. **Settings → Interface & Language → Interface style** provides the same installation-wide choice. Switching preserves the open screen, selection and navigation history. F7 is a fixed host shortcut and is suspended while capturing a control binding.
 
@@ -155,7 +157,7 @@ When a name-entry interface accepts keyboard text, type the name and use its on-
 
 ## Remapping and device settings
 
-Open **Settings → Controls** and choose Keyboard bindings or Controller bindings. Use Navigation, Interaction, Camera and battle, or Shortcuts to select a group. Each row shows an action and its current bindings. Confirm or click the row to capture a new binding: release all controls, hold the desired combination together, and release it to finish. Escape cancels capture. Press the button assigned to **Card / Details**, shown in Help, to open advanced options for the selected action: capture, clear binding or back.
+Open **Settings → Controls** and choose Keyboard bindings or Controller bindings. Use Navigation, Interaction, Camera and battle, or Shortcuts to select a group. Each row shows an action and its current bindings. Confirm or click the row to capture a new binding: release all controls, hold the desired combination together, and release it to finish. Escape cancels capture. Press **Card / Actions** to open the binding options for the selected action.
 
 If the exact combination already belongs to another action, choose whether to keep the current bindings or replace the conflicting bindings. Controller Confirm and Cancel must remain bound; permanent keyboard alternatives remain available even after clearing custom bindings. **Restore player bindings** affects only player actions on the selected device. **Debug Room → Diagnostics → Debug shortcuts → Restore debug shortcuts** affects only its three service actions on the selected device. A conflict with the untouched group is reviewed before replacement; cancellation preserves the profile. Accepted binding changes save automatically.
 

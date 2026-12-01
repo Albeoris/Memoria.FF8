@@ -16,6 +16,9 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private Albeoris.Games.FF8.Imaging.PixelImage? pointerSource;
     internal IReadOnlyCollection<Albeoris.Games.FF8.Imaging.PixelImage> PresentedTextureImages => presentedTextureImages;
     private readonly Stack<Rectangle> clips = new();
+    private SettingsModelPreviewHost? settingsModels;
+    private IModelOverrideSource? settingsModelOverrides;
+    private float settingsModelSeconds;
     private Texture2D? menuPointer;
     private Texture2D? weaponIconAtlas;
     private readonly MenuArtworkProvider artwork = new(gameDirectory, resources, findItemUseImage);
@@ -31,11 +34,36 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     public void BeginFrame(TimeSpan time)
     {
+        settingsModelSeconds = (float)time.TotalSeconds;
         DrainUiPublicationTextures();
         presentedTextureImages.Clear();
         textOverflow.BeginFrame(time);
         PumpModPreview();
         TrimComparisonTextures();
+    }
+
+    internal void ConnectSettingsModel(MenuController menu, IModelOverrideSource? modelOverrides = null)
+    {
+        settingsModelOverrides ??= modelOverrides;
+        menu.IsSettingsModelAvailable = kind => (settingsModels ??= new(device, gameDirectory, resources, settingsModelOverrides)).IsAvailable(kind);
+        menu.DrawSettingsModel = DrawSettingsModel;
+    }
+
+    private void DrawSettingsModel(IUiCanvas canvas, UiRect bounds, SettingsModelKind kind, int samples, bool shadows, bool closeUp)
+    {
+        Rectangle output = FillRectangleFor(canvas.OutputBounds(bounds));
+        Rectangle clipped = Rectangle.Intersect(output, CurrentClip);
+        if (clipped.Width == 0 || clipped.Height == 0)
+        {
+            return;
+        }
+        settingsModels ??= new(device, gameDirectory, resources, settingsModelOverrides);
+        // Settings draw inside the host's deferred SpriteBatch. It binds its stream and shaders when submitted.
+        if (settingsModels.Render(kind, output.Width, output.Height, samples, shadows, closeUp, settingsModelSeconds) is { } preview)
+        {
+            Rectangle source = new(clipped.X - output.X, clipped.Y - output.Y, clipped.Width, clipped.Height);
+            batch.Draw(preview, clipped, source, Color.White);
+        }
     }
 
     public void PrepareTripleTriad(TripleTriadController controller)
@@ -528,6 +556,7 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
 
     public void Dispose()
     {
+        settingsModels?.Dispose();
         DrainUiPublicationTextures();
         DisposeModPreviews();
         paper?.Dispose();

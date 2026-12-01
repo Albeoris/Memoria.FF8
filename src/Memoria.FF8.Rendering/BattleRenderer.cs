@@ -53,12 +53,13 @@ public sealed partial class BattleRenderer
     {
     }
 
-    private BattleRenderer(int width, int height, PixelBounds? projectionBounds, byte[]? replayPixels, float[]? replayDepth)
+    private BattleRenderer(int width, int height, PixelBounds? projectionBounds, byte[]? replayPixels, float[]? replayDepth, bool opaqueModelPreview = false)
     {
-        if (width < 1 || height < 1 || width > 4096 || height > 4096)
+        if (width < 1 || height < 1 || (!opaqueModelPreview && (width > 4096 || height > 4096)))
         {
             throw new ArgumentOutOfRangeException(nameof(width));
         }
+        this.opaqueModelPreview = opaqueModelPreview;
         Width = width;
         Height = height;
         ProjectionBounds = projectionBounds ?? new PixelBounds(0, 0, width, height);
@@ -315,7 +316,8 @@ public sealed partial class BattleRenderer
                 DepthMapping = TriangleDepthMapping.Positive,
                 DepthScale = 0.25f,
                 TextureSelectsAlpha = false,
-                PreserveTargetAlpha = false
+                PreserveTargetAlpha = false,
+                ActorOpacityReplacesAlpha = opaqueModelPreview
             };
             renderer.Draw(Convert(a), Convert(b), Convert(c), material);
             DrawnTriangles++;

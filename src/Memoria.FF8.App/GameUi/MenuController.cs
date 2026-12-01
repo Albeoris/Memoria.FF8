@@ -179,6 +179,7 @@ public sealed partial class MenuController
             throw new ArgumentException($"Unknown menu screen '{screenId}'.", nameof(screenId));
         }
         CloseAbilityShop();
+        DismissSettingsModal(returnToSettings: false);
         IsFixtureContext = demo && !screenId.StartsWith("debug-", StringComparison.Ordinal);
         ClearBattleLearningReview();
         learnedAngeloAbilityId = null;
@@ -269,6 +270,7 @@ public sealed partial class MenuController
             return;
         }
         CloseAbilityShop();
+        DismissSettingsModal(returnToSettings: false);
         junctionEditor = "";
         junctionPlan = null;
         junctionReview = false;
@@ -300,7 +302,7 @@ public sealed partial class MenuController
         {
             return;
         }
-        if (NavigateSettingsPanes(input))
+        if (NavigateSettingsModal(input) || NavigateSettingsPanes(input))
         {
             return;
         }
@@ -472,10 +474,6 @@ public sealed partial class MenuController
                 {
                     Activate(SelectedIndex);
                 }
-                else if (IsControlsBindingList && SelectedEntry?.Action is { Kind: "controls-select" } controlsAction)
-                {
-                    OpenBindingOptions(controlsAction);
-                }
                 else if (ScreenId.StartsWith("status", StringComparison.Ordinal))
                 {
                     Push("status-limit");
@@ -545,6 +543,7 @@ public sealed partial class MenuController
             IsFixtureContext = true;
             _demo ??= MenuDemoData.Create();
         }
+        DismissSettingsModal(returnToSettings: false);
         _history.Push(ScreenId);
         ScreenId = screenId;
         PrepareControlsScreen(screenId);
@@ -558,6 +557,11 @@ public sealed partial class MenuController
 
     public void Back()
     {
+        if (DismissSettingsModal())
+        {
+            SoundRequested?.Invoke(MenuSound.Cancel);
+            return;
+        }
         if (CloseSettingsDrawer())
         {
             return;
