@@ -34,9 +34,7 @@ internal sealed partial class GameResourceHost
 
     internal static GameResourceHost OpenLanguageCandidate(LaunchOptions options, GameLanguageProfile profile, BattleDifficulty difficulty, CancellationToken cancellationToken)
     {
-        var candidate = new GameResourceHost(options.GameDirectory, cancellationToken, modsDirectory: options.ModsDirectory, resourceLanguage: profile.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, connectEncounterMods: true, deferStartupPreparation: true);
-        candidate.Mods.SetHardcoreMode(difficulty == BattleDifficulty.Hardcore);
-        return candidate;
+        return new(options.GameDirectory, cancellationToken, modsDirectory: options.ModsDirectory, resourceLanguage: profile.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, deferStartupPreparation: true, startupDifficulty: difficulty);
     }
 
     internal void FinishLanguageStartup(CancellationToken cancellationToken)

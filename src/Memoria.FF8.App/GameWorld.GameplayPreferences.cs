@@ -25,12 +25,10 @@ internal sealed partial class GameWorld
 
     public void SynchronizeGameplayTuning()
     {
-        if (session.State.Scene != SceneKind.Title)
+        BattleDifficulty difficulty = session.State.GameplayPreferences.Difficulty;
+        if (session.State.Scene != SceneKind.Title && modelOverrides is GameResourceHost host && !host.HasGameplayDifficulty(difficulty))
         {
-            if (modelOverrides is GameResourceHost host && !host.SetGameplayDifficulty(session.State.GameplayPreferences.Difficulty))
-            {
-                throw new InvalidOperationException(GameResourceHost.GameplayDifficultyProfilePending);
-            }
+            throw host.DifficultyPreparationException(difficulty);
         }
         if (!session.HasActiveBattle && modelOverrides is GameResourceHost resources)
         {
@@ -84,9 +82,12 @@ internal sealed partial class GameWorld
         {
             throw new InvalidOperationException("GF Transformations cannot change until the battle ends.");
         }
-        if (modelOverrides is GameResourceHost host && !host.SetGameplayDifficulty(preferences.Difficulty))
+        BattleDifficulty previous = session.State.GameplayPreferences.Difficulty;
+        if (modelOverrides is GameResourceHost host && !host.TryPrepareGameplayDifficulty(preferences.Difficulty))
         {
-            throw new InvalidOperationException(GameResourceHost.GameplayDifficultyProfilePending);
+            InvalidOperationException failure = host.DifficultyPreparationException(preferences.Difficulty);
+            host.RequestGameplayDifficulty(previous);
+            throw failure;
         }
         session.SetGameplayPreferences(preferences);
         if (battle is not null)

@@ -107,7 +107,7 @@ internal sealed partial class RecreateGame
                 }
             }
         };
-        resourceHost!.SetGameplayDifficulty(session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty);
+        resourceHost!.RequestGameplayDifficulty(session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty);
         gameMenus.ConnectMods(resourceHost.Mods);
         gameMenus.ConnectModLibrary(resourceHost.ModLibrary);
         ConnectLanguagePicker();

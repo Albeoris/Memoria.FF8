@@ -87,7 +87,6 @@ public sealed class ActiveBattleEncounterPolicyCompatibilityTests
             originalHash = SHA256.HashData(original);
         }
         using GameResourceHost selected = new(directory, watch: false);
-        selected.ConnectEncounterMods();
         using GameAssets assets = new(directory, resources: selected.Resources, modelOverrides: selected);
         GameSession session = new(PlayerStateLoader.Load(path, directory, sharedAssets: assets, resources: selected.Resources));
         BattleSnapshot saved = Assert.IsType<BattleSnapshot>(session.State.Battle);

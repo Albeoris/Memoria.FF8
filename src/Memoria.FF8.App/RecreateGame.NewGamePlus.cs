@@ -64,11 +64,7 @@ internal sealed partial class RecreateGame
 
     private GameState CreateNewGamePlusDefaults(GameplayPreferences preferences)
     {
-        using GameResourceHost target = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
-        if (!target.SetGameplayDifficulty(preferences.Difficulty))
-        {
-            throw new InvalidOperationException(GameResourceHost.GameplayDifficultyProfilePending);
-        }
+        using GameResourceHost target = new(options.GameDirectory, watch: false, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, startupDifficulty: preferences.Difficulty);
         using Memoria.FF8.Assets.GameAssets assets = new(options.GameDirectory, resources: target.Resources, modelOverrides: target);
         GameSession cold = GameWorld.CreateColdProcess(assets);
         cold.StartNewGame(cold.State.NativeBattleMemory);
@@ -151,10 +147,11 @@ internal sealed partial class RecreateGame
                 NewGamePlusRewards = new() { ExperienceTenths = draft.ExperienceMultiplierTenths, AbilityPointTenths = draft.ApMultiplierTenths }
             };
             GameSession candidate = new(state);
-            if (!resourceHost!.SetGameplayDifficulty(preferences.Difficulty))
+            if (!resourceHost!.TryPrepareGameplayDifficulty(preferences.Difficulty))
             {
-                resourceHost.SetGameplayDifficulty(session.State.GameplayPreferences.Difficulty);
-                throw new InvalidOperationException(GameResourceHost.GameplayDifficultyProfilePending);
+                InvalidOperationException failure = resourceHost.DifficultyPreparationException(preferences.Difficulty);
+                resourceHost.RequestGameplayDifficulty(session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty);
+                throw failure;
             }
             StopAutoPlayForPlayerSession();
             ReplacePlayerSession(candidate);

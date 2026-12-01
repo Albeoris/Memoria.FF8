@@ -86,6 +86,14 @@ internal sealed partial class GameWorld : IDisposable
         this.modelOverrides = modelOverrides;
         this.applyEncounterMods = applyEncounterMods;
         this.validateWorldPresentation = validateWorldPresentation;
+        BattleDifficulty difficulty = session.State.GameplayPreferences.Difficulty;
+        if (session.State.Scene != SceneKind.Title && modelOverrides is GameResourceHost host && !host.HasGameplayDifficulty(difficulty))
+        {
+            if (session.State.Scene == SceneKind.Movie || session.HasActiveBattle || session.State.PendingBattleEncounter is not null || !host.TryPrepareGameplayDifficulty(difficulty))
+            {
+                throw host.DifficultyPreparationException(difficulty);
+            }
+        }
         ownsAssets = sharedAssets is null;
         assets = sharedAssets ?? new GameAssets(gameDirectory, resources: resources, modelOverrides: modelOverrides);
         if (session.State.CharacterVitals is { } savedVitals && savedVitals.Definitions.CharacterStatusPassiveFlags.IsDefault)

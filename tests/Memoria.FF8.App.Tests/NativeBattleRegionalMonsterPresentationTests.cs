@@ -16,7 +16,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         try
         {
             string isolated = temporary.FullName;
-            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets game = new(directory, resources: host.Resources, modelOverrides: host);
             using BattleAssets assets = new(directory, game.Resources);
             BattleEncounter original = assets.LoadEncounter(62);
@@ -68,7 +68,7 @@ public sealed class NativeBattleRegionalMonsterPresentationTests
         bool ochuDance = demaster && (model, level, slot) == (45, 10, 1);
         ushort? selectedFormation = expandedDarkMist ? (ushort)20 : bridgeXatm ? (ushort)26 : ochuDance ? (ushort)180 : null;
         string settings = Path.Combine(output!, "settings");
-        using GameResourceHost? host = demaster && selectedFormation.HasValue ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings), connectEncounterMods: true) : null;
+        using GameResourceHost? host = demaster && selectedFormation.HasValue ? new(directory!, watch: false, modLocations: new(settings, [settings], settings, settings)) : null;
         using GameAssets game = new(directory!, resources: host?.Resources, modelOverrides: host);
         using BattleAssets assets = new(directory!, game.Resources);
         Assert.InRange(level, 1, 100);

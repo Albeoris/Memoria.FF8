@@ -61,7 +61,7 @@ public sealed class NativeBattleAiRegionalContinuationTests
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
-        using GameResourceHost host = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost host = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
         using GameAssets selected = new(directory, resources: host.Resources);
         Assert.Equal(source.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
         NativeFieldEncounterDefinition table = Assert.IsType<NativeFieldEncounterDefinition>(selected.LoadField(source.FieldId).RandomEncounters);
@@ -123,7 +123,7 @@ public sealed class NativeBattleAiRegionalContinuationTests
         try
         {
             string isolated = temporary.FullName;
-            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets assets = new(directory, resources: host.Resources, modelOverrides: host);
             GameSession session = host.CreateColdSession();
             using GameWorld world = new(session, directory, resources: host.Resources, sharedAssets: assets, modelOverrides: host);

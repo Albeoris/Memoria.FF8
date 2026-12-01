@@ -70,9 +70,12 @@ public sealed class GameResourceHostTests : IDisposable
     [Fact]
     public void EncounterPayloadWithoutRuntimeProviderIsAnExplicitFailure()
     {
+        using GameResourceHost host = Host();
+        host.PrepareEncounterPublication = null;
         WriteText("Memoria/Encounter/mod.ini", "enabled=1\n");
         WriteText("Memoria/Encounter/gameplay/encounters/test.json", EncounterDocument);
-        using GameResourceHost host = Host();
+        host.Mods.Refresh();
+        Assert.False(host.Pump(true));
         Assert.Empty(host.EncounterMods.Layers);
         Assert.Contains(host.Mods.Diagnostics, diagnostic => diagnostic.Code == "Memoria.UnsupportedEncounterRuntime" && diagnostic.PackageId == "Memoria/Encounter");
         Assert.Contains("no valid prepared definition", Assert.Throws<InvalidDataException>(() => host.ApplyEncounterMods(new BattleDefinition { EncounterId = 136 }, new("Classic"))).Message);

@@ -7,7 +7,7 @@ public sealed class CompletedGameContractTests
     [Fact]
     public void CompletedDataRoundTripsWithoutAnEndingVmAndOwnsItsProgression()
     {
-        GameState state = CompletedSaveFixture.State();
+        GameState state = CompletedSaveFixture.State() with { Playtime = new(1234, 17, 74_000) };
         GameplaySaveComponentDocument document = CompletedGameData.Capture(state);
         Assert.Equal(GameplaySaveResumeKind.Completed, document.Resume.Kind);
         Assert.Null(document.Progression);
@@ -22,11 +22,15 @@ public sealed class CompletedGameContractTests
         Assert.Equal(SceneKind.Title, summary.Scene);
         stream.Position = 0;
         GameplaySaveComponentDocument loaded = GameplaySaveCodec.Read(stream);
-        GameState transfer = CompletedGameData.ToTransferState(loaded, CompletedSaveFixture.State());
+        GameState initialized = CompletedSaveFixture.State();
+        GameState transfer = CompletedGameData.ToTransferState(loaded, initialized);
         Assert.Equal(12345u, transfer.CharacterVitals!.Records[0].Experience);
         Assert.Equal(43, transfer.Economy!.Items[0].Count);
         Assert.Equal((byte)0x87, transfer.CardInventory!.Cards[0]);
         Assert.Equal(document.CompletedGame!.Completion.Identity, transfer.CompletedGame!.Completion.Identity);
+        Assert.Equal(state.Playtime, transfer.Playtime);
+        Assert.Equal(initialized.ExamTimer! with { ClockCalls = state.Playtime!.ClockCalls }, transfer.ExamTimer);
+        _ = new GameSession(transfer);
         Assert.Null(transfer.EventState);
         Assert.Null(transfer.Ff8Completion);
     }

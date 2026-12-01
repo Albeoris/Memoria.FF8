@@ -12,13 +12,6 @@ internal sealed partial class GameResourceHost
 
     private ImmutableDictionary<int, PreparedEncounterPolicy> preparedEncounterPolicies = ImmutableDictionary<int, PreparedEncounterPolicy>.Empty;
 
-    public void ConnectEncounterMods()
-    {
-        PrepareEncounterPublication = PrepareEncounterModPublication;
-        Mods.Refresh();
-        Pump(true);
-    }
-
     private ModPreparationResult PrepareEncounterModPublication(EncounterMods mods, ModCatalogSnapshot catalog, IReadOnlyList<EncodedResource> encodedResources)
     {
         if (mods.Layers.IsEmpty)

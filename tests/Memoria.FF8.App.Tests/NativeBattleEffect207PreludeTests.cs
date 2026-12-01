@@ -35,7 +35,7 @@ public sealed class NativeBattleEffect207PreludeTests
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1\n");
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         using GameAssets selected = new(directory, resources: resources.Resources);
         Assert.Equal(session.State.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
         using GameWorld world = new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);

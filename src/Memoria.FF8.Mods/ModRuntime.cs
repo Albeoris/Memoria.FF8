@@ -265,6 +265,18 @@ public sealed partial class ModRuntime : IModService, IDisposable
         }
     }
 
+    /// <summary>A discovered candidate is retained for another preparation pass.</summary>
+    public bool HasDeferredPreparation
+    {
+        get
+        {
+            lock (gate)
+            {
+                return deferredDiscovery is not null && explicitTextureImport is null;
+            }
+        }
+    }
+
     public long ExplicitRefreshRevision => Interlocked.Read(ref explicitRefreshRevision);
 
     public IReadOnlyList<string> ReadChangedPackageIds()

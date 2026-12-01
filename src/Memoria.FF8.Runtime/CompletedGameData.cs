@@ -97,6 +97,7 @@ public sealed record CompletedGameData
             CardInventory = clear.Cards,
             GameplayPreferences = clear.Settings,
             Playtime = clear.Playtime,
+            ExamTimer = clear.Playtime is { } playtime ? (initialized.ExamTimer ?? NativeExamTimerState.FromColdProcess()) with { ClockCalls = playtime.ClockCalls } : initialized.ExamTimer,
             FullBattlePlaythrough = clear.FullBattlePlaythrough,
             RandomEncounters = clear.RandomEncountersEnabled is bool enabled ? new(enabled, NativeRandomEncounterState.FromColdProcess(), null) : null,
             CompletedGame = clear,

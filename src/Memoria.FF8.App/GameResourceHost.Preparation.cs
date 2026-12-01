@@ -55,12 +55,17 @@ internal sealed partial class GameResourceHost
 
     private void CompleteStartupPreparation(CancellationToken cancellationToken)
     {
+        CompletePreparation(cancellationToken, waitForDiscovery: true);
+        SealLooseData();
+    }
+
+    private void CompletePreparation(CancellationToken cancellationToken, bool waitForDiscovery)
+    {
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (Pump(force: true) || !Mods.IsReloadPending || Mods.View.Outcome is ModUpdateOutcome.Failed or ModUpdateOutcome.Blocked or ModUpdateOutcome.ReviewRequired)
+            if (Pump(force: true) || !Mods.IsReloadPending || !waitForDiscovery && !Mods.HasDeferredPreparation || Mods.View.Outcome is ModUpdateOutcome.Failed or ModUpdateOutcome.Blocked or ModUpdateOutcome.ReviewRequired)
             {
-                SealLooseData();
                 return;
             }
             if (cancellationToken.WaitHandle.WaitOne(5))

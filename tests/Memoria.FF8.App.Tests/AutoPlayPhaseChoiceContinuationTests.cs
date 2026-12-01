@@ -17,7 +17,7 @@ public sealed class AutoPlayPhaseChoiceContinuationTests(ITestOutputHelper log)
         try
         {
             string isolated = output.FullName;
-            using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
             JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(912));
             EventScript push = program.Objects[11].Scripts.Single(script => script.Id == 77);

@@ -22,6 +22,11 @@ internal static class GameplaySaveSessionLoader
         {
             GameSession transfer = GameWorld.CreateColdProcess(gameDirectory);
             transfer.StartNewGame();
+            if (modelOverrides is GameResourceHost completedHost && completedHost.Mods.Catalog.Hardcore)
+            {
+                // Reading a transfer must not switch the live profile. The saved preferences are applied to the transfer below.
+                transfer.SetGameplayPreferences(transfer.State.GameplayPreferences with { Difficulty = BattleDifficulty.Hardcore });
+            }
             using (MovieClock transferClock = new(transfer, gameDirectory))
             using (GameWorld transferWorld = new(transfer, gameDirectory, transferClock, resources, sharedAssets: sharedAssets, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy))
             {

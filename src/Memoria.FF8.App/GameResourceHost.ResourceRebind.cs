@@ -21,9 +21,7 @@ internal sealed partial class GameResourceHost
 
     internal GameResourceHost OpenResourceRebindCandidate(BattleDifficulty difficulty)
     {
-        var candidate = new GameResourceHost(gameDirectory, CancellationToken.None, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, connectEncounterMods, deferStartupPreparation: true);
-        candidate.Mods.SetHardcoreMode(difficulty == BattleDifficulty.Hardcore);
-        return candidate;
+        return new(gameDirectory, CancellationToken.None, applicationBaseDirectory, watchModFiles, configuredModsDirectory, resourceLanguage, modelSourceDirectory, configuredModLocations, deferStartupPreparation: true, startupDifficulty: difficulty);
     }
 
     internal GameState RestoreResourceRebindState(GameplaySaveComponentDocument document, GameState previous)

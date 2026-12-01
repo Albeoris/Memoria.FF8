@@ -33,7 +33,7 @@ public sealed class ExpandedHostedDuelTests
         string output = TestResources.ArtifactFile("duel-admission");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameSession session = new(state);
         using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, applyEncounterMods: resources.ApplyEncounterMods);
         BattleNativeAction finisher = Assert.Single(world.BattleResources.NativeActions, action => action is { Command: 239, ActionId: 8 });

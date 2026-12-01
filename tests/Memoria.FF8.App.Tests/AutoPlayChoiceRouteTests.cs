@@ -114,7 +114,7 @@ public sealed class AutoPlayChoiceRouteTests
         string directory = TestResources.GameDirectory;
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameWorld? world = null;
         GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
         void Restore(GameState state)

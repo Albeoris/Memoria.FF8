@@ -22,7 +22,7 @@ public sealed class AutoPlayRubyDragonTests
             string mods = Path.Combine(output.FullName, "mods");
             Directory.CreateDirectory(mods);
             File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
-            using GameResourceHost resources = new(game, applicationBaseDirectory: output.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods), connectEncounterMods: true);
+            using GameResourceHost resources = new(game, applicationBaseDirectory: output.FullName, watch: false, resourceLanguage: "en", modLocations: new(mods, [mods], mods, mods));
             GameSession session = new(original);
             GameWorld? world = null;
             try

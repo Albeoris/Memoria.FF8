@@ -14,7 +14,6 @@ public sealed class BattleStageOverlayCheckpointTests
         Assert.SkipUnless(source is not null && File.Exists(source), "Set MEMORIA_FF8_STAGE_OVERLAY_SAVE to an optional standalone save before a stage color overlay encounter.");
         string directory = TestResources.GameDirectory;
         using GameResourceHost resources = new(directory, watch: false);
-        resources.ConnectEncounterMods();
         using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
         GameSession session = new(PlayerStateLoader.Load(source!, directory, sharedAssets: assets, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy));
         using GameWorld world = World(session);

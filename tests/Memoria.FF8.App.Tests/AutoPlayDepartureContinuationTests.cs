@@ -16,7 +16,7 @@ public sealed class AutoPlayDepartureContinuationTests(ITestOutputHelper log)
         try
         {
             string isolated = output.FullName;
-            using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost resources = new(directory, isolated, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
 
             void Restore(GameState state)

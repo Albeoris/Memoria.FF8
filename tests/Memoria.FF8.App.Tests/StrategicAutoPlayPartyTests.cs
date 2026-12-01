@@ -20,7 +20,7 @@ public sealed class StrategicAutoPlayPartyTests
         try
         {
             string isolated = temporary.FullName;
-            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets game = new(directory, resources: host.Resources, modelOverrides: host);
             byte[] kernel = game.ReadResource(new ResourceKey("main/kernel.bin"));
             LiveMenuCatalog catalog = LiveMenuCatalog.ReadInstalled(game);

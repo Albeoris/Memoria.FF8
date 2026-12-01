@@ -24,7 +24,7 @@ public sealed class ClassicTitleLanguageSelectionTests
         LaunchOptions options = new() { GameDirectory = game.GameDirectory, ResourceLanguage = "en", ModLocations = locations };
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
-        using GameResourceHost current = new(game.GameDirectory, root, watch: false, resourceLanguage: "en", modLocations: locations, connectEncounterMods: true);
+        using GameResourceHost current = new(game.GameDirectory, root, watch: false, resourceLanguage: "en", modLocations: locations);
         GameLanguageProfile english = new("Classic", "en");
         Assert.Equal(english, current.LanguageProfile);
         Assert.Equal("game-edition=Classic resource-language=en translation-packages=[]", current.DescribeStartupLanguage());
@@ -72,7 +72,7 @@ public sealed class ClassicTitleLanguageSelectionTests
         LaunchOptions options = new() { GameDirectory = game.GameDirectory, ResourceLanguage = "en", ModLocations = locations };
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(3));
-        using GameResourceHost current = new(game.GameDirectory, root, watch: false, resourceLanguage: "en", modLocations: locations, connectEncounterMods: true);
+        using GameResourceHost current = new(game.GameDirectory, root, watch: false, resourceLanguage: "en", modLocations: locations);
         GameLanguageProfile english = new("Classic", "en");
         Assert.Equal(SceneKind.Title, current.CreateColdSession().State.Scene);
         Assert.Equal("Continue", ReadTitleContinue());

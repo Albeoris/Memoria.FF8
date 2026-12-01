@@ -33,7 +33,6 @@ public sealed class ActiveBattleResourceProfileCompatibilityTests
         GameState Complete(string directory)
         {
             using GameResourceHost resources = new(directory, watch: false);
-            resources.ConnectEncounterMods();
             using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
             GameSession session = new(PlayerStateLoader.Load(path, directory, sharedAssets: assets, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy));
             using GameWorld world = World(session, directory, resources, assets);
@@ -91,14 +90,12 @@ public sealed class ActiveBattleResourceProfileCompatibilityTests
         Assert.SkipUnless(targetDirectory is not null && Directory.Exists(targetDirectory), "Configure MEMORIA_FF8_CROSS_EDITION_GAME_DIR for the other installed edition.");
         byte[] originalHash = Hash(path);
         using GameResourceHost sourceResources = new(sourceDirectory, watch: false);
-        sourceResources.ConnectEncounterMods();
         using GameAssets sourceAssets = new(sourceDirectory, resources: sourceResources.Resources, modelOverrides: sourceResources);
         GameSession sourceSession = new(PlayerStateLoader.Load(path, sourceDirectory, sharedAssets: sourceAssets, resources: sourceResources.Resources, modelOverrides: sourceResources, readGameplayPolicy: () => sourceResources.GameplayPolicy));
         using GameWorld source = World(sourceSession, sourceDirectory, sourceResources, sourceAssets);
         source.EnsureField();
         BattleSnapshot original = source.Battle!.CaptureForContinuation();
         using GameResourceHost targetResources = new(targetDirectory!, watch: false);
-        targetResources.ConnectEncounterMods();
         using GameAssets targetAssets = new(targetDirectory!, resources: targetResources.Resources, modelOverrides: targetResources);
         GameSession targetSession = new(PlayerStateLoader.Load(path, targetDirectory!, sharedAssets: targetAssets, resources: targetResources.Resources, modelOverrides: targetResources, readGameplayPolicy: () => targetResources.GameplayPolicy));
         using GameWorld target = World(targetSession, targetDirectory!, targetResources, targetAssets);

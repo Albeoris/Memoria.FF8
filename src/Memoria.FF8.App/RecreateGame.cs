@@ -120,7 +120,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void LoadGameContent()
     {
-        resourceHost = new GameResourceHost(options.GameDirectory, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations, connectEncounterMods: true);
+        resourceHost = new GameResourceHost(options.GameDirectory, modsDirectory: options.ModsDirectory, resourceLanguage: options.ResourceLanguage, modelSourceDirectory: options.ModelSourceDirectory, modLocations: options.ModLocations);
         Console.WriteLine(resourceHost.DescribeStartupLanguage());
         resourceHost.ConfigureGlobalSceneClock(globalSettings);
         movieClock.ResolveGameFile = resourceHost.ResolveGameFile;
@@ -1382,9 +1382,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void StartNewGameSession()
     {
-        if (resourceHost is not null && !resourceHost.SetGameplayDifficulty(uiPreferences.Difficulty))
+        if (resourceHost is not null && !resourceHost.TryPrepareGameplayDifficulty(uiPreferences.Difficulty))
         {
-            ShowSaveNotice(GameResourceHost.GameplayDifficultyProfilePending);
+            ShowSaveNotice(resourceHost.DifficultyPreparationException(uiPreferences.Difficulty).Message);
             gameMenus?.Open("mods", true);
             return;
         }

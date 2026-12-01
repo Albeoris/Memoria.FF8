@@ -278,7 +278,7 @@ public sealed class TitleLanguageMenuTests
             string mods = Path.Combine(isolated, "Mods");
             var locations = new ModDirectories(mods, [mods], Path.Combine(isolated, "Settings"), mods);
             LaunchOptions options = new() { GameDirectory = game!, ResourceLanguage = "en", ModLocations = locations };
-            using GameResourceHost current = new(game!, isolated, watch: false, resourceLanguage: "en", modLocations: locations, connectEncounterMods: true);
+            using GameResourceHost current = new(game!, isolated, watch: false, resourceLanguage: "en", modLocations: locations);
             using LanguageSelectionChange staged = current.Mods.StageLanguageSelection(offer, null, null);
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));

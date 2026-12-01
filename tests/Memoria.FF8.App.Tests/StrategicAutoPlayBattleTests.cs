@@ -69,7 +69,7 @@ public sealed class StrategicAutoPlayBattleTests
         string output = TestResources.ArtifactFile("strategic-field-recovery");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         int originalHp = state.CharacterVitals!.Records[0].HitPoints.Minimum;
         int originalStock = state.Economy!.Items.Single(stock => stock.ItemId == 1).Count;
 
@@ -123,7 +123,7 @@ public sealed class StrategicAutoPlayBattleTests
         string output = TestResources.ArtifactFile("strategic-survival");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameSession session = new(GameSession.Load(snapshot));
         GameWorld? world = null;
         GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
@@ -215,7 +215,7 @@ public sealed class StrategicAutoPlayBattleTests
         string output = TestResources.ArtifactFile("strategic-solo");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameSession session = new(AutoPlayCheckpointStore.Load(snapshot));
         using GameAssets selected = new(directory, resources: resources.Resources);
         Assert.Equal(session.State.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
@@ -292,7 +292,7 @@ public sealed class StrategicAutoPlayBattleTests
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         using GameAssets selected = new(directory, resources: resources.Resources);
         Assert.Equal(original.CharacterVitals!.KernelSha256, selected.ReadNewGameCharacterVitals().KernelSha256);
         int row = Assert.Single(original.CharacterVitals.GetBattlePartyRows(3));
@@ -392,7 +392,7 @@ public sealed class StrategicAutoPlayBattleTests
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameWorld? world = null;
         GameWorld OpenWorld() => world ??= new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods) { AutoPlayFastMovement = true };
         void Restore(GameState state)

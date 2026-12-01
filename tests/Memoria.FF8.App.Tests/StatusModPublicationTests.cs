@@ -77,13 +77,13 @@ public sealed class StatusModPublicationTests
             Assert.True(host.Pump(force: true));
             Assert.Equal(100, VitalityReduction(host));
 
-            Assert.True(host.SetGameplayDifficulty(BattleDifficulty.Hardcore));
+            Assert.True(host.TryPrepareGameplayDifficulty(BattleDifficulty.Hardcore));
             Assert.Equal(50, VitalityReduction(host));
             Assert.Equal(25, Modifier(host, BattleStatId.Spirit));
             Assert.False(host.Mods.SetEnabled(PackageId, false).Success);
             Assert.False(host.Mods.SetBehaviorSetting(PackageId, "status", "memoria-meltdown/Vit0/Vitality", 60).Success);
 
-            Assert.True(host.SetGameplayDifficulty(BattleDifficulty.Normal));
+            Assert.True(host.TryPrepareGameplayDifficulty(BattleDifficulty.Normal));
             Assert.Equal(100, VitalityReduction(host));
             Assert.True(host.Mods.SetEnabled(PackageId, true).Success);
             Assert.True(host.Pump(force: true));

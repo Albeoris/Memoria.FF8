@@ -37,7 +37,7 @@ public sealed class DolletEncounterAiTests
         try
         {
             string isolated = temporary.FullName;
-            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets assets = new(directory, resources: host.Resources, modelOverrides: host);
             VerifyInstalledEncounter(directory, assets, host, 342, 5, 12);
             VerifyInstalledEncounter(directory, assets, host, 344, 6, 8);

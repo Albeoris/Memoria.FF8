@@ -11,36 +11,57 @@ internal sealed partial class GameResourceHost
     public ImmutableArray<StatusStatModifier> ReadStatusStatModifiers(BattleDifficulty difficulty)
     {
         Pump();
-        if (!SetGameplayDifficulty(difficulty))
+        if (!TryPrepareGameplayDifficulty(difficulty))
         {
-            throw new InvalidOperationException(GameplayDifficultyProfilePending);
+            throw DifficultyPreparationException(difficulty);
         }
         return GameplayPolicy.StatusStatModifiers;
     }
 
-    public bool SetGameplayDifficulty(BattleDifficulty difficulty)
+    internal void RequestGameplayDifficulty(BattleDifficulty difficulty)
     {
-        bool hardcore = difficulty == BattleDifficulty.Hardcore;
-        bool changed = Mods.SetHardcoreMode(hardcore);
-        if (Mods.Catalog.Hardcore != hardcore)
+        Mods.SetHardcoreMode(difficulty == BattleDifficulty.Hardcore);
+    }
+
+    internal bool TryPrepareGameplayDifficulty(BattleDifficulty difficulty)
+    {
+        RequestGameplayDifficulty(difficulty);
+        if (!HasGameplayDifficulty(difficulty))
         {
-            Pump(changed);
+            // External publication locks and explicit imports need their own owner to advance.
+            CompletePreparation(CancellationToken.None, waitForDiscovery: false);
         }
-        return Mods.Catalog.Hardcore == hardcore;
+        return HasGameplayDifficulty(difficulty);
     }
 
     internal void PrepareStartupGameplayDifficulty(BattleDifficulty difficulty)
     {
-        if (SetGameplayDifficulty(difficulty))
+        RequestGameplayDifficulty(difficulty);
+        if (HasGameplayDifficulty(difficulty))
         {
             return;
         }
         CompleteStartupPreparation(CancellationToken.None);
-        if (Mods.Catalog.Hardcore != (difficulty == BattleDifficulty.Hardcore))
+        if (!HasGameplayDifficulty(difficulty))
         {
-            ModServiceView view = Mods.View;
-            string diagnostics = string.Join(" ", view.Diagnostics.TakeLast(3).Select(diagnostic => diagnostic.Message));
-            throw new InvalidOperationException($"Could not prepare the {difficulty} mod profile at startup ({view.Outcome}). {diagnostics}".TrimEnd());
+            throw DifficultyPreparationException(difficulty);
         }
+    }
+
+    internal bool HasGameplayDifficulty(BattleDifficulty difficulty)
+    {
+        ModCatalogSnapshot catalog = Mods.Catalog;
+        return catalog.Generation != 0 && catalog.Hardcore == (difficulty == BattleDifficulty.Hardcore);
+    }
+
+    internal InvalidOperationException DifficultyPreparationException(BattleDifficulty difficulty)
+    {
+        ModServiceView view = Mods.View;
+        if (view.Outcome == ModUpdateOutcome.Updating)
+        {
+            return new(GameplayDifficultyProfilePending);
+        }
+        string diagnostics = string.Join(" ", view.Diagnostics.TakeLast(3).Select(diagnostic => diagnostic.Message));
+        return new($"Could not prepare the {difficulty} mod profile ({view.Outcome}). {diagnostics}".TrimEnd());
     }
 }

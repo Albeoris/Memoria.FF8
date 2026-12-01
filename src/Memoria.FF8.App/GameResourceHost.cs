@@ -23,28 +23,23 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
     private readonly string? configuredModsDirectory;
     private readonly ModDirectories? configuredModLocations;
     private readonly bool watchModFiles;
-    private readonly bool connectEncounterMods;
     private readonly string? modelSourceDirectory;
     private NativeTextureMods nativeTextureMods = NativeTextureMods.Empty;
     private sealed record ModelPublication(ModelMods Models, FieldSpringBoneMods Springs);
     private ModelPublication modelPublication = new(ModelMods.Empty, FieldSpringBoneMods.Empty);
 
-    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool connectEncounterMods = false) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, connectEncounterMods)
+    public GameResourceHost(string gameDirectory, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, BattleDifficulty? startupDifficulty = null) : this(gameDirectory, CancellationToken.None, applicationBaseDirectory, watch, modsDirectory, resourceLanguage, modelSourceDirectory, modLocations, startupDifficulty: startupDifficulty)
     {
     }
 
-    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool connectEncounterMods = false, bool deferStartupPreparation = false)
+    private GameResourceHost(string gameDirectory, CancellationToken startupCancellationToken, string? applicationBaseDirectory = null, bool watch = true, string? modsDirectory = null, string? resourceLanguage = null, string? modelSourceDirectory = null, ModDirectories? modLocations = null, bool deferStartupPreparation = false, BattleDifficulty? startupDifficulty = null)
     {
-        if (connectEncounterMods)
-        {
-            PrepareEncounterPublication = PrepareEncounterModPublication;
-        }
+        PrepareEncounterPublication = PrepareEncounterModPublication;
         this.gameDirectory = gameDirectory;
         this.applicationBaseDirectory = applicationBaseDirectory;
         configuredModsDirectory = modsDirectory;
         configuredModLocations = modLocations;
         watchModFiles = watch;
-        this.connectEncounterMods = connectEncounterMods;
         this.modelSourceDirectory = modelSourceDirectory;
         this.resourceLanguage = Memoria.FF8.Platform.GameResourceLanguages.Normalize(resourceLanguage);
         source = GameDataSourceFactory.Open(gameDirectory, modelSourceDirectory, this.resourceLanguage);
@@ -66,10 +61,18 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         try
         {
             RecoverModLibrary(applicationBaseDirectory ?? Memoria.FF8.Platform.ApplicationInstallation.DataDirectory);
+            if (startupDifficulty is { } difficulty)
+            {
+                RequestGameplayDifficulty(difficulty);
+            }
             if (!deferStartupPreparation)
             {
                 CompleteStartupPreparation(startupCancellationToken);
                 ValidateModLibraryStartup(startupCancellationToken);
+                if (startupDifficulty is { } required && !HasGameplayDifficulty(required))
+                {
+                    throw DifficultyPreparationException(required);
+                }
             }
         }
         catch

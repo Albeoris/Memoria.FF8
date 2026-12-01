@@ -124,7 +124,7 @@ internal sealed partial class RecreateGame
         {
             try
             {
-                MagicModePreview? updated = HardcoreGameplayTransition.Apply(session, preferences, requiresReview ? preview : null, difficulty => resourceHost?.SetGameplayDifficulty(difficulty) ?? true);
+                MagicModePreview? updated = HardcoreGameplayTransition.Apply(session, preferences, requiresReview ? preview : null, difficulty => resourceHost?.TryPrepareGameplayDifficulty(difficulty) ?? true);
                 if (updated is not null)
                 {
                     preview = updated;

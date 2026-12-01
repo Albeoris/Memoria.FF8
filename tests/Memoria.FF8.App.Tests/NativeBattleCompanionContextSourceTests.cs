@@ -13,7 +13,7 @@ public sealed class NativeBattleCompanionContextSourceTests
         try
         {
             string isolated = temporary.FullName;
-            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated), connectEncounterMods: true);
+            using GameResourceHost host = new(directory, watch: false, modLocations: new(isolated, [isolated], isolated, isolated));
             using GameAssets assets = new(directory, resources: host.Resources, modelOverrides: host);
             GameSession session = GameWorld.CreateColdProcess(assets);
             session.StartNewGame();

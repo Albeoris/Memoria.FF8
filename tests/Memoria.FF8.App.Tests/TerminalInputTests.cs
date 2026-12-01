@@ -99,7 +99,7 @@ public sealed class TerminalInputTests
         string output = TestResources.ArtifactFile("strategic-starter-study-panel");
         string mods = Path.Combine(output, "mods");
         Directory.CreateDirectory(mods);
-        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods), connectEncounterMods: true);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameWorld OpenWorld(GameSession game) => new(game, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
         GameSession session = new(RecreateClassroom(directory, OpenWorld));
         using GameWorld world = OpenWorld(session);

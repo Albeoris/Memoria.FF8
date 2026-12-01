@@ -95,7 +95,6 @@ public sealed class EncounterPolicyEntryTests
         File.WriteAllText(Path.Combine(package, "mod.ini"), "enabled=1\n");
         File.WriteAllText(Path.Combine(definitions, "encounter.json"), document);
         GameResourceHost resources = new(directory, applicationBaseDirectory: application, watch: false);
-        resources.ConnectEncounterMods();
         return resources;
     }
 

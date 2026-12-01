@@ -29,7 +29,7 @@ internal sealed partial class RecreateGame
         BattleDifficulty difficulty = session.State.Scene == SceneKind.Title ? uiPreferences.Difficulty : session.State.GameplayPreferences.Difficulty;
         if (boundary is null && resourceRebindCandidate is null)
         {
-            host.SetGameplayDifficulty(difficulty);
+            host.RequestGameplayDifficulty(difficulty);
         }
         host.Pump(boundaryReason: boundary);
         if (boundary is null)
