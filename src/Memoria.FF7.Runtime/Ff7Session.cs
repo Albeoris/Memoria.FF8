@@ -664,6 +664,7 @@ public sealed partial class Ff7Session : IDisposable
         World?.Dispose();
         DisposeBattleArchives();
         DisposeChocoboResources();
+        DisposeHighwayResources();
         characters.Dispose();
         fields.Dispose();
     }

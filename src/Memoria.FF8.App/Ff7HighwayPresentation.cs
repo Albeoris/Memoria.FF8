@@ -21,21 +21,20 @@ internal sealed class Ff7HighwayPresentation
     private readonly Model rider;
     private readonly Model motorball;
 
-    public Ff7HighwayPresentation(Ff7Installation installation)
+    public Ff7HighwayPresentation(Func<string, PcTexture> readTexture, Func<PcFieldModelDescriptor, Ff7FieldModelResources> readModel)
     {
-        using LgpArchive archive = Ff7HighwayResources.Open(installation);
         roadMaterials = RoadTextures.Select(LoadMaterial).ToArray();
         wallMaterials = WallTextures.Select(LoadMaterial).ToArray();
-        cloud = Load(archive, "caaa.hrc", "dgaa.a", "egaa.a", "fgaa.a", "ggaa.a");
-        hardyDaytona = Load(archive, "pbaa.hrc", "lgaa.a");
-        truck = Load(archive, "ybaa.hrc", "qgaa.a");
-        rider = Load(archive, "ydaa.hrc", "vgaa.a");
-        bikes = [Load(archive, "veaa.hrc", "bhaa.a"), Load(archive, "efaa.hrc", "ghaa.a"), Load(archive, "nfaa.hrc", "lhaa.a")];
-        motorball = Load(archive, "zcaa.hrc", "ugaa.a");
+        cloud = Load(readModel, "caaa.hrc", "dgaa.a", "egaa.a", "fgaa.a", "ggaa.a");
+        hardyDaytona = Load(readModel, "pbaa.hrc", "lgaa.a");
+        truck = Load(readModel, "ybaa.hrc", "qgaa.a");
+        rider = Load(readModel, "ydaa.hrc", "vgaa.a");
+        bikes = [Load(readModel, "veaa.hrc", "bhaa.a"), Load(readModel, "efaa.hrc", "ghaa.a"), Load(readModel, "nfaa.hrc", "lhaa.a")];
+        motorball = Load(readModel, "zcaa.hrc", "ugaa.a");
 
         TriangleMaterial LoadMaterial(string name)
         {
-            return Material(Ff7FieldRenderer.DecodeTexture(PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()))));
+            return Material(Ff7FieldRenderer.DecodeTexture(readTexture(name)));
         }
     }
 
@@ -176,10 +175,10 @@ internal sealed class Ff7HighwayPresentation
         return Matrix4x4.CreateRotationZ(segment.Roll * radians) * Matrix4x4.CreateRotationX(segment.Pitch * radians) * Matrix4x4.CreateRotationY(segment.Yaw * radians);
     }
 
-    private static Model Load(LgpArchive archive, string name, params string[] clips)
+    private static Model Load(Func<PcFieldModelDescriptor, Ff7FieldModelResources> readModel, string name, params string[] clips)
     {
         PcFieldModelDescriptor descriptor = new(name, 0, name, "1", [], 0, clips);
-        Ff7FieldModelResources model = Ff7FieldModelResources.Load(archive, descriptor);
+        Ff7FieldModelResources model = readModel(descriptor);
         return new(new(new(name, 512, clips), model), clips.Select(clip => model.Animations[clip].Frames.Count).ToArray());
     }
 

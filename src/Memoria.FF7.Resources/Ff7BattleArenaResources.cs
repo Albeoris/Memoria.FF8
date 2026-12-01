@@ -15,6 +15,8 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
     private const int FirstGeometrySuffix = 12;
     private const int HeaderSize = 52;
 
+    public long EncodedByteCount { get; private init; }
+
     public static Ff7BattleArenaResources Load(LgpArchive archive, int locationId)
     {
         ArgumentNullException.ThrowIfNull(archive);
@@ -22,7 +24,8 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(locationId, NameCapacity - FirstStagePrefix);
 
         string prefix = EncodeName(FirstStagePrefix + locationId);
-        byte[] header = Read(archive, prefix + "aa");
+        long encodedBytes = 0;
+        byte[] header = ReadMember(prefix + "aa");
         if (header.Length != HeaderSize || BinaryPrimitives.ReadUInt32LittleEndian(header) != 1 || BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(12)) != 0)
         {
             throw new NotSupportedException($"FFVII arena {locationId} requires a native zero-bone stage header.");
@@ -35,19 +38,19 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
             throw new InvalidDataException($"FFVII arena {locationId} has invalid geometry or texture member counts.");
         }
 
-        byte[] stageData = Read(archive, prefix + "ab");
+        byte[] stageData = ReadMember(prefix + "ab");
         Ff7BattleArenaTexture[] textures = new Ff7BattleArenaTexture[textureCount];
         for (int index = 0; index < textures.Length; index++)
         {
             string name = prefix + EncodeName(FirstTextureSuffix + index);
-            textures[index] = new(name, PcTexture.Read(Read(archive, name)));
+            textures[index] = new(name, PcTexture.Read(ReadMember(name)));
         }
 
         Ff7BattleArenaPart[] geometry = new Ff7BattleArenaPart[partCount];
         for (int index = 0; index < geometry.Length; index++)
         {
             string name = prefix + EncodeName(FirstGeometrySuffix + index);
-            PcPolygonModel polygon = PcPolygonModel.Read(Read(archive, name));
+            PcPolygonModel polygon = PcPolygonModel.Read(ReadMember(name));
             foreach (PcModelGroup group in polygon.Groups)
             {
                 if (group.TexturesUsed != 0 && (uint)group.TextureNumber >= textures.Length)
@@ -58,7 +61,14 @@ public sealed record Ff7BattleArenaResources(int LocationId, string Prefix, Read
             geometry[index] = new(name, polygon);
         }
 
-        return new(locationId, prefix, header, stageData, Array.AsReadOnly(geometry), Array.AsReadOnly(textures));
+        return new(locationId, prefix, header, stageData, Array.AsReadOnly(geometry), Array.AsReadOnly(textures)) { EncodedByteCount = encodedBytes };
+
+        byte[] ReadMember(string name)
+        {
+            byte[] member = Read(archive, name);
+            encodedBytes += member.LongLength;
+            return member;
+        }
     }
 
     private static string EncodeName(int value)

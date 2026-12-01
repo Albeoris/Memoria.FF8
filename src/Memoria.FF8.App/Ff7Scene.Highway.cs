@@ -1,6 +1,4 @@
 using Memoria.FF7.Runtime;
-using Memoria.FF7.Formats;
-using Memoria.FF7.Resources;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -9,6 +7,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private Ff7HighwayRuntime? highwayOwner;
+    private Ff7HighwayRuntime? highwayVisualOwner;
     private Ff7HighwayPresentation? highwayPresentation;
     private Texture2D? highwayGaugeTexture;
     private Texture2D? highwayPortraitTexture;
@@ -49,6 +48,7 @@ internal sealed partial class Ff7Scene
             {
                 return true;
             }
+            ReleaseHighwayVisuals();
             pendingPressedKeys = 0;
             heldKeys = Ff7ControlButtons.FromShared(sharedInput.HeldFieldButtons);
             tickRemainder = 0;
@@ -60,17 +60,31 @@ internal sealed partial class Ff7Scene
 
     private void RenderHighway(Ff7HighwayRuntime highway, Rectangle bounds)
     {
-        highwayPresentation ??= new(installation);
+        SelectHighwayVisualOwner(highway);
+        Ff7Session session = Session!;
+        highwayPresentation ??= new(session.ReadHighwayTexture, session.ReadHighwayModel);
         highwayPresentation.Render(triangles, highway, bounds.Width, bounds.Height);
     }
 
     private void DrawHighwayHud(SpriteBatch batch, Rectangle bounds, Ff7HighwayRuntime highway)
     {
+        SelectHighwayVisualOwner(highway);
         if (highwayGaugeTexture is null)
         {
-            using LgpArchive archive = Ff7HighwayResources.Open(installation);
-            highwayGaugeTexture = CreateTexture(PcTexture.Read(archive.ReadEntry(archive.Find("muaa.tex").Single())));
-            highwayPortraitTexture = CreateTexture(PcTexture.Read(archive.ReadEntry(archive.Find("nuaa.tex").Single())));
+            Ff7Session session = Session!;
+            var gauge = session.ReadHighwayTexture("muaa.tex");
+            var portrait = session.ReadHighwayTexture("nuaa.tex");
+            Texture2D texture = CreateTexture(gauge);
+            try
+            {
+                highwayPortraitTexture = CreateTexture(portrait);
+                highwayGaugeTexture = texture;
+            }
+            catch
+            {
+                texture.Dispose();
+                throw;
+            }
         }
         for (int index = 0; index < highway.Gauges.Count; index++)
         {
@@ -96,5 +110,24 @@ internal sealed partial class Ff7Scene
         {
             batch.Draw(pixel, bounds, Color.Black * (highway.FadeAlpha / 255f));
         }
+    }
+
+    private void SelectHighwayVisualOwner(Ff7HighwayRuntime highway)
+    {
+        if (!ReferenceEquals(highwayVisualOwner, highway))
+        {
+            ReleaseHighwayVisuals();
+            highwayVisualOwner = highway;
+        }
+    }
+
+    private void ReleaseHighwayVisuals()
+    {
+        highwayGaugeTexture?.Dispose();
+        highwayPortraitTexture?.Dispose();
+        highwayGaugeTexture = null;
+        highwayPortraitTexture = null;
+        highwayPresentation = null;
+        highwayVisualOwner = null;
     }
 }

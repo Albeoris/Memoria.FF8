@@ -2,12 +2,26 @@
 
 namespace Memoria.FF7.Resources;
 
-public static class Ff7HighwayResources
+public sealed class Ff7HighwayResources : IDisposable
 {
+    private readonly LgpArchive archive;
+
+    private Ff7HighwayResources(LgpArchive archive) => this.archive = archive;
+
+    public static Ff7HighwayResources OpenSelection(Ff7Installation installation) => new(Open(installation));
+
+    public PcHighwayCourse ReadCourse(bool arcade) => PcHighwayCourse.Read(ReadMember(archive, "aaaa.adr"), ReadMember(archive, "baaa.bin"), arcade);
+
+    public PcTexture ReadTexture(string name) => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+
+    public Ff7FieldModelResources ReadModel(PcFieldModelDescriptor descriptor) => Ff7FieldModelResources.Load(archive, descriptor);
+
+    public void Dispose() => archive.Dispose();
+
     public static PcHighwayCourse Load(Ff7Installation installation, bool arcade)
     {
-        using LgpArchive archive = Open(installation);
-        return PcHighwayCourse.Read(ReadMember(archive, "aaaa.adr"), ReadMember(archive, "baaa.bin"), arcade);
+        using Ff7HighwayResources resources = OpenSelection(installation);
+        return resources.ReadCourse(arcade);
     }
 
     public static LgpArchive Open(Ff7Installation installation)

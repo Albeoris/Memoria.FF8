@@ -505,6 +505,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void Attach(Ff7Session session, CombinedSessionSave saved, BattleAtbMode? retainedMode, OriginGameplayProfile? profile, bool restoring = false)
     {
         highwayOwner = null;
+        ReleaseHighwayVisuals();
         chocoboOwner = null;
         ReleaseChocoboVisuals();
         ReleaseSnowboardPresentation();
@@ -925,8 +926,7 @@ internal sealed partial class Ff7Scene : IDisposable
         reportClipboard.Dispose();
         DisposeBattleArchives();
         arenaSurfaceCapture?.Dispose();
-        highwayGaugeTexture?.Dispose();
-        highwayPortraitTexture?.Dispose();
+        ReleaseHighwayVisuals();
         if (ownsAudioOutput)
         {
             audioOutput.Dispose();
@@ -943,6 +943,7 @@ internal sealed partial class Ff7Scene : IDisposable
     private void DisposeBattleArchives()
     {
         battleRenderer = null;
+        battleArenaResources = null;
         battleArchive?.Dispose();
         battleArchive = null;
         battleMagicArchive?.Dispose();

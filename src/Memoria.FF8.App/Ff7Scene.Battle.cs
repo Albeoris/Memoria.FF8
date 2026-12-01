@@ -16,6 +16,7 @@ namespace Memoria.FF8;
 internal sealed partial class Ff7Scene
 {
     private LgpArchive? battleArchive;
+    private Ff7BattleRenderer.ArenaResourceCache? battleArenaResources;
     private LgpArchive? battleMagicArchive;
     private PcTexture? battleCureTexture;
     private PcTexture? battleGrenadeTexture;
@@ -713,10 +714,11 @@ internal sealed partial class Ff7Scene
         if (!ReferenceEquals(presentedBattle, battle))
         {
             battleArchive ??= Session!.ForkBattleArchive();
+            battleArenaResources ??= new(battleArchive);
             battleMagicArchive ??= Session!.ForkBattleMagicArchive();
             battleCureTexture ??= Ff7BattleCureResources.Load(installation);
             battleGrenadeTexture ??= Ff7BattleGrenadeResources.Load(installation);
-            battleRenderer = new(battleArchive, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId));
+            battleRenderer = Ff7BattleRenderer.ForArena(battleArenaResources, battle.Formation.LocationId, battleMagicArchive, cureTexture: battleCureTexture, grenadeTexture: battleGrenadeTexture, shadow: Ff7BattleShadowResources.Load(installation, battle.Formation.LocationId));
             arenaSurfaceCapture?.Dispose();
             arenaSurfaceCapture = new(() => new GpuTriangleRenderer(device));
             presentedBattle = battle;

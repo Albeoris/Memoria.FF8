@@ -69,14 +69,82 @@ public sealed partial class Ff7BattleRenderer
     private readonly PcTexture[] arenaTextures;
 
     public Ff7BattleRenderer(LgpArchive archive, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
+        : this(archive, Ff7BattleArenaResources.Load(archive, locationId), magicArchive, cureTexture, grenadeTexture, shadow)
     {
-        this.archive = archive ?? throw new ArgumentNullException(nameof(archive));
+    }
+
+    public static Ff7BattleRenderer ForArena(ArenaResourceCache stages, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
+    {
+        ArgumentNullException.ThrowIfNull(stages);
+        return new(stages.Archive, stages.Get(locationId), magicArchive, cureTexture, grenadeTexture, shadow);
+    }
+
+    private Ff7BattleRenderer(LgpArchive archive, Ff7BattleArenaResources arena, LgpArchive? magicArchive, PcTexture? cureTexture, PcTexture? grenadeTexture, Ff7BattleShadowResources? shadow)
+    {
+        this.archive = archive;
         this.magicArchive = magicArchive;
         this.cureTexture = cureTexture;
         this.grenadeTexture = grenadeTexture;
         this.shadow = shadow;
-        arena = Ff7BattleArenaResources.Load(archive, locationId);
+        this.arena = arena;
         arenaTextures = arena.Textures.Select(entry => entry.Texture).ToArray();
+    }
+
+    /// <summary>Retains the recent original arena inputs of a selected battle archive, without render state.</summary>
+    public sealed class ArenaResourceCache(LgpArchive archive)
+    {
+        private const long MaximumEncodedBytesPerArena = 1024 * 1024;
+        private const long MaximumEstimatedBytesPerArena = 2 * 1024 * 1024;
+        private readonly object gate = new();
+        private Ff7BattleArenaResources? latest;
+        private Ff7BattleArenaResources? previous;
+        internal LgpArchive Archive { get; } = archive ?? throw new ArgumentNullException(nameof(archive));
+
+        internal Ff7BattleArenaResources Get(int locationId)
+        {
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(Archive.IsDisposed, Archive);
+                if (latest?.LocationId == locationId)
+                {
+                    return latest;
+                }
+                if (previous?.LocationId == locationId)
+                {
+                    (latest, previous) = (previous, latest);
+                    return latest!;
+                }
+                Ff7BattleArenaResources arena = Ff7BattleArenaResources.Load(Archive, locationId);
+                if (CanRetain(arena))
+                {
+                    previous = latest;
+                    latest = arena;
+                }
+                return arena;
+            }
+        }
+
+        internal static bool CanRetain(Ff7BattleArenaResources arena)
+        {
+            if (arena.EncodedByteCount > MaximumEncodedBytesPerArena)
+            {
+                return false;
+            }
+            // Budget both the packed payload and its decoded arrays, plus record, reference,
+            // collection, and small backing-array overhead. Narrow palettes and small polygons
+            // can be individually inexpensive on disk while needing many managed allocations.
+            long estimatedBytes = 512 + 2 * arena.EncodedByteCount;
+            foreach (Ff7BattleArenaPart part in arena.Geometry)
+            {
+                PcPolygonModel polygon = part.Polygon;
+                estimatedBytes += 640 + 112L * polygon.Polygons.Count + 176L * polygon.Groups.Count + 216L * polygon.RenderStates.Count;
+            }
+            foreach (Ff7BattleArenaTexture texture in arena.Textures)
+            {
+                estimatedBytes += 320 + 80L * texture.Texture.Palettes.Count;
+            }
+            return estimatedBytes <= MaximumEstimatedBytesPerArena;
+        }
     }
 
     public static string PartyModelPrefix(int characterId)

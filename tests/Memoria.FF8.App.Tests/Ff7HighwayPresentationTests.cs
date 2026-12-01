@@ -50,6 +50,7 @@ public sealed class Ff7HighwayPresentationTests
         }
         Assert.True(sawEnemy && sawMotorball && sawAttack && sawCourseCamera && sawFinish);
         Assert.Null(session.Highway);
+        Assert.Throws<InvalidOperationException>(() => session.ReadHighwayTexture("muaa.tex"));
         Assert.Equal("blackbg9", session.Field.Name);
     }
 
@@ -83,11 +84,20 @@ public sealed class Ff7HighwayPresentationTests
     private static Ff7Session OpenRace(out Ff7HighwayPresentation presentation)
     {
         Ff7Installation installation = FindInstallation();
-        presentation = new(installation);
         Ff7Session session = Ff7Session.Restore(installation, OpenDeparture(installation));
         try
         {
+            Assert.Throws<InvalidOperationException>(() => session.ReadHighwayTexture("muaa.tex"));
             session.AdvanceTick();
+            presentation = new(session.ReadHighwayTexture, session.ReadHighwayModel);
+            using LgpArchive archive = Ff7HighwayResources.Open(installation);
+            foreach (string name in new[] { "muaa.tex", "nuaa.tex" })
+            {
+                PcTexture expected = PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
+                PcTexture actual = session.ReadHighwayTexture(name);
+                Assert.True(expected.Pixels.Span.SequenceEqual(actual.Pixels.Span));
+                Assert.True(expected.Header.Span.SequenceEqual(actual.Header.Span));
+            }
             return session;
         }
         catch

@@ -1,16 +1,30 @@
 using System.Buffers.Binary;
 using Memoria.FF7.Events;
+using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
 
 namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7Session
 {
+    private Ff7HighwayResources? highwayResources;
     private ushort highwayHeld;
     private ushort highwayPressed;
 
     public Ff7HighwayRuntime? Highway { get; private set; }
     internal Ff7HighwayStart? HighwayStart { get; private set; }
+
+    public PcTexture ReadHighwayTexture(string name) => RequireHighwayResources().ReadTexture(name);
+
+    public Ff7FieldModelResources ReadHighwayModel(PcFieldModelDescriptor descriptor) => RequireHighwayResources().ReadModel(descriptor);
+
+    private Ff7HighwayResources RequireHighwayResources() => Highway is not null && highwayResources is { } selected ? selected : throw new InvalidOperationException("FFVII Highway visual resources require their active departure.");
+
+    private void DisposeHighwayResources()
+    {
+        highwayResources?.Dispose();
+        highwayResources = null;
+    }
 
     public void SetHighwayInput(ushort held, ushort pressed)
     {
@@ -63,7 +77,8 @@ public sealed partial class Ff7Session
             }
             else
             {
-                HighwayStart = Ff7HighwayStart.Prepare(request, mode == 1, highScore, Ff7HighwayResources.Load(installation, mode == 1));
+                highwayResources = Ff7HighwayResources.OpenSelection(installation);
+                HighwayStart = Ff7HighwayStart.Prepare(request, mode == 1, highScore, highwayResources.ReadCourse(mode == 1));
             }
             if (mode == 1)
             {
@@ -100,6 +115,11 @@ public sealed partial class Ff7Session
         }
         catch (Exception error) when (error is NotSupportedException or InvalidDataException or IOException)
         {
+            if (command.Game == 0 && Highway is null)
+            {
+                DisposeHighwayResources();
+                HighwayStart = null;
+            }
             throw new FieldExecutionException(new(Machine.ProgramIdentity, Machine.Tick, request.Entity, request.Priority, request.ProgramCounter, 0x20), error.Message, error);
         }
     }
@@ -124,6 +144,7 @@ public sealed partial class Ff7Session
         });
         Highway = null;
         HighwayStart = null;
+        DisposeHighwayResources();
         highwayHeld = highwayPressed = 0;
     }
 
