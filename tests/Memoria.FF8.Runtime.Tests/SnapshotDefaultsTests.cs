@@ -39,6 +39,52 @@ public sealed class SnapshotDefaultsTests
     }
 
     [Fact]
+    public void Missing_field_bar_width_preserves_unknown_instead_of_introducing_cold_zero()
+    {
+        JsonObject snapshot = ColdSnapshot();
+        snapshot["FieldBars"]!["First"]!["Mirror"]!.AsObject().Remove("WidthWord5A");
+        Assert.Null(Deserialize(snapshot).FieldBars!.First!.Mirror.WidthWord5A);
+        Assert.Equal((short)0, Deserialize(snapshot).FieldBars!.Second!.Mirror.WidthWord5A);
+        snapshot.Remove("FieldBars");
+        Assert.Equal((short)0, Deserialize(snapshot).FieldBars!.First!.Mirror.WidthWord5A);
+    }
+
+    [Theory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(false, (short)0)]
+    public void Field_bar_width_compares_its_saved_value_with_the_event_owner(bool omitted, short? expected)
+    {
+        GameState state = GameSession.CreateColdProcess().State;
+        state = state with { FieldBars = state.FieldBars!.Display(0, 10, 20, 0, 0, 100, 25) };
+        JsonObject snapshot = JsonSerializer.SerializeToNode(state, Options)!.AsObject();
+        JsonSerializerOptions vmOptions = new() { Converters = { new JsonStringEnumConverter() } };
+        JsonObject vm = JsonSerializer.SerializeToNode(state, vmOptions)!.AsObject();
+        vm.Remove(nameof(GameState.Scene));
+        vm.Remove(nameof(GameState.EventState));
+        vm.Remove(nameof(GameState.DepartingFieldState));
+        snapshot["EventState"] = vm;
+        JsonObject root = snapshot["FieldBars"]!["First"]!["Mirror"]!.AsObject();
+        JsonObject events = snapshot["EventState"]!["FieldBars"]!["First"]!["Mirror"]!.AsObject();
+        if (omitted)
+        {
+            root.Remove("WidthWord5A");
+            events.Remove("WidthWord5A");
+        }
+        else
+        {
+            root["WidthWord5A"] = expected;
+            events["WidthWord5A"] = expected;
+        }
+        using MemoryStream matching = new(Encoding.UTF8.GetBytes(snapshot.ToJsonString(Options)));
+        Assert.Equal(expected, GameSession.Load(matching).FieldBars!.First!.Mirror.WidthWord5A);
+
+        events["WidthWord5A"] = expected is null ? 0 : null;
+        using MemoryStream disagreeing = new(Encoding.UTF8.GetBytes(snapshot.ToJsonString(Options)));
+        Assert.Equal("Root and VM global field bar owners disagree.", Assert.Throws<InvalidDataException>(() => GameSession.Load(disagreeing)).Message);
+    }
+
+    [Fact]
     public void Present_shiva_values_and_explicit_nulls_are_preserved()
     {
         JsonObject snapshot = ColdSnapshot();

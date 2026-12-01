@@ -209,6 +209,11 @@ internal static class SnapshotDefaults
         {
             return false;
         }
+        // A saved mirror can predate the retained width word; its omitted value remains unknown.
+        if (name == nameof(NativeFieldBarMirror.WidthWord5A))
+        {
+            return false;
+        }
         if (!saved.TryGetPropertyValue(name, out JsonNode? current))
         {
             // An absent enemy map selects the historical Guest domain; cold-process ownership is not a missing default.
