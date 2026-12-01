@@ -1,0 +1,20 @@
+# HEXT compatibility discovery
+
+Junction discovery reads the selected manifest folders first. It treats `hext/ff8/en_nv/*.hext` and `hext/ff8/en_nv/*.txt` leaves as Classic English NV source records. Native compatibility can target either engine edition. A companion binds to the audited executable identity and selected source profile before mounting typed native rules. HEXT remains read-only throughout discovery and preparation.
+
+## Sections and address records
+
+- The preamble starts in General. A full-line comment after operations begins another section. Following comment lines describe the same section until another operation occurs. Blank lines and inline annotations do not create sections. Repeated headings remain separate occurrences. Comment-only headings contribute no match.
+- Full-line comments begin with `#`, `{` or `.`. A line beginning `{{` starts a block. A subsequent line ending `}}` closes the block. The recognizer accepts a UTF-8 BOM, LF and CRLF. Trailing `#` and `{` annotations are display-only.
+- Each file starts with address origin zero. A leading `+hex` or `-hex` sets the signed origin for later addresses. Addresses accept a single hexadecimal offset addition or subtraction. The recognizer adds the current origin and checks the resulting address before subtracting the profile image base. The Classic English NV profile uses image base `0x400000`.
+- `address = byte byte ...` records a byte write. Spaces, tabs and commas separate hexadecimal byte values. Within an assignment, `byte:count` describes a repeated byte, with count in decimal, leading-zero octal or `0x` hexadecimal. This syntax describes an interval for compatibility analysis. FFNx builds can differ in their handling of colon lines, so review the target dialect before approving a match.
+- A standalone `address:length` line records a protection request whose length is hexadecimal. Protection requests contribute to inherited context and confer no permissions. The origin and accumulated protection requests remain in scope across sections.
+- Dynamic pointer addresses and delayed checkpoints produce source diagnostics. When an unknown write range prevents a complete sweep, recognition for that target profile is disabled. Normal Junction resource discovery can still report and supply ordinary resources.
+
+The source parser bounds expanded inputs and output intervals. A repeated-byte record counts as one half-open interval with the entire expanded span. The conflict scan includes every selected write interval, including General, sections absent from the compatibility catalog, and other active Junction packages with the same target profile. Every overlapping owner pair receives the range and source locations. Both complete sections become unavailable for matching. Distinct target profiles and mutually exclusive folder choices are analyzed independently.
+
+## Canonical fingerprints
+
+For `hext-rva-write-le-v1`, concatenate each record in source order. Encode the normalized RVA as an unsigned 32-bit little-endian integer, the payload length as an unsigned 32-bit little-endian integer, and the decoded payload as bytes. The fingerprint is lowercase SHA-256. A section without writes has no write fingerprint. Record boundaries, addresses and order are significant. Exact file and section source digests also remain available for auditing.
+
+The directive fingerprint uses `hext-directive-le-v1`. Each directive contributes a one-byte opcode, a 32-bit zero-based position among writes and directives in its section, and two 32-bit operands. Encode the position and operands little endian. Opcode 1 sets the signed address origin as a two's-complement operand followed by zero. Opcode 2 records a protection request with its effective absolute address and length. Hash the concatenated directive records using SHA-256. A section without directives has no directive fingerprint. A match also carries the profile's image base and the origin and protection requests inherited at the start of the section.
