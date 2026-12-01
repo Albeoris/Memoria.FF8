@@ -1,3 +1,4 @@
+using Memoria.FF8.Media;
 using Memoria.FF7.Runtime;
 using Memoria.FF7.Resources;
 using Memoria.FF8.Audio;
@@ -106,8 +107,9 @@ internal sealed partial class Ff7Scene
     private void StartEndingMovie(Ff7EndingPhase phase, int id)
     {
         StopMovie();
-        Ff7MovieSource source = resolveMovie?.Invoke(id) ?? ResolveMovie(id);
-        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled);
+        Ff7MovieSource source = ResolveMovie(id, out MovieFileRead? selected);
+        using MovieFileRead? selectedFile = selected;
+        movie = new MoviePresentation(device, audioOutput, mediaToolsDirectory, source.Path, 0, source.Information, audioEnabled: audioEnabled, selectedFile: selectedFile);
         endingMovieFrame = 0;
         endingPhase = phase;
     }

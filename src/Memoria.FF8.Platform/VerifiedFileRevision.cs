@@ -21,12 +21,11 @@ public sealed record VerifiedFileRevision
 
     public bool UsesContentHash => ContentHash is not null;
 
-    /// <summary>Reads the revision of an already selected, readable file without changing its stream position.</summary>
-    public static VerifiedFileRevision Capture(FileStream stream)
-    {
-        return CaptureMetadata(stream) ?? CaptureContent(stream);
-    }
+    /// <summary>Verifies the content of an already selected file without changing its stream position.</summary>
+    public static VerifiedFileRevision Capture(FileStream stream) => CaptureContent(stream);
 
+    // This stamp can identify a handle protected by an existing write-excluding lease. It cannot
+    // verify contents across closed handles: timestamp-preserving writes can retain ChangeTime.
     internal static VerifiedFileRevision? CaptureMetadata(FileStream stream)
     {
         if (OperatingSystem.IsWindows() && TryReadWindowsIdentity(stream.SafeFileHandle, out FileIdentity identity, out long modified))
@@ -36,16 +35,17 @@ public sealed record VerifiedFileRevision
         return null;
     }
 
-    internal static VerifiedFileRevision FromCopiedContent(ReadOnlySpan<byte> content, long modifiedTicks)
+    internal static VerifiedFileRevision FromCopiedContent(ReadOnlySpan<byte> content, long modifiedTicks, VerifiedFileRevision? metadata)
     {
-        return new(content.Length, modifiedTicks) { ContentHash = Convert.ToHexString(SHA256.HashData(content)) };
+        return new(content.Length, modifiedTicks) { Identity = metadata?.Identity, ContentHash = Convert.ToHexString(SHA256.HashData(content)) };
     }
 
-    internal static VerifiedFileRevision CaptureContent(FileStream stream)
+    private static VerifiedFileRevision CaptureContent(FileStream stream)
     {
         // A timestamp and length alone cannot establish equality after a same-size edit.
-        long length = stream.Length;
-        long modifiedTicks = File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks;
+        VerifiedFileRevision? metadata = CaptureMetadata(stream);
+        long length = metadata?.Length ?? stream.Length;
+        long modifiedTicks = metadata?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks;
         long savedPosition = stream.Position;
         string digest;
         try
@@ -57,11 +57,12 @@ public sealed record VerifiedFileRevision
         {
             stream.Position = savedPosition;
         }
-        if (stream.Length != length || File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks != modifiedTicks)
+        VerifiedFileRevision? after = CaptureMetadata(stream);
+        if (after != metadata || (after?.Length ?? stream.Length) != length || (after?.ModifiedTicks ?? File.GetLastWriteTimeUtc(stream.SafeFileHandle).Ticks) != modifiedTicks)
         {
             throw new IOException("The selected file changed while its revision was being verified.");
         }
-        return new(length, modifiedTicks) { ContentHash = digest };
+        return new(length, modifiedTicks) { Identity = metadata?.Identity, ContentHash = digest };
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

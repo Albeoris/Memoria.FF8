@@ -205,4 +205,37 @@ public sealed class Ff7MovieMetadataCacheTests
         Assert.Equal(VerifiedFileRevision.Capture(stream), VerifiedFileRevision.Capture(stream));
         Assert.Equal(1, stream.Position);
     }
+
+    [Fact]
+    public void MovieHandoffProtectsOneSelectedFileAndReleasesItAfterUse()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "This check exercises Windows sharing during a movie handoff.");
+        DirectoryInfo temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            string movie = Path.Combine(temp.FullName, "test.avi");
+            string other = Path.Combine(temp.FullName, "other.avi");
+            File.WriteAllBytes(movie, [120, 0]);
+            File.WriteAllBytes(other, [120, 0]);
+            Ff7MovieMetadataCache cache = new("", (_, path) => new(320, 224, 15, 8, File.ReadAllBytes(path)[0]));
+            MovieInformation information;
+            using (MovieFileRead selected = new(movie))
+            {
+                information = cache.Read(1, 0, selected);
+                selected.Validate(movie, information.SourceVersion!);
+                Assert.Throws<IOException>(() => selected.Validate(other, information.SourceVersion!));
+                Assert.Throws<IOException>(() => File.WriteAllBytes(movie, [121, 0]));
+                Assert.Equal(120, information.FrameCount);
+            }
+            DateTime stamp = File.GetLastWriteTimeUtc(movie);
+            File.WriteAllBytes(movie, [121, 0]);
+            File.SetLastWriteTimeUtc(movie, stamp);
+            Assert.Throws<IOException>(() => information.SourceVersion!.Validate());
+            Assert.Equal(121, cache.Read(1, 0, movie).FrameCount);
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
 }

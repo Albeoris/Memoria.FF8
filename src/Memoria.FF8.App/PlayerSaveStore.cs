@@ -403,7 +403,8 @@ internal sealed partial class PlayerSaveStore
             {
                 entry = new PlayerSaveEntry(slot, label, savedAt, "Unavailable: " + exception.Message, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = exception.Message, SavedAtUtc = savedAtUtc, SavedLocalAt = summary?.SavedLocalAt };
             }
-            if (source is not null && revision is { UsesContentHash: true } && VerifiedFileRevision.Capture(source) != revision)
+            // The Windows read handle denies writes and replacement for the entire summary read.
+            if (!OperatingSystem.IsWindows() && source is not null && VerifiedFileRevision.Capture(source) != revision)
             {
                 throw new IOException("The save changed while reading its menu details. Refresh the list.");
             }

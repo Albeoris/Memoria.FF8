@@ -29,11 +29,31 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
     private readonly Task videoTask;
     private readonly Task audioTask;
     private int disposed;
+    private FileStream? selectedRead;
+    private int pendingInputOpens = 2;
 
     public FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds = 0, MovieInformation? information = null)
+        : this(toolsDirectory, moviePath, startSeconds, information, null)
+    {
+    }
+
+    internal FfmpegMovieDecoder(string toolsDirectory, string moviePath, double startSeconds, MovieInformation? information, MovieFileRead? selected)
     {
         Information = information ?? Probe(toolsDirectory, moviePath);
-        Information.SourceVersion?.Validate();
+        using MovieFileRead? temporarySelection = OperatingSystem.IsWindows() && selected is null && Information.SourceVersion?.IsVerified == true ? new(moviePath) : null;
+        selected ??= temporarySelection;
+        if (selected is not null)
+        {
+            if (Information.SourceVersion is not { IsVerified: true } version)
+            {
+                throw new InvalidOperationException("A selected movie requires its verified presentation revision.");
+            }
+            selected.Validate(moviePath, version);
+        }
+        else
+        {
+            Information.SourceVersion?.Validate();
+        }
         StartSeconds = startSeconds;
         // The channel, producer, and current presentation can each own buffers.
         frameBuffers = new(checked(Information.Width * Information.Height * 4), QueuedFrames + 2);
@@ -51,8 +71,23 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             cancellation.Dispose();
             throw;
         }
-        videoTask = Task.Run(ReadVideo);
-        audioTask = Task.Run(ReadAudio);
+        selectedRead = selected?.MoveHandleToDecoder();
+        try
+        {
+            videoTask = Task.Run(ReadVideo);
+            audioTask = Task.Run(ReadAudio);
+        }
+        catch
+        {
+            ReleaseSelectedRead();
+            cancellation.Cancel();
+            Stop(video);
+            Stop(audio);
+            video.Dispose();
+            audio.Dispose();
+            cancellation.Dispose();
+            throw;
+        }
     }
 
     public MovieInformation Information { get; }
@@ -184,6 +219,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
 
     private async Task ReadVideo()
     {
+        bool confirmingInput = Volatile.Read(ref selectedRead) is not null;
         try
         {
             long index = 0;
@@ -197,6 +233,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     {
                         break;
                     }
+                    ConfirmInputOpen(ref confirmingInput);
                     await frames.Writer.WriteAsync(frame, cancellation.Token).ConfigureAwait(false);
                     frame = null;
                 }
@@ -219,12 +256,14 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
         finally
         {
+            ConfirmInputOpen(ref confirmingInput);
             frames.Writer.TryComplete();
         }
     }
 
     private async Task ReadAudio()
     {
+        bool confirmingInput = Volatile.Read(ref selectedRead) is not null;
         try
         {
             while (!cancellation.IsCancellationRequested)
@@ -238,6 +277,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
                     {
                         break;
                     }
+                    ConfirmInputOpen(ref confirmingInput);
                     count += read;
                 }
                 if (count == 0)
@@ -256,9 +296,24 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
         }
         finally
         {
+            ConfirmInputOpen(ref confirmingInput);
             samples.Writer.TryComplete();
         }
     }
+
+    private void ConfirmInputOpen(ref bool pending)
+    {
+        if (pending)
+        {
+            pending = false;
+            if (Interlocked.Decrement(ref pendingInputOpens) == 0)
+            {
+                ReleaseSelectedRead();
+            }
+        }
+    }
+
+    private void ReleaseSelectedRead() => Interlocked.Exchange(ref selectedRead, null)?.Dispose();
 
     private static async Task<bool> ReadFull(Stream stream, byte[] buffer, CancellationToken token)
     {
@@ -306,6 +361,7 @@ public sealed partial class FfmpegMovieDecoder : IDisposable
             return;
         }
         cancellation.Cancel();
+        ReleaseSelectedRead();
         Stop(video);
         Stop(audio);
         Task workers = Task.WhenAll(videoTask, audioTask);

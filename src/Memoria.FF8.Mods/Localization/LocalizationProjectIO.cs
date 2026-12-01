@@ -554,12 +554,11 @@ public static partial class LocalizationProjectIO
                 {
                     throw new IOException("Localization file changed during snapshot capture.");
                 }
-                VerifiedFileRevision? capturedContent = metadata is null || permitsWrites ? VerifiedFileRevision.FromCopiedContent(bytes, modified) : null;
-                if (permitsWrites && capturedContent != VerifiedFileRevision.CaptureContent(stream))
+                version = VerifiedFileRevision.FromCopiedContent(bytes, modified, metadata);
+                if (permitsWrites && version != VerifiedFileRevision.Capture(stream))
                 {
                     throw new IOException("Localization file changed while copying its snapshot.");
                 }
-                version = metadata ?? capturedContent!;
                 verifiedWithRevision = inputs?.VerifyRead(path, version) == true;
                 if (!verifiedWithRevision && LocalizationInputRevision.ReadFile(path) != version)
                 {

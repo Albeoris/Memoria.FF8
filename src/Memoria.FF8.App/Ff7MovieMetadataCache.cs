@@ -11,7 +11,13 @@ internal sealed class Ff7MovieMetadataCache(string toolsDirectory, Func<string, 
 
     internal MovieInformation Read(byte disc, int id, string path)
     {
-        MovieFileVersion revision = MovieFileVersion.CaptureVerifiedFile(path);
+        using MovieFileRead selected = new(path);
+        return Read(disc, id, selected);
+    }
+
+    internal MovieInformation Read(byte disc, int id, MovieFileRead selected)
+    {
+        MovieFileVersion revision = selected.Version;
         LinkedListNode<Entry>? current = recent.First;
         while (current is not null)
         {
@@ -29,7 +35,7 @@ internal sealed class Ff7MovieMetadataCache(string toolsDirectory, Func<string, 
             current = current.Next;
         }
         MovieInformation information = read(toolsDirectory, revision.Path);
-        revision.Validate();
+        selected.Validate(revision.Path, revision);
         information = information with { SourceVersion = revision };
         recent.AddFirst(new Entry(disc, id, revision, information));
         if (recent.Count > Capacity)

@@ -6,6 +6,7 @@ namespace Memoria.FF8.Media;
 public sealed record MovieFileVersion(string Path, long Length, long ModifiedTicks)
 {
     private VerifiedFileRevision? Revision { get; init; }
+    internal bool IsVerified => Revision is not null;
 
     public static MovieFileVersion? Capture(string source)
     {
@@ -30,10 +31,14 @@ public sealed record MovieFileVersion(string Path, long Length, long ModifiedTic
 
     internal static MovieFileVersion CaptureVerifiedFile(string path)
     {
-        string fullPath = System.IO.Path.GetFullPath(path);
-        using FileStream stream = File.OpenRead(fullPath);
+        using FileStream stream = File.OpenRead(System.IO.Path.GetFullPath(path));
+        return CaptureVerifiedFile(stream);
+    }
+
+    internal static MovieFileVersion CaptureVerifiedFile(FileStream stream)
+    {
         VerifiedFileRevision revision = VerifiedFileRevision.Capture(stream);
-        return new(fullPath, revision.Length, revision.ModifiedTicks) { Revision = revision };
+        return new(stream.Name, revision.Length, revision.ModifiedTicks) { Revision = revision };
     }
 
     public void Validate()
@@ -53,8 +58,48 @@ public sealed record MovieFileVersion(string Path, long Length, long ModifiedTic
         }
     }
 
-    private static IOException Changed()
+    internal static IOException Changed()
     {
         return new IOException("The movie source changed after its presentation metadata was prepared. Prepare the movie again before decoding.");
     }
+}
+
+/// <summary>Protects the exact file selected for one synchronous movie preparation and decoder handoff.</summary>
+internal sealed class MovieFileRead : IDisposable
+{
+    private FileStream? stream;
+
+    internal MovieFileRead(string path)
+    {
+        stream = File.OpenRead(System.IO.Path.GetFullPath(path));
+        try
+        {
+            Version = MovieFileVersion.CaptureVerifiedFile(stream);
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    internal MovieFileVersion Version { get; }
+
+    internal void Validate(string path, MovieFileVersion version)
+    {
+        ObjectDisposedException.ThrowIf(stream is null, this);
+        if (!string.Equals(System.IO.Path.GetFullPath(path), Version.Path, StringComparison.Ordinal) || version != Version)
+        {
+            throw MovieFileVersion.Changed();
+        }
+        // Windows FileShare.Read excludes writers and replacement throughout this scope.
+        if (!OperatingSystem.IsWindows())
+        {
+            version.Validate();
+        }
+    }
+
+    internal FileStream? MoveHandleToDecoder() => OperatingSystem.IsWindows() ? Interlocked.Exchange(ref stream, null) : null;
+
+    public void Dispose() => Interlocked.Exchange(ref stream, null)?.Dispose();
 }

@@ -30,21 +30,29 @@ internal sealed class MoviePresentation : IDisposable
     private bool disposed;
     private int decodedMediaFrame = -1;
 
-    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null)
+    public MoviePresentation(GraphicsDevice device, PcmAudioOutput audioOutput, string toolsDirectory, string path, double startSeconds, MovieInformation? information = null, bool audioEnabled = true, MovieInformation? nativeInformation = null, MovieSubtitleTrack? subtitles = null, MovieFileRead? selectedFile = null)
     {
         this.device = device;
         this.audioOutput = audioOutput;
         this.audioEnabled = audioEnabled;
-        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information);
-        sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null);
-        this.nativeInformation = nativeInformation ?? (decoder.Information.FrameCount > 0 ? decoder.Information : null);
-        if (this.nativeInformation is not null)
+        decoder = new FfmpegMovieDecoder(toolsDirectory, path, startSeconds, information, selectedFile);
+        try
         {
-            nativeTimeline = new MovieFrameTimeline(this.nativeInformation, MovieFrameTimeline.FrameAt(startSeconds, this.nativeInformation));
+            sound = new MoviePcmPlayback(() => decoder.TryGetAudio(out byte[]? buffer) ? buffer : null);
+            this.nativeInformation = nativeInformation ?? (decoder.Information.FrameCount > 0 ? decoder.Information : null);
+            if (this.nativeInformation is not null)
+            {
+                nativeTimeline = new MovieFrameTimeline(this.nativeInformation, MovieFrameTimeline.FrameAt(startSeconds, this.nativeInformation));
+            }
+            if (subtitles is not null)
+            {
+                subtitleRenderer = new MovieSubtitleRenderer(device, subtitles);
+            }
         }
-        if (subtitles is not null)
+        catch
         {
-            subtitleRenderer = new MovieSubtitleRenderer(device, subtitles);
+            decoder.Dispose();
+            throw;
         }
     }
 
