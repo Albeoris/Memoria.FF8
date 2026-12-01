@@ -75,9 +75,13 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
     };
     public bool SlotsChoosing => mixedProcessActive && mixedSlots is not null && !mixedSlotsAccepted;
     public IReadOnlyList<BattleNativeDuelChoice> DuelProcessChoices => mixedDuel is { Phase: BattleNativeDuelPhase.Ready } duel ? NativeBattleDuelRules.Choices(kit.Limit, duel.MoveSetId, originLimitProgress!.DuelFlags, assets.NativeActions) : [];
-    private bool IsProcessInvocation(ushort ability) => ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.NativeAction is null && choice.Command is 11 or 14 or 16 or 19);
+    private bool IsProcessInvocation(ushort ability)
+    {
+        return (ability >> 8) is 11 or 14 or 16 or 19 &&
+            ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.NativeAction is null && choice.Command is 11 or 14 or 16 or 19);
+    }
 
-    public bool StartsLimitSelectionWithoutTarget(ushort ability) => IsProcessInvocation(ability) && ProcessAbilities(ReadNativeAbilities()).Any(choice => choice.Key == ability && choice.Command is 16 or 19);
+    public bool StartsLimitSelectionWithoutTarget(ushort ability) => (ability >> 8) is 16 or 19 && IsProcessInvocation(ability);
 
     private bool ProcessInvocationTargetIsLegal(ushort ability, int target) => !StartsLimitSelectionWithoutTarget(ability) || target == ActorSlot;
 
@@ -102,8 +106,14 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestProcess
 
     private IReadOnlyList<CrossoverGuestAbility> ProcessAbilities(IReadOnlyList<CrossoverGuestAbility> original)
     {
+        bool processChoices = limitSelection is { Crisis: > 0 } && kit.Limit.Command is 14 or 19;
+        if (!processChoices && processAction is null)
+        {
+            return original;
+        }
+
         List<CrossoverGuestAbility> result = original.ToList();
-        if (limitSelection is { Crisis: > 0 } selection && kit.Limit.Command == 14)
+        if (limitSelection is { Crisis: > 0 } && kit.Limit.Command == 14)
         {
             result.RemoveAll(choice => choice.Command == 14);
             foreach (BattleNativeAction shot in assets.NativeActions.Where(action => action.Command == 14 && action.ActionId < 8))

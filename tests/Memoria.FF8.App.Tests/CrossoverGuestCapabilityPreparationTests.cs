@@ -147,6 +147,10 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
         provider.EnableCapabilityPreparation(work);
         Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Ff7BattleGuestAbility menuFire = Assert.Single(provider.Abilities, option => option.Command == Ff7BattleCommand.Magic && option.Ability == fire);
+        Assert.True(menuFire.CapabilityPending);
+        Assert.Equal(menuFire, provider.ReadAbility(Ff7BattleCommand.Magic, fire));
+        Assert.Null(provider.ReadAbility(Ff7BattleCommand.Item, fire));
         Assert.False(host.Submit(0, Ff7BattleCommand.Magic, fire, mask));
         int stock = fixture.Stock(fire);
         Assert.True(host.TrySubmitConfirmedGuestMagic(0, fire, mask, false, out string? refusal), refusal);

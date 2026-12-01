@@ -134,17 +134,36 @@ internal sealed partial class CrossoverGuestHostActions
 
     public IReadOnlyList<Ff7BattleGuestAbility> ReadAutoPlayAbilities() => ReadAbilities(autoPlay: true);
 
-    public Ff7BattleGuestAbility? ReadAbility(Ff7BattleCommand command, ushort ability) => ReadAbilities(autoPlay: false, command, ability).SingleOrDefault(choice => choice.Command == command && choice.Ability == ability);
+    public Ff7BattleGuestAbility? ReadAbility(Ff7BattleCommand command, ushort ability)
+    {
+        Ff7BattleGuestAbility? result = null;
+        IReadOnlyList<CrossoverGuestAbility> choices = ReadOriginAbilities();
+        for (int index = 0; index < choices.Count; index++)
+        {
+            CrossoverGuestAbility choice = choices[index];
+            if (command == Ff7BattleCommand.Magic ? choice.Key != ability : command != Ff7BattleCommand.Limit || ability != 0 || choice.Command != 5 || choice.NativeAction is not null)
+            {
+                continue;
+            }
 
-    private IReadOnlyList<Ff7BattleGuestAbility> ReadAbilities(bool autoPlay, Ff7BattleCommand? command = null, ushort ability = 0)
+            Ff7BattleGuestAbility projected = ProjectAbility(choice);
+            if (projected.Command == command && projected.Ability == ability)
+            {
+                if (result is not null)
+                {
+                    throw new InvalidOperationException("The selected source ability has multiple command rows.");
+                }
+                result = projected;
+            }
+        }
+        return result;
+    }
+
+    private IReadOnlyList<Ff7BattleGuestAbility> ReadAbilities(bool autoPlay)
     {
         List<Ff7BattleGuestAbility> result = [];
         foreach (CrossoverGuestAbility choice in ReadOriginAbilities())
         {
-            if (command is Ff7BattleCommand selectedCommand && (selectedCommand == Ff7BattleCommand.Magic ? choice.Key != ability : selectedCommand != Ff7BattleCommand.Limit || ability != 0 || choice.Command != 5 || choice.NativeAction is not null))
-            {
-                continue;
-            }
             if (autoPlay && !(choice.Command == 5 && choice.NativeAction is null && LimitReady))
             {
                 if (IsProcessInvocation(choice.Key) || HandlesOperation(choice.Key) || choice.RuleUnsupportedReason is not null || choice.NativeAction is not { } action)
@@ -162,64 +181,67 @@ internal sealed partial class CrossoverGuestHostActions
                     continue;
                 }
             }
-            if (IsProcessInvocation(choice.Key))
-            {
-                result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, StartsLimitSelectionWithoutTarget(choice.Key) ? (byte)0x10 : (byte)0x12, 1, ProcessInvocationUnsupportedReason(choice)) { Category = choice.Category, RequiresMagic = false });
-                continue;
-            }
-            if (ProcessActive && processAction is { } activeProcess && ProcessKey(activeProcess) == choice.Key)
-            {
-                byte processFlags = activeProcess.TargetFlags.GetValueOrDefault();
-                result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, CrossoverBattleAbilityRules.HostTargetFlags(processFlags), 1) { Category = "Limit", RequiresMagic = false, AllTargets = (processFlags & 0x30) == 0x20 });
-                continue;
-            }
-            if (HandlesOperation(choice.Key))
-            {
-                bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
-                result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, available ? null : "No compatible enemy is available.") { Category = choice.Category, RequiresMagic = true });
-                continue;
-            }
-            if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
-            {
-                result.Add(new(Ff7BattleCommand.Limit, 0, choice.Name, 0x12) { Category = choice.Category, RequiresMagic = false });
-                continue;
-            }
-            byte flags = choice.NativeAction?.TargetFlags ?? 0;
-            string? reason = choice.RuleUnsupportedReason ?? (choice.NativeAction is { } original ? CrossoverBattleAbilityRules.UnsupportedReason(original) ?? TargetingUnsupportedReason(original) : "This ability requires its native command selection process.");
-            bool pending = false;
-            if (reason is null)
-            {
-                string? lastReason = null;
-                bool supported = false;
-                foreach (var target in host.Actors.Where(actor => AbilityTargetIsLegal(flags, actor.Actor, host.GetOriginSavedStatuses(actor.Actor.Slot))))
-                {
-                    int slot = target.Actor.Slot;
-                    if (!CanSelectTarget(flags, slot))
-                    {
-                        continue;
-                    }
-                    string? capability = AbilityUnsupportedReason(choice, slot);
-                    if (capability is null)
-                    {
-                        supported = true;
-                        break;
-                    }
-                    if (capability == CapabilityPreparing)
-                    {
-                        pending = true;
-                    }
-                    else
-                    {
-                        lastReason = capability;
-                    }
-                }
-                pending &= !supported;
-                reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
-            }
-            byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
-            result.Add(new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending });
+            result.Add(ProjectAbility(choice));
         }
         return result;
+    }
+
+    private Ff7BattleGuestAbility ProjectAbility(CrossoverGuestAbility choice)
+    {
+        if (IsProcessInvocation(choice.Key))
+        {
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, StartsLimitSelectionWithoutTarget(choice.Key) ? (byte)0x10 : (byte)0x12, 1, ProcessInvocationUnsupportedReason(choice)) { Category = choice.Category, RequiresMagic = false };
+        }
+        if (ProcessActive && processAction is { } activeProcess && ProcessKey(activeProcess) == choice.Key)
+        {
+            byte processFlags = activeProcess.TargetFlags.GetValueOrDefault();
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, CrossoverBattleAbilityRules.HostTargetFlags(processFlags), 1) { Category = "Limit", RequiresMagic = false, AllTargets = (processFlags & 0x30) == 0x20 };
+        }
+        if (HandlesOperation(choice.Key))
+        {
+            bool available = host.Actors.Any(actor => actor.Actor.Slot >= 4 && actor.Actor.HitPoints > 0 && OperationAvailable(choice.Key, actor.Actor.Slot));
+            return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, 0x12, choice.Stock, available ? null : "No compatible enemy is available.") { Category = choice.Category, RequiresMagic = true };
+        }
+        if (choice.Command == 5 && choice.NativeAction is null && LimitReady)
+        {
+            return new(Ff7BattleCommand.Limit, 0, choice.Name, 0x12) { Category = choice.Category, RequiresMagic = false };
+        }
+        byte flags = choice.NativeAction?.TargetFlags ?? 0;
+        string? reason = choice.RuleUnsupportedReason ?? (choice.NativeAction is { } original ? CrossoverBattleAbilityRules.UnsupportedReason(original) ?? TargetingUnsupportedReason(original) : "This ability requires its native command selection process.");
+        bool pending = false;
+        if (reason is null)
+        {
+            string? lastReason = null;
+            bool supported = false;
+            IReadOnlyList<Ff7BattleActorState> targets = host.Actors;
+            for (int index = 0; index < targets.Count; index++)
+            {
+                Ff7BattleActorState target = targets[index];
+                int slot = target.Actor.Slot;
+                if (!AbilityTargetIsLegal(flags, target.Actor, host.GetOriginSavedStatuses(slot)) || TargetSelectionUnsupportedReason(flags, target) is not null)
+                {
+                    continue;
+                }
+                string? capability = AbilityUnsupportedReason(choice, slot);
+                if (capability is null)
+                {
+                    supported = true;
+                    break;
+                }
+                if (capability == CapabilityPreparing)
+                {
+                    pending = true;
+                }
+                else
+                {
+                    lastReason = capability;
+                }
+            }
+            pending &= !supported;
+            reason = supported || pending ? null : lastReason ?? "No valid target is available for this ability.";
+        }
+        byte hostFlags = CrossoverBattleAbilityRules.HostTargetFlags(flags);
+        return new(Ff7BattleCommand.Magic, choice.Key, choice.Name, hostFlags, choice.Stock, reason) { Category = choice.Category, RequiresMagic = choice.Command is 2 or 15 or 254 || IsDrawCast(choice.Key), CanTargetDead = (flags & 1) != 0, AllTargets = (flags & 0x30) == 0x20, CapabilityPending = pending };
     }
 
     public string? TargetUnsupportedReason(Ff7BattleCommand command, ushort ability, Ff7BattleGuestAttackTarget target)
@@ -289,10 +311,25 @@ internal sealed partial class CrossoverGuestHostActions
 
     private string? TargetSelectionUnsupportedReason(byte flags, int target)
     {
-        if (target is < 0 or 3 or > 9 || host.Actors.SingleOrDefault(actor => actor.Actor.Slot == target) is not { } selected)
+        Ff7BattleActorState? selected = null;
+        if (target is >= 0 and not 3 and <= 9)
         {
-            return "The selected actor is not present.";
+            IReadOnlyList<Ff7BattleActorState> actors = host.Actors;
+            for (int index = 0; index < actors.Count; index++)
+            {
+                if (actors[index].Actor.Slot == target)
+                {
+                    selected = actors[index];
+                    break;
+                }
+            }
         }
+        return selected is null ? "The selected actor is not present." : TargetSelectionUnsupportedReason(flags, selected);
+    }
+
+    private string? TargetSelectionUnsupportedReason(byte flags, Ff7BattleActorState selected)
+    {
+        int target = selected.Actor.Slot;
         bool revive = (flags & 1) != 0;
         bool knockedOut = selected.Actor.HitPoints == 0 || (selected.Actor.Statuses & 1) != 0;
         bool zombie = Ff7OriginSavedStatusRules.IsZombie(host.GetOriginSavedStatuses(target));
