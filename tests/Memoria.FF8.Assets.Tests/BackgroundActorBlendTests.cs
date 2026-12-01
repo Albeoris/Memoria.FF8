@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Map;
@@ -52,6 +53,29 @@ public sealed class BackgroundActorBlendTests
         Assert.Equal(default, decoded[0, 0]);
         Assert.Equal(new Rgba32(255, 0, 0, 128), decoded[1, 0]);
         Assert.Equal(new Rgba32(255, 0, 0), decoded[2, 0]);
+    }
+
+    [Theory]
+    [InlineData(MimFile.HeaderSize, MimFile.AtlasStride)]
+    [InlineData(0, MimFile.AlternateAtlasStride)]
+    public void DirectColorTilesReadLittleEndianWordsAtThePageAndPixelOffsets(int headerSize, int stride)
+    {
+        MapTile tile = new() { PackedTexture = 0x13, Unknown = 1, SourceX = 32, SourceY = 16, PaletteId = 4 };
+        ushort[] palettes = Enumerable.Repeat((ushort)0x7FFF, MimFile.PaletteCount * MimFile.ColorsPerPalette).ToArray();
+        byte[] atlas = new byte[stride * MimFile.AtlasHeight];
+        int offset = 3 * 128 + 16 * stride + 32 * sizeof(ushort);
+        BinaryPrimitives.WriteUInt16LittleEndian(atlas.AsSpan(offset), 0x001F);
+        BinaryPrimitives.WriteUInt16LittleEndian(atlas.AsSpan(offset + 2), 0x83E0);
+        BinaryPrimitives.WriteUInt16LittleEndian(atlas.AsSpan(offset + stride), 0x7C00);
+
+        MimFile mim = new(new byte[headerSize], palettes, atlas);
+        PixelImage decoded = FieldBackgroundTileDecoder.Decode(mim, tile);
+
+        Assert.Equal(new Rgba32(255, 0, 0), decoded[0, 0]);
+        Assert.Equal(new Rgba32(0, 255, 0, 128), decoded[1, 0]);
+        Assert.Equal(default, decoded[2, 0]);
+        Assert.Equal(new Rgba32(0, 0, 255), decoded[0, 1]);
+        Assert.Null(FieldBackgroundTileDecoder.IndexedSource(mim, tile));
     }
 
     private static PixelImage Solid(Rgba32 color)

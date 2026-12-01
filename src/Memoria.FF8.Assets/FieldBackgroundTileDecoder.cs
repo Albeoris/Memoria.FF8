@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Map;
 using Albeoris.Games.FF8.Imaging.Mim;
@@ -12,7 +13,7 @@ public static class FieldBackgroundTileDecoder
     public static FieldBackgroundIndexedSource? IndexedSource(MimFile mim, MapTile tile)
     {
         int texturePage = tile.PackedTexture | tile.Unknown << 8;
-        int depth = texturePage >> 7 & 3;
+        int depth = TextureDepth(tile);
         if (depth > 1)
         {
             return null;
@@ -54,7 +55,7 @@ public static class FieldBackgroundTileDecoder
     {
         foreach (MapTile tile in tiles)
         {
-            int depth = ((tile.PackedTexture | tile.Unknown << 8) >> 7) & 3;
+            int depth = TextureDepth(tile);
             if (depth == 3 || tile.SourceX % MimFile.TileSize != 0 || tile.SourceY % MimFile.TileSize != 0 || tile.SourceX + MimFile.TileSize > (256 >> depth))
             {
                 return false;
@@ -79,7 +80,7 @@ public static class FieldBackgroundTileDecoder
         for (int index = 0; index < tiles.Count; index++)
         {
             MapTile tile = tiles[index];
-            int depth = ((tile.PackedTexture | tile.Unknown << 8) >> 7) & 3;
+            int depth = TextureDepth(tile);
             var identity = (tile.TextureId, tile.SourceX / MimFile.TileSize, tile.SourceY / MimFile.TileSize, depth, depth == 2 ? 0 : tile.PaletteId);
             if (!first.TryGetValue(identity, out int slot))
             {
@@ -104,9 +105,18 @@ public static class FieldBackgroundTileDecoder
         };
     }
 
+    internal static TextureSourceRegion SourceRegion(MapTile tile)
+    {
+        return new(tile.TextureId * 64, 256, BitsPerPixel(tile));
+    }
+
+    private static int TextureDepth(MapTile tile) => ((tile.PackedTexture | tile.Unknown << 8) >> 7) & 3;
+
+    private static int BitsPerPixel(MapTile tile) => TextureDepth(tile) == 2 ? 16 : tile.Uses8BitIndices ? 8 : 4;
+
     private static TextureStpPalette ClassifyStpPalette(MimFile mim, MapTile tile)
     {
-        if (((tile.PackedTexture >> 5) & 3) == 0 || tile.BlendMode is MapBlendMode.None or MapBlendMode.Subtract)
+        if (TextureDepth(tile) == 2 || ((tile.PackedTexture >> 5) & 3) == 0 || tile.BlendMode is MapBlendMode.None or MapBlendMode.Subtract)
         {
             return TextureStpPalette.None;
         }
@@ -121,9 +131,10 @@ public static class FieldBackgroundTileDecoder
     public static PixelImage Decode(MimFile mim, MapTile tile)
     {
         PixelImage image = new(MimFile.TileSize, MimFile.TileSize);
+        int bitsPerPixel = BitsPerPixel(tile);
         int pageOffset = checked(tile.TextureId * 128);
-        int sourceX = tile.Uses8BitIndices ? tile.SourceX : tile.SourceX / 2;
-        int sourceWidth = tile.Uses8BitIndices ? MimFile.TileSize : MimFile.TileSize / 2;
+        int sourceX = tile.SourceX * bitsPerPixel / 8;
+        int sourceWidth = MimFile.TileSize * bitsPerPixel / 8;
         for (int y = 0; y < MimFile.TileSize; y++)
         {
             int source = checked(pageOffset + (tile.SourceY + y) * mim.TextureStride + sourceX);
@@ -131,11 +142,22 @@ public static class FieldBackgroundTileDecoder
             {
                 throw new InvalidDataException("Original MAP tile addresses outside its MIM atlas.");
             }
-            for (int x = 0; x < MimFile.TileSize; x++)
+            if (bitsPerPixel == 16)
             {
-                byte packed = mim.TextureData[source + (tile.Uses8BitIndices ? x : x / 2)];
-                int index = tile.Uses8BitIndices ? packed : packed >> (4 * (x & 1)) & 15;
-                image[x, y] = mim.GetColor(tile.PaletteId, index);
+                for (int x = 0; x < MimFile.TileSize; x++)
+                {
+                    ushort word = BinaryPrimitives.ReadUInt16LittleEndian(mim.TextureData.AsSpan(source + x * sizeof(ushort)));
+                    image[x, y] = Rgba32.FromPsxBgr555(word);
+                }
+            }
+            else
+            {
+                for (int x = 0; x < MimFile.TileSize; x++)
+                {
+                    byte packed = mim.TextureData[source + x * bitsPerPixel / 8];
+                    int index = bitsPerPixel == 8 ? packed : packed >> (4 * (x & 1)) & 15;
+                    image[x, y] = mim.GetColor(tile.PaletteId, index);
+                }
             }
         }
         return image;

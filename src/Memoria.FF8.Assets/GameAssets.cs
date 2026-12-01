@@ -237,7 +237,7 @@ public sealed partial class GameAssets : IDisposable
             BackgroundTile tile = tiles[index];
             ResourceKey owner = new($"field/{name}/{name}.mim");
             MapTile original = map.Tiles[index];
-            TextureSourceRegion region = new(original.TextureId * 64, 256, original.Uses8BitIndices ? 8 : 4, 256, 256);
+            TextureSourceRegion region = FieldBackgroundTileDecoder.SourceRegion(original);
             tiles[index] = tile with { IndexedSource = FieldBackgroundTileDecoder.IndexedSource(mim, original), Texture = textures.Register(new TextureKey(owner, $"tile/{index}", original.PaletteId), tile.Image, "classic-field-tile", region, nativeAlias: FieldBackgroundTileDecoder.Address(owner, original, mim), nativeSheet: backgroundAtlas[index]) };
         }
         byte[] one = Read(archivePath, "chara.one");
