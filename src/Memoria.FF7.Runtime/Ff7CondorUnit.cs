@@ -6,7 +6,7 @@ public sealed record Ff7CondorUnitState(int Slot, byte Type, short X, short Y, b
 
 internal static class Ff7CondorUnit
 {
-    internal static Ff7CondorUnitState Spawn(Ff7CondorResources resources, Ff7CondorEnemyWave row, int slot, ushort tint)
+    internal static Ff7CondorUnitState Spawn(Ff7CondorResources resources, ReadOnlySpan<Ff7CondorGeometry.TerrainCell> terrain, Ff7CondorEnemyWave row, int slot, ushort tint)
     {
         Ff7CondorUnitType type = resources.ReadUnitType(row.RowType);
         if (row.RowType is < 16 or > 19 || row.Extra > 3 || type.Behavior != 7 || type.Interval == 0 || slot is < 20 or >= 40)
@@ -21,37 +21,35 @@ internal static class Ff7CondorUnit
         {
             unit = NextWaypoint(resources, unit);
         }
-        return unit with { Cell = FindCell(resources, unit) };
+        return unit with { Cell = FindCell(terrain, unit.X, unit.Y, unit.Cell) };
     }
 
-    internal static Ff7CondorUnitState Advance(Ff7CondorResources resources, Ff7CondorUnitState unit)
+    internal static Ff7CondorUnitState Advance(Ff7CondorResources resources, ReadOnlySpan<Ff7CondorGeometry.TerrainCell> terrain, Ff7CondorUnitState unit)
     {
         ushort timer = unchecked((ushort)(unit.Timer - 2));
         if (timer != 0 && timer < 0xFF00)
         {
             return unit with { Timer = timer };
         }
-        unit = unit with { Timer = unit.Interval, State = 1 };
         if ((unit.TargetX != 0 || unit.TargetY != 0) && (unit.VelocityX != 0 || unit.VelocityY != 0))
         {
             (short x, byte fractionX) = Ff7CondorGeometry.Integrate(unit.X, unit.FractionX, unit.VelocityX);
             (short y, byte fractionY) = Ff7CondorGeometry.Integrate(unit.Y, unit.FractionY, unit.VelocityY);
-            unit = unit with { X = x, Y = y, FractionX = fractionX, FractionY = fractionY };
-            int cell = FindCell(resources, unit);
+            int cell = FindCell(terrain, x, y, unit.Cell);
             if (cell < 0)
             {
                 throw new NotSupportedException("The FFVII Condor unit left its admitted native terrain cells.");
             }
-            unit = unit with { Cell = cell };
-            short vx = unit.X == unit.TargetX ? (short)0 : unit.VelocityX;
-            short vy = unit.Y == unit.TargetY ? (short)0 : unit.VelocityY;
-            unit = unit with { VelocityX = vx, VelocityY = vy };
+            short vx = x == unit.TargetX ? (short)0 : unit.VelocityX;
+            short vy = y == unit.TargetY ? (short)0 : unit.VelocityY;
+            unit = unit with { Timer = unit.Interval, State = 1, X = x, Y = y, FractionX = fractionX, FractionY = fractionY, Cell = cell, VelocityX = vx, VelocityY = vy };
             if (vx == 0 && vy == 0)
             {
                 unit = NextWaypoint(resources, unit with { TargetX = 0, TargetY = 0 });
             }
+            return unit;
         }
-        return unit;
+        return unit with { Timer = unit.Interval, State = 1 };
     }
 
     internal static bool ReachedShed(Ff7CondorUnitState unit)
@@ -77,17 +75,17 @@ internal static class Ff7CondorUnit
         return unit with { TargetX = x, TargetY = y, VelocityX = vx, VelocityY = vy, FractionX = 0, FractionY = 0, PathIndex = unit.PathIndex + 1 };
     }
 
-    private static int FindCell(Ff7CondorResources resources, Ff7CondorUnitState unit)
+    private static int FindCell(ReadOnlySpan<Ff7CondorGeometry.TerrainCell> terrain, short unitX, short unitY, int previousCell)
     {
-        short x = unchecked((short)(unit.X - 256));
-        short y = unchecked((short)(unit.Y - 512));
-        if ((uint)unit.Cell < resources.TerrainCells.Count && Ff7CondorGeometry.Contains(resources.TerrainCells[unit.Cell].Span, x, y))
+        short x = unchecked((short)(unitX - 256));
+        short y = unchecked((short)(unitY - 512));
+        if ((uint)previousCell < terrain.Length && terrain[previousCell].Contains(x, y))
         {
-            return unit.Cell;
+            return previousCell;
         }
-        for (int index = 0; index < resources.TerrainCells.Count; index++)
+        for (int index = 0; index < terrain.Length; index++)
         {
-            if (Ff7CondorGeometry.Contains(resources.TerrainCells[index].Span, x, y))
+            if (terrain[index].Contains(x, y))
             {
                 return index;
             }

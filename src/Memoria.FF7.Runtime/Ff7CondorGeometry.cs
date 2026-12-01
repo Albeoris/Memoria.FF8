@@ -27,37 +27,40 @@ internal static class Ff7CondorGeometry
         };
     }
 
-    internal static bool Contains(ReadOnlySpan<byte> cell, short x, short y)
+    internal static bool Contains(ReadOnlySpan<byte> cell, short x, short y) => ReadCell(cell).Contains(x, y);
+
+    internal static TerrainCell ReadCell(ReadOnlySpan<byte> cell)
     {
         if (cell.Length != 0x4C)
         {
             throw new InvalidDataException("The FFVII Condor terrain cell is truncated.");
         }
-
-        int px = unchecked((short)(x + 0x4000));
-        int py = unchecked((short)(y + 0x4000));
-        if (px < Word(cell, 0x40) || px > Word(cell, 0x42) || py < Word(cell, 0x44) || py > Word(cell, 0x46))
-        {
-            return false;
-        }
-        int first = Angle(cell, 0x28, x, y);
-        int firstEdge = Angle(cell, 0x28, Word(cell, 0x30), Word(cell, 0x32));
-        int secondEdge = Angle(cell, 0x28, Word(cell, 0x38), Word(cell, 0x3A)) + 8;
-        if (Outside(first, firstEdge, secondEdge))
-        {
-            return false;
-        }
-        return !Outside(Angle(cell, 0x30, x, y), Angle(cell, 0x30, Word(cell, 0x38), Word(cell, 0x3A)), Angle(cell, 0x30, Word(cell, 0x28), Word(cell, 0x2A)));
+        short ax = Word(cell, 0x28);
+        short ay = Word(cell, 0x2A);
+        short bx = Word(cell, 0x30);
+        short by = Word(cell, 0x32);
+        short cx = Word(cell, 0x38);
+        short cy = Word(cell, 0x3A);
+        return new(Word(cell, 0x40), Word(cell, 0x42), Word(cell, 0x44), Word(cell, 0x46), ax, ay, bx, by, Angle(ax, ay, bx, by), Angle(ax, ay, cx, cy) + 8, Angle(bx, by, cx, cy), Angle(bx, by, ax, ay));
     }
 
-    private static short Word(ReadOnlySpan<byte> cell, int offset)
+    internal readonly record struct TerrainCell(short MinX, short MaxX, short MinY, short MaxY, short Ax, short Ay, short Bx, short By, int AFirstEdge, int ASecondEdge, int BFirstEdge, int BSecondEdge)
     {
-        return BinaryPrimitives.ReadInt16LittleEndian(cell[offset..]);
+        internal bool Contains(short x, short y)
+        {
+            int px = unchecked((short)(x + 0x4000));
+            int py = unchecked((short)(y + 0x4000));
+            return px >= MinX && px <= MaxX && py >= MinY && py <= MaxY
+                && !Outside(Angle(Ax, Ay, x, y), AFirstEdge, ASecondEdge)
+                && !Outside(Angle(Bx, By, x, y), BFirstEdge, BSecondEdge);
+        }
     }
 
-    private static int Angle(ReadOnlySpan<byte> cell, int from, int toX, int toY)
+    private static short Word(ReadOnlySpan<byte> cell, int offset) => BinaryPrimitives.ReadInt16LittleEndian(cell[offset..]);
+
+    private static int Angle(int fromX, int fromY, int toX, int toY)
     {
-        (short vx, short vy) = Normalize(Word(cell, from), Word(cell, from + 2), toX, toY);
+        (short vx, short vy) = Normalize(fromX, fromY, toX, toY);
         return Direction(vx, vy);
     }
 

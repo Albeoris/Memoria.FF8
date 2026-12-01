@@ -15,6 +15,8 @@ internal static class NativeCondorResourceTests
             Check(rows.Count == 2 && rows[0] == new Ff7CondorEnemyWave(18, 18, 2, 0, 0, 0) && rows[1] == new Ff7CondorEnemyWave(19, 4, 2, 3, 0x1234, 1) { Reserved = 0xFE }, "Eight-byte wave decoding changed row order, unsigned time, byte extra or reserved source data.");
         }
         Check(resources.ReadPath(0).SequenceEqual(new[] { new Ff7CondorPathPoint(4, 2) }) && resources.ReadPath(3).SequenceEqual(new[] { new Ff7CondorPathPoint(10, 5) }), "Native packed XY path points or absolute member-relative offsets changed.");
+        Check(ReferenceEquals(resources.ReadPath(0), resources.ReadPath(0)), "The selected native path was decoded again.");
+        Check(!ReferenceEquals(resources.ReadPath(0), Ff7CondorResources.Read(bytes).ReadPath(0)), "Independent source owners shared a native path.");
         Check(bytes.SequenceEqual(before), "Resource reading mutated the supplied native allocation.");
         bytes[56] = 99;
         Check(resources.ReadWave(6)[0].RowType == 18, "The resource retained mutable caller-owned native bytes.");
@@ -52,7 +54,10 @@ internal static class NativeCondorResourceTests
         {
             byte[] malformed = Fixture();
             Write(malformed, 34, pointer);
-            Expect<InvalidDataException>(() => Ff7CondorResources.Read(malformed).ReadPath(1));
+            Ff7CondorResources partial = Ff7CondorResources.Read(malformed);
+            Check(partial.ReadPath(0).Count == 1, "A malformed unrequested path affected an independent route.");
+            Expect<InvalidDataException>(() => partial.ReadPath(1));
+            Expect<InvalidDataException>(() => partial.ReadPath(1));
         }
         byte[] truncatedPoint = Fixture();
         Write(truncatedPoint, 34, 79);

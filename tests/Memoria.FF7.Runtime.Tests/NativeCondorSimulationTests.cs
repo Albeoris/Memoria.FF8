@@ -20,14 +20,17 @@ internal static class NativeCondorSimulationTests
             runtime.Advance(0x40, 0x40);
         }
         Check(runtime.Phase == Ff7CondorPhase.Deployment && runtime.Capture().Tick == 126, "Introduction timing or a prepaid start press skipped the native deployment boundary.");
+        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x40, "Autoplay did not select the native deployment input.");
         runtime.Advance(0x40, 0);
         Check(runtime.Phase == Ff7CondorPhase.Deployment, "Held input was incorrectly converted into a new native press.");
         runtime.Advance(0x40, 0x40);
         Check(runtime.Phase == Ff7CondorPhase.StartConfirmation && runtime.Frame.MenuSelection == 16, "The native start-menu input did not preserve its default selection.");
+        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x1000, "Autoplay did not move to the native confirmation row.");
         Ff7CondorRuntime unsupportedCancel = new(resources, request, 6, 12345, 7, runtime.Capture());
         Expect<NotSupportedException>(() => unsupportedCancel.Advance(0x20, 0x20));
         Check(runtime.Phase == Ff7CondorPhase.StartConfirmation, "Checking an unsupported cancel branch changed the original native start selection.");
         runtime.Advance(0x1000, 0x1000);
+        Check(Ff7CondorAutoPlay.ChooseInput(runtime) == 0x20, "Autoplay did not confirm the native start selection.");
         runtime.Advance(0x20, 0x20);
         Check(runtime.Phase == Ff7CondorPhase.Starting, "The actual select-start-confirm sequence did not enter its native phase.");
         runtime.Advance(0, 0);
@@ -49,6 +52,7 @@ internal static class NativeCondorSimulationTests
         Check(!runtime.Finished && runtime.Frame.Enemies.Count == 0 && runtime.Funds == 12345 && runtime.RandomSeed == 7, "A future native enemy wave fabricated an early spawn, outcome, funds or RNG use.");
         Check(initialJson == JsonSerializer.Serialize(initial) && bytes.SequenceEqual(original), "Simulation mutated a retained snapshot or native resource source.");
         CheckOutcome(resources, request, checkpoint);
+        CheckPreviousFrame(resources, request, checkpoint);
         CheckGeometryAndUnit(resources);
         Expect<NotSupportedException>(() => new Ff7CondorRuntime(resources, request, 5, 0, 1));
         Expect<NotSupportedException>(() => new Ff7CondorRuntime(resources, request with { Command = new FieldMinigameCommand(new(356, 0, 0, 0, 0), 2) }, 6, 0, 1));
@@ -66,12 +70,14 @@ internal static class NativeCondorSimulationTests
         Ff7CondorUnitState actualOverrun = new(20, 18, 304, 416, 0, 0, 0, 0, 0, 0, 0, 0, 56, 56, -1, 1, 0);
         Ff7CondorSnapshot source = checkpoint with { Phase = Ff7CondorPhase.Overrun, Enemies = [actualOverrun], NextEnemy = 1, TextY = -32, OutcomeCounter = 0 };
         Ff7CondorRuntime overrun = new(resources, request, 6, 0, 1, source);
+        Check(Ff7CondorAutoPlay.ChooseInput(overrun) == 0, "Autoplay acknowledged a hidden native outcome.");
         overrun.Advance(0x20, 0x20);
         for (int frame = 1; frame < 96; frame++)
         {
             overrun.Advance(0, 0);
         }
         Check(overrun.Phase == Ff7CondorPhase.Overrun && overrun.Frame.CanAcknowledge, "A premature press was retained until the outcome text became acknowledgeable.");
+        Check(Ff7CondorAutoPlay.ChooseInput(overrun) == 0x20, "Autoplay missed the native outcome acknowledgement.");
         overrun.Advance(0x20, 0x20);
         Check(overrun.Phase == Ff7CondorPhase.Returning && !overrun.Finished, "Outcome acknowledgement skipped the separate return phase.");
         overrun.Advance(0, 0);
@@ -86,15 +92,28 @@ internal static class NativeCondorSimulationTests
         Check(automatic.Phase == Ff7CondorPhase.Returning, "The native601 outcome timeout was not preserved.");
     }
 
+    private static void CheckPreviousFrame(Ff7CondorResources resources, FieldHostRequest request, Ff7CondorSnapshot checkpoint)
+    {
+        Ff7CondorUnitState unit = new(20, 18, 288, 400, 0, 0, 0, 0, 0, 0, 0, 0, 56, 56, -1, 0, 0);
+        Ff7CondorSnapshot restored = checkpoint with { Enemies = [unit], NextEnemy = 1 };
+        Ff7CondorRuntime runtime = new(resources, request, 6, 0, 1, restored);
+        Ff7CondorFrame previous = runtime.Frame;
+        restored.Enemies[0] = unit with { Timer = 100 };
+        runtime.Capture().Enemies[0] = unit with { Timer = 200 };
+        runtime.Advance(0, 0);
+        Check(previous.Enemies.Single().Timer == 56 && runtime.Frame.Enemies.Single().Timer == 54, "Advancing combat or changing an exported snapshot mutated a retained native frame.");
+    }
+
     private static void CheckGeometryAndUnit(Ff7CondorResources resources)
     {
         Check(Ff7CondorGeometry.Integrate(10, 0, -256) == ((short)9, (byte)0), "Negative Q8 integration changed its signed high-byte carry.");
         Check(Ff7CondorGeometry.Integrate(10, 0, -1) == ((short)9, (byte)255), "Fractional negative velocity lost its native carry.");
         Check(Ff7CondorGeometry.Integrate(short.MinValue, 0, -256) == (short.MaxValue, (byte)0), "Native position WORD wrap was replaced with clamping.");
         Check(Ff7CondorGeometry.Normalize(0, 0, -10, 0) == ((short)-256, (short)1), "Native normalization discarded the minimum minor-axis component.");
-        Ff7CondorUnitState unit = Ff7CondorUnit.Spawn(resources, new(18, 18, 2, 0, 0, 0), 20, 7);
+        var terrain = resources.TerrainCells.Select(cell => Ff7CondorGeometry.ReadCell(cell.Span)).ToArray();
+        Ff7CondorUnitState unit = Ff7CondorUnit.Spawn(resources, terrain, new(18, 18, 2, 0, 0, 0), 20, 7);
         Check(unit.Timer == 77 && unit.Interval == 56, "Native slot-dependent initial unit timer changed.");
-        Ff7CondorUnitState next = Ff7CondorUnit.Advance(resources, unit);
+        Ff7CondorUnitState next = Ff7CondorUnit.Advance(resources, terrain, unit);
         Check(next.Timer == 75 && next.X == unit.X && next.Y == unit.Y && unit.Timer == 77, "Native timer decrement moved early or mutated retained unit state.");
         Expect<InvalidDataException>(() => Ff7CondorGeometry.Contains(new byte[1], 0, 0));
     }

@@ -15,11 +15,13 @@ public sealed class Ff7CondorResources
     public const int AttackCount = 7;
     private readonly byte[] data;
     private readonly int pathDirectory;
+    private readonly IReadOnlyList<Ff7CondorPathPoint>?[] paths;
 
     private Ff7CondorResources(byte[] data, int pathDirectory, int pathCount, IReadOnlyList<ReadOnlyMemory<byte>> terrainCells)
     {
         this.data = data;
         this.pathDirectory = pathDirectory;
+        paths = new IReadOnlyList<Ff7CondorPathPoint>?[pathCount];
         PathCount = pathCount;
         TerrainCells = terrainCells;
     }
@@ -125,6 +127,16 @@ public sealed class Ff7CondorResources
     {
         ArgumentOutOfRangeException.ThrowIfNegative(path);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(path, PathCount);
+        if (Volatile.Read(ref paths[path]) is { } existing)
+        {
+            return existing;
+        }
+        IReadOnlyList<Ff7CondorPathPoint> decoded = DecodePath(path);
+        return Interlocked.CompareExchange(ref paths[path], decoded, null) ?? decoded;
+    }
+
+    private IReadOnlyList<Ff7CondorPathPoint> DecodePath(int path)
+    {
         int cursor = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pathDirectory + path * 2));
         if (cursor < pathDirectory + PathCount * 2 || cursor >= data.Length)
         {

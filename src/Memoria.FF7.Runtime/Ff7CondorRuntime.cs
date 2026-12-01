@@ -23,6 +23,7 @@ public sealed record Ff7CondorFrame(Ff7CondorPhase Phase, uint Funds, IReadOnlyL
 public sealed class Ff7CondorRuntime
 {
     private readonly Ff7CondorResources resources;
+    private readonly Ff7CondorGeometry.TerrainCell[] terrain;
     private readonly IReadOnlyList<Ff7CondorEnemyWave> wave;
     private Ff7CondorFrame? frame;
     private Ff7CondorSnapshot state;
@@ -35,6 +36,7 @@ public sealed class Ff7CondorRuntime
         }
         this.resources = resources;
         wave = resources.ReadWave(attack);
+        terrain = resources.TerrainCells.Select(cell => Ff7CondorGeometry.ReadCell(cell.Span)).ToArray();
         state = restored ?? new(request, attack, funds, randomSeed, 0, Ff7CondorPhase.Introduction, [], 0, 0, 0, 0, 0, 0, 0, 96, 0, 96, 16, 0, 0);
         Validate(state, request, attack);
         state = state with { Enemies = state.Enemies.ToArray() };
@@ -45,9 +47,11 @@ public sealed class Ff7CondorRuntime
     public uint Funds => state.Funds;
     public uint RandomSeed => state.RandomSeed;
     internal ushort PreviousInput => state.PreviousInput;
+    internal int MenuSelection => state.MenuSelection;
+    internal bool CanAcknowledge => Phase == Ff7CondorPhase.Overrun && state.TextY >= 64;
     public byte NativeFieldResult => Finished && state.Enemies.Any(Ff7CondorUnit.ReachedShed) ? (byte)1 : throw new InvalidOperationException("The FFVII Condor native overrun has not returned.");
     public bool Finished => Phase == Ff7CondorPhase.Completed;
-    public Ff7CondorFrame Frame => frame ??= new(Phase, Funds, Array.AsReadOnly(state.Enemies.ToArray()), state.MenuSelection, state.TextY, state.Alpha, state.MapY, Phase == Ff7CondorPhase.Overrun && state.TextY >= 64);
+    public Ff7CondorFrame Frame => frame ??= new(Phase, Funds, Array.AsReadOnly(state.Enemies), MenuSelection, state.TextY, state.Alpha, state.MapY, CanAcknowledge);
     public string NativeProgress => $"{Phase}:{state.MenuSelection}:" + string.Join(';', state.Enemies.Select(unit => $"{unit.Slot},{unit.PathIndex},{unit.X},{unit.Y}"));
     public Ff7CondorSnapshot Capture() => state with { Enemies = state.Enemies.ToArray() };
 
@@ -58,7 +62,13 @@ public sealed class Ff7CondorRuntime
             return;
         }
         frame = null;
-        state = state with { Tick = checked(state.Tick + 1), PreviousInput = held };
+        long tick = checked(state.Tick + 1);
+        if (Phase == Ff7CondorPhase.Combat && held == 0 && pressed == 0)
+        {
+            AdvanceCombat(tick);
+            return;
+        }
+        state = state with { Tick = tick, PreviousInput = held };
         switch (Phase)
         {
             case Ff7CondorPhase.Introduction:
@@ -93,12 +103,7 @@ public sealed class Ff7CondorRuntime
                 state = state with { Phase = Ff7CondorPhase.CombatIntroduction, IntroState = 0, CursorY = 96, MapY = 0, TextY = 96 };
                 break;
             case Ff7CondorPhase.Combat:
-                if (held != 0 || pressed != 0)
-                {
-                    throw new NotSupportedException("FFVII Condor unit commands require their native gameplay contract.");
-                }
-                AdvanceCombat();
-                break;
+                throw new NotSupportedException("FFVII Condor unit commands require their native gameplay contract.");
             case Ff7CondorPhase.Overrun:
                 int counter = state.OutcomeCounter + 1;
                 int textY = Math.Min(64, state.TextY + 1);
@@ -142,7 +147,7 @@ public sealed class Ff7CondorRuntime
         }
     }
 
-    private void AdvanceCombat()
+    private void AdvanceCombat(long tick)
     {
         ushort clock = unchecked((ushort)(state.ClockFrames + 1));
         ushort minutes = state.ClockMinutes;
@@ -151,20 +156,28 @@ public sealed class Ff7CondorRuntime
             clock = 0;
             minutes = unchecked((ushort)(minutes + 1));
         }
-        state = state with { SpawnClock = unchecked(state.SpawnClock + 2), ClockFrames = clock, ClockMinutes = minutes };
+        state = state with { Tick = tick, PreviousInput = 0, SpawnClock = unchecked(state.SpawnClock + 2), ClockFrames = clock, ClockMinutes = minutes };
         if (state.NextEnemy < wave.Count && state.Enemies.Length < 20 && wave[state.NextEnemy].SpawnTime <= state.SpawnClock / 60)
         {
             uint seed = unchecked(state.RandomSeed * 214013 + 2531011);
             ushort tint = (ushort)((seed >> 16 & 0x7FFF) & 0x3FF);
-            Ff7CondorUnitState enemy = Ff7CondorUnit.Spawn(resources, wave[state.NextEnemy], 20 + state.Enemies.Length, tint);
+            Ff7CondorUnitState enemy = Ff7CondorUnit.Spawn(resources, terrain, wave[state.NextEnemy], 20 + state.Enemies.Length, tint);
             state = state with { RandomSeed = seed, Enemies = [.. state.Enemies, enemy], NextEnemy = state.NextEnemy + 1 };
         }
-        Ff7CondorUnitState[] enemies = state.Enemies.Select(unit => Ff7CondorUnit.Advance(resources, unit)).ToArray();
-        state = state with { Enemies = enemies };
-        if (enemies.Any(Ff7CondorUnit.ReachedShed))
+        if (state.Enemies.Length == 0)
         {
-            state = state with { Phase = Ff7CondorPhase.Overrun, OutcomeCounter = 0, TextY = -32 };
+            return;
         }
+        Ff7CondorUnitState[] previous = state.Enemies;
+        var enemies = new Ff7CondorUnitState[previous.Length];
+        bool reachedShed = false;
+        for (int index = 0; index < previous.Length; index++)
+        {
+            Ff7CondorUnitState enemy = Ff7CondorUnit.Advance(resources, terrain, previous[index]);
+            enemies[index] = enemy;
+            reachedShed |= Ff7CondorUnit.ReachedShed(enemy);
+        }
+        state = reachedShed ? state with { Enemies = enemies, Phase = Ff7CondorPhase.Overrun, OutcomeCounter = 0, TextY = -32 } : state with { Enemies = enemies };
     }
 
     private void Validate(Ff7CondorSnapshot snapshot, FieldHostRequest request, int attack)
@@ -184,7 +197,7 @@ public sealed class Ff7CondorRuntime
                 throw new InvalidDataException("The FFVII Condor snapshot has an invalid native enemy.");
             }
             int row = unit.Slot - 20;
-            if (row >= snapshot.NextEnemy || unit.Type != wave[row].RowType || unit.Path != wave[row].Path || wave[row].Extra > 3 || unit.Cell >= 0 && !Ff7CondorGeometry.Contains(resources.TerrainCells[unit.Cell].Span, unchecked((short)(unit.X - 256)), unchecked((short)(unit.Y - 512))))
+            if (row >= snapshot.NextEnemy || unit.Type != wave[row].RowType || unit.Path != wave[row].Path || wave[row].Extra > 3 || unit.Cell >= 0 && !terrain[unit.Cell].Contains(unchecked((short)(unit.X - 256)), unchecked((short)(unit.Y - 512))))
             {
                 throw new InvalidDataException("The FFVII Condor snapshot enemy does not match its native wave and terrain.");
             }
