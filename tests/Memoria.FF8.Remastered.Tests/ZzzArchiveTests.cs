@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Text;
 using Memoria.FF8.Assets.Remastered;
-using Memoria.FF8.Platform;
 
 namespace Memoria.FF8.Remastered.Tests;
 
@@ -39,10 +38,9 @@ public sealed class ZzzArchiveTests
         IReadOnlyDictionary<string, ZzzArchiveEntry> previous;
         using (ZzzArchive first = new(path))
         using (ZzzArchive second = new(path))
-        using (FileStream selected = File.OpenRead(path))
         {
             previous = first.Entries;
-            if (!VerifiedFileRevision.Capture(selected).UsesContentHash)
+            if (OperatingSystem.IsWindows() && Path.GetPathRoot(path) is { Length: 3 } root && new DriveInfo(root) is { DriveType: DriveType.Fixed, DriveFormat: "NTFS" })
             {
                 Assert.Same(previous, second.Entries);
             }
