@@ -12,6 +12,8 @@ namespace Memoria.FF8.App.Tests;
 [Collection("GPU rendering")]
 public sealed class CrossoverGuestMenuPerformanceTests
 {
+    private const int Ifrit = 65090;
+
     private enum Stage
     {
         Field,
@@ -27,8 +29,9 @@ public sealed class CrossoverGuestMenuPerformanceTests
 
     [Theory]
     [InlineData(120, "Magic", 1)]
-    [InlineData(120, "GF", 65090)]
+    [InlineData(120, "GF", Ifrit)]
     [InlineData(60, "Magic", 1)]
+    [InlineData(60, "GF", Ifrit)]
     public void Cold_guest_menu_accepts_one_target_click_and_keeps_presenting(int fps, string category, int ability)
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("MEMORIA_FF7_GUEST_MENU_PERFORMANCE") == "1", "Requires the optional mixed-battle GPU performance fixture.");
@@ -56,6 +59,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         uint previousHitPoints = 0;
         long acknowledged = 0;
         long targetClickAt = 0;
+        long targetClickAllocated = 0;
         long readyAt = 0;
         int previousGen2 = GC.CollectionCount(2);
         long lastNativeTick = -1;
@@ -154,6 +158,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
                         previousHitPoints = battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints;
                         Click(target.Bounds);
                         targetClickAt = end;
+                        targetClickAllocated = GC.GetTotalAllocatedBytes();
                         next = Stage.Dispatch;
                     }
                     break;
@@ -178,6 +183,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
                         TestContext.Current.TestOutputHelper!.WriteLine($"First observed live action frame: {firstLive.Interval:F2} ms interval, {Stopwatch.GetElapsedTime(0, firstLive.Update).TotalMilliseconds:F2} ms Update, {Stopwatch.GetElapsedTime(0, firstLive.Draw).TotalMilliseconds:F2} ms Draw, {firstLive.Gen2Collections} process generation-2 collections.");
                     }
                     TestContext.Current.TestOutputHelper!.WriteLine($"Target click to live action: {Stopwatch.GetElapsedTime(targetClickAt, end).TotalMilliseconds:F2} ms.");
+                    if (ability == Ifrit)
+                    {
+                        long dispatchAllocations = GC.GetTotalAllocatedBytes() - targetClickAllocated;
+                        Assert.True(dispatchAllocations < 1400L * 1024 * 1024, $"Cold Ifrit confirmation allocated {dispatchAllocations / 1048576d:F2} MiB before the action started.");
+                    }
                     next = Stage.Contact;
                     break;
                 case Stage.Contact when battle.LastHit is { } hit && hit.Source == owner && hit.AttackId == ability && (hit.Target == enemy || battle.Actors.Single(actor => actor.Actor.Slot == enemy).Actor.HitPoints != previousHitPoints):
@@ -190,6 +200,11 @@ public sealed class CrossoverGuestMenuPerformanceTests
             {
                 long currentAllocated = GC.GetTotalAllocatedBytes();
                 TestContext.Current.TestOutputHelper!.WriteLine($"{stage} → {next}: {Stopwatch.GetElapsedTime(stageStart, end).TotalMilliseconds:F2} ms, native tick {battle.Tick}, process allocations {(currentAllocated - allocated) / 1048576d:F2} MiB.");
+                if (stage == Stage.Menu)
+                {
+                    long introAllocations = currentAllocated - allocated;
+                    Assert.True(introAllocations < 256L * 1024 * 1024, $"The cold battle intro allocated {introAllocations / 1048576d:F2} MiB before the first guest command.");
+                }
                 allocated = currentAllocated;
                 stageStart = end;
                 stage = next;
