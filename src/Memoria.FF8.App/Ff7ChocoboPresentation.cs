@@ -15,34 +15,40 @@ internal sealed class Ff7ChocoboPresentation
     private static readonly Vector3[] PlayerColors = [new(80, 80, 0), new(0, 80, 0), new(0, 80, 80), new(-80, -80, -80), new(99, 47, -117)];
     private static readonly TriangleMaterial Solid = new(null, DepthComparison: TriangleDepthComparison.GreaterEqual) { DepthMapping = TriangleDepthMapping.Positive, DepthScale = 1 };
     private static readonly TriangleMaterial Transparent = Solid with { Blend = TriangleBlend.Add, DepthWrite = false };
-    private readonly Ff7ChocoboPresentationData[] courses;
-    private readonly Model[][] models;
-    private readonly TriangleMaterial[][] sprites;
+    private readonly Ff7ChocoboPresentationData presentation;
+    private readonly Model[] models;
+    private readonly TriangleMaterial[] sprites;
 
     private readonly SortedList<int, List<Submission>> batches = new();
     private PcChocoboCourse? batchCourse;
 
-    public Ff7ChocoboPresentation(Ff7Installation installation)
+    public Ff7ChocoboPresentation(Ff7ChocoboResources resources)
     {
-        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
-        courses = [Ff7PcExecutableData.LoadChocoboPresentationData(installation, false), Ff7PcExecutableData.LoadChocoboPresentationData(installation, true)];
-        Dictionary<string, Model> loaded = new(StringComparer.OrdinalIgnoreCase);
-        models = courses.Select(course => course.Models.Select(descriptor =>
+        presentation = resources.ShortCourse ? resources.Native.ShortPresentation : resources.Native.LongPresentation;
+        Dictionary<(string Hrc, bool Transparent), Ff7ChocoboPresentationModel> sources = [];
+        foreach (Ff7ChocoboPresentationModel descriptor in resources.Native.LongPresentation.Models.Concat(resources.Native.ShortPresentation.Models))
         {
-            string key = descriptor.Hrc + ":" + descriptor.Transparent;
+            sources.TryAdd(ModelKey(descriptor), descriptor);
+        }
+        Dictionary<(string Hrc, bool Transparent), Model> loaded = [];
+        models = presentation.Models.Select(descriptor =>
+        {
+            var key = ModelKey(descriptor);
             if (!loaded.TryGetValue(key, out Model? model))
             {
-                model = Load(archive, descriptor);
+                model = Load(resources, sources[key]);
                 loaded.Add(key, model);
             }
             return model;
-        }).ToArray()).ToArray();
-        sprites = courses.Select((course, courseIndex) => course.SpriteTextures.Select((name, index) =>
+        }).ToArray();
+        sprites = presentation.SpriteTextures.Select((name, index) =>
         {
-            PcTexture texture = PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()));
-            bool transparent = courseIndex == 0 ? index is 3 or 6 or 0x21 : index == 0;
+            PcTexture texture = resources.ReadTexture(name);
+            bool transparent = resources.ShortCourse ? index == 0 : index is 3 or 6 or 0x21;
             return (transparent ? Transparent : Solid) with { Texture = Ff7FieldRenderer.DecodeTexture(texture), Sampler = TriangleSampler.PointClamp };
-        }).ToArray()).ToArray();
+        }).ToArray();
+
+        static (string Hrc, bool Transparent) ModelKey(Ff7ChocoboPresentationModel descriptor) => (descriptor.Hrc.ToUpperInvariant(), descriptor.Transparent);
     }
 
     public void Render(ITriangleRenderer renderer, Ff7ChocoboRuntime race, int width, int height, IFf7ActorAppearance? appearance = null, Ff7ChocoboHud? hud = null, Ff7ChocoboFrame? previous = null, float fraction = 1)
@@ -50,8 +56,7 @@ internal sealed class Ff7ChocoboPresentation
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         PcChocoboCourse course = race.Course;
-        int courseIndex = course.Track.Count == 0x3B1 ? 1 : 0;
-        Ff7ChocoboPresentationData resources = courses[courseIndex];
+        Ff7ChocoboPresentationData resources = presentation;
         Ff7ChocoboFrame frame = race.Frame;
         var racers = frame.Racers;
         Matrix4x4 staticView = frame.Camera.StaticView;
@@ -113,7 +118,7 @@ internal sealed class Ff7ChocoboPresentation
                 Matrix4x4 rotation = Matrix4x4.CreateRotationZ(-MathF.PI) * Matrix4x4.CreateRotationY(-pose.RotationY * MathF.Tau / 250 + (descriptor.PatchYaw ? MathF.PI : 0));
                 Vector3 position = new(pose.Position.X, pose.Position.Y, pose.Position.Z);
                 Ff7ChocoboSceneryPose? old = previous?.SceneryPoses.SingleOrDefault(before => before.Model == pose.Model && before.Position == pose.Position && before.RotationY == pose.RotationY);
-                DrawModel(models[courseIndex][pose.Model], 0, pose.Frame, position, rotation, Vector3.Zero, (descriptor.Transparent ? 200 : 50) + pose.Model, previousFrame: old?.Frame, loop: false);
+                DrawModel(models[pose.Model], 0, pose.Frame, position, rotation, Vector3.Zero, (descriptor.Transparent ? 200 : 50) + pose.Model, previousFrame: old?.Frame, loop: false);
             }
             for (int index = 0; index < racers.Length; index++)
             {
@@ -137,8 +142,8 @@ internal sealed class Ff7ChocoboPresentation
                     rotation = Ff7ChocoboInterpolation.Transform(Ff7ChocoboInterpolation.RacerRotation(oldCamera.DrawYaws[index]), rotation, fraction);
                 }
                 int? priorFrame = before?.Animation == racer.Animation ? before.Value.AnimationCounter >> 8 : null;
-                DrawModel(models[courseIndex][racer.Jockey], racer.Animation, racer.AnimationCounter >> 8, position, rotation, offset / 256, 50 + racer.Jockey, previousFrame: priorFrame);
-                Model rider = models[courseIndex][racer.Model];
+                DrawModel(models[racer.Jockey], racer.Animation, racer.AnimationCounter >> 8, position, rotation, offset / 256, 50 + racer.Jockey, previousFrame: priorFrame);
+                Model rider = models[racer.Model];
                 int animation = frame.RiderAnimations[racer.Jockey];
                 if (animation >= rider.Frames.Length)
                 {
@@ -229,7 +234,7 @@ internal sealed class Ff7ChocoboPresentation
                 return;
             }
             int topY = unchecked((short)(120 + (double)top.Y * 270 / top.Z));
-            bool flip = courseIndex == 1 ? index + 1 != 0x49 : index + 1 is >= 0x66 and <= 0x73 or >= 0x86 and <= 0x9B or >= 0xBF and <= 0xCF;
+            bool flip = course.Track.Count == 0x3B1 ? index + 1 != 0x49 : index + 1 is >= 0x66 and <= 0x73 or >= 0x86 and <= 0x9B or >= 0xBF and <= 0xCF;
             float vBottom = flip ? 0.94f : 0.03f;
             float vTop = flip ? 0.03f : 0.94f;
             Vector4 color = new(1, 1, 1, 160 / 255f);
@@ -238,7 +243,7 @@ internal sealed class Ff7ChocoboPresentation
             TriangleVertex c = Vertex(right, y, new(0.94f, vBottom));
             TriangleVertex d = Vertex(right, topY, new(0.94f, vTop));
             int texture = resources.SpriteMap[index];
-            TriangleMaterial material = sprites[courseIndex][texture];
+            TriangleMaterial material = sprites[texture];
             int batch = (material.Blend == TriangleBlend.Replace ? 3 : 102) + texture;
             Submit(a, b, c, material, batch);
             Submit(c, b, d, material, batch);
@@ -325,12 +330,12 @@ internal sealed class Ff7ChocoboPresentation
         batchCourse = null;
     }
 
-    private static Model Load(LgpArchive archive, Ff7ChocoboPresentationModel source)
+    private static Model Load(Ff7ChocoboResources resources, Ff7ChocoboPresentationModel source)
     {
         string name = source.Hrc;
         string[] clips = source.Animations.ToArray();
         PcFieldModelDescriptor descriptor = new(name, 0, name, "640", [], 0, clips);
-        Ff7FieldModelResources model = Ff7FieldModelResources.Load(archive, descriptor);
+        Ff7FieldModelResources model = resources.ReadModel(descriptor);
         return new(new(new(name, 640, clips) { Transparent = source.Transparent }, model), clips.Select(clip => model.Animations[clip].Frames.Count).ToArray());
     }
 

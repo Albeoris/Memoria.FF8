@@ -77,10 +77,10 @@ public sealed partial class Ff7Session
         }
         if (!autoPlayGatewayDescriptors.TryGetValue(field, out var descriptor))
         {
-            PcFieldFile file = PcFieldFile.ReadCompressed(fields.ReadEntry(fields.Find(mapList[field]).Single()));
-            PcFieldScripts scripts = PcFieldScripts.Read(file.GetSection(PcFieldSectionKind.ScriptAndText).Span);
-            PcFieldTriggers triggers = PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span);
-            descriptor = (FieldProgram.FromPcScripts(scripts).Identity, triggers.Gateways.ToArray());
+            AutoPlayFieldSource source = ReadAutoPlayFieldSource(field)!;
+            _ = source.Scripts;
+            PcFieldTriggers triggers = source.Triggers;
+            descriptor = (source.Program.Identity, triggers.Gateways.ToArray());
             autoPlayGatewayDescriptors[field] = descriptor;
         }
         if ((uint)index >= descriptor.Gateways.Length || visitId != $"ff7:{field}:{descriptor.Identity}" || descriptor.Gateways[index].DestinationField != destination)
@@ -101,27 +101,26 @@ public sealed partial class Ff7Session
         {
             return [];
         }
-        var archiveEntries = fields.Find(mapList[field]);
-        if (archiveEntries.Count == 0)
+        AutoPlayFieldSource? source = ReadAutoPlayFieldSource(field, allowMissing: true);
+        if (source is null)
         {
             // A map-list name without an archive resource cannot provide advisory graph edges.
             // Loading an actually requested field remains strict in the native transition path.
             autoPlayFieldConnections[field] = [];
             return [];
         }
-        PcFieldFile file = PcFieldFile.ReadCompressed(fields.ReadEntry(archiveEntries.Single()));
         PcFieldScripts scripts;
         try
         {
-            scripts = PcFieldScripts.Read(file.GetSection(PcFieldSectionKind.ScriptAndText).Span);
+            scripts = source.Scripts;
         }
         catch (InvalidDataException error)
         {
             throw new InvalidDataException($"Native field connectivity for {field}/{mapList[field]} cannot read its script section.", error);
         }
-        PcFieldTriggers triggers = PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span);
+        PcFieldTriggers triggers = source.Triggers;
         HashSet<int> destinations = triggers.Gateways.Select(gateway => (int)gateway.DestinationField).Where(destination => destination > 0 && destination < mapList.Count).ToHashSet();
-        FieldProgram program = FieldProgram.FromPcScripts(scripts);
+        FieldProgram program = source.Program;
         autoPlayGatewayDescriptors[field] = (program.Identity, triggers.Gateways.ToArray());
         FieldMachine inspection = new(program);
         HashSet<ushort> entries = [];

@@ -8,6 +8,7 @@ public sealed partial class Ff7Session
     private Ff7ChocoboCarryState? chocoboCarry;
 
     public Ff7ChocoboRuntime? ChocoboRace { get; private set; }
+    public Ff7ChocoboResources? ActiveChocoboResources { get; private set; }
 
     public void SetChocoboInput(ushort held)
     {
@@ -21,13 +22,30 @@ public sealed partial class Ff7Session
         {
             return;
         }
-        ChocoboRace = new(race.Request, race.Parameters, Ff7ChocoboResources.LoadCourse(installation, race.Parameters[7] != 0), Ff7PcExecutableData.LoadChocoboData(installation), 0, race);
-        BindChocoboAudio(ChocoboRace);
+        StartChocobo(race.Request, race.Parameters, 0, race);
     }
 
-    private void BindChocoboAudio(Ff7ChocoboRuntime race)
+    private void StartChocobo(FieldHostRequest request, byte[] parameters, uint randomSeed, Ff7ChocoboSnapshot? snapshot = null)
     {
-        race.Audio += command => Host.SubmitNativeAudio(command);
+        Ff7ChocoboResources resources = Ff7ChocoboResources.Load(installation, parameters[7] != 0);
+        try
+        {
+            Ff7ChocoboRuntime race = new(request, parameters, resources.Course, resources.Native, randomSeed, snapshot, snapshot is null ? chocoboCarry : null);
+            race.Audio += command => Host.SubmitNativeAudio(command);
+            ChocoboRace = race;
+            ActiveChocoboResources = resources;
+        }
+        catch
+        {
+            resources.Dispose();
+            throw;
+        }
+    }
+
+    private void DisposeChocoboResources()
+    {
+        ActiveChocoboResources?.Dispose();
+        ActiveChocoboResources = null;
     }
 
     private void AdvanceChocobo(FieldHostRequest request, bool advanceClock)
@@ -39,10 +57,8 @@ public sealed partial class Ff7Session
             {
                 parameters[9] = 255;
             }
-            Ff7ChocoboRuntime prepared = new(request, parameters, Ff7ChocoboResources.LoadCourse(installation, parameters[7] != 0), Ff7PcExecutableData.LoadChocoboData(installation), Progress.BattleRng?.CrtSeed ?? 1, carry: chocoboCarry);
+            StartChocobo(request, parameters, Progress.BattleRng?.CrtSeed ?? 1);
             Machine.Variables.WriteByte(FieldBank.Persistent2Byte, 9, parameters[9]);
-            ChocoboRace = prepared;
-            BindChocoboAudio(prepared);
             Host.SubmitNativeAudio(new(0x23, 64, 0, 0, 0, 0));
             return;
         }
@@ -71,5 +87,6 @@ public sealed partial class Ff7Session
         CompleteMinigameFieldReturn(((FieldMinigameCommand)request.Command).Return, variables, progress);
         chocoboCarry = new(completed.Simulation, completed.Parameters[7] != 0, completed.RecoverySide, completed.RecoveryCount) { Camera = completed.Camera };
         ChocoboRace = null;
+        DisposeChocoboResources();
     }
 }

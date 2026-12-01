@@ -1,4 +1,5 @@
 using Memoria.FF7.Runtime;
+using Memoria.FF7.Resources;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -9,6 +10,7 @@ internal sealed partial class Ff7Scene
     private Ff7ChocoboRuntime? chocoboOwner;
     private Ff7ChocoboPresentation? chocoboPresentation;
     private Ff7ChocoboHud? chocoboHud;
+    private Ff7ChocoboResources? chocoboVisualSource;
     private readonly CommittedPresentationHistory<(Ff7ChocoboRuntime Owner, long Tick), Ff7ChocoboFrame> chocoboHistory = new(
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && first.Tick == second.Tick,
         (first, second) => ReferenceEquals(first.Owner, second.Owner) && second.Tick == first.Tick + 1,
@@ -29,10 +31,24 @@ internal sealed partial class Ff7Scene
 
     private void RenderChocobo(Ff7ChocoboRuntime race, Rectangle bounds)
     {
-        chocoboPresentation ??= new(installation);
-        chocoboHud ??= new(installation);
+        Ff7ChocoboResources resources = Session?.ActiveChocoboResources ?? throw new InvalidOperationException("FFVII Chocobo presentation requires the active race resources.");
+        if (!ReferenceEquals(chocoboVisualSource, resources))
+        {
+            ReleaseChocoboVisuals();
+            chocoboPresentation = new(resources);
+            chocoboHud = new(resources);
+            chocoboVisualSource = resources;
+        }
         float fraction = PresentationFraction(PresentationPreferences.FieldFps);
         var (previous, _) = chocoboHistory.Sample((race, race.Tick), fraction, () => race.Frame, frame => frame.Tick == race.Tick);
-        chocoboPresentation.Render(triangles, race, bounds.Width, bounds.Height, appearance, chocoboHud, previous, fraction);
+        chocoboPresentation!.Render(triangles, race, bounds.Width, bounds.Height, appearance, chocoboHud, previous, fraction);
+    }
+
+    private void ReleaseChocoboVisuals()
+    {
+        chocoboPresentation?.ReleaseCourse();
+        chocoboPresentation = null;
+        chocoboHud = null;
+        chocoboVisualSource = null;
     }
 }

@@ -204,6 +204,38 @@ public sealed class InnerReaderBoundsTests
         Assert.Throws<InvalidDataException>(() => SceneArchive.Read(archive));
     }
 
+    [Fact]
+    public void SceneIndexChecksEveryDirectoryAndDefersUnselectedCompressedMembers()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            byte[] archive = Enumerable.Repeat(byte.MaxValue, 0x4000).ToArray();
+            U32(archive, 0, 16);
+            Gzip(new byte[0x1E80]).CopyTo(archive, 64);
+            U32(archive, 0x2000, 16);
+            U32(archive, 0x2008, 64);
+            File.WriteAllBytes(path, archive);
+            Assert.Throws<InvalidDataException>(() => SceneArchive.Open(path));
+            U32(archive, 0x2008, uint.MaxValue);
+            File.WriteAllBytes(path, archive);
+            SceneArchive index = SceneArchive.Open(path);
+            Assert.Equal(8, index.FormationCount);
+            Assert.Equal(0, index.FindFormation(0)!.FormationId);
+            Assert.Throws<InvalidDataException>(() => index.FindFormation(4));
+            Assert.Throws<InvalidDataException>(() => SceneArchive.Open(path, maximumScenes: 1));
+            U32(archive, 0x2000, 0x800);
+            File.WriteAllBytes(path, archive);
+            Assert.Throws<InvalidDataException>(() => SceneArchive.Open(path));
+            File.WriteAllBytes(path, archive[..^1]);
+            Assert.Throws<InvalidDataException>(() => SceneArchive.Open(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     private static byte[] Gzip(byte[] data)
     {
         using MemoryStream stream = new();

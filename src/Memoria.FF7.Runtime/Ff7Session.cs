@@ -11,6 +11,7 @@ public sealed partial class Ff7Session : IDisposable
     private readonly byte[] materiaTypes;
     private readonly LgpArchive fields;
     private readonly LgpArchive characters;
+    private readonly Ff7FieldModelLoader fieldModels;
     private readonly IReadOnlyList<string> mapList;
     private Ff7FieldModelResources[] models = [];
 
@@ -23,6 +24,7 @@ public sealed partial class Ff7Session : IDisposable
         try
         {
             characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+            fieldModels = new(characters);
             IReadOnlyList<LgpEntry> entries = fields.Find("maplist");
             if (entries.Count != 1)
             {
@@ -48,6 +50,7 @@ public sealed partial class Ff7Session : IDisposable
         try
         {
             characters = source.characters.ForkReader();
+            fieldModels = new(characters);
         }
         catch
         {
@@ -423,7 +426,7 @@ public sealed partial class Ff7Session : IDisposable
         {
             loadedField = loadedField with { Models = loadedField.Models with { Models = loadedField.Models.Models.Select(model => model with { NativeRenderScale = executable.NativePresentation.ResolveModelScale(map, model.Scale) }).ToArray() } };
         }
-        Ff7FieldModelResources[] loadedModels = sameField ? resourceSource!.models.ToArray() : loadedField.Models.Models.Select(model => Ff7FieldModelResources.Load(characters, model, executable, fields)).ToArray();
+        Ff7FieldModelResources[] loadedModels = sameField ? resourceSource!.models.ToArray() : loadedField.Models.Models.Select(model => fieldModels.Load(model, executable, fields)).ToArray();
         IReadOnlyList<PcFieldEncounterTable> loadedEncounterTables = PcFieldEncounterTable.Read(loadedField.Container.GetSection(PcFieldSectionKind.Encounters).Span);
         Ff7FieldHost loadedHost = new(loadedField, (model, animation) => loadedModels[model].Animations[Path.ChangeExtension(loadedField.Models.Models[model].Animations[animation], ".a")].Frames.Count, process, map)
         {
@@ -660,6 +663,7 @@ public sealed partial class Ff7Session : IDisposable
         CoverageOwner?.Dispose();
         World?.Dispose();
         DisposeBattleArchives();
+        DisposeChocoboResources();
         characters.Dispose();
         fields.Dispose();
     }

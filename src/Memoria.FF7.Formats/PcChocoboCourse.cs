@@ -32,44 +32,48 @@ public sealed class PcChocoboCourse
     public static PcChocoboCourse Read(ReadOnlySpan<byte> data, bool shortCourse)
     {
         CourseReader reader = new(data);
-        PcChocoboCourse longCourse = ReadCourse(ref reader, 'L', 0x49D, 0x4A1, 0x3C38, 0x2E49, 0x1269, 0xFF);
+        PcChocoboCourse? longCourse = ReadCourse(ref reader, 'L', 0x49D, 0x4A1, 0x3C38, 0x2E49, 0x1269, 0xFF, !shortCourse);
         reader.Expect("SHORT");
-        PcChocoboCourse shortTrack = ReadCourse(ref reader, 'S', 0x3B1, 0x3B5, 0x2F8A, 0x27A2, 0x103D, 0x5A);
+        PcChocoboCourse? shortTrack = ReadCourse(ref reader, 'S', 0x3B1, 0x3B5, 0x2F8A, 0x27A2, 0x103D, 0x5A, shortCourse);
         reader.Expect("END");
-        return shortCourse ? shortTrack : longCourse;
+        return shortCourse ? shortTrack! : longCourse!;
     }
 
-    private static PcChocoboCourse ReadCourse(ref CourseReader reader, char prefix, int length, int pointerCount, int mapCount, int triangleCount, int quadCount, int spriteCount)
+    private static PcChocoboCourse? ReadCourse(ref CourseReader reader, char prefix, int length, int pointerCount, int mapCount, int triangleCount, int quadCount, int spriteCount, bool selected)
     {
         reader.ExpectCount(length);
+        ReadOnlySpan<byte> trackData = reader.Take(length * 24);
+        reader.Expect($"{prefix}GUIDE");
+        ReadOnlySpan<byte> guide = reader.Take(length * 8);
+        ReadOnlySpan<byte> pointerData = reader.Block($"{prefix}MAPPOINTE", pointerCount, 2);
+        ReadOnlySpan<byte> mapData = reader.Block($"{prefix}MAPTABLE", mapCount, 4);
+        ReadOnlySpan<byte> dome = reader.Block($"{prefix}DOMEG3", 0x19E, 36);
+        ReadOnlySpan<byte> triangles = reader.Block($"{prefix}DG3", triangleCount, 28);
+        ReadOnlySpan<byte> quads = reader.Block($"{prefix}DG4", quadCount, 40);
+        // The native allocation and next-course offset include 40 bytes per sprite, including unused trailing storage.
+        ReadOnlySpan<byte> sprites = reader.Block($"{prefix}SPRITE", spriteCount, 40);
+        if (!selected)
+        {
+            return null;
+        }
+
         PcChocoboTrackElement[] track = new PcChocoboTrackElement[length];
         for (int index = 0; index < track.Length; index++)
         {
-            ReadOnlySpan<byte> record = reader.Take(24);
+            ReadOnlySpan<byte> record = trackData.Slice(index * 24, 24);
             track[index] = new(Vector(record), Vector(record[8..]), unchecked((sbyte)record[16]), unchecked((sbyte)record[17]), record[18], record[19], BinaryPrimitives.ReadUInt32LittleEndian(record[20..]));
         }
-        reader.Expect($"{prefix}GUIDE");
-        byte[] guide = reader.Take(length * 8).ToArray();
-        reader.Expect($"{prefix}MAPPOINTE");
-        reader.ExpectCount(pointerCount);
         short[] pointers = new short[pointerCount];
         for (int index = 0; index < pointers.Length; index++)
         {
-            pointers[index] = BinaryPrimitives.ReadInt16LittleEndian(reader.Take(2));
+            pointers[index] = BinaryPrimitives.ReadInt16LittleEndian(pointerData[(index * 2)..]);
         }
-        reader.Expect($"{prefix}MAPTABLE");
-        reader.ExpectCount(mapCount);
         uint[] map = new uint[mapCount];
         for (int index = 0; index < map.Length; index++)
         {
-            map[index] = BinaryPrimitives.ReadUInt32LittleEndian(reader.Take(4));
+            map[index] = BinaryPrimitives.ReadUInt32LittleEndian(mapData[(index * 4)..]);
         }
-        byte[] dome = reader.Block($"{prefix}DOMEG3", 0x19E, 36);
-        byte[] triangles = reader.Block($"{prefix}DG3", triangleCount, 28);
-        byte[] quads = reader.Block($"{prefix}DG4", quadCount, 40);
-        // The native allocation and next-course offset include 40 bytes per sprite, including unused trailing storage.
-        byte[] sprites = reader.Block($"{prefix}SPRITE", spriteCount, 40);
-        return new(track, guide, pointers, map, dome, triangles, quads, sprites);
+        return new(track, guide.ToArray(), pointers, map, dome.ToArray(), triangles.ToArray(), quads.ToArray(), sprites.ToArray());
     }
 
     private static PcChocoboVector Vector(ReadOnlySpan<byte> data)
@@ -108,11 +112,11 @@ public sealed class PcChocoboCourse
             }
         }
 
-        public byte[] Block(string marker, int count, int size)
+        public ReadOnlySpan<byte> Block(string marker, int count, int size)
         {
             Expect(marker);
             ExpectCount(count);
-            return Take(checked(count * size)).ToArray();
+            return Take(checked(count * size));
         }
     }
 }

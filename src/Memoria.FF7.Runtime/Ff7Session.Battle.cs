@@ -6,7 +6,7 @@ namespace Memoria.FF7.Runtime;
 
 public sealed partial class Ff7Session
 {
-    private IReadOnlyList<SceneFormation>? battleFormations;
+    private SceneArchive? battleFormations;
     private IReadOnlyList<KernelSection>? battleKernel;
     private readonly object battleArchiveSync = new();
     private LgpArchive? battleArchive;
@@ -54,9 +54,9 @@ public sealed partial class Ff7Session
 
     private SceneFormation GetBattleFormation(int id)
     {
-        battleFormations ??= SceneArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path));
+        battleFormations ??= SceneArchive.Open(installation.GetRequired(Ff7ResourceRole.BattleScenes).Path);
         battleKernel ??= KernelArchive.Read(File.ReadAllBytes(installation.GetRequired(Ff7ResourceRole.Kernel).Path));
-        return battleFormations.SingleOrDefault(formation => formation.FormationId == id) ?? throw new InvalidDataException("FFVII battle formation is absent from the installed scene archive.");
+        return battleFormations.FindFormation(id) ?? throw new InvalidDataException("FFVII battle formation is absent from the installed scene archive.");
     }
 
     private FieldHostReply BeginFieldBattle(FieldHostRequest request)

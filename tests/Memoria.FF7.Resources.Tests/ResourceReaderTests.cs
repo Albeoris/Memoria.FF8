@@ -53,9 +53,37 @@ public sealed class ResourceReaderTests
         Assert.Single(archive.Find("TWO\\FILE"));
         Assert.Equal(new byte[] { 1 }, archive.ReadEntry(archive.Entries[0]));
         Assert.Equal(new byte[] { 3 }, archive.ReadEntry(archive.Entries[2]));
+        byte[] prefix = new byte[1];
+        archive.ReadEntryPrefix(archive.Entries[2], prefix);
+        Assert.Equal(new byte[] { 3 }, prefix);
         Assert.Throws<InvalidDataException>(() => archive.ReadEntry(archive.Entries[0], 0));
         Assert.Throws<ArgumentException>(() => archive.ReadEntry(archive.Entries[0] with { }));
+        Assert.Throws<ArgumentException>(() => archive.ReadEntryPrefix(archive.Entries[0] with { }, prefix));
+        Assert.Throws<ArgumentException>(() => archive.ReadEntryPrefix(archive.Entries[0], new byte[2]));
         Assert.True(source.CanRead);
+    }
+
+    [Fact]
+    public void AnimationFrameCountValidatesTheSameDimensionsWithoutReadingThePayload()
+    {
+        byte[] clip = new byte[PcFieldAnimation.HeaderSize + 48];
+        WriteHeader(1, 2, 0);
+        Assert.Equal(PcFieldAnimation.Read(clip).Frames.Count, PcFieldAnimation.ReadFrameCount(clip.AsSpan(0, PcFieldAnimation.HeaderSize), clip.Length));
+        Assert.Throws<InvalidDataException>(() => PcFieldAnimation.ReadFrameCount(clip.AsSpan(0, PcFieldAnimation.HeaderSize - 1), clip.Length));
+        foreach (var (version, count, bones, length) in new (uint, uint, uint, int)[] { (2, 2, 0, clip.Length), (1, 0, 0, clip.Length), (1, 2, 1, clip.Length), (1, 2, 0, clip.Length - 1) })
+        {
+            WriteHeader(version, count, bones);
+            var full = Assert.Throws<InvalidDataException>(() => PcFieldAnimation.Read(clip.AsSpan(0, length)));
+            var header = Assert.Throws<InvalidDataException>(() => PcFieldAnimation.ReadFrameCount(clip.AsSpan(0, PcFieldAnimation.HeaderSize), length));
+            Assert.Equal(full.Message, header.Message);
+        }
+
+        void WriteHeader(uint version, uint count, uint bones)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(clip, version);
+            BinaryPrimitives.WriteUInt32LittleEndian(clip.AsSpan(4), count);
+            BinaryPrimitives.WriteUInt32LittleEndian(clip.AsSpan(8), bones);
+        }
     }
 
     [Fact]
@@ -183,6 +211,8 @@ public sealed class ResourceReaderTests
         }
         PcFieldFile field = PcFieldFile.ReadDecoded(decoded);
         Assert.Equal(7, field.ReservedHeader);
+        Assert.Equal(new byte[] { 8 }, field.GetSection(PcFieldSectionKind.Background).ToArray());
+        decoded[^1] = 123;
         Assert.Equal(new byte[] { 8 }, field.GetSection(PcFieldSectionKind.Background).ToArray());
         BinaryPrimitives.WriteUInt32LittleEndian(decoded.AsSpan(10), 42);
         Assert.Throws<InvalidDataException>(() => PcFieldFile.ReadDecoded(decoded));

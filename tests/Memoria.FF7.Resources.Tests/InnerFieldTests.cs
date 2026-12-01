@@ -1,10 +1,79 @@
 using Memoria.FF7.Formats;
 using Memoria.FF7.Resources;
+using System.Text.Json;
 
 namespace Memoria.FF7.Resources.Tests;
 
 public sealed class InnerFieldTests
 {
+    [Fact]
+    public void IndexedSceneArchiveResolvesEveryInstalledFormationInIndependentOrder()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Set MEMORIA_FF7_GAME_DIR for original formation checks.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        string path = installation.GetRequired(Ff7ResourceRole.BattleScenes).Path;
+        var full = SceneArchive.Read(File.ReadAllBytes(path));
+        SceneArchive indexed = SceneArchive.Open(path);
+        Assert.Equal(1024, indexed.FormationCount);
+        Assert.Null(indexed.FindFormation(-1));
+        Assert.Null(indexed.FindFormation(indexed.FormationCount));
+
+        SceneFormation first = indexed.FindFormation(300)!;
+        SceneFormation sibling = indexed.FindFormation(301)!;
+        Assert.Equal(first.RawScene, sibling.RawScene);
+        Assert.Same(first, indexed.FindFormation(300));
+        foreach (int i in Enumerable.Range(0, full.Count))
+        {
+            int id = i * 251 % full.Count;
+            SceneFormation expected = full[id];
+            SceneFormation actual = indexed.FindFormation(id)!;
+            Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual));
+            Assert.Equal(JsonSerializer.Serialize(SceneBattleData.Read(expected)), JsonSerializer.Serialize(SceneBattleData.Read(actual)));
+        }
+        Assert.NotSame(first, indexed.FindFormation(300));
+        Assert.Equal(JsonSerializer.Serialize(first), JsonSerializer.Serialize(indexed.FindFormation(300)));
+    }
+
+    [Fact]
+    public void OriginalFieldModelMembersShareWithinTheirArchiveAndEvictWithoutChangingBindings()
+    {
+        string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipWhen(string.IsNullOrWhiteSpace(root), "Set MEMORIA_FF7_GAME_DIR for original field model checks.");
+        Ff7Installation installation = Ff7Installation.Discover(root!);
+        using LgpArchive fields = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.FieldArchive).Path);
+        using LgpArchive characters = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        Ff7PcExecutableData native = Ff7PcExecutableData.Load(installation);
+        const string modelName = "AAAA.HRC";
+        PcFieldModelDescriptor first = Ff7FieldResources.Load(fields, "md1stin").Models.Models.Single(model => model.Hrc.Equals(modelName, StringComparison.OrdinalIgnoreCase));
+        PcFieldModelDescriptor next = Ff7FieldResources.Load(fields, "elm").Models.Models.Single(model => model.Hrc.Equals(modelName, StringComparison.OrdinalIgnoreCase));
+        Ff7FieldModelLoader loader = new(characters);
+        Ff7FieldModelResources opening = loader.Load(first, native, fields);
+        Ff7FieldModelResources kalm = loader.Load(next, native, fields);
+        Ff7FieldModelResources returned = loader.Load(first, native, fields);
+        Assert.NotSame(opening, kalm);
+        Assert.Same(opening.Hierarchy, kalm.Hierarchy);
+        Assert.Same(opening.Geometry[0].Polygon, kalm.Geometry[0].Polygon);
+        Assert.Same(opening.Geometry[0].Polygon, returned.Geometry[0].Polygon);
+        string shared = opening.Animations.Keys.Intersect(kalm.Animations.Keys, StringComparer.OrdinalIgnoreCase).First();
+        Assert.Same(opening.Animations[shared], kalm.Animations[shared]);
+        Ff7FieldModelResources uncached = Ff7FieldModelResources.Load(characters, next, native, fields);
+        Assert.Equal(uncached.Animations.Keys, kalm.Animations.Keys);
+        Assert.Equal(JsonSerializer.Serialize(uncached.Eyes), JsonSerializer.Serialize(kalm.Eyes));
+        Assert.Equal(JsonSerializer.Serialize(uncached.Animations[shared].Frames[0]), JsonSerializer.Serialize(kalm.Animations[shared].Frames[0]));
+
+        Ff7FieldModelLoader bounded = new(characters, maximumSourceBytes: 16 * 1024);
+        Ff7FieldModelResources smallOpening = bounded.Load(first);
+        _ = bounded.Load(next);
+        Ff7FieldModelResources smallReturn = bounded.Load(first);
+        Assert.NotSame(smallOpening.Hierarchy, smallReturn.Hierarchy);
+        Assert.Equal(JsonSerializer.Serialize(smallOpening.Geometry[0].Polygon), JsonSerializer.Serialize(smallReturn.Geometry[0].Polygon));
+        using LgpArchive independentlyOpened = LgpArchive.Open(installation.GetRequired(Ff7ResourceRole.CharacterArchive).Path);
+        Assert.NotSame(opening.Hierarchy, new Ff7FieldModelLoader(independentlyOpened).Load(first).Hierarchy);
+        characters.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => loader.Load(first, native, fields));
+    }
+
     [Fact]
     public void OptionalInstalledOpeningFieldDecodesInnerSectionsAndInitialKernel()
     {

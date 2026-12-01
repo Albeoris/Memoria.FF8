@@ -10,19 +10,23 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
 
     public static Ff7FieldModelResources Load(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable = null, LgpArchive? nativeEyeArchive = null)
     {
+        return LoadCore(characters, model, executable, nativeEyeArchive, null);
+    }
+
+    internal static Ff7FieldModelResources LoadCore(LgpArchive characters, PcFieldModelDescriptor model, Ff7PcExecutableData? executable, LgpArchive? nativeEyeArchive, Ff7FieldModelLoader? loader)
+    {
         string hrcName = Path.GetFileNameWithoutExtension(model.Hrc) + ".hrc";
-        byte[] hierarchyBytes = Read(characters, hrcName);
-        HrcHierarchy hierarchy = HrcHierarchy.Read(hierarchyBytes);
+        (HrcHierarchy hierarchy, byte[] hierarchyBytes) = ReadMember(hrcName, static bytes => HrcHierarchy.Read(bytes), keepEncoded: true);
         List<Ff7BoneGeometry> geometry = new();
         foreach (HrcBone bone in hierarchy.Bones)
         {
             foreach (string resource in bone.ResourceDescriptors)
             {
                 string rsdName = Path.GetFileNameWithoutExtension(resource) + ".rsd";
-                RsdDescriptor rsd = RsdDescriptor.Read(Read(characters, rsdName));
+                RsdDescriptor rsd = ReadMember(rsdName, static bytes => RsdDescriptor.Read(bytes)).Value;
                 string polygonName = Path.GetFileNameWithoutExtension(rsd.Polygon) + ".p";
-                PcPolygonModel polygon = PcPolygonModel.Read(Read(characters, polygonName));
-                PcTexture[] textures = rsd.Textures.Select(name => PcTexture.Read(Read(characters, Path.GetFileNameWithoutExtension(name) + ".tex"))).ToArray();
+                PcPolygonModel polygon = ReadMember(polygonName, static bytes => PcPolygonModel.Read(bytes)).Value;
+                PcTexture[] textures = rsd.Textures.Select(name => ReadMember(Path.GetFileNameWithoutExtension(name) + ".tex", static bytes => PcTexture.Read(bytes)).Value).ToArray();
                 geometry.Add(new Ff7BoneGeometry(bone.Index, rsdName, rsd, polygonName, polygon, Array.AsReadOnly(textures)));
             }
         }
@@ -31,8 +35,7 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
         foreach (string descriptor in model.Animations)
         {
             string name = Path.GetFileNameWithoutExtension(descriptor) + ".a";
-            byte[] animationBytes = Read(characters, name);
-            PcFieldAnimation animation = PcFieldAnimation.Read(animationBytes, sourceName: name);
+            (PcFieldAnimation animation, byte[] animationBytes) = ReadMember(name, bytes => PcFieldAnimation.Read(bytes, sourceName: name), keepEncoded: NeedsKnownPoseBytes(name));
             if (name.Equals("bzbc.a", StringComparison.OrdinalIgnoreCase))
             {
                 knownMotionBytes = animationBytes;
@@ -69,15 +72,32 @@ public sealed record Ff7FieldModelResources(string HrcName, HrcHierarchy Hierarc
             KnownPoseBinding = poseBinding,
             Eyes = executable is null ? null : Ff7FieldEyeResources.Load(nativeEyeArchive ?? throw new NotSupportedException("Native model eyes require the selected field texture archive."), model, hierarchy, geometry, executable.NativePresentation)
         };
+
+        (T Value, byte[] Bytes) ReadMember<T>(string name, Func<byte[], T> decode, bool keepEncoded = false) where T : class
+        {
+            LgpEntry entry = Find(characters, name);
+            if (loader is not null)
+            {
+                return loader.Read(entry, decode, keepEncoded);
+            }
+            byte[] bytes = characters.ReadEntry(entry);
+            return (decode(bytes), bytes);
+        }
+
+        static bool NeedsKnownPoseBytes(string name) =>
+            name.Equals("bzbc.a", StringComparison.OrdinalIgnoreCase) || name.Equals("coab.a", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("bocb.a", StringComparison.OrdinalIgnoreCase) || name.Equals("avfd.a", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static byte[] Read(LgpArchive archive, string name)
+    private static byte[] Read(LgpArchive archive, string name) => archive.ReadEntry(Find(archive, name));
+
+    private static LgpEntry Find(LgpArchive archive, string name)
     {
         IReadOnlyList<LgpEntry> entries = archive.Find(name);
         if (entries.Count != 1)
         {
             throw new InvalidDataException($"FF7 model resource '{name}' resolves to {entries.Count} members.");
         }
-        return archive.ReadEntry(entries[0]);
+        return entries[0];
     }
 }

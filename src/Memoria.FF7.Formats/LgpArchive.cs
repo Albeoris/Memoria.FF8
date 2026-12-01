@@ -52,6 +52,7 @@ public sealed class LgpArchive : IDisposable
     }
 
     public IReadOnlyList<LgpEntry> Entries => catalog.Entries;
+    public bool IsDisposed => Volatile.Read(ref disposed);
 
     public static LgpArchive Open(string path, int maximumEntries = 1_000_000)
     {
@@ -139,10 +140,7 @@ public sealed class LgpArchive : IDisposable
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumBytes);
-        if (entry.Index < 0 || entry.Index >= Entries.Count || !ReferenceEquals(Entries[entry.Index], entry))
-        {
-            throw new ArgumentException("The entry belongs to a different LGP directory.", nameof(entry));
-        }
+        ValidateEntry(entry);
         if (entry.Length > maximumBytes)
         {
             throw new InvalidDataException($"LGP member {entry.Index} exceeds read limit {maximumBytes}.");
@@ -154,6 +152,30 @@ public sealed class LgpArchive : IDisposable
             byte[] data = new byte[entry.Length];
             source.ReadExactly(data);
             return data;
+        }
+    }
+
+    public void ReadEntryPrefix(LgpEntry entry, Span<byte> destination)
+    {
+        ValidateEntry(entry);
+        if (destination.Length > entry.Length)
+        {
+            throw new ArgumentException("The prefix exceeds the LGP member.", nameof(destination));
+        }
+        lock (sync)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            source.Position = entry.DataOffset;
+            source.ReadExactly(destination);
+        }
+    }
+
+    private void ValidateEntry(LgpEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Index < 0 || entry.Index >= Entries.Count || !ReferenceEquals(Entries[entry.Index], entry))
+        {
+            throw new ArgumentException("The entry belongs to a different LGP directory.", nameof(entry));
         }
     }
 

@@ -3169,6 +3169,7 @@ var tests = new (string Name, Action Run)[]
     ("native world post-exit goal", AutoPlayWorldModeFootTests.Run),
     ("native autoplay destination novelty", NativeAutoPlayDestinationPreferenceTests.Run),
     ("native autoplay field destination goals", AutoPlayFieldDestinationGoalTests.Run),
+    ("native field resource source ordering", NativeFieldResourceReuseTests.Run),
     ("native autoplay world input preview", AutoPlayWorldMovementTests.Run),
     ("native autoplay world frontier catalog", AutoPlayWorldFrontierCatalogTests.Run),
     ("native autoplay world navigation", AutoPlayWorldNavigationTests.Run),

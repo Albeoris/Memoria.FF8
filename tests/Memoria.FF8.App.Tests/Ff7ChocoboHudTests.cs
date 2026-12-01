@@ -26,7 +26,7 @@ public sealed class Ff7ChocoboHudTests
         Ff7ChocoboRuntime race = Assert.IsType<Ff7ChocoboRuntime>(session.ChocoboRace);
         Ff7ChocoboFrame frame = race.Frame;
         Assert.Same(frame, race.Frame);
-        Ff7ChocoboHud hud = new(installation);
+        Ff7ChocoboHud hud = new(Assert.IsType<Ff7ChocoboResources>(session.ActiveChocoboResources));
         string before = JsonSerializer.Serialize(race.Capture());
         Capture capture = new();
         hud.Render(capture, race, 320, 240);

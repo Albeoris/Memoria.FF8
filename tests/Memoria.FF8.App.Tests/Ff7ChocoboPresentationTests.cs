@@ -51,16 +51,20 @@ public sealed class Ff7ChocoboPresentationTests
         Assert.NotEmpty(batches);
         Assert.NotNull(activeCourse.GetValue(presentation));
 
+        Ff7ChocoboResources originalResources = Assert.IsType<Ff7ChocoboResources>(scene.Session!.ActiveChocoboResources);
         scene.Continue(departure);
         Assert.Null(scene.Session!.ChocoboRace);
-        Assert.Same(presentation, scenePresentation.GetValue(scene));
+        Assert.Null(scene.Session.ActiveChocoboResources);
+        Assert.Null(scenePresentation.GetValue(scene));
         Assert.Null(activeCourse.GetValue(presentation));
         Assert.Empty(batches);
+        Assert.Throws<ObjectDisposedException>(() => originalResources.ReadTexture(originalResources.Native.LongPresentation.SpriteTextures[0]));
 
         LoadRaceWithoutSceneUpdate();
         Assert.Equal(first, DrawWithoutSceneUpdate(interpolate: true));
         Assert.Equal(firstNative, DrawWithoutSceneUpdate(interpolate: false));
-        Assert.NotEmpty(batches);
+        Assert.Empty(batches);
+        Assert.NotSame(originalResources, scene.Session.ActiveChocoboResources);
         Assert.Equal(sourceBytes, File.ReadAllBytes(source!));
 
         Microsoft.Xna.Framework.Color[] DrawWithoutSceneUpdate(bool interpolate)
@@ -192,12 +196,13 @@ public sealed class Ff7ChocoboPresentationTests
         string? root = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
         Assert.SkipUnless(!string.IsNullOrEmpty(root) && Directory.Exists(root), "Selected original FFVII resources are required.");
         Ff7Installation installation = Ff7Installation.Discover(root!);
-        Ff7ChocoboPresentation presentation = new(installation);
-        Assert.NotNull(presentation);
         foreach (bool shortCourse in new[] { false, true })
         {
-            Ff7ChocoboPresentationData resources = Ff7PcExecutableData.LoadChocoboPresentationData(installation, shortCourse);
-            PcChocoboCourse course = Ff7ChocoboResources.LoadCourse(installation, shortCourse);
+            using Ff7ChocoboResources selected = Ff7ChocoboResources.Load(installation, shortCourse);
+            Ff7ChocoboPresentation presentation = new(selected);
+            Assert.NotNull(presentation);
+            Ff7ChocoboPresentationData resources = shortCourse ? selected.Native.ShortPresentation : selected.Native.LongPresentation;
+            PcChocoboCourse course = selected.Course;
             Assert.Equal(shortCourse ? 35 : 31, resources.Models.Count);
             Assert.Equal(shortCourse ? 19 : 15, resources.Scenery.Count);
             Assert.Equal(shortCourse ? 90 : 255, resources.SpriteMap.Count);

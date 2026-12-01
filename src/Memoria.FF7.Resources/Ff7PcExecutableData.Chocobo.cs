@@ -19,6 +19,13 @@ public sealed partial class Ff7PcExecutableData
 {
     public static Ff7ChocoboNativeData LoadChocoboData(Ff7Installation installation)
     {
+        _ = GetNativeImage(installation);
+        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
+        return LoadChocoboData(installation, archive);
+    }
+
+    internal static Ff7ChocoboNativeData LoadChocoboData(Ff7Installation installation, LgpArchive archive)
+    {
         Ff7PcExecutableImage image = GetNativeImage(installation);
         byte[] classData = image.ReadVirtual(0x97A3E0, 32);
         Ff7ChocoboClass[] classes = new Ff7ChocoboClass[4];
@@ -47,7 +54,6 @@ public sealed partial class Ff7PcExecutableData
         }
         Ff7ChocoboPresentationData longPresentation = LoadChocoboPresentationData(installation, false);
         Ff7ChocoboPresentationData shortPresentation = LoadChocoboPresentationData(installation, true);
-        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
         Dictionary<string, int> frameCounts = new(StringComparer.OrdinalIgnoreCase);
         return new(Array.AsReadOnly(classes), Array.AsReadOnly(angles), Array.AsReadOnly(names), image.ReadVirtual(0x97C8A8, 8), Array.AsReadOnly(animationLengths), LoadBattleCameraMath(installation))
         {
@@ -71,7 +77,10 @@ public sealed partial class Ff7PcExecutableData
                     {
                         throw new InvalidDataException("The FFVII Chocobo model requires an unambiguous original animation.");
                     }
-                    count = PcFieldAnimation.Read(archive.ReadEntry(entries[0])).Frames.Count;
+                    LgpEntry entry = entries[0];
+                    Span<byte> header = stackalloc byte[Math.Min(entry.Length, PcFieldAnimation.HeaderSize)];
+                    archive.ReadEntryPrefix(entry, header);
+                    count = PcFieldAnimation.ReadFrameCount(header, entry.Length);
                     frameCounts.Add(clip, count);
                 }
                 return count;

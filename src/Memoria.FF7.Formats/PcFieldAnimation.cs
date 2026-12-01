@@ -7,6 +7,8 @@ public sealed record PcFieldAnimationFrame(Vector3 RootRotation, Vector3 RootTra
 
 public sealed class PcFieldAnimation
 {
+    public const int HeaderSize = 36;
+
     private PcFieldAnimation(uint version, uint rotationOrder, byte[] reserved, int boneCount, IReadOnlyList<PcFieldAnimationFrame> frames)
     {
         Version = version;
@@ -114,30 +116,41 @@ public sealed class PcFieldAnimation
 
     public static PcFieldAnimation Read(ReadOnlySpan<byte> source, int maximumFrames = 100_000, int maximumBones = 4096, int maximumBytes = 64 * 1024 * 1024, string? sourceName = null)
     {
+        (uint version, uint frameCount, uint boneCount, uint rotationOrder) = ReadHeader(source, source.Length, maximumFrames, maximumBones, maximumBytes);
+        // Native loading retains every clip's allocation, including poses that are never selected.
+        // Coordinate validity belongs to the frame actually consumed, not a duration-only lookup.
+        FrameList frames = new(source[HeaderSize..].ToArray(), (int)frameCount, (int)boneCount, sourceName);
+        return new PcFieldAnimation(version, rotationOrder, source.Slice(16, 20).ToArray(), (int)boneCount, frames);
+    }
+
+    public static int ReadFrameCount(ReadOnlySpan<byte> header, int encodedLength, int maximumFrames = 100_000, int maximumBones = 4096, int maximumBytes = 64 * 1024 * 1024)
+    {
+        return (int)ReadHeader(header, encodedLength, maximumFrames, maximumBones, maximumBytes).FrameCount;
+    }
+
+    private static (uint Version, uint FrameCount, uint BoneCount, uint RotationOrder) ReadHeader(ReadOnlySpan<byte> header, int encodedLength, int maximumFrames, int maximumBones, int maximumBytes)
+    {
         ArgumentOutOfRangeException.ThrowIfNegative(maximumFrames);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumBones);
         ArgumentOutOfRangeException.ThrowIfNegative(maximumBytes);
-        if (source.Length < 36 || source.Length > maximumBytes)
+        if (header.Length < HeaderSize || encodedLength < HeaderSize || encodedLength > maximumBytes)
         {
             throw new InvalidDataException("PC field animation header is truncated or exceeds the byte limit.");
         }
-        uint version = BinaryPrimitives.ReadUInt32LittleEndian(source);
-        uint frameCount = BinaryPrimitives.ReadUInt32LittleEndian(source[4..]);
-        uint boneCount = BinaryPrimitives.ReadUInt32LittleEndian(source[8..]);
-        uint rotationOrder = BinaryPrimitives.ReadUInt32LittleEndian(source[12..]);
-        if (version != 1 || frameCount == 0 || frameCount > maximumFrames || boneCount > maximumBones || frameCount > (source.Length - 36) / 24 || boneCount > maximumBytes / 12)
+        uint version = BinaryPrimitives.ReadUInt32LittleEndian(header);
+        uint frameCount = BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
+        uint boneCount = BinaryPrimitives.ReadUInt32LittleEndian(header[8..]);
+        uint rotationOrder = BinaryPrimitives.ReadUInt32LittleEndian(header[12..]);
+        if (version != 1 || frameCount == 0 || frameCount > maximumFrames || boneCount > maximumBones || frameCount > (encodedLength - HeaderSize) / 24 || boneCount > maximumBytes / 12)
         {
             throw new InvalidDataException("PC field animation version, dimensions or payload length are unsupported.");
         }
-        long expectedLength = 36 + (long)frameCount * (24 + 12L * boneCount);
-        if (expectedLength != source.Length)
+        long expectedLength = HeaderSize + (long)frameCount * (24 + 12L * boneCount);
+        if (expectedLength != encodedLength)
         {
             throw new InvalidDataException("PC field animation payload does not match its dimensions.");
         }
-        // Native loading retains every clip's allocation, including poses that are never selected.
-        // Coordinate validity belongs to the frame actually consumed, not a duration-only lookup.
-        FrameList frames = new(source[36..].ToArray(), (int)frameCount, (int)boneCount, sourceName);
-        return new PcFieldAnimation(version, rotationOrder, source.Slice(16, 20).ToArray(), (int)boneCount, frames);
+        return (version, frameCount, boneCount, rotationOrder);
     }
 
     private sealed class FrameList(byte[] payload, int count, int boneCount, string? sourceName) : IReadOnlyList<PcFieldAnimationFrame>

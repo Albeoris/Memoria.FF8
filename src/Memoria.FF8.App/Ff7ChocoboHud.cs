@@ -13,11 +13,10 @@ internal sealed class Ff7ChocoboHud
     private readonly PcTexture[] textures;
     private readonly Dictionary<(int Texture, int Palette), PixelImage> images = new();
 
-    public Ff7ChocoboHud(Ff7Installation installation)
+    public Ff7ChocoboHud(Ff7ChocoboResources resources)
     {
-        data = Ff7PcExecutableData.LoadChocoboHudData(installation);
-        using LgpArchive archive = Ff7ChocoboResources.Open(installation);
-        textures = data.Textures.Select(name => PcTexture.Read(archive.ReadEntry(archive.Find(name).Single()))).ToArray();
+        data = resources.ReadHud();
+        textures = data.Textures.Select(resources.ReadTexture).ToArray();
     }
 
     public void Render(ITriangleRenderer renderer, Ff7ChocoboRuntime race, int width, int height)

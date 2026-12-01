@@ -504,7 +504,7 @@ internal sealed partial class Ff7Scene : IDisposable
     {
         highwayOwner = null;
         chocoboOwner = null;
-        chocoboPresentation?.ReleaseCourse();
+        ReleaseChocoboVisuals();
         ResetAutoPlay();
         DisposeNamingPresentation();
         DisposePlayerMenu();
@@ -904,6 +904,7 @@ internal sealed partial class Ff7Scene : IDisposable
 
     public void Dispose()
     {
+        ReleaseChocoboVisuals();
         ResetAutoPlay();
         ResetMixedCombat();
         StopMovie();

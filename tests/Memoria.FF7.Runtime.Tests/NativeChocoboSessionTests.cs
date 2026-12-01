@@ -18,6 +18,7 @@ internal static class NativeChocoboSessionTests
         Check(initial.ChocoboRace is null, "The departure fixture already contains a running race.");
         initial.AdvanceTick(advanceClock: false);
         Check(initial.ChocoboRace is { Tick: 0, Phase: Ff7ChocoboPhase.Preparing }, "The native minigame request did not prepare the race.");
+        Check(ReferenceEquals(initial.ChocoboRace!.Course, initial.ActiveChocoboResources?.Course), "The native race did not adopt its original resource owner's course.");
         Ff7AutoPlayController firstController = Controller(initial, saved.FieldGeneration);
         firstController.Start();
         for (int callback = 0; callback < 1024 && firstController.Running; callback++)
@@ -36,6 +37,8 @@ internal static class NativeChocoboSessionTests
         Ff7SessionSave wrong = middle with { ChocoboRace = middle.ChocoboRace! with { Request = middle.ChocoboRace.Request with { Id = middle.ChocoboRace.Request.Id + 1 } } };
         Reject(wrong);
         using Ff7Session resumed = Ff7Session.Restore(installation, middle);
+        Ff7ChocoboResources sourceResources = resumed.ActiveChocoboResources ?? throw new InvalidOperationException("The restored race lost its original resources.");
+        Check(!ReferenceEquals(sourceResources, initial.ActiveChocoboResources) && ReferenceEquals(sourceResources.Course, resumed.ChocoboRace!.Course), "Cold restoration did not own an independent original race resource reader.");
         Check(JsonSerializer.Serialize(middle.ChocoboRace) == JsonSerializer.Serialize(resumed.Capture().ChocoboRace), "Cold session restoration changed the race.");
         Ff7AutoPlayController secondController = Controller(resumed, saved.FieldGeneration);
         secondController.Start();
@@ -45,6 +48,15 @@ internal static class NativeChocoboSessionTests
         }
         Check(secondController.Completed && secondController.Error is null, $"Autoplay did not complete the native race: {secondController.Error}");
         Check(resumed.ChocoboRace is null && resumed.MapId == initial.MapId && resumed.FieldGeneration == saved.FieldGeneration + 1, "Race return did not reload the authored field exactly once.");
+        Check(resumed.ActiveChocoboResources is null, "The original resource reader survived a completed race.");
+        try
+        {
+            sourceResources.ReadTexture(sourceResources.Native.LongPresentation.SpriteTextures[0]);
+            throw new InvalidOperationException("A completed race still permits resource reads.");
+        }
+        catch (ObjectDisposedException)
+        {
+        }
         Check(resumed.Machine.Variables.ReadByte(FieldBank.Persistent2Byte, 0x19) == 0, "Autoplay did not publish its genuine winning placement.");
         Check(resumed.Progress.BattleRng!.CrtSeed == 1102880014, "Race return did not publish the original completed CRT state.");
         Check(resumed.Progress.Gil == saved.Progress.Gil && JsonSerializer.Serialize(resumed.Progress.CompletedBattles) == JsonSerializer.Serialize(saved.Progress.CompletedBattles) && resumed.Progress.BattleEscapes == saved.Progress.BattleEscapes, "Race return changed unrelated rewards or battle outcomes.");

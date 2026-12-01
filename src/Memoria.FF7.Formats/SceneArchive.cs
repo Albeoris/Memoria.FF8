@@ -8,22 +8,79 @@ public sealed record SceneItemSlot(short ItemId, byte Rate);
 public sealed record SceneEnemyInstance(short EnemyId, Vector3 Position, short Row, ushort CoverFlags, byte Flags);
 public sealed record SceneFormation(int FormationId, short LocationId, short NextBattleId, short EscapeCounter, ushort BattleFlags, byte Layout, byte InitialCamera, IReadOnlyList<ushort> ArenaSuccessors, IReadOnlyList<SceneEnemyInstance> Enemies, IReadOnlyList<SceneEnemyReward> EnemyRewards, ReadOnlyMemory<byte> RawScene);
 
-public static class SceneArchive
+public sealed class SceneArchive
 {
-    public static IReadOnlyList<SceneFormation> Read(ReadOnlySpan<byte> source, int maximumScenes = 256)
+    private const int BlockLength = 0x2000;
+    private readonly byte[] source;
+    private readonly SceneMember[] members;
+    private readonly DecodedMember?[] recent = new DecodedMember?[8];
+    private int next;
+
+    private readonly record struct SceneMember(int Start, int Length);
+    private sealed record DecodedMember(int Index, SceneFormation[] Formations);
+
+    private SceneArchive(byte[] source, int maximumScenes)
+    {
+        this.source = source;
+        members = ReadDirectory(source, maximumScenes);
+    }
+
+    public int FormationCount => members.Length * 4;
+
+    public static SceneArchive Open(string path, int maximumScenes = 256)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maximumScenes);
-        if (source.Length % 0x2000 != 0)
+        return new SceneArchive(File.ReadAllBytes(path), maximumScenes);
+    }
+
+    public SceneFormation? FindFormation(int id)
+    {
+        if ((uint)id >= (uint)FormationCount)
+        {
+            return null;
+        }
+        int index = id >> 2;
+        lock (recent)
+        {
+            foreach (DecodedMember? decoded in recent)
+            {
+                if (decoded?.Index == index)
+                {
+                    return decoded.Formations[id & 3];
+                }
+            }
+            SceneFormation[] formations = DecodeMember(source, members[index], index);
+            recent[next] = new(index, formations);
+            next = (next + 1) % recent.Length;
+            return formations[id & 3];
+        }
+    }
+
+    public static IReadOnlyList<SceneFormation> Read(ReadOnlySpan<byte> source, int maximumScenes = 256)
+    {
+        SceneMember[] members = ReadDirectory(source, maximumScenes);
+        byte[] owned = source.ToArray();
+        SceneFormation[] formations = new SceneFormation[members.Length * 4];
+        for (int index = 0; index < members.Length; index++)
+        {
+            DecodeMember(owned, members[index], index).CopyTo(formations, index * 4);
+        }
+        return Array.AsReadOnly(formations);
+    }
+
+    private static SceneMember[] ReadDirectory(ReadOnlySpan<byte> source, int maximumScenes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(maximumScenes);
+        if (source.Length % BlockLength != 0)
         {
             throw new InvalidDataException("FF7 scene archive requires complete 8192-byte blocks.");
         }
-        List<SceneFormation> formations = new();
-        int sceneIndex = 0;
-        for (int block = 0; block < source.Length; block += 0x2000)
+        List<SceneMember> members = new(Math.Min(maximumScenes, source.Length / BlockLength * 16));
+        Span<int> offsets = stackalloc int[16];
+        for (int block = 0; block < source.Length; block += BlockLength)
         {
-            ReadOnlySpan<byte> data = source.Slice(block, 0x2000);
+            ReadOnlySpan<byte> data = source.Slice(block, BlockLength);
             BinaryCursor directory = new(data);
-            int[] offsets = new int[16];
             for (int i = 0; i < offsets.Length; i++)
             {
                 offsets[i] = directory.I32();
@@ -43,39 +100,35 @@ public static class SceneArchive
                 }
                 previous = offsets[i];
                 int start = offsets[i] * 4;
-                int end = i == 15 || offsets[i + 1] == -1 ? 0x2000 : offsets[i + 1] * 4;
-                if (end <= start || end > 0x2000)
+                int end = i == 15 || offsets[i + 1] == -1 ? BlockLength : offsets[i + 1] * 4;
+                if (end <= start || end > BlockLength)
                 {
                     throw new InvalidDataException("FF7 scene compressed member exceeds its block.");
                 }
-                if (sceneIndex >= maximumScenes)
+                if (members.Count >= maximumScenes)
                 {
                     throw new InvalidDataException("FF7 scene count exceeds its configured limit.");
                 }
-                using MemoryStream input = new(data.Slice(start, end - start).ToArray(), false);
-                using GZipStream gzip = new(input, CompressionMode.Decompress);
-                byte[] decoded = new byte[0x2001];
-                int length = 0;
-                while (length < decoded.Length)
-                {
-                    int read = gzip.Read(decoded.AsSpan(length));
-                    if (read == 0)
-                    {
-                        break;
-                    }
-                    length += read;
-                }
-                if (length < 0x4C0 || length > 0x2000)
-                {
-                    throw new InvalidDataException("FF7 scene decompressed length is unsupported.");
-                }
-                AddScene(formations, decoded.AsSpan(0, length), sceneIndex++);
+                members.Add(new(block + start, end - start));
             }
         }
-        return formations.AsReadOnly();
+        return members.ToArray();
     }
 
-    private static void AddScene(List<SceneFormation> destination, ReadOnlySpan<byte> source, int sceneIndex)
+    private static SceneFormation[] DecodeMember(byte[] source, SceneMember member, int sceneIndex)
+    {
+        using MemoryStream input = new(source, member.Start, member.Length, writable: false);
+        using GZipStream gzip = new(input, CompressionMode.Decompress);
+        Span<byte> decoded = stackalloc byte[BlockLength + 1];
+        int length = gzip.ReadAtLeast(decoded, decoded.Length, throwOnEndOfStream: false);
+        if (length < 0x4C0 || length > BlockLength)
+        {
+            throw new InvalidDataException("FF7 scene decompressed length is unsupported.");
+        }
+        return DecodeFormations(decoded[..length], sceneIndex);
+    }
+
+    private static SceneFormation[] DecodeFormations(ReadOnlySpan<byte> source, int sceneIndex)
     {
         byte[] raw = source.ToArray();
         BinaryCursor cursor = new(source);
@@ -101,7 +154,8 @@ public static class SceneArchive
             uint gil = enemy.U32();
             rewards[i] = new SceneEnemyReward(ids[i], name, exp, gil, ap, Array.AsReadOnly(items), raw.AsMemory(recordOffset, 184));
         }
-        for (int formation = 0; formation < 4; formation++)
+        SceneFormation[] formations = new SceneFormation[4];
+        for (int formation = 0; formation < formations.Length; formation++)
         {
             cursor.Seek(8 + formation * 20);
             short location = cursor.I16();
@@ -128,7 +182,8 @@ public static class SceneArchive
                 }
                 enemies[slot] = new SceneEnemyInstance(id, position, row, cover, enemyFlags);
             }
-            destination.Add(new SceneFormation((sceneIndex << 2) + formation, location, next, escape, flags, layout, camera, Array.AsReadOnly(arena), Array.AsReadOnly(enemies), Array.AsReadOnly(rewards), raw));
+            formations[formation] = new SceneFormation((sceneIndex << 2) + formation, location, next, escape, flags, layout, camera, Array.AsReadOnly(arena), Array.AsReadOnly(enemies), Array.AsReadOnly(rewards), raw);
         }
+        return formations;
     }
 }

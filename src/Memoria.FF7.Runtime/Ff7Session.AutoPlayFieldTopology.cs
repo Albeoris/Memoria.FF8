@@ -21,11 +21,11 @@ public sealed partial class Ff7Session
         {
             throw new ArgumentOutOfRangeException(nameof(field));
         }
-        PcFieldFile file = PcFieldFile.ReadCompressed(fields.ReadEntry(fields.Find(mapList[field]).Single()));
-        PcFieldScripts scripts = PcFieldScripts.Read(file.GetSection(PcFieldSectionKind.ScriptAndText).Span);
-        IReadOnlyList<PcWalkmeshTriangle> walkmesh = PcFieldWalkmesh.Read(file.GetSection(PcFieldSectionKind.Walkmesh).Span);
-        PcFieldTriggers triggers = PcFieldTriggers.Read(file.GetSection(PcFieldSectionKind.TriggersAndGateways).Span);
-        FieldMachine inspection = new(FieldProgram.FromPcScripts(scripts));
+        AutoPlayFieldSource source = ReadAutoPlayFieldSource(field)!;
+        PcFieldScripts scripts = source.Scripts;
+        IReadOnlyList<PcWalkmeshTriangle> walkmesh = source.ReadWalkmesh();
+        PcFieldTriggers triggers = source.Triggers;
+        FieldMachine inspection = new(source.Program);
         ReadOnlyMemory<byte> code = scripts.Data;
         List<Ff7AutoPlayLineTransition> lines = [];
         for (int entity = 0; entity < scripts.Entities.Count; entity++)

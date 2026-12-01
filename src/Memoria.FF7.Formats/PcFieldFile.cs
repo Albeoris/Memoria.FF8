@@ -43,10 +43,18 @@ public sealed class PcFieldFile
 
     public static PcFieldFile ReadCompressed(ReadOnlySpan<byte> source, int maximumOutputBytes = Lzss.DefaultMaximumOutputBytes)
     {
-        return ReadDecoded(Lzss.DecodeLengthFramed(source, maximumOutputBytes));
+        byte[] decoded = Lzss.DecodeLengthFramed(source, maximumOutputBytes);
+        PcFieldSection[] sections = ReadSections(decoded);
+        return new PcFieldFile(decoded, BinaryPrimitives.ReadUInt16LittleEndian(decoded), sections);
     }
 
     public static PcFieldFile ReadDecoded(ReadOnlySpan<byte> source)
+    {
+        PcFieldSection[] sections = ReadSections(source);
+        return new PcFieldFile(source.ToArray(), BinaryPrimitives.ReadUInt16LittleEndian(source), sections);
+    }
+
+    private static PcFieldSection[] ReadSections(ReadOnlySpan<byte> source)
     {
         const int headerLength = 42;
         if (source.Length < headerLength || BinaryPrimitives.ReadUInt32LittleEndian(source[2..]) != 9)
@@ -70,6 +78,6 @@ public sealed class PcFieldFile
             }
             sections[i] = new PcFieldSection((PcFieldSectionKind)i, (int)offset, (int)offset + 4, (int)length);
         }
-        return new PcFieldFile(source.ToArray(), BinaryPrimitives.ReadUInt16LittleEndian(source), sections);
+        return sections;
     }
 }
