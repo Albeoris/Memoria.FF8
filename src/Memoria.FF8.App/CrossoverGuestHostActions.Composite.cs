@@ -20,11 +20,23 @@ internal sealed partial class CrossoverGuestHostActions
         return new([new(DescribeMagic(ability), original.HitCount, policy)]);
     }
 
+    public bool CanPrepareConfirmedComposite(ushort ability)
+    {
+        return CanScheduleCompositeProbe() && attack.Visual is not null && !HandlesOperation(ability) && !IsDrawCast(ability) &&
+            ReadOriginAbilities().SingleOrDefault(choice => choice.Key == ability) is { RuleUnsupportedReason: null, NativeAction: { PresentationOnly: false } action } &&
+            CrossoverBattleAbilityRules.UnsupportedReason(action) is null && TargetingUnsupportedReason(action) is null;
+    }
+
+    private bool CanScheduleCompositeProbe()
+    {
+        return capabilityPreparation is not null && selectedContinuation is null && !roster.Guests.Any(guest => encounter.GuestAt(guest.HostSlot)?.ProcessActive == true);
+    }
+
     public IFf7BattleGuestPreparationTransaction BeginCompositePreparation(ushort ability) => new SourcePreparation(this);
 
     public Task<string?>? PrepareCompositeUnsupportedReasonAsync(Ff7BattleGuestCompositeAction action, IReadOnlyList<Ff7BattleGuestCompositeContact> contacts)
     {
-        if (capabilityPreparation is null || selectedContinuation is not null || roster.Guests.Any(guest => encounter.GuestAt(guest.HostSlot)?.ProcessActive == true))
+        if (!CanScheduleCompositeProbe())
         {
             return null;
         }

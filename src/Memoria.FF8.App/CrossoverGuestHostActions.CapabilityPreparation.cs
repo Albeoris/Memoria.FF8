@@ -69,7 +69,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
     }
 
-    internal void PrepareCommandCapabilities(bool prioritizedOnly = false, bool openingWarmup = false)
+    internal void PrepareCommandCapabilities(bool prioritizedOnly = false)
     {
         if (dispatchProbe is { } dispatch)
         {
@@ -117,7 +117,7 @@ internal sealed partial class CrossoverGuestHostActions
                 abilityCapabilities.Clear();
                 capabilityVersion++;
             }
-            IEnumerable<MenuProbe> requests = process.HasValue ? ReadProcessCapabilityRequests() : ReadCapabilityRequests(limitReady, openingWarmup);
+            IEnumerable<MenuProbe> requests = process.HasValue ? ReadProcessCapabilityRequests() : ReadCapabilityRequests(limitReady);
             MenuProbe[] probes = requests.Where(request => !prioritizedOnly || (ActorSlot, AbilityCapabilityKey(request.Ability, request.Target, request.Targets)) == prioritizedCapability).ToArray();
             if (probes.Length != 0)
             {
@@ -148,7 +148,9 @@ internal sealed partial class CrossoverGuestHostActions
                 bool urgentlyRequested = Equals(queueKey, prioritizedCapability);
                 CrossoverMenuChoice choice = MenuChoice(request);
                 ImmutableArray<CrossoverMenuChoice> aliases = group.Skip(1).Select(entry => MenuChoice(entry.Request)).Where(alias => alias != choice).Distinct().ToImmutableArray();
-                CrossoverMenuProbe menu = new(ActorSlot, choice, request.Targets, aliases);
+                // Native Limit processes and an owned dispatch reservation establish their own
+                // demand outside the ordinary command menu or target picker.
+                CrossoverMenuProbe? menu = process.HasValue || prioritizedOnly ? null : new(ActorSlot, choice, request.Targets, aliases);
                 bool zombie = group.Key.Zombie;
                 Task<string?> proof = capabilityPreparation.Enqueue(queueKey, current.Cancel.Token, (game, assets, stop) => context.ProbeMenu(game, assets, request, zombie, stop), urgentlyRequested, menu);
                 foreach (var entry in group)
@@ -364,7 +366,7 @@ internal sealed partial class CrossoverGuestHostActions
         }
     }
 
-    private IEnumerable<MenuProbe> ReadCapabilityRequests(bool limitReady, bool openingWarmup)
+    private IEnumerable<MenuProbe> ReadCapabilityRequests(bool limitReady)
     {
         List<MenuProbe> first = [];
         List<MenuProbe> rest = [];
@@ -428,19 +430,9 @@ internal sealed partial class CrossoverGuestHostActions
                 }
             }
         }
-        // Give the opening worker one primary target per GF and group choice before single-target permutations.
-        // Preserve the usual native command category interleave within each tier.
+        // Interleave native command categories before checking additional targets.
         return first.GroupBy(request => request.Action.Command).SelectMany(group => group.Select((request, index) => (request, index)))
-            .OrderBy(item => openingWarmup ? OpeningProbeTier(item.request) : 0).ThenBy(item => item.index).Select(item => item.request).Concat(rest);
-    }
-
-    private static int OpeningProbeTier(MenuProbe request)
-    {
-        if (request.Action.Command == 254)
-        {
-            return 0;
-        }
-        return System.Numerics.BitOperations.IsPow2(request.Targets) ? 2 : 1;
+            .OrderBy(item => item.index).Select(item => item.request).Concat(rest);
     }
 
     private MenuProbe? Request(BattleNativeAction action, ushort key, int slot)

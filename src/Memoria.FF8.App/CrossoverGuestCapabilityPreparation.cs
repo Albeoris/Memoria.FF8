@@ -40,16 +40,12 @@ internal readonly record struct CrossoverMenuInterest(int Owner, ImmutableHashSe
 /// <summary>Runs exact, isolated presentation probes without allowing host updates or drawing to wait on them.</summary>
 internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
 {
-    private const int OpeningProbeLimit = 2;
     private readonly CancellationTokenSource lifetime = new();
     private readonly SemaphoreSlim available = new(0, 1);
     private readonly LinkedList<Job> pending = [];
     private readonly HashSet<Job> running = [];
     private readonly Task[] workers;
     private CrossoverMenuInterest? interest;
-    private bool openingWarmup;
-    private bool parallelOpening;
-    private int openingProbesStarted;
 
     internal CrossoverGuestCapabilityPreparation(string installation, Func<IResourceSource>? openSource = null)
     {
@@ -135,20 +131,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
         }
     }
 
-    internal void SetOpeningWarmup(bool active, bool intro)
-    {
-        lock (pending)
-        {
-            if (openingWarmup != active || parallelOpening != intro)
-            {
-                openingWarmup = active;
-                parallelOpening = intro;
-                WakeWorker();
-            }
-        }
-    }
-
-    private bool Allows(Job job) => job.Menu is not { } menu || interest is not { } scope || scope.Includes(menu);
+    private bool Allows(Job job) => job.Menu is not { } menu || interest is { } scope && scope.Includes(menu);
 
     // All publications take the queue lock. One signal is sufficient because a worker
     // taking an eligible job wakes another worker for any remaining eligible work.
@@ -205,8 +188,7 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                 lock (pending)
                 {
                     LinkedListNode<Job>? next = pending.First;
-                    int speculativeLimit = parallelOpening && interest is null ? OpeningProbeLimit : 1;
-                    bool canSpeculate = (!openingWarmup || openingProbesStarted < OpeningProbeLimit) && running.Count < speculativeLimit && !running.Any(job => job.Urgent);
+                    bool canSpeculate = running.Count == 0;
                     while (next is not null && (!Allows(next.Value) || !next.Value.Urgent && !canSpeculate))
                     {
                         next = next.Next;
@@ -215,10 +197,6 @@ internal sealed class CrossoverGuestCapabilityPreparation : IDisposable
                     if (next is not null && job is not null)
                     {
                         pending.Remove(next);
-                        if (openingWarmup && !job.Urgent)
-                        {
-                            openingProbesStarted++;
-                        }
                         job.Attempt = CancellationTokenSource.CreateLinkedTokenSource(stop, job.Round);
                         running.Add(job);
                         WakeWorker();

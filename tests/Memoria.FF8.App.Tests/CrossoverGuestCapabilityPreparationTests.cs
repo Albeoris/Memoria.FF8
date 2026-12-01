@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using Memoria.FF7.Events;
 using Memoria.FF7.Resources;
@@ -51,6 +52,8 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         TaskCompletionSource backgroundStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         TaskCompletionSource backgroundInterrupted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         int attempts = 0;
+        CrossoverMenuChoice other = new(Ff7BattleCommand.Magic, 2);
+        work.SetInterest(new(0, ImmutableHashSet.Create(other), null, 0));
         Task<string?> background = work.Enqueue("other-ability", round.Token, (_, _, token) =>
         {
             if (Interlocked.Increment(ref attempts) == 1)
@@ -61,7 +64,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
                 token.ThrowIfCancellationRequested();
             }
             return "retained work";
-        }, menu: new(0, new(Ff7BattleCommand.Magic, 2), 1 << 4));
+        }, menu: new(0, other, 1 << 4));
         await backgroundStarted.Task.WaitAsync(limit, stop);
 
         CrossoverMenuChoice fire = new(Ff7BattleCommand.Magic, 1);
@@ -76,6 +79,9 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Task<string?> exact = work.Enqueue("authoritative", round.Token, (_, _, _) => "authoritative result", urgent: true);
         Assert.Equal("authoritative result", await exact.WaitAsync(limit, stop));
         work.SetInterest(null);
+        Assert.False(otherTarget.IsCompleted);
+        Assert.False(background.IsCompleted);
+        work.SetInterest(new(0, ImmutableHashSet.Create(other, fire), null, 0));
         Assert.Equal("other target", await otherTarget.WaitAsync(limit, stop));
         Assert.Equal("retained work", await background.WaitAsync(limit, stop));
         Assert.Equal(2, attempts);
@@ -93,27 +99,81 @@ public sealed class CrossoverGuestCapabilityPreparationTests
     }
 
     [Fact]
-    public async Task Opening_probes_do_not_refill_until_a_command_owner_is_ready()
+    public async Task Missing_menu_and_root_without_direct_capabilities_leave_native_effects_unstarted()
     {
         string installation = TestResources.GameDirectory;
         CancellationToken stop = TestContext.Current.CancellationToken;
         using CancellationTokenSource round = CancellationTokenSource.CreateLinkedTokenSource(stop);
         using CrossoverGuestCapabilityPreparation work = new(installation);
         TimeSpan limit = TimeSpan.FromSeconds(15);
-        work.SetOpeningWarmup(active: true, intro: true);
-        Task<string?> first = work.Enqueue("first opening probe", round.Token, (_, _, _) => "first");
-        Task<string?> second = work.Enqueue("second opening probe", round.Token, (_, _, _) => "second");
-        Assert.Equal("first", await first.WaitAsync(limit, stop));
-        Assert.Equal("second", await second.WaitAsync(limit, stop));
+        CrossoverMenuChoice fire = new(Ff7BattleCommand.Magic, 1);
+        CrossoverMenuChoice shiva = new(Ff7BattleCommand.Magic, CrossoverGuestAbilityCatalog.Key(254, 0));
+        TaskCompletionSource shivaStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string?> fireProof = work.Enqueue("fire", round.Token, (_, _, _) => "fire", menu: new(0, fire, 1 << 4));
+        Task<string?> shivaProof = work.Enqueue("shiva", round.Token, (_, _, _) =>
+        {
+            shivaStarted.TrySetResult();
+            return "shiva";
+        }, menu: new(0, shiva, 1 << 4));
+        Task<string?> checkpoint = work.Enqueue("independent exact check", round.Token, (_, _, _) => "exact", urgent: true);
+        Assert.Equal("exact", await checkpoint.WaitAsync(limit, stop));
+        Assert.False(fireProof.IsCompleted);
+        Assert.False(shivaStarted.Task.IsCompleted);
 
-        work.SetOpeningWarmup(active: true, intro: false);
-        Task<string?> postponed = work.Enqueue("postponed", round.Token, (_, _, _) => "postponed");
-        Task<string?> exact = work.Enqueue("exact check", round.Token, (_, _, _) => "exact", urgent: true);
-        Assert.Equal("exact", await exact.WaitAsync(limit, stop));
-        Assert.False(postponed.IsCompleted);
+        work.SetInterest(new(0, null, null, 0));
+        Assert.False(fireProof.IsCompleted);
+        Assert.False(shivaStarted.Task.IsCompleted);
 
-        work.SetOpeningWarmup(active: false, intro: false);
-        Assert.Equal("postponed", await postponed.WaitAsync(limit, stop));
+        work.SetInterest(new(0, null, fire, 1 << 4));
+        Assert.Equal("fire", await fireProof.WaitAsync(limit, stop));
+        Assert.False(shivaStarted.Task.IsCompleted);
+
+        work.SetInterest(new(0, null, shiva, 1 << 4));
+        Assert.Equal("shiva", await shivaProof.WaitAsync(limit, stop));
+    }
+
+    [Fact]
+    public async Task Cold_confirmed_Fire_uses_actual_contacts_without_a_nominal_result()
+    {
+        using CrossoverGuestStatusHostTests.Fixture fixture = new(guestCount: 1, additionalSpells: ["Fire"]);
+        using CrossoverGuestStatusHostTests.Fixture warm = new(guestCount: 1, additionalSpells: ["Fire"]);
+        fixture.Ready(0);
+        warm.Ready(0);
+        ushort fire = fixture.Spell("Fire");
+        const int target = 4;
+        const ushort mask = 1 << target;
+        Ff7BattleSession host = fixture.Host;
+        CrossoverGuestHostActions provider = fixture.Providers[0];
+        using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
+        provider.EnableCapabilityPreparation(work);
+        Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Assert.False(host.Submit(0, Ff7BattleCommand.Magic, fire, mask));
+        int stock = fixture.Stock(fire);
+        Assert.True(host.TrySubmitConfirmedGuestMagic(0, fire, mask, false, out string? refusal), refusal);
+        Assert.Null(refusal);
+        Assert.Equal(stock, fixture.Stock(fire));
+        Assert.Null(host.LastHit);
+
+        CancellationToken stop = TestContext.Current.CancellationToken;
+        Stopwatch timeout = Stopwatch.StartNew();
+        while (host.Action is null && host.GuestAbilityFailure is null && timeout.Elapsed < TimeSpan.FromSeconds(15))
+        {
+            host.Advance(waitForCommand: true);
+            provider.PrepareCommandCapabilities(prioritizedOnly: true);
+            await Task.Delay(1, stop);
+        }
+        Assert.Null(host.GuestAbilityFailure);
+        Assert.NotNull(host.Action);
+        Assert.True(host.IsGuestTargetCapabilityPending(0, Ff7BattleCommand.Magic, fire, target));
+        Assert.Equal(1, fixture.Complete(0, 1));
+        warm.Cast(0, "Fire", mask);
+        Assert.Equal(stock - 1, fixture.Stock(fire));
+        Assert.Equal(warm.Stock(fire), fixture.Stock(fire));
+        Assert.Equal(warm.Hp(target), fixture.Hp(target));
+        Ff7BattleRngState expectedRandom = warm.Host.Capture().Random;
+        Ff7BattleRngState actualRandom = host.Capture().Random;
+        Assert.Equal(expectedRandom.Indices, actualRandom.Indices);
+        Assert.Equal(expectedRandom, actualRandom with { Indices = expectedRandom.Indices });
     }
 
     [Fact]
@@ -155,6 +215,7 @@ public sealed class CrossoverGuestCapabilityPreparationTests
         Stopwatch timeout = Stopwatch.StartNew();
         CancellationToken stop = TestContext.Current.CancellationToken;
 
+        mixed.SetMenuInterest(new(0, null, new(Ff7BattleCommand.Item, 1), 1));
         battle.PrioritizeGuestTargetCapability(0, Ff7BattleCommand.Item, 1, 0);
         while (timeout.Elapsed < TimeSpan.FromSeconds(15))
         {

@@ -31,7 +31,6 @@ internal sealed class CrossoverMixedBattle : IDisposable
     private readonly CrossoverGuestEncounter encounter;
     private readonly ImmutableArray<StatusStatModifier> statusStatModifiers;
     private CrossoverGuestCapabilityPreparation? capabilityPreparation;
-    private bool initialCommandPreparation = true;
 
     public Ff7BattleSession Host { get; }
     public IReadOnlyList<CrossoverGuestHostActions> Guests { get; }
@@ -210,15 +209,11 @@ internal sealed class CrossoverMixedBattle : IDisposable
         bool processActive = Guests.Any(guest => guest.ProcessActive);
         int? ready = Host.Action is null && !processActive ? Host.ReadyPlayer : null;
         int? reserved = Host.GuestDispatchPreparationSlot;
-        initialCommandPreparation &= Host.Action is null && !reserved.HasValue && !processActive;
-        bool openingWarmup = initialCommandPreparation && ready is null;
-        bool openingParticipantsReady = openingWarmup && Host.Actors.All(actor => Host.IsActorPresentationReady(actor.Actor.Slot));
-        capabilityPreparation?.SetOpeningWarmup(openingWarmup, openingWarmup && Host.IntroActive);
         foreach (CrossoverGuestHostActions guest in Guests)
         {
-            if (Host.Outcome == Ff7BattleOutcome.Fighting && (guest.ProcessActive || openingParticipantsReady || ready == guest.ActorSlot || reserved == guest.ActorSlot))
+            if (Host.Outcome == Ff7BattleOutcome.Fighting && (guest.ProcessActive || ready == guest.ActorSlot || reserved == guest.ActorSlot))
             {
-                guest.PrepareCommandCapabilities(prioritizedOnly: !guest.ProcessActive && reserved.HasValue, openingWarmup: initialCommandPreparation);
+                guest.PrepareCommandCapabilities(prioritizedOnly: !guest.ProcessActive && reserved.HasValue);
             }
             else
             {

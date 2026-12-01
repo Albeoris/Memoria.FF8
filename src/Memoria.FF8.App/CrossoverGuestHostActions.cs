@@ -325,7 +325,10 @@ internal sealed partial class CrossoverGuestHostActions : IFf7BattleGuestAttack,
             encounter.GlobalRandom = attack.GlobalRandom;
             return;
         }
-        if (Invocation is not null || prepared is not { PreparedContact: { } receipt } hit || (preparedComposite.IsEmpty ? receipt.Invocation : receipt.Invocation with { TargetSlot = invocation.TargetSlot }) != invocation || (invocation.Reflected ? !hit.Attack.Reflectable : !SupportsMagic(invocation.GuestAbility, target)))
+        // The composite owner stages its receipts only after the actual contact stream has passed preflight.
+        bool composite = !preparedComposite.IsEmpty;
+        if (Invocation is not null || prepared is not { PreparedContact: { } receipt } hit || (composite ? receipt.Invocation with { TargetSlot = invocation.TargetSlot } : receipt.Invocation) != invocation ||
+            (invocation.Reflected ? !hit.Attack.Reflectable : !composite && !SupportsMagic(invocation.GuestAbility, target)))
         {
             throw new InvalidDataException("The mixed ability requires one prepared native receipt and an admitted target occurrence.");
         }
