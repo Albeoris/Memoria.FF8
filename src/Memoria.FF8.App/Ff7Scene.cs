@@ -380,7 +380,9 @@ internal sealed partial class Ff7Scene : IDisposable
         bounds = new Rectangle(bounds.X + fit.X, bounds.Y + fit.Y, fit.Width, fit.Height);
         Rectangle sceneBounds = bounds;
         bool bufferingMovie = IsMovieBuffering;
-        if (Session is not null && error is null && !bufferingMovie)
+        // The player menu clears the entire viewport. Keep initial field setup and active story presentations on their normal draw path.
+        bool fieldCoveredByMenu = IsPlayerMenuOpen && renderer is not null && Session is { World: null, Battle: null, Highway: null, ChocoboRace: null, Snowboard: null, Condor: null, Submarine: null } fieldSession && renderedGeneration == fieldSession.FieldGeneration && Ff7Session.CanOpenFieldPlayerMenu(fieldSession.Host.Process);
+        if (Session is not null && error is null && !bufferingMovie && !fieldCoveredByMenu)
         {
             PixelBounds target = ViewportLayout.FieldRenderTarget(windowBounds.Width, windowBounds.Height, RenderLimit);
             Rectangle renderBounds = new(0, 0, target.Width, target.Height);
@@ -423,7 +425,7 @@ internal sealed partial class Ff7Scene : IDisposable
             {
                 DrawTitle(batch, windowBounds);
             }
-            else
+            else if (!fieldCoveredByMenu)
             {
                 if (bufferingMovie)
                 {
