@@ -18,6 +18,7 @@ internal sealed partial class Ff7Scene
         }
         if (battle.Outcome != Ff7BattleOutcome.Fighting)
         {
+            PrepareAutoPlayCapabilities(null);
             if (!battle.ResultReady)
             {
                 AdvanceBattleTime(gameTime, battle, escapeHeld: false);
@@ -70,7 +71,13 @@ internal sealed partial class Ff7Scene
         bool escapeHeld = battle.EscapeInProgress && battle.CanAttemptEscape;
         if (!escapeHeld && battle.ReadyPlayer is int owner)
         {
-            var choice = PlanAutoPlayBattleCommand(battle.AutoPlayCommands(owner), battle.Actors, (command, target) => battle.GuestAbilityTargetUnsupportedReason(owner, command.Command, command.Argument, target) is null, (command, target) => battle.DescribeRecovery(owner, command, target), (command, target) => battle.DescribeRestorativeDamage(owner, command, target));
+            var (choice, pendingRecovery) = ReadAutoPlayBattleTurn(battle, owner);
+            PrepareAutoPlayCapabilities(pendingRecovery);
+            if (pendingRecovery is not null)
+            {
+                AdvanceBattleTime(gameTime, battle, escapeHeld: false);
+                return true;
+            }
             if (ShouldAutoPlayBattleRetreat(battle, choice))
             {
                 escapeHeld = true;
@@ -90,9 +97,54 @@ internal sealed partial class Ff7Scene
                 autoPlay.ResetIdleDeadline();
             }
         }
+        else
+        {
+            PrepareAutoPlayCapabilities(null);
+        }
         pendingLimitConfirm = battle.BeatRushSelecting;
         AdvanceBattleTime(gameTime, battle, escapeHeld);
         return true;
+    }
+
+    private void PrepareAutoPlayCapabilities(CrossoverMenuInterest? interest)
+    {
+        mixedCombat?.SetMenuInterest(interest);
+        mixedCombat?.PrepareCommandCapabilities();
+    }
+
+    internal static ((Ff7BattleCommandOption Command, int TargetSlot)? Choice, CrossoverMenuInterest? PendingRecovery) ReadAutoPlayBattleTurn(Ff7BattleSession battle, int owner)
+    {
+        IReadOnlyList<Ff7BattleCommandOption> commands = battle.AutoPlayCommands(owner);
+        var choice = PlanAutoPlayBattleCommand(commands, battle.Actors, (command, target) => battle.GuestAbilityTargetUnsupportedReason(owner, command.Command, command.Argument, target) is null,
+            (command, target) => battle.DescribeRecovery(owner, command, target, includePendingPresentation: true),
+            (command, target) => battle.DescribeRestorativeDamage(owner, command, target), RecoveryTargets);
+        if (choice is { Command.Command: Ff7BattleCommand.Item or Ff7BattleCommand.Magic } recovery && recovery.TargetSlot < 3)
+        {
+            ushort targets = AutoPlayBattleTargetMask(recovery.Command, recovery.TargetSlot, recovery.Command.CandidateTargets ?? recovery.Command.ValidTargets);
+            ushort pending = (ushort)(targets & ~recovery.Command.ValidTargets);
+            if (pending != 0)
+            {
+                return (null, new(owner, null, GuestMenuChoice(recovery.Command), pending));
+            }
+        }
+        return (choice, null);
+
+        ushort RecoveryTargets(Ff7BattleCommandOption command)
+        {
+            ushort eligible = 0;
+            ushort candidates = command.CandidateTargets ?? command.ValidTargets;
+            foreach (Ff7BattleActorState actor in battle.Actors)
+            {
+                int slot = actor.Actor.Slot;
+                if (slot < 3 && (candidates & 1 << slot) != 0 &&
+                    ((command.ValidTargets & 1 << slot) != 0 ? battle.GuestAbilityTargetUnsupportedReason(owner, command.Command, command.Argument, slot) is null
+                        : battle.IsGuestTargetCapabilityPending(owner, command.Command, command.Argument, slot)))
+                {
+                    eligible |= (ushort)(1 << slot);
+                }
+            }
+            return eligible;
+        }
     }
 
     internal static bool ShouldAutoPlayBattleRetreat(Ff7BattleSession battle, (Ff7BattleCommandOption Command, int TargetSlot)? choice)
@@ -102,7 +154,7 @@ internal sealed partial class Ff7Scene
         return AutoPlayBattlePolicy.ShouldRetreat(battle.CanAttemptEscape, recovery, targets);
     }
 
-    internal static (Ff7BattleCommandOption Command, int TargetSlot)? PlanAutoPlayBattleCommand(IReadOnlyList<Ff7BattleCommandOption> commands, IReadOnlyList<Ff7BattleActorState> actors, Func<Ff7BattleCommandOption, int, bool>? targetSupported = null, Func<Ff7BattleCommandOption, int, Ff7BattleRecoveryKind>? recoveryKind = null, Func<Ff7BattleCommandOption, int, Ff7BattleRestorativeBenefit>? restorativeBenefit = null)
+    internal static (Ff7BattleCommandOption Command, int TargetSlot)? PlanAutoPlayBattleCommand(IReadOnlyList<Ff7BattleCommandOption> commands, IReadOnlyList<Ff7BattleActorState> actors, Func<Ff7BattleCommandOption, int, bool>? targetSupported = null, Func<Ff7BattleCommandOption, int, Ff7BattleRecoveryKind>? recoveryKind = null, Func<Ff7BattleCommandOption, int, Ff7BattleRestorativeBenefit>? restorativeBenefit = null, Func<Ff7BattleCommandOption, ushort>? recoveryTargets = null)
     {
         (Ff7BattleCommandOption Command, int TargetSlot)? maintenance = null;
         if (recoveryKind is not null)
@@ -115,15 +167,17 @@ internal sealed partial class Ff7Scene
                 {
                     continue;
                 }
+                ushort eligible = recoveryTargets?.Invoke(candidate) ?? candidate.ValidTargets;
                 for (int targetIndex = 0; targetIndex < actors.Count; targetIndex++)
                 {
                     int slot = actors[targetIndex].Actor.Slot;
-                    if (slot is < 0 or >= 3 || (candidate.ValidTargets & 1 << slot) == 0)
+                    if (slot is < 0 or >= 3 || (eligible & 1 << slot) == 0)
                     {
                         continue;
                     }
-                    ushort targets = AutoPlayBattleTargetMask(candidate, slot);
-                    if ((targets & 0x3F0) != 0 || targetSupported is not null && actors.Any(actor => (targets & 1 << actor.Actor.Slot) != 0 && !targetSupported(candidate, actor.Actor.Slot)))
+                    ushort targets = AutoPlayBattleTargetMask(candidate, slot, recoveryTargets is null ? candidate.ValidTargets : candidate.CandidateTargets ?? eligible);
+                    if ((targets & ~eligible) != 0 || (targets & 0x3F0) != 0 ||
+                        recoveryTargets is null && targetSupported is not null && actors.Any(actor => (targets & 1 << actor.Actor.Slot) != 0 && !targetSupported(candidate, actor.Actor.Slot)))
                     {
                         continue;
                     }
@@ -194,6 +248,11 @@ internal sealed partial class Ff7Scene
 
     internal static ushort AutoPlayBattleTargetMask(Ff7BattleCommandOption command, int targetSlot)
     {
-        return command.SelectSingle ? checked((ushort)(1 << targetSlot)) : (ushort)(command.ValidTargets & (command.AllTargets ? ushort.MaxValue : targetSlot < 3 ? 15 : 0x3F0));
+        return AutoPlayBattleTargetMask(command, targetSlot, command.ValidTargets);
+    }
+
+    private static ushort AutoPlayBattleTargetMask(Ff7BattleCommandOption command, int targetSlot, ushort candidates)
+    {
+        return command.SelectSingle ? checked((ushort)(1 << targetSlot)) : (ushort)(candidates & (command.AllTargets ? ushort.MaxValue : targetSlot < 3 ? 15 : 0x3F0));
     }
 }

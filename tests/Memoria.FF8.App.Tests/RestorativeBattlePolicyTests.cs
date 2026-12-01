@@ -80,6 +80,21 @@ public sealed class RestorativeBattlePolicyTests
         Assert.Equal(1, insufficient.TargetSlot);
     }
 
+    [Theory]
+    [InlineData(0b000_0001, 0b000_0111, false)]
+    [InlineData(0b000_0011, 0b000_0111, false)]
+    [InlineData(0b000_0111, 0b000_0111, true)]
+    [InlineData(0b001_0111, 0b001_0111, false)]
+    public void Automatic_group_recovery_requires_all_recipients_and_never_targets_enemies(int eligible, int candidates, bool recovery)
+    {
+        Ff7BattleCommandOption attack = new(Ff7BattleCommand.Attack, 0, 0x70, true, true);
+        Ff7BattleCommandOption heal = new(Ff7BattleCommand.Magic, 1, 1, false, false) { CandidateTargets = (ushort)candidates, AllTargets = (candidates & 0x3F0) != 0 };
+
+        var choice = Ff7Scene.PlanAutoPlayBattleCommand([attack, heal], Actors(1), recoveryKind: (_, _) => Ff7BattleRecoveryKind.HitPoints, recoveryTargets: _ => (ushort)eligible);
+
+        Assert.Same(recovery ? heal : attack, choice?.Command);
+    }
+
     private static Ff7BattleAttack Record()
     {
         return new(255, 0, 0, 0, 0, 0, 0, 1, 0, 0x24, 32, 0, 255, 255, 0, 0, 0x200, ushort.MaxValue);

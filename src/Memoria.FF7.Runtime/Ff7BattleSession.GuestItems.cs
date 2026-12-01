@@ -34,7 +34,8 @@ public sealed partial class Ff7BattleSession
                 continue;
             }
             ushort targets = Mask(state.Actors.Where(actor => GuestItemTarget(items, item, actor)));
-            if (autoPlay && targets != 0)
+            ushort pending = Mask(state.Actors.Where(actor => (!autoPlay || actor.Actor.Slot < 3) && items.IsItemTargetCapabilityPending(item, DescribeGuestTarget(actor.Actor.Slot)) && GuestItemTargetLifeIsLegal(items, item, actor)));
+            if (autoPlay && (targets | pending) != 0)
             {
                 Ff7BattleGuestItemEffect effect = items.DescribeItem(item);
                 if (effect.ReviveDivisor == 0 && effect.HitPoints <= 0 && effect.MaximumHitPointFraction <= 0)
@@ -42,7 +43,6 @@ public sealed partial class Ff7BattleSession
                     continue;
                 }
             }
-            ushort pending = autoPlay ? (ushort)0 : Mask(state.Actors.Where(actor => items.IsItemTargetCapabilityPending(item, DescribeGuestTarget(actor.Actor.Slot)) && GuestItemTargetLifeIsLegal(items, item, actor)));
             if ((targets | pending) != 0)
             {
                 yield return new(Ff7BattleCommand.Item, item, targets, true, false, stock) { CandidateTargets = (ushort)(targets | pending), CapabilityPending = targets == 0 };

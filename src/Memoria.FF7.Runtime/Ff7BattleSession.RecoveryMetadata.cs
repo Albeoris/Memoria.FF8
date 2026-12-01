@@ -55,7 +55,15 @@ public sealed partial class Ff7BattleSession
     /// <summary>Describes available recovery without preparing a contact, spending stock or sampling battle RNG.</summary>
     public Ff7BattleRecoveryKind DescribeRecovery(int slot, Ff7BattleCommandOption command, int targetSlot)
     {
-        if (command.UnsupportedReason is not null || (command.ValidTargets & 1 << targetSlot) == 0 || !IsAvailableRecoveryCommand(slot, command))
+        return DescribeRecovery(slot, command, targetSlot, includePendingPresentation: false);
+    }
+
+    /// <summary>Can also describe an eligible occurrence whose original presentation is still being checked.</summary>
+    public Ff7BattleRecoveryKind DescribeRecovery(int slot, Ff7BattleCommandOption command, int targetSlot, bool includePendingPresentation)
+    {
+        int targetBit = 1 << targetSlot;
+        if (command.UnsupportedReason is not null || !IsAvailableRecoveryCommand(slot, command) ||
+            (command.ValidTargets & targetBit) == 0 && (!includePendingPresentation || (command.CandidateTargets.GetValueOrDefault() & targetBit) == 0 || !IsGuestTargetCapabilityPending(slot, command.Command, command.Argument, targetSlot)))
         {
             return Ff7BattleRecoveryKind.None;
         }

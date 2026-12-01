@@ -43,7 +43,7 @@ internal sealed partial class Ff7Scene
     internal IReadOnlyList<BattlePointerRow> BattlePointerRows => battlePointerRows;
     internal bool BattleTargetConfirmationPending => deferredBattleConfirmation is not null;
     internal string? BattleCommandRejectionReason => unavailableBattleCommand?.UnsupportedReason;
-    private IReadOnlyList<Ff7BattleCommandOption>? guestCapabilityPage;
+    private Ff7BattleCommandOption[]? guestCapabilityPage;
     private ImmutableHashSet<CrossoverMenuChoice>? guestCapabilityOptions;
     private bool pendingLimitConfirm;
     private BattleSmartAttackPreview? displayedGuestSmartPreview;
@@ -59,12 +59,12 @@ internal sealed partial class Ff7Scene
     {
         Ff7Session session = Session!;
         EnsureMixedBattle(battle);
-        mixedCombat?.SetMenuInterest(ReadGuestMenuInterest(battle));
-        mixedCombat?.PrepareCommandCapabilities();
         if (TryAdvanceAutoPlayBattle(gameTime, battle))
         {
             return;
         }
+        mixedCombat?.SetMenuInterest(ReadGuestMenuInterest(battle));
+        mixedCombat?.PrepareCommandCapabilities();
         bool mouseHeld = pointerState.LeftButton == ButtonState.Pressed;
         bool mouseClicked = mouseHeld && !battlePointerPressed;
         battlePointerPressed = mouseHeld;
@@ -478,10 +478,6 @@ internal sealed partial class Ff7Scene
         {
             return null;
         }
-        if (autoPlay is { Running: true, Paused: false } && mixedCombat?.GuestAt(owner) is not null)
-        {
-            return new(owner, ReadCapabilityOptions(battle.AutoPlayCommands(owner)), null, 0);
-        }
         if (unavailableBattleCommand is not null || mixedCombat?.GuestAt(owner) is null)
         {
             return new(owner, null, null, 0);
@@ -496,19 +492,15 @@ internal sealed partial class Ff7Scene
         BattleMenuView menu = ReadBattleMenu(battle, owner);
         if (battleCommandPage is { } page)
         {
-            return new(owner, ReadCapabilityOptions(menu.OptionsFor(page)), null, 0);
+            Ff7BattleCommandOption[] options = menu.OptionsFor(page);
+            if (!ReferenceEquals(options, guestCapabilityPage))
+            {
+                guestCapabilityPage = options;
+                guestCapabilityOptions = options.Select(GuestMenuChoice).ToImmutableHashSet();
+            }
+            return new(owner, guestCapabilityOptions, null, 0);
         }
         return new(owner, menu.RootCapabilities, null, 0);
-    }
-
-    private ImmutableHashSet<CrossoverMenuChoice> ReadCapabilityOptions(IReadOnlyList<Ff7BattleCommandOption> options)
-    {
-        if (!ReferenceEquals(options, guestCapabilityPage))
-        {
-            guestCapabilityPage = options;
-            guestCapabilityOptions = options.Select(GuestMenuChoice).ToImmutableHashSet();
-        }
-        return guestCapabilityOptions!;
     }
 
     private static CrossoverMenuChoice GuestMenuChoice(Ff7BattleCommandOption option) => new(option.Command, option.Argument);
