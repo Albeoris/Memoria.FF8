@@ -306,6 +306,10 @@ internal sealed partial class PlayerSaveStore
     {
         var entries = new List<PlayerSaveEntry>();
         int firstSlot = FirstSlot(bank);
+        if (Game == SessionGame.Ff7 && bank != 0 && OriginalDirectory is not null)
+        {
+            return ReadFf7BankEntries(firstSlot, BankSize(bank));
+        }
         if (includeQuick && bank == 0)
         {
             entries.AddRange(ReadRecentEntries());
@@ -318,7 +322,7 @@ internal sealed partial class PlayerSaveStore
             }
             else
             {
-                entries.Add(ReadEntry(slot, bank == 0 ? ResolveMemoriaReadPath($"slot-{slot:00}.json") : Game == SessionGame.Ff7 ? GetFf7OriginalPath(slot) : GetOriginalPath(slot), null));
+                entries.Add(ReadEntry(slot, bank == 0 ? ResolveMemoriaReadPath($"slot-{slot:00}.json") : GetOriginalPath(slot), null));
             }
         }
         return includeQuick && bank == 0 ? entries.OrderByDescending(entry => entry.SavedAtUtc.HasValue).ThenByDescending(entry => entry.SavedAtUtc).ThenBy(entry => entry.Slot > 0 ? entry.Slot : 0).ToArray() : entries;
@@ -328,10 +332,6 @@ internal sealed partial class PlayerSaveStore
     {
         string label = SlotLabel(slot);
         bool original = IsOriginalSlot(slot);
-        if (Game == SessionGame.Ff7 && original)
-        {
-            return ReadFf7Entry(slot, path, savedAt);
-        }
         DateTime? savedAtUtc = savedAt?.ToUniversalTime();
         try
         {

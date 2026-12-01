@@ -177,32 +177,67 @@ internal sealed partial class PlayerSaveStore
         }
     }
 
-    private PlayerSaveEntry ReadFf7Entry(int slot, string path, DateTime? savedAt)
+    private IReadOnlyList<PlayerSaveEntry> ReadFf7BankEntries(int firstSlot, int count)
+    {
+        var rows = new List<PlayerSaveEntry>(count);
+        for (int first = firstSlot; first < firstSlot + count; first += Ff7NativeSaveBank.SlotCount)
+        {
+            string path = GetFf7OriginalPath(first);
+            DateTime? savedUtc = null;
+            Ff7NativeSaveBank? bank = null;
+            string? error = null;
+            try
+            {
+                ValidatePath(path);
+                if (File.Exists(path))
+                {
+                    using FileStream source = File.OpenRead(path);
+                    savedUtc = File.GetLastWriteTimeUtc(source.SafeFileHandle);
+                    if (source.Length != Ff7NativeSaveBank.FileSize)
+                    {
+                        throw new InvalidDataException("Expected a classic PC FFVII save bank with fifteen slots.");
+                    }
+                    byte[] data = new byte[Ff7NativeSaveBank.FileSize];
+                    source.ReadExactly(data);
+                    bank = Ff7NativeSaveBank.Decode(data);
+                }
+            }
+            catch (Exception failure) when (IsUnavailable(failure))
+            {
+                error = failure.Message;
+            }
+            for (int index = 0; index < Ff7NativeSaveBank.SlotCount; index++)
+            {
+                rows.Add(ReadFf7BankEntry(first + index, index, bank, savedUtc, error));
+            }
+        }
+        return rows;
+    }
+
+    private PlayerSaveEntry ReadFf7BankEntry(int slot, int index, Ff7NativeSaveBank? bank, DateTime? savedUtc, string? error)
     {
         string label = SlotLabel(slot);
         try
         {
-            ValidatePath(path);
-            if (!File.Exists(path))
+            if (error is null)
             {
-                return new(slot, label, null, "Empty", false) { DetailsSystemId = "save.slot.empty" };
+                Ff7NativeSaveSlot? native = bank?.GetSlot(index);
+                if (native is null || native.IsEmpty)
+                {
+                    return new(slot, label, null, "Empty", false) { DetailsSystemId = "save.slot.empty" };
+                }
+                if (!native.ChecksumValid)
+                {
+                    throw new InvalidDataException("The FFVII slot checksum is invalid.");
+                }
+                return new(slot, label, savedUtc?.ToLocalTime(), native.Location + " · " + native.Name + (native.Module == 1 ? "" : " · Native import for this game module is unsupported."), native.Module == 1) { CanCopy = true, ActiveGame = SessionGame.Ff7, SavedAtUtc = savedUtc, PlayTime = TimeSpan.FromSeconds(native.ElapsedSeconds) };
             }
-            savedAt ??= File.GetLastWriteTime(path);
-            Ff7NativeSaveSlot native = Ff7NativeSaveBank.Decode(File.ReadAllBytes(path)).GetSlot((slot - MemoriaSlotCount - 1) % 15);
-            if (native.IsEmpty)
-            {
-                return new(slot, label, null, "Empty", false) { DetailsSystemId = "save.slot.empty" };
-            }
-            if (!native.ChecksumValid)
-            {
-                throw new InvalidDataException("The FFVII slot checksum is invalid.");
-            }
-            return new(slot, label, savedAt, native.Location + " · " + native.Name + (native.Module == 1 ? "" : " · Native import for this game module is unsupported."), native.Module == 1) { CanCopy = true, ActiveGame = SessionGame.Ff7, SavedAtUtc = File.GetLastWriteTimeUtc(path), PlayTime = TimeSpan.FromSeconds(native.ElapsedSeconds) };
         }
-        catch (Exception error) when (IsUnavailable(error))
+        catch (Exception failure) when (IsUnavailable(failure))
         {
-            return new(slot, label, savedAt, "Unavailable: " + error.Message, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = error.Message };
+            error = failure.Message;
         }
+        return new(slot, label, savedUtc?.ToLocalTime(), "Unavailable: " + error, false) { DetailsSystemId = "save.slot.unavailable", DetailsError = error };
     }
 
     private PlayerSaveEntry ReadFf7Summary(int slot, string label, string path, DateTime? savedAt, CombinedSessionSave saved)

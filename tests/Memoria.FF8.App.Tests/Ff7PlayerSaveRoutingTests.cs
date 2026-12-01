@@ -139,6 +139,56 @@ public sealed class Ff7PlayerSaveRoutingTests
             Directory.Delete(temporary, recursive: true);
         }
     }
+    [Fact]
+    public void Original_bank_page_keeps_slot_diagnostics_and_reads_replaced_files_on_refresh()
+    {
+        string directory = Directory.CreateTempSubdirectory("memoria-ff7-save-page-").FullName;
+        try
+        {
+            PlayerSaveStore store = new(Path.Combine(directory, "checkpoint.ffsave"), directory: directory, originalDirectory: directory, game: SessionGame.Ff7);
+            byte[] data = Ff7NativeSaveBank.Create().Encode();
+            PutSlot(data, 0, 1);
+            PutSlot(data, 1, 2);
+            PutSlot(data, 2, 1);
+            data[Ff7NativeSaveBank.HeaderSize + 2 * Ff7NativeSaveSlot.Size + 4] ^= 0x20;
+            string path = store.GetPath(101);
+            File.WriteAllBytes(path, data);
+            File.WriteAllBytes(store.GetPath(116), [0x00]);
+
+            IReadOnlyList<PlayerSaveEntry> rows = store.ReadEntries(1, includeQuick: false);
+            Assert.Equal(Enumerable.Range(101, 75), rows.Select(row => row.Slot));
+            Assert.True(rows[0].CanLoad);
+            Assert.Equal(TimeSpan.FromSeconds(42), rows[0].PlayTime);
+            Assert.False(rows[1].CanLoad);
+            Assert.True(rows[1].CanCopy);
+            Assert.Contains("unsupported", rows[1].Details);
+            Assert.False(rows[2].CanCopy);
+            Assert.Contains("checksum", rows[2].Details);
+            Assert.Equal("Empty", rows[3].Details);
+            Assert.Equal("save.slot.unavailable", rows[15].DetailsSystemId);
+            Assert.Equal("Empty", rows[30].Details);
+
+            string replacement = path + ".replacement";
+            File.WriteAllBytes(replacement, Ff7NativeSaveBank.Create().Encode());
+            File.SetLastWriteTimeUtc(replacement, File.GetLastWriteTimeUtc(path));
+            File.Move(replacement, path, overwrite: true);
+            Assert.Equal("Empty", store.ReadEntries(1, includeQuick: false)[0].Details);
+            Assert.True(rows[0].CanLoad);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
+        static void PutSlot(byte[] bank, int index, ushort module)
+        {
+            Span<byte> slot = bank.AsSpan(Ff7NativeSaveBank.HeaderSize + index * Ff7NativeSaveSlot.Size, Ff7NativeSaveSlot.Size);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(slot[0x24..], 42);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot[0xB94..], module);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(slot, Ff7NativeSaveSlot.ComputeChecksum(slot));
+        }
+    }
+
     private static void Sample(Ff7Scene scene, params Keys[] keys)
     {
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.FromSeconds(1d / 60)), new KeyboardState(keys));
