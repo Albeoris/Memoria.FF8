@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace Memoria.FF8.Runtime;
 
@@ -143,6 +144,104 @@ public sealed partial record NativeBattleLogicalOrdering
         }
 
         internal void Clear() => Trim(0);
+    }
+
+    // Each physical bank owns its writes. Untouched ranges retain their immutable initial roots.
+    private sealed class OrderingRoots(ImmutableArray<NativeBattlePrimitiveLink> initial) : IReadOnlyList<NativeBattlePrimitiveLink>
+    {
+        private const int PageSize = 128;
+        private NativeBattlePrimitiveLink[]?[]? pages;
+
+        public int Count => initial.Length;
+
+        public NativeBattlePrimitiveLink this[int index]
+        {
+            get
+            {
+                RequireIndex(index);
+                NativeBattlePrimitiveLink[]? page = pages?[index / PageSize];
+                return page is null ? initial[index] : page[index % PageSize];
+            }
+            set
+            {
+                RequireIndex(index);
+                int pageIndex = index / PageSize;
+                NativeBattlePrimitiveLink[]? page = pages?[pageIndex];
+                if (page is null)
+                {
+                    if (initial[index] == value)
+                    {
+                        return;
+                    }
+                    pages ??= new NativeBattlePrimitiveLink[]?[(Count + PageSize - 1) / PageSize];
+                    int first = pageIndex * PageSize;
+                    page = initial.AsSpan(first, Math.Min(PageSize, Count - first)).ToArray();
+                    pages[pageIndex] = page;
+                }
+                page[index % PageSize] = value;
+            }
+        }
+
+        private void RequireIndex(int index)
+        {
+            if ((uint)index >= (uint)Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
+
+        internal bool IsEmpty()
+        {
+            if (initial != EmptyRoots)
+            {
+                for (int index = 0; index < Count; index++)
+                {
+                    if (this[index] != EmptyRoots[index])
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (pages is not null)
+            {
+                for (int index = 0; index < pages.Length; index++)
+                {
+                    if (pages[index] is { } page && !page.AsSpan().SequenceEqual(EmptyRoots.AsSpan(index * PageSize, page.Length)))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        internal ImmutableArray<NativeBattlePrimitiveLink> Capture()
+        {
+            if (pages is null)
+            {
+                return initial;
+            }
+            NativeBattlePrimitiveLink[] snapshot = initial.ToArray();
+            for (int index = 0; index < pages.Length; index++)
+            {
+                if (pages[index] is { } page)
+                {
+                    page.AsSpan().CopyTo(snapshot.AsSpan(index * PageSize));
+                }
+            }
+            return ImmutableCollectionsMarshal.AsImmutableArray(snapshot);
+        }
+
+        public IEnumerator<NativeBattlePrimitiveLink> GetEnumerator()
+        {
+            for (int index = 0; index < Count; index++)
+            {
+                yield return this[index];
+            }
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     private sealed class ProjectedRows<T>(Func<int> count, Func<int, T> read) : IReadOnlyList<T>

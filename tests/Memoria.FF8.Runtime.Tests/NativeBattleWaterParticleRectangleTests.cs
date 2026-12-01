@@ -213,6 +213,26 @@ public sealed class NativeBattleWaterParticleRectangleTests
     }
 
     [Fact]
+    public void Rectangle_publishes_sequential_GTE_registers_with_partial_padding_and_signed_depth_cue()
+    {
+        NativeBattleWaterExecutionFrame frame = Fixture();
+        frame = frame.WriteTemporaryWord(0xE6, 0x4321).WriteTemporaryWord(0xEE, 0xABCD).WriteTemporaryWord(0xF6, 0x1234).WriteTemporaryWord(0xFE, 0xFEDC);
+        frame = UnknownTemporary(frame, 0xF7, 1);
+        NativeBattleGeometryRegisterStep initial = Registers(Matrix);
+        initial = initial with { Colors = initial.Colors with { Rgb = [0x112233, null, 0x445566], Material = 0x778899 } };
+        NativeBattleGeometryRegisterStep expected = NativeBattleGeometry.LoadVector(initial, 0, new(0, 10, 0), 0x4321);
+        expected = NativeBattleGeometry.LoadVector(expected, 1, new(512, 10, 0), unchecked((short)0xABCD));
+        expected = NativeBattleGeometry.LoadVector(expected, 2, new(0, 74, 0), null);
+        expected = NativeBattleGeometry.ProjectTriple(expected, Projection, -900, -152243);
+        expected = NativeBattleGeometry.Average45E5C0(expected, -2);
+        expected = NativeBattleGeometry.LoadVector(expected, 0, new(512, 74, 0), unchecked((short)0xFEDC));
+        expected = NativeBattleGeometry.ProjectSingle(expected, Projection, -900, -152243);
+
+        NativeBattleWaterParticleRectangleResult actual = NativeBattleWaterParticleRectanglePackets.DrawA9EE90(frame, initial, Projection, -2, -900, -152243, Resolve);
+        Assert.Equal(JsonSerializer.Serialize(expected), JsonSerializer.Serialize(actual.Registers));
+    }
+
+    [Fact]
     public void Mixed_record_lengths_share_current_cursor_and_common_physical_proxy_order()
     {
         NativeBattleWaterExecutionFrame frame = Fixture(2);

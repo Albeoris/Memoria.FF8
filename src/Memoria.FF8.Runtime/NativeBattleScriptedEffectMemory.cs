@@ -35,6 +35,12 @@ public sealed record NativeBattleScriptedEffectMemory([property: JsonRequired] N
         Core.ReadInto(Offset(address, destination.Length), destination);
     }
 
+    internal void ReadWithKnownness(uint address, Span<byte> bytes, Span<bool> known)
+    {
+        Validate();
+        Core.ReadWithKnownness(Offset(address, bytes.Length), bytes, known);
+    }
+
     public (byte[] Bytes, bool[] Known) ReadSnapshot(uint address, int length)
     {
         Validate();

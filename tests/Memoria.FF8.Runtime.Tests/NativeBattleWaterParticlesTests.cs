@@ -334,6 +334,7 @@ public sealed partial class NativeBattleWaterParticlesTests
     public void RetainedFilterSkipsScriptPhysicsColorSequenceButDrawsRawPlanarMatrix()
     {
         NativeBattleWaterExecutionFrame frame = Fixture(0xFFFF).WriteTemporaryByte(0x145, 0xFF);
+        frame.TemporaryFrame.MarkUnknown(0xA6, 2);
         frame = PutDword(frame, 0x10, unchecked((uint)-4096));
         frame = PutDword(frame, 0x14, 10 << 8);
         frame = PutDword(frame, 0x18, unchecked((uint)(-20 << 8)));
@@ -351,10 +352,57 @@ public sealed partial class NativeBattleWaterParticlesTests
         Assert.NotNull(drawn);
         Assert.Equal(new short[] { -256, -1, 0, 0, -256, -1, 0, 0, 0 }, drawn.Rotation);
         Assert.Equal((110, -220, 330), (drawn.X, drawn.Y, drawn.Z));
+        NativeBattleGeometryRegisterStep registers = services.ReadRegisters!(result);
+        Assert.Equal(new int?[] { 110, -220, 330 }, registers.Colors.Mac);
+        Assert.Equal(new int?[] { 110, -220, 330 }, registers.Colors.Ir);
+        Assert.Equal(new[] { true, true, true, true, true, true, false, false }, registers.Colors.NormalInputKnown!.Value);
+        Assert.Equal(0u, registers.Colors.Flags);
         Assert.Equal((byte)0xFF, result.ReadTemporaryByte(0x145));
         Assert.Equal(frame.Random, result.Random);
         Assert.Equal(frame.Arena.Read(Particle + 0x10, 16), result.Arena.Read(Particle + 0x10, 16));
         Assert.Throws<NotSupportedException>(() => result.Arena.Read(Particle + 0x20, 1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Particle_basis_reuse_checks_current_translation_bytes_and_knownness(bool invalidateKnownness)
+    {
+        NativeBattleWaterExecutionFrame frame = Fixture(0xFFFF).WriteTemporaryByte(0x145, 0xFF);
+        frame = PutDword(frame, 0x14, 10 << 8);
+        frame = PutDword(frame, 0x30, Address(0x5000));
+        frame.Arena.WriteUInt16(0x4000, 3);
+        byte[] particle = frame.Arena.Read(Particle, 0x50);
+        frame.Arena.Write(Particle + 0x50, particle);
+        frame.Arena.Write(Particle + 0xA0, particle);
+        List<int> translations = [];
+        NativeBattleWaterParticleServices services = Services() with
+        {
+            DrawRectangles = (current, matrix) =>
+            {
+                translations.Add(matrix.X);
+                if (translations.Count != 2)
+                {
+                    return current;
+                }
+                if (!invalidateKnownness)
+                {
+                    return WaterSchedulerFixture.CoreDword(current, Matrix + 20, 200);
+                }
+                current.Core.Core.MarkUnknown(checked((int)(Matrix + 20 - NativeBattleScriptedEffectMemory.Address)), 1);
+                return current;
+            }
+        };
+        if (invalidateKnownness)
+        {
+            Assert.Throws<NotSupportedException>(() => Advance(frame, services));
+            Assert.Equal(new[] { 110, 110 }, translations);
+        }
+        else
+        {
+            _ = Advance(frame, services);
+            Assert.Equal(new[] { 110, 110, 210 }, translations);
+        }
     }
 
     [Theory]

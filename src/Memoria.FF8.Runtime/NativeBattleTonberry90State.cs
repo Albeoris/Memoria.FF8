@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -33,9 +34,18 @@ public sealed record NativeBattlePackedMatrix32([property: JsonRequired] Immutab
     public NativeBattleActionMatrix ReadMatrix()
     {
         Validate();
+        return ReadMatrix(Bytes.AsSpan(), Known.AsSpan());
+    }
+
+    internal static NativeBattleActionMatrix ReadMatrix(ReadOnlySpan<byte> bytes, ReadOnlySpan<bool> known)
+    {
+        if (bytes.Length != 32 || known.Length != 32)
+        {
+            throw new InvalidDataException("Native packed matrix requires its complete raw bytes and knownness.");
+        }
         for (int index = 0; index < 32; index++)
         {
-            if (index is not (18 or 19) && !Known[index])
+            if (index is not (18 or 19) && !known[index])
             {
                 throw new NotSupportedException("Native matrix consumer requires its actual rotation and translation bytes.");
             }
@@ -43,9 +53,9 @@ public sealed record NativeBattlePackedMatrix32([property: JsonRequired] Immutab
         short[] rotation = new short[9];
         for (int index = 0; index < rotation.Length; index++)
         {
-            rotation[index] = BinaryPrimitives.ReadInt16LittleEndian(Bytes.AsSpan().Slice(index * 2));
+            rotation[index] = BinaryPrimitives.ReadInt16LittleEndian(bytes.Slice(index * 2));
         }
-        return new(rotation.ToImmutableArray(), BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan().Slice(20)), BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan().Slice(24)), BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan().Slice(28)), 4096);
+        return new(ImmutableCollectionsMarshal.AsImmutableArray(rotation), BinaryPrimitives.ReadInt32LittleEndian(bytes[20..]), BinaryPrimitives.ReadInt32LittleEndian(bytes[24..]), BinaryPrimitives.ReadInt32LittleEndian(bytes[28..]), 4096);
     }
 
     public void Validate()

@@ -238,6 +238,15 @@ public static class NativeBattleGeometry
         return step with { Colors = PublishMac(step.Colors, mac.X, mac.Y, mac.Z, 0) };
     }
 
+    internal static NativeBattleScriptedColorRegisters TransformLoadedVector0(NativeBattleGeometryRegisterStep step, NativeBattleActionMatrix matrix, NativeBattleVector vector, short? padding)
+    {
+        Validate(step);
+        Span<byte?> bytes = stackalloc byte?[8];
+        PackVector(bytes, vector, padding);
+        NativeBattleFullMacVertex mac = NativeBattleGfMatrices.TransformMac460840(matrix, vector);
+        return PublishMac(step.Colors, mac.X, mac.Y, mac.Z, 0, loadedVector: CaptureVector0(bytes));
+    }
+
     public static NativeBattleGeometryRegisterStep ProjectSingle(NativeBattleGeometryRegisterStep step, NativeBattleCameraProjection projection, short dqa, int dqb)
     {
         Validate(step);
@@ -278,6 +287,42 @@ public static class NativeBattleGeometry
             [step.Geometry.Sz[3], first.Projected.Depth, second.Projected.Depth, third.Projected.Depth]);
     }
 
+    internal static NativeBattleGeometryRegisterStep ProjectRectangle(NativeBattleGeometryRegisterStep step, ref NativeBattleActionMatrix? retainedMatrix, ReadOnlySpan<NativeBattleVector> corners, short? v1Padding, short? v2Padding, short? v0Padding, NativeBattleCameraProjection projection, short zsf3, short dqa, int dqb, Span<NativeBattleModuleProjectedVertex> projected, out uint average)
+    {
+        Validate(step);
+        NativeBattleActionMatrix matrix = retainedMatrix ??= ReadMatrix(step.Geometry, true);
+        // RTPT, AVSZ3 and RTPS run with no intervening consumer of the transient color registers.
+        // RTPS overwrites their MAC/IR/FLAG and shifts the three RTPT depths and final two screens.
+        projected[0] = NativeBattleModuleProjection.Project45FE10(matrix, corners[0], projection);
+        projected[1] = NativeBattleModuleProjection.Project45FE10(matrix, corners[1], projection);
+        projected[2] = NativeBattleModuleProjection.Project45FE10(matrix, corners[2], projection);
+        average = AverageDepth3(projected[0].Depth, projected[1].Depth, projected[2].Depth, zsf3);
+        NativeBattleModuleProjectionObservation last = NativeBattleModuleProjection.Observe45FE10(matrix, corners[3], projection);
+        projected[3] = last.Projected;
+        Span<byte?> v0 = stackalloc byte?[8];
+        PackVector(v0, corners[3], v0Padding);
+        Span<byte?> v1 = stackalloc byte?[8];
+        PackVector(v1, corners[1], v1Padding);
+        Span<byte?> v2 = stackalloc byte?[8];
+        PackVector(v2, corners[2], v2Padding);
+        ProjectionControls controls = CalculateProjectionControls(last, last.Projected.Flags, dqa, dqb);
+        NativeBattleGeometryRegisters geometry = step.Geometry with
+        {
+            V1 = v1.ToImmutableArray(),
+            V2 = v2.ToImmutableArray(),
+            Sxy = [projected[1].Screen, projected[2].Screen, projected[3].Screen],
+            Sz = [projected[0].Depth, projected[1].Depth, projected[2].Depth, projected[3].Depth],
+            Mac0 = controls.Mac0,
+            Otz = average
+        };
+        return new(geometry, PublishMacState(step.Colors, last.X, last.Y, last.Z, controls.Flags, controls.Ir0, CaptureVector0(v0)));
+    }
+
+    private static uint AverageDepth3(ushort a, ushort b, ushort c, short zsf3)
+    {
+        return unchecked((uint)((a + b + c) * zsf3)) >> 12;
+    }
+
     public static NativeBattleGeometryRegisterStep Clip45EE10(NativeBattleGeometryRegisterStep step)
     {
         Validate(step);
@@ -297,14 +342,14 @@ public static class NativeBattleGeometry
     public static NativeBattleGeometryRegisterStep Average45E5C0(NativeBattleGeometryRegisterStep step, short zsf3)
     {
         Validate(step);
-        int sum = 0;
-        for (int index = 1; index < 4; index++)
+        uint result = AverageDepth3(Depth(1), Depth(2), Depth(3), zsf3);
+        return step with { Geometry = step.Geometry with { Mac0 = result, Otz = result }, Colors = step.Colors with { Flags = 0 } };
+
+        ushort Depth(int index)
         {
             uint value = step.Geometry.Sz[index] ?? throw new NotSupportedException("Native three-depth averaging requires its actual three SZ values.");
-            sum += unchecked((ushort)value);
+            return unchecked((ushort)value);
         }
-        uint result = unchecked((uint)(sum * zsf3)) >> 12;
-        return step with { Geometry = step.Geometry with { Mac0 = result, Otz = result }, Colors = step.Colors with { Flags = 0 } };
     }
 
     public static NativeBattleGeometryRegisterStep Average45E610(NativeBattleGeometryRegisterStep step, short zsf4)

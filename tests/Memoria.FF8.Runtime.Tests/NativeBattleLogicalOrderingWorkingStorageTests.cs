@@ -7,6 +7,45 @@ namespace Memoria.FF8.Runtime.Tests;
 public sealed class NativeBattleLogicalOrderingWorkingStorageTests
 {
     [Fact]
+    public void Shared_initial_roots_preserve_independent_physical_banks_checkpoints_and_frozen_frames()
+    {
+        NativeBattleLogicalOrdering first = NativeBattleLogicalOrdering.Clear();
+        NativeBattleLogicalOrdering second = NativeBattleLogicalOrdering.Clear();
+        NativeBattleLogicalOrdering empty = NativeBattleStorageSnapshots.Capture(first);
+        NativeBattlePrimitiveLink root127 = new(false, 126);
+        NativeBattlePrimitiveLink root128 = new(false, 127);
+        NativeBattlePrimitiveLink replacement = new(false, 2);
+        first.SetTableLink(127, replacement);
+        first.SetTableLink(128, replacement);
+        NativeBattleLogicalOrdering frozen = NativeBattleStorageSnapshots.Capture(first);
+        using (NativeBattleLogicalOrderingTransaction transaction = new(first))
+        {
+            transaction.BeginCheckpoint();
+            transaction.View.SelectTable(1).SetTableLink(127, new(false, 3));
+            Assert.Equal(new(false, 3), transaction.View.Table[127]);
+            Assert.Equal(replacement, transaction.View.OtherTable!.Value[127]);
+            transaction.RollbackCheckpoint();
+            Assert.Equal((byte)0, transaction.View.TableBuffer);
+            Assert.Equal(root127, transaction.View.OtherTable!.Value[127]);
+        }
+
+        Assert.Equal(root127, second.Table[127]);
+        Assert.Equal(root128, second.Table[128]);
+        Assert.Equal(root127, empty.Table[127]);
+        Assert.Equal(root128, empty.Table[128]);
+        first.ClearRoots45D550();
+        Assert.Equal(root127, first.Table[127]);
+        Assert.Equal(root128, first.Table[128]);
+        Assert.Equal(replacement, frozen.Table[127]);
+        Assert.Equal(replacement, frozen.Table[128]);
+        string json = JsonSerializer.Serialize(frozen);
+        NativeBattleLogicalOrdering restored = NativeBattleStorageSnapshots.Restore(JsonSerializer.Deserialize<NativeBattleLogicalOrdering>(json)!);
+        restored.SelectTable(1).SetTableLink(127, new(false, 4));
+        Assert.Equal(root127, frozen.OtherTable!.Value[127]);
+        Assert.Equal(replacement, restored.OtherTable!.Value[127]);
+    }
+
+    [Fact]
     public void Retained_proxy_metadata_reads_do_not_open_a_producer_scope_or_advance_the_allocation_cursor()
     {
         NativeBattleLogicalOrdering ordering = NativeBattleLogicalOrdering.Clear();

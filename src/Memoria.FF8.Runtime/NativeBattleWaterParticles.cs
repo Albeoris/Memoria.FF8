@@ -148,7 +148,7 @@ public static class NativeBattleWaterParticles
                 frame = ParticleWord(frame, 0x34, SlotWord(frame, 0xCA));
                 break;
             case 9:
-                int placement = unchecked((sbyte)ReadParticle(frame, 0x37, 1)[0]);
+                int placement = unchecked((sbyte)ReadParticleByte(frame, 0x37));
                 frame = ParticleWord(frame, 0x42, 0);
                 frame = ParticleWord(frame, 0x44, 0);
                 frame = ParticleWord(frame, 0x46, 0);
@@ -250,6 +250,7 @@ public static class NativeBattleWaterParticles
         frame = frame.WriteTemporaryDword(0x44, unchecked(particles + 0x10));
         frame = frame.WriteTemporaryDword(0x20, ReadArenaWord(frame, particles)).WriteTemporaryDword(0x34, ReadArenaWord(frame, unchecked(particles + 8)));
         int executed = 0;
+        ParticleDrawBasis basis = new(stackalloc byte[32], stackalloc bool[32]);
         while (frame.ReadTemporaryDword(0x20) != 0)
         {
             frame = frame.WriteTemporaryDword(0x40, 0);
@@ -292,7 +293,7 @@ public static class NativeBattleWaterParticles
                     frame = Place(frame, services);
                     for (int lane = 0; lane < 3; lane++)
                     {
-                        int color = ReadParticle(frame, 0x38 + lane, 1)[0] + unchecked((sbyte)ReadParticle(frame, 0x3C + lane, 1)[0]);
+                        int color = ReadParticleByte(frame, 0x38 + lane) + unchecked((sbyte)ReadParticleByte(frame, 0x3C + lane));
                         frame = ParticleByte(frame, 0x38 + lane, (byte)Math.Clamp(color, 0, 255));
                     }
                     if (ReadParticleDword(frame, 8) != 0)
@@ -308,7 +309,7 @@ public static class NativeBattleWaterParticles
                             uint sequence = ReadParticleDword(frame, 8);
                             frame = ParticleDword(frame, 0x30, unchecked(ReadParticleDword(frame, 0x4C) + ReadArenaDword(frame, sequence)));
                             frame = ParticleWord(frame, 0x34, unchecked((ushort)(ReadParticleWord(frame, 0x34) + ReadArenaWord(frame, unchecked(sequence + 4)))));
-                            sbyte command = unchecked((sbyte)ReadArena(frame, unchecked(sequence + 6), 1)[0]);
+                            sbyte command = unchecked((sbyte)frame.Arena.ReadByte(ArenaOffset(unchecked(sequence + 6), 1)));
                             if (command == 1)
                             {
                                 frame = ParticleDword(frame, 4, 0);
@@ -328,7 +329,7 @@ public static class NativeBattleWaterParticles
                 }
                 if (ReadParticleDword(frame, 0x30) != 0)
                 {
-                    frame = Draw(frame, services);
+                    frame = Draw(frame, services, ref basis);
                 }
             }
             frame = frame.WriteTemporaryDword(0x44, unchecked(frame.ReadTemporaryDword(0x44) + 0x50));
@@ -339,7 +340,7 @@ public static class NativeBattleWaterParticles
 
     private static NativeBattleWaterExecutionFrame Place(NativeBattleWaterExecutionFrame frame, NativeBattleWaterParticleServices services, int? selectedMode = null)
     {
-        int mode = selectedMode ?? unchecked((sbyte)ReadParticle(frame, 0x37, 1)[0]);
+        int mode = selectedMode ?? unchecked((sbyte)ReadParticleByte(frame, 0x37));
         services.RequireHandler?.Invoke("ptype_table", mode);
         if (mode == 2)
         {
@@ -360,25 +361,20 @@ public static class NativeBattleWaterParticles
         return frame.WriteTemporaryWord(0xA4, unchecked((ushort)(((int)ReadParticleDword(frame, 0x1C) >> 8) - frame.ReadTemporaryWord(0x3C))));
     }
 
-    private static NativeBattleWaterExecutionFrame Draw(NativeBattleWaterExecutionFrame frame, NativeBattleWaterParticleServices services)
+    private static NativeBattleWaterExecutionFrame Draw(NativeBattleWaterExecutionFrame frame, NativeBattleWaterParticleServices services, ref ParticleDrawBasis basis)
     {
         uint address = frame.ReadTemporaryDword(0x30);
         NativeBattleGeometryRegisterStep registers = services.ReadRegisters?.Invoke(frame) ?? throw new NotSupportedException("Native particle drawing requires its actual current geometry registers.");
-        (byte[] raw, bool[] known) = frame.Core.ReadSnapshot(address, 32);
-        NativeBattlePackedMatrix32 packed = new(raw.ToImmutableArray(), known.ToImmutableArray());
-        NativeBattleActionMatrix basis = packed.ReadMatrix();
-        short? padding = known[18] && known[19] ? BinaryPrimitives.ReadInt16LittleEndian(raw.AsSpan(18)) : null;
-        registers = registers with { Geometry = NativeBattleGeometry.LoadMatrix(registers.Geometry, basis, true, true, padding) };
+        NativeBattleActionMatrix matrix = basis.Read(frame.Core, address);
         NativeBattleVector point = new(unchecked((short)frame.ReadTemporaryWord(0xA0)), unchecked((short)frame.ReadTemporaryWord(0xA2)), unchecked((short)frame.ReadTemporaryWord(0xA4)));
         short? pointW = frame.TemporaryFrame.IsKnown(0xA6, 2) ? unchecked((short)frame.ReadTemporaryWord(0xA6)) : null;
-        registers = NativeBattleGeometry.LoadVector(registers, 0, point, pointW);
-        registers = NativeBattleGeometry.Transform(registers);
-        registers = registers with { Geometry = registers.Geometry with { Translation = registers.Colors.Mac } };
+        NativeBattleScriptedColorRegisters colors = NativeBattleGeometry.TransformLoadedVector0(registers, matrix, point, pointW);
         uint angle = unchecked((uint)((int)ReadParticleDword(frame, 0x10) >> 4));
         frame = frame.WriteTemporaryDword(0xA0, angle).WriteTemporaryDword(0xA8, angle).WriteTemporaryDword(0xA4, 0).WriteTemporaryDword(0xAC, 0).WriteTemporaryDword(0xB0, 0);
-        byte[] rotation = frame.ReadTemporary(0xA0, 20);
-        NativeBattleActionMatrix planar = new(Enumerable.Range(0, 9).Select(i => BinaryPrimitives.ReadInt16LittleEndian(rotation.AsSpan(2 * i))).ToImmutableArray(), registers.Geometry.Translation[0]!.Value, registers.Geometry.Translation[1]!.Value, registers.Geometry.Translation[2]!.Value, 4096);
-        registers = registers with { Geometry = NativeBattleGeometry.LoadMatrix(registers.Geometry, planar, true, false, BinaryPrimitives.ReadInt16LittleEndian(rotation.AsSpan(18))) };
+        short angleLow = unchecked((short)angle);
+        short angleHigh = unchecked((short)(angle >> 16));
+        NativeBattleActionMatrix planar = new([angleLow, angleHigh, 0, 0, angleLow, angleHigh, 0, 0, 0], colors.Mac[0]!.Value, colors.Mac[1]!.Value, colors.Mac[2]!.Value, 4096);
+        registers = new(NativeBattleGeometry.LoadMatrix(registers.Geometry, planar, true, true, 0), colors);
         if (frame.ReadTemporaryDword(0x40) != 0)
         {
             throw new NotSupportedException($"Native particle optional postrotation 0x{frame.ReadTemporaryDword(0x40):X8} is unsupported for particle 0x{frame.ReadTemporaryDword(0x44):X8}, PC 0x{CoreDword(frame, 0x2797450):X8}.");
@@ -386,6 +382,35 @@ public static class NativeBattleWaterParticles
         frame = frame.WriteTemporaryDword(0x90, ReadParticleDword(frame, 0x30)).WriteTemporaryDword(0x94, ReadParticleWord(frame, 0x40)).WriteTemporaryDword(0x98, ReadParticleDword(frame, 0x38)).WriteTemporaryDword(0x9C, unchecked((uint)(short)ReadParticleWord(frame, 0x48)));
         frame = (services.PublishRegisters ?? throw new NotSupportedException("Native particle drawing requires its actual geometry register publisher."))(frame, registers);
         return services.DrawRectangles(frame, planar);
+    }
+
+    private ref struct ParticleDrawBasis
+    {
+        private readonly Span<byte> precedingBytes;
+        private readonly Span<bool> precedingKnown;
+        private NativeBattleActionMatrix? matrix;
+
+        internal ParticleDrawBasis(Span<byte> precedingBytes, Span<bool> precedingKnown)
+        {
+            this.precedingBytes = precedingBytes;
+            this.precedingKnown = precedingKnown;
+        }
+
+        internal NativeBattleActionMatrix Read(NativeBattleScriptedEffectMemory core, uint address)
+        {
+            Span<byte> bytes = stackalloc byte[32];
+            Span<bool> known = stackalloc bool[32];
+            core.ReadWithKnownness(address, bytes, known);
+            // The input can be patched between particles. Match the complete typed packed read,
+            // including unknownness and the optional padding, before reusing its decoded matrix.
+            if (matrix is null || !bytes.SequenceEqual(precedingBytes) || !known.SequenceEqual(precedingKnown))
+            {
+                matrix = NativeBattlePackedMatrix32.ReadMatrix(bytes, known);
+                bytes.CopyTo(precedingBytes);
+                known.CopyTo(precedingKnown);
+            }
+            return matrix;
+        }
     }
 
     private static int ParticleOffset(NativeBattleWaterExecutionFrame frame, int offset, int length)
@@ -397,12 +422,12 @@ public static class NativeBattleWaterParticles
         return checked(ArenaOffset(frame.ReadTemporaryDword(0x44), 0x50) + offset);
     }
 
-    private static byte[] ReadParticle(NativeBattleWaterExecutionFrame frame, int offset, int length) => frame.Arena.Read(ParticleOffset(frame, offset, length), length);
-    private static uint ReadParticleDword(NativeBattleWaterExecutionFrame frame, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(ReadParticle(frame, offset, 4));
-    private static ushort ReadParticleWord(NativeBattleWaterExecutionFrame frame, int offset) => BinaryPrimitives.ReadUInt16LittleEndian(ReadParticle(frame, offset, 2));
+    private static byte ReadParticleByte(NativeBattleWaterExecutionFrame frame, int offset) => frame.Arena.ReadByte(ParticleOffset(frame, offset, 1));
+    private static uint ReadParticleDword(NativeBattleWaterExecutionFrame frame, int offset) => frame.Arena.ReadUInt32(ParticleOffset(frame, offset, 4));
+    private static ushort ReadParticleWord(NativeBattleWaterExecutionFrame frame, int offset) => frame.Arena.ReadUInt16(ParticleOffset(frame, offset, 2));
     private static byte[] ReadArena(NativeBattleWaterExecutionFrame frame, uint address, int length) => frame.Arena.Read(ArenaOffset(address, length), length);
-    private static uint ReadArenaDword(NativeBattleWaterExecutionFrame frame, uint address) => BinaryPrimitives.ReadUInt32LittleEndian(ReadArena(frame, address, 4));
-    private static ushort ReadArenaWord(NativeBattleWaterExecutionFrame frame, uint address) => BinaryPrimitives.ReadUInt16LittleEndian(ReadArena(frame, address, 2));
+    private static uint ReadArenaDword(NativeBattleWaterExecutionFrame frame, uint address) => frame.Arena.ReadUInt32(ArenaOffset(address, 4));
+    private static ushort ReadArenaWord(NativeBattleWaterExecutionFrame frame, uint address) => frame.Arena.ReadUInt16(ArenaOffset(address, 2));
 
     private static byte[] ReadAddress(NativeBattleWaterExecutionFrame frame, uint address, int length, NativeBattleWaterParticleServices services)
     {
@@ -421,7 +446,7 @@ public static class NativeBattleWaterParticles
         {
             throw new InvalidDataException("Native particle instruction leaves its actual current program owner.");
         }
-        return BinaryPrimitives.ReadUInt16LittleEndian(frame.Arena.Read(checked(program.ArenaOffset + (int)relative), 2));
+        return frame.Arena.ReadUInt16(checked(program.ArenaOffset + (int)relative));
     }
 
     private static int CurrentIndex(NativeBattleWaterExecutionFrame frame, NativeBattleWaterSlotBank bank)
@@ -437,17 +462,21 @@ public static class NativeBattleWaterParticles
     }
 
 
-    private static NativeBattleWaterExecutionFrame ParticleByte(NativeBattleWaterExecutionFrame frame, int offset, byte value) => frame with { Arena = frame.Arena.Write(ParticleOffset(frame, offset, 1), new byte[] { value }) };
+    private static NativeBattleWaterExecutionFrame ParticleByte(NativeBattleWaterExecutionFrame frame, int offset, byte value)
+    {
+        frame.Arena.WriteByte(ParticleOffset(frame, offset, 1), value);
+        return frame;
+    }
+
     private static NativeBattleWaterExecutionFrame ParticleWord(NativeBattleWaterExecutionFrame frame, int offset, ushort value)
     {
-        Span<byte> bytes = stackalloc byte[2];
-        BinaryPrimitives.WriteUInt16LittleEndian(bytes, value);
-        return frame with { Arena = frame.Arena.Write(ParticleOffset(frame, offset, 2), bytes) };
+        frame.Arena.WriteUInt16(ParticleOffset(frame, offset, 2), value);
+        return frame;
     }
+
     private static NativeBattleWaterExecutionFrame ParticleDword(NativeBattleWaterExecutionFrame frame, int offset, uint value)
     {
-        Span<byte> bytes = stackalloc byte[4];
-        BinaryPrimitives.WriteUInt32LittleEndian(bytes, value);
-        return frame with { Arena = frame.Arena.Write(ParticleOffset(frame, offset, 4), bytes) };
+        frame.Arena.WriteUInt32(ParticleOffset(frame, offset, 4), value);
+        return frame;
     }
 }

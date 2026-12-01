@@ -232,6 +232,19 @@ public sealed record NativeBattleWaterTemporaryFrame : INativeBattleStorageNode,
         internal NativeBattleWaterTemporaryFrame Publish()
         {
             RequireActive();
+            // The child overlay already contains every authored store. Only a source change
+            // observed by the read window can require restoring bytes outside those stores.
+            if (baseline.RetainedByteCount != 0)
+            {
+                RestoreCapturedLanes();
+            }
+            transaction.Freeze();
+            published = true;
+            return source;
+        }
+
+        private void RestoreCapturedLanes()
+        {
             Span<byte> bytes = stackalloc byte[Capacity];
             Span<bool> known = stackalloc bool[Capacity];
             Span<byte> current = stackalloc byte[Capacity];
@@ -252,9 +265,6 @@ public sealed record NativeBattleWaterTemporaryFrame : INativeBattleStorageNode,
                 }
                 transaction.WriteWithKnownness(first, bytes[first..offset], known[first..offset]);
             }
-            transaction.Freeze();
-            published = true;
-            return source;
         }
 
         internal void RequireActive()

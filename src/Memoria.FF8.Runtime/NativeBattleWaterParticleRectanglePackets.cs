@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using static Memoria.FF8.Runtime.NativeBattleWaterExecutionFields;
 
 namespace Memoria.FF8.Runtime;
@@ -15,27 +16,30 @@ public static class NativeBattleWaterParticleRectanglePackets
         uint cursor = CoreDword(frame, checked(manager + 0x7C));
         uint source = frame.ReadTemporaryDword(0x90);
         pilotIdentity = NativeBattleCinematicVisualIdentity.SelectedResource(pilotIdentity, source);
-        int count = unchecked((int)BinaryPrimitives.ReadUInt32LittleEndian(frame.Arena.Read(ArenaOffset(source, 4), 4)));
+        int count = unchecked((int)frame.Arena.ReadUInt32(ArenaOffset(source, 4)));
         if (count < 0)
         {
             throw new NotSupportedException("Native particle rectangle negative record counts are unsupported.");
         }
         using NativeBattleWaterTemporaryFrame.PrivateWrite temporaryWrite = frame.TemporaryFrame.BeginPrivateWrite();
         NativeBattleWaterTemporaryFrame temporary = temporaryWrite.View;
-        foreach (int offset in new[] { 0xE4, 0xEC, 0xF4, 0xFC })
+        for (int offset = 0xE4; offset <= 0xFC; offset += 8)
         {
             TemporaryWord(offset, 0);
         }
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
+        Span<NativeBattleVector> points = stackalloc NativeBattleVector[4];
+        Span<NativeBattleModuleProjectedVertex> projected = stackalloc NativeBattleModuleProjectedVertex[4];
+        NativeBattleActionMatrix? matrix = null;
         for (int index = 0; index < count; index++)
         {
             uint record = unchecked(source + 4 + (uint)index * 0x14);
-            byte selector = Read(0x10, 1)[0];
-            byte slotFlags = ReadSlot(frame, 0xDE, 1)[0];
+            byte selector = frame.Arena.ReadByte(ArenaOffset(unchecked(record + 0x10), 1));
+            byte slotFlags = frame.Arena.ReadByte(SlotOffset(frame, 0xDE, 1));
             uint color = selector == 0x80 || (slotFlags & 8) != 0
                 ? frame.ReadTemporaryDword(0x98) | 0x2C000000
-                : 0x2C000000 | (BinaryPrimitives.ReadUInt32LittleEndian(ReadSlot(frame, 0xCC, 4)) & 0x02000000) | selector | ((uint)selector << 8) | ((uint)selector << 16);
+                : 0x2C000000 | (frame.Arena.ReadUInt32(SlotOffset(frame, 0xCC, 4)) & 0x02000000) | selector | ((uint)selector << 8) | ((uint)selector << 16);
             ushort uv = Word(0xA);
             ushort size = Word(0xC);
             int uSize = size & 0xFF;
@@ -46,14 +50,10 @@ public static class NativeBattleWaterParticleRectanglePackets
             int scaledHeight = unchecked((short)Word(6) * baseHeight) / 4096;
             int left = unchecked((short)Word(0) + baseWidth / 2 - scaledWidth / 2);
             int top = unchecked((short)Word(2) - scaledHeight / 2 + baseHeight / 2);
-            NativeBattleVector[] points =
-            [
-                new(unchecked((short)left), unchecked((short)top), 0),
-                new(unchecked((short)(left + scaledWidth)), unchecked((short)top), 0),
-                new(unchecked((short)left), unchecked((short)(top + scaledHeight)), 0),
-                new(unchecked((short)(left + scaledWidth)), unchecked((short)(top + scaledHeight)), 0)
-            ];
-            NativeBattleModuleProjectedVertex[] projected = new NativeBattleModuleProjectedVertex[4];
+            points[0] = new(unchecked((short)left), unchecked((short)top), 0);
+            points[1] = new(unchecked((short)(left + scaledWidth)), unchecked((short)top), 0);
+            points[2] = new(unchecked((short)left), unchecked((short)(top + scaledHeight)), 0);
+            points[3] = new(unchecked((short)(left + scaledWidth)), unchecked((short)(top + scaledHeight)), 0);
             for (int corner = 0; corner < 4; corner++)
             {
                 int offset = 0xE0 + corner * 8;
@@ -61,23 +61,7 @@ public static class NativeBattleWaterParticleRectanglePackets
                 TemporaryWord(offset + 2, unchecked((ushort)points[corner].Y));
                 TemporaryWord(offset + 4, 0);
             }
-            for (int corner = 0; corner < 3; corner++)
-            {
-                int at = 0xE0 + corner * 8;
-                short? w = temporary.IsKnown(at + 6, 2) ? unchecked((short)temporary.ReadUInt16(at + 6)) : null;
-                registers = NativeBattleGeometry.LoadVector(registers, corner, points[corner], w);
-            }
-            registers = NativeBattleGeometry.ProjectTriple(registers, projection, dqa, dqb);
-            for (int corner = 0; corner < 3; corner++)
-            {
-                projected[corner] = new(registers.Geometry.Sxy[corner]!.Value, unchecked((ushort)registers.Geometry.Sz[corner + 1]!.Value), registers.Colors.Flags!.Value);
-            }
-            registers = NativeBattleGeometry.Average45E5C0(registers, zsf3);
-            uint average = registers.Geometry.Otz!.Value;
-            short? fourthW = temporary.IsKnown(0xFE, 2) ? unchecked((short)temporary.ReadUInt16(0xFE)) : null;
-            registers = NativeBattleGeometry.LoadVector(registers, 0, points[3], fourthW);
-            registers = NativeBattleGeometry.ProjectSingle(registers, projection, dqa, dqb);
-            projected[3] = new(registers.Geometry.Sxy[2]!.Value, unchecked((ushort)registers.Geometry.Sz[3]!.Value), registers.Colors.Flags!.Value);
+            registers = NativeBattleGeometry.ProjectRectangle(registers, ref matrix, points, Padding(0xEE), Padding(0xF6), Padding(0xFE), projection, zsf3, dqa, dqb, projected, out uint average);
             uint fourth = (uint)(projected[3].Depth >> 2);
             TemporaryDword(0xE0, average);
             TemporaryDword(0xE4, fourth);
@@ -105,18 +89,17 @@ public static class NativeBattleWaterParticleRectanglePackets
             {
                 StoreDword(0x28, 0xE1000220);
             }
-            ImmutableArray<uint> words = Enumerable.Range(0, length / 4).Select(i => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(i * 4))).ToImmutableArray();
-            NativeBattleGeometryPrimitive primitive = new(bucket, words, projected.Select(value => (int)value.Depth).ToImmutableArray());
-            if (pilotIdentity is { } identity && pilotMatrix is { } matrix)
+            ImmutableArray<uint> words = NativeBattleWaterMeshPackets.ReadPacketWords(data);
+            NativeBattleGeometryPrimitive primitive = new(bucket, words, [(int)projected[0].Depth, projected[1].Depth, projected[2].Depth, projected[3].Depth]);
+            if (pilotIdentity is { } identity && pilotMatrix is { } pilot)
             {
-                System.Numerics.Vector3 World(int corner) => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(matrix, points[corner]), projection);
-                primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + index) }, World(0), World(1), World(2), World(3), 4) { ProjectionScreenBounds = new(-8192, -8192, 8184, 8184) } };
+                System.Numerics.Vector3 World(NativeBattleVector point) => NativeBattlePilotVisualGeometry.CameraToWorld(NativeBattlePilotVisualGeometry.Transform(pilot, point), projection);
+                primitive = primitive with { PilotGeometry = new(identity with { Primitive = unchecked(identity.Primitive * 397 + index) }, World(points[0]), World(points[1]), World(points[2]), World(points[3]), 4) { ProjectionScreenBounds = new(-8192, -8192, 8184, 8184) } };
             }
-            attempts.Add(new(allocated, data.ToImmutableArray(), mask.ToImmutableArray(), primitive));
+            attempts.Add(new(allocated, ImmutableCollectionsMarshal.AsImmutableArray(data), ImmutableCollectionsMarshal.AsImmutableArray(mask), primitive));
             allocated = checked(allocated + length);
 
-            byte[] Read(int offset, int byteCount) => frame.Arena.Read(ArenaOffset(unchecked(record + (uint)offset), byteCount), byteCount);
-            ushort Word(int offset) => BinaryPrimitives.ReadUInt16LittleEndian(Read(offset, 2));
+            ushort Word(int offset) => frame.Arena.ReadUInt16(ArenaOffset(unchecked(record + (uint)offset), 2));
 
             void StoreWord(int offset, ushort value)
             {
@@ -134,6 +117,8 @@ public static class NativeBattleWaterParticleRectanglePackets
         frame = frame with { TemporaryFrame = temporaryWrite.Publish() };
         frame = WriteCoreDword(frame, checked(manager + 0x7C), cursor);
         return new(frame, new(attempts.ToImmutable(), allocated), cursor, registers);
+
+        short? Padding(int offset) => temporary.IsKnown(offset, 2) ? unchecked((short)temporary.ReadUInt16(offset)) : null;
 
         void TemporaryWord(int offset, ushort value)
         {
