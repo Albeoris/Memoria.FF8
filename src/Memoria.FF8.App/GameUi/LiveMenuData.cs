@@ -680,19 +680,18 @@ public sealed partial class LiveMenuCatalog
             int end = Array.IndexOf(initial, (byte)0, start, 12);
             return encoding.GetString(initial, start, end < 0 ? 12 : end - start);
         }).ToArray();
-        byte[] kernelBytes = Read("kernel.bin");
-        KernelData kernel = KernelData.ReadFromArray(kernelBytes, encoding);
+        NativeMenuTables tables = NativeMenuTables.Read(assets.Resources);
         byte[] ReadMenu(string name) => assets.ReadResource(new ResourceKey("menu/" + name));
-        MngrpArchive textArchive = MngrpArchive.Read(ReadMenu("mngrp.bin"), ReadMenu("mngrphd.bin"), encoding);
+        MngrpArchive textArchive = tables.Menu;
         string[] cardDescriptions = NativeRefinementGroupReader.ReadCardDescriptions(textArchive);
-        TripleTriadCatalog tripleTriad = TripleTriadCatalog.Load(assets.GameDirectory, assets.Resources);
+        TripleTriadCatalog tripleTriad = TripleTriadCatalog.Load(tables);
         byte[] fieldItems = ReadMenu("mitem.bin");
         if (fieldItems.Length % 4 != 0)
         {
             throw new InvalidDataException("Original field item metadata requires complete four-byte rows.");
         }
         byte[] itemIconKinds = assets.ReadItemIconKinds();
-        LiveMenuCatalog catalog = new(kernelBytes, kernel, guardianForceNames, cardDescriptions, textArchive, fieldItems, itemIconKinds, tripleTriad, assets.ReadNativeTextTerms());
+        LiveMenuCatalog catalog = new(tables.KernelBytes, tables.Kernel, guardianForceNames, cardDescriptions, textArchive, fieldItems, itemIconKinds, tripleTriad, assets.ReadNativeTextTerms());
         catalog.resources = assets.Resources;
         catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), encoding);
         catalog.ReadLocations(ReadMenu("areames.dc1"), encoding, WorldMapLocations.Read(assets.Resources));

@@ -61,6 +61,41 @@ public sealed class RemasteredArtworkTextureTests
     }
 
     [Fact]
+    public void StandaloneMagazineKeepsItsSelectedArtworkAfterArchiveReplacement()
+    {
+        string? installed = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
+        Assert.SkipUnless(!string.IsNullOrWhiteSpace(installed) && Directory.Exists(installed), "Set MEMORIA_FF8_REMASTERED_DIR to run optional installed Remastered checks.");
+        using ZzzArchive stock = new(Path.Combine(installed!, "main.zzz"));
+        List<(string Name, byte[] Data)> members = [];
+        foreach (string extension in new[] { "fi", "fl", "fs" })
+        {
+            string path = "data/lang-en/menu." + extension;
+            using Stream stream = stock.Open(path);
+            byte[] data = new byte[checked((int)stream.Length)];
+            stream.ReadExactly(data);
+            members.Add((path, data));
+        }
+        using SyntheticResources files = new();
+        string directory = Path.GetDirectoryName(files.Write([]))!;
+        string main = Path.Combine(directory, "main.zzz");
+        File.WriteAllBytes(Path.Combine(directory, "other.zzz"), SyntheticResources.Zzz());
+        members.Add(("textures/mag00.tex.png", Png(256, MagickColors.Red)));
+        File.WriteAllBytes(main, SyntheticResources.Zzz(members.ToArray()));
+        NativeMagazineArtwork before = NativeMagazineArtwork.Load(directory);
+
+        members[^1] = (members[^1].Name, Png(256, MagickColors.Blue));
+        File.WriteAllBytes(main, SyntheticResources.Zzz(members.ToArray()));
+        NativeMagazineArtwork after = NativeMagazineArtwork.Load(directory);
+        PixelImage red = before.GetImage(0);
+        PixelImage blue = after.GetImage(0);
+        Assert.Contains(new Rgba32(255, 0, 0), red.Pixels);
+        Assert.Contains(new Rgba32(0, 0, 255), blue.Pixels);
+        Assert.DoesNotContain(new Rgba32(0, 0, 255), red.Pixels);
+        Assert.DoesNotContain(new Rgba32(255, 0, 0), blue.Pixels);
+        Assert.Same(red, before.GetImage(0));
+    }
+
+    [Fact]
     public void InstalledArtworkConsumersRetainHighResolutionSpriteCrops()
     {
         string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");

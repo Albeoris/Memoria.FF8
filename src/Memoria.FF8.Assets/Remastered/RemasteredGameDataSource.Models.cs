@@ -10,7 +10,7 @@ public sealed partial class RemasteredGameDataSource
 {
     private sealed record ImageBinding(string Path, bool EyeVariants);
     private readonly Dictionary<TextureKey, ImageBinding> imageBindings = [];
-    private readonly FieldModelSheetCache<(ImageBinding Binding, int Width, int Height, long Revision)> fieldModelSheets = new();
+    private readonly FieldModelSheetCache<(ImageBinding Binding, int Width, int Height, long Revision)> modelSheets = new();
     private string[]? fieldNames;
     private Dictionary<uint, double>? modelVertexDivisors;
 
@@ -166,11 +166,19 @@ public sealed partial class RemasteredGameDataSource
         }
         ExternalFile file = FindExternalFile(binding.Path) ?? throw new FileNotFoundException($"Mounted resource '{binding.Path}' is unavailable.");
         TextureReplacement Prepare() => ReadModelSheet(binding, file, context.LogicalWidth, context.LogicalHeight);
-        TextureReplacement replacement = context.Layout == "classic-field-model"
-            ? fieldModelSheets.Read((binding, context.LogicalWidth, context.LogicalHeight, file.Revision), Prepare)
+        TextureReplacement replacement = context.Layout is "classic-field-model" or "classic-battle"
+            ? modelSheets.Read((binding, context.LogicalWidth, context.LogicalHeight, file.Revision), Prepare)
             : Prepare();
+        if (context.Layout == "classic-battle")
+        {
+            PixelImage image = CopyModelImage(replacement.Image);
+            IReadOnlyDictionary<string, PixelImage>? variants = replacement.Variants?.ToDictionary(pair => pair.Key, pair => CopyModelImage(pair.Value));
+            replacement = replacement with { Image = image, MipLevels = [image], Variants = variants };
+        }
         return replacement with { Provenance = $"{Descriptor.Id}:{context.Key}" };
     }
+
+    private static PixelImage CopyModelImage(PixelImage image) => new(image.Width, image.Height, image.Pixels.ToArray());
 
     private TextureReplacement ReadModelSheet(ImageBinding binding, ExternalFile file, int logicalWidth, int logicalHeight)
     {

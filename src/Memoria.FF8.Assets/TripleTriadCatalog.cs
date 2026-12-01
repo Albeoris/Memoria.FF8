@@ -5,8 +5,6 @@ using Memoria.FF8.Runtime;
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Albeoris.Games.FF8.TextEncoding;
-using Albeoris.Games.FF8.MngrpBin;
-using Albeoris.Games.FF8.KernelBin;
 
 namespace Memoria.FF8.Assets;
 
@@ -72,20 +70,28 @@ public sealed class TripleTriadCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
         using IResourceSource provider = GameDataSourceFactory.Open(gameDirectory);
         resources ??= new(provider);
+        return Load(NativeMenuTables.Read(resources), provider.Descriptor.Edition);
+    }
+
+    public static TripleTriadCatalog Load(NativeMenuTables tables)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        return Load(tables, tables.Resources.Source.Edition);
+    }
+
+    private static TripleTriadCatalog Load(NativeMenuTables tables, GameDataEdition edition)
+    {
+        ResourceService resources = tables.Resources;
         IGameNativeMemorySource memory = resources.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("The resource source has no authenticated native card memory contract.");
-        byte[] names = provider.Descriptor.Edition == GameDataEdition.Remastered ? resources.Read(new ResourceKey("text/card-names")) : memory.Read(NameTableAddress, NativeNameTableLength);
-        MngrpArchive archive = MngrpArchive.Read(resources.Read(new ResourceKey("menu/mngrp.bin")), resources.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(resources.Source.Language));
-        byte[] kernelBytes = resources.Read(new ResourceKey("main/kernel.bin"));
-        _ = NativeKernelDirectory.Read(kernelBytes);
-        KernelData kernel = KernelData.ReadFromArray(kernelBytes, NativeTextEncoding.Create(resources.Source.Language));
-        if (kernel.MenuAbilities.Count != 24)
+        byte[] names = edition == GameDataEdition.Remastered ? resources.Read(new ResourceKey("text/card-names")) : memory.Read(NameTableAddress, NativeNameTableLength);
+        if (tables.Kernel.MenuAbilities.Count != 24)
         {
             throw new InvalidDataException("Native Card Mod requires its complete kernel menu ability records.");
         }
-        var cardAbility = kernel.MenuAbilities[23];
+        var cardAbility = tables.Kernel.MenuAbilities[23];
         TripleTriadCatalog native = Read(memory, names, language: FF8TextLanguages.Parse(resources.Source.Language));
         ImmutableArray<TripleTriadCard> selectedCards = resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Cards ?? native.Cards;
-        TripleTriadCatalog catalog = new(selectedCards, native.originalNames, native.TradePriorities, native.AiParameters, NativeRefinementGroupReader.ReadCardRefinements(archive, new NativeRefinementAbility(cardAbility.Name ?? "", cardAbility.Index, cardAbility.Start, cardAbility.End)));
+        TripleTriadCatalog catalog = new(selectedCards, native.originalNames, native.TradePriorities, native.AiParameters, NativeRefinementGroupReader.ReadCardRefinements(tables.Menu, new NativeRefinementAbility(cardAbility.Name ?? "", cardAbility.Index, cardAbility.Start, cardAbility.End)));
         catalog.resources = resources;
         return catalog;
     }

@@ -26,24 +26,26 @@ public sealed partial class RemasteredGameDataSource
         for (int page = 0; page < paths.Length; page++)
         {
             using Stream stream = Open(paths[page]);
-            PixelImage image = TextureImageDecoder.Decode(Read(stream), paths[page]).Image;
-            int pageScale = NativeArtworkTexture.Scale(image, 128, 128);
-            if (page == 0)
+            byte[] encoded = Read(stream);
+            atlas = TextureImageDecoder.DecodePng(encoded, paths[page], (width, height) =>
             {
-                scale = pageScale;
-                atlas = new PixelImage(256 * scale, 256 * scale);
-            }
-            else if (pageScale != scale)
-            {
-                throw new InvalidDataException("Split menu icon pages must use the same integer scale.");
-            }
-            // Pages retain their CLUT number and cover the native atlas in row-major 128x128 quadrants.
-            int x = page % 2 * image.Width;
-            int y = page / 2 * image.Height;
-            for (int row = 0; row < image.Height; row++)
-            {
-                image.Pixels.AsSpan(row * image.Width, image.Width).CopyTo(atlas!.Pixels.AsSpan((y + row) * atlas.Width + x, image.Width));
-            }
+                int pageScale = width / 128;
+                if (pageScale < 1 || width != pageScale * 128 || height != width)
+                {
+                    throw new InvalidDataException("A split menu icon page must preserve its 128 by 128 logical canvas at an integer scale.");
+                }
+                if (atlas is null)
+                {
+                    scale = pageScale;
+                    atlas = new PixelImage(256 * scale, 256 * scale);
+                }
+                else if (pageScale != scale)
+                {
+                    throw new InvalidDataException("Split menu icon pages must use the same integer scale.");
+                }
+                // Pages retain their CLUT number and cover the native atlas in row-major 128x128 quadrants.
+                return (atlas, page % 2 * width, page / 2 * height);
+            });
         }
         iconAtlases.Add(palette, atlas!);
         return atlas;

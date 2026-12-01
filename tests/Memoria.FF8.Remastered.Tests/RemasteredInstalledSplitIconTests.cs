@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using Albeoris.Games.FF8.Imaging;
+using ImageMagick;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Assets.Remastered;
 using Memoria.FF8.Resources;
@@ -88,6 +90,8 @@ public sealed class RemasteredInstalledSplitIconTests
         using Stream stream = archive.Open(path);
         using MemoryStream bytes = new();
         stream.CopyTo(bytes);
-        return TextureImageDecoder.Decode(bytes.ToArray(), path).Image;
+        using MagickImage image = new(bytes.ToArray());
+        using IPixelCollection<byte> pixels = image.GetPixels();
+        return new((int)image.Width, (int)image.Height, MemoryMarshal.Cast<byte, Rgba32>(pixels.ToByteArray(PixelMapping.RGBA)!).ToArray());
     }
 }

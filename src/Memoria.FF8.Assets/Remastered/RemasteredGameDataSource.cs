@@ -331,7 +331,7 @@ public sealed partial class RemasteredGameDataSource : IResourceSource, IResourc
         archives.Clear();
         catalog.Clear();
         artworkImages.Clear();
-        fieldModelSheets.Clear();
+        modelSheets.Clear();
         iconAtlases.Clear();
         files.Clear();
         if (Directory.Exists(cacheDirectory))

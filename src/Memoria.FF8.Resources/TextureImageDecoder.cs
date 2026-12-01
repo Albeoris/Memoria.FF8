@@ -31,16 +31,89 @@ public static class TextureImageDecoder
         {
             return DecodeDds(bytes);
         }
-        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || bytes.Length < 24 || !bytes.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
+        PixelImage image = DecodePngCore(bytes, path, static (width, height) => (new PixelImage(width, height), 0, 0));
+        return new(image, Array.AsReadOnly(new[] { image }));
+    }
+
+    private static (int Width, int Height) ReadPngDimensions(byte[] bytes, string path)
+    {
+        ReadOnlySpan<byte> signature = [137, 80, 78, 71, 13, 10, 26, 10];
+        if (!Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase) || bytes.Length < 24 || !bytes.AsSpan(0, 8).SequenceEqual(signature))
         {
             throw new InvalidDataException($"Unsupported texture image '{path}'. Expected PNG or a two-dimensional DDS.");
         }
-        ValidateDimensions(checked((int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16))), checked((int)BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20))));
+        uint width = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16));
+        uint height = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20));
+        if (width > PixelImage.MaximumDimension || height > PixelImage.MaximumDimension)
+        {
+            throw new InvalidDataException($"Texture dimensions {width}x{height} are unsupported.");
+        }
+        ValidateDimensions((int)width, (int)height);
+        return ((int)width, (int)height);
+    }
+
+    internal static PixelImage DecodePng(byte[] bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
+    {
+        try
+        {
+            return DecodePngCore(bytes, path, selectDestination);
+        }
+        catch (Exception exception) when (exception is not (InvalidDataException or NotSupportedException or OutOfMemoryException or OperationCanceledException))
+        {
+            throw new InvalidDataException($"Texture image '{path}' could not be decoded.", exception);
+        }
+    }
+
+    private static PixelImage DecodePngCore(byte[] bytes, string path, Func<int, int, (PixelImage Image, int X, int Y)> selectDestination)
+    {
+        (int width, int height) = ReadPngDimensions(bytes, path);
         using MagickImage png = new(bytes);
+        if (png.Width != width || png.Height != height)
+        {
+            throw new InvalidDataException("Decoded PNG dimensions disagree with the selected canvas.");
+        }
+        (PixelImage destination, int x, int y) = selectDestination(width, height);
+        if (x < 0 || y < 0 || x > destination.Width - width || y > destination.Height - height)
+        {
+            throw new InvalidDataException("A PNG page exceeds the prepared atlas bounds.");
+        }
+        if (TryCopyRgba(png, destination, x, y, width, height))
+        {
+            return destination;
+        }
         using IPixelCollection<byte> pixels = png.GetPixels();
         byte[] rgba = pixels.ToByteArray(PixelMapping.RGBA) ?? throw new InvalidDataException("PNG decoder returned no pixels.");
-        PixelImage image = new(checked((int)png.Width), checked((int)png.Height), MemoryMarshal.Cast<byte, Rgba32>(rgba).ToArray());
-        return new(image, Array.AsReadOnly(new[] { image }));
+        CopyRows(MemoryMarshal.Cast<byte, Rgba32>(rgba), destination, x, y, width, height);
+        return destination;
+    }
+
+    private static unsafe bool TryCopyRgba(MagickImage png, PixelImage destination, int x, int y, int width, int height)
+    {
+        if (png.Depth != 8 || png.ColorSpace != ColorSpace.sRGB)
+        {
+            return false;
+        }
+        using IUnsafePixelCollection<byte> pixels = png.GetPixelsUnsafe();
+        if (pixels.Channels != 4 || pixels.GetChannelIndex(PixelChannel.Red) != 0 || pixels.GetChannelIndex(PixelChannel.Green) != 1 || pixels.GetChannelIndex(PixelChannel.Blue) != 2 || pixels.GetChannelIndex(PixelChannel.Alpha) != 3)
+        {
+            return false;
+        }
+        IntPtr area = pixels.GetAreaPointer(0, 0, (uint)width, (uint)height);
+        if (area == IntPtr.Zero)
+        {
+            return false;
+        }
+        // The native cache area is borrowed only while its pixel collection is open.
+        CopyRows(new ReadOnlySpan<Rgba32>(area.ToPointer(), checked(width * height)), destination, x, y, width, height);
+        return true;
+    }
+
+    private static void CopyRows(ReadOnlySpan<Rgba32> source, PixelImage destination, int x, int y, int width, int height)
+    {
+        for (int row = 0; row < height; row++)
+        {
+            source.Slice(row * width, width).CopyTo(destination.Pixels.AsSpan((y + row) * destination.Width + x, width));
+        }
     }
 
     private static DecodedTextureImage DecodeDds(byte[] bytes)

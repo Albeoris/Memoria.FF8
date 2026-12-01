@@ -2,7 +2,7 @@ using Albeoris.Games.FF8.Imaging;
 
 namespace Memoria.FF8.Resources;
 
-/// <summary>Shares prepared field materials across native texture registrations within one resource source.</summary>
+/// <summary>Shares prepared model materials across native texture registrations within one resource source.</summary>
 public sealed class FieldModelSheetCache<TKey> where TKey : notnull
 {
     private const long Budget = 64L * 1024 * 1024;

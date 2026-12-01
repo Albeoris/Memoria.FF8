@@ -7,6 +7,23 @@ public sealed partial class RemasteredGameDataSource
 {
     private readonly Dictionary<string, PixelImage> artworkImages = new(StringComparer.OrdinalIgnoreCase);
 
+    internal (byte[] Bytes, string Path)? SnapshotMenuAtlas(TextureKey key)
+    {
+        if (RemasteredArtworkPaths.MenuAtlasStem(key, language) is not { } stem)
+        {
+            return null;
+        }
+        string path = stem + ".png";
+        if (FindExternalFile(path) is not { } file)
+        {
+            return null;
+        }
+        using Stream stream = file.OpenRead();
+        byte[] bytes = new byte[checked((int)file.Length)];
+        stream.ReadExactly(bytes, 0, bytes.Length);
+        return (bytes, path);
+    }
+
     private TextureReplacement? ResolveArtwork(TextureBuildContext context)
     {
         if (context.Layout != "native-artwork")

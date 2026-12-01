@@ -2,6 +2,7 @@ using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Tex;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -30,6 +31,19 @@ public sealed class NativeMagazineArtworkTests
         AssertCrop(occult, 160, 96, composite, 88, 0, 96, 96);
         Assert.Throws<ArgumentOutOfRangeException>(() => artwork.GetImage(-1));
         Assert.Throws<ArgumentOutOfRangeException>(() => artwork.GetImage(40));
+    }
+
+    [Fact]
+    public void UnusedBadSheetDoesNotBlockTheFirstIllustration()
+    {
+        string directory = InstalledGameDirectory();
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [new EncodedResource(new("menu/mag09.tex"), "tex", 1, "fixture", [0])]).Commit();
+        NativeMagazineArtwork artwork = NativeMagazineArtwork.LoadForCurrentPublication(directory, resources);
+        Assert.Equal(NativeMagazineArtwork.Load(directory).GetImage(0).Pixels, artwork.GetImage(0).Pixels);
+        Assert.Throws<InvalidDataException>(() => artwork.GetImage(39));
+        Assert.Throws<InvalidDataException>(() => NativeMagazineArtwork.Load(directory, resources));
     }
 
     [Fact]

@@ -67,6 +67,31 @@ public sealed class InstalledBattleImageTests
     }
 
     [Fact]
+    public void RepeatedBattleRowsKeepIndependentPixelsAndEyeVariants()
+    {
+        string directory = InstalledDirectory();
+        using RemasteredGameDataSource source = new(directory);
+        ResourceService resources = new(source);
+        ResourceKey owner = new("battle/d0c000.dat");
+        BattleModel model = source.ReadModel(owner, resources.Read(owner));
+        TextureBuildContext context = new(new(owner, "texture/1"), source.Descriptor, 0, "classic-battle", 128, 96, () => model.Textures[1]);
+        TextureReplacement first = Assert.IsType<TextureReplacement>(source.Resolve(context));
+        TextureReplacement second = Assert.IsType<TextureReplacement>(source.Resolve(context));
+        Assert.Equal(first.Image.Pixels, second.Image.Pixels);
+        Assert.Same(second.Image, Assert.Single(second.MipLevels!));
+        var firstEyes = first.Variants!["eyes-closed"];
+        var secondEyes = second.Variants!["eyes-closed"];
+        Assert.Equal(firstEyes.Pixels, secondEyes.Pixels);
+        first.Image.Pixels[0] = new(7, 11, 13);
+        firstEyes.Pixels[0] = new(17, 19, 23);
+        TextureReplacement third = Assert.IsType<TextureReplacement>(source.Resolve(context));
+        Assert.Equal(second.Image.Pixels, third.Image.Pixels);
+        Assert.Equal(secondEyes.Pixels, third.Variants!["eyes-closed"].Pixels);
+        Assert.NotEqual(first.Image.Pixels[0], third.Image.Pixels[0]);
+        Assert.NotEqual(firstEyes.Pixels[0], third.Variants["eyes-closed"].Pixels[0]);
+    }
+
+    [Fact]
     public void FullAtlasRowsCropToShortCharacterMaterials()
     {
         string directory = InstalledDirectory();

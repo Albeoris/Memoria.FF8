@@ -8,6 +8,25 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class TripleTriadCatalogTests
 {
     [Fact]
+    public void LiveCardCatalogReusesTheSelectedMenuTablesAndTheirOriginalRecipes()
+    {
+        string directory = GameDirectory();
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        CountingMenuSource counted = new(source);
+        ResourceService resources = new(counted);
+        NativeMenuTables tables = NativeMenuTables.Read(resources);
+        TripleTriadCatalog joined = TripleTriadCatalog.Load(tables);
+        TripleTriadCatalog independent = TripleTriadCatalog.Load(directory);
+
+        Assert.Equal(independent.Cards.ToArray(), joined.Cards.ToArray());
+        Assert.Equal(independent.Names.ToArray(), joined.Names.ToArray());
+        Assert.Equal(independent.Refinements.ToArray(), joined.Refinements.ToArray());
+        Assert.Equal(1, counted.Opens["main/kernel.bin"]);
+        Assert.Equal(1, counted.Opens["menu/mngrp.bin"]);
+        Assert.Equal(1, counted.Opens["menu/mngrphd.bin"]);
+    }
+
+    [Fact]
     public void OriginalExecutableSuppliesAllNamesAndCorrectDirectionalRanksAndElements()
     {
         string gameDirectory = GameDirectory();
@@ -62,5 +81,34 @@ public sealed class TripleTriadCatalogTests
         string directory = TestResources.GameDirectory;
         Assert.SkipUnless(File.Exists(Path.Combine(directory, "FF8_EN.exe")) && File.Exists(Path.Combine(directory, "Data", "lang-en", "menu.fs")), "Installed original English card resources are required.");
         return directory;
+    }
+
+    private sealed class CountingMenuSource(IResourceSource source) : IResourceSource, IResourceSourceProvider
+    {
+        public Dictionary<string, int> Opens { get; } = [];
+        public ResourceSourceDescriptor Descriptor => source.Descriptor;
+
+        public ResourceContent? Find(ResourceKey key)
+        {
+            if (source.Find(key) is not { } found)
+            {
+                return null;
+            }
+            return found with
+            {
+                OpenRead = () =>
+                {
+                    Opens[key.Path] = Opens.GetValueOrDefault(key.Path) + 1;
+                    return found.OpenRead();
+                }
+            };
+        }
+
+        public object? GetSource(Type capability, ResourceService? resources = null) =>
+            capability.IsInstanceOfType(source) ? source : (source as IResourceSourceProvider)?.GetSource(capability, resources);
+
+        public void Dispose()
+        {
+        }
     }
 }
