@@ -10,14 +10,13 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
 {
     internal static Ff7CommonDialogueText Create(Ff7Dialogue dialogue, IReadOnlyList<FieldTextToken> tokens, Func<FieldTextToken, string> expand, Func<FieldTextToken, string> buttonLabel)
     {
-        int page = 0;
         int row = 0;
         int visibleCharacters = 0;
         int retiredRows = Ff7DialoguePresentationPolicy.RetiredRows(dialogue);
         List<DialogueLine> lines = [];
         List<DialogueRun> runs = [];
         Color color = Color.White;
-        void Add(string value, int index)
+        void Add(string value, Ff7ProjectedDialogueToken token)
         {
             if (row < retiredRows || value.Length == 0)
             {
@@ -31,42 +30,18 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
             {
                 runs.Add(new DialogueRun(value, color));
             }
-            if (index < dialogue.TokenPosition)
-            {
-                visibleCharacters += UiTextReveal.CharacterCount(value);
-            }
-            else if (index == dialogue.TokenPosition)
-            {
-                int remaining = dialogue.Presentation?.ExpansionOffset ?? 0;
-                visibleCharacters += UiTextReveal.CharacterCount(UiTextReveal.VisiblePrefix(value, ref remaining));
-            }
+            visibleCharacters += token.VisibleCharacterCount(value);
         }
-        for (int index = 0; index < tokens.Count; index++)
+        foreach (Ff7ProjectedDialogueToken projected in new Ff7DialogueProjection(dialogue, tokens, nativeFont: false))
         {
-            FieldTextToken token = tokens[index];
-            if (token.Kind == FieldTextTokenKind.NewPage)
+            FieldTextToken token = projected.Token;
+            if (projected.HasText)
             {
-                if (page == dialogue.Page)
-                {
-                    break;
-                }
-                page++;
-                continue;
-            }
-            if (page != dialogue.Page)
-            {
+                Add(expand(token), projected);
                 continue;
             }
             switch (token.Kind)
             {
-                case FieldTextTokenKind.Glyph:
-                case FieldTextTokenKind.CharacterName:
-                case FieldTextTokenKind.PartyName:
-                case FieldTextTokenKind.DecimalVariable:
-                case FieldTextTokenKind.HexVariable:
-                case FieldTextTokenKind.RightAlignedVariable:
-                    Add(expand(token), index);
-                    break;
                 case FieldTextTokenKind.NewLine:
                     if (row >= retiredRows)
                     {
@@ -82,7 +57,7 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
                     }
                     DialogueRun[] bindings = ButtonPromptText.BindingRuns(buttonLabel(token), color).ToArray();
                     runs.AddRange(bindings);
-                    if (index < dialogue.TokenPosition)
+                    if (projected.FullyVisible)
                     {
                         visibleCharacters += bindings.Sum(run => run.IsButton ? 1 : UiTextReveal.CharacterCount(run.Text));
                     }
@@ -102,7 +77,7 @@ internal sealed record Ff7CommonDialogueText(DialogueDocument Document, int Visi
                     };
                     break;
                 case FieldTextTokenKind.Tab:
-                    Add("    ", index);
+                    Add("    ", projected);
                     break;
                 case FieldTextTokenKind.ChoiceTab:
                 case FieldTextTokenKind.FixedSpacing:

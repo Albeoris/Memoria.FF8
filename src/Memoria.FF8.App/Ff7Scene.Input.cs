@@ -167,17 +167,6 @@ internal sealed partial class Ff7Scene
 
     private void DrawDialogueText(SpriteBatch batch, Ff7Dialogue dialogue, Ff7Window window, Rectangle bounds, Rectangle clip)
     {
-        IReadOnlyList<FieldTextToken> tokens = Tokens(dialogue);
-        int start = 0;
-        int page = 0;
-        for (int i = 0; i < tokens.Count && page < dialogue.Page; i++)
-        {
-            if (tokens[i].Kind is FieldTextTokenKind.NewPage or FieldTextTokenKind.Scroll)
-            {
-                page++;
-                start = i + 1;
-            }
-        }
         Vector2 scale = new(bounds.Width / 320f, bounds.Height / 240f);
         Vector2 origin = new(bounds.X + (window.X + 8) * scale.X, bounds.Y + (window.Y + 6) * scale.Y);
         origin.Y += (dialogue.Presentation?.ScrollOffset ?? 0) * scale.Y;
@@ -185,30 +174,28 @@ internal sealed partial class Ff7Scene
         int color = 7;
         int row = 0;
         bool fixedSpacing = false;
-        int limit = Math.Min(dialogue.TokenPosition + ((dialogue.Presentation?.ExpansionOffset ?? 0) > 0 ? 1 : 0), tokens.Count);
-        for (int i = start; i < limit; i++)
+        foreach (Ff7ProjectedDialogueToken projected in new Ff7DialogueProjection(dialogue, Tokens(dialogue), nativeFont: true))
         {
-            FieldTextToken token = tokens[i];
+            FieldTextToken token = projected.Token;
+            if (projected.HasText)
+            {
+                if (token.Kind == FieldTextTokenKind.Glyph && token.Code < 224)
+                {
+                    position.X += font.DrawGlyph(batch, token.Code, position, scale, color, fixedSpacing, clip);
+                }
+                else
+                {
+                    DrawExpansion(projected.VisibleText(Session!.ExpandDialogueToken(dialogue, token)));
+                }
+                continue;
+            }
             switch (token.Kind)
             {
-                case FieldTextTokenKind.Glyph:
-                    if (token.Code < 224)
-                    {
-                        position.X += font.DrawGlyph(batch, token.Code, position, scale, color, fixedSpacing, clip);
-                    }
-                    else
-                    {
-                        DrawTokenExpansion(token, i);
-                    }
-                    break;
                 case FieldTextTokenKind.NewLine:
                     row++;
                     position.X = origin.X;
                     position.Y += Ff7FontResources.LineHeight * scale.Y;
                     break;
-                case FieldTextTokenKind.NewPage:
-                case FieldTextTokenKind.Scroll:
-                    return;
                 case FieldTextTokenKind.ChoiceTab:
                     if (dialogue.ChoiceReady && row == dialogue.Selected)
                     {
@@ -221,12 +208,6 @@ internal sealed partial class Ff7Scene
                     break;
                 case FieldTextTokenKind.Color:
                     color = token.Argument;
-                    break;
-                case FieldTextTokenKind.CharacterName:
-                case FieldTextTokenKind.DecimalVariable:
-                case FieldTextTokenKind.HexVariable:
-                case FieldTextTokenKind.RightAlignedVariable:
-                    DrawTokenExpansion(token, i);
                     break;
                 case FieldTextTokenKind.ControllerButton:
                     string label = ButtonLabel(token);
@@ -246,9 +227,6 @@ internal sealed partial class Ff7Scene
                         }
                     }
                     break;
-                case FieldTextTokenKind.PartyName:
-                    DrawTokenExpansion(token, i);
-                    break;
                 case FieldTextTokenKind.FixedSpacing:
                     fixedSpacing = !fixedSpacing;
                     break;
@@ -266,16 +244,6 @@ internal sealed partial class Ff7Scene
             position.X += font.MeasurePlain(text) * scale.X;
         }
 
-        void DrawTokenExpansion(FieldTextToken token, int index)
-        {
-            string text = Session!.ExpandDialogueToken(dialogue, token);
-            if (index == dialogue.TokenPosition)
-            {
-                int remaining = dialogue.Presentation?.ExpansionOffset ?? 0;
-                text = DialoguePager.VisiblePrefix(text, ref remaining);
-            }
-            DrawExpansion(text);
-        }
     }
 
 }

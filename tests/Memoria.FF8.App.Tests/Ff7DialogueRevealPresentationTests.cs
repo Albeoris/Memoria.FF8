@@ -7,6 +7,33 @@ namespace Memoria.FF8.Tests;
 
 public sealed class Ff7DialogueRevealPresentationTests
 {
+    [Fact]
+    public void BothFontsReadTheSameCurrentPageAndPartialLocalizedExpansion()
+    {
+        FieldTextToken[] tokens = [
+            Token(FieldTextTokenKind.Glyph, "Old"), Token(FieldTextTokenKind.NewPage),
+            Token(FieldTextTokenKind.Color) with { Argument = 2 }, Token(FieldTextTokenKind.FixedSpacing),
+            Token(FieldTextTokenKind.ChoiceTab), Token(FieldTextTokenKind.ControllerButton),
+            Token(FieldTextTokenKind.Wait), Token(FieldTextTokenKind.Pause), Token(FieldTextTokenKind.NewLine),
+            Token(FieldTextTokenKind.PartyName), Token(FieldTextTokenKind.DecimalVariable), Token(FieldTextTokenKind.NewPage),
+            Token(FieldTextTokenKind.Glyph, "Next")];
+        Ff7Dialogue dialogue = Dialogue(9, expansionOffset: 2) with { Page = 1, FirstChoice = 0, LastChoice = 1 };
+        Ff7Dialogue restored = System.Text.Json.JsonSerializer.Deserialize<Ff7Dialogue>(System.Text.Json.JsonSerializer.Serialize(dialogue))!;
+        List<Ff7ProjectedDialogueToken> native = [];
+        foreach (Ff7ProjectedDialogueToken token in new Ff7DialogueProjection(restored, tokens, nativeFont: true))
+        {
+            native.Add(token);
+        }
+        Assert.Equal(tokens[2..10], native.Select(token => token.Token));
+        Assert.All(native.Take(native.Count - 1), token => Assert.True(token.FullyVisible));
+        Assert.Equal("Å界", native[^1].VisibleText("Å界e\u0301ron"));
+        Ff7CommonDialogueText common = Ff7CommonDialogueText.Create(restored, tokens, token => token.Kind == FieldTextTokenKind.PartyName ? "Å界e\u0301ron" : "15", _ => ButtonPromptText.Mark("N4"));
+        Assert.Equal("N4\nÅ界e\u0301ron15", common.Document.Text);
+        Assert.Equal(3, common.VisibleCharacters);
+        Assert.Equal(new[] { 0, 1 }, common.Document.Pages[0].Lines.Select(line => line.SourceLineIndex));
+        Assert.All(common.Document.Pages[0].Lines.SelectMany(line => line.Runs), run => Assert.Equal(Color.Red, run.Color));
+    }
+
     [Theory]
     [InlineData(FieldTextTokenKind.DecimalVariable, "10")]
     [InlineData(FieldTextTokenKind.HexVariable, "FFFF")]
