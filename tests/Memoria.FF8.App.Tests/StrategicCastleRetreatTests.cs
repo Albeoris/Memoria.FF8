@@ -9,6 +9,71 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class StrategicCastleRetreatTests
 {
+    [Fact]
+    public void OriginalUpperCastleLandingContinuesItsApproachAfterAnEntryWait()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.13");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(569, original.FieldId);
+        Assert.Equal(52, original.FieldArrival?.Triangle);
+
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-native-gallery-gate");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        {
+            AutoPlayFastMovement = true
+        };
+        world.EnsureField();
+        Assert.Equal(52, world.ReadAutoPlayGatewayLanding());
+        AutoPlayTarget[] approaches = world.DiscoverAutoPlayTargets().Where(target => target.CoverageId == "569:gateway:0").ToArray();
+        Assert.NotEmpty(approaches);
+        List<string> attempts = [$"initial={world.NextTrigger}, input={world.Events.CanAcceptMovementInput}, native gateways blocked={world.Events.Scene.MapJumpDisabled}"];
+        var landing = world.Events.Scene.NativePlayerPosition;
+        int variant = 0;
+        bool interruptedByWait = false;
+        for (int attempt = 0; attempt < 120 && variant < approaches.Length; attempt++)
+        {
+            if (world.NextTrigger.Kind == PlayerTriggerKind.Waiting || !world.Events.CanAcceptMovementInput)
+            {
+                world.AdvanceAutoPlayInputFrame();
+                continue;
+            }
+            AutoPlayTarget target = approaches[variant];
+            AutoPlayWalkResult walk = world.WalkAutoPlayApproach(target, () => { }, requiredGateway: 0);
+            attempts.Add($"{target.Id} approach={walk}, native position={world.Events.Scene.NativePlayerPosition}, trigger={world.NextTrigger}, input={world.Events.CanAcceptMovementInput}, current dialogue={world.CurrentDialogue}");
+            if (walk is { Arrived: true, Interrupted: false })
+            {
+                walk = world.WalkAutoPlayContact(target, () => { });
+                attempts.Add($"{target.Id} contact={walk}, native position={world.Events.Scene.NativePlayerPosition}");
+            }
+            if (walk.GatewayIndex == 0 || world.NextTrigger.Kind == PlayerTriggerKind.Battle)
+            {
+                Assert.True(interruptedByWait);
+                Assert.NotEqual(landing, world.Events.Scene.NativePlayerPosition);
+                return;
+            }
+            if (walk is { Interrupted: true, GatewayIndex: null } && world.Events.FieldId == 569 && world.NextTrigger.Kind == PlayerTriggerKind.Waiting)
+            {
+                interruptedByWait = true;
+                continue;
+            }
+            if (walk.Interrupted)
+            {
+                break;
+            }
+            variant++;
+        }
+        Assert.Fail(string.Join(Environment.NewLine, attempts));
+    }
+
     [Theory]
     [InlineData(1261, 2, 0)]
     [InlineData(1467, 0, 1)]

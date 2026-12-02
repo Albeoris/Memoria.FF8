@@ -10,12 +10,12 @@ internal sealed partial class AutoPlayRunState
     public Dictionary<string, string[]>? AuthoredWalkReinspections { get; set; }
 }
 
-internal sealed record AutoPlayAuthoredWalkRetry(string Context, AutoPlayTarget[] Approaches);
+internal sealed record AutoPlayAuthoredWalkRetry(string Context, AutoPlayTarget[] Approaches, bool AwaitNativeOutcome = false);
 
 internal sealed partial class AutoPlayController
 {
     private const int MaximumAuthoredWalkReinspections = 256;
-    private const string GatewayLandingPrefix = "gateway-landing:";
+    private const string GatewayLandingPrefix = "gateway-landing-v2:";
 
     private static string WalkingBlockContext(string navigation, string eventId, string? condition, AutoPlayVisitGuard? guard, int? landingTriangle = null)
     {
@@ -45,7 +45,7 @@ internal sealed partial class AutoPlayController
             target.CoverageId == item.Event.Id && item.Event.Variants?.Contains(target.Id) == true &&
             !item.UnavailableVariants.Contains(target.Id) && !item.PolicyDeferredVariants.Contains(target.Id) &&
             receipt.ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle) && readCondition(target) == condition).ToArray();
-        return approaches.Length == 0 ? null : new(context, approaches);
+        return approaches.Length == 0 ? null : new(context, approaches, AwaitNativeOutcome: true);
     }
 
     internal static AutoPlayAuthoredWalkRetry? ReadAuthoredWalkRetry(AutoPlayRunState state, string visit, string navigation, AutoPlayVisitGuard? guard, AutoPlayEventCoverage item, IReadOnlyList<AutoPlayTarget> targets, string? skippedVariant, Func<AutoPlayTarget, string?> readCondition)

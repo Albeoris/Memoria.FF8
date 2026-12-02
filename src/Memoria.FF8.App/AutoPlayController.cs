@@ -1250,10 +1250,18 @@ internal sealed partial class AutoPlayController : IDisposable
         RecordRecentAction($"Plan {next.Event.Id}: destination={next.Route?.DestinationVisitKey}; refresh={next.RefreshVisitKey}");
         AutoPlayEventCoverage currentEvent = run.Coverage.Visits.Single(item => item.Visit.Key == visit).Events.Single(item => item.Event.Id == next.Event.Id);
         IReadOnlyList<AutoPlayTarget> plannedTargets = targets;
+        AutoPlayAuthoredWalkRetry? awaitingGatewayRetry = null;
         if (authoredRetry is not null && ReferenceEquals(next, progressionPassage))
         {
             plannedTargets = authoredRetry.Approaches;
-            RememberAuthoredWalkRetry(run, authoredRetry);
+            if (authoredRetry.AwaitNativeOutcome)
+            {
+                awaitingGatewayRetry = authoredRetry;
+            }
+            else
+            {
+                RememberAuthoredWalkRetry(run, authoredRetry);
+            }
             RecordRecentAction($"Reinspect authored contact {next.Event.Id}");
         }
         AutoPlayTarget[] variants = OrderAutoPlayWalkingVariants(plannedTargets.Where(item => item.CoverageId == next.Event.Id && item.Id != skippedWalkVariant && !currentEvent.UnavailableVariants.Contains(item.Id) && !currentEvent.PolicyDeferredVariants.Contains(item.Id)), resumedWalk?.Source.Target.Id ?? next.Route?.TargetId);
@@ -1511,6 +1519,10 @@ internal sealed partial class AutoPlayController : IDisposable
                     if (walk.GatewayIndex is int interruptedGateway)
                     {
                         RecordContactInterruption(world, source, interruptedGateway);
+                        if (awaitingGatewayRetry is not null)
+                        {
+                            RememberAuthoredWalkRetry(run, awaitingGatewayRetry);
+                        }
                     }
                     if (world.NextTrigger.Kind != PlayerTriggerKind.Battle)
                     {
@@ -1520,6 +1532,10 @@ internal sealed partial class AutoPlayController : IDisposable
                 }
                 if (contacted)
                 {
+                    if (awaitingGatewayRetry is not null)
+                    {
+                        RememberAuthoredWalkRetry(run, awaitingGatewayRetry);
+                    }
                     triggered = true;
                     break;
                 }
@@ -1529,6 +1545,10 @@ internal sealed partial class AutoPlayController : IDisposable
                 if (!skippedInterruptedVariant)
                 {
                     int? landing = target.Kind == AutoPlayTargetKind.Gateway ? world.ReadAutoPlayGatewayLanding() : null;
+                    if (awaitingGatewayRetry is not null)
+                    {
+                        RememberAuthoredWalkRetry(run, awaitingGatewayRetry);
+                    }
                     planner.Block(visit, target.CoverageId, "No native walking approach activated the intended contact callback.", AutoPlayBlockKind.Walking, WalkingSearchRevision(target.CoverageId), WalkingBlockContext(navigation, target.CoverageId, currentEvent.Event.ConditionSignature, currentVisitGuard, landing));
                 }
                 run.ActiveVisit = null;
