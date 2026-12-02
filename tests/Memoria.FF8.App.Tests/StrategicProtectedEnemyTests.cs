@@ -51,6 +51,7 @@ public sealed class StrategicProtectedEnemyTests
 
         BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
         Assert.Equal(796, battle.EncounterId);
+        string occurrence = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter).OccurrenceId;
         BattleCombatant hostage = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 113 && actor.SceneSlot == 1);
         BattleCombatant adel = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 112 && actor.SceneSlot == 0);
         Assert.Equal(new byte[] { 24, 1, 57, 0 }, hostage.NativeAi!.Scripts[3].Take(4));
@@ -136,12 +137,14 @@ public sealed class StrategicProtectedEnemyTests
         Assert.True(regen && shell, result);
         Assert.DoesNotContain(battle.Events, item => item.TargetId == hostage.Id && item.Amount > 0 && item.Ability != BattleAbility.EnemyAbility && item.Kind is "Damage" or "EffectDamage" &&
             battle.Combatants.Any(actor => actor.Id == item.ActorId && actor.IsPlayer));
-        world.ApplyBattleInput(new(BattleInputKind.Return));
+        Assert.Null(world.Battle);
         NativeLastBattle returned = Assert.IsType<NativeLastBattle>(session.State.LastNativeBattle);
         Assert.Equal((ushort)796, returned.Formation);
         Assert.Equal((byte)4, returned.Result);
+        Assert.Equal(occurrence, returned.OccurrenceId);
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
         Assert.Equal(original.AppliedBattleResultIds.Length + 1, session.State.AppliedBattleResultIds.Length);
+        Assert.Equal(occurrence, session.State.AppliedBattleResultIds[^1]);
     }
 
     private static void CheckTargetSafety(BattleSession battle, BattleCombatant hostage, BattleCombatant adel)
