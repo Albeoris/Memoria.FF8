@@ -418,6 +418,30 @@ public sealed class BattleStatusTimingPolicyTests
         Assert.Equal(expandedTypes, (enemy.NativeCombatantFlags & 0x4000) != 0);
     }
 
+    [Theory]
+    [InlineData(true, false, 0x40000u, true)]
+    [InlineData(true, false, 0x20000u, false)]
+    [InlineData(true, true, 0x40000u, false)]
+    [InlineData(false, false, 0x40000u, false)]
+    public void EnemyTripleCriticalStillConsumesTheOriginalRoll(bool enabled, bool player, uint status, bool critical)
+    {
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(EnemyCriticalStatusMask: 0x40000) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, NativeStatus1 = status, Luck = 0 },
+                new() { Id = "enemy", Name = "Enemy", NativeStatus1 = status, Luck = 0 }]
+        }, BattleAtbMode.Normal);
+        BattleNativeAction action = new(8, 1, 3, 1)
+        {
+            MagicId = 0, AttackType = 1, Power = 1, HitCount = 1, TargetFlags = 0x54, AttackFlags = 1, DamagePresentation = 0,
+            Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        NativeBattleRandomState expected = session.Capture().Random!.Draw(out _);
+        Assert.Equal(critical, Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(session, "NativePhysicalCritical", session.Combatants[player ? 0 : 1], action)));
+        DetachedExpandedAiFixture.AssertSameRandom(expected, session.Capture().Random);
+    }
+
     [Fact]
     public void AuthoredFatigueUsesTheResolvedContactAndBelongsToTheAttacker()
     {

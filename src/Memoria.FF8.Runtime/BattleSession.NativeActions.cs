@@ -586,7 +586,12 @@ public sealed partial class BattleSession
 
     private bool NativePhysicalCritical(BattleCombatant actor, BattleNativeAction native)
     {
-        return NativeBattleDamage.PhysicalCritical(native.Critical.GetValueOrDefault(), actor.Luck, NextRandomByte());
+        int roll = NextRandomByte();
+        if (!actor.IsPlayer && definition.StatusTimingPolicy?.EnemyCriticalStatusMask is uint mask && (NativeBattleStatusBits(actor) & mask) != 0)
+        {
+            return true;
+        }
+        return NativeBattleDamage.PhysicalCritical(native.Critical.GetValueOrDefault(), actor.Luck, roll);
     }
 
     private int CalculateNativeMagicDamage(int magic, int spirit, int power, int randomByte, bool enemy)

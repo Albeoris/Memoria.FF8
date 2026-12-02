@@ -224,6 +224,10 @@ public sealed partial class BattleSession
         uint battleStatuses = NativeBattleStatusBits(actor);
         byte roll = disabled || (battleStatuses & 0x200) != 0 ? (byte)0 : (byte)NextRandomByte();
         byte crisis = NativeBattleLimitRules.CrisisLevel(limit, actor.CurrentHp, actor.MaximumHp, savedStatuses, battleStatuses, deadParty, roll, disabled);
+        if (crisis == 1 && definition.Tuning.CrisisLevelOneGuardianForce is int guardianForce && GuardianForceIsAssignedToActor(actor, guardianForce))
+        {
+            crisis = 2;
+        }
         nativeLimitLevels[actorId] = crisis;
         if (definition.LimitOncePerTurn)
         {

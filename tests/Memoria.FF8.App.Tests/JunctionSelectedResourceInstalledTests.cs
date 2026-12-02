@@ -14,11 +14,12 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer, FireCavernApproachFixture? FireCavernApproach);
     private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
     private sealed record WorldDepartureFixture(string Source, PlayerAction Action);
+    private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
@@ -189,6 +190,10 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             if (fixture.DormitoryBeforeParty is not null)
             {
                 AssertSelectedGardenPartyReward(assets, Path.GetFullPath(fixture.DormitoryBeforeParty, fixtureDirectory), temporary);
+            }
+            if (fixture.FireCavernApproach is { } cavern)
+            {
+                AssertSelectedFireCavernApproach(assets, host, cavern, fixtureDirectory);
             }
             if (fixture.Gameplay is { } gameplay)
             {
@@ -598,6 +603,96 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         output.WriteLine($"Selected SeeD party's late-join branch granted item {commonReward} once at field {party}, frame {active.Events.Frame}.");
 
         int ItemStock(int item) => session.Economy!.Items.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0;
+    }
+
+    private void AssertSelectedFireCavernApproach(GameAssets assets, GameResourceHost host, FireCavernApproachFixture fixture, string fixtureDirectory)
+    {
+        string source = Path.GetFullPath(fixture.Source, fixtureDirectory);
+        GameSession session = new(GameSession.Load(source));
+        Assert.Equal(129, session.State.FieldId);
+        Assert.Equal(600, session.State.ExamTimer!.RequireRemaining());
+        Assert.Equal(1, session.State.Variables[554]);
+        using GameWorld active = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
+        Assert.True(active.EnsureField());
+        active.ApplyBattleInput(new(BattleInputKind.ConfigurePlaythrough, FullCombat: true));
+        List<int> fields = [129];
+        List<int> fled = [];
+        for (int input = 0; input < 1600 && active.Events.PendingInteractiveBattle is not { Encounter: 94 }; input++)
+        {
+            if (fields[^1] != session.State.FieldId)
+            {
+                fields.Add(session.State.FieldId);
+            }
+            if (session.State.RandomEncounters?.Pending is { } encounter)
+            {
+                EscapeRandomBattle(encounter.Formation);
+                continue;
+            }
+            if (active.NextTrigger.Kind != PlayerTriggerKind.Playable)
+            {
+                if (active.Events.Scene.NativeTutorial is not null || active.Events.Scene.NativeMenuTutorial is not null)
+                {
+                    active.Apply(new(active.Tutorial is null ? PlayerActionKind.Cancel : PlayerActionKind.Confirm));
+                }
+                else
+                {
+                    AdvanceStoryPrompt(active);
+                }
+                continue;
+            }
+            IReadOnlyList<AutoPlayTarget> targets = active.DiscoverAutoPlayTargets();
+            int story = active.Events.Variables.GetValueOrDefault(256);
+            string? passage = AutoPlayTraversalPolicy.FireCavernExamPassage(session.State.FieldId, story, active.Events.ExamTimer, targets, id => targets.Any(candidate => candidate.CoverageId == id));
+            if (passage is null || targets.FirstOrDefault(candidate => candidate.CoverageId == passage) is not { } target)
+            {
+                AdvanceStoryPrompt(active);
+                continue;
+            }
+            int from = session.State.FieldId;
+            AutoPlayWalkResult step = active.WalkAutoPlayApproach(target, () => { });
+            if (step.Arrived && session.State.FieldId == from && !step.ContactTriggered && !step.Interrupted)
+            {
+                active.WalkAutoPlayContact(target, () => { });
+            }
+        }
+        if (fields[^1] != session.State.FieldId)
+        {
+            fields.Add(session.State.FieldId);
+        }
+        Assert.True(active.Events.PendingInteractiveBattle is { Encounter: 94, Flags: 4 }, $"The Ifrit approach did not reach formation 94 at {active.NextTrigger}, after fields {string.Join(", ", fields)} and escapes {string.Join(", ", fled)}.");
+        Assert.Equal(130, session.State.FieldId);
+        Assert.Equal(1, session.State.Variables[554]);
+        Assert.InRange(session.State.ExamTimer!.RequireRemaining(), 1, 600);
+        Assert.Equal(assets.ReadFieldProgramHash(130), active.Events.Capture().GetProperty("ProgramHash").GetString());
+        if (fixture.BeforeBattle is { } outputPath)
+        {
+            string destination = Path.GetFullPath(outputPath, fixtureDirectory);
+            Assert.NotEqual(source, destination);
+            session.Save(destination, compact: true);
+            GameState restored = GameSession.Load(destination);
+            Assert.Equal(session.State.PendingBattleEncounter, restored.PendingBattleEncounter);
+            Assert.Equal(session.State.ExamTimer!.RequireRemaining(), restored.ExamTimer!.RequireRemaining());
+        }
+        output.WriteLine($"Selected Fire Cavern reached formation 94/4 at field 130, frame {active.Events.Frame}, with {session.State.ExamTimer!.RequireRemaining()} seconds and reward eligibility byte {session.State.Variables[554]}. Fields [{string.Join(", ", fields)}]. Escaped formations [{string.Join(", ", fled)}].");
+
+        void EscapeRandomBattle(int formation)
+        {
+            active.ApplyBattleInput(new(BattleInputKind.StartEncounter, NativeSeed: 1));
+            BattleSession battle = Assert.IsType<BattleSession>(active.Battle);
+            Assert.Equal(formation, battle.EncounterId);
+            Assert.False(battle.EscapeDisabled);
+            for (int callback = 0; callback < 2400 && active.Battle is not null && battle.Outcome == BattleOutcome.Active; callback++)
+            {
+                battle.PublishNativeEscapeButtons(3);
+                active.ApplyBattleInput(new(BattleInputKind.Tick));
+            }
+            Assert.Equal(BattleOutcome.Escaped, battle.Outcome);
+            if (active.Battle is not null)
+            {
+                active.ApplyBattleInput(new(BattleInputKind.Return));
+            }
+            fled.Add(formation);
+        }
     }
 
     private static void SelectWhenReady(GameWorld active, DialogueState dialogue, int selection)

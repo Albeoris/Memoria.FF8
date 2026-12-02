@@ -111,6 +111,51 @@ public sealed class NativeDuelInvocationTests
     [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR")]
     [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void Assigned_guardian_raises_only_crisis_one_with_the_original_draw(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets game = new(directory!);
+        using BattleAssets assets = new(directory!);
+        BattleNativeLimitDefinition limit = assets.ReadNativeLimitDefinition(0);
+        NativeCharacterVitals untouched = game.ReadNewGameCharacterVitals().AcquireGuardianForce(15).RebuildParty().Rest();
+        const int maximum = 1000;
+        NativeBattleRandomState random = NativeBattleRandomState.ForecastPhase(0);
+        NativeBattleRandomState after = random.Draw(out byte roll);
+        int[] healthByCrisis = Enumerable.Range(1, maximum).GroupBy(hp => NativeBattleLimitRules.CrisisLevel(limit, hp, maximum, 0, 0, 0, roll)).OrderBy(group => group.Key).Select(group => group.First()).ToArray();
+        Assert.Contains(healthByCrisis, hp => NativeBattleLimitRules.CrisisLevel(limit, hp, maximum, 0, 0, 0, roll) == 1);
+        Assert.Contains(healthByCrisis, hp => NativeBattleLimitRules.CrisisLevel(limit, hp, maximum, 0, 0, 0, roll) == 0);
+        foreach (bool assigned in new[] { false, true })
+        {
+            NativeCharacterVitals vitals = assigned ? untouched.ToggleGuardianForceJunction(0, 15) : untouched;
+            foreach (int hp in healthByCrisis)
+            {
+                BattleSession battle = new(new BattleDefinition
+                {
+                    InitialRandom = random,
+                    Tuning = new() { CrisisLevelOneGuardianForce = 15 },
+                    MagicVitals = vitals,
+                    NativeLimitsDisabled = false,
+                    Combatants =
+                    [
+                        new() { Id = "party", Name = "Limit user", IsPlayer = true, ModelId = 0, MagicRecordId = 0, MaximumHp = maximum, CurrentHp = hp, InitialAtb = BattleSession.AtbMaximum, NativeLimit = limit },
+                        new() { Id = "enemy", Name = "Opponent" }
+                    ]
+                }, BattleAtbMode.TurnBased);
+                battle = BattleSession.Restore(battle.Capture() with { Random = random });
+                BattleCombatant actor = battle.Combatants[0];
+                byte stock = NativeBattleLimitRules.CrisisLevel(limit, actor.CurrentHp, actor.MaximumHp, 0, 0, 0, roll);
+                byte expected = assigned && stock == 1 ? (byte)2 : stock;
+                Assert.Equal(expected, battle.RefreshNativeLimit("party"));
+                Assert.Equal(JsonSerializer.Serialize(after), JsonSerializer.Serialize(battle.Capture().Random));
+                Assert.Equal(expected, BattleSession.Restore(battle.Capture()).GetNativeLimitLevel("party"));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
     public void WeaponSlotsUseExactBucketThresholdsAndTheOriginalFourDraws(string installationVariable)
     {
         string? directory = Environment.GetEnvironmentVariable(installationVariable);

@@ -96,7 +96,8 @@ public sealed class NativeBattleCardDevourAdmissionTests
         target.NativeRemainingHits = 1;
         typeof(BattleSession).GetField("nativeActionScratch", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(battle, new NativeBattleActionScratch { ActorIndex = 0, Command = 7, Action = 9, EventActorB0F = 0, EventLane = 2, DeferredEffectsE00 = false });
         NativeBattleRandomState before = battle.Capture().Random!;
-        NativeBattleContactPacket packet = (NativeBattleContactPacket)resolve.Invoke(battle, [actor, target, command, action, native, null, false, null])!;
+        BattleModelOwner covered = battle.ReadBattlePresentationRoster().Owners.OfType<BattleEnemyModelOwner>().Single();
+        NativeBattleContactPacket packet = (NativeBattleContactPacket)resolve.Invoke(battle, [actor, target, command, action, native, covered, false, null])!;
         Assert.Equal((ushort)4, packet.Primary.Amount6);
         Assert.Equal(4, packet.Primary.HitFlags & 4);
         Assert.Equal(0x08, packet.Primary.HitFlags & 0x08);
@@ -268,6 +269,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
             StatusTimingPolicy = statusTimingPolicy,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [action],
+            ActionDefinitions = [new(BattleAbility.NativeCommand, command << 16 | id, "Special", BattleActionEffect.Native, 0, false) { NativeAction = action }],
             NativeCards = cards ?? NativeCardInventory.CreateNewGame(),
             NativeMessageSpeed = 1,
             NativeGlobalMessages = messages,

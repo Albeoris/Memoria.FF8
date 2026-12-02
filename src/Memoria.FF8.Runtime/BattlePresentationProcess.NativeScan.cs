@@ -124,6 +124,7 @@ public sealed partial class BattlePresentationProcess
                     {
                         ReadLevel = ReadNativeScanLevel,
                         RevealAffinities = this.resources.RevealScanAffinities,
+                        HiddenHpModel = this.resources.ScanHiddenHpModel,
                         UseExpandedEnemyTypes = this.resources.UseExpandedEnemyTypes,
                         ReserveByteRange = length =>
                         {

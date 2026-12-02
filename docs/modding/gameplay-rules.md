@@ -1,4 +1,4 @@
-﻿# Native gameplay and startup rules
+# Native gameplay and startup rules
 
 A native package can provide `gameplay/rules.json` beside its root `mod.json`. These rules work on the engine's Classic and Remastered paths. For the descriptor format, see [Define a status override](behaviors.md#define-a-status-override).
 
@@ -30,10 +30,35 @@ The supported automatic startup rules are `SkipPublisherMovie`, `SkipSquareLogo`
 | `UseSavedExperienceSetting` | Set to 1 to expose the native saved experience control between battles. Disabling experience omits character EXP. Pair it with a GF growth rule that respects the saved setting to withhold shared GF EXP. The standard Scan view remains available. |
 | `SharedExperienceScaleLimit` | An integer 1?60,000 caps the scaled shared EXP before the HP fraction. A negative signed 32-bit HP product becomes the maximum signed 32-bit value before division. |
 | `MugRateGuardianForce`, `MugRateGuardianForceMultiplier`, `GuaranteedMugCharacter` | GF ID 0?15, total-threshold multiplier 1?8 and character ID 0?10. An assigned GF scales steal rate plus half Speed. The selected character passes the attempt threshold against eligible targets. |
+| `DuelTimerWeapon`, `DuelTimerRawBonus` | A weapon ID from 0 to 255 and a timer addend from 0 to 63. Duel uses the bonus when the actor equips that weapon. Each unit adds four callbacks. |
+| `ShotTimerWeapon`, `ShotTimerRawBonus` | A weapon ID from 0 to 255 and a timer addend from 0 to 63. Shot adds four callbacks per unit when the actor equips the selected weapon. |
+| `CrisisLevelOneGuardianForce` | Guardian Force ID 0 to 15. When assigned to the actor, it raises a calculated crisis level of 1 to 2 with the same original draw. |
+| `ScanHiddenHpModel` | A native participant model ID from 0 to 255. Scan conceals HP for that ID while retaining independent number-format and affinity conditions. |
+| `DuelManualLearnedMask` | A bit mask for Duel action IDs 0?9. For a selected action the actor has yet to learn, manual input compares the first button word to the original unavailable-input value. Automatic choice retains its original ownership. |
 
 The first active package in catalog precedence owns each field. A complete Rare Item table has one owner. These effective values are layered over the player's independent gameplay settings and release those settings when the owning rule is disabled. Save-owned stock, rewards and progress retain their existing formats.
 
 The engine's bundled compatibility manifest translates earlier reviewed Junction packages into these same native contributions. The recognized groups contain the complete reviewed sections and directive context, so imported options retain their existing scope. Reviewed denials remain visible under the imported package.
+
+## Slots weapon and level rules
+
+An optional `slots` object in `gameplay/rules.json` can set a `defaultThresholds` row, `weaponBuckets` rows, or `levelOverrides` rows. Each thresholds row specifies four ordered boundaries from 0 to 256. A sampled byte below `first` selects the first bucket. The remaining comparisons use `second`, `third` and `fourth` in order. A weapon row applies to its `weaponId`. Each level row supplies `weaponId`, `belowLevel` from 2 to 100 and `levelIndex` from 0 to 10. The index replaces the ordinary level divided by ten when the actor's current level falls below the threshold. Slots retains its four original random draws.
+
+~~~json
+{
+  "schemaVersion": 1,
+  "slots": {
+    "weaponBuckets": [
+      { "weaponId": 2, "thresholds": { "first": 13, "second": 77, "third": 133, "fourth": 244 } }
+    ],
+    "levelOverrides": [
+      { "weaponId": 2, "belowLevel": 17, "levelIndex": 6 }
+    ]
+  }
+}
+~~~
+
+The highest-priority row wins for each weapon and operation. Rows for other weapons and operations contribute together.
 
 ## Battle Draw, spell choice and junction strength
 
@@ -86,3 +111,6 @@ Use `gameplay/status-timing.json` with `schemaVersion` 1. Each rule has an indep
 | `autoPotionHighMissingHpItems` | List 1–6 distinct native recovery item IDs from 1, 2, 3, 4, 5 and 9 in high-deficit preference order. The ordinary low-deficit path and applicable thresholds remain in use. |
 | `readEnemyVitZeroResistance` | Read Vit 0 resistance from the selected enemy DAT's additional resistance byte. |
 | `cardImmunityMask`, `devourImmunityMask` | Select one raw battle status bit each. The corresponding enemy target refuses Card or Devour during command preparation. |
+| `clearBattleExitSavedStatuses` | Select temporary marker bits from the native mask `0x1C80` to clear when projecting final battle statuses to the field. Live battle snapshots retain those bits. |
+| `guardianStatusChance` | Use `guardianForce` (0–15), `minimumChance`, `maximumChance` and `addChance` to adjust the status chance in the Attack, Magic, Blue Magic, Shot and Item preparation families. The selected owner must use the original party allocation. |
+| `enemyCriticalStatusMask` | Select a raw enemy battle status bit. An enemy with this status succeeds on the existing physical critical roll after that roll is consumed. |

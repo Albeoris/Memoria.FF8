@@ -65,6 +65,46 @@ public sealed class BattleHudShotTests
     }
 
     [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void Equipped_weapon_adjusts_each_shot_timer_and_retains_it_on_restore(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets game = new(directory!);
+        using BattleAssets assets = new(directory!);
+        BattleNativeLimitDefinition limit = assets.ReadNativeLimitDefinition(2);
+        foreach (int weapon in new[] { 13, 14 })
+        {
+            for (byte crisis = 1; crisis <= 4; crisis++)
+            {
+                BattleSession battle = new(new BattleDefinition
+                {
+                    NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+                    NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+                    Tuning = new() { ShotTimerWeapon = 14, ShotTimerRawBonus = 20 },
+                    NativeActions = assets.NativeActions.ToArray(),
+                    NativeShotAvailability = game.ReadNewGameShotAvailability(),
+                    Items = [new(101, 2)],
+                    NativeLimitsDisabled = false,
+                    Combatants =
+                    [
+                        new() { Id = "irvine", Name = "Irvine", IsPlayer = true, ModelId = 2, WeaponId = weapon, InitialAtb = BattleSession.AtbMaximum, NativeLimit = limit },
+                        new() { Id = "enemy", Name = "Shot target", Speed = 1, MaximumHp = 50000, CurrentHp = 50000 }
+                    ]
+                }, BattleAtbMode.TurnBased);
+                battle = BattleSession.Restore(battle.Capture() with { NativeLimits = [new("irvine", crisis)] });
+                battle.QueueNativePlayerCommand("irvine", "enemy", 14, 0, crisis: crisis);
+                BattleNativeShotState opened = Assert.IsType<BattleNativeShotState>(battle.GetNativeShot("irvine"));
+                Assert.Equal(4 * limit.ShotTimers[crisis - 1] + (weapon == 14 ? 80 : 0), opened.InitialTimer);
+                Assert.Equal(opened.InitialTimer, opened.RemainingTimer);
+                BattleSession restored = BattleSession.Restore(NativeBattleStorageSnapshots.Capture(battle.Capture()));
+                Assert.Equal(opened.InitialTimer, restored.GetNativeShot("irvine")!.InitialTimer);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(BattleNativeShotPhase.Opening)]
     [InlineData(BattleNativeShotPhase.AwaitingEffect)]
     [InlineData(BattleNativeShotPhase.Ending)]

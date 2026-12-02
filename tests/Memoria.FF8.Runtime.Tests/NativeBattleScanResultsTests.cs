@@ -55,6 +55,19 @@ public sealed class NativeBattleScanResultsTests
         Assert.Equal("a A       ", source.Page(result, 1));
     }
 
+    [Theory]
+    [InlineData(125, 0x2000u, false, "L 15 H 125/1000", 1u)]
+    [InlineData(126, 0u, false, "L 15 H ?/?", 2u)]
+    [InlineData(126, 0x2000u, true, "L 15 H ?/?", 2u)]
+    public void Configured_model_controls_only_hp_concealment(byte model, uint flags, bool revealAffinities, string expected, uint pages)
+    {
+        ScanResultTestSource source = new();
+        source.Descriptor = source.Descriptor.WriteByte(0xBB, model).WriteDword(0x7C, flags).WriteWord(0x44, 600);
+        NativeBattleScanResultMemory result = NativeBattleScanResults.BuildB68390(NativeBattleScanResultMemory.FromColdProcess(), OriginalOwner(3), source.Services with { HiddenHpModel = 126, RevealAffinities = revealAffinities });
+        Assert.Equal(expected, source.Page(result, 0));
+        Assert.Equal(pages, result.Count);
+    }
+
     [Fact]
     public void ScanFormatsTheCurrentCombatantLevelAboveTheNativeByteRange()
     {

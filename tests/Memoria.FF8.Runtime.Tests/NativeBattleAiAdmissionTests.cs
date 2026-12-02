@@ -99,7 +99,7 @@ public sealed class NativeBattleAiAdmissionTests
             Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(program, [EnemyAction], 0));
 
             BattleSession battle = new(Definition(program), BattleAtbMode.Normal);
-            battle.Tick();
+            DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
             Assert.Equal(240u, Enemy(battle).AiVariables[0]);
         }
     }
@@ -119,7 +119,7 @@ public sealed class NativeBattleAiAdmissionTests
             Assert.Throws<InvalidDataException>(() => NativeBattleExpandedAi.Evaluate(program, [EnemyAction], 0, requireValidInstalledSource: true)).Message);
 
         BattleSession battle = new(Definition(program), BattleAtbMode.Normal);
-        Assert.Contains("callback 0, byte 0", Assert.Throws<InvalidDataException>(() => battle.Tick()).Message);
+        Assert.Contains("callback 0, byte 0", Assert.Throws<InvalidDataException>(() => DetachedExpandedAiFixture.InterpretLeadingInitializers(battle)).Message);
     }
 
     [Theory]
@@ -150,7 +150,7 @@ public sealed class NativeBattleAiAdmissionTests
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeFieldBattleMode = 0x200
         }, BattleAtbMode.TurnBased);
-        DetachedExpandedAiFixture.DispatchLeadingInitializers(battle);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
         if (!allowed)
         {
             Assert.Throws<InvalidOperationException>(() => battle.QueueNativePlayerCommand("party", "enemy", 34, 0));
@@ -159,7 +159,7 @@ public sealed class NativeBattleAiAdmissionTests
             return;
         }
         battle.QueueNativePlayerCommand("party", "enemy", 34, 0);
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.QueuedActions.Count == 0 && battle.ActiveAction is null, "The level change command must finish.");
+        (battle, _) = DetachedExpandedAiFixture.PrepareQueuedInvocation(battle);
 
         BattleSession restored = DetachedExpandedAiFixture.Restore(battle.Capture());
         foreach (BattleSession owner in new[] { battle, restored })
@@ -167,12 +167,50 @@ public sealed class NativeBattleAiAdmissionTests
             BattleCombatant enemy = Enemy(owner);
             Assert.Equal(8, enemy.Level);
             Assert.Equal((uint)retained, enemy.AiVariables[0]);
-            Assert.Single(owner.Combatants, actor => actor.IsPlayer).Atb = 0;
-            enemy.Atb = BattleSession.AtbMaximum;
-            DetachedExpandedAiFixture.AdvanceTo(owner, () => enemy.AiTurnCount == 1, "The enemy must execute its next turn.");
+            DetachedExpandedAiFixture.InterpretScalarCallback(owner, enemy.Id, 1);
             Assert.Equal(7u, enemy.AiVariables[1]);
         }
-        DetachedExpandedAiFixture.AssertSameContinuation(battle, restored);
+        DetachedExpandedAiFixture.AssertSameRandom(battle.Capture().Random, restored.Capture().Random);
+    }
+
+    [Fact]
+    public void EnemyKernelLevelCommandResolvesItsSelfTargetAndRetainsHpDeficit()
+    {
+        NativeBattleAiDefinition program = Program(turn: [4, 200, 12, 5, 0]);
+        program.Abilities[5] = new(8, 0, 7);
+        BattleNativeAction row = EnemyAction with { ActionId = 7, AttackType = 16, Power = 16, StatusAttack = 255, AttackFlags = 0x23, RawRecord = [0, 0, 0, 0, 255, 16, 16, 255, 0, 0x23, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0] };
+        Assert.Equal(ExpandedAiAdmission.Supported, NativeBattleExpandedAi.Evaluate(program, [row], 0));
+        Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(program, [row with { Statuses1 = 1 }], 0));
+
+        ImmutableArray<NativeBattleDrawSlot> drawBand = [.. Enumerable.Repeat(new NativeBattleDrawSlot(0, 0), 4)];
+        ExpandedEnemyLevelProfile levels = new([.. Enumerable.Range(1, 100).Select(level => new ExpandedEnemyLevel(25 * level, [0, 0, 0, 0, 1, 0], 0))], [drawBand, drawBand, drawBand]);
+        string?[] messages = new string?[96];
+        messages[11] = " 0123456789";
+        messages[88] = " Level ";
+        messages[89] = "raised";
+        BattleDefinition definition = Definition(program);
+        BattleSession battle = new(definition with
+        {
+            NativeActions = [row],
+            ExpandedEnemyLevels = ImmutableSortedDictionary<int, ExpandedEnemyLevelProfile>.Empty.Add(0, levels),
+            Combatants = [definition.Combatants[0], definition.Combatants[1] with { CurrentHp = 85 }],
+            NativeGlobalMessages = messages,
+            NativeMessageSpeed = 0,
+            NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeFieldBattleMode = 0x200
+        }, BattleAtbMode.TurnBased);
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
+        BattleSession restored = DetachedExpandedAiFixture.Restore(battle.Capture());
+        foreach (BattleSession owner in new[] { battle, restored })
+        {
+            DetachedExpandedAiFixture.InterpretScalarCallback(owner, "enemy", 1);
+            var (candidate, _) = DetachedExpandedAiFixture.PrepareQueuedInvocation(owner);
+            BattleCombatant enemy = Enemy(candidate);
+            Assert.Equal(8, enemy.Level);
+            Assert.Equal((185, 200), (enemy.CurrentHp, enemy.MaximumHp));
+            Assert.Single(candidate.Events, item => item.Kind == "LevelChanged" && item.ActorId == enemy.Id && item.TargetId == enemy.Id);
+        }
+        DetachedExpandedAiFixture.AssertSameRandom(battle.Capture().Random, restored.Capture().Random);
     }
 
     private static NativeBattleAiDefinition Program(byte[]? init = null, byte[]? turn = null, byte[]? counter = null)

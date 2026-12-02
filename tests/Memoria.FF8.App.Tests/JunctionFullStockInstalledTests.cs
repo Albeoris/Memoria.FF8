@@ -24,7 +24,18 @@ public sealed class JunctionFullStockInstalledTests
             Directory.CreateDirectory(Path.Combine(package, "gameplay"));
             File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"fixture-stock-rule","name":"Fixture stock rule","package":"Gameplay","description":{"en":"A fixture for junction calculations."}}""");
             File.WriteAllText(Path.Combine(package, "gameplay", "battle-draw.json"), """{"schemaVersion":1,"junctionFullStockAt":90,"requireFieldMagicForSpell":true}""");
-            File.WriteAllText(Path.Combine(package, "gameplay", "status-timing.json"), """{"schemaVersion":1,"atb":{"gaugeSpeedBias":3,"participantSpeedBias":40},"statusDuration":{"speedBias":2,"multiplier":3}}""");
+            File.WriteAllText(Path.Combine(package, "gameplay", "status-timing.json"), """
+                {
+                  "schemaVersion": 1,
+                  "atb": { "gaugeSpeedBias": 3, "participantSpeedBias": 40 },
+                  "statusDuration": { "speedBias": 2, "multiplier": 3 },
+                  "inclusiveLowHitPointThreshold": true,
+                  "hideCurseInJunctionDefense": true,
+                  "suppressLevelUpBonusFlags": [128, 512],
+                  "enemyFormationHp": [{ "originalFirstModel": 71, "specialEncounter": 924, "specialCoefficient": 18, "otherCoefficient": 0 }],
+                  "readEnemyVitZeroResistance": true
+                }
+                """);
             using GameAssets originalAssets = new(directory);
             Assert.Null(originalAssets.ReadNewGameCharacterVitals().Definitions.JunctionFullStockAt);
             using GameResourceHost host = new(directory, applicationBaseDirectory: root, watch: false, modLocations: new ModDirectories(mods, [], mods, mods));
@@ -32,9 +43,15 @@ public sealed class JunctionFullStockInstalledTests
             Assert.Contains(host.Mods.Catalog.Packages, candidate => candidate.Id == id && candidate.Status == ModEffectiveStatus.Active);
             Assert.Equal(new BattleAtbTimingRule(3, 40), host.GameplayPolicy.StatusTimingPolicy?.Atb);
             Assert.Equal(new BattleStatusDurationRule(2, 3), host.GameplayPolicy.StatusTimingPolicy?.StatusDuration);
+            Assert.True(host.GameplayPolicy.StatusTimingPolicy?.ReadEnemyVitZeroResistance == true);
+            Assert.Equal((byte)18, host.GameplayPolicy.StatusTimingPolicy?.SelectEnemyFormationHpCoefficient(924, 71));
+            Assert.Equal((byte)0, host.GameplayPolicy.StatusTimingPolicy?.SelectEnemyFormationHpCoefficient(923, 71));
             using GameAssets selectedAssets = new(directory, resources: host.Resources);
             NativeCharacterVitals vitals = selectedAssets.ReadNewGameCharacterVitals();
             Assert.Equal(90, vitals.Definitions.JunctionFullStockAt);
+            Assert.True(vitals.Definitions.InclusiveLowHitPointThreshold);
+            Assert.True(vitals.Definitions.HideCurseInJunctionDefense);
+            Assert.Equal(0x280u, vitals.Definitions.SuppressedLevelUpBonusFlags);
             BattlePlayerStatReader reader = new(selectedAssets.ReadResource(new ResourceKey("main/kernel.bin")));
             BattleNativePlayerStatRules selected = reader.ReadRules(vitals, 0);
             const byte spell = 1;
@@ -60,8 +77,12 @@ public sealed class JunctionFullStockInstalledTests
             Assert.Equal(90, selectedAssets.ReadNewGameCharacterVitals().Definitions.JunctionFullStockAt);
             using GameResourceHost reopened = new(directory, applicationBaseDirectory: root, watch: false, modLocations: new ModDirectories(mods, [], mods, mods));
             using GameAssets restoredAssets = new(directory, resources: reopened.Resources);
-            Assert.Null(restoredAssets.ReadNewGameCharacterVitals().Definitions.JunctionFullStockAt);
-            Assert.False(restoredAssets.ReadNewGameCharacterVitals().Definitions.RequireFieldMagicForSpell);
+            NativeStatDefinitions restored = restoredAssets.ReadNewGameCharacterVitals().Definitions;
+            Assert.Null(restored.JunctionFullStockAt);
+            Assert.False(restored.RequireFieldMagicForSpell);
+            Assert.False(restored.InclusiveLowHitPointThreshold);
+            Assert.False(restored.HideCurseInJunctionDefense);
+            Assert.Equal(0u, restored.SuppressedLevelUpBonusFlags);
             Assert.Null(reopened.GameplayPolicy.StatusTimingPolicy);
         }
         finally

@@ -23,6 +23,7 @@ public sealed class BattlePresentationResources
         StageId = source.StageId;
         UnrestrictedScanRotation = source.Tuning.UnrestrictedScanRotation;
         RevealScanAffinities = source.Tuning.RevealScanAffinities;
+        ScanHiddenHpModel = source.Tuning.ScanHiddenHpModel;
         UseExpandedEnemyTypes = source.Tuning.UseExpandedEnemyTypes;
         EncounterElevation = source.EncounterMod?.Camera?.ElevationDegrees;
         GuardianFormsEnabled = source.GuardianFormsEnabled;
@@ -85,6 +86,7 @@ public sealed class BattlePresentationResources
     internal bool GuardianFormsEnabled { get; }
     internal bool UnrestrictedScanRotation { get; }
     internal bool RevealScanAffinities { get; }
+    internal byte? ScanHiddenHpModel { get; }
     internal bool UseExpandedEnemyTypes { get; }
     internal int? StageId { get; }
     internal NativeBattleGraphicsDefinition? NativeGraphics { get; }

@@ -32,13 +32,15 @@ public sealed partial class BattleSession
     private NativeBattlePreparedScanActor ReadScanActor(BattleCombatant actor)
     {
         bool hidden = (actor.NativeCombatantFlags & 0x2000) != 0;
+        int model = NativeModelId(actor);
+        bool hiddenHp = definition.Tuning.ScanHiddenHpModel is byte hiddenModel ? model == hiddenModel : hidden;
         return new(actor.ModelId, actor.Name, actor.IsPlayer, actor.HasNativeDisplayNameOverride)
         {
-            TargetData = new(NativeModelId(actor), actor.Level, ScanHp(actor.CurrentHp), ScanHp(actor.MaximumHp), EffectiveStat(actor, BattleStatId.Strength), EffectiveStat(actor, BattleStatId.Vitality), actor.Speed, actor.Magic, EffectiveStat(actor, BattleStatId.Spirit), actor.Evasion,
+            TargetData = new(model, actor.Level, ScanHp(actor.CurrentHp), ScanHp(actor.MaximumHp), EffectiveStat(actor, BattleStatId.Strength), EffectiveStat(actor, BattleStatId.Vitality), actor.Speed, actor.Magic, EffectiveStat(actor, BattleStatId.Spirit), actor.Evasion,
                 hidden ? [] : [.. Enumerable.Range(0, 8).Select(element => EffectiveNativeElementDefense(actor, element))], !hidden && actor.NativeStatusResistances.Count == 40 ? [.. actor.NativeStatusResistances] : [])
         };
 
-        int? ScanHp(int hp) => !hidden && hp < 100000 ? hp : null;
+        int? ScanHp(int hp) => !hiddenHp && hp < 100000 ? hp : null;
     }
 
     private NativeBattlePreparedScanExtra ReadPreparedScanExtra(BattleModelOwner owner)

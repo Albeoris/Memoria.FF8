@@ -28,6 +28,7 @@ public sealed record NativeBattleScanResultServices(NativeBattleModelAliases Ali
     public Func<int, uint>? ReserveByteRange { get; init; }
     public Func<BattleModelOwner, int>? ReadLevel { get; init; }
     public bool RevealAffinities { get; init; }
+    public byte? HiddenHpModel { get; init; }
     public bool UseExpandedEnemyTypes { get; init; }
 }
 
@@ -60,10 +61,11 @@ public static class NativeBattleScanResults
         }
         byte separator = numeric[0];
         byte slash = numeric[0x12];
-        bool hidden = (descriptor.ReadDword(0x7C) & 0x2000) != 0;
+        bool hiddenByFlags = (descriptor.ReadDword(0x7C) & 0x2000) != 0;
+        bool hiddenHp = services.HiddenHpModel is byte hiddenModel ? descriptor.ReadByte(0xBB) == hiddenModel : hiddenByFlags;
         ImmutableArray<byte> current = services.ReadMiscText(0x71);
         ImmutableArray<byte> maximum = current;
-        if (!hidden)
+        if (!hiddenHp)
         {
             uint hp = descriptor.ReadDword(0x18);
             uint max = descriptor.ReadDword(0x1C);
@@ -106,7 +108,7 @@ public static class NativeBattleScanResults
                 StorePage();
             }
         }
-        if (!hidden || services.RevealAffinities)
+        if (!hiddenByFlags || services.RevealAffinities)
         {
             for (int group = 0; group < 5; group++)
             {

@@ -218,6 +218,19 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(12, tuning.DuelTimerRawBonus);
             Assert.Equal((ushort)0x3B0, tuning.DuelManualLearnedMask);
         }
+        if (fixture.ActiveFeatures.Contains("shot-exeter-timer"))
+        {
+            Assert.Equal(14, tuning.ShotTimerWeapon);
+            Assert.Equal(20, tuning.ShotTimerRawBonus);
+        }
+        if (fixture.ActiveFeatures.Contains("eden-crisis-level"))
+        {
+            Assert.Equal(15, tuning.CrisisLevelOneGuardianForce);
+        }
+        if (fixture.ActiveFeatures.Contains("scan-hp-reveal"))
+        {
+            Assert.Equal((byte)126, tuning.ScanHiddenHpModel);
+        }
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);
         if (fixture.DrawPoint is { } drawPoint)

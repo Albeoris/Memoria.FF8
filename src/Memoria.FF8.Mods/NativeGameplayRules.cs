@@ -40,7 +40,11 @@ public enum NativeGameplaySetting
     GuaranteedMugCharacter,
     DuelTimerWeapon,
     DuelTimerRawBonus,
-    DuelManualLearnedMask
+    DuelManualLearnedMask,
+    ShotTimerWeapon,
+    ShotTimerRawBonus,
+    CrisisLevelOneGuardianForce,
+    ScanHiddenHpModel
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -229,6 +233,10 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.DuelTimerWeapon => tuning with { DuelTimerWeapon = Integer(value) },
             NativeGameplaySetting.DuelTimerRawBonus => tuning with { DuelTimerRawBonus = Integer(value) },
             NativeGameplaySetting.DuelManualLearnedMask => tuning with { DuelManualLearnedMask = checked((ushort)Integer(value)) },
+            NativeGameplaySetting.ShotTimerWeapon => tuning with { ShotTimerWeapon = Integer(value) },
+            NativeGameplaySetting.ShotTimerRawBonus => tuning with { ShotTimerRawBonus = Integer(value) },
+            NativeGameplaySetting.CrisisLevelOneGuardianForce => tuning with { CrisisLevelOneGuardianForce = Integer(value) },
+            NativeGameplaySetting.ScanHiddenHpModel => tuning with { ScanHiddenHpModel = checked((byte)Integer(value)) },
             NativeGameplaySetting.RareItemFirst => tuning with { RareItem = tuning.RareItem with { First = value } },
             NativeGameplaySetting.RareItemSecond => tuning with { RareItem = tuning.RareItem with { Second = value } },
             NativeGameplaySetting.RareItemThird => tuning with { RareItem = tuning.RareItem with { Third = value } },
