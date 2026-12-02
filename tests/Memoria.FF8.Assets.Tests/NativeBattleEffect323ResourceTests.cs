@@ -115,6 +115,9 @@ public sealed class NativeBattleEffect323ResourceTests
         Assert.Equal(Entry, binding.Entry);
         Assert.Equal(Initializer, binding.Initializer);
         Assert.Equal(new NativeBattleEffectInitializerResource("mag322.tim", InitializerGlobal), binding.InitializerResource);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, 740), resources.Camera.Data.ToArray());
+        Assert.Equal(memory.Read(ActAddresses[0], ActLengths[0]), resources.ReadStatic(ActAddresses[0], ActLengths[0]).ToArray());
     }
 
     private static GameAssets Open()
