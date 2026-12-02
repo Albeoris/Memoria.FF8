@@ -9,7 +9,11 @@ public static class NativeBattleActorDirectorResourcesReader
 {
     public static NativeBattleActorDirectorResources Read(byte[] executable, ushort effect)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    public static NativeBattleActorDirectorResources Read(IGameNativeMemorySource memory, ushort effect)
+    {
         NativeBattleActorDirectorProfile profile = NativeBattleActorDirectorProfile.ForEffect(effect);
         NativeBattleActorDirectorResources resources = new(effect, new($"FF8_EN:{profile.CameraAddress:X}", memory.Read(profile.CameraAddress, profile.CameraLength).ToImmutableArray()), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(profile.SoundAddress, 4)), new(memory.Read(profile.SourceAddress, profile.SourceLength).ToImmutableArray()) { ResourceAddress = profile.SourceAddress });
         if (profile.OverlayAddress is { } overlay)
@@ -35,7 +39,7 @@ public sealed partial class GameAssets
     {
         if (!nativeActorDirectorResources.TryGetValue(effect, out NativeBattleActorDirectorResources? resources))
         {
-            resources = NativeBattleActorDirectorResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            resources = NativeBattleActorDirectorResourcesReader.Read(ReadNativeMemory(), effect);
             nativeActorDirectorResources.Add(effect, resources);
         }
         return resources;

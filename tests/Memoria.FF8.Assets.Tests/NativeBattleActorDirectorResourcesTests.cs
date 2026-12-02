@@ -5,6 +5,25 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleActorDirectorResourcesTests
 {
+    [Fact]
+    public void Effect81_binding_and_original_director_banks_use_selected_memory()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([81])[80];
+        NativeBattleActorDirectorResources resources = Assert.IsType<NativeBattleActorDirectorResources>(binding.ActorDirectorResources);
+        Assert.Same(game.ReadNativeActorDirectorResources(81), resources);
+        NativeBattleActorDirectorProfile profile = NativeBattleActorDirectorProfile.ForEffect(81);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(profile.CameraAddress, profile.CameraLength), resources.Animation.Data.ToArray());
+        Assert.Equal(memory.Read(profile.SourceAddress, profile.SourceLength), resources.NodeSource.Data.ToArray());
+        Assert.Equal(profile.Sound, resources.Sound);
+        Assert.Equal(new uint[] { 0xC0C0C0, 0x808080, 0x404040, 0xFF000000 }, resources.Overlay!.Commands);
+        Assert.Equal(memory.Read(profile.VibrationAddress!.Value, 0x110), resources.Vibration!.Bytes.ToArray());
+        NativeBattleCuragaResources nodes = resources.GenericNodes();
+        NativeBattleCuragaExecutableState state = NativeBattleCuragaExecutableState.FromColdProcess(81).Initialize87EA20(nodes.Executable!);
+        Assert.Equal(1u, state.InitializationFlag);
+    }
+
     [Theory]
     [InlineData(16, 0x4770, 0x8A0, 8, 4, 4, 0)]
     [InlineData(61, 0x2CC0, 0x870, 6, 5, 1, 0)]
