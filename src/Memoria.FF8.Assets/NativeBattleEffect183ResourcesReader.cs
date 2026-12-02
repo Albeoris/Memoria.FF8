@@ -10,7 +10,11 @@ public static class NativeBattleEffect183ResourcesReader
 {
     public static NativeBattleEffect183Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect183Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag182.tim\0")
         {
             throw new InvalidDataException("Effect183 requires its original initializer texture name.");
@@ -25,5 +29,8 @@ public static class NativeBattleEffect183ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEffect183Resources? nativeEffect183Resources;
-    public NativeBattleEffect183Resources ReadNativeEffect183Resources() => nativeEffect183Resources ??= NativeBattleEffect183ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEffect183Resources ReadNativeEffect183Resources()
+    {
+        return nativeEffect183Resources ??= NativeBattleEffect183ResourcesReader.Read(ReadNativeMemory());
+    }
 }

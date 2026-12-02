@@ -24,6 +24,12 @@ public sealed class NativeBattleEffect183ResourcesTests
         Assert.Same(resources.MeshA, resources.Mesh(MeshAAddress));
         Assert.Same(resources.MeshB, resources.Mesh(MeshBAddress));
         Assert.Throws<NotSupportedException>(() => resources.Mesh(ColorsAddress));
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([183])[182];
+        Assert.Same(resources, binding.Effect183Resources);
+        Assert.Equal("mag182.tim", binding.InitializerAsset!.Name);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(MeshAAddress, 0x420), resources.MeshA.Bytes.ToArray());
+        Assert.Equal(memory.Read(MeshBAddress, 0xAB0), resources.MeshB.Bytes.ToArray());
     }
 
     [Fact]
