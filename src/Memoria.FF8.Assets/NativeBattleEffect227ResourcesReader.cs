@@ -10,7 +10,11 @@ public static class NativeBattleEffect227ResourcesReader
 {
     public static NativeBattleEffect227Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    internal static NativeBattleEffect227Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         Dictionary<uint, ImmutableArray<byte>> fronts = StaticRanges.ToDictionary(range => range.Address, range => Bytes(range.Address, range.Length));
         fronts.Add(CameraAddress, Bytes(CameraAddress, 1504));
         fronts.Add(0x112D1C8, Bytes(0x112D1C8, 278));
@@ -47,7 +51,7 @@ public sealed partial class GameAssets
         if (nativeEffect227Resources is null)
         {
             using IFlArchive magic = OpenArchive("magic");
-            nativeEffect227Resources = NativeBattleEffect227ResourcesReader.Read(ReadNativeExecutable(), new("mag226.tim", Read(magic, "mag226.tim").ToImmutableArray()));
+            nativeEffect227Resources = NativeBattleEffect227ResourcesReader.Read(ReadNativeMemory(), new("mag226.tim", Read(magic, "mag226.tim").ToImmutableArray()));
         }
         return nativeEffect227Resources;
     }
