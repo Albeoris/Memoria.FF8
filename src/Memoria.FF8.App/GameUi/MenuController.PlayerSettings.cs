@@ -272,7 +272,7 @@ public sealed partial class MenuController
     private string PlayerSettingGroup(string id) => id switch
     {
         "Window mode" or "V-Sync" => "display",
-        "Anti-aliasing" or "Native field shadows" => "quality",
+        "Anti-aliasing" or "Native field shadows" or "Field side bars" => "quality",
         "Show FPS" or "config-frame-limits" => "frame-rate",
         "Graphics backend" => "advanced",
         "Music volume" or "Effect volume" or "Voice volume" => "volume",

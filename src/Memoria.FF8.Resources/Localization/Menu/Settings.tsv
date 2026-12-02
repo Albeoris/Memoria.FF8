@@ -3,6 +3,10 @@ setting.window-mode	Window mode	Mode d’affichage	Anzeigemodus	Modalità scherm
 setting.vsync	V-Sync	Synchronisation verticale	Vertikale Synchronisation	Sincronizzazione verticale	Sincronización vertical	垂直同期	Вертикальная синхронизация
 setting.msaa	Anti-aliasing	Anticrénelage	Kantenglättung	Antialiasing	Antialiasing	アンチエイリアス	Сглаживание
 setting.native-field-shadows	Field character shadows	Ombres des personnages sur le terrain	Figurenschatten in Gebieten	Ombre dei personaggi nelle aree	Sombras de personajes en escenarios	フィールドのキャラクターの影	Тени персонажей на локациях
+setting.field-side-bars	Field side bars	Bandes latérales des décors	Seitenränder in Gebieten	Bande laterali negli scenari	Franjas laterales en escenarios	フィールドの左右の余白	Боковые полосы на локациях
+setting.field-side-bars.help	Fill the side bars on narrow FFVIII fields with blurred colors from the scene.	Remplit les bandes latérales des décors étroits de FFVIII avec les couleurs floutées de la scène.	Füllt die Seitenränder schmaler FFVIII-Gebiete mit weichgezeichneten Farben der Szene.	Riempie le bande laterali degli scenari stretti di FFVIII con i colori sfocati della scena.	Rellena las franjas laterales de los escenarios estrechos de FFVIII con los colores difuminados de la escena.	幅の狭いFFVIIIのフィールドで、左右の余白をぼかしたシーンの色で埋めます。	Заполняет боковые полосы на узких локациях FFVIII размытыми цветами сцены.
+setting.field-side-bars.option.0	Black	Noir	Schwarz	Nere	Negras	黒	Чёрные
+setting.field-side-bars.option.1	Blur	Flou	Weichzeichnung	Sfocatura	Desenfoque	ぼかし	Размытие
 setting.graphics-backend	Graphics API	API graphique	Grafik-API	API grafica	API gráfica	グラフィックスAPI	Графический API
 setting.frame-counter	FPS counter	Compteur d’IPS	FPS-Anzeige	Contatore FPS	Contador de FPS	FPS表示	Счётчик FPS
 setting.field-cap	Field and movies	Terrain et cinématiques	Gebiete und Videos	Aree e filmati	Escenarios y vídeos	フィールド・ムービー	Локации и видеоролики

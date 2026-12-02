@@ -1258,6 +1258,10 @@ public static partial class SystemTextCatalog
         defaults["setting.native-field-shadows.help"] = "Show original circular character shadows in FFVIII fields, including when used as the lighting fallback.";
         defaults["setting.native-field-shadows.option.0"] = "On";
         defaults["setting.native-field-shadows.option.1"] = "Off";
+        defaults["setting.field-side-bars"] = "Field side bars";
+        defaults["setting.field-side-bars.help"] = "Fill the side bars on narrow FFVIII fields with blurred colors from the scene.";
+        defaults["setting.field-side-bars.option.0"] = "Black";
+        defaults["setting.field-side-bars.option.1"] = "Blur";
         defaults["setting.vsync"] = "V-Sync";
         defaults["setting.vsync.help"] = "Synchronize presentation with display refresh; frame limits may cap it further. Shared across saves for this user.";
         defaults["setting.vsync.option.0"] = "On";

@@ -45,6 +45,7 @@ internal sealed partial class RecreateGame
     private void InvalidateTexturePresentation()
     {
         texturePresentedScene = null;
+        presentedFieldContentBounds = null;
         texturePresentedField = -1;
         texturePresentedWorldOwner = null;
         texturePresentedWorld = null;

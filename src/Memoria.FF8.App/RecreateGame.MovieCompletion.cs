@@ -39,5 +39,6 @@ internal sealed partial class RecreateGame
         fieldTexture.Dispose();
         fieldTexture = retained;
         fieldGpuPresented = false;
+        presentedFieldContentBounds = null;
     }
 }

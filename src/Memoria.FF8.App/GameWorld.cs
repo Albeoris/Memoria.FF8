@@ -558,6 +558,7 @@ internal sealed partial class GameWorld : IDisposable
 
     public int RenderWidth => renderWidth;
     public int RenderHeight => renderHeight;
+    internal PixelBounds? FieldContentBounds => renderer?.ContentBounds;
 
     public bool SetRenderSize(int width, int height)
     {

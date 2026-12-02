@@ -136,6 +136,7 @@ public sealed partial class MenuController
             "Window mode" => preferences.BorderlessWindow ? "Borderless" : "Windowed",
             "V-Sync" => preferences.VSync ? "On" : "Off",
             "Native field shadows" => preferences.NativeFieldShadows ? "On" : "Off",
+            "Field side bars" => preferences.BlurFieldSideBars ? "Blur" : "Black",
             "Field FPS" => preferences.FieldFps.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "World FPS" => preferences.WorldFps.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Battle FPS" => preferences.BattleFps.ToString(System.Globalization.CultureInfo.InvariantCulture),

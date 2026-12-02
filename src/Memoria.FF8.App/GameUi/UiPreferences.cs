@@ -22,6 +22,7 @@ internal sealed record UiPreferences
     public bool BorderlessWindow { get; init; }
     public bool VSync { get; init; } = true;
     public bool NativeFieldShadows { get; init; } = true;
+    public bool BlurFieldSideBars { get; init; }
     public bool ShowFps { get; init; }
     public AchievementNotificationMode AchievementNotifications { get; init; } = AchievementNotificationMode.Unlocks;
     public bool ShowEnemySpellNames { get; init; }
@@ -284,6 +285,15 @@ internal sealed record UiPreferences
                 "On" => this with { NativeFieldShadows = true },
                 "Off" => this with { NativeFieldShadows = false },
                 _ => throw new ArgumentException("Native field shadows requires On or Off.")
+            };
+        }
+        if (key == "Field side bars")
+        {
+            return value switch
+            {
+                "Black" => this with { BlurFieldSideBars = false },
+                "Blur" => this with { BlurFieldSideBars = true },
+                _ => throw new ArgumentException("Field side bars requires Black or Blur.")
             };
         }
         if (key == "Battle FPS")

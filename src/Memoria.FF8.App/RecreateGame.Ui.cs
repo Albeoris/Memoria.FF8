@@ -306,6 +306,8 @@ internal sealed partial class RecreateGame
         data.SupportedActions.Add("config:Window mode");
         data.Settings["Native field shadows"] = uiPreferences.NativeFieldShadows ? "On" : "Off";
         data.SupportedActions.Add("config:Native field shadows");
+        data.Settings["Field side bars"] = uiPreferences.BlurFieldSideBars ? "Blur" : "Black";
+        data.SupportedActions.Add("config:Field side bars");
         data.Settings["V-Sync"] = uiPreferences.VSync ? "On" : "Off";
         data.Settings["Graphics backend"] = uiPreferences.Graphics.Backend.ToString();
         data.SupportedActions.Add("config:Graphics backend");

@@ -56,6 +56,8 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private GpuTriangleRenderer? fieldGpu;
     private GpuTriangleRenderer? battleGpu;
     private bool fieldGpuPresented;
+    private FieldSideBarBlur? fieldSideBarBlur;
+    private PixelBounds? presentedFieldContentBounds;
     private Texture2D PresentedFieldTexture => fieldGpuPresented ? fieldGpu!.Target : fieldTexture;
     private DialogueState? presentedDialogue;
     private int selectedChoice;
@@ -1697,6 +1699,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             Texture2D next = new(GraphicsDevice, target.Width, target.Height);
             fieldTexture.Dispose();
             fieldTexture = next;
+            presentedFieldContentBounds = null;
         }
         long started = Stopwatch.GetTimestamp();
         bool smoothField = session.State.Scene == SceneKind.Field && CommittedPresentationTime.ShouldInterpolate(uiPreferences.FieldFps, EventEngine.SimulationFps) && !options.ControlStep;
@@ -1717,6 +1720,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         fieldGpuPresented = fieldGpu is not null;
         texturePresentedScene = session.State.Scene;
+        presentedFieldContentBounds = texturePresentedScene == SceneKind.Field ? world.FieldContentBounds : null;
         texturePresentedField = world.Field?.Id ?? -1;
         texturePresentedWorldOwner = world;
         texturePresentedWorld = world.WorldScene;
@@ -1828,6 +1832,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             PrepareBattleTexture(GraphicsDevice.Viewport.Bounds);
         }
+        var fieldSideBars = PrepareFieldSideBars(presentBattle);
         BeginMeasuredFrame();
         GraphicsDevice.Clear(Color.Black);
         Rectangle bounds = GraphicsDevice.Viewport.Bounds;
@@ -1900,6 +1905,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 }
                 PixelBounds fit = ViewportLayout.Fit(PresentedFieldTexture.Width, PresentedFieldTexture.Height, fieldBounds.Width, fieldBounds.Height);
                 batch.Draw(PresentedFieldTexture, new Rectangle(fieldBounds.X + fit.X, fieldBounds.Y + fit.Y, fit.Width, fit.Height), Color.White);
+                if (fieldSideBars is { } sideBars)
+                {
+                    fieldSideBarBlur!.Draw(batch, sideBars.Left, sideBars.Right);
+                }
             }
         }
         if (lightingEditor is not null)
@@ -1983,6 +1992,28 @@ internal sealed partial class RecreateGame : GamePresentationHost
         CapturePresentedFrame(gameTime);
         base.Draw(gameTime);
         metrics.Draw();
+    }
+
+    private (Rectangle Left, Rectangle Right)? PrepareFieldSideBars(bool presentBattle)
+    {
+        if (!uiPreferences.BlurFieldSideBars || startup.Active || presentBattle || world?.Field is null || world.ActiveTripleTriad is not null || lightingEditor is not null || sceneInspector is not null ||
+            session.State.Scene != SceneKind.Field || texturePresentedScene != SceneKind.Field || !ReferenceEquals(texturePresentedWorldOwner, world) || !CanDrawFieldSurface() ||
+            presentedFieldContentBounds is not { Width: > 0, Height: > 0 } content)
+        {
+            return null;
+        }
+        Texture2D surface = PresentedFieldTexture;
+        Viewport viewport = GraphicsDevice.Viewport;
+        PixelBounds fit = ViewportLayout.Fit(surface.Width, surface.Height, viewport.Width, viewport.Height);
+        Rectangle target = new(viewport.X + fit.X, viewport.Y + fit.Y, fit.Width, fit.Height);
+        var (left, right) = FieldSideBarBlur.GetDestinations(content, surface.Width, surface.Height, target);
+        if (left.Height == 0 || (left.Width == 0 && right.Width == 0))
+        {
+            return null;
+        }
+        fieldSideBarBlur ??= new FieldSideBarBlur(GraphicsDevice);
+        fieldSideBarBlur.Prepare(batch, surface, content, left.Width > 0, right.Width > 0);
+        return (left, right);
     }
 
     private bool CanDrawFieldSurface()
@@ -2082,6 +2113,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             resourceHost?.Dispose();
             DisposeBattlePresentation();
             DisposeFrameRate();
+            fieldSideBarBlur?.Dispose();
             fieldTexture?.Dispose();
             fieldGpu?.Dispose();
             battleGpu?.Dispose();
