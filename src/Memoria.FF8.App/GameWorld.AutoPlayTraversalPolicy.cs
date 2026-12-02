@@ -768,7 +768,7 @@ internal static class AutoPlayTraversalPolicy
         }
         return (key, transitProgram) switch
         {
-            ("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9") => 3,
+            ("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EFAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9") => 3,
             ("585:4050:7:47:265:3:1:3", "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477") => 3,
             _ => null
         };
