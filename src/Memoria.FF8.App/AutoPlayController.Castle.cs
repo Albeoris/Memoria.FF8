@@ -89,9 +89,13 @@ internal sealed partial class AutoPlayController
             {
                 return new[] { "583:line:6", "583:line-action:6" }.FirstOrDefault(available);
             }
-            if (field is not (569 or 570) && current.HasFlag(NativeCommandSeal.Magic))
+            if (current.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram)
             {
-                return CastleGatewayToward(world, 570, available);
+                // NG-083: The cellar win leaves Magic and Item sealed. Keep the current
+                // guardian objective instead of re-entering the earlier Armory route.
+                return field is 569 or 570
+                    ? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsMagic: true)
+                    : CastleGatewayToward(world, 570, available);
             }
             if (field is not (569 or 570 or 582 or 557 or 585 or 568 or 572) && current.HasFlag(NativeCommandSeal.Resurrection))
             {
