@@ -21,8 +21,8 @@ public static partial class NativeBattleMorph172ModelDrawing
         temporary = Dword(temporary, 0x1C, frame.Model.Color40 ?? throw new NotSupportedException("Morph body requires its actual full model color DWORD."));
         temporary = Dword(temporary, 0x20, (frame.Model.SequenceState ?? throw new NotSupportedException("Morph body requires its current mesh mask.")).MeshMask124);
         temporary = temporary.Write(0x14, new byte[4]);
-        byte alpha = frame.Model.Alpha7 ?? throw new NotSupportedException("Morph body requires its actual alpha BYTE.");
-        temporary = temporary.Write(0x28, [alpha, alpha, alpha]);
+        // The custom raster does not consume these copied lanes. Keep an unproduced model alpha unknown.
+        temporary = frame.Model.Alpha7 is byte alpha ? temporary.Write(0x28, [alpha, alpha, alpha]) : temporary.MarkUnknown(0x28, 3);
         temporary = NativeBattleEffectNodeContextMemory.Copy(primitiveFlags4, 0, temporary, 0x10, 4);
         temporary = temporary.Write(0x18, BitConverter.GetBytes((ushort)320)).Write(0x1A, BitConverter.GetBytes((ushort)216));
         frame = services.DrawAndDeliverCommon(frame with { Temporary220 = temporary });

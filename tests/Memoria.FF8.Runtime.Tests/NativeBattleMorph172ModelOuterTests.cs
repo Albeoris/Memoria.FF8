@@ -4,11 +4,17 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleMorph172ModelOuterTests
 {
-    [Fact]
-    public void Outer_keeps_actual_service_order_partial_temporary_and_linked_restore_boundary()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Outer_keeps_actual_service_order_partial_temporary_and_linked_restore_boundary(bool alphaProduced)
     {
         List<string> calls = [];
         NativeBattleMorph172ModelFrame frame = Frame(4);
+        if (!alphaProduced)
+        {
+            frame = frame with { Model = frame.Model with { Alpha7 = null } };
+        }
         NativeBattleMorph172ModelServices services = new(
             current =>
             {
@@ -31,7 +37,15 @@ public sealed class NativeBattleMorph172ModelOuterTests
                 Assert.Equal(0x196B000u, Dword(current, 4));
                 Assert.Equal(0x82112233u, Dword(current, 0x1C));
                 Assert.Equal(0x12345678u, Dword(current, 0x20));
-                Assert.Equal(new byte[] { 60, 60, 60 }, current.Temporary220.Read(0x28, 3));
+                if (alphaProduced)
+                {
+                    Assert.Equal(new byte[] { 60, 60, 60 }, current.Temporary220.Read(0x28, 3));
+                }
+                else
+                {
+                    Assert.Throws<NotSupportedException>(() => current.Temporary220.Read(0x28, 3));
+                }
+                Assert.Equal(new byte[] { 0xA5 }, current.Temporary220.Read(0x2B, 1));
                 Assert.Equal(0xCAFEBABEu, Dword(current, 0x10));
                 Assert.Equal(0u, Dword(current, 0x14));
                 Assert.Equal(320, BinaryPrimitives.ReadUInt16LittleEndian(current.Temporary220.Read(0x18, 2)));
