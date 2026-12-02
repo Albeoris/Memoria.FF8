@@ -45,6 +45,7 @@ public sealed partial class ModRuntime
             ModEffectiveStatus status = !compatible ? ModEffectiveStatus.IncompatibleEdition : !requested ? ModEffectiveStatus.Disabled : ModEffectiveStatus.Active;
             JunctionManifestMetadata? manifestMetadata = null;
             IReadOnlyList<JunctionHextDocument> hextDocuments = [];
+            JunctionHextAnalysis? localHext = null;
             try
             {
                 bool isFolder = Directory.Exists(resourceRoot);
@@ -61,6 +62,7 @@ public sealed partial class ModRuntime
                 name = imported.Name;
                 manifestMetadata = imported.Manifest;
                 hextDocuments = imported.HextDocuments;
+                localHext = imported.HextAnalysis;
                 if (!compatible && CanConsiderCompatibilityDestination(manifestMetadata, hextDocuments, id, name, root))
                 {
                     compatible = true;
@@ -145,7 +147,9 @@ public sealed partial class ModRuntime
             {
                 BackingPath = resourceRoot == root ? null : resourceRoot,
                 JunctionMetadata = manifestMetadata,
-                JunctionHextDocuments = hextDocuments
+                JunctionHextDocuments = hextDocuments,
+                JunctionHextConflicts = localHext?.Conflicts.Select(conflict => conflict with { First = conflict.First with { PackageId = id }, Second = conflict.Second with { PackageId = id } }).ToArray() ?? [],
+                JunctionHextIndeterminateProfiles = localHext?.IndeterminateProfiles ?? System.Collections.Frozen.FrozenSet<string>.Empty
             });
         }
         ApplyJunctionRelationships(packages, files, notices);

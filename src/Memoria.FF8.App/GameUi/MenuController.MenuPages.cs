@@ -37,14 +37,14 @@ public sealed partial class MenuController
                 Place(heading, Label(member.Name, 19), 0);
                 Place(heading, Label(FormatSystemText("ui.buildmain.label.lv", "Lv {0}", Number(member.Level)), 16), 0, 1);
                 Place(identity, heading, 0);
-                Place(identity, Label(FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(member)), 16), 1);
+                Place(identity, HitPointLabel(FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(member)), 16, member), 1);
                 Place(row, identity, 0, 1);
             }
             else
             {
                 Place(row, Label(character?.Name ?? "", activeCards == 4 ? 25 : 28), 0, 1);
                 Place(row, Label(character is null ? "" : FormatSystemText("ui.buildmain.label.lv", "Lv {0}", Number(character.Level)), activeCards == 4 ? 21 : 23), 0, 2);
-                Place(row, Label(character is null ? "" : FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(character)), activeCards == 4 ? 21 : 23), 0, 3);
+                Place(row, HitPointLabel(character is null ? "" : FormatSystemText("ui.buildmain.label.hp.template", "HP {0}", Hp(character)), activeCards == 4 ? 21 : 23, character), 0, 3);
             }
             UiPanel status = Panel(null, row);
             status.Id = "party-status-" + index;

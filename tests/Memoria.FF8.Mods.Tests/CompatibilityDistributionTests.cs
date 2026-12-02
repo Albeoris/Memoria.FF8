@@ -15,6 +15,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
     private const string ArtifactUrl = "https://example.test/compatibility.zip";
     private const string ParentPatch = "# First fixture section\n400120 = AB\n# Second fixture section\n400140 = CD\n# Unreviewed fixture section\n400160 = EF\n";
     private const string DrawPatch = "# First fixture point\nB92332 = 9B\n# Second fixture point\nB92333 = 43\n";
+    private const string ConflictNoticePatch = "# Dependent hook\n400120 = AB\n# First body\n400140 = A1 A2 A3\n# Second body\n400141 = B1 B2\n";
     private static readonly string AngelWingPatch = "# First weapon\nB76F8F = FE 02" + string.Concat(Enumerable.Repeat(" 00", 54)) +
         "\n# Second weapon\nB76FC7 = 00 04 FC" + string.Concat(Enumerable.Repeat(" 00", 53)) + "\n";
     private static readonly Guid ParentId = new("764bf4e6-34f0-477c-9a9f-a9165d6760fc");
@@ -129,6 +130,36 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal("notice", setting.Control);
         Assert.Contains("Notice locale", setting.DescriptionForLanguage("fr"));
         Assert.Equal(noticeOnly ? 0 : 2, status.Features.Count(feature => feature.EffectiveEnabled));
+    }
+
+    [Fact]
+    public void ReadOnlyConflictNoticeNamesBlockedBodiesAndKeepsTheHookAsEvidence()
+    {
+        WriteParent(ConflictNoticePatch);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", includeNotice: true, noticeOnly: true, conflictNotice: true);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        StageOffline(release, archive);
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(CompatibilitySupport.Partial, package.Compatibility!.Support);
+        CompatibilityFeatureState notice = Assert.Single(package.Compatibility.Features, entry => entry.IsNotice);
+        Assert.Equal(new[] { "Dependent hook", "First body", "Second body" }, notice.SourceHeadings);
+        Assert.Contains("First body", notice.UnavailableReason);
+        Assert.Contains("Second body", notice.UnavailableReason);
+        Assert.Contains("0x141", notice.UnavailableReason);
+        Assert.False(notice.EffectiveEnabled);
+        Assert.DoesNotContain("Dependent hook", Assert.Single(runtime.Diagnostics, item => item.Code == "junction-hext-overlap").Message);
+
+        Assert.True(runtime.SetEnabled(ParentPackageId, false).Success);
+        Publish(runtime);
+        package = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(ModEffectiveStatus.Disabled, package.Status);
+        Assert.Single(package.JunctionHextConflicts);
+        Assert.Equal(notice.UnavailableReason, Assert.Single(package.Compatibility!.Features, entry => entry.IsNotice).UnavailableReason);
+        Assert.DoesNotContain(runtime.Diagnostics, item => item.Code == "junction-hext-overlap");
     }
 
     [Theory]
@@ -255,6 +286,96 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(0, Assert.Single(runtime.ReadBehaviorSettings(relocated.Id), setting => setting.Parameter == "first-feature").Value);
         Assert.DoesNotContain(72, Rules(runtime).AbilityPointCosts.Keys);
         Assert.Equal(45, Rules(runtime).AbilityPointCosts[73]);
+    }
+
+    [Fact]
+    public void ColdFallbackKeepsTheVerifiedPinAndHonorsAnOfficialDowngrade()
+    {
+        WriteParent();
+        (CompatibilityRelease first, byte[] initial) = BuildArtifact("1.0.0");
+        (CompatibilityRelease next, byte[] updated) = BuildArtifact("1.1.0", secondCost: 45);
+        Directory.CreateDirectory(Index);
+        string catalog = Path.Combine(Index, "compatibility-v1.json");
+        File.WriteAllBytes(catalog, IndexDocument(1, first));
+        string previous = StageOffline(first, initial);
+        using (ModRuntime warm = OpenRuntime("Classic"))
+        {
+            Publish(warm);
+            Assert.Equal(36, Rules(warm).AbilityPointCosts[73]);
+        }
+
+        string proposed = StageOffline(next, updated);
+        string wrapperManifest = Path.Combine(proposed, "mod.manifest.json");
+        byte[] genuineManifest = File.ReadAllBytes(wrapperManifest);
+        File.WriteAllText(wrapperManifest, "{}");
+        File.WriteAllBytes(catalog, IndexDocument(2, next));
+
+        using ModRuntime cold = OpenRuntime("Classic");
+        Publish(cold);
+        Assert.Equal(36, Rules(cold).AbilityPointCosts[73]);
+        Assert.True(Directory.Exists(previous));
+        Assert.Contains("SHA-256", Assert.Single(cold.InstalledPackages).Compatibility!.Message);
+
+        File.WriteAllBytes(wrapperManifest, genuineManifest);
+        cold.RequestRefresh();
+        using (ModDirectoryResourceLease siblingReader = ModDirectoryResourceLease.Acquire(Mods, requestWriter: false, generationReader: true))
+        {
+            Publish(cold);
+            Assert.Equal(45, Rules(cold).AbilityPointCosts[73]);
+            Assert.True(Directory.Exists(previous));
+        }
+
+        File.WriteAllBytes(catalog, IndexDocument(3, first));
+        cold.RequestRefresh();
+        Publish(cold);
+        Assert.Equal(36, Rules(cold).AbilityPointCosts[73]);
+        Assert.True(Directory.Exists(previous));
+        Assert.False(Directory.Exists(proposed));
+    }
+
+    [Fact]
+    public void SharedReceiptSurvivesFirstParentRemovalAndAReaderUntilLastReferenceRetires()
+    {
+        WriteParent();
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0");
+        Directory.CreateDirectory(Index);
+        string catalog = Path.Combine(Index, "compatibility-v1.json");
+        File.WriteAllBytes(catalog, IndexDocument(1, release));
+        string receipt = StageOffline(release, archive);
+        string junction = Path.Combine(Mods, "Junction");
+        string first = Path.Combine(junction, "fixture-parent");
+        string second = Path.Combine(junction, "second-parent");
+        Directory.CreateDirectory(second);
+        foreach (string file in Directory.EnumerateFiles(first, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(second, Path.GetRelativePath(first, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
+        File.WriteAllText(Path.Combine(second, "mod.ini"), "enabled = 0\n");
+
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+        Assert.Equal(2, runtime.InstalledPackages.Count);
+        Assert.True(Directory.Exists(receipt));
+
+        runtime.DeleteLocalPackage(runtime.InstalledPackages.Single(parent => parent.Id == ParentPackageId));
+        Publish(runtime);
+        Assert.True(Directory.Exists(receipt));
+        Assert.True(runtime.SetEnabled("Junction/second-parent", true).Success);
+        Publish(runtime);
+        Assert.Equal(36, Rules(runtime).AbilityPointCosts[73]);
+
+        using (ModDirectoryResourceLease siblingReader = ModDirectoryResourceLease.Acquire(Mods, requestWriter: false, generationReader: true))
+        {
+            runtime.DeleteLocalPackage(Assert.Single(runtime.InstalledPackages));
+            Publish(runtime);
+            Assert.Empty(Rules(runtime).AbilityPointCosts);
+            Assert.True(Directory.Exists(receipt));
+        }
+        runtime.RequestRefresh();
+        Assert.False(runtime.PreparePending(force: true));
+        Assert.False(Directory.Exists(receipt));
     }
 
     [Fact]
@@ -413,13 +534,13 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false, bool conflictNotice = false)
     {
         OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["en"]);
         CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
-        using MemoryStream patch = new(Encoding.UTF8.GetBytes(decodeAngelWing ? AngelWingPatch : decodeDrawPoints ? DrawPatch : ParentPatch));
+        using MemoryStream patch = new(Encoding.UTF8.GetBytes(conflictNotice ? ConflictNoticePatch : decodeAngelWing ? AngelWingPatch : decodeDrawPoints ? DrawPatch : ParentPatch));
         JunctionHextDocument document = JunctionHext.Read(patch, "fixture.hext");
-        CompatibilitySection[] sections = document.Sections.Take(2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
+        CompatibilitySection[] sections = document.Sections.Take(conflictNotice ? 3 : 2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
         string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
         const string fingerprintFormat = "hext-rva-write-le-v1";
         const string kind = "compatibility";
@@ -453,7 +574,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 id = "behavioral-difference",
                 name = new { en = "Difference", fr = "Différence" },
                 description = new { en = "Selected behavior differs.", fr = "Description locale." },
-                requiresAll = new[] { "member-0", "member-1" },
+                requiresAll = sections.Select(section => section.Id).ToArray(),
                 mount = Array.Empty<object>(),
                 defaultEnabled = false,
                 reviewedEquivalent = noticeIsEquivalent,

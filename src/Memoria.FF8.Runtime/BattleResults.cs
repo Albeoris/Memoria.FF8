@@ -53,6 +53,10 @@ public sealed record BattlePartyResult([property: JsonRequired] byte Row, [prope
 public sealed partial record BattleResult([property: JsonRequired] BattleEncounterOccurrence Encounter, [property: JsonRequired] BattleOutcome Outcome, [property: JsonRequired] BattlePartyResult[] Party, [property: JsonRequired] BattleItemConsumption[] ItemConsumptions, [property: JsonRequired] int[] DefeatedEnemySlots, [property: JsonRequired] int[] RewardEligibleGuardianForceIds, [property: JsonRequired] bool DebugVictory, [property: JsonRequired] BattleRewardPolicy RewardPolicy, [property: JsonRequired] BattleEnemyDefeat[] EnemyDefeats)
 {
     public GameplayTuning Tuning { get; init; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SuppressGuardianSharedExperience { get; init; }
     public byte? NativeResult { get; init; }
     public BattleEncounterTerminalResult? EncounterTerminal { get; init; }
     public BattleNativeGrowthChange[] NativeGrowthChanges { get; init; } = [];
@@ -94,6 +98,11 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
             throw new InvalidDataException("Battle outcome requires its observed encounter occurrence.");
         }
         Encounter.Validate();
+        GuardianForceGrowth?.Validate();
+        if (SuppressGuardianSharedExperience && GuardianForceGrowth?.RespectSavedExperienceSetting != true)
+        {
+            throw new InvalidDataException("GF experience suppression requires its captured growth rule.");
+        }
         if (PartyOccupancyChanges.IsDefault || PartyOccupancyChanges.Any(change => change is null || change.Slot.Side != BattleSide.Allies ||
             change.Slot.Position >= ExpandedBattleFormation.MaximumAllies || change.OutgoingRow >= NativeCharacterVitals.ExtendedRecordCount || (change.OutgoingStatus & 0x20) != 0 ||
             change.IncomingRow is byte incoming && (Encounter.Formation != 511 || incoming >= NativeCharacterVitals.NativeRecordCount || incoming == change.OutgoingRow)) ||

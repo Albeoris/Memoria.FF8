@@ -103,6 +103,7 @@ public sealed partial class ModRuntime
             List<CompatibilityFeatureState> states = [];
             IReadOnlyDictionary<string, bool> preferences = ModConfiguration.ReadBooleans(ConfigurationPath(package.RootDirectory, ModFormat.Junction), CompatibilityPreferencePrefix);
             List<CompatibilityRelease> installedReleases = [];
+            List<string> receiptRoots = [];
             HashSet<JunctionHextSection> covered = new(package.JunctionMetadata?.ReviewedHextSections ?? [], ReferenceEqualityComparer.Instance);
             HashSet<JunctionHextSection> documentedDifferences = new(ReferenceEqualityComparer.Instance);
             AddReviewedGameplayRules(package, files, identities);
@@ -112,28 +113,34 @@ public sealed partial class ModRuntime
             foreach (InstalledCompatibility installed in FindInstalledCompatibility(package, failed, compatibilityIndex))
             {
                 installedReleases.Add(installed.Release);
+                receiptRoots.Add(installed.ReceiptRoot!);
                 IReadOnlyDictionary<string, JunctionHextSection> matches = CompatibilityPackages.MatchSections(installed.Release, package);
+                Lazy<IReadOnlyDictionary<string, JunctionHextSection>> evidence = new(() => CompatibilityPackages.MatchSections(installed.Release, package, includeConflictedEvidence: true));
                 foreach (CompatibilityFeature feature in installed.Manifest.Features)
                 {
                     if (!featureIds.Add(feature.Id))
                     {
                         throw new InvalidDataException($"Several compatibility adapters for '{package.Name}' declare feature '{feature.Id}'.");
                     }
-                    JunctionHextSection[] present = feature.RequiresAll.Where(matches.ContainsKey).Select(id => matches[id]).ToArray();
-                    string[] missing = feature.RequiresAll.Where(id => !matches.ContainsKey(id)).ToArray();
-                    string? reason = missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}." : CheckCompatibilityResources(package, files, packages, feature, selectedResources);
+                    IReadOnlyDictionary<string, JunctionHextSection> requiredMatches = feature.Notice is null ? matches : evidence.Value;
+                    JunctionHextSection[] present = feature.RequiresAll.Where(requiredMatches.ContainsKey).Select(id => requiredMatches[id]).ToArray();
+                    string[] missing = feature.RequiresAll.Where(id => !requiredMatches.ContainsKey(id)).ToArray();
+                    JunctionHextConflict? conflict = feature.Notice is not null && missing.Length == 0 ? package.JunctionHextConflicts.FirstOrDefault(conflict =>
+                        present.Any(section => ReferenceEquals(section, conflict.First.Section) || ReferenceEquals(section, conflict.Second.Section))) : null;
+                    string? reason = missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}."
+                        : conflict is not null ? DescribeCompatibilityConflict(conflict) : CheckCompatibilityResources(package, files, packages, feature, selectedResources);
                     IReadOnlyDictionary<string, string>? notice = null;
-                    if (reason is null && feature.Notice is not null)
+                    if ((reason is null || conflict is not null) && feature.Notice is not null)
                     {
                         notice = CompatibilityPackages.Translations(feature.Notice);
-                        reason = notice["en"];
-                        if (feature.ReviewedEquivalent)
+                        reason ??= notice["en"];
+                        if (feature.ReviewedEquivalent && conflict is null)
                         {
                             covered.UnionWith(present);
                         }
                         else
                         {
-                            documentedDifferences.UnionWith(present);
+                            documentedDifferences.UnionWith(present.Where(section => matches.Values.Contains(section, ReferenceEqualityComparer.Instance)));
                         }
                     }
                     List<(CompatibilityMount Mount, byte[] Content)> decoded = [];
@@ -158,7 +165,7 @@ public sealed partial class ModRuntime
                     {
                         SourceHeadings = present.Select(section => section.Heading).ToArray(),
                         IsNotice = feature.Notice is not null,
-                        IsReviewedEquivalent = feature.ReviewedEquivalent && notice is not null,
+                        IsReviewedEquivalent = feature.ReviewedEquivalent && notice is not null && conflict is null,
                         NoticeTranslations = notice
                     });
                     if (reason is null)
@@ -221,7 +228,8 @@ public sealed partial class ModRuntime
             packages[index] = package with
             {
                 Compatibility = new(support, adapterVersion, message, states.AsReadOnly()),
-                PinnedCompatibilityReleases = installedReleases.AsReadOnly()
+                PinnedCompatibilityReleases = installedReleases.AsReadOnly(),
+                CompatibilityReceiptRoots = receiptRoots.AsReadOnly()
             };
             identities.Add("compatibility\0" + package.Id + "\0" + JsonSerializer.Serialize(packages[index].Compatibility, OfficialModCatalog.CompatibilityJson));
             if (message is not null)
@@ -313,12 +321,17 @@ public sealed partial class ModRuntime
     private IEnumerable<InstalledCompatibility> FindInstalledCompatibility(ModPackage package, List<string> failed, CompatibilityCatalogSnapshot index)
     {
         IReadOnlyList<CompatibilityRelease> previouslyPinned = catalog.Packages.FirstOrDefault(prior => prior.Id == package.Id)?.PinnedCompatibilityReleases ?? [];
-        var releases = index.Components.Concat(previouslyPinned).Where(release => CompatibilityPackages.AppliesTo(release, package, edition, language))
+        CompatibilityRelease[] offered = index.Components.Where(release => CompatibilityPackages.AppliesTo(release, package, edition, language)).ToArray();
+        HashSet<string> allowedIds = offered.Select(release => release.Id).ToHashSet(StringComparer.Ordinal);
+        IEnumerable<CompatibilityRelease> fallback = previouslyPinned.Concat(ReadRememberedCompatibility(allowedIds, index.Revision == 0))
+            .Where(release => (index.Revision == 0 || allowedIds.Contains(release.Id)) && CompatibilityPackages.AppliesTo(release, package, edition, language));
+        var releases = offered.OrderByDescending(release => NuGetVersion.Parse(release.Latest.Version))
+            .Concat(fallback.OrderByDescending(release => NuGetVersion.Parse(release.Latest.Version)))
             .DistinctBy(release => (release.Id, release.Latest.Version, release.Latest.Artifact.Sha256))
             .SelectMany(release => ModsDirectories.Select(modsDirectory => (Root: CompatibilityPackages.PathFor(modsDirectory, release), Release: release)));
         foreach (var group in releases.GroupBy(item => item.Release.Id, StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal))
         {
-            foreach ((string root, CompatibilityRelease release) in group.OrderByDescending(item => NuGetVersion.Parse(item.Release.Latest.Version)))
+            foreach ((string root, CompatibilityRelease release) in group)
             {
                 InstalledCompatibility? installed = null;
                 try
@@ -341,6 +354,46 @@ public sealed partial class ModRuntime
                     yield return installed;
                     break;
                 }
+            }
+        }
+    }
+
+    private IEnumerable<CompatibilityRelease> ReadRememberedCompatibility(IReadOnlySet<string> allowedIds, bool cacheUnavailable)
+    {
+        HashSet<(string Id, string Digest)> receipts = [];
+        foreach (string modsDirectory in ModsDirectories)
+        {
+            string root = Path.Combine(modsDirectory, CompatibilityPackages.DirectoryName);
+            try
+            {
+                ModPackageInstaller.EnsureNoLinks(root);
+                foreach (string adapter in Directory.EnumerateDirectories(root))
+                {
+                    string id = Path.GetFileName(adapter);
+                    if (!NativeModDescriptor.IsId(id) || !cacheUnavailable && !allowedIds.Contains(id))
+                    {
+                        continue;
+                    }
+                    ModPackageInstaller.EnsureNoLinks(adapter);
+                    foreach (string directory in Directory.EnumerateDirectories(adapter))
+                    {
+                        string digest = Path.GetFileName(directory);
+                        if (OfficialModCatalog.IsDigest(digest))
+                        {
+                            receipts.Add((id, digest));
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (ModPackageInstaller.IsCompatibilityStorageError(exception))
+            {
+            }
+        }
+        foreach ((string id, string digest) in receipts)
+        {
+            if (OfficialModCatalog.ReadRememberedCompatibility(compatibilityCatalogDirectory, id, digest) is { } release)
+            {
+                yield return release;
             }
         }
     }
@@ -392,8 +445,9 @@ public sealed partial class ModRuntime
                 index < feature.SourceHeadings.Count ? $"{feature.SourceHeadings[index]} ({location})" : location.ToString()));
             bool effective = active.Contains(feature.Id);
             string? pendingDetail = feature.ConfiguredEnabled != effective && package.RequestedEnabled ? effective ? "Currently active." : "Currently inactive." : null;
+            string? evidenceConflict = feature.NoticeTranslations is { } details && feature.UnavailableReason != details["en"] ? feature.UnavailableReason : null;
             IReadOnlyDictionary<string, string> description = feature.Description.ToDictionary(
-                value => value.Key, value => string.Join("\n", new[] { value.Value, feature.NoticeTranslations is { } notice ? NativeModDescriptor.TextForLanguage(notice, value.Key) : feature.IsNotice ? feature.UnavailableReason : null, source, pendingDetail }.OfType<string>()), StringComparer.Ordinal);
+                value => value.Key, value => string.Join("\n", new[] { value.Value, feature.NoticeTranslations is { } notice ? NativeModDescriptor.TextForLanguage(notice, value.Key) : feature.IsNotice ? feature.UnavailableReason : null, evidenceConflict, source, pendingDetail }.OfType<string>()), StringComparer.Ordinal);
             return new BehaviorModSetting(CompatibilityBehavior, feature.Id, feature.Name["en"], 0, 1, feature.DefaultEnabled ? 1 : 0, feature.ConfiguredEnabled ? 1 : 0)
             {
                 Category = "Compatibility",

@@ -7,6 +7,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -32,20 +33,41 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Fixture name"}],"descriptions":[{"id":18,"text":"Fixture card"}]}""");
             File.WriteAllText(Path.Combine(tables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":7310}]}""");
             File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
+            string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
+            File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
+            File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nenabled=1\npriority=5\n");
+            string additional = Path.Combine(mods, "Memoria", "additional-table-rules");
+            string additionalTables = Directory.CreateDirectory(Path.Combine(additional, "tables")).FullName;
+            File.WriteAllText(Path.Combine(additional, "mod.json"), """{"id":"additional-table-rules","package":"Test","name":"Additional tables","description":{"en":"Disjoint and competing table values."}}""");
+            File.WriteAllText(Path.Combine(additionalTables, "scan-text.json"), """{"schemaVersion":1,"descriptions":[{"id":7,"text":"Lower priority"},{"id":8,"text":"Second scan"}]}""");
+            File.WriteAllText(Path.Combine(additionalTables, "triple-triad-definitions.json"), """{"schemaVersion":1,"cards":[{"id":3,"top":2,"left":9},{"id":6,"bottom":10}]}""");
+            File.WriteAllText(Path.Combine(additionalTables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Lower priority"},{"id":5,"text":"Second name"}],"descriptions":[{"id":18,"text":"Lower priority"},{"id":19,"text":"Second card"}]}""");
+            File.WriteAllText(Path.Combine(additionalTables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":2720},{"rank":5,"gil":9320}]}""");
             ModDirectories locations = new(mods, [], mods, mods);
             using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: Path.Combine(fixture.FullName, "empty-cache"));
             Assert.True(host.Mods.Catalog.Packages.Any(item => item.Id == "Memoria/independent-table-rules" && item.Status == ModEffectiveStatus.Active), string.Join(Environment.NewLine, host.Mods.Diagnostics));
             using GameAssets assets = new(gameDirectory!, resources: host.Resources);
             NativeBattleScanTextResources scan = assets.ReadNativeScanTextResources();
-            ReadOnlySpan<byte> scanRow = scan.DescriptionBytes.AsSpan()[scan.DescriptionOffsets[7]..];
             FF8Encoding encoding = NativeTextEncoding.Create(host.Resources.Source.Language);
-            Assert.Equal("Fixture scan", encoding.GetString(scanRow[..scanRow.IndexOf((byte)0)]));
-            Assert.Equal(7310, assets.ReadNativeSalaryTable().Pay(4));
+            string ScanText(int id)
+            {
+                ReadOnlySpan<byte> row = scan.DescriptionBytes.AsSpan()[scan.DescriptionOffsets[id]..];
+                return encoding.GetString(row[..row.IndexOf((byte)0)]);
+            }
+            Assert.Equal("Fixture scan", ScanText(7));
+            Assert.Equal("Second scan", ScanText(8));
+            NativeSalaryTable salary = assets.ReadNativeSalaryTable();
+            Assert.Equal(7310, salary.Pay(4));
+            Assert.Equal(9320, salary.Pay(5));
             LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
             Assert.Equal("Fixture name", menu.CardName(4));
             Assert.Equal("Fixture card", menu.CardDescription(18));
+            Assert.Equal("Second name", menu.CardName(5));
+            Assert.Equal("Second card", menu.CardDescription(19));
             TripleTriadCard card = menu.CardDefinition(3)!;
-            Assert.Equal((10, TripleTriadElement.Wind), (card.Top, card.Element));
+            Assert.Equal((10, 9, TripleTriadElement.Wind), (card.Top, card.Left, card.Element));
+            Assert.Equal(10, menu.CardDefinition(6)!.Bottom);
+            Assert.Equal(new GuardianForceGrowthRule(90, 3, 4), host.GuardianRules.GrowthBonus);
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -69,8 +91,11 @@ public sealed class JunctionCompatibilityInstalledTests
         string directory = Path.GetDirectoryName(configuration)!;
         string mods = Path.GetFullPath(fixture.Mods, directory);
         string cache = Path.GetFullPath(fixture.Catalog, directory);
+        using TemporaryModRoot? temporary = fixture.VerifyLifecycle ? new(mods) : null;
+        mods = temporary?.Mods ?? mods;
         ModDirectories locations = new(mods, [], mods, mods);
-        using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: directory, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
+        string applicationBase = temporary?.Root ?? directory;
+        using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: applicationBase, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
         Assert.Equal(edition, host.Resources.Source.Edition.ToString());
         ModPackage? package = host.Mods.Catalog.Packages.SingleOrDefault(package => package.Id == fixture.PackageId);
         Assert.True(package?.Status == ModEffectiveStatus.Active, $"{edition} update {host.Mods.View.Outcome}\n" + string.Join("\n", host.Mods.Diagnostics.Where(diagnostic => diagnostic.Code is not ("Junction.InvalidFieldResource" or "Junction.DynamicFieldTextReference" or "Junction.ArchiveOnlyFieldModel")).Take(20)));
@@ -111,9 +136,13 @@ public sealed class JunctionCompatibilityInstalledTests
         {
             Assert.True(host.GuardianRules.PreserveOtherCompatibility);
         }
+        if (fixture.ActiveFeatures.Contains("guardian-force-rapid-growth"))
+        {
+            Assert.Equal(new GuardianForceGrowthRule(91, 2, 2, 1, true), host.GuardianRules.GrowthBonus);
+        }
         if (fixture.ActiveFeatures.Contains("freecast-stock"))
         {
-            Assert.Equal(64, host.GameplayPolicy.DrawPolicy?.StockPreservingPassiveMask);
+            Assert.Equal(64u, host.GameplayPolicy.DrawPolicy?.StockPreservingPassiveMask);
         }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
@@ -162,6 +191,78 @@ public sealed class JunctionCompatibilityInstalledTests
         {
             using GameAssets assets = new(gameDirectory!, resources: host.Resources);
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, menuFixture);
+        }
+        if (fixture.VerifyLifecycle)
+        {
+            VerifyParentLifecycle(host, fixture.PackageId, gameDirectory!, applicationBase, locations, cache);
+        }
+    }
+
+    private static void VerifyParentLifecycle(GameResourceHost host, string packageId, string gameDirectory, string applicationBase, ModDirectories locations, string cache)
+    {
+        ResourceKey kernel = new("main/kernel.bin");
+        byte[] selected = host.Resources.Read(kernel);
+        Assert.True(host.Resources.HasEncodedReplacement(kernel));
+        ModOperationResult change = host.Mods.SetBehaviorSetting(packageId, "compatibility", "confusion-magic", 0);
+        Assert.True(change.Success, change.Error);
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            if (host.Mods.PreparePending(force: true))
+            {
+                host.Mods.CommitPending();
+            }
+            return host.GameplayPolicy.CompelledCommandExclusions.IsEmpty;
+        }, TimeSpan.FromSeconds(90)), string.Join(Environment.NewLine, host.Mods.Diagnostics.Take(16)));
+        Assert.Equal(selected, host.Resources.Read(kernel));
+        Assert.NotNull(host.GameplayPolicy.AngelWingWeaponPolicy);
+        ModPackage active = Assert.Single(host.Mods.Catalog.Packages, package => package.Id == packageId);
+        Assert.Equal(ModEffectiveStatus.Active, active.Status);
+        Assert.False(Assert.Single(active.Compatibility!.Features, feature => feature.Id == "confusion-magic").EffectiveEnabled);
+        Assert.True(Assert.Single(active.Compatibility.Features, feature => feature.Id == "weapon-angel-wing").EffectiveEnabled);
+
+        ModOperationResult disable = host.Mods.SetEnabled(packageId, false);
+        Assert.True(disable.Success, disable.Error);
+        using GameResourceHost reopened = new(gameDirectory, applicationBaseDirectory: applicationBase, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
+        using GameAssets original = new(gameDirectory);
+        byte[] baseline = original.ReadResource(kernel);
+        Assert.False(selected.AsSpan().SequenceEqual(baseline));
+        Assert.Equal(baseline, reopened.Resources.Read(kernel));
+        Assert.False(reopened.Resources.HasEncodedReplacement(kernel));
+        Assert.False(reopened.Resources.HasEncodedReplacement(NativeTableResources.ScanText));
+        Assert.Empty(reopened.GameplayPolicy.CompelledCommandExclusions);
+        Assert.Null(reopened.GameplayPolicy.AngelWingWeaponPolicy);
+        Assert.False(reopened.GuardianRules.OncePerBattle);
+        ModPackage disabled = Assert.Single(reopened.Mods.InstalledPackages, package => package.Id == packageId);
+        Assert.False(disabled.RequestedEnabled);
+        Assert.DoesNotContain(disabled.Compatibility!.Features, feature => feature.EffectiveEnabled);
+    }
+
+    private sealed class TemporaryModRoot : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory("ff8-junction-lifecycle-").FullName;
+        public string Mods => Path.Combine(Root, "Mods");
+
+        public TemporaryModRoot(string source)
+        {
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    string destination = Path.Combine(Mods, Path.GetRelativePath(source, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(file, destination);
+                }
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            Directory.Delete(Root, recursive: true);
         }
     }
 
@@ -275,5 +376,5 @@ public sealed class JunctionCompatibilityInstalledTests
     private sealed record CardTextFixture(EncodedRowFixture Name, EncodedRowFixture Description);
     private sealed record TableFixture(int ScanByteLength, int Rank, int Salary, int Card, TripleTriadElement Element, EncodedRowFixture[] ScanRows, CardTextFixture? CardText);
     private sealed record MenuFixture(int LevelDivisor, int PointCap, int WeaponPriceMultiplier, int[] PresentDayShops);
-    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables, MenuFixture? Menu, Dictionary<int, string>? AngelWing, Dictionary<string, bool>? Notices);
+    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables, MenuFixture? Menu, Dictionary<int, string>? AngelWing, Dictionary<string, bool>? Notices, bool VerifyLifecycle = false);
 }

@@ -135,13 +135,11 @@ public static partial class JunctionModImporter
             scannedFiles++;
             JunctionHextDocument document = ReadHext(file);
             scannedBytes += document.Length;
-            bool intrinsic = false;
             if (MatchReviewedGroup(document) is { } behavior)
             {
                 reviewed.Add(file.SourcePath, behavior);
-                intrinsic = behavior.Intrinsic;
             }
-            if (selected || intrinsic)
+            if (selected)
             {
                 documents.Add(file.SourcePath, document);
             }
@@ -180,6 +178,13 @@ public static partial class JunctionModImporter
         IReadOnlyDictionary<string, ReviewedJunctionPayload> reviewed, JunctionHextAnalysis analysis, string packageId)
     {
         HashSet<JunctionBehavior> behaviors = [];
+        foreach (ReviewedJunctionPayload payload in reviewed.Values.Where(payload => payload.Intrinsic && payload.Denial is null))
+        {
+            if (payload.Behavior is { } intrinsic)
+            {
+                behaviors.Add(intrinsic);
+            }
+        }
         Dictionary<JunctionGameplaySetting, decimal> gameplay = [];
         List<JunctionHextSection> reviewedSections = [];
         HashSet<string> conflicted = analysis.Conflicts.SelectMany(conflict => new[] { conflict.First, conflict.Second })
@@ -191,10 +196,8 @@ public static partial class JunctionModImporter
             {
                 continue;
             }
-            if (payload.Behavior == JunctionBehavior.InstantManualSkip)
+            if (payload.Intrinsic)
             {
-                // Manual startup skipping is an intrinsic engine capability.
-                behaviors.Add(JunctionBehavior.InstantManualSkip);
                 if (!conflicted.Contains(document.SourcePath) && !analysis.IndeterminateProfiles.Contains(document.TargetProfile))
                 {
                     reviewedSections.AddRange(document.Sections);

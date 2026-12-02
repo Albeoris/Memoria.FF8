@@ -17,7 +17,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Expanded readiness lacks the allocated actor's previous status mirror.");
         }
-        ushort saved = half.SavedStatuses4;
+        ushort saved = actor.ProjectBerserkForControl(half.SavedStatuses4);
         uint battle = half.BattleStatuses8;
         if ((battle & 0x80000000) != 0)
         {
@@ -37,7 +37,8 @@ public sealed partial class BattleSession
             }
         }
         bool hasQueuedInput = actions.Any(command => IsExpandedQueuedReadyInput(command, actor.Id));
-        NativeBattleReadyInvalidation decision = NativeBattleReadyInvalidations.EvaluateExpanded(saved, battle, hasQueuedInput, casterId == actor.Id, prior.Saved, prior.Battle);
+        ushort? priorSaved = prior.Saved is ushort previous ? actor.ProjectBerserkForControl(previous) : null;
+        NativeBattleReadyInvalidation decision = NativeBattleReadyInvalidations.EvaluateExpanded(saved, battle, hasQueuedInput, casterId == actor.Id, priorSaved, prior.Battle);
         // The expanded command menu derives eligibility and focus by actor ID, without retaining the physical UI18 list.
         if (decision.ClearReadyBusyFlags)
         {

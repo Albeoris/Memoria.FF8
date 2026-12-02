@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using static Memoria.FF8.Runtime.NativeBattleEffect301Profile;
 
@@ -8,6 +9,15 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class NativeBattleEffect301ResourceTests
 {
+    [Fact]
+    public void ParticleScriptPolicyRequiresARegisteredCursorOwner()
+    {
+        byte[] registered = """{"schemaVersion":1,"effect":301,"restartOnEntry":true}"""u8.ToArray();
+        byte[] independent = """{"schemaVersion":1,"effect":777,"restartOnEntry":false}"""u8.ToArray();
+        Assert.Equal(new ResourceKey("tables/native-effect-script/301"), NativeBattleEffectScriptPolicies.Validate(registered));
+        Assert.Equal(new ResourceKey("tables/native-effect-script/777"), NativeBattleEffectScriptPolicies.Validate(independent, new HashSet<ushort> { 777 }));
+        Assert.Throws<InvalidDataException>(() => NativeBattleEffectScriptPolicies.Validate(independent));
+    }
     [Fact]
     public void Original_programme_all_frames_have_one_shape_no_true_morph_and_two_nodes()
     {

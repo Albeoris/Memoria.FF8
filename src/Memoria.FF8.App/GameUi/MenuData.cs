@@ -66,6 +66,8 @@ public sealed class MenuCharacter
     public int? Level { get; set; }
     public int? CurrentHp { get; set; }
     public string? HpDisplay { get; set; }
+    public bool InclusiveLowHitPointThreshold { get; set; }
+    public bool HasCriticalHitPoints => CurrentHp is > 0 && MaximumHp is > 0 && (InclusiveLowHitPointThreshold ? CurrentHp <= MaximumHp >> 2 : CurrentHp < MaximumHp >> 2);
     public int? MaximumHp { get; set; }
     public int? Experience { get; set; }
     public int? NextLevelExperience { get; set; }

@@ -9,7 +9,7 @@ public sealed partial class BattleSession
 
     private static bool RequiresNativeCompelledCommand(BattleCombatant actor)
     {
-        return actor.IsPlayer && ((NativeSavedStatusBits(actor) & 0x20) != 0 || (NativeBattleStatusBits(actor) & 0x4000) != 0 || HasNativeAngelWing(actor));
+        return actor.IsPlayer && (actor.IsBerserk || (NativeBattleStatusBits(actor) & 0x4000) != 0 || HasNativeAngelWing(actor));
     }
 
     private static bool HasNativeAngelWing(BattleCombatant actor)
@@ -97,7 +97,7 @@ public sealed partial class BattleSession
                 ? new(2, spell, SelectNativeCompelledTargets(RequiredNativeSpellFlags(spell), true), true)
                 : new(1, 0, PickAiSide(BattleSide.Enemies).Request, false);
         }
-        if ((NativeSavedStatusBits(actor) & 0x20) != 0)
+        if (actor.IsBerserk)
         {
             return new(1, 0, PickAiSide((battleStatus & 0x4000) != 0 ? BattleSide.Allies : BattleSide.Enemies).Request, false);
         }
@@ -210,7 +210,7 @@ public sealed partial class BattleSession
     private BattleAttackCommand? SelectExpandedCompelledCommand(BattleCombatant actor)
     {
         bool confused = (NativeBattleStatusBits(actor) & 0x4000) != 0;
-        var selection = (NativeSavedStatusBits(actor) & 0x20) != 0
+        var selection = actor.IsBerserk
             ? (Command: (byte)1, ActionId: (ushort)0, TargetFlags: (byte?)null, OppositeSide: !confused)
             : SelectNativeConfuseCommand(actor);
         (BattleTargetRequest request, BattleCombatant? first) = SelectExpandedCompelledTargets(selection.TargetFlags, selection.OppositeSide);

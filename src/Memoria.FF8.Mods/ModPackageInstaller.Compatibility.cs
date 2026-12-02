@@ -155,7 +155,7 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException("The compatibility file inventory does not match the pinned manifest.");
         }
-        return ReadCompatibilityPayload(Path.Combine(root, "payload"), receipt);
+        return ReadCompatibilityPayload(Path.Combine(root, "payload"), receipt) with { ReceiptRoot = root };
     }
 
     private static NativeManifest ReadPinnedCompatibilityManifest(string path, CompatibilityRelease release)

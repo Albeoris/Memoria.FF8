@@ -4,7 +4,7 @@ public sealed partial class BattleSession
 {
     private bool TryRunNativeEnemyBerserk(BattleCombatant actor, int callback)
     {
-        if (callback != 1 || (NativeSavedStatusBits(actor) & 0x20) == 0)
+        if (callback != 1 || !actor.IsBerserk)
         {
             return false;
         }

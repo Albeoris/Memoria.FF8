@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamageShiftScale? ShellScale, int? Vit0SpiritShift, int? DarksideMultiplier, BattleDamageShiftScale? ProtectScale = null)
@@ -19,6 +21,61 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
 public sealed record BattleDamageShiftScale(int Shift, int Multiplier)
 {
     internal int Apply(int damage) => (damage >> Shift) * Multiplier;
+}
+
+public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]? IgnorePhysicalZombieMitigation, NativeBattleWeaponMagicPowerRule[]? MagicBasePower, NativeBattleWeaponTriggerPowerRule[]? TriggerPower = null)
+{
+    private const int MaximumStageRules = 1024;
+
+    public static NativeBattleWeaponDamageRules Compose(IReadOnlyList<NativeBattleWeaponDamageRules> contributions)
+    {
+        NativeBattleWeaponSelector[] bypass = contributions.SelectMany(rules => rules.IgnorePhysicalZombieMitigation ?? []).Distinct().ToArray();
+        NativeBattleWeaponMagicPowerRule[] power = contributions.SelectMany(rules => rules.MagicBasePower ?? []).DistinctBy(rule => rule.Selector).ToArray();
+        NativeBattleWeaponTriggerPowerRule[] trigger = contributions.SelectMany(rules => rules.TriggerPower ?? []).DistinctBy(rule => rule.Selector).ToArray();
+        NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger);
+        result.Validate();
+        return result;
+    }
+
+    public void Validate()
+    {
+        if (IgnorePhysicalZombieMitigation is { } bypass && (bypass.Length is < 1 or > MaximumStageRules || bypass.Any(entry => entry is null || !entry.IsValid) || bypass.Distinct().Count() != bypass.Length) ||
+            MagicBasePower is { } power && (power.Length is < 1 or > MaximumStageRules || power.Any(entry => entry is null || !entry.IsValid) || power.DistinctBy(entry => entry.Selector).Count() != power.Length) ||
+            TriggerPower is { } trigger && (trigger.Length is < 1 or > MaximumStageRules || trigger.Any(entry => entry is null || !entry.IsValid) || trigger.DistinctBy(entry => entry.Selector).Count() != trigger.Length))
+        {
+            throw new InvalidDataException("Weapon damage rules require valid nonduplicate equipment selectors and bounded formula operands.");
+        }
+    }
+}
+
+public sealed record NativeBattleWeaponTriggerPowerRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] byte Command, [property: JsonRequired] byte BasePower, [property: JsonRequired] byte ResultPower)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && Command is 243 or 248 or 251 or 253;
+    internal (NativeBattleWeaponSelector Equipped, byte Command, byte BasePower) Selector => (Equipped, Command, BasePower);
+
+    internal bool Matches(BattleCombatant actor, byte command, byte power) => command == Command && power == BasePower && Equipped.Matches(actor);
+}
+
+public sealed record NativeBattleWeaponSelector([property: JsonRequired] int Character, [property: JsonRequired] int Weapon)
+{
+    internal bool IsValid => Character is >= 0 and <= 10 && Weapon is >= 0 and <= byte.MaxValue;
+
+    internal bool Matches(BattleCombatant actor) => actor.IsPlayer && actor.NativePlayerStatRules?.CharacterId == Character && actor.WeaponId == Weapon;
+}
+
+public sealed record NativeBattleWeaponMagicPowerRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] int AddPower, byte? Command = null, byte? ExceptCommand = null, byte? Element = null, bool RequiresElement = false, byte? MinimumPower = null, byte? MaximumPower = null, byte? StatusChance = null)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && AddPower is >= 0 and <= 255 && (AddPower != 0 || StatusChance.HasValue) &&
+        (!Command.HasValue || Command != ExceptCommand) && (!RequiresElement || Element != 0) && (!MaximumPower.HasValue || !MinimumPower.HasValue || MinimumPower <= MaximumPower);
+    internal (NativeBattleWeaponSelector Equipped, byte? Command, byte? ExceptCommand, byte? Element, bool RequiresElement, byte? MinimumPower, byte? MaximumPower) Selector =>
+        (Equipped, Command, ExceptCommand, Element, RequiresElement, MinimumPower, MaximumPower);
+
+    internal bool Matches(BattleCombatant actor, BattleNativeAction action)
+    {
+        return Equipped.Matches(actor) && (!Command.HasValue || Command == action.Command) && ExceptCommand != action.Command &&
+            (!Element.HasValue || Element == action.Element) && (!RequiresElement || action.Element != 0) &&
+            (!MinimumPower.HasValue || action.Power >= MinimumPower) && (!MaximumPower.HasValue || action.Power <= MaximumPower);
+    }
 }
 
 /// <summary>Integer operation order from original492C40,491AD0,493280; RNG byte is supplied by the battle owner.</summary>

@@ -184,6 +184,12 @@ public sealed partial class BattleSession
     {
         ExpandedEnemyLevelProfile? enemyLevels = source.IsPlayer ? null : definition.ExpandedEnemyLevels?.GetValueOrDefault(source.ModelId);
         BattleCombatant actor = new(source, enemyLevels);
+        actor.RecognizesAutoBerserk = definition.StatusTimingPolicy?.AutoBerserk is not null;
+        if (definition.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
+        {
+            actor.InclusiveLowHitPointThreshold = true;
+            actor.RefreshNativeHpStatusFlags();
+        }
         actor.ReceivedInvincibility = actor.IsPlayer && (NativeBattleStatusBits(actor) & InvincibilityStatus) != 0;
         InitializeNativeAtb(actor);
         return actor;
@@ -831,7 +837,7 @@ public sealed partial class BattleSession
         }
         int applied = Math.Min(actor.MaximumHp - actor.CurrentHp, amount);
         int diagnosticBeforeHp = actor.CurrentHp;
-        actor.CurrentHp += applied;
+        actor.SetRecoveredHitPoints(actor.CurrentHp + applied);
         ObserveDiagnosticResolution("healing", null, actor, amount, diagnosticBeforeHp, actor.CurrentHp);
         if (applied != 0)
         {
@@ -1200,6 +1206,7 @@ public sealed partial class BattleSession
             }
         }
         source.Tuning.Validate();
+        source.GuardianForceGrowth?.Validate();
         source.MagicVitals?.Validate();
         source.MagicVitals?.ValidateMagicSystemConsistency();
         if (!source.PartyReplacementCandidates.IsEmpty && (source.EncounterId != 511 || source.MagicVitals is not { } replacementVitals ||
@@ -1284,6 +1291,7 @@ public sealed partial class BattleSession
             throw new InvalidDataException("The selected primary damage limit must be between 1 and 60000.");
         }
         source.NativeDamageStages?.Validate();
+        source.NativeWeaponDamage?.Validate();
     }
 
     private void RestoreValidated(BattleSnapshot snapshot, HostedBattleTerminal? preparedTerminal, NativeBattleTriggerReceipt? preparedRenzokukenTrigger)
@@ -1330,7 +1338,9 @@ public sealed partial class BattleSession
             actor.RestoreDrawSlots(saved.NativeDrawSlots ?? throw new InvalidDataException("Battle snapshot lacks its physical Draw bank; migrate it explicitly."));
             actor.ReprojectNativePlayerStatistics();
             bool deferredTimedRecipient = nativeActionScratch.DeferredEffectsE00 == true && (snapshot.NativeTimedAction?.Command.TargetId == saved.Id || snapshot.NativeLimits?.Any(limit => limit?.Duel is { } duel && ReadExpandedDuelTarget(duel) == saved.Id) == true);
-            bool invalidHp = actor.NativeAi is null && (saved.CurrentHp < 0 || saved.CurrentHp > actor.MaximumHp || saved.CurrentHp == 0 && saved.Atb != 0 && !deferredTimedRecipient);
+            bool preservedEntryGauge = actor.IsPlayer && actor.SourceDefinition.CurrentHp == 0 && snapshot.NativeEntryAdvantage is 1 or 2
+                && saved.Atb == InitialDisadvantagedPartyGauge(actor);
+            bool invalidHp = actor.NativeAi is null && (saved.CurrentHp < 0 || saved.CurrentHp > actor.MaximumHp || saved.CurrentHp == 0 && saved.Atb != 0 && !deferredTimedRecipient && !preservedEntryGauge);
             if (!restored.Add(saved.Id) || invalidHp || saved.Atb is < 0 or > AtbMaximum)
             {
                 throw new InvalidDataException("Invalid battle combatant state.");

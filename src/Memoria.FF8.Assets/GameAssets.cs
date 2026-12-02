@@ -87,6 +87,7 @@ public sealed partial class GameAssets : IDisposable
     }
     public static ResourceKey JunctionFullStockKey { get; } = new("gameplay/junction-full-stock");
     public static ResourceKey FieldMagicRequirementKey { get; } = new("gameplay/field-magic-requirement");
+    public static ResourceKey InclusiveLowHitPointThresholdKey { get; } = new("gameplay/inclusive-low-hp-threshold");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
@@ -98,6 +99,12 @@ public sealed partial class GameAssets : IDisposable
                 null => false,
                 [1] => true,
                 _ => throw new InvalidDataException("The selected field Magic requirement is invalid.")
+            },
+            InclusiveLowHitPointThreshold = resources.ReadOptionalEncoded(InclusiveLowHitPointThresholdKey) switch
+            {
+                null => false,
+                [1] => true,
+                _ => throw new InvalidDataException("The selected low HP threshold policy is invalid.")
             }
         };
     }

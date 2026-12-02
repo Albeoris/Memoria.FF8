@@ -25,6 +25,10 @@ internal sealed class InstalledBattlePresentation
         tables = assets.ReadNativePrimitiveTables();
         softwareTable = assets.ReadNativeSoftwarePrimitiveTable();
         rules = game.ReadNativeBattleGraphicsRules();
+        if (definition.StatusTimingPolicy?.AutoBerserk is not null)
+        {
+            rules = rules with { SavedStatusMap = rules.SavedStatusMap.SetItem(7, rules.SavedStatusMap[5]) };
+        }
     }
 
     internal static BattleSession Attach(BattleSession owner, GameAssets game, BattleAssets assets, BattleEncounter? encounter = null)

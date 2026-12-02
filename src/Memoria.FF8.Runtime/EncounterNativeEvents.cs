@@ -90,7 +90,7 @@ public sealed partial class BattleSession
     private bool TryRunEncounterNativeTerminal(BattleCombatant actor, int callback)
     {
         if (callback != 1 || !actor.IsActive || !actor.IsAlive || EncounterNativeGate(actor) is null ||
-            ReadEncounterNativeEventBinding(actor) is not { } binding || (NativeSavedStatusBits(actor) & 0x20) != 0)
+            ReadEncounterNativeEventBinding(actor) is not { } binding || actor.IsBerserk)
         {
             return false;
         }

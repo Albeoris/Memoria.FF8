@@ -28,6 +28,11 @@ public static partial class BattleResultProjection
             {
                 throw new InvalidDataException("Battle result disagrees with its admitted formation.");
             }
+            if (admittedBattle.GuardianForceGrowth != result.GuardianForceGrowth ||
+                result.SuppressGuardianSharedExperience != (admittedBattle.GuardianForceGrowth?.SuppressesSharedExperience(admittedBattle.NativeSavedOptions) == true))
+            {
+                throw new InvalidDataException("GF growth disagrees with the admitted battle's reward policy and saved options.");
+            }
             party = ExpandedBattlePartyRows.ReadBoundRows(admittedBattle, sourceVitals);
         }
         else
@@ -180,7 +185,7 @@ public static partial class BattleResultProjection
         BattleLootOwners loot = new(economy with { Items = items }, ApplyNativeCardChange(result, sourceCards), [], []);
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
-            experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards);
+            experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience);
             vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
             List<byte> grantedCards = [.. loot.CardsGranted];
@@ -215,14 +220,18 @@ public static partial class BattleResultProjection
                 subtotal = newGamePlusRewards is null ? unchecked((ushort)(subtotal + amount)) : checked(subtotal + amount);
             }
             ushort points = newGamePlusRewards?.ScaleAbilityPoints(subtotal) ?? checked((ushort)Math.Min(ushort.MaxValue, (long)subtotal * result.Tuning.ApMultiplier));
+            bool nativePoints = newGamePlusRewards is null && result.Tuning.ApMultiplier == 1;
             foreach (int id in eligible)
             {
-                if (vitals.GuardianForceAbilities(id).Any(ability => !ability.Learned && ability.Ability == vitals.GuardianForces[id].Learning))
+                NativeGuardianForceVital guardian = vitals.GuardianForces[id];
+                GuardianForceGrowthRule? growth = result.GuardianForceGrowth?.AppliesTo(guardian) == true ? result.GuardianForceGrowth : null;
+                ushort awarded = growth?.ScaleAbilityPoints(points, nativePoints) ?? points;
+                if (awarded != 0 && vitals.GuardianForceAbilities(id).Any(ability => !ability.Learned && ability.Ability == guardian.Learning))
                 {
-                    abilityPointsNotice = newGamePlusRewards is null && result.Tuning.ApMultiplier == 1 ? unchecked((byte)points) : points;
+                    abilityPointsNotice = nativePoints ? growth?.DisplayNativeAbilityPoints(points, awarded) ?? unchecked((byte)points) : points;
                 }
-                vitals = vitals.AwardGuardianForceAbilityPoints(id, points);
-                abilityPoints[id] = points;
+                vitals = vitals.AwardGuardianForceAbilityPoints(id, awarded);
+                abilityPoints[id] = awarded;
             }
         }
         if (vitals.MagicSystem.RequiresMemoriaFormat)

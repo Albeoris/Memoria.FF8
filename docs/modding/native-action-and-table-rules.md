@@ -74,6 +74,20 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | `Vit0SpiritShift` | Right shift `0` through `8` on the target's Spirit input to the magic damage calculation while Vit 0 is active. |
 | `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
 
+## Weapon damage rules
+
+Place formula rules in `tables/weapon-damage/`. A document uses `schemaVersion: 1` and supplies one array under `rules`.
+
+- `ignorePhysicalZombieMitigation` takes `character` and `weapon` selectors. Matching equipment skips the native physical damage reduction against a target with Zombie.
+- `magicBasePower` applies to the ordinary magic formula, including revival cast against a Zombie. Each rule supplies an `equipped` selector and `addPower`. Conditions can select `command`, `exceptCommand`, an exact `element` mask, a nonzero mask with `requiresElement`, and inclusive `minimumPower` and `maximumPower` on the original power. An optional `statusChance` changes the chance byte for that hit.
+- `triggerPower` applies during gunblade contact preparation. Each rule supplies an `equipped` selector, a native trigger `command`, its original `basePower`, and the `resultPower`. Accepted commands are 243, 248, 251 and 253.
+
+Character selectors use native character IDs 0 through 10. Weapon selectors use native weapon IDs 0 through 255. Each document can contain up to 32 distinct rules. Disjoint selectors from different packages remain available. On a hit where more than one rule matches, package precedence applies first, followed by entry order within the document.
+
+## Native particle scripts
+
+`tables/effect-scripts/301.json` accepts `schemaVersion: 1`, `effect: 301`, and `restartOnEntry: true`. It restarts the script cursor each time the original effect enters. Set `restartOnEntry: false` to retain the original cursor across occurrences.
+
 ## Native tables
 
 Each document uses `schemaVersion: 1`.
@@ -116,3 +130,5 @@ Use `tables/menu-rules.json` to select one or more independent operations.
 In `gameplay/gf-rules.json`, `oncePerBattle: true` allows each Guardian Force's ordinary summon once per battle. An interrupted charge leaves the summon available. A completed summon dims the corresponding choice and stores its use in an active battle checkpoint.
 
 `preserveOtherCompatibility: true` lets a single-GF compatibility item improve its specified target without its usual penalty to other Guardian Forces. The same rule applies in field and world menus.
+
+A `growthBonus` object can apply different factors to shared experience and AP when a Guardian Force has learned the selected `abilityId`. Both `sharedExperienceMultiplier` and `abilityPointMultiplier` allow factors from 1 to 16. The GF retains its separate finishing-blow experience. The result notice uses the base AP amount by default. `abilityPointNoticeShift` explicitly selects the original signed-byte shift for a matching power-of-two AP factor. `respectSavedExperienceSetting` applies the saved experience switch to the GF's shared award.

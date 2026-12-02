@@ -56,6 +56,7 @@ public sealed partial class BattleSession
             removableSaved &= (ushort)~(allocation.Saved & 0x40);
             removableBattle &= ~(allocation.Battle & 0x2000);
         }
+        removableBattle = ProtectTimedBattleStatuses(target, removableSaved, removableBattle, preservePermanent: true);
         for (int bit = 0; bit < 14; bit++)
         {
             if ((target.NativeStatus1 & (1u << bit)) != 0 && target.NativeStatusTimers[bit] == -1111)

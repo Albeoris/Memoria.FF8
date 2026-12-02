@@ -159,6 +159,8 @@ public sealed record BattleDefinition
     public bool InvincibilityOncePerBattle { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GuardianForceOncePerBattle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }
     public ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; init; } = [];
@@ -262,6 +264,7 @@ public sealed record BattleDefinition
     public BattleStatusTimingPolicy? StatusTimingPolicy { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
+    public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }
@@ -707,18 +710,7 @@ public sealed partial class BattleCombatant
     public int CurrentHp
     {
         get => GuardianFormVitals?.HitPoints ?? currentHp;
-        internal set
-        {
-            if (GuardianFormVitals is { } form)
-            {
-                form.HitPoints = value;
-            }
-            else
-            {
-                currentHp = value;
-            }
-            RefreshNativeHpStatusFlags();
-        }
+        internal set => SetHitPoints(value, recovery: false);
     }
 
     internal void AddNativeHitPointWord(short amount)
@@ -734,19 +726,44 @@ public sealed partial class BattleCombatant
         }
     }
 
-    internal void RefreshNativeHpStatusFlags()
+    internal bool InclusiveLowHitPointThreshold { get; set; }
+
+    internal void SetRecoveredHitPoints(int value)
+    {
+        SetHitPoints(value, recovery: true);
+    }
+
+    private void SetHitPoints(int value, bool recovery)
+    {
+        if (GuardianFormVitals is { } form)
+        {
+            form.HitPoints = value;
+        }
+        else
+        {
+            currentHp = value;
+        }
+        RefreshNativeHpStatusFlags(recovery);
+    }
+
+    internal void RefreshNativeHpStatusFlags(bool recovery = false)
     {
         //494360 updates the HP flags at the HP commit boundary, not when AI queries the saved WORD.
         NativeStatus0 &= 0xFCFF;
-        if (CurrentHp != 0 && CurrentHp < MaximumHp >> 1)
+        if (CurrentHp != 0 && IsBelowHitPointThreshold(CurrentHp, MaximumHp >> 1, InclusiveLowHitPointThreshold && !recovery))
         {
             NativeStatus0 |= 0x200;
-            if (CurrentHp < MaximumHp >> 2)
+            if (IsBelowHitPointThreshold(CurrentHp, MaximumHp >> 2, InclusiveLowHitPointThreshold))
             {
                 NativeStatus0 |= 0x100;
             }
         }
     }
+    internal static bool IsBelowHitPointThreshold(int hitPoints, int threshold, bool inclusive)
+    {
+        return inclusive ? hitPoints <= threshold : hitPoints < threshold;
+    }
+
     public int Speed => ScaleNativeStat(4, definition.Speed);
     public int Attack => checked(ScaleNativeStat(0, definition.Attack) * (GuardianFormVitals?.Adjustments.StrengthPercent ?? 100) / 100);
     public int Defense => ScaleNativeStat(1, definition.Defense);
@@ -761,7 +778,17 @@ public sealed partial class BattleCombatant
     public bool? NativeCharacterFlag100 => definition.NativeCharacterFlag100;
     public ushort NativeRetainedStatusBits => definition.NativeRetainedStatusBits;
     //4868C0/486C70 clear Berserk, then copy the complete native WORD to the saved character record.
-    public ushort PersistentStatus => (ushort)(BattleSession.NativeSavedStatusBits(this) & ~0x20);
+    public ushort PersistentStatus => (ushort)(NativeStatus0 & ~(RecognizesAutoBerserk ? 0x20 | AutoBerserkMarker : 0x20));
+
+    internal const ushort AutoBerserkMarker = 0x80;
+    internal bool RecognizesAutoBerserk { get; set; }
+    internal bool HasAutoBerserk => RecognizesAutoBerserk && (NativeStatus0 & AutoBerserkMarker) != 0;
+    public bool IsBerserk => (NativeStatus0 & 0x20) != 0 || HasAutoBerserk;
+
+    internal ushort ProjectBerserkForControl(ushort saved)
+    {
+        return RecognizesAutoBerserk && (saved & AutoBerserkMarker) != 0 ? (ushort)(saved | 0x20) : saved;
+    }
     internal IReadOnlyList<byte> NativeStatusResistances => GuardianFormVitals is { } form ? form.StatusResistances : MutableNativeStatusResistances;
 
     private byte[] InitialNativeStatusResistances()

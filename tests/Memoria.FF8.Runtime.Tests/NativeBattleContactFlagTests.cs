@@ -208,7 +208,7 @@ public sealed class NativeBattleContactFlagTests
         BattleCombatant actor = session.Combatants.Single(item => item.Id == "actor");
         BattleCombatant target = session.Combatants.Single(item => item.Id == "target");
         string method = attackType == 1 ? "ForecastPhysical" : "ForecastMagic";
-        object?[] arguments = attackType == 1 ? [actor, target] : [actor, target, native, 1, null, 0];
+        object?[] arguments = attackType == 1 ? [actor, target] : [actor, target, native, 1, null];
 
         BattleDamageForecast forecast = (BattleDamageForecast)typeof(BattleSession).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, arguments)!;
 
@@ -255,6 +255,75 @@ public sealed class NativeBattleContactFlagTests
             [
                 new() { Id = "actor", Name = "Actor", IsPlayer = playerActor, ModelId = 1, MaximumHp = 1_000, CurrentHp = 900, NativePlayerStatRules = rules },
                 new() { Id = "target", Name = "Target", IsPlayer = !playerActor, ModelId = 1, MaximumHp = 800, CurrentHp = 400, NativeStatus0 = zombie ? (ushort)0x40 : (ushort)0 }
+            ]
+        }, BattleAtbMode.Normal);
+    }
+
+    [Theory]
+    [InlineData(1, 9, 0x40, true, 200)]
+    [InlineData(1, 9, 0x40, false, 100)]
+    [InlineData(0, 9, 0x40, true, 100)]
+    [InlineData(1, 8, 0x40, true, 100)]
+    [InlineData(1, 9, 0, true, 200)]
+    public void WeaponRuleBypassesOnlyThePhysicalZombieReduction(int character, int weapon, ushort targetStatus, bool enabled, int expected)
+    {
+        BattleSession session = WeaponContactSession(character, weapon, targetStatus, enabled ? new([new(1, 9)], null) : null);
+        BattleNativeAction action = Action(7, 0) with { Power = 8, Critical = 0 };
+        Assert.Equal(expected, Resolve(session, action).Primary.PresentedAmount);
+    }
+
+    [Theory]
+    [InlineData(5, 27, 4, 10, true)]
+    [InlineData(5, 27, 4, 9, false)]
+    [InlineData(5, 27, 2, 10, false)]
+    [InlineData(5, 26, 4, 10, false)]
+    [InlineData(4, 27, 4, 10, false)]
+    public void WeaponMagicRuleChecksSourceAndRawPowerBeforeSettingContactStatusChance(int character, int weapon, byte command, byte power, bool matched)
+    {
+        const uint blind = 8;
+        NativeBattleWeaponDamageRules rules = new(null, [new(new(5, 27), 18, Command: 4, MinimumPower: 10, StatusChance: 254)]);
+        BattleNativeAction action = Action(2, 0) with { Command = command, Power = power, Statuses0 = (ushort)blind };
+        BattleSession selected = WeaponContactSession(character, weapon, 0, rules, targetHp: 10000);
+        BattleSession equivalent = WeaponContactSession(character, weapon, 0, null, targetHp: 10000);
+        BattleNativeAction final = matched ? action with { Power = (byte)(power + 18), StatusAttack = 254 } : action;
+        Assert.Equal(Resolve(equivalent, final), Resolve(selected, action));
+        Assert.Equal(matched, (selected.Combatants[1].NativeStatus0 & blind) != 0);
+        Assert.Equal(equivalent.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0, 3, 8, 2, 251, 9)]
+    [InlineData(0, 6, 8, 2, 251, 12)]
+    [InlineData(0, 6, 11, 2, 251, 11)]
+    [InlineData(0, 6, 8, 1, 253, 8)]
+    [InlineData(1, 6, 8, 2, 251, 8)]
+    public void TriggerWeaponPowerAppliesOnlyToTheSelectedNativeContact(int character, int weaponId, byte rawPower, short contacts, byte command, byte expected)
+    {
+        NativeBattleWeaponDamageRules rules = new(null, null, [new(new(0, 3), 251, 8, 9), new(new(0, 6), 251, 8, 12)]);
+        BattleSession session = WeaponContactSession(character, weaponId, 0, rules);
+        BattleSnapshot snapshot = session.Capture();
+        BattleCombatantDefinition original = snapshot.Definition.Combatants[0];
+        BattleDefinition definition = snapshot.Definition with
+        {
+            Combatants = [original with { NativeAttack = Action(10, 0) with { Power = rawPower }, NativePlayerStatRules = original.NativePlayerStatRules! with { CharacterRecord = original.NativePlayerStatRules!.CharacterRecord.SetItem(33, rawPower) } }, snapshot.Definition.Combatants[1]]
+        };
+        BattleSession restored = BattleSession.Restore(snapshot with { Definition = definition, NativeActionScratch = snapshot.NativeActionScratch! with { Action = 1, FinisherPendingE03 = false } });
+        BattleCombatant actor = restored.Combatants[0];
+        NativeBattleTriggerReceipt receipt = new(new BattlePartyActorModel(new(actor.Id)), 1, contacts, 20, 32);
+        var (prepared, timing) = ((BattleNativeAction, short))typeof(BattleSession).GetMethod("PrepareNativeTriggerHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [actor, restored.Combatants[1], (byte)1, receipt])!;
+        Assert.Equal((command, expected, (short)20), (prepared.Command, prepared.Power, timing));
+    }
+
+    private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401)
+    {
+        return new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeWeaponDamage = rules,
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Luck = 0, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, WeaponId = weapon, NativePlayerStatRules = Rules(0) with { CharacterId = character } },
+                new() { Id = "target", Name = "Target", MaximumHp = Math.Max(800, targetHp), CurrentHp = targetHp, NativeStatus0 = targetStatus, NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() }
             ]
         }, BattleAtbMode.Normal);
     }

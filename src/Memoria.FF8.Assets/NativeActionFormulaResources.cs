@@ -13,6 +13,12 @@ public static class NativeActionFormulaResources
     public const string PrimaryDamageLimitContract = "native-primary-damage-limit-v1";
     public const string DamageStagesContract = "native-battle-damage-stages-v1";
     public const string DamageStagesDirectory = "tables/damage-stages/";
+    public const string WeaponDamageContract = "native-weapon-damage-v1";
+    public const string WeaponDamageDirectory = "tables/weapon-damage/";
+
+    private static readonly ResourceKey PhysicalZombieMitigation = new("tables/native-weapon-damage/physical-zombie-mitigation");
+    private static readonly ResourceKey MagicBasePower = new("tables/native-weapon-damage/magic-base-power");
+    private static readonly ResourceKey TriggerPower = new("tables/native-weapon-damage/trigger-power");
 
     private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale }
 
@@ -28,6 +34,45 @@ public static class NativeActionFormulaResources
     private sealed record Entry([property: JsonRequired] byte AttackType, [property: JsonRequired] BattleActionDamageFormula Damage, [property: JsonRequired] BattleActionStatusOperation Statuses);
     private sealed record DamageLimitDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] int Maximum);
     private sealed record DamageStageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] DamageStage Stage, [property: JsonRequired] int Value, int? Multiplier);
+    private sealed record WeaponDamageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] NativeBattleWeaponDamageRules Rules);
+
+    public static ResourceKey ValidateWeaponDamage(byte[] bytes) => ReadWeaponDamage(bytes, authored: true) switch
+    {
+        { IgnorePhysicalZombieMitigation: not null } => PhysicalZombieMitigation,
+        { MagicBasePower: not null } => MagicBasePower,
+        _ => TriggerPower
+    };
+
+    public static byte[] ComposeWeaponDamage(IReadOnlyList<byte[]> contributions)
+    {
+        NativeBattleWeaponDamageRules rules = NativeBattleWeaponDamageRules.Compose(contributions.Select(bytes => ReadWeaponDamage(bytes, authored: true)).ToArray());
+        return JsonSerializer.SerializeToUtf8Bytes(new WeaponDamageDocument(1, rules), Json);
+    }
+
+    internal static NativeBattleWeaponDamageRules? ReadWeaponDamage(ResourceService resources)
+    {
+        NativeBattleWeaponDamageRules? Read(ResourceKey key) => resources.ReadOptionalEncoded(key) is { } bytes ? ReadWeaponDamage(bytes) : null;
+
+        NativeBattleWeaponSelector[]? bypass = Read(PhysicalZombieMitigation)?.IgnorePhysicalZombieMitigation;
+        NativeBattleWeaponMagicPowerRule[]? power = Read(MagicBasePower)?.MagicBasePower;
+        NativeBattleWeaponTriggerPowerRule[]? trigger = Read(TriggerPower)?.TriggerPower;
+        return bypass is null && power is null && trigger is null ? null : new(bypass, power, trigger);
+    }
+
+    private static NativeBattleWeaponDamageRules ReadWeaponDamage(byte[] bytes, bool authored = false)
+    {
+        WeaponDamageDocument? document = JsonSerializer.Deserialize<WeaponDamageDocument>(bytes, Json);
+        if (document is not { SchemaVersion: 1, Rules: { } rules } || new object?[] { rules.IgnorePhysicalZombieMitigation, rules.MagicBasePower, rules.TriggerPower }.Count(value => value is not null) != 1)
+        {
+            throw new InvalidDataException("A weapon damage document must select one supported formula stage.");
+        }
+        rules.Validate();
+        if (authored && (rules.IgnorePhysicalZombieMitigation?.Length > 32 || rules.MagicBasePower?.Length > 32 || rules.TriggerPower?.Length > 32))
+        {
+            throw new InvalidDataException("A weapon damage document permits up to 32 selectors.");
+        }
+        return rules;
+    }
 
     public static ResourceKey ValidateDamageStage(byte[] bytes) => DamageStageKey(ReadDamageStage(bytes).Stage);
 

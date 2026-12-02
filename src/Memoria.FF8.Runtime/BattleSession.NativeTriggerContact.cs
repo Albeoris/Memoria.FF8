@@ -14,6 +14,7 @@ public sealed partial class BattleSession
         nativeActionScratch = nativeActionScratch with { Command = command, DeferredEffectsE00 = deferred, FinisherPendingE03 = last && finisher ? false : nativeActionScratch.FinisherPendingE03 };
         BattleNativeAction weapon = actor.NativeAttack ?? throw new NotSupportedException("Native485160 requires the retained actor's weapon/junction metadata.");
         byte power = ordinary ? weapon.Power : actor.NativeLimit?.RenzokukenPower ?? actor.NativePlayerStatRules?.CharacterRecord[33] ?? throw new NotSupportedException("Native251 requires its character kernel power byte33.");
+        power = definition.NativeWeaponDamage?.TriggerPower?.FirstOrDefault(rule => rule.Matches(actor, command, power))?.ResultPower ?? power;
         BattleNativeAction native = weapon with { Command = command, AttackType = 10, Power = power, HitCount = 1, Critical = 0, DamagePresentation = sequence };
         if (!ordinary)
         {

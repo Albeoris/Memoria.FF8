@@ -19,7 +19,8 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
     };
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, BattleFatigueRule? Fatigue, BattleAutoRegenRule? AutoRegen, bool? PreserveCurseWhenIncapacitated,
-        BattleAtbTimingRule? Atb, BattleStatusDurationRule? StatusDuration, BattleSummonTimingRule? Summon, BattleWaitTimingRule? Wait, BattleAutoStatusRule[]? AutoStatuses);
+        BattleAtbTimingRule? Atb, BattleStatusDurationRule? StatusDuration, BattleSummonTimingRule? Summon, BattleWaitTimingRule? Wait, BattleAutoStatusRule[]? AutoStatuses,
+        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold);
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out BattleStatusTimingMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
@@ -37,6 +38,9 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         BattleStatusDurationRule? duration = null;
         BattleSummonTimingRule? summon = null;
         BattleWaitTimingRule? wait = null;
+        BattleInitialAtbRule? initialAtb = null;
+        BattleAutoBerserkRule? autoBerserk = null;
+        bool? inclusiveLowHp = null;
         Dictionary<uint, BattleAutoStatusRule> autoStatuses = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         HashSet<(string PackageId, string Rule)> declarations = [];
@@ -63,7 +67,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 }
                 byte[] source = file.ReadBytes();
                 Document? document = source.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(source, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 } })
+                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null })
                 {
                     throw new InvalidDataException("Battle status timing requires bounded schema version 1 rule definitions.");
                 }
@@ -72,6 +76,8 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 document.Atb?.Validate();
                 document.StatusDuration?.Validate();
                 document.Summon?.Validate();
+                document.InitialAtb?.Validate();
+                document.AutoBerserk?.Validate();
                 SelectRule(nameof(Document.Fatigue), document.Fatigue, ref fatigue);
                 SelectRule(nameof(Document.AutoRegen), document.AutoRegen, ref autoRegen);
                 SelectRule(nameof(Document.PreserveCurseWhenIncapacitated), document.PreserveCurseWhenIncapacitated, ref preserveCurse);
@@ -79,6 +85,9 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 SelectRule(nameof(Document.StatusDuration), document.StatusDuration, ref duration);
                 SelectRule(nameof(Document.Summon), document.Summon, ref summon);
                 SelectRule(nameof(Document.Wait), document.Wait, ref wait);
+                SelectRule(nameof(Document.InitialAtb), document.InitialAtb, ref initialAtb);
+                SelectRule(nameof(Document.AutoBerserk), document.AutoBerserk, ref autoBerserk);
+                SelectRule(nameof(Document.InclusiveLowHitPointThreshold), document.InclusiveLowHitPointThreshold, ref inclusiveLowHp);
                 if (document.AutoStatuses is { } entries)
                 {
                     if (entries.Length > 24 || entries.Any(status => status is null))
@@ -118,8 +127,8 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         }
 
         ImmutableArray<BattleAutoStatusRule> permanent = autoStatuses.Values.ToImmutableArray();
-        BattleStatusTimingPolicy? policy = fatigue is null && autoRegen is null && preserveCurse is not true && atb is null && duration is null && summon is null && wait is null && permanent.IsEmpty
-            ? null : new(fatigue, autoRegen, preserveCurse is true, atb, duration, summon, wait, permanent);
+        BattleStatusTimingPolicy? policy = fatigue is null && autoRegen is null && preserveCurse is not true && atb is null && duration is null && summon is null && wait is null && permanent.IsEmpty && initialAtb is null && autoBerserk is null && inclusiveLowHp is not true
+            ? null : new(fatigue, autoRegen, preserveCurse is true, atb, duration, summon, wait, permanent, initialAtb, autoBerserk, inclusiveLowHp is true);
         result = errors.Count == 0 ? new(policy, owners) : new(null, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         diagnostics = errors.AsReadOnly();
         return errors.Count == 0;

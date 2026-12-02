@@ -241,7 +241,7 @@ internal sealed partial class GameWorld
             });
         }
         NativeBattleRandomState random = NativeBattleRandomState.Initialize(nativeSeed);
-        InitializeNativePartyEntryGauges(combatants, ref random);
+        InitializeNativePartyEntryGauges(combatants, ref random, (restoredDefinition is null ? GameplayPolicy.StatusTimingPolicy : restoredDefinition.StatusTimingPolicy)?.InitialAtb);
         GameplayLevelRules levelRules = restoredDefinition?.LevelRules ?? session.State.LevelRules;
         int[] partyLevels = combatants.Select(actor => actor.Level).ToArray();
         // Native allocation can load a dormant scene slot or copy an existing actor. Retain all authored, donor and saved party model numbers as possibilities.
@@ -303,11 +303,13 @@ internal sealed partial class GameWorld
             StatusTimingPolicy = restoredDefinition is null ? GameplayPolicy.StatusTimingPolicy : restoredDefinition.StatusTimingPolicy,
             NativePrimaryDamageLimit = restoredDefinition is null ? BattleResources.NativePrimaryDamageLimit : restoredDefinition.NativePrimaryDamageLimit,
             NativeDamageStages = restoredDefinition is null ? BattleResources.NativeDamageStages : restoredDefinition.NativeDamageStages,
+            NativeWeaponDamage = restoredDefinition is null ? BattleResources.NativeWeaponDamage : restoredDefinition.NativeWeaponDamage,
             ChocoboWorldMode = session.State.GameplayPreferences.ChocoboWorldMode,
             ChocoboRewards = session.State.ChocoboRewards,
             LimitOncePerTurn = session.State.GameplayPreferences.LimitOncePerTurn,
             InvincibilityOncePerBattle = session.State.GameplayPreferences.InvincibilityOncePerBattle,
             GuardianForceOncePerBattle = restoredDefinition?.GuardianForceOncePerBattle ?? (modelOverrides as GameResourceHost)?.GuardianRules.OncePerBattle ?? false,
+            GuardianForceGrowth = restoredDefinition is null ? (modelOverrides as GameResourceHost)?.GuardianRules.GrowthBonus : restoredDefinition.GuardianForceGrowth,
             SelphieCardSlots = session.State.GameplayPreferences.SelphieCardSlots,
             DrawOncePerSpell = session.State.GameplayPreferences.DrawOncePerSpell,
             StrategicPhoenixRecovery = restoredDefinition?.StrategicPhoenixRecovery ?? StrategicAutoPlayPartyEnabled,
@@ -827,7 +829,14 @@ internal sealed partial class GameWorld
         int[] eligible = active.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && !debugVictory
             ? CaptureRewardEligibleGuardianForces(vitals, party, completed, active.Combatants.Where(actor => actor.IsPlayer && actor.Slot is not null).Select(actor => checked((byte)actor.MagicRecordId!.Value)).ToArray()) : [];
         BattleResult result = new(encounter, active.Outcome, party.ToArray(), items.ToArray(), defeated, eligible, debugVictory, debugVictory ? BattleRewardPolicy.DebugNoRewards : BattleRewardPolicy.NativeCombat, debugVictory ? [] : active.EnemyDefeats.ToArray()) { EnemySlotCount = completed.Definition.EnemySlotCount, NativeResult = debugVictory ? null : active.NativeResult, Tuning = completed.Definition.Tuning, ChocoboRewardsBefore = completed.Definition.ChocoboRewards, ChocoboRewardsAfter = completed.ChocoboRewards, NativeKnownMagicBefore = completed.Definition.NativeKnownMagic, NativeKnownMagicAfter = completed.NativeKnownMagic, NativeScannedModelsBefore = completed.Definition.NativeScannedModels, NativeScannedModelsAfter = completed.NativeScannedModels, NativeItemInventoryAfter = completed.NativeItemInventory!.ToArray(), GuardianForceCompatibilityChanges = CaptureGuardianForceCompatibilityChanges(completed, party), GuardianForceCounterChanges = active.GuardianForceCounterChanges, GuardianForceChanges = active.GuardianForces.Where(gf => gf.HitPoints != completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints).Select(gf => new BattleGuardianForceChange(gf.Id, completed.Definition.GuardianForces.Single(initial => initial.Id == gf.Id).HitPoints, gf.HitPoints)).ToArray(), ScriptedItems = debugVictory ? [] : active.ScriptedRewards.ToArray(), NativeRewardItems = debugVictory ? [] : active.NativeRewardItems.ToArray(), PersistentAiVariablesBefore = debugVictory ? null : completed.Definition.PersistentAiVariables?.ToArray(), PersistentAiVariablesAfter = debugVictory ? null : completed.PersistentAiVariables?.ToArray(), NativeScriptEffects = debugVictory ? new() : active.NativeScriptState, NativeGrowthChanges = CaptureNativeGrowthChanges(active, completed), NativeDeathCountChanges = CaptureNativeDeathCounts(active, completed), NativeCardChange = completed.NativeCards is { } cards && completed.Definition.NativeCards is { } beforeCards ? new(beforeCards.DeepCopy(), cards.DeepCopy()) : null, NativeCrtRandomBefore = completed.Definition.NativeCrtRandom, NativeCrtRandomAfter = completed.NativeCrtRandom, NativeGlobalRandomChange = active.NativeGlobalRandomChange };
-        result = result with { UsesOriginalEnemySlots = completed.Definition.UsesOriginalEnemySlots, AddedEnemySources = completed.Definition.AddedEnemySources, PartyOccupancyChanges = active.PartyOccupancyChanges };
+        result = result with
+        {
+            UsesOriginalEnemySlots = completed.Definition.UsesOriginalEnemySlots,
+            AddedEnemySources = completed.Definition.AddedEnemySources,
+            PartyOccupancyChanges = active.PartyOccupancyChanges,
+            GuardianForceGrowth = completed.Definition.GuardianForceGrowth,
+            SuppressGuardianSharedExperience = completed.Definition.GuardianForceGrowth?.SuppressesSharedExperience(completed.Definition.NativeSavedOptions) == true
+        };
         if (completed.Definition.NativeGil is { } gilBefore && completed.NativeGil is { } gilAfter && gilBefore != gilAfter)
         {
             result = result with { NativeGilChange = new(gilBefore, gilAfter) };

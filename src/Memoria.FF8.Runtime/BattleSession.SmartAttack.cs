@@ -268,7 +268,7 @@ public sealed partial class BattleSession
             {
                 damage *= 2;
             }
-            if ((saved & 0x40) != 0)
+            if (NativePhysicalZombieMitigation(actor, saved))
             {
                 damage >>= 1;
             }
@@ -288,7 +288,7 @@ public sealed partial class BattleSession
 
     private int ForecastMagicHit(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int magic, int spirit, uint statuses, byte roll)
     {
-        int damage = CalculateNativeMagicDamage(magic, native.AttackType == 22 ? 0 : spirit, native.Power, roll, !actor.IsPlayer);
+        int damage = CalculateNativeMagicDamage(magic, native.AttackType == 22 ? 0 : spirit, ResolveWeaponMagicPower(actor, native).Power, roll, !actor.IsPlayer);
         return ForecastMagicMitigation(target, native, damage, statuses);
     }
 

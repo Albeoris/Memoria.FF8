@@ -21,6 +21,6 @@ public sealed partial class BattleSession
             BattleStatId.Spirit => actor.Spirit,
             _ => throw new ArgumentOutOfRangeException(nameof(stat))
         };
-        return StatusStatRules.Apply(definition.StatusStatModifiers, stat, baseValue, saved, battle);
+        return StatusStatRules.Apply(definition.StatusStatModifiers, stat, baseValue, actor.ProjectBerserkForControl(saved), battle);
     }
 }

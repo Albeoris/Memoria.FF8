@@ -67,7 +67,8 @@ public sealed partial class BattleSession
     {
         uint current = battle ? NativeBattleStatusBits(recipient) : NativeSavedStatusBits(recipient);
         bool invincibility = battle && mask == InvincibilityStatus;
-        if ((current & mask) != 0 || BlocksAngelWingStatus(recipient, mask, battle) || invincibility && HasUsedInvincibility(recipient))
+        if ((current & mask) != 0 || !battle && mask == 0x20 && recipient.HasAutoBerserk
+            || BlocksAngelWingStatus(recipient, mask, battle) || invincibility && HasUsedInvincibility(recipient))
         {
             return false;
         }

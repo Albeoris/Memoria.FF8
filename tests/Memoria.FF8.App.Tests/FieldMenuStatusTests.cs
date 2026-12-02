@@ -9,6 +9,19 @@ namespace Memoria.FF8.App.Tests;
 public sealed class FieldMenuStatusTests
 {
     [Theory]
+    [InlineData(false, 24, true)]
+    [InlineData(false, 25, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, 24, true)]
+    [InlineData(true, 25, true)]
+    [InlineData(true, 26, false)]
+    public void FieldCriticalHitPointPresentationUsesTheSelectedThreshold(bool inclusive, int hitPoints, bool critical)
+    {
+        MenuCharacter member = new() { CurrentHp = hitPoints, MaximumHp = 101, InclusiveLowHitPointThreshold = inclusive };
+        Assert.Equal(critical, member.HasCriticalHitPoints);
+    }
+
+    [Theory]
     [InlineData("magic-target", 100, MenuPresentation.Vector)]
     [InlineData("magic-target", 150, MenuPresentation.Vector)]
     [InlineData("item-target", 100, MenuPresentation.Vector)]

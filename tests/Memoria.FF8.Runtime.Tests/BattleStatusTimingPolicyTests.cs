@@ -5,6 +5,33 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class BattleStatusTimingPolicyTests
 {
+    [Theory]
+    [InlineData(false, 24, 0x300, 0x300, true)]
+    [InlineData(false, 25, 0x200, 0x200, false)]
+    [InlineData(true, 24, 0x300, 0x300, true)]
+    [InlineData(true, 25, 0x300, 0x300, true)]
+    [InlineData(true, 26, 0x200, 0x200, false)]
+    [InlineData(true, 50, 0x200, 0x000, false)]
+    [InlineData(true, 51, 0x000, 0x000, false)]
+    public void LowHitPointsUseNativeCommitRecoveryAndDisplayBoundaries(bool inclusive, int hp, int commit, int recovery, bool critical)
+    {
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = inclusive ? new(InclusiveLowHitPointThreshold: true) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, CurrentHp = 100, MaximumHp = 101 }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        caster.CurrentHp = hp;
+        Assert.Equal(commit, caster.NativeStatus0 & 0x300);
+        Assert.Equal(critical, session.ReadVitalAppearance(caster.Id).Critical);
+        caster.SetRecoveredHitPoints(hp);
+        Assert.Equal(recovery, caster.NativeStatus0 & 0x300);
+        BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+        Assert.Equal(recovery, restored.Combatants[0].NativeStatus0 & 0x300);
+        Assert.Equal(hp, restored.Combatants[0].CurrentHp);
+    }
+
     [Fact]
     public void AuthoredFatigueUsesTheResolvedContactAndBelongsToTheAttacker()
     {
@@ -215,5 +242,83 @@ public sealed class BattleStatusTimingPolicyTests
         Assert.Equal(45, caster.NativeAtb!.Current);
         BattleSession restored = session.ForkForContinuation();
         Assert.Equal(caster.NativeAtb, restored.Combatants[0].NativeAtb);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 14)]
+    [InlineData(0, 34, 28)]
+    [InlineData(0, 84, 78)]
+    [InlineData(0, 85, 51)]
+    [InlineData(200, 127, 100)]
+    public void AssignedGuardianForceChangesThePreClampEntryRoll(int speed, byte random, int expectedPercent)
+    {
+        BattleInitialAtbRule rule = new(13, 48, 50, 28, 25);
+        Assert.True(rule.AppliesTo(2, [13]));
+        Assert.False(rule.AppliesTo(3, [13]));
+        Assert.False(rule.AppliesTo(2, [12]));
+        Assert.Equal(expectedPercent * (BattleSession.AtbMaximum / 100), BattleInitialAtb.Calculate(speed, random, rule));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0, 1)]
+    [InlineData(true, false, 2500, 1)]
+    [InlineData(true, true, 2500, 1)]
+    [InlineData(true, false, 2500, 2)]
+    public void AssignedGuardianForceRetainsQuarterGaugeAtAmbushAndRestore(bool assigned, bool knockedOut, int expectedPercentUnits, byte advantage)
+    {
+        BattleNativePlayerStatRules rules = BuildRules(0);
+        BattleNativeCharacterGrowth growth = new(0, [.. new byte[6]]);
+        int hp = rules.Project([], growth).MaximumHp;
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(InitialAtb: new(13, 48, 50, 28, 25)),
+            NativeEntry = new(advantage == 1 ? (byte)0x20 : (byte)0x40, 0),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativePlayerStatRules = rules, NativeGrowth = growth,
+                    EquipmentIds = assigned ? [13] : [], NativeStatus0 = knockedOut ? (ushort)1 : (ushort)0, CurrentHp = knockedOut ? 0 : hp, MaximumHp = hp,
+                    NativeStatusResistances = rules.ProjectStatusResistances([]).ToArray() },
+                new() { Id = "enemy", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.Normal);
+        Assert.Equal(advantage, session.NativeEntryAdvantage);
+        int expected = expectedPercentUnits * (BattleSession.AtbMaximum / 100) / 100;
+        Assert.Equal(expected, session.Combatants[0].Atb);
+        Assert.Equal(expected, DetachedExpandedAiFixture.Restore(session.Capture()).Combatants[0].Atb);
+    }
+
+    [Theory]
+    [InlineData(true, 0x0200u, (ushort)0x80, true)]
+    [InlineData(true, 0u, (ushort)0, false)]
+    [InlineData(false, 0x0200u, (ushort)0, false)]
+    public void AutoBerserkKeepsItsOwnMarkerAndUsesCompelledBehavior(bool enabled, uint passive, ushort marker, bool compelled)
+    {
+        BattleNativePlayerStatRules rules = BuildRules(passive);
+        BattleNativeCharacterGrowth growth = new(0, [.. new byte[6]]);
+        int hp = rules.Project([], growth).MaximumHp;
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(AutoBerserk: new(0x0200)) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativePlayerStatRules = rules, NativeGrowth = growth, MaximumHp = hp, CurrentHp = hp,
+                    NativeStatusResistances = rules.ProjectStatusResistances([]).ToArray() },
+                new() { Id = "enemy", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        Assert.Equal(marker, caster.NativeStatus0);
+        Assert.Equal(compelled, caster.IsBerserk);
+        Assert.Equal(compelled, (session.ReadStatusPresentation(caster.Id).Saved & 0x20) != 0);
+        Assert.Equal(0, caster.PersistentStatus);
+        bool applied = Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(session, "TryApplyNativeStatus", caster, 5, 0x20u, false, 0, 0, (byte)255, false));
+        Assert.Equal(!compelled, applied);
+        DetachedExpandedAiFixture.InvokeBattle(session, "RemoveNativeStatuses", caster, (ushort)0x20, 0u, true);
+        Assert.Equal(marker, caster.NativeStatus0);
+        BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+        Assert.Equal(compelled, restored.Combatants[0].IsBerserk);
+        Assert.Equal(marker, restored.Combatants[0].NativeStatus0);
     }
 }

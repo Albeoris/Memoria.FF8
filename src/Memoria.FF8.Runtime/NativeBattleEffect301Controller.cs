@@ -21,6 +21,10 @@ public static partial class NativeBattleEffect301Controller
         NativeBattleEffectParameters parameters = frame.Effect.Parameters ?? throw new NotSupportedException("Effect301 requires its actual parameters.");
         frame = frame with { State = frame.State.WriteDword(ArenaGlobal, CommonAddress).WriteDword(ParametersGlobal, 0x1D99A78) };
         frame = inputs.Execute(frame, new NativeBattleEffect301PartyVisibility(false));
+        if (resources.RestartParticleScriptOnEntry)
+        {
+            frame = frame with { State = frame.State.RestartScript(resources) };
+        }
         BattleModelOwner caster = parameters.Source;
         ushort casterFlags = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(inputs.ReadModelArena9C(frame, caster).Read(0, 2));
         frame = frame with { State = frame.State.WriteModel(CasterGlobal, caster, inputs.Aliases).WriteDword(SavedCasterFlagsGlobal, casterFlags) };

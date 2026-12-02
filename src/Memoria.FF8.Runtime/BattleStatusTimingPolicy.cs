@@ -69,6 +69,22 @@ public sealed record BattleAutoStatusRule([property: JsonRequired] uint PassiveM
     }
 }
 
+public sealed record BattleAutoBerserkRule([property: JsonRequired] uint PassiveMask)
+{
+    public void Validate()
+    {
+        if (!System.Numerics.BitOperations.IsPow2(PassiveMask) || PassiveMask > 0x800000u)
+        {
+            throw new InvalidDataException("Auto-Berserk requires one native equipped passive flag.");
+        }
+    }
+
+    internal bool Applies(BattleCombatant actor)
+    {
+        return actor.IsPlayer && ((actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0) & PassiveMask) != 0;
+    }
+}
+
 public sealed record BattleAtbTimingRule([property: JsonRequired] int GaugeSpeedBias, [property: JsonRequired] int ParticipantSpeedBias)
 {
     public void Validate()
@@ -145,13 +161,32 @@ public sealed record BattleWaitTimingRule(
     }
 }
 
-public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null, BattleAutoRegenRule? AutoRegen = null, bool PreserveCurseWhenIncapacitated = false,
-    BattleAtbTimingRule? Atb = null, BattleStatusDurationRule? StatusDuration = null, BattleSummonTimingRule? Summon = null, BattleWaitTimingRule? Wait = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleAutoStatusRule> AutoStatuses = default)
+public sealed record BattleInitialAtbRule([property: JsonRequired] int GuardianForce, [property: JsonRequired] int NegativePercentBonus,
+    [property: JsonRequired] int LowPercentThreshold, [property: JsonRequired] int LowPercentBonus, [property: JsonRequired] int DisadvantagedPercent)
 {
     public void Validate()
     {
-        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty)
+        if (GuardianForce is < 0 or > 15 || NegativePercentBonus is < 0 or > 100 || LowPercentThreshold is < 0 or > 100
+            || LowPercentBonus is < 0 or > 100 || DisadvantagedPercent is < 0 or > 100)
+        {
+            throw new InvalidDataException("An initial ATB rule requires a native Guardian Force and bounded gauge percentages.");
+        }
+    }
+
+    public bool AppliesTo(int? partySlot, IReadOnlyList<int> assignedGuardianForces)
+    {
+        return partySlot is >= 0 and < NativeBattleSlots.AllyCount && assignedGuardianForces.Contains(GuardianForce);
+    }
+}
+
+public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null, BattleAutoRegenRule? AutoRegen = null, bool PreserveCurseWhenIncapacitated = false,
+    BattleAtbTimingRule? Atb = null, BattleStatusDurationRule? StatusDuration = null, BattleSummonTimingRule? Summon = null, BattleWaitTimingRule? Wait = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleAutoStatusRule> AutoStatuses = default, BattleInitialAtbRule? InitialAtb = null,
+    BattleAutoBerserkRule? AutoBerserk = null, bool InclusiveLowHitPointThreshold = false)
+{
+    public void Validate()
+    {
+        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty && InitialAtb is null && AutoBerserk is null && !InclusiveLowHitPointThreshold)
         {
             throw new InvalidDataException("A battle status timing policy requires at least one rule.");
         }
@@ -160,6 +195,8 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
         Atb?.Validate();
         StatusDuration?.Validate();
         Summon?.Validate();
+        InitialAtb?.Validate();
+        AutoBerserk?.Validate();
         if (!AutoStatuses.IsDefault)
         {
             if (AutoStatuses.Length > 24 || AutoStatuses.Any(rule => rule is null) || AutoStatuses.Select(rule => rule.PassiveMask).Distinct().Count() != AutoStatuses.Length)

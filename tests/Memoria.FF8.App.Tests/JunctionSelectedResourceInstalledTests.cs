@@ -13,7 +13,7 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition);
     private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
@@ -59,6 +59,10 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
                     File.Copy(file, destination);
                 }
                 compatibilityCatalog = Path.GetFullPath(companion.Catalog, fixtureDirectory);
+            }
+            if (fixture.CheckAuthoredWeaponComposition)
+            {
+                AddIndependentWeaponRules(mods);
             }
             ModDirectories modLocations = new(mods, [], mods, mods);
             using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: temporary, watch: false, modLocations: modLocations, compatibilityCatalogDirectory: compatibilityCatalog);
@@ -147,6 +151,10 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             Assert.Equal(Hash(host.Resources.Read(new("main/init.out"))), assets.ReadNewGameCharacterVitals().InitOutSha256);
             using BattleAssets battle = new(gameDirectory!, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("battle/scene.out"))), battle.EncounterSourceHash);
+            if (fixture.CheckAuthoredWeaponComposition)
+            {
+                AssertComposedWeaponRules(battle);
+            }
             if (fixture.Companion is { } expected)
             {
                 Assert.Equal(expected.PrimaryDamageLimit, battle.NativePrimaryDamageLimit);
@@ -160,6 +168,10 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             }
             using WorldAssets world = new(gameDirectory!, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("world/wmsetus.obj"))), world.AllocationProgramSha256);
+            if (fixture.ReplayStoryBattle)
+            {
+                ExpandedHostedEffect301Tests.AssertStoryInitialization(gameDirectory!, host.Resources, repeat: true);
+            }
             if (fixture.Gameplay is { } gameplay)
             {
                 List<string> gameplayErrors = [];
@@ -189,6 +201,28 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         {
             Directory.Delete(temporary, true);
         }
+    }
+
+    private static void AddIndependentWeaponRules(string mods)
+    {
+        string package = Path.Combine(mods, "Memoria", "independent-weapon-rules");
+        string directory = Directory.CreateDirectory(Path.Combine(package, "tables", "weapon-damage")).FullName;
+        File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"independent-weapon-rules","package":"Test","name":"Authored weapon rules","description":{"en":"Independent weapon values."}}""");
+        File.WriteAllText(Path.Combine(directory, "magic.json"), """
+            {"schemaVersion":1,"rules":{"magicBasePower":[
+              {"equipped":{"character":2,"weapon":13},"element":8,"addPower":6},
+              {"equipped":{"character":5,"weapon":27},"command":4,"minimumPower":10,"addPower":1,"statusChance":253}
+            ]}}
+            """);
+    }
+
+    private static void AssertComposedWeaponRules(BattleAssets battle)
+    {
+        NativeBattleWeaponDamageRules rules = Assert.IsType<NativeBattleWeaponDamageRules>(battle.NativeWeaponDamage);
+        Assert.Equal(new NativeBattleWeaponSelector(1, 9), Assert.Single(rules.IgnorePhysicalZombieMitigation!));
+        Assert.Equal(new NativeBattleWeaponMagicPowerRule(new(2, 13), 6, Element: 8), Assert.Single(rules.MagicBasePower!, rule => rule.Equipped == new NativeBattleWeaponSelector(2, 13)));
+        Assert.Equal(new NativeBattleWeaponMagicPowerRule(new(5, 27), 18, Command: 4, MinimumPower: 10, StatusChance: 254), Assert.Single(rules.MagicBasePower!, rule => rule.Equipped == new NativeBattleWeaponSelector(5, 27)));
+        Assert.Equal(new byte[] { 9, 10, 11, 12 }, rules.TriggerPower!.Select(rule => rule.ResultPower));
     }
 
     private void AssertGameplayConsumers(GameAssets assets, LiveMenuCatalog menu, WorldAssets worldAssets, BattleAssets battleAssets, GameplayFixture fixture, int difficulty, string fixtureDirectory, string temporary, GameplayTuningPolicy policy)

@@ -30,7 +30,7 @@ internal sealed class VectorActiveTab : UiElement
     }
 }
 
-internal sealed class VectorText(string text, float fontSize, bool muted = false, UiAlignment horizontalAlignment = UiAlignment.Start) : UiElement
+internal sealed class VectorText(string text, float fontSize, bool muted = false, UiAlignment horizontalAlignment = UiAlignment.Start, UiColor? color = null) : UiElement
 {
     protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
     {
@@ -40,7 +40,7 @@ internal sealed class VectorText(string text, float fontSize, bool muted = false
             float width = Math.Min(Bounds.Width, canvas.MeasureText(text, fontSize, float.PositiveInfinity).Width);
             textBounds = new UiRect(Bounds.Right - width, Bounds.Y, width, Bounds.Height);
         }
-        canvas.Text(text, fontSize, textBounds, muted ? new UiColor(174, 202, 230) : theme.Foreground, UiAlignment.Center, UiTextFlow.SingleLine);
+        canvas.Text(text, fontSize, textBounds, color ?? (muted ? new UiColor(174, 202, 230) : theme.Foreground), UiAlignment.Center, UiTextFlow.SingleLine);
     }
 }
 

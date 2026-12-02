@@ -43,7 +43,10 @@ internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<strin
 
 internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features);
 
-internal sealed record InstalledCompatibility(CompatibilityRelease Release, CompatibilityManifest Manifest, NativeModDescriptor Descriptor, IReadOnlyDictionary<string, byte[]> Files);
+internal sealed record InstalledCompatibility(CompatibilityRelease Release, CompatibilityManifest Manifest, NativeModDescriptor Descriptor, IReadOnlyDictionary<string, byte[]> Files)
+{
+    public string? ReceiptRoot { get; init; }
+}
 
 internal static class CompatibilityPackages
 {
@@ -77,7 +80,9 @@ internal static class CompatibilityPackages
         DrawPointMods.Contract,
         NativeActionFormulaResources.Contract,
         NativeActionFormulaResources.PrimaryDamageLimitContract,
-        NativeActionFormulaResources.DamageStagesContract
+        NativeActionFormulaResources.DamageStagesContract,
+        NativeActionFormulaResources.WeaponDamageContract,
+        NativeBattleEffectScriptPolicies.Contract
     };
 
     internal static bool TryParentRange(string? text, out string minimum, out string maximum)
@@ -117,7 +122,7 @@ internal static class CompatibilityPackages
             && release.RequiredCapabilities.All(Capabilities.Contains);
     }
 
-    internal static IReadOnlyDictionary<string, JunctionHextSection> MatchSections(CompatibilityRelease release, ModPackage parent)
+    internal static IReadOnlyDictionary<string, JunctionHextSection> MatchSections(CompatibilityRelease release, ModPackage parent, bool includeConflictedEvidence = false)
     {
         if (parent.JunctionHextIndeterminateProfiles.Contains(release.TargetProfile))
         {
@@ -129,7 +134,7 @@ internal static class CompatibilityPackages
             .Select(owner => owner.Section)
             .ToHashSet<JunctionHextSection>(ReferenceEqualityComparer.Instance);
         JunctionHextSection[] sections = parent.JunctionHextDocuments.Where(document => document.IsComplete && document.TargetProfile == release.TargetProfile)
-            .SelectMany(document => document.Sections).Where(section => section.IsValid && !conflicts.Contains(section)).ToArray();
+            .SelectMany(document => document.Sections).Where(section => section.IsValid && (includeConflictedEvidence || !conflicts.Contains(section))).ToArray();
         Dictionary<string, JunctionHextSection> matches = new(StringComparer.Ordinal);
         foreach (CompatibilitySection requirement in release.Sections)
         {
@@ -225,7 +230,7 @@ internal static class CompatibilityPackages
 
     private static bool IsDecoderContract(string contract)
     {
-        return contract is AngelWingContract or DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract;
+        return contract is AngelWingContract or DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract;
     }
 
     internal static (string Path, byte[] Content) DecodeReviewed(string contract, JunctionHextSection source)
@@ -236,6 +241,8 @@ internal static class CompatibilityPackages
             DrawPointMods.Contract => DrawPointMods.DecodeReviewed(source),
             NativeActionFormulaResources.Contract => DecodeReviewedActionFormula(source),
             NativeActionFormulaResources.DamageStagesContract => DecodeReviewedDamageStage(source),
+            NativeActionFormulaResources.WeaponDamageContract => DecodeReviewedWeaponDamage(source),
+            NativeBattleEffectScriptPolicies.Contract => DecodeReviewedEffectScript(source),
             ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract => NativeTableMods.DecodeReviewed(contract, source),
             _ => throw new InvalidDataException($"Unsupported compatibility decoder '{contract}'.")
         };
@@ -257,6 +264,49 @@ internal static class CompatibilityPackages
             _ => throw new InvalidDataException("The selected executable section has no reviewed battle damage stage mapping.")
         };
         return (NativeActionFormulaResources.DamageStagesDirectory + filename, bytes);
+    }
+
+    private static (string Path, byte[] Content) DecodeReviewedWeaponDamage(JunctionHextSection source)
+    {
+        if (!source.IsValid || source.DirectiveFingerprint is not null)
+        {
+            throw new InvalidDataException("The weapon damage decoder requires a valid reviewed write section.");
+        }
+        (string filename, byte[] bytes) = source.WriteFingerprint switch
+        {
+            "7496bca5d3e296697dc54f50dd67f49c106c674f89873800ec315af184a5990e" => ("physical-zombie-mitigation.json", """{"schemaVersion":1,"rules":{"ignorePhysicalZombieMitigation":[{"character":1,"weapon":9}]}}"""u8.ToArray()),
+            "b60e36379c800049bfb39c6cff8016d88c448ce40c05c2567f622004f2cd176f" => ("trigger-power.json", """
+                {"schemaVersion":1,"rules":{"triggerPower":[
+                  {"equipped":{"character":0,"weapon":3},"command":251,"basePower":8,"resultPower":9},
+                  {"equipped":{"character":0,"weapon":4},"command":251,"basePower":8,"resultPower":10},
+                  {"equipped":{"character":0,"weapon":5},"command":251,"basePower":8,"resultPower":11},
+                  {"equipped":{"character":0,"weapon":6},"command":251,"basePower":8,"resultPower":12}
+                ]}}
+                """u8.ToArray()),
+            "ab9262f2622b100ee701b1eaccacf1e2aa60cb0bd64c1fdad48536f4582dd191" => ("magic-base-power.json", """
+                {"schemaVersion":1,"rules":{"magicBasePower":[
+                  {"equipped":{"character":3,"weapon":18},"exceptCommand":15,"requiresElement":true,"addPower":8},
+                  {"equipped":{"character":3,"weapon":18},"command":15,"element":1,"addPower":10},
+                  {"equipped":{"character":3,"weapon":18},"command":15,"element":4,"addPower":44},
+                  {"equipped":{"character":3,"weapon":18},"command":15,"element":16,"addPower":20},
+                  {"equipped":{"character":3,"weapon":18},"command":15,"element":64,"addPower":20},
+                  {"equipped":{"character":4,"weapon":23},"element":0,"minimumPower":10,"maximumPower":10,"addPower":2},
+                  {"equipped":{"character":4,"weapon":23},"element":0,"minimumPower":11,"addPower":12},
+                  {"equipped":{"character":5,"weapon":27},"command":4,"minimumPower":10,"addPower":18,"statusChance":254}
+                ]}}
+                """u8.ToArray()),
+            _ => throw new InvalidDataException("The selected executable section has no reviewed weapon damage mapping.")
+        };
+        return (NativeActionFormulaResources.WeaponDamageDirectory + filename, bytes);
+    }
+
+    private static (string Path, byte[] Content) DecodeReviewedEffectScript(JunctionHextSection source)
+    {
+        if (!source.IsValid || source.DirectiveFingerprint is not null || source.WriteFingerprint != "55b133ab1ad6030425b25fbe3a67c4ef3d8d7ae7170687bb58454dfb4d0a527a")
+        {
+            throw new InvalidDataException("The selected executable section has no reviewed particle script restart.");
+        }
+        return (NativeBattleEffectScriptPolicies.Directory + "301.json", """{"schemaVersion":1,"effect":301,"restartOnEntry":true}"""u8.ToArray());
     }
 
     private static (string Path, byte[] Content) DecodeReviewedActionFormula(JunctionHextSection source)

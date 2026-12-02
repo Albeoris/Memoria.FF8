@@ -28,7 +28,7 @@ public sealed partial class BattleSession
                     uint passive = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native enemy advantage requires the party's actual saved passive flags.");
                     if ((passive & 0x10000) == 0)
                     {
-                        actor.Atb = 0;
+                        actor.Atb = InitialDisadvantagedPartyGauge(actor);
                     }
                 }
                 else
@@ -45,6 +45,12 @@ public sealed partial class BattleSession
                 actor.NativeStatus1 |= 0x800000;
             }
         }
+    }
+
+    private int InitialDisadvantagedPartyGauge(BattleCombatant actor)
+    {
+        BattleInitialAtbRule? rule = definition.StatusTimingPolicy?.InitialAtb;
+        return rule?.AppliesTo(actor.NativeActorIndex, actor.EquipmentIds) == true ? rule.DisadvantagedPercent * (AtbMaximum / 100) : 0;
     }
 
     private void RestoreNativeEntry(BattleSnapshot snapshot)

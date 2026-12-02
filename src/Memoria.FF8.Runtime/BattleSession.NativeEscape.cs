@@ -84,7 +84,7 @@ public sealed partial class BattleSession
             if (advantage == 0)
             {
                 BattleCombatant[] enemies = CurrentEscapeEnemies.ToArray();
-                bool eligibleEnemy = enemies.Any(actor => (NativeSavedStatusBits(actor) & 0x25) == 0 && (NativeBattleStatusBits(actor) & 0x4001) == 0);
+                bool eligibleEnemy = enemies.Any(actor => (NativeSavedStatusBits(actor) & 5) == 0 && !actor.IsBerserk && (NativeBattleStatusBits(actor) & 0x4001) == 0);
                 if (eligibleEnemy)
                 {
                     information.AddRange(enemies.Where(actor => (NativeSavedStatusBits(actor) & 1) == 0).Select(actor => actor.SourceDefinition.NativeTemplate?.Information254 ?? actor.SourceDefinition.Information254 ?? throw new NotSupportedException("Native escape requires the enemy's original information BYTE254.")));

@@ -8,6 +8,6 @@ public sealed partial class BattleSession
     public BattleStatusPresentation ReadStatusPresentation(string actorId)
     {
         BattleCombatant actor = GetActor(actorId);
-        return new(NativeSavedStatusBits(actor), NativeBattleStatusBits(actor));
+        return new(actor.ProjectBerserkForControl(NativeSavedStatusBits(actor)), NativeBattleStatusBits(actor));
     }
 }

@@ -158,11 +158,12 @@ public static class NativeBattleRewardDistribution
         return new BattleLootOwners(nextEconomy, nextCards, granted.ToArray(), grantedCards.ToArray()) { Offers = offers.ToArray() };
     }
 
-    public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null)
+    public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null, GuardianForceGrowthRule? guardianGrowth = null, bool suppressGuardianSharedExperience = false)
     {
         newGamePlusRewards?.Validate();
         tuning ??= new();
         tuning.Validate();
+        guardianGrowth?.Validate();
         vitals.Validate();
         IReadOnlyList<byte> party = battleRows ?? vitals.CombatParty.Where(row => row != 255).ToArray();
         if (party.Count == 0)
@@ -242,7 +243,12 @@ public static class NativeBattleRewardDistribution
                     guardian.Remove(guardianId);
                     continue;
                 }
-                int subtotal = checked(guardian.GetValueOrDefault(guardianId) + shared / assigned.Length);
+                int share = suppressGuardianSharedExperience ? 0 : shared / assigned.Length;
+                if (guardianGrowth?.AppliesTo(vitals.GuardianForces[id]) == true)
+                {
+                    share = guardianGrowth.ScaleSharedExperience(share, nativeWidth: newGamePlusRewards is null);
+                }
+                int subtotal = checked(guardian.GetValueOrDefault(guardianId) + share);
                 guardian[guardianId] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
             }
         }

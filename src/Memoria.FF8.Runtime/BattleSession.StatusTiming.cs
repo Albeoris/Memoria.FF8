@@ -24,6 +24,10 @@ public sealed partial class BattleSession
                 }
             }
         }
+        if (definition.StatusTimingPolicy?.AutoBerserk?.Applies(actor) == true)
+        {
+            actor.NativeStatus0 |= BattleCombatant.AutoBerserkMarker;
+        }
     }
 
     private void ApplyActionFatigue(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction action, bool physical)

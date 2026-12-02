@@ -97,6 +97,62 @@ public static partial class OfficialModCatalog
         }
     }
 
+    internal static void RememberCompatibility(string cacheRoot, IEnumerable<CompatibilityRelease> accepted)
+    {
+        CompatibilityRelease[] releases = accepted.DistinctBy(release => release.Latest.Artifact.Sha256).ToArray();
+        if (releases.Length == 0)
+        {
+            return;
+        }
+        CompatibilityCatalogSnapshot offered = ReadCachedCompatibility(cacheRoot);
+        foreach (CompatibilityRelease release in releases)
+        {
+            if (!offered.Components.Any(candidate => CompatibilityPackages.SameRelease(candidate, release)))
+            {
+                continue;
+            }
+            string path = AcceptedCompatibilityPath(cacheRoot, release.Id, release.Latest.Artifact.Sha256);
+            try
+            {
+                ModPackageInstaller.EnsureNoLinks(path);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                if (!File.Exists(path))
+                {
+                    ModConfiguration.WriteAtomic(path, JsonSerializer.SerializeToUtf8Bytes(release, CompatibilityJson));
+                }
+            }
+            catch (Exception exception) when (ModPackageInstaller.IsCompatibilityStorageError(exception))
+            {
+            }
+        }
+    }
+
+    internal static CompatibilityRelease? ReadRememberedCompatibility(string cacheRoot, string id, string sha256)
+    {
+        string path = AcceptedCompatibilityPath(cacheRoot, id, sha256);
+        try
+        {
+            ModPackageInstaller.EnsureNoLinks(path);
+            using FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length > MaximumBytes)
+            {
+                return null;
+            }
+            CompatibilityRelease? release = JsonSerializer.Deserialize<CompatibilityRelease>(file, CompatibilityJson);
+            ValidateCompatibilityRelease(release);
+            return release!.Id == id && release.Latest.Artifact.Sha256.Equals(sha256, StringComparison.OrdinalIgnoreCase) ? release : null;
+        }
+        catch (Exception exception) when (ModPackageInstaller.IsCompatibilityStorageError(exception))
+        {
+            return null;
+        }
+    }
+
+    private static string AcceptedCompatibilityPath(string cacheRoot, string id, string sha256)
+    {
+        return Path.Combine(cacheRoot, "accepted-compatibility", id, sha256.ToLowerInvariant() + ".json");
+    }
+
     internal static async Task<CompatibilityCatalogSnapshot> RefreshCompatibilityAsync(string cacheRoot, HttpClient? client, bool force, CancellationToken token)
     {
         CompatibilityCatalogSnapshot saved = ReadCachedCompatibility(cacheRoot);

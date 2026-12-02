@@ -50,6 +50,6 @@ public sealed partial class BattleSession
     private static bool CanCover(BattleCombatant actor)
     {
         uint flags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0;
-        return (flags & 0x10) != 0 && (NativeSavedStatusBits(actor) & 0x25) == 0 && (NativeBattleStatusBits(actor) & 0x2004009) == 0;
+        return (flags & 0x10) != 0 && (NativeSavedStatusBits(actor) & 5) == 0 && !actor.IsBerserk && (NativeBattleStatusBits(actor) & 0x2004009) == 0;
     }
 }

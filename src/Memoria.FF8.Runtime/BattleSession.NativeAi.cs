@@ -76,7 +76,7 @@ public sealed partial class BattleSession
             return;
         }
         //4877F0 admits enemy stage2 using saved lowBYTE25, battle lowBYTE9 and actor flag4000.
-        if (!actor.IsActive || callback == 2 && ((NativeSavedStatusBits(actor) & 0x25) != 0 || (NativeBattleStatusBits(actor) & 9) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0))
+        if (!actor.IsActive || callback == 2 && ((NativeSavedStatusBits(actor) & 5) != 0 || actor.IsBerserk || (NativeBattleStatusBits(actor) & 9) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0))
         {
             ObserveDiagnosticCounterAi(actor, callback, BattleDiagnosticCounterCallbackPhase.AiRejected);
             return;

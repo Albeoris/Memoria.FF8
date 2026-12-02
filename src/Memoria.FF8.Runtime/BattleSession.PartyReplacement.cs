@@ -169,6 +169,7 @@ public sealed partial class BattleSession
         });
         initial.BindRosterSlot(actor.Slot, bindNative: actor.NativeActorIndex.HasValue);
         initial.LastNativeAction = new(0, null, null, null, null, 0);
+        InitializeTimedStatusRules(initial);
         BindBattleMagicOwner(initial);
         initial.ReprojectNativePlayerStatistics();
         RestoreNativeParticipant(actor, CaptureNativeParticipant(initial));
@@ -190,7 +191,9 @@ public sealed partial class BattleSession
         actor.Atb = 0;
         if ((NativeSavedStatusBits(actor) & 5) == 0)
         {
-            actor.Atb = actor.SourceDefinition.NativeStartsWithFullGauge ? AtbMaximum : BattleInitialAtb.Calculate(actor.NativeAtbSpeed, checked((byte)NextRandomByte()));
+            BattleInitialAtbRule? rule = definition.StatusTimingPolicy?.InitialAtb;
+            actor.Atb = actor.SourceDefinition.NativeStartsWithFullGauge ? AtbMaximum : BattleInitialAtb.Calculate(actor.NativeAtbSpeed, checked((byte)NextRandomByte()),
+                rule?.AppliesTo(actor.NativeActorIndex, actor.EquipmentIds) == true ? rule : null);
         }
         if (NativeAiDrawInventory(actor).Any(stock => stock.SpellId != 0))
         {

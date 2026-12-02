@@ -387,6 +387,18 @@ public sealed partial class MenuController
         return new UiLabel { Text = value, FontSize = fontSize * TextScale, TextFlow = flow, VerticalAlignment = flow == UiTextFlow.Wrap ? UiAlignment.Stretch : UiAlignment.Center };
     }
 
+    private static UiColor? HitPointColor(MenuCharacter? character)
+    {
+        return character?.HasCriticalHitPoints == true ? new UiColor(255, 255, 123) : null;
+    }
+
+    private UiLabel HitPointLabel(string value, float fontSize, MenuCharacter? character)
+    {
+        UiLabel label = Label(value, fontSize);
+        label.Color = HitPointColor(character);
+        return label;
+    }
+
     private UiImageSource? EntryImage(MenuEntry entry)
     {
         MenuAction? action = entry.Action;

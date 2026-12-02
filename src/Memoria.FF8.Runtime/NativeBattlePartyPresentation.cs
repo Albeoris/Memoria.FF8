@@ -158,7 +158,7 @@ public sealed partial class BattleSession
             displayedQ12 = guardianForceId is null ? row.DisplayedHitPointsQ12 : row.DisplayedGuardianForceHitPointsQ12 ?? throw new NotSupportedException("Native HUD lacks the actually started GF accumulator.");
         }
         bool knockedOut = (NativeSavedStatusBits(actor) & 1) != 0;
-        return new(knockedOut && displayedQ12 == 0, knockedOut && (displayedQ12 & unchecked((int)0xFFFFF000)) == 0, cached.HitPoints < (cached.MaximumHitPoints >> 2));
+        return new(knockedOut && displayedQ12 == 0, knockedOut && (displayedQ12 & unchecked((int)0xFFFFF000)) == 0, BattleCombatant.IsBelowHitPointThreshold(cached.HitPoints, cached.MaximumHitPoints >> 2, actor.InclusiveLowHitPointThreshold));
     }
 
     private void BeginNativePresentedGuardianForce(BattleCombatant actor, BattleGuardianForceVital gf)

@@ -51,6 +51,8 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RequireFieldMagicForSpell { get; init; }
+    [JsonIgnore]
+    public bool InclusiveLowHitPointThreshold { get; init; }
 
     public int ProjectJunctionQuantity(int quantity)
     {

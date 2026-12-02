@@ -1178,8 +1178,16 @@ internal sealed partial class LauncherWindow
         foreach (BehaviorModSetting setting in settings.Where(setting => setting.Parameter != "status/summary"))
         {
             string label = setting.LabelForLanguage(SelectedResourceLanguage);
+            string description = setting.DescriptionForLanguage(SelectedResourceLanguage);
+            if (setting.Control == "notice")
+            {
+                string text = label + "\n" + description;
+                rows.Children.Add(LauncherDescription(text));
+                details.Add(text);
+                continue;
+            }
             string? unavailable = runtime.GetBehaviorSettingLockReason(packageId, setting.Behavior, setting.Parameter);
-            string help = string.Join("\n", new[] { setting.DescriptionForLanguage(SelectedResourceLanguage), unavailable }.OfType<string>().Distinct());
+            string help = unavailable is not null && !description.Contains(unavailable, StringComparison.Ordinal) ? description + "\n" + unavailable : description;
             CheckBox option = new() { Content = label, IsChecked = setting.Value != 0, IsEnabled = LauncherModCommandsAvailable && unavailable is null };
             ToolTip.SetTip(option, help);
             option.IsCheckedChanged += async (_, _) =>

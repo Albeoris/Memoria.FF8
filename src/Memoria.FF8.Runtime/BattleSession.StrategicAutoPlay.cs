@@ -833,7 +833,7 @@ public sealed partial class BattleSession
         }
         if (!urgentOnly && fresh && native.Command == 24 && target.CurrentHp * 4L >= target.MaximumHp * 3L &&
             enemies.Count(enemy => enemy.IsActive && enemy.IsAlive && !enemy.Untargetable) >= 2 &&
-            (NativeSavedStatusBits(target) & 0x20) == 0)
+            !target.IsBerserk)
         {
             return target.MaximumHp * 0.15;
         }
@@ -928,7 +928,7 @@ public sealed partial class BattleSession
             {
                 3 => NativeBattleDamage.Cure(actor.Magic, native.Power, 128),
                 4 => 50 * native.Power,
-                5 or 6 => CalculateNativeMagicDamage(actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), native.Power, 128, false),
+                5 or 6 => CalculateNativeMagicDamage(actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), ResolveWeaponMagicPower(actor, native).Power, 128, false),
                 21 or 32 => target.MaximumHp * native.Power / 16,
                 25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
                 _ => 0
@@ -950,7 +950,7 @@ public sealed partial class BattleSession
                 8 when !BlocksPercentageDamage(target) => target.CurrentHp * native.Power / 16,
                 11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
                 20 when !BlocksPercentageDamage(target) => action.Level * target.MaximumHp / Math.Max(1, (native.PowerModifier ?? 0) - (native.LevelModifier ?? 0) + 100),
-                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => CalculateNativeMagicDamage(actor.Magic, spirit, native.Power, 128, false),
+                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => CalculateNativeMagicDamage(actor.Magic, spirit, ResolveWeaponMagicPower(actor, native).Power, 128, false),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,
                 29 => 1000 * (native.Power * action.Level / 1000 + 1),

@@ -196,6 +196,7 @@ public static class LiveMenuData
                         CurrentHp = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum : null,
                         HpDisplay = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{native.HitPoints.Minimum}..{native.HitPoints.Maximum}",
                         MaximumHp = vitals.GetMagicMaximumHitPoints(row),
+                        InclusiveLowHitPointThreshold = vitals.Definitions.InclusiveLowHitPointThreshold,
                         Experience = native.Experience <= int.MaxValue ? (int)native.Experience : null,
                         Weapon = catalog?.WeaponName(weapon) ?? Format("fallback.weapon.name", "Weapon {0}", weapon)
                     };

@@ -536,6 +536,10 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(diagnostics.Where(diagnostic => diagnostic.Code is "subscriber-failed" or "resource-rejected")).Concat(catalog.Diagnostics.Where(diagnostic => diagnostic.Code is "Junction.FieldGroupConflict" or "Junction.BattleTextureFallback" or "Junction.FieldModelFallback" or "Junction.DynamicFieldTextReference" or "Junction.MissingFieldColors" or "Memoria.FieldSceneViewConflict" || diagnostic.PackageId is { } id && rejected.Contains(id))).Distinct().ToArray());
                     updateOutcome = ModUpdateOutcome.Idle;
                     changedPackageIds.Clear();
+                    if (force)
+                    {
+                        ReconcileCompatibilityReceipts(catalog);
+                    }
                     return false;
                 }
                 if (!BattleDrawMods.TryPrepare(candidate, out BattleDrawMods battleDrawMods, out IReadOnlyList<ModDiagnostic> battleDrawErrors))
@@ -830,6 +834,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
             installedPackages = catalog.Packages;
             memoriaSettingsViews.Clear();
             committed = catalog;
+            ReconcileCompatibilityReceipts(committed);
             afterCommit = pendingPreparation?.AfterCommit;
             pending = null;
             pendingPreparation = null;

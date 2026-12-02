@@ -122,6 +122,11 @@ public sealed record NativeBattleEffect301State([property: JsonRequired] NativeB
 
     public const uint ScriptPointerAddress = 0x103DC9C;
 
+    internal NativeBattleEffect301State RestartScript(NativeBattleEffect301Resources resources)
+    {
+        return this with { ScriptCursor4 = ScriptCursor4.Write(0, resources.OriginalScriptCursor4.AsSpan()), ScriptSourcePending = false };
+    }
+
     public NativeBattleEffect301State BindSources(NativeBattleEffect301Resources resources)
     {
         if (ScriptSourcePending is null)

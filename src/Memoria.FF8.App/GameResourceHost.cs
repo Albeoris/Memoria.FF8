@@ -544,6 +544,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldMagicRequirementKey, "field-magic-requirement-v1", catalog.Generation, "Native field spell Magic requirement", [1])).ToArray();
         }
+        if (gameplayPolicy.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.InclusiveLowHitPointThresholdKey, "inclusive-low-hp-threshold-v1", catalog.Generation, "Native inclusive low HP threshold", [1])).ToArray();
+        }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)

@@ -103,6 +103,29 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
             Assert.DoesNotContain("option" + intrinsic, package.Manifest.Options.Keys);
         }
         AssertMetadataRefresh(recognized.First(pair => pair.Behavior != JunctionBehavior.InstantManualSkip).Bytes);
+        AssertIntrinsicSelectionDoesNotParticipateInAnUncheckedOverlap(recognized.Single(pair => pair.Behavior == JunctionBehavior.InstantManualSkip).Bytes);
+    }
+
+    private void AssertIntrinsicSelectionDoesNotParticipateInAnUncheckedOverlap(byte[] intrinsic)
+    {
+        const string folder = "intrinsic-conflict/";
+        const string selected = "Selection1/hext/ff8/en_nv/selected.txt";
+        using MemoryStream source = new(intrinsic);
+        JunctionHextDocument document = JunctionHext.Read(source, "intrinsic.hext");
+        uint address = 0x400000 + document.Sections.SelectMany(section => section.Writes).First().Rva;
+        Write(folder + "mod.xml", Manifest(2));
+        Write(folder + "Selection0/hext/ff8/en_nv/intrinsic.hext", intrinsic);
+        Write(folder + selected, System.Text.Encoding.UTF8.GetBytes($"# Selected fixture write\n{address:X} = AA\n"));
+        string packageRoot = Path.Combine(root, folder);
+
+        JunctionModPackage uncheckedIntrinsic = JunctionModImporter.Open(packageRoot, new Dictionary<string, int> { ["option0"] = 0, ["option1"] = 1 });
+        Assert.Equal(JunctionBehavior.InstantManualSkip, Assert.Single(uncheckedIntrinsic.Manifest.Behaviors));
+        Assert.DoesNotContain("option0", uncheckedIntrinsic.Manifest.Options.Keys);
+        Assert.Equal(selected, Assert.Single(uncheckedIntrinsic.HextDocuments).SourcePath);
+        Assert.Empty(uncheckedIntrinsic.HextAnalysis.Conflicts);
+        JunctionModPackage checkedIntrinsic = JunctionModImporter.Open(packageRoot, new Dictionary<string, int> { ["option0"] = 1, ["option1"] = 1 });
+        Assert.Equal(JunctionBehavior.InstantManualSkip, Assert.Single(checkedIntrinsic.Manifest.Behaviors));
+        Assert.Contains(checkedIntrinsic.HextAnalysis.Conflicts, conflict => conflict.First.Document.SourcePath == selected || conflict.Second.Document.SourcePath == selected);
     }
 
     private void AssertMetadataRefresh(byte[] payload)

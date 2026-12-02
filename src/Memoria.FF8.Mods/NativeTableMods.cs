@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,7 +10,7 @@ using Memoria.FF8.Runtime;
 namespace Memoria.FF8.Mods;
 
 /// <summary>Imports bounded native data through logical resources shared by both game editions.</summary>
-public static class NativeTableMods
+public static partial class NativeTableMods
 {
     private const int ScanEntries = 160;
     private const int ScanDirectoryLength = ScanEntries * sizeof(ushort);
@@ -67,6 +67,14 @@ public static class NativeTableMods
         if (path.StartsWith(NativeActionFormulaResources.DamageStagesDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             return NativeActionFormulaResources.DamageStagesContract;
+        }
+        if (path.StartsWith(NativeBattleEffectScriptPolicies.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeBattleEffectScriptPolicies.Contract;
+        }
+        if (path.StartsWith(NativeActionFormulaResources.WeaponDamageDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeActionFormulaResources.WeaponDamageContract;
         }
         return path.ToLowerInvariant() switch
         {
@@ -215,6 +223,8 @@ public static class NativeTableMods
     public static bool TryBuildResources(ModCatalogSnapshot catalog, ResourceService selected, out IReadOnlyList<EncodedResource> resources, out IReadOnlyList<string> packageIds, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
         HashSet<ResourceKey> keys = [];
+        Dictionary<ResourceKey, List<TableContribution>> tables = [];
+        Dictionary<ResourceKey, List<(ModFile File, byte[] Bytes)>> weaponDamage = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         List<EncodedResource> result = [];
         List<ModDiagnostic> failures = [];
@@ -222,7 +232,7 @@ public static class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -246,33 +256,62 @@ public static class NativeTableMods
                 {
                     throw new InvalidDataException("The native table document exceeds its size limit.");
                 }
-                bool imported = file.CompatibilityDescriptor is not null && file.RelativePath.Contains("/" + DecodedDirectory, StringComparison.Ordinal);
-                (ResourceKey Key, byte[] Bytes)[] prepared = contract switch
+                if (contract == NativeActionFormulaResources.WeaponDamageContract)
                 {
-                    CompatibilityPackages.ScanTextContract => [(NativeTableResources.ScanText, imported ? BuildScan(selected, JsonSerializer.Deserialize<ScanDocument>(input, Json))
-                        : BuildAuthoredScan(selected, JsonSerializer.Deserialize<AuthoredScan>(input, Json)))],
-                    CompatibilityPackages.TripleTriadDefinitionsContract => [(NativeTableResources.CardDefinitions, BuildCards(selected,
-                        imported ? JsonSerializer.Deserialize<CardDocument>(input, Json) : ReadAuthoredCards(JsonSerializer.Deserialize<AuthoredCardValues>(input, Json))))],
-                    CompatibilityPackages.TripleTriadTextContract => imported ? BuildCardText(selected, JsonSerializer.Deserialize<CardTextDocument>(input, Json))
-                        : BuildAuthoredCardText(selected, JsonSerializer.Deserialize<AuthoredCardText>(input, Json)),
-                    NativeActionFormulaResources.Contract => [(NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input))],
-                    NativeActionFormulaResources.PrimaryDamageLimitContract => [(NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input))],
-                    NativeActionFormulaResources.DamageStagesContract => [(NativeActionFormulaResources.ValidateDamageStage(input), input)],
-                    _ => [(NativeTableResources.Salary, BuildSalary(selected, imported ? JsonSerializer.Deserialize<SalaryDocument>(input, Json)
-                        : ReadAuthoredSalary(JsonSerializer.Deserialize<AuthoredSalary>(input, Json))))]
-                };
-                if (!prepared.Any(item => keys.Contains(item.Key)))
-                {
-                    foreach ((ResourceKey key, byte[] bytes) in prepared)
+                    ResourceKey key = NativeActionFormulaResources.ValidateWeaponDamage(input);
+                    if (!weaponDamage.TryGetValue(key, out List<(ModFile File, byte[] Bytes)>? contributions))
                     {
-                        keys.Add(key);
-                        result.Add(new(key, contract, catalog.Generation, $"{file.PackageId}:{file.RelativePath}", bytes));
+                        weaponDamage.Add(key, contributions = []);
                     }
+                    contributions.Add((file, input));
+                    continue;
+                }
+                bool imported = file.CompatibilityDescriptor is not null && file.RelativePath.Contains("/" + DecodedDirectory, StringComparison.Ordinal);
+                if (TryPrepareTable(selected, file, contract, input, imported, tables))
+                {
+                    continue;
+                }
+                (ResourceKey Key, byte[] Bytes) prepared = contract switch
+                {
+                    NativeActionFormulaResources.Contract => (NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input)),
+                    NativeActionFormulaResources.PrimaryDamageLimitContract => (NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input)),
+                    NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
+                    _ => (NativeBattleEffectScriptPolicies.Validate(input), input)
+                };
+                if (keys.Add(prepared.Key))
+                {
+                    result.Add(new(prepared.Key, contract, catalog.Generation, $"{file.PackageId}:{file.RelativePath}", prepared.Bytes));
                     owners.Add(file.PackageId);
                 }
             }
             catch (Exception exception) when (exception is JsonException or IOException or InvalidDataException or NotSupportedException or ArgumentException or OverflowException)
             {
+                failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
+            }
+        }
+        foreach (var (key, contributions) in weaponDamage)
+        {
+            try
+            {
+                byte[] bytes = NativeActionFormulaResources.ComposeWeaponDamage(contributions.Select(item => item.Bytes).ToArray());
+                result.Add(new(key, NativeActionFormulaResources.WeaponDamageContract, catalog.Generation, string.Join(";", contributions.Select(item => $"{item.File.PackageId}:{item.File.RelativePath}")), bytes));
+                owners.UnionWith(contributions.Select(item => item.File.PackageId));
+            }
+            catch (InvalidDataException exception)
+            {
+                ModFile file = contributions[0].File;
+                failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
+            }
+        }
+        foreach (var (key, contributions) in tables)
+        {
+            try
+            {
+                result.Add(ComposeTable(key, contributions, selected, catalog.Generation, owners));
+            }
+            catch (Exception exception) when (exception is IOException or InvalidDataException or NotSupportedException or ArgumentException or OverflowException)
+            {
+                ModFile file = contributions[0].File;
                 failures.Add(new("Memoria.InvalidNativeTable", exception.Message, file.PackageId, file.RelativePath));
             }
         }
@@ -366,7 +405,7 @@ public static class NativeTableMods
         return bytes;
     }
 
-    private static (ResourceKey Key, byte[] Bytes)[] BuildCardText(ResourceService selected, CardTextDocument? document)
+    private static byte[] BuildImportedCardNames(ResourceService selected, CardTextDocument? document)
     {
         const int header = 2 + TripleTriadCatalog.CardCount * 2;
         if (document is not { SchemaVersion: 1, NameChanges.Length: <= 256, Descriptions.Length: NativeTableResources.IndexedCardDescriptions }
@@ -403,7 +442,7 @@ public static class NativeTableMods
             }
             names[change.BankOffset] = change.Value;
         }
-        return [(NativeTableResources.CardNames, names), (NativeTableResources.CardDescriptions, JsonSerializer.SerializeToUtf8Bytes(document.Descriptions, Json))];
+        return names;
     }
 
     private static CardDocument ReadAuthoredCards(AuthoredCardValues? document)
@@ -439,92 +478,6 @@ public static class NativeTableMods
             throw new InvalidDataException("A salary amount must be a nonnegative multiple of ten Gil within the native range.");
         }
         return new(1, document.Salaries.Select(salary => new SalaryChange(salary.Rank, (byte)(salary.Gil / 10), (byte)((salary.Gil / 10) >> 8))).ToArray());
-    }
-
-    private static byte[] BuildAuthoredScan(ResourceService selected, AuthoredScan? document)
-    {
-        if (document is not { SchemaVersion: 1, Descriptions.Length: > 0 })
-        {
-            throw new InvalidDataException("A Scan text document requires schema version 1 and at least one description.");
-        }
-        Dictionary<int, byte[]> authored = ReadIndexedText(selected, document.Descriptions, ScanEntries);
-        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(selected);
-        byte[] kernel = selected.Read(new ResourceKey("main/kernel.bin"));
-        byte[]? editionBank = selected.Source.Edition == GameDataEdition.Remastered ? selected.Read(NativeTableResources.ScanText) : null;
-        NativeBattleScanTextResources original = NativeBattleScanTextResourcesReader.Read(memory, kernel, editionBank);
-        ushort[] offsets = new ushort[ScanEntries];
-        using MemoryStream data = new();
-        for (int id = 0; id < offsets.Length; id++)
-        {
-            offsets[id] = checked((ushort)data.Position);
-            if (authored.TryGetValue(id, out byte[]? bytes))
-            {
-                data.Write(bytes);
-            }
-            else
-            {
-                ReadOnlySpan<byte> originalRow = original.DescriptionBytes.AsSpan()[original.DescriptionOffsets[id]..];
-                data.Write(originalRow[..originalRow.IndexOf((byte)0)]);
-            }
-            data.WriteByte(0);
-        }
-        return BuildScan(selected, new(1, offsets, data.ToArray()));
-    }
-
-    private static (ResourceKey Key, byte[] Bytes)[] BuildAuthoredCardText(ResourceService selected, AuthoredCardText? document)
-    {
-        if (document is not { SchemaVersion: 1 } || (document.Names?.Length ?? 0) + (document.Descriptions?.Length ?? 0) == 0)
-        {
-            throw new InvalidDataException("Card text requires schema version 1 and at least one name or description.");
-        }
-        Dictionary<int, byte[]> names = ReadIndexedText(selected, document.Names ?? [], TripleTriadCatalog.CardCount);
-        Dictionary<int, byte[]> descriptions = ReadIndexedText(selected, document.Descriptions ?? [], NativeTableResources.IndexedCardDescriptions);
-        List<(ResourceKey Key, byte[] Bytes)> changes = [];
-        if (names.Count > 0)
-        {
-            byte[] baseline = NativeTableResources.ReadCardNames(selected);
-            int header = 2 + TripleTriadCatalog.CardCount * sizeof(ushort);
-            if (baseline.Length < header || BinaryPrimitives.ReadUInt16LittleEndian(baseline) != TripleTriadCatalog.CardCount)
-            {
-                throw new InvalidDataException("The selected native card name directory is malformed.");
-            }
-            using MemoryStream bank = new();
-            bank.SetLength(header);
-            bank.Position = header;
-            ushort[] offsets = new ushort[TripleTriadCatalog.CardCount];
-            for (int id = 0; id < offsets.Length; id++)
-            {
-                offsets[id] = checked((ushort)bank.Position);
-                if (names.TryGetValue(id, out byte[]? replacement))
-                {
-                    bank.Write(replacement);
-                }
-                else
-                {
-                    int start = BinaryPrimitives.ReadUInt16LittleEndian(baseline.AsSpan(2 + id * sizeof(ushort)));
-                    int end = start >= header && start < baseline.Length ? Array.IndexOf(baseline, (byte)0, start) : -1;
-                    if (end < 0)
-                    {
-                        throw new InvalidDataException($"The selected resource has no bounded card {id} name.");
-                    }
-                    bank.Write(baseline.AsSpan(start, end - start));
-                }
-                bank.WriteByte(0);
-            }
-            byte[] nameBank = bank.ToArray();
-            BinaryPrimitives.WriteUInt16LittleEndian(nameBank, TripleTriadCatalog.CardCount);
-            for (int id = 0; id < offsets.Length; id++)
-            {
-                BinaryPrimitives.WriteUInt16LittleEndian(nameBank.AsSpan(2 + id * sizeof(ushort)), offsets[id]);
-            }
-            changes.Add((NativeTableResources.CardNames, nameBank));
-        }
-        if (descriptions.Count > 0)
-        {
-            byte[]?[] rows = Enumerable.Range(0, NativeTableResources.IndexedCardDescriptions).Select(id => descriptions.GetValueOrDefault(id)).ToArray();
-            changes.Add((NativeTableResources.CardDescriptions, JsonSerializer.SerializeToUtf8Bytes(rows, Json)));
-        }
-        return changes.ToArray();
     }
 
     private static Dictionary<int, byte[]> ReadIndexedText(ResourceService selected, IndexedText[] rows, int count)

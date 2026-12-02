@@ -158,7 +158,7 @@ public sealed partial class MenuController
         Place(heading, VectorLabel(member.Name, 19), 0);
         Place(heading, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.lv", "Lv  {0}", Number(member.Level)), 15, true), 0, 1);
         Place(identity, heading, 0);
-        Place(identity, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", SystemText("ui.vectorpartycard.caption.hp", "HP   "), Hp(member)), 16), 1);
+        Place(identity, VectorLabel(FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", SystemText("ui.vectorpartycard.caption.hp", "HP   "), Hp(member)), 16, color: HitPointColor(member)), 1);
         Place(identity, new UiProgressBar { Min = 0, Max = Math.Max(1, member.MaximumHp ?? 1), Value = member.CurrentHp ?? 0 }, 2);
         Place(content, identity, 0, 1);
         return VectorSelectablePartyCard(member, VectorPanel(null, content, 4));
@@ -178,7 +178,7 @@ public sealed partial class MenuController
         Place(name, VectorLabel(member is null ? "" : FormatSystemText("ui.vectorpartycard.caption.lv", "Lv  {0}", Number(member.Level)), levelSize, true), 1);
         Place(content, name, 0, 1);
         var hp = VectorRows([0, progressRow], [1], progressGap);
-        Place(hp, VectorLabel(member is null ? "" : FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", (compact ? "" : SystemText("ui.vectorpartycard.caption.hp", "HP   ")), Hp(member)), hpSize), 0);
+        Place(hp, VectorLabel(member is null ? "" : FormatSystemText("ui.vectorpartycard.caption.hp.template", "{0}{1}", (compact ? "" : SystemText("ui.vectorpartycard.caption.hp", "HP   ")), Hp(member)), hpSize, color: HitPointColor(member)), 0);
         Place(hp, new UiProgressBar { Min = 0, Max = Math.Max(1, member?.MaximumHp ?? 1), Value = member?.CurrentHp ?? 0, Height = compact ? 4 : 7, VerticalAlignment = UiAlignment.Start }, 1);
         if (compact)
         {
@@ -299,7 +299,7 @@ public sealed partial class MenuController
         Place(content, identity, 1);
         Place(content, VectorLabel(FormatSystemText("ui.vectorcharactersummary.caption.lv.template", "Lv   {0}", Number(Character?.Level)), 22, true), 2);
         var hp = VectorRows([0, 7], [1], 1);
-        Place(hp, VectorLabel(FormatSystemText("ui.vectorcharactersummary.caption.hp.template", "HP   {0}", (Character is null ? "--" : Hp(Character))), 21), 0);
+        Place(hp, VectorLabel(FormatSystemText("ui.vectorcharactersummary.caption.hp.template", "HP   {0}", (Character is null ? "--" : Hp(Character))), 21, color: HitPointColor(Character)), 0);
         Place(hp, new UiProgressBar { Min = 0, Max = Math.Max(1, Character?.MaximumHp ?? 1), Value = Character?.CurrentHp ?? 0, Height = 7 }, 1);
         Place(content, hp, 3);
         Place(content, new VectorReadouts([(SystemText("ui.vectorcharactersummary.caption.current.exp", "Current EXP"), Number(Character?.Experience)), (SystemText("ui.vectorcharactersummary.caption.next.level", "Next level"), Number(Character?.NextLevelExperience))], 14), 4);
@@ -367,7 +367,7 @@ public sealed partial class MenuController
         return grid;
     }
 
-    private UiElement VectorLabel(string text, float size, bool muted = false) => new VectorText(text, size * TextScale, muted);
+    private UiElement VectorLabel(string text, float size, bool muted = false, UiColor? color = null) => new VectorText(text, size * TextScale, muted, color: color);
 
     private static UiPanel VectorPanel(string? caption, UiElement content, float inset)
     {
