@@ -205,6 +205,20 @@ public sealed class StrategicEmergencyCureTests
         Assert.False(battle.Escape.Held);
     }
 
+    [Fact]
+    public void CompelledActionsDoNotPreventAnOtherwiseEligibleWorldEscapeParticipant()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 1);
+        BattleCombatant caster = Actor(battle, "caster");
+        SetStatus(caster, 0x20, 0x1000);
+        SetStatus(Actor(battle, "target"), 4, 0);
+        SetStatus(Actor(battle, "other"), 0, 8);
+        Assert.True(battle.CanParticipateInEscape(caster));
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: true);
+        Assert.False(input.StrategicEmergencyCure);
+        Assert.True(battle.Escape.Held);
+    }
+
     private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;

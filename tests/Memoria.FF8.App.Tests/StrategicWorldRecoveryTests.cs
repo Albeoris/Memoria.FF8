@@ -1,6 +1,7 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -45,5 +46,77 @@ public sealed class StrategicWorldRecoveryTests
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
         Assert.Equal(original.World!.Frame, session.State.World!.Frame);
         Assert.Equal(original.CrtRandom, session.State.CrtRandom);
+    }
+
+    [Fact]
+    public void TheOptionalWorldEncounterSettlesThroughNativeInput()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicWorldRecoveryTests.2");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(SceneKind.WorldMap, original.Scene);
+        Assert.Null(original.PendingBattleEncounter);
+        Assert.Null(original.Battle);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-world-encounter");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, readSceneMods: () => resources.SceneMods, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        world.ReadStrategicAutoPlayPartyEnabled = () => true;
+        world.EnsureField();
+        for (int preparation = 0; preparation < 8; preparation++)
+        {
+            Assert.True(world.PrepareStrategicAutoPlayParty(seedScan: false, saved.StrategicCombatActions));
+            if (!world.TryApplyStrategicFieldRecovery())
+            {
+                break;
+            }
+        }
+        Assert.True(world.Apply(new(PlayerActionKind.Wait, Frames: 24)).Accepted);
+        WorldAutoPlayTarget target = Assert.Single(world.DiscoverAutoPlayWorldTargets(), entry => entry.Id == "world-entry:545:29");
+        Assert.Equal(PlayerTriggerKind.Battle, world.ExecuteAutoPlayWorldTarget(target).Action.Trigger.Kind);
+        RandomEncounterRequest request = Assert.IsType<RandomEncounterRequest>(session.State.RandomEncounters?.Pending);
+        Assert.Equal(SceneKind.WorldMap, request.Scene);
+        Assert.Equal(719, request.Formation);
+        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: saved.StrategicBattleAtbMode!.Value, NativeSeed: checked((byte)saved.Seed)));
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        BattleEncounterOccurrence owner = Assert.IsType<BattleEncounterOccurrence>(session.State.PendingBattleEncounter);
+        Assert.Equal(request.Frame, owner.SourceFrame);
+        Assert.Equal(request.SourceHash, owner.SourceHash);
+        Assert.Equal(request.Frame, session.State.SavedWorld!.FootReturn!.SourceWorldFrame);
+        HashSet<int> usedActions = saved.StrategicCombatActions!;
+        TimeSpan elapsed = PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value;
+        List<string> observations = [];
+        string? status = null;
+        string? action = null;
+        for (int step = 0; step < 30000 && battle.Outcome == BattleOutcome.Active; step++)
+        {
+            usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
+            BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions, allowSoloPetrifyWithdrawal: true, allowGroupEmergencyWithdrawal: true);
+            if (input.Kind != BattleInputKind.Tick)
+            {
+                world.ApplyBattleInput(input);
+            }
+            battle.AdvanceNativeGraphicsPresentation(elapsed);
+            world.SynchronizeBattlePresentation();
+            string ailments = string.Join(",", battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => $"{actor.Id}:{actor.CurrentHp}:{actor.NativeStatus0:X}/{actor.NativeStatus1:X}:{actor.CanAct}"));
+            if (ailments != status)
+            {
+                status = ailments;
+                observations.Add($"{battle.Frame} {status} escape={battle.Escape.Held}/{battle.Escape.HeldFrames}");
+            }
+            string native = battle.ActiveAction is { } active ? $"{active.ActorId}:{active.NativeAction?.Name}:{active.NativeAction?.Statuses0:X}/{active.NativeAction?.Statuses1:X}" : "";
+            if (native != action && native != "")
+            {
+                action = native;
+                observations.Add($"{battle.Frame} action {native}");
+            }
+        }
+        Assert.True(battle.Outcome == BattleOutcome.Escaped && battle.Escape.Completed && battle.NativeResult == 2, string.Join("\n", observations.TakeLast(25)));
     }
 }

@@ -54,7 +54,7 @@ public sealed partial class BattleSession
     private bool TryWithdrawFromStrategicEmergency(BattleCombatant[] available, BattleCombatant[] sources, uint pendingCures, bool allowSoloPetrify, bool allowGroupEmergency)
     {
         bool withdraw = false;
-        if (!EscapeDisabled && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput && available.Any(CanParticipateInEscape))
+        if (!EscapeDisabled && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput && HasEscapeParticipant)
         {
             bool memberDisabling = allies.Any(actor => HasEmergencyStatus(actor) && !available.Contains(actor));
             if (allowGroupEmergency && pendingCures == 0 && memberDisabling)
