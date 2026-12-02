@@ -730,7 +730,8 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
+                world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
             }
@@ -2297,6 +2298,14 @@ internal sealed partial class AutoPlayController : IDisposable
             getWorld().ReadAutoPlayFieldProgramHash(576) == CastleHatchProgram && session.EventMemory.Read(373, 1).Values is [int castleKeys] && (castleKeys & 16) != 0)
         {
             // NG-083: The native broken hatch's affirmative result opens the cellar.
+            authoredSelection = 2;
+        }
+        if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && session.State.FieldId == 583 &&
+            dialogue is { ObjectId: 9, ScriptId: 70, Operation: 647, MessageId: 9, FirstChoice: 2 } &&
+            getWorld().ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram && session.EventMemory.Read(334, 1).Values is [int released] &&
+            (released & (byte)NativeCommandSeal.Draw) != 0)
+        {
+            // NG-083: The selected partial-seal prompt accepts the first native row.
             authoredSelection = 2;
         }
         if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && WantsCastleResurrection(getWorld(), VisitKey()))

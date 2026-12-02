@@ -12,10 +12,15 @@ internal enum CastleArmoryPreparation
     CellarPrepared
 }
 
+internal sealed record CastleRecoveryVisit(byte ReleasedSeals, bool ReturnedInside);
+
 internal sealed partial class AutoPlayRunState
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public CastleArmoryPreparation ArmoryPreparation { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CastleRecoveryVisit? CastleRecovery { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -27,6 +32,10 @@ internal sealed partial class AutoPlayController
     private const string CastleWaterwayProgram = "8C2D75150B17335615938780463B93A7E02FE0694F17D9B5A98C1173DD80D8E5";
     private const string CastleHatchProgram = "08C15AD31A9AF547E9D319D64CB9DA0CCB1A8510B03196B6A495625657304745";
     private const string CastleCellarProgram = "3762F6EAF60F20885AA582BC0B57CE6D45411A754A5F607057D7D6CC1302756D";
+    private const string CastleFinalDoorProgram = "E47DC7E648A8E46A1ED75734F8361CB3A8CA9936007EEBC3F63C7B30D5321B52";
+    private const byte CastleChandelierFallen = 16;
+    private const byte CastleCellarGuardianCleared = 8;
+    private const byte CastleArmoryGuardianCleared = 32;
     private bool KeepsCellarLoadout => run.ArmoryPreparation is CastleArmoryPreparation.SeekingCellarPreparation or CastleArmoryPreparation.CellarPrepared &&
         session.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 8) == 0;
 
@@ -64,6 +73,23 @@ internal sealed partial class AutoPlayController
         }
         bool needsPreparation = world.HasStrategicCastlePreparationStock();
         NativeCommandSeal seals = session.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None;
+        if (world.ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram &&
+            world.Events.EventMemory.Read(334, 1).Values is [int released])
+        {
+            run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)released), world.Events.FieldId, world.Events.Scene.PreviousFieldWord84,
+                needsPreparation && world.HasStrategicCastlePartyKnockouts());
+            if (world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { ReturnedInside: false })
+            {
+                world.PrepareStrategicCastleRetreat();
+                return CastleRecoveryExit(world, available);
+            }
+            if (world.Events.FieldId is >= 556 and <= 595 && run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
+                (released & (byte)NativeCommandSeal.Draw) != 0 && !seals.HasFlag(NativeCommandSeal.Draw) &&
+                world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram)
+            {
+                return CastleFinalPassage(world, available);
+            }
+        }
         const NativeCommandSeal earlySeals = NativeCommandSeal.Magic | NativeCommandSeal.Item;
         if (world.Events.FieldId is >= 556 and <= 595 && (seals & earlySeals) == earlySeals &&
             world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram && world.ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram)
@@ -81,14 +107,12 @@ internal sealed partial class AutoPlayController
         int keys = world.Events.EventMemory.Read(373, 1).RequireExact();
         bool hasArmoryKey = (keys & CastleArmoryKey) != 0;
         run.ArmoryPreparation = AdvanceArmoryPreparation(run.ArmoryPreparation, field, world.Events.Scene.PreviousFieldWord84, hasArmoryKey, needsPreparation);
-        bool chandelierFalls = world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
-            world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
-        bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
-            world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
-        if (field == 560 && run.ArmoryPreparation == CastleArmoryPreparation.Completed && (keys & 20) == 20 &&
+        bool chandelierFalls = CastleChandelierCanFall(world);
+        const byte preparationKeys = CastleArmoryKey | CastleChandelierFallen;
+        if (field == 560 && run.ArmoryPreparation == CastleArmoryPreparation.Completed && (keys & preparationKeys) == preparationKeys &&
             session.InputConfiguration?.CommandRestrictions == byte.MaxValue &&
             world.Events.EventMemory.Read(374, 1).Values is [int doorsOpen] && (doorsOpen & CastleArmoryDoor) != 0 &&
-            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & (8 | 32)) == 0 &&
+            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & (CastleCellarGuardianCleared | CastleArmoryGuardianCleared)) == 0 &&
             world.CanPrepareStrategicCellarLoadout() && world.ReadAutoPlayFieldProgramHash(576) == CastleHatchProgram &&
             world.ReadAutoPlayFieldProgramHash(592) == CastleCellarProgram)
         {
@@ -101,9 +125,7 @@ internal sealed partial class AutoPlayController
         }
         if (run.ArmoryPreparation is CastleArmoryPreparation.ReturningToBridge or CastleArmoryPreparation.SeekingCellarPreparation)
         {
-            return field == 569
-                ? new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available)
-                : GatewayToward(569);
+            return CastleRecoveryExit(world, available);
         }
         if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
             world.Events.EventMemory.Read(372, 1).Values is [int cleared] && (cleared & 8) == 0)
@@ -112,7 +134,7 @@ internal sealed partial class AutoPlayController
             {
                 576 => new[] { "576:line-action:8", "576:line:8" }.FirstOrDefault(available),
                 592 => available("592:push:6") ? "592:push:6" : null,
-                _ => GatewayToward(576)
+                _ => CastleGatewayToward(world, 576, available)
             };
         }
         if (!hasArmoryKey)
@@ -125,7 +147,7 @@ internal sealed partial class AutoPlayController
             {
                 return available("561:talk:7") ? "561:talk:7" : null;
             }
-            return GatewayToward(561);
+            return CastleGatewayToward(world, 561, available);
         }
         if (field == 560)
         {
@@ -135,18 +157,57 @@ internal sealed partial class AutoPlayController
         {
             return new[] { "568:line-action:9", "568:line:9" }.FirstOrDefault(available);
         }
-        return GatewayToward(560);
+        return CastleGatewayToward(world, 560, available);
+    }
 
-        string? GatewayToward(int destination)
+    private string? CastleRecoveryExit(GameWorld world, Func<string, bool> available)
+    {
+        if (world.Events.FieldId == 569)
         {
-            return world.FindAutoPlayGatewayToward(destination, 556, 595, available, (arrival, exit) =>
-                run.ContactInterruptions.Where(item => item.Source.FieldId == arrival.DestinationField &&
-                    item.Source.Story == 4050 && item.Source.Target.CoverageId == exit &&
-                    item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
-                    item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
-                    .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
-                chandelierFalls ? [(577, 576)] : [], (source, gateway) => !waterwayClosed || source != 589 || gateway.DestinationField != 590);
+            return new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available);
         }
+        return CastleGatewayToward(world, 569, available);
+    }
+
+    private string? CastleFinalPassage(GameWorld world, Func<string, bool> available)
+    {
+        // NG-083: The southern descent reaches the final readiness question even with seals remaining.
+        return world.Events.FieldId switch
+        {
+            566 => new[] { "566:line:6", "566:line-action:8", "566:line:8" }.FirstOrDefault(available),
+            583 => new[] { "583:line:9", "583:line-action:9" }.FirstOrDefault(available),
+            _ => CastleGatewayToward(world, 566, available)
+        };
+    }
+
+    private string? CastleGatewayToward(GameWorld world, int destination, Func<string, bool> available)
+    {
+        bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
+            world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
+        return world.FindAutoPlayGatewayToward(destination, 556, 595, available,
+            (arrival, exit) => run.ContactInterruptions.Where(item => item.Source.FieldId == arrival.DestinationField &&
+                item.Source.Story == 4050 && item.Source.Target.CoverageId == exit &&
+                item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
+                item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
+                .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
+            CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) => !waterwayClosed || source != 589 || gateway.DestinationField != 590);
+    }
+
+    private static bool CastleChandelierCanFall(GameWorld world) =>
+        world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
+        world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
+
+    internal static CastleRecoveryVisit? AdvanceCastleRecovery(CastleRecoveryVisit? previous, byte releasedSeals, int field, int? previousField, bool needsRecovery)
+    {
+        if (previous is { ReturnedInside: false })
+        {
+            return field == 569 && previousField == 596 ? previous with { ReturnedInside = true } : previous;
+        }
+        if (field is >= 556 and <= 595 && needsRecovery && releasedSeals != 0 && previous?.ReleasedSeals != releasedSeals)
+        {
+            return new(releasedSeals, false);
+        }
+        return previous;
     }
 
     internal static CastleArmoryPreparation AdvanceArmoryPreparation(CastleArmoryPreparation phase, int field, int? previousField, bool hasKey, bool needsPreparation)

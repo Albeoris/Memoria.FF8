@@ -15,6 +15,63 @@ internal sealed partial class GameWorld
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
+    internal bool HasStrategicCastlePartyKnockouts()
+    {
+        return session.State.CharacterVitals is { } vitals && vitals.GetBattlePartyRows(EffectiveBattleAllyCount)
+            .Count(row => vitals.Records[row] is { HitPoints.IsZero: true } actor && (actor.Status & 1) != 0) >= 2;
+    }
+
+    internal void PrepareStrategicCastleRetreat()
+    {
+        if (session.State.CharacterVitals is not { } vitals || !HasStrategicCastlePartyKnockouts() ||
+            vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Where(row => vitals.Records[row] is { HitPoints.IsPositive: true, Status: var status } &&
+                (status & 5) == 0).ToArray() is not [byte survivor])
+        {
+            return;
+        }
+        NativeCharacterVitals prepared = vitals;
+        if (!prepared.JunctionMagicSlotAvailable(survivor, 2))
+        {
+            int guardian = Enumerable.Range(0, prepared.GuardianForces.Length)
+                .Where(id => (prepared.GuardianForces[id].Flags & 1) != 0 && prepared.GuardianForces[id].HasLearnedAbility(3))
+                .OrderByDescending(id => prepared.GuardianForces[id].HasLearnedAbility(46))
+                .ThenByDescending(id => prepared.GuardianForces[id].HasLearnedAbility(45))
+                .FirstOrDefault(-1);
+            if (guardian < 0)
+            {
+                return;
+            }
+            int owner = Array.FindIndex(prepared.Records, record => (record.Junction.GuardianForces & (1 << guardian)) != 0);
+            prepared = owner < 0 ? prepared.ToggleGuardianForceJunction(survivor, guardian) : prepared.ReassignGuardianForceJunction(survivor, guardian, owner);
+        }
+        BattleNativePlayerStatRules rules = BattleResources.ReadPlayerNativeStatRules(prepared, survivor);
+        int current = prepared.Records[survivor].Junction.MagicJunctions[2];
+        int spell = prepared.GetMagicInventory(survivor)
+            .Where(stock => stock.Count > 0 && MagicJunctionPolicy.CanAccess(prepared, survivor, stock.SpellId) &&
+                (stock.SpellId == current || !NativeCharacterVitals.IsMagicJunctioned(prepared.Records[survivor], stock.SpellId)))
+            .OrderByDescending(stock => rules.MagicRecords[stock.SpellId][25] * stock.Count)
+            .Select(stock => (int)stock.SpellId).FirstOrDefault(current);
+        if (spell != current)
+        {
+            prepared = MagicJunctionPolicy.Assign(prepared, survivor, 2, spell);
+        }
+        IReadOnlySet<int> learned = prepared.JunctionLearnedAbilities(survivor);
+        uint abilities = prepared.Records[survivor].Junction.Abilities;
+        int[] slots = Enumerable.Range(0, prepared.JunctionAbilitySlots(survivor)).ToArray();
+        int AbilityAt(int slot) => (byte)(abilities >> (slot * 8));
+        int best = learned.Where(ability => ability >= 39 && ability - 39 < rules.PassiveRecords.Length && rules.PassiveRecords[ability - 39][5] == 2)
+            .OrderByDescending(ability => rules.PassiveRecords[ability - 39][6]).FirstOrDefault();
+        if (best != 0 && !slots.Any(slot => AbilityAt(slot) == best))
+        {
+            int slot = slots.OrderByDescending(index => AbilityAt(index) == 0).ThenByDescending(index => AbilityAt(index) is >= 42 and <= 44).First();
+            prepared = prepared.SetJunctionAbility(survivor, slot, best, command: false);
+        }
+        if (!ReferenceEquals(prepared, vitals))
+        {
+            session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
+        }
+    }
+
     internal bool HasStrategicCastlePreparationStock()
     {
         if (session.State.CharacterVitals is not { } vitals)
