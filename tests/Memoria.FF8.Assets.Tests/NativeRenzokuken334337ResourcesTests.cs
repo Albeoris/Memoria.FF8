@@ -8,8 +8,18 @@ public sealed class NativeRenzokuken334337ResourcesTests
     [InlineData(334, 6, false)]
     [InlineData(335, 4, true)]
     [InlineData(336, 6, true)]
-    [InlineData(337, 6, false)]
     public void OriginalResourcesRetainTheirDistinctSpritesMeshesAndOffsetOwners(int effect, int meshes, bool staticOffsets)
+    {
+        VerifyResources(effect, meshes, staticOffsets);
+    }
+
+    [Fact]
+    public void OriginalSorceress337RetainsItsMeshesAndSharedModuleSprite()
+    {
+        VerifyResources(337, 6, false);
+    }
+
+    private static void VerifyResources(int effect, int meshes, bool staticOffsets)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleRenzokuken160Resources resources = game.ReadNativeRenzokuken334337Resources((ushort)effect);
