@@ -54,6 +54,33 @@ public sealed class NativeBattleHostedPreparedPresentationTests
     }
 
     [Fact]
+    public void ModelReloadPublishesThePaletteAfterNativeLoadCompletes()
+    {
+        var (owner, child, graphics) = Fixture();
+        BattleModelRoster roster = graphics.ActorModels.Roster;
+        NativeBattleGraphicsModel value = graphics.ActorModels.Get(Enemy);
+        NativeBattleModelTextureBinding retired = value.BodyTextureSlots!;
+        const byte modelId = 77;
+        value = value with { ModelId4 = modelId, EffectCounter97 = 1 };
+        graphics = graphics with { ActorModels = graphics.ActorModels.Set(Enemy, value) };
+        Set(child, nameof(BattlePresentationProcess.NativeGraphics), graphics);
+
+        Publish(child, owner.CaptureModelLifecycleServices(roster));
+
+        Assert.DoesNotContain(child.PreparedPresentation!.Actors, actor => actor.Id == "enemy-4");
+        Assert.Same(retired, graphics.ActorModels.Get(Enemy).BodyTextureSlots);
+        Assert.Contains(child.PreparedPresentation.Actors, actor => actor.Id == "ally-3");
+
+        NativeBattleModelTextureBinding incoming = retired with { PaletteRows = retired.PaletteRows.SetItem(3, 5) };
+        graphics = graphics with { ActorModels = graphics.ActorModels.Set(Enemy, value with { BodyTextureSlots = incoming, EffectCounter97 = 2 }) };
+        Set(child, nameof(BattlePresentationProcess.NativeGraphics), graphics);
+
+        Publish(child, owner.CaptureModelLifecycleServices(roster));
+
+        Assert.Same(incoming, Assert.Single(child.PreparedPresentation!.Actors, actor => actor.Id == "enemy-4").BodyTextures);
+    }
+
+    [Fact]
     public void Arrival_opacity_capture_matches_completed_frame_and_retained_scene_replay()
     {
         var (owner, child, graphics) = Fixture();
@@ -178,6 +205,8 @@ public sealed class NativeBattleHostedPreparedPresentationTests
         }) with { Callback = 11, PrimitiveFrame = NativeBattlePrimitiveFrame.Clear() };
         BattlePresentationProcess child = NativeBattleHostedTestFixture.SeedProcess(owner, graphics);
         child.RestoreEncounterArrivals([]);
+        FieldInfo effects = typeof(BattlePresentationProcess).GetField("concurrentEffects", PrivateInstance)!;
+        effects.SetValue(child, effects.FieldType.GetField("Empty", BindingFlags.Public | BindingFlags.Static)!.GetValue(null));
         NativeBattleHostedTestFixture.SetProperty(child, nameof(BattlePresentationProcess.NativeStage), NativeBattleStageState.FromColdProcess() with { ResourceStageId = 22 });
         NativeBattleHostedTestFixture.SetProperty(child, nameof(BattlePresentationProcess.NativeEffectMemory), NativeBattleEffectMemory.FromColdProcess() with { PrimitiveProcess = NativeBattlePrimitiveProcess.FromColdProcess().Initialize500400() });
         return (owner, child, graphics);

@@ -27,7 +27,8 @@ public sealed partial class BattlePresentationProcess
         ImmutableArray<NativeBattlePreparedActor>.Builder actors = ImmutableArray.CreateBuilder<NativeBattlePreparedActor>();
         foreach (BattleModelEntry<BattleModelOwner> entry in graphics.ActorModels.Entries)
         {
-            if (entry.Owner is not (BattlePartyActorModel or BattleEnemyActorModel) || entry.State.BodyTextureSlots is not { } body)
+            // 502670 retains the original slot's material fields while the incoming actor's body and linked loads run.
+            if (entry.Owner is not (BattlePartyActorModel or BattleEnemyActorModel) || entry.State.EffectCounter97 == 1 || entry.State.BodyTextureSlots is not { } body)
             {
                 continue;
             }
