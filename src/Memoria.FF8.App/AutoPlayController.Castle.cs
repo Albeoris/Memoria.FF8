@@ -110,6 +110,21 @@ internal sealed partial class AutoPlayController
                 _ => null
             };
         }
+        if (WantsCastleGallery(world) && world.Events.EventMemory.Read(334, 1).Values is [int gallerySeals])
+        {
+            run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)gallerySeals), field, world.Events.Scene.PreviousFieldWord84,
+                needsRecovery: false, needsFinalReserves: field == 583 && world.HasStrategicFinalReserveDeficit());
+            if (run.CastleRecovery is { ReturnedInside: false })
+            {
+                if (field != 596)
+                {
+                    world.PrepareStrategicCastleRetreat();
+                    return CastleRecoveryExit(world, available);
+                }
+                return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available);
+            }
+            return CastleGalleryPassage(world, available);
+        }
         if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
             run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
             world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)

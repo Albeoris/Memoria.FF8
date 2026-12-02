@@ -243,15 +243,15 @@ internal sealed partial class AutoPlayController : IDisposable
         {
             throw new InvalidOperationException("Automatic exploration from a standalone snapshot requires a live game.");
         }
-        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."));
+        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."), preserveStrategicStock: true);
     }
 
-    private void StartRun(GameState initial, string status)
+    private void StartRun(GameState initial, string status, bool preserveStrategicStock = false)
     {
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
         bool? policy = StrategicCombat ? true : requestedBattlePolicy ?? run.FullBattlePlaythroughOverride;
-        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat, ForwardOnlyDialogue = ForwardOnlyDialogue };
+        run = new() { FullBattlePlaythroughOverride = policy, StrategicCombat = StrategicCombat, ForwardOnlyDialogue = ForwardOnlyDialogue, StrategicScanSeeded = StrategicCombat && preserveStrategicStock };
         ConfigureStrategicBattlePacing(run);
         if (policy is bool fullCombat)
         {
@@ -2350,7 +2350,11 @@ internal sealed partial class AutoPlayController : IDisposable
             // NG-083: The second native row leaves the castle for the unsealed exterior.
             authoredSelection = 2;
         }
-        if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && WantsCastleResurrection(getWorld(), VisitKey()))
+        if (session.State.Scene == SceneKind.Field && CastleGalleryChoice(getWorld(), dialogue) is int gallerySelection)
+        {
+            authoredSelection = gallerySelection;
+        }
+        if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && (WantsCastleResurrection(getWorld(), VisitKey()) || WantsCastleGallery(getWorld())))
         {
             GameWorld world = getWorld();
             authoredSelection ??= AutoPlayTraversalPolicy.CastleResurrectionTransitChoice(key, world.ReadAutoPlayFieldProgramHash(572), world.ReadAutoPlayFieldProgramHash(session.State.FieldId));

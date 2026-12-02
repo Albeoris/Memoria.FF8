@@ -9,6 +9,19 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class StrategicCastleRetreatTests
 {
+    [Theory]
+    [InlineData(1261, 2, 0)]
+    [InlineData(1467, 0, 1)]
+    [InlineData(1682, 1, 2)]
+    public void CastleGalleryAnswersFollowTheActualInspectedTitleOrder(int operation, int first, int reordered)
+    {
+        DialogueState prompt = new(0, 7, "", 0, 0, FirstChoice: 0, LastChoice: 2, ObjectId: 4, ScriptId: 17, Operation: operation);
+        Assert.Equal(first, AutoPlayController.CastleGalleryTitleChoice(prompt, [4, 6, 8]));
+        Assert.Equal(reordered, AutoPlayController.CastleGalleryTitleChoice(prompt, [8, 4, 6]));
+        Assert.Null(AutoPlayController.CastleGalleryTitleChoice(prompt with { ScriptId = 18 }, [4, 6, 8]));
+        Assert.Null(AutoPlayController.CastleGalleryTitleChoice(prompt, [4, 6, 8, 9]));
+    }
+
     [Fact]
     public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
     {

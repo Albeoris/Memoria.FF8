@@ -17,6 +17,8 @@ internal sealed partial class RecreateGame
                 break;
             case "start":
             case "start-before-battle":
+            case "start-snapshot":
+            case "start-snapshot-before-battle":
             case "load":
             case "load-before-battle":
                 StartRenderedAutoPlay(request);
@@ -35,7 +37,7 @@ internal sealed partial class RecreateGame
                 }
                 break;
             default:
-                throw new ArgumentException("Rendered autoplay controls are status, start, start-before-battle, load, load-before-battle and stop.");
+                throw new ArgumentException("Unknown rendered autoplay control.");
         }
 
         GameState state = session.State;
@@ -109,12 +111,18 @@ internal sealed partial class RecreateGame
         }
 
         bool resume = request.Name!.StartsWith("load", StringComparison.OrdinalIgnoreCase);
+        bool snapshot = request.Name.StartsWith("start-snapshot", StringComparison.OrdinalIgnoreCase);
         bool stopBeforeBattle = request.Name.EndsWith("-before-battle", StringComparison.OrdinalIgnoreCase);
         if (request.Selection is int requestedFormation && (!stopBeforeBattle || requestedFormation is < 0 or > ushort.MaxValue))
         {
             throw new ArgumentException("A formation selector requires a valid native ID and a stop-before-battle command.");
         }
         string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
+        GameState? initial = snapshot ? AutoPlayCheckpointStore.Load(Path.GetFullPath(request.Path ?? throw new ArgumentException("Starting from a snapshot requires a standalone save."))) : null;
+        if (initial is not null)
+        {
+            RestorePlayerState(initial);
+        }
         string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
         autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
         {
@@ -133,7 +141,11 @@ internal sealed partial class RecreateGame
         gameMenus!.Close();
         try
         {
-            if (manifest is null)
+            if (initial is not null)
+            {
+                autoPlay.StartFromCurrentState();
+            }
+            else if (manifest is null)
             {
                 autoPlay.Start();
             }
