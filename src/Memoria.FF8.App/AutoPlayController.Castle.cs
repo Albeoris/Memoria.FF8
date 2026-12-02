@@ -28,6 +28,8 @@ internal sealed partial class AutoPlayRunState
     public bool CastleWardTrainingComplete { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardLoadoutPrepared { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastleSphinxAttackPrepared { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -168,6 +170,15 @@ internal sealed partial class AutoPlayController
         }
         if (run.CastleWardTrainingComplete)
         {
+            if (run.CastleWardLoadoutPrepared && !run.CastleSphinxAttackPrepared && KeepsCastleWardLoadout && field == 570 &&
+                session.State.Scene == SceneKind.Field && world.Events.CanOpenFieldMenu && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram)
+            {
+                if (world.TryPrepareStrategicSphinxAttack())
+                {
+                    return true;
+                }
+                run.CastleSphinxAttackPrepared = true;
+            }
             if (run.CastleWardTraining || run.CastleWardLoadoutPrepared || !KeepsCastleWardLoadout || field != 596 ||
                 session.State.Scene != SceneKind.Field || !world.Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
             {

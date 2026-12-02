@@ -5,6 +5,77 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal bool TryPrepareStrategicSphinxAttack()
+    {
+        if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals ||
+            !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]) ||
+            !vitals.GuardianForces[3].HasLearnedAbility(16) || !vitals.GuardianForces[6].HasLearnedAbility(13))
+        {
+            return false;
+        }
+
+        const int squall = 0;
+        const int zell = 1;
+        const int irvine = 2;
+        const int reflect = 31;
+        const int petrify = 42;
+        const int zombie = 48;
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length)
+            .Where(row => !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)).ToArray();
+        if (TryMoveSpell(irvine, zell, petrify) || TryMoveSpell(irvine, zell, reflect) || TryMoveSpell(irvine, squall, zombie))
+        {
+            return true;
+        }
+        if (vitals.GetMagicCount(zell, petrify) != 100 || vitals.GetMagicCount(zell, reflect) != 100 || vitals.GetMagicCount(squall, zombie) == 0)
+        {
+            return false;
+        }
+        if (TryMoveGuardian(6, squall) || TryMoveGuardian(3, zell) || TryMoveGuardian(0, irvine))
+        {
+            return true;
+        }
+        if (TryJunction(zell, 15, petrify) || TryJunction(zell, 16, reflect) || TryJunction(squall, 15, zombie))
+        {
+            return true;
+        }
+        return active.Any(row => vitals.JunctionMagicSlotAvailable(row, 2) && TryJunction(row, 2, BestStrengthSpell(row)));
+
+        bool TryMoveSpell(int source, int target, int spell)
+        {
+            int amount = Math.Min(100 - vitals.GetMagicCount(target, spell), vitals.GetMagicCount(source, spell));
+            if (amount <= 0)
+            {
+                return false;
+            }
+            int capacity = vitals.GetMagicCapacity(target, spell);
+            return capacity == 2 ? TryMakeRoomForStrategicMagic(vitals, target, active, reserves) :
+                capacity == 0 && Apply(new(PlayerActionKind.TransferMagic, amount, Text: FormattableString.Invariant($"{source}:{spell}:{target}"))).Accepted;
+        }
+
+        bool TryMoveGuardian(int guardian, int target)
+        {
+            int owner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << guardian) != 0);
+            return owner >= 0 && owner != target &&
+                Apply(new(PlayerActionKind.ReassignGuardianForce, target, Text: FormattableString.Invariant($"{guardian}"), Quantity: owner)).Accepted;
+        }
+
+        int BestStrengthSpell(int row)
+        {
+            BattleNativePlayerStatRules rules = BattleResources.ReadPlayerNativeStatRules(vitals, row);
+            int current = vitals.Records[row].Junction.MagicJunctions[2];
+            return vitals.GetMagicInventory(row)
+                .Where(stock => stock.Count > 0 && stock.SpellId != StrategicAutoPlayParty.ScanSpell && stock.SpellId != reflect && stock.SpellId != petrify && stock.SpellId != zombie &&
+                    (stock.SpellId == current || !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], stock.SpellId)))
+                .OrderByDescending(stock => rules.MagicRecords[stock.SpellId][25] * stock.Count)
+                .Select(stock => (int)stock.SpellId).FirstOrDefault(current);
+        }
+
+        bool TryJunction(int row, int slot, int spell) =>
+            spell > 0 && vitals.JunctionMagicSlotAvailable(row, slot) && vitals.Records[row].Junction.MagicJunctions[slot] != spell &&
+            Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{spell}"), Quantity: slot)).Accepted;
+    }
+
     internal bool TryPrepareStrategicCastleStatusDefense()
     {
         if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals ||

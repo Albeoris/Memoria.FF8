@@ -166,6 +166,59 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(570, original.FieldId);
+        Assert.True(saved.CastleWardLoadoutPrepared);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-sphinx-guardian");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        {
+            AutoPlayFastMovement = true
+        };
+        world.EnsureField();
+        const System.Reflection.BindingFlags privateInstance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        using AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("The selected guardian approach should not restore a choice."), output) { StrategicCombat = true };
+        Type type = typeof(AutoPlayController);
+        type.GetField("run", privateInstance)!.SetValue(controller, saved);
+        type.GetField("planner", privateInstance)!.SetValue(controller, new AutoPlayPlanner(saved.Coverage));
+        type.GetField("runDirectory", privateInstance)!.SetValue(controller, output);
+        var tick = type.GetMethod("Tick", privateInstance)!;
+        BattleSession? guardian = null;
+        void PresentBattle(BattleSession battle)
+        {
+            if (battle.EncounterId == 363)
+            {
+                guardian = battle;
+            }
+            battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * 6);
+            world.SynchronizeBattlePresentation();
+        }
+        Action<BattleSession> presentBattle = PresentBattle;
+        for (int step = 0; step < 24000 && session.State.LastNativeBattle?.Formation != 363 && session.State.NativeGameOver is null; step++)
+        {
+            tick.Invoke(controller, [presentBattle, null]);
+            saved.Steps++;
+        }
+        Assert.NotNull(guardian);
+        string party = string.Join(", ", guardian.Combatants.Where(actor => actor.IsPlayer).Select(actor => $"{actor.Id}:{actor.CurrentHp}/{actor.NativeStatus0:X}/{actor.NativeStatus1:X}"));
+        string enemies = string.Join(", ", guardian.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).Select(actor => $"{actor.ModelId}:{actor.CurrentHp}"));
+        string contacts = string.Join(" | ", guardian.Events.Where(entry => entry.Kind == "Damage" || entry.Kind.Contains("Status", StringComparison.Ordinal)).TakeLast(24).Select(entry => $"{entry.Frame}:{entry.Kind}:{entry.ActorId}>{entry.TargetId}:{entry.Amount}:{entry.Message}"));
+        Assert.True(session.State.LastNativeBattle is { Formation: 363, Result: 4 }, $"Sphinx result {guardian.Outcome} at frame {guardian.Frame}, party [{party}], enemies [{enemies}]. {contacts}");
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+    }
+
+    [Fact]
     public void CastleTrainingRecoversKnockedOutGuardianWithOwnedItem()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.6");
