@@ -315,18 +315,17 @@ internal sealed partial class Ff7Scene
             soundChannels.StopNativeChannel(request.Channel);
             return;
         }
-        var decoded = DecodeSound(request.Sound);
-        audioNative ??= Ff7PcExecutableData.Load(installation);
         if (request.PlayCached)
         {
-            if (request.RawPan || request.Pan > 127)
+            if (request.RawPan)
             {
                 throw new InvalidDataException("Cached native battle playback requires its explicit admitted pan.");
             }
-            soundChannels.PlayCached(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, audioNative.NativeSoundPan[request.Pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
-            soundChannels.Pause(audioPaused);
+            PlayCachedBattleSound(request.Sound, request.Pan);
             return;
         }
+        var decoded = DecodeSound(request.Sound);
+        audioNative ??= Ff7PcExecutableData.Load(installation);
         int pan;
         if (Session is { } session)
         {
@@ -341,6 +340,18 @@ internal sealed partial class Ff7Scene
             pan = request.Pan;
         }
         soundChannels.Play(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, decoded.Streamed, audioNative.NativeSoundPan[pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), request.Sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, channel: request.Channel, nativeVolume: 127, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
+        soundChannels.Pause(audioPaused);
+    }
+
+    private void PlayCachedBattleSound(ushort sound, byte pan)
+    {
+        if (pan > 127)
+        {
+            throw new InvalidDataException("Cached native battle playback requires its explicit admitted pan.");
+        }
+        var decoded = DecodeSound(sound);
+        audioNative ??= Ff7PcExecutableData.Load(installation);
+        soundChannels.PlayCached(audioOutput, decoded.Pcm.Bytes, decoded.Pcm.SampleRate, decoded.Pcm.Channels, audioNative.NativeSoundPan[pan], NativeGain(127, dialoguePreferences?.Invoke().SoundVolume ?? 100), sound, decoded.Loop, decoded.LoopStart, decoded.LoopEnd, decoded.Fingerprint, nativeSampleRate: decoded.NativeRate, nativeLoopDelaySeconds: decoded.LoopDelay);
         soundChannels.Pause(audioPaused);
     }
 

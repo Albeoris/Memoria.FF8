@@ -6,6 +6,7 @@ namespace Memoria.FF8.GameUi;
 public sealed partial class BattleHudController
 {
     private string? nativeLimitSelectionActorId;
+    private string? commandCursorSoundActorId;
     private bool nativeLimitCommandSelected;
     private float limitCommandReveal;
     private ushort nativeCommandHeldButtons;
@@ -286,6 +287,24 @@ public sealed partial class BattleHudController
     {
         float progress = (float)(elapsed.TotalSeconds / 0.12);
         limitCommandReveal = nativeLimitCommandSelected ? Math.Min(1, limitCommandReveal + progress) : Math.Max(0, limitCommandReveal - progress);
+    }
+
+    private void PlayCommandCursorSound()
+    {
+        if (session.Outcome != BattleOutcome.Active || CardSlotsOwnsInput || NativeTimedLimitActive || CommandMenuHidden || PresentationUi.Paused || SelectingAction || SelectingTarget)
+        {
+            return;
+        }
+        string? actorId = SelectedActor?.Id;
+        if (actorId != commandCursorSoundActorId)
+        {
+            commandCursorSoundActorId = actorId;
+            if (actorId is not null)
+            {
+                // 4BB9E0 announces the command cursor when the window opens.
+                SoundRequested?.Invoke(NativeLimitAvailable ? MenuSound.BattleLimitCursor : MenuSound.BattleCommandCursor);
+            }
+        }
     }
 
     internal float LimitCommandReveal => limitCommandReveal;

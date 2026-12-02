@@ -151,9 +151,15 @@ internal sealed partial class Ff7Scene
         {
             battle.AdvanceTurn();
         }
-        if (battleInputOwner != battle.ReadyPlayer)
+        int? readyPlayer = battle.ReadyPlayer;
+        if (battleInputOwner != readyPlayer)
         {
-            battleInputOwner = battle.ReadyPlayer;
+            battleInputOwner = readyPlayer;
+            if (readyPlayer is not null && audioEnabled)
+            {
+                // The original command window plays cached sound 2 when it opens (6D921E).
+                PlayCachedBattleSound(2, 64);
+            }
             highlightedBattleCategory = null;
             if (battleInputOwner is int ready && PresentationPreferences.CursorMemory && battleCursor.TryGetCommand(BattleCursorActor(battle, ready), out var remembered))
             {

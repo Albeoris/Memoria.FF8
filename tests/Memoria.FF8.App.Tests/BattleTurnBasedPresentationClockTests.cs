@@ -10,16 +10,16 @@ public sealed class BattleTurnBasedPresentationClockTests
     {
         string directory = TestResources.GameDirectory;
         using GameAssets assets = new(directory);
-        GameSession session = new(ExpandedBattleEffectMatrixTests.PrepareField(directory, assets.ReadColdProcessNativeBattleMemory()));
-        session.SetExamTimer(session.ExamTimer!.SetRemaining(600));
-        using GameWorld world = new(session, directory, sharedAssets: assets);
-        ExpandedBattleInstalledEntry.Prepare(world, session, _ => { }, allies: 3, additionalEnemies: 0);
-        world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: BattleAtbMode.TurnBased, NativeSeed: ExpandedBattleInstalledEntry.Seed));
-        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
-        battle.ConfigureDiagnosticScheduling(holdEnemyCommands: true);
-        ExpandedBattleInstalledEntry.WaitForEntry(world, battle);
+        using BattleAssets battleAssets = new(directory, assets.Resources);
+        BattleDefinition definition = NativeBattleMusicSessionPresentationTests.CreateDefinition(assets, battleAssets, out NativeBattleGraphicsDefinition graphics);
+        BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.TurnBased, graphics);
+        for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.CanChoosePlayerCommand("party"));
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
-        BattleScenePresentation scene = new(world.BattleResources, battle.ReadDefinition());
+        BattleScenePresentation scene = new(battleAssets, battle.ReadDefinition());
         byte[] initialPixels = scene.Render(battle, 320, 224).ToArray();
         long initialCallback = process.Graphics.Callback;
         long initialFrame = battle.Frame;

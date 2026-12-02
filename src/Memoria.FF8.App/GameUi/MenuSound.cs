@@ -6,10 +6,12 @@ public enum MenuSound
     Move = 1,
     Confirm = 2,
     Cancel = 3,
+    BattleCommandCursor = 4,
     Error = 5,
     ItemUsed = 8,
     Recovery = 10,
     StatusRecovery = 11,
     Junction = 17,
-    SaveLoadComplete = 19
+    SaveLoadComplete = 19,
+    BattleLimitCursor = 21
 }

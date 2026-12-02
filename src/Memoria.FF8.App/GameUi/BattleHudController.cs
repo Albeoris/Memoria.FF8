@@ -735,6 +735,7 @@ public sealed partial class BattleHudController
             session.SelectPlayerCommandActor(actorId);
             selectedActorId = actorId;
             nativeLimitSelectionActorId = actorId;
+            commandCursorSoundActorId = null;
             nativeLimitCommandSelected = false;
             RestoreCommandCursor(SelectedActor);
         }

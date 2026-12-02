@@ -545,6 +545,10 @@ internal sealed partial class Ff7Scene : IDisposable
         renderedGeneration = -1;
         renderer = null;
         ResetBattlePresentation();
+        if (restoring)
+        {
+            battleInputOwner = session.Battle?.ReadyPlayer;
+        }
         ResetWorldPresentation();
         ResetInterpolationPresentation();
         dialogueTokens.Clear();

@@ -54,14 +54,29 @@ public sealed class Ff7BattleAudioTests
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
         Assert.Null(scene.Error);
         Assert.Empty(battle.Capture().SoundRequests);
-        Ff7SoundVoicePosition voice = Assert.Single(Channels(scene).Capture(0));
+        Ff7SoundVoicePosition voice = Assert.Single(Channels(scene).Capture(0), voice => !voice.Cached);
         Assert.Equal(request.Sound, voice.SoundId);
         Assert.Equal(127, voice.NativeVolume);
         scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
-        Assert.Equal(voice, Assert.Single(Channels(scene).Capture(0)));
+        Assert.Equal(voice, Assert.Single(Channels(scene).Capture(0), voice => !voice.Cached));
         Ff7SessionSave saved = scene.Capture().Ff7!;
         Assert.Empty(saved.Battle!.SoundRequests);
-        Assert.Equal(voice, Assert.Single(saved.AudioPresentation!.Sounds));
+        Assert.Equal(voice, Assert.Single(saved.AudioPresentation!.Sounds, voice => !voice.Cached));
+
+        for (int tick = 0; tick < 2000 && battle.ReadyPlayer is null; tick++)
+        {
+            session.AdvanceTick();
+        }
+        Assert.NotNull(battle.ReadyPlayer);
+        scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
+        Assert.Null(scene.Error);
+        Ff7SoundVoicePosition ready = Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2);
+        Assert.False(ready.Loop);
+        mixer.Render(new short[64]);
+        Ff7SoundVoicePosition advanced = Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2);
+        Assert.True(advanced.PositionFrames > ready.PositionFrames);
+        scene.Update(new GameTime(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState());
+        Assert.Equal(advanced, Assert.Single(Channels(scene).Capture(0), voice => voice.Cached && voice.SoundId == 2));
 
         Ff7MovieSource MovieSource(int id)
         {

@@ -159,6 +159,7 @@ public sealed partial class BattleHudController
         }
         AdvanceResults(elapsed);
         RefreshNativeLimitSelection();
+        PlayCommandCursorSound();
         AdvanceCommandRowTransition(elapsed);
         CollectBattleMessages();
         battlePresentationSeconds += elapsed.TotalSeconds;

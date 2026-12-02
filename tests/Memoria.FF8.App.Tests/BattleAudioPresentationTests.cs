@@ -7,6 +7,61 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class BattleAudioPresentationTests
 {
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR", BattleAtbMode.Normal, false)]
+    [InlineData("MEMORIA_FF8_GAME_DIR", BattleAtbMode.TurnBased, true)]
+    [InlineData("MEMORIA_FF8_REMASTERED_DIR", BattleAtbMode.TurnBased, false)]
+    [InlineData("MEMORIA_FF8_REMASTERED_DIR", BattleAtbMode.Normal, true)]
+    public void OpeningTheCommandCursorPlaysTheInstalledCueOnce(string directoryVariable, BattleAtbMode mode, bool limit)
+    {
+        string? directory = Environment.GetEnvironmentVariable(directoryVariable);
+        Assert.SkipUnless(Directory.Exists(directory), $"Select installed resources with {directoryVariable}.");
+        using GameAssets game = new(directory!);
+        using BattleAssets assets = new(directory!, game.Resources);
+        BattleDefinition definition = NativeBattleMusicSessionPresentationTests.CreateDefinition(game, assets, out NativeBattleGraphicsDefinition graphics);
+        BattleCombatantDefinition player = definition.Combatants.Single(actor => actor.IsPlayer) with { InitialAtb = 9000, NativeLimit = assets.ReadNativeLimitDefinition(0) };
+        if (limit)
+        {
+            player = player with { CurrentHp = 1, NativeStatus1 = 1u << ((int)NativeStatusId.Aura - 16) };
+        }
+        definition = definition with { Combatants = definition.Combatants.Select(actor => actor.IsPlayer ? player : actor).ToArray(), NativeLimitsDisabled = false };
+        BattleSession battle = NativeBattleTypedFixture.CreateBattle(definition, BattleAtbMode.Normal, graphics);
+        for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
+        {
+            battle.Tick();
+        }
+        Assert.True(battle.NativeEntryReady);
+        Assert.False(battle.CanChoosePlayerCommand("party"));
+
+        battle.SetMode(mode);
+        bool hidden = true;
+        BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: () => hidden ? new(true, true, false, false) : battle.Presentation!.UiState);
+        List<MenuSound> cues = [];
+        hud.SoundRequested += cues.Add;
+        for (int callback = 0; callback < 1000 && !battle.CanChoosePlayerCommand("party"); callback++)
+        {
+            battle.Tick();
+            hud.AdvancePresentation(TimeSpan.Zero);
+        }
+        Assert.True(battle.CanChoosePlayerCommand("party"));
+        Assert.Empty(cues);
+
+        hidden = false;
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Equal(limit, hud.NativeLimitAvailable);
+        MenuSound cue = Assert.Single(cues);
+        Assert.Equal(limit ? MenuSound.BattleLimitCursor : MenuSound.BattleCommandCursor, cue);
+        uint sound = new NativeMusicCatalog(directory!).MenuSound((int)cue);
+        Assert.Equal(limit ? 95u : 15u, sound);
+        PcmAudio pcm = PcmAudioDecoder.ReadSample(directory!, EventEngine.MapGlobalSoundSample(sound));
+        Assert.Contains(pcm.Bytes, value => value != 0);
+
+        battle.Tick();
+        hud.BuildView();
+        hud.AdvancePresentation(TimeSpan.Zero);
+        Assert.Single(cues);
+    }
+
     [Fact]
     public void InstalledActorSoundsAndMusicResolveThroughOriginalTables()
     {
