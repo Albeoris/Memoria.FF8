@@ -8,7 +8,11 @@ public static class NativeBattleUltima149ResourcesReader
 {
     public static NativeBattleUltima149Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleUltima149Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> vibrationBytes = memory.Read(0xDC9ABC, 0x116).ToImmutableArray();
         NativeVibrationBank vibration = new(memory.SourceHash, Enumerable.Range(0, 64).Select(index => BinaryPrimitives.ReadInt32LittleEndian(vibrationBytes.AsSpan().Slice(index * 4))).ToImmutableArray(), vibrationBytes);
         vibration.Validate();
@@ -22,5 +26,8 @@ public static class NativeBattleUltima149ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleUltima149Resources? nativeUltima149Resources;
-    public NativeBattleUltima149Resources ReadNativeUltima149Resources() => nativeUltima149Resources ??= NativeBattleUltima149ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleUltima149Resources ReadNativeUltima149Resources()
+    {
+        return nativeUltima149Resources ??= NativeBattleUltima149ResourcesReader.Read(ReadNativeMemory());
+    }
 }

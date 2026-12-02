@@ -10,7 +10,11 @@ public sealed class NativeBattleUltima149ResourcesTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         NativeBattleUltima149Resources resources = game.ReadNativeUltima149Resources();
-        NativeExecutableMemory image = new(game.ReadNativeExecutable());
+        IGameNativeMemorySource image = GameDataResources.ReadNativeMemory(game.Resources);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([149])[148];
+        Assert.Same(resources, binding.Ultima149Resources);
+        Assert.Equal(image.Read(0xDC2D84, 0x3A8), resources.Camera.Data.ToArray());
+        Assert.Equal(image.Read(0xDC9ABC, 0x116), resources.Vibration.Bytes.ToArray());
         NativeBattleUltima149State cold = NativeBattleUltima149State.FromColdProcess();
         Assert.Equal(image.ReadLoader(0x2461EC0, 2400), cold.ParticlesA.ToArray());
         Assert.Equal(image.ReadLoader(0x2462820, 2400), cold.ParticlesB.ToArray());
