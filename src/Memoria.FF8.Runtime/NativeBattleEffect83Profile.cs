@@ -23,6 +23,10 @@ public static class NativeBattleEffect83Profile
     public const int TransformedCapacity = (int)(SpiralTaskBank - TransformedAddress);
     internal const uint RemasteredTransformedAddress = 0xA2D0000;
     internal const int RemasteredTransformedCapacity = 0x10000;
+    internal const uint RemasteredArenaAddress = 0xA200000;
+    internal const uint RemasteredPacketAddress = 0xA240000;
+    internal const int RemasteredPacketBankLength = 0x10000;
+    internal static int RemasteredArenaOffset(uint address) => checked((int)(address - RemasteredArenaAddress));
     internal const int FaceClearLength = 0x7D00;
     public const uint DescriptorAddress = 0x25CFA58;
     public const int DescriptorLength = 38;

@@ -26,21 +26,23 @@ public sealed class NativeBattleEffect83ControllerTests
         Assert.Equal((ushort)1, Read(frame, RootBank).ReadWord(0x24));
     }
 
-    [Fact]
-    public void Root_clears_exact_addressed_auxiliary_bytes_and_waits_for_actual_texture_completion()
+    [Theory]
+    [InlineData(false, 0x10000)]
+    [InlineData(true, 0x60000)]
+    public void Root_clears_exact_addressed_auxiliary_bytes_and_waits_for_actual_texture_completion(bool remastered, int auxiliaryOffset)
     {
         Harness harness = new();
-        NativeBattleEffect83Frame frame = Active();
+        NativeBattleEffect83Frame frame = Active(remastered);
         uint first = frame.State.ReadDword(0x25CFA4C);
-        frame = frame with { Memory = frame.Memory with { Arena = frame.Memory.Arena!.Write(0x10000 - 1, [0xA5]).Write(0x10000 + 0x11760, [0x5A]) } };
+        frame = frame with { Memory = frame.Memory with { Arena = frame.Memory.Arena!.Write(auxiliaryOffset - 1, [0xA5]).Write(auxiliaryOffset + 0x11760, [0x5A]) } };
         frame = Write(frame, RootBank, Read(frame, RootBank).WriteByte(0x29, 2));
         frame = Advance(frame, null!, harness.Inputs());
         Assert.Equal(first, frame.State.ReadDword(0x25CFA2C));
         Assert.Equal(first + 0x10E0, frame.State.ReadDword(0x25CFA44));
         Assert.Equal(first + 0x11760, frame.State.ReadDword(0x25CFA4C));
-        Assert.Equal(new byte[0x11760], frame.Memory.Arena!.Read(0x10000, 0x11760));
-        Assert.Equal((byte)0xA5, frame.Memory.Arena.Read(0xFFFF, 1)[0]);
-        Assert.Equal((byte)0x5A, frame.Memory.Arena.Read(0x21760, 1)[0]);
+        Assert.Equal(new byte[0x11760], frame.Memory.Arena!.Read(auxiliaryOffset, 0x11760));
+        Assert.Equal((byte)0xA5, frame.Memory.Arena.Read(auxiliaryOffset - 1, 1)[0]);
+        Assert.Equal((byte)0x5A, frame.Memory.Arena.Read(auxiliaryOffset + 0x11760, 1)[0]);
         frame = Write(frame, RootBank, Read(frame, RootBank).WriteByte(0x29, 7));
         frame = Advance(frame, null!, harness.Inputs());
         Assert.Equal(new NativeBattleEffect83TextureLoad508630(0x20DFAB8, RootBank + 0x62), Assert.Single(harness.Operations.OfType<NativeBattleEffect83TextureLoad508630>()));
@@ -80,7 +82,7 @@ public sealed class NativeBattleEffect83ControllerTests
     {
         Harness harness = new();
         (NativeBattleEffect83Frame frame, uint main) = Child(1, 0x797A90, 0x58, harness);
-        frame = Write(frame, main, Read(frame, main).WriteByte(0x29, 1).WriteByte(0x2B, 1));
+        frame = Write(frame, main, Read(frame, main).WriteByte(0x29, 1).WriteTraversalPosition(0x2B, 1));
         frame = AdvanceMain(frame, main, null!, harness.Inputs()).Frame;
         Assert.Empty(harness.Operations.OfType<NativeBattleEffect83Contact506690>());
         frame = frame with { State = frame.State.WriteWord(TargetAddress + 0x48, 1) };
@@ -121,7 +123,9 @@ public sealed class NativeBattleEffect83ControllerTests
     {
         Harness harness = new();
         (NativeBattleEffect83Frame frame, uint address) = Child(5, 0x79D9B0, 0xC8, harness);
-        frame = Write(frame, address, Read(frame, address).WriteByte(0x2D, (byte)target).WriteWord(0x24, 54));
+        NativeBattleModulePoolTask task = Read(frame, address).WriteWord(0x24, 54);
+        task.WriteExecutionReference(0x2D, 1, new BattleExecutionReference.Model(OriginalOwner(target)), [(byte)target]);
+        frame = Write(frame, address, task);
         frame = AdvanceTargetBody(frame, address, harness.Inputs()).Frame;
         Assert.Empty(harness.Operations.OfType<NativeBattleEffect83TargetCapture79E590>());
         frame = AdvanceTargetBody(frame, address, harness.Inputs()).Frame;
@@ -174,17 +178,20 @@ public sealed class NativeBattleEffect83ControllerTests
 
     private static (NativeBattleEffect83Frame Frame, uint Address) Child(int pool, uint callback, int length, Harness harness) => AppendHierarchy(Active(), pool, callback, length, RootBank, harness.Inputs());
 
-    private static NativeBattleEffect83Frame Active()
+    private static NativeBattleEffect83Frame Active(bool remastered = false)
     {
         NativeBattleOriginalEffectState effect = new(83, 82, new(83, Entry, Initializer), new(OriginalOwner(4), 0, BattleModelTargets.From([OriginalOwner(0), OriginalOwner(1), OriginalOwner(2), OriginalOwner(3), OriginalOwner(4), OriginalOwner(5), OriginalOwner(6)]), new BattleActionHeaderReference(0), 0, 0), null);
-        NativeBattleEffect83State state = NativeBattleEffect83State.FromColdProcess().WriteDword(InitializerGlobal, 0x20DFAB8).WriteDword(0x25CF3EC, 0x20DFAB8).WriteDword(0x25CF3E8, 0x20DFAB8 + 0x8000).WriteDword(0x25CED2C, 0x20DFAB8 + 0x8000).WriteDword(0x25CED28, 0x20DFAB8 + 0x10000).WriteDword(0x25CFA4C, 0x20DFAB8 + 0x10000);
+        uint packets = remastered ? RemasteredPacketAddress : 0x20DFAB8;
+        uint second = remastered ? 0xA250000u : 0x20E7AB8;
+        uint auxiliary = remastered ? 0xA260000u : 0x20EFAB8;
+        NativeBattleEffect83State state = NativeBattleEffect83State.FromColdProcess().WriteDword(InitializerGlobal, 0x20DFAB8).WriteDword(0x25CF3EC, packets).WriteDword(0x25CF3E8, second).WriteDword(0x25CED2C, second).WriteDword(0x25CED28, auxiliary).WriteDword(0x25CFA4C, auxiliary);
         ImmutableArray<NativeBattleEffectTaskPool> pools = Pools.Select(shape => NativeBattleEffectTaskPool.Initialize(shape.Descriptor, shape.Bank, shape.Stride, shape.Capacity)).ToImmutableArray();
         NativeBattleEffectHierarchyAppend root = new NativeBattleEffectHierarchy(pools).Append8DC540(0, RootCallback, 100);
         for (int index = 0; index < Pools.Length; index++)
         {
             state = state.DetachBank(index);
         }
-        NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = NativeBattleEffectArena.Clear() };
+        NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { Arena = remastered ? NativeBattleEffectArena.ClearRemastered() : NativeBattleEffectArena.Clear() };
         NativeBattleEffect83Frame frame = new(memory, effect with { Pools = root.Hierarchy.Pools, ReturnedDescriptor = RootDescriptor }, NativeCrtRandomState.FromColdProcess(), state) { Staging = NativeBattleTemporaryMemory.Reset5082F0(NativeBattleFileStaging.Unknown()) };
         return Write(frame, RootBank, NativeBattleEffectRootTask.Initialize(Read(frame, RootBank), effect.Parameters!, Packets()));
     }

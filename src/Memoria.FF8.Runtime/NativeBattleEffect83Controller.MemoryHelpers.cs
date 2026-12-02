@@ -49,6 +49,10 @@ public static partial class NativeBattleEffect83Controller
         {
             return Slice(frame.Memory.Arena ?? throw new NotSupportedException("Effect83 requires its current physical arena."), checked((int)(address - 0x20DFAB8)), length);
         }
+        if (frame.Memory.Arena is { LogicalLength: NativeBattleEffectArena.RemasteredLength } remastered && Contains(RemasteredArenaAddress, remastered.LogicalLength, address, length))
+        {
+            return Slice(remastered, RemasteredArenaOffset(address), length);
+        }
         if (OwnedRanges.Any(range => Contains(range.Address, range.Length, address, length)) || Contains(NodeSourceAddress, NodeSourceLength, address, length))
         {
             return frame.State.ReadView(address, length);
@@ -98,6 +102,10 @@ public static partial class NativeBattleEffect83Controller
         if (Contains(0x20DFAB8, NativeBattleEffectArena.Length, address, length))
         {
             return frame with { Memory = frame.Memory with { Arena = NativeBattleEffectNodeContextMemory.Copy(source, 0, frame.Memory.Arena ?? throw new NotSupportedException("Effect83 requires its current physical arena."), checked((int)(address - 0x20DFAB8)), length) } };
+        }
+        if (frame.Memory.Arena is { LogicalLength: NativeBattleEffectArena.RemasteredLength } remastered && Contains(RemasteredArenaAddress, remastered.LogicalLength, address, length))
+        {
+            return frame with { Memory = frame.Memory with { Arena = NativeBattleEffectNodeContextMemory.Copy(source, 0, remastered, RemasteredArenaOffset(address), length) } };
         }
         if (OwnedRanges.Any(range => Contains(range.Address, range.Length, address, length)) || Contains(NodeSourceAddress, NodeSourceLength, address, length))
         {

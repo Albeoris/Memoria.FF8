@@ -17,6 +17,7 @@ internal partial class NativeBattleEffectNodeMemory : IDisposable
     private readonly BattleExecutionReference.NodeContext? originalNodeContext;
     private readonly int first;
     private readonly int length;
+    private readonly uint arenaAddress;
     // Temporal borrows preserve constructor-time reads; only touched bytes enter the private publication journal.
     private NativeBattleReadWindow original;
     private readonly NativeBattleReadWindow originalContext;
@@ -31,7 +32,7 @@ internal partial class NativeBattleEffectNodeMemory : IDisposable
     private readonly record struct ContextStore(int Offset, uint Value, int Width);
     private NativeBattleEffectNodeScratch? scratch;
 
-    internal NativeBattleEffectNodeMemory(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, uint taskAddress, int first, int emitterBytes, int second, int geometryBytes, bool useSharedScratch = false)
+    internal NativeBattleEffectNodeMemory(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, uint taskAddress, int first, int emitterBytes, int second, int geometryBytes, bool useSharedScratch = false, uint arenaAddress = ArenaAddress)
     {
         this.memory = memory;
         scratch = memory.NodeScratch2793E30;
@@ -39,6 +40,7 @@ internal partial class NativeBattleEffectNodeMemory : IDisposable
         this.effect = effect;
         this.taskAddress = taskAddress;
         this.first = first;
+        this.arenaAddress = arenaAddress;
         NativeBattleEffectHierarchy hierarchy = new(effect.Pools);
         originalTask = hierarchy.Read(taskAddress);
         if (originalTask.PayloadLength != 676 - 12)
@@ -47,11 +49,11 @@ internal partial class NativeBattleEffectNodeMemory : IDisposable
         }
         originalNodeContext = originalTask.BorrowPayloadArena(12, originalTask.PayloadLength).EnumerateExecutionReferences()
             .FirstOrDefault(pair => pair.Key == NativeBattleEffectNodeContext.ReferenceOffset - 12 && pair.Value.Width == 4).Value?.Reference as BattleExecutionReference.NodeContext;
-        if (emitterBytes <= 0 || geometryBytes <= 0 || second != first + emitterBytes || first < 0 || second > NativeBattleEffectArena.Length - geometryBytes)
+        NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native effect nodes require the571870 arena.");
+        if (emitterBytes <= 0 || geometryBytes <= 0 || second != first + emitterBytes || first < 0 || second > arena.LogicalLength - geometryBytes)
         {
             throw new InvalidDataException("Native effect node auxiliary ranges contradict their original contiguous allocations.");
         }
-        NativeBattleEffectArena arena = memory.Arena ?? throw new NotSupportedException("Native effect nodes require the571870 arena.");
         arena.Validate();
         length = checked(emitterBytes + geometryBytes);
         originalTraversalPositions = CaptureTraversalPositions(arena);
@@ -475,16 +477,16 @@ internal partial class NativeBattleEffectNodeMemory : IDisposable
     internal uint Pointer(int offset)
     {
         Require(offset, 1);
-        return checked(ArenaAddress + (uint)offset);
+        return checked(arenaAddress + (uint)offset);
     }
 
     internal int Offset(uint pointer)
     {
-        if (pointer < ArenaAddress)
+        if (pointer < arenaAddress)
         {
             throw new InvalidDataException("Native effect node link is not an effect-arena pointer.");
         }
-        int offset = checked((int)(pointer - ArenaAddress));
+        int offset = checked((int)(pointer - arenaAddress));
         Require(offset, 1);
         return offset;
     }

@@ -49,9 +49,12 @@ public static class NativeBattleEffect83NodeEngine
         frame = frame with { State = frame.State.WriteDword(0x25CFA50, checked(address + 0x34)) };
         var context = NativeBattleEffectNodeLifecycle.AdvanceContext(ReadTask, WriteTask, () =>
         {
-            int first = NativeBattleWaterExecutionFields.ArenaOffset(frame.State.ReadDword(0x25CFA2C), 0x10E0);
-            int second = NativeBattleWaterExecutionFields.ArenaOffset(frame.State.ReadDword(0x25CFA44), 0x10680);
-            using NativeBattleEffectNodeMemory memory = new(frame.Memory, frame.Effect, address, first, 0x10E0, second, 0x10680, useSharedScratch: true);
+            uint emitterAddress = frame.State.ReadDword(0x25CFA2C);
+            uint geometryAddress = frame.State.ReadDword(0x25CFA44);
+            uint arenaAddress = resources.RemasteredWorkspace ? NativeBattleEffect83Profile.RemasteredArenaAddress : NativeBattleEffectNodeMemory.ArenaAddress;
+            int first = checked((int)(emitterAddress - arenaAddress));
+            int second = checked((int)(geometryAddress - arenaAddress));
+            using NativeBattleEffectNodeMemory memory = new(frame.Memory, frame.Effect, address, first, 0x10E0, second, 0x10680, useSharedScratch: true, arenaAddress: arenaAddress);
             NativeBattleTaskOperation.AdmitCurrentRetainedMemoryStorage(frame.State.NodeData ?? throw new NotSupportedException("Effect83 node source is missing."));
             using NativeBattleEffectNodeBank bank = new(NativeBattleEffect83Profile.NodeSourceAddress, frame.State.NodeData ?? throw new NotSupportedException("Effect83 requires its current relocated source bank."));
             ushort emitterCursor = frame.State.ReadWord(0x25CA850);

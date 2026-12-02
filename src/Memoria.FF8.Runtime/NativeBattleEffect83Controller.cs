@@ -16,7 +16,11 @@ public static partial class NativeBattleEffect83Controller
         }
         int offset = frame.Effect.ResourcePointers.SingleOrDefault(pointer => pointer.GlobalAddress == InitializerGlobal)?.ArenaOffset ?? throw new NotSupportedException("Effect83 requires its actual executed initializer result.");
         uint source = checked(0x20DFAB8u + (uint)offset);
-        NativeBattleEffect83State state = frame.State.BindNodeSource(resources).WriteDword(InitializerGlobal, source).WriteDword(0x25CFA48, 0).WriteDword(0x25CA854, 0).WriteDword(0x25CF3EC, source).WriteDword(0x25CED2C, checked(source + 0x8000)).WriteDword(0x25CF3E8, checked(source + 0x8000)).WriteDword(0x25CFA4C, checked(source + 0x10000)).WriteDword(0x25CED28, checked(source + 0x10000));
+        uint packets = resources.RemasteredWorkspace ? RemasteredPacketAddress : source;
+        uint bankLength = resources.RemasteredWorkspace ? RemasteredPacketBankLength : 0x8000u;
+        uint alternate = checked(packets + bankLength);
+        uint auxiliary = checked(alternate + bankLength);
+        NativeBattleEffect83State state = frame.State.BindNodeSource(resources).WriteDword(InitializerGlobal, source).WriteDword(0x25CFA48, 0).WriteDword(0x25CA854, 0).WriteDword(0x25CF3EC, packets).WriteDword(0x25CED2C, alternate).WriteDword(0x25CF3E8, alternate).WriteDword(0x25CFA4C, auxiliary).WriteDword(0x25CED28, auxiliary);
         ImmutableArray<NativeBattleEffectTaskPool>.Builder pools = ImmutableArray.CreateBuilder<NativeBattleEffectTaskPool>(Pools.Length);
         for (int index = 0; index < Pools.Length; index++)
         {

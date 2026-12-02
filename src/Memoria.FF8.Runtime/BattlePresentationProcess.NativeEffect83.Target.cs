@@ -98,12 +98,12 @@ public sealed partial class BattlePresentationProcess
             int workOffset = checked((int)(faceAddress - 0x209FAB8));
             NativeBattleGuardianWorkBuffer work = frame.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect83 requires its current face records.");
             NativeBattleEffectArena faces = NativeBattleEffectArena.Clear().Write(0, work.Read(workOffset, faceLength));
-            // The relocated workspace is shared scratch. This draw produces every lane it reads before using it.
-            NativeBattleEffectArena transformed = remastered ? NativeBattleEffectArena.Clear().MarkUnknown(0, transformedLength) : frame.State.ReadView(TransformedAddress, transformedLength);
+            uint transformedAddress = remastered ? RemasteredTransformedAddress : TransformedAddress;
+            NativeBattleEffectArena transformed = NativeBattleEffect83Controller.ReadBytes(frame, transformedAddress, transformedLength);
             NativeBattleEffect83SpiralDrawingStep drawn = NativeBattleEffect83SpiralDrawing.Draw(frame.Memory, temporary, geometrySource, matrices.Select(matrix => NativeBattlePackedMatrix32.FromMatrix(matrix, null)).ToImmutableArray(), basis, camera.Projection ?? throw new NotSupportedException("Effect83 requires its projection."), frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Effect83 requires its depth controls."), transformed, transformedLength, faces, NativeBattlePilotVisualLifetimes.Identity(83, NativeBattleEffect83Controller.Read(frame, checked(bodyAddress - 0x6C)), linked ? 1 : 0) with { ModelOwner = actor, ResourceGeneration = geometrySource.PresentationIdentity }, faceLength);
             NativeBattleFileStaging staged = NativeBattleTemporaryMemory.PublishResourceView(allocated.Staging, allocated.Address, drawn.Temporary148, 148);
-            NativeBattleEffect83State state = remastered ? frame.State : frame.State.WriteView(TransformedAddress, drawn.Transformed, transformedLength);
-            frame = frame with { Memory = drawn.Memory with { GuardianWorkBuffer = work.Write(workOffset, drawn.Faces.Read(0, faceLength)) }, State = state, Staging = NativeBattleTemporaryMemory.Release5082D0(staged, 148) };
+            frame = frame with { Memory = drawn.Memory with { GuardianWorkBuffer = work.Write(workOffset, drawn.Faces.Read(0, faceLength)) }, Staging = NativeBattleTemporaryMemory.Release5082D0(staged, 148) };
+            frame = NativeBattleEffect83Controller.WriteBytes(frame, transformedAddress, drawn.Transformed, transformedLength);
             frame = deliver(frame, drawn.Batch, 0x25C9F74, 0);
 
         }

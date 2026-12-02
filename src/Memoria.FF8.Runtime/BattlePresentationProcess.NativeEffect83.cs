@@ -70,12 +70,28 @@ public sealed partial class BattlePresentationProcess
                 return current with { Memory = current.Memory with { PrimitiveProcess = ordinary.Process } };
             }
             uint pointer = current.State.ReadDword(cursorGlobal);
-            int cursor = NativeBattleWaterExecutionFields.ArenaOffset(pointer, 0);
+            uint arenaAddress = resources.RemasteredWorkspace ? RemasteredArenaAddress : NativeBattleEffectNodeMemory.ArenaAddress;
+            int capacity = NativeBattleEffectArena.Length;
+            if (resources.RemasteredWorkspace)
+            {
+                uint otherBank = current.State.ReadDword(0x25CA07C);
+                uint bank = otherBank - RemasteredPacketBankLength;
+                if (bank != RemasteredPacketAddress && bank != RemasteredPacketAddress + RemasteredPacketBankLength)
+                {
+                    throw new InvalidDataException("Effect83 requires its current Remastered packet banks.");
+                }
+                if (pointer < bank || pointer > bank + RemasteredPacketBankLength)
+                {
+                    throw new InvalidDataException("Effect83 packet cursor leaves its selected Remastered bank.");
+                }
+                capacity = RemasteredArenaOffset(otherBank);
+            }
+            int cursor = checked((int)(pointer - arenaAddress));
             NativeBattleEffectArena arena = current.Memory.Arena ?? throw new NotSupportedException("Effect83 requires its current COMMON bytes.");
-            NativeBattleGfGeometryBatch resolved = NativeBattlePacketBatchWords.Resolve(batch, cursor, NativeBattleEffectArena.Length, offset => arena.Read(offset, 1)[0]);
-            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(current.Memory, cursor, primitive.Pending, resolved, flags);
+            NativeBattleGfGeometryBatch resolved = NativeBattlePacketBatchWords.Resolve(batch, cursor, capacity, offset => arena.Read(offset, 1)[0]);
+            NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(current.Memory, cursor, primitive.Pending, resolved, flags, null, capacity);
             graphics = graphics with { PrimitiveFrame = primitive with { Pending = written.Ordering } };
-            return current with { Memory = written.Memory, State = current.State.WriteDword(cursorGlobal, checked(0x20DFAB8u + (uint)written.Cursor)) };
+            return current with { Memory = written.Memory, State = current.State.WriteDword(cursorGlobal, checked(arenaAddress + (uint)written.Cursor)) };
         }
         NativeBattleEffect83Frame Execute(NativeBattleEffect83Frame current, NativeBattleEffect83Operation operation)
         {
