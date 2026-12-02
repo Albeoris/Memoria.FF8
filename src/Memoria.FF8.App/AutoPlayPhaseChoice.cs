@@ -31,7 +31,7 @@ internal sealed record AutoPlayPhaseChoice(int Selection, IReadOnlySet<int> Decl
             Op(index).Parameter is >= 256 and < 1023).ToArray();
         if (commits is not [int commit])
         {
-            return null;
+            return ReadRequestedAdvance();
         }
         int word = Op(commit).Parameter;
         int phase = Op(commit - 1).Parameter;
@@ -69,6 +69,119 @@ internal sealed record AutoPlayPhaseChoice(int Selection, IReadOnlySet<int> Decl
         }
 
         JsmOperation Op(int index) => program.Operations[index];
+
+        AutoPlayPhaseChoice? ReadRequestedAdvance()
+        {
+            if (last - first != 1)
+            {
+                return null;
+            }
+
+            // A binary reply can advance the phase in a synchronous request to another actor.
+            int gate = prompt - (At(prompt, AASK) ? 8 : 6) - 4;
+            if (!At(gate, PSHM_W) || Op(gate).Parameter is < 256 or >= 1023 || !At(gate + 1, PSHN_L) || !At(gate + 2, CAL, 6) ||
+                !At(gate + 3, JPF) || JsmProgram.JumpTarget(gate + 3, Op(gate + 3).Parameter) <= prompt || ReachableWithout(prompt, gate))
+            {
+                return null;
+            }
+            int address = Op(gate).Parameter;
+            int phase = Op(gate + 1).Parameter;
+            if (readWord(address) != phase || script.ReachableOperations.Any(index => index < prompt && (WritesPhaseWord(index, address) || At(index, GJMP))))
+            {
+                return null;
+            }
+
+            return (ReadAnswer(0), ReadAnswer(1)) switch
+            {
+                (Outcomes.Advance, Outcomes.Decline) => new(first, new HashSet<int> { last }),
+                (Outcomes.Decline, Outcomes.Advance) => new(last, new HashSet<int> { first }),
+                _ => null
+            };
+
+            Outcomes ReadAnswer(int answer)
+            {
+                int position = prompt + 1;
+                bool requestedReply = false;
+                for (int i = 0; i < 128 && script.ContainsOperation(position); i++)
+                {
+                    if (At(position, PSHI_L, 0) && At(position + 1, PSHN_L) && At(position + 2, CAL, 6) && At(position + 3, JPF))
+                    {
+                        int jump = position + 3;
+                        int destination = answer == Op(position + 1).Parameter ? jump + 1 : JsmProgram.JumpTarget(jump, Op(jump).Parameter);
+                        if (destination <= jump)
+                        {
+                            return Outcomes.Other;
+                        }
+                        position = destination;
+                        continue;
+                    }
+                    if (At(position, PSHN_L) && Op(position).Parameter is >= 0 and <= 7 && At(position + 1, PSHN_L) && At(position + 2, REQEW))
+                    {
+                        Outcomes request = ReadRequest(Op(position + 2).Parameter, Op(position + 1).Parameter);
+                        if (request != Outcomes.Decline)
+                        {
+                            return request;
+                        }
+                        requestedReply = true;
+                        position += 3;
+                        continue;
+                    }
+                    if (At(position, JMP))
+                    {
+                        int destination = JsmProgram.JumpTarget(position, Op(position).Parameter);
+                        if (destination <= position)
+                        {
+                            return Outcomes.Other;
+                        }
+                        position = destination;
+                        continue;
+                    }
+                    if (At(position, RET, 8))
+                    {
+                        return requestedReply ? Outcomes.Decline : Outcomes.Other;
+                    }
+                    if (!At(position, NOP) && !At(position, UCON))
+                    {
+                        return Outcomes.Other;
+                    }
+                    position++;
+                }
+                return Outcomes.Other;
+            }
+
+            Outcomes ReadRequest(int target, int selector)
+            {
+                if ((uint)target >= program.NativeObjects.Count || (uint)selector > ushort.MaxValue)
+                {
+                    return Outcomes.Other;
+                }
+                IReadOnlyList<EventScript> scripts = program.Objects[program.NativeObjects[target]].Scripts;
+                if (scripts.Contains(script) || scripts.SingleOrDefault(candidate => candidate.Id == selector) is not { } child)
+                {
+                    return Outcomes.Other;
+                }
+
+                bool advanced = false;
+                for (int position = child.Start; child.ContainsOperation(position) && position - child.Start < 128; position++)
+                {
+                    JsmOperation operation = Op(position);
+                    if (operation.Opcode == RET && operation.Parameter == 8)
+                    {
+                        return advanced ? Outcomes.Advance : Outcomes.Decline;
+                    }
+                    if (operation.Opcode == POPM_W && operation.Parameter == address && !advanced && position > child.Start && Op(position - 1) is { Opcode: PSHN_L } literal &&
+                        literal.Parameter > phase && literal.Parameter <= ushort.MaxValue)
+                    {
+                        advanced = true;
+                    }
+                    else if (operation.Opcode is not (LBL or NOP or PSHN_L or AMESW or MESW or RANIME or RANIMEKEEP or ANIMESYNC or MESSYNC or UCON))
+                    {
+                        return Outcomes.Other;
+                    }
+                }
+                return Outcomes.Other;
+            }
+        }
 
         bool ReadChoice(int index, out int text, out int low, out int high)
         {

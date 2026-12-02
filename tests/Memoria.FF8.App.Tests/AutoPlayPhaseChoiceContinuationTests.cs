@@ -7,6 +7,27 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayPhaseChoiceContinuationTests(ITestOutputHelper log)
 {
     [Fact]
+    public void OriginalChoiceRecognizesPhaseAdvanceInSynchronousActorRequest()
+    {
+        string directory = TestResources.GameDirectory;
+        using GameResourceHost resources = new(directory, TestResources.ArtifactDirectory, watch: false,
+            modLocations: new(TestResources.ArtifactDirectory, [TestResources.ArtifactDirectory], TestResources.ArtifactDirectory, TestResources.ArtifactDirectory));
+        using GameAssets assets = new(directory, resources: resources.Resources, modelOverrides: resources);
+        JsmProgram program = JsmProgram.Read(assets.ReadFieldProgram(544));
+        EventScript talk = program.Objects[7].Scripts.Single(script => script.Id == 74);
+        int prompt = talk.ReachableOperations.Where(index => program.Operations[index].Opcode == Albeoris.Games.FF8.Jsm.Jsm.Opcode.AASK).Min();
+
+        AutoPlayPhaseChoice choice = Assert.IsType<AutoPlayPhaseChoice>(AutoPlayPhaseChoice.Read(program, talk, prompt, 12, 2, 3, ReadCurrentPhase));
+        Assert.Equal(3, choice.Selection);
+        Assert.Equal([2], choice.Declines);
+        Assert.Null(AutoPlayPhaseChoice.Read(program, talk, prompt, 12, 2, 3, address => address == 256 ? 2115 : null));
+        Assert.Null(AutoPlayPhaseChoice.Read(program, talk, prompt, 12, 2, 3, _ => null));
+        Assert.Null(AutoPlayPhaseChoice.Read(program, talk, prompt, 32, 2, 3, ReadCurrentPhase));
+
+        static int? ReadCurrentPhase(int address) => address == 256 ? 2110 : null;
+    }
+
+    [Fact]
     public void OriginalPushReopensTheDeclinedQuestionAndAdvancesWithoutASpeculativePurchase()
     {
         string manifest = TestResources.FixturePath("autoplay-declined-phase-choice");
