@@ -732,6 +732,27 @@ internal static class AutoPlayTraversalPolicy
         };
     }
 
+    internal static string? CastleResurrectionPassage(string visit, string prisonProgram, Func<string, bool> available)
+    {
+        // NG-083: The matching native prison victory releases Resurrection.
+        if (prisonProgram != "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F")
+        {
+            return null;
+        }
+        string[] routes = visit switch
+        {
+            "570:4050" => ["570:gateway:6", "570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4", "570:gateway:5"],
+            "569:4050" => ["569:gateway:0"],
+            "582:4050" => ["582:gateway:0"],
+            "557:4050" => ["557:gateway:2"],
+            "585:4050" => ["585:gateway:0"],
+            "568:4050" => ["568:gateway:2"],
+            "572:4050" => ["572:talk:8", "572:push:8"],
+            _ => []
+        };
+        return routes.FirstOrDefault(available);
+    }
+
     internal static int? GalbadiaKeyRouteOrder(int keys, string eventId)
     {
         // NG-051: Use the original approaches gated by the card keys already awarded by the field scripts.

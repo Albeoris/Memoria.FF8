@@ -1167,7 +1167,11 @@ internal sealed partial class AutoPlayController : IDisposable
             }
         }
         string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproachAuthored) : null;
-        string? departure = openingPassage ?? forwardPassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
+        string? castlePassage = StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) &&
+            session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true &&
+            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 1) == 0
+            ? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), CanApproachAuthored) : null;
+        string? departure = openingPassage ?? forwardPassage ?? castlePassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         AutoPlayPlanStep? progressionPassage = StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure);
         AutoPlayAuthoredWalkRetry? authoredRetry = null;
         if (progressionPassage is null && departure is not null && next?.Event.Id != departure && ReadAuthoredRetry(departure) is { } retry)

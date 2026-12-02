@@ -5,6 +5,24 @@ namespace Memoria.FF8.App.Tests;
 public sealed class AutoPlayProgressionOrderTests
 {
     [Theory]
+    [InlineData("570:4050", "570:gateway:6", "570:gateway:6")]
+    [InlineData("570:4050", "570:gateway:4", "570:gateway:4")]
+    [InlineData("570:4050", "570:push:6", null)]
+    [InlineData("569:4050", "569:gateway:0", "569:gateway:0")]
+    [InlineData("582:4050", "582:gateway:0", "582:gateway:0")]
+    [InlineData("557:4050", "557:gateway:2", "557:gateway:2")]
+    [InlineData("585:4050", "585:gateway:0", "585:gateway:0")]
+    [InlineData("568:4050", "568:gateway:2", "568:gateway:2")]
+    [InlineData("572:4050", "572:talk:8", "572:talk:8")]
+    [InlineData("572:4060", "572:talk:8", null)]
+    public void CastleResurrectionPassageNeedsTheAuthoredReachableTarget(string visit, string available, string? expected)
+    {
+        const string prisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+        Assert.Equal(expected, AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, candidate => candidate == available));
+        Assert.Null(AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, "different-program", candidate => candidate == available));
+    }
+
+    [Theory]
     [InlineData("137:142", "137:line:15", 1)]
     [InlineData("137:141", "137:line:15", 0)]
     [InlineData("137:143", "137:line:15", 0)]
