@@ -42,7 +42,7 @@ internal sealed partial class AutoPlayController
         }
         if (CastleGalleryPuzzleComplete(world))
         {
-            if (field != 582 && world.HasStrategicCastlePartyKnockouts(1) && world.Events.EventMemory.Read(370, 1).Values is [6] &&
+            if (field != 582 && (world.HasStrategicCastlePartyKnockouts(1) || CastleGalleryShouldSwitchParties()) && world.Events.EventMemory.Read(370, 1).Values is [6] &&
                 world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram)
             {
                 return CastleGatewayToward(world, 582, available);
@@ -71,6 +71,17 @@ internal sealed partial class AutoPlayController
 
     private static bool CastleGalleryPuzzleComplete(GameWorld world) =>
         world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 16) != 0;
+
+    private bool CastleGalleryShouldSwitchParties()
+    {
+        if (session.State.CharacterVitals is not { } vitals)
+        {
+            return false;
+        }
+        bool IsLivingStoryLeader(byte row) => row < 6 && vitals.Records[row] is { HitPoints.IsPositive: true, MemberFlags: var flags, Status: var status } &&
+            (flags & 4) != 0 && (status & 5) == 0;
+        return !vitals.GetBattlePartyRows(3).Any(IsLivingStoryLeader) && vitals.JunctionPartyBackup.Skip(3).Any(IsLivingStoryLeader);
+    }
 
     internal static int? CastleGalleryTitleChoice(DialogueState dialogue, int[] titles)
     {
@@ -121,6 +132,10 @@ internal sealed partial class AutoPlayController
         }
         if (reservePosition == station)
         {
+            if (CastleGalleryPuzzleComplete(world) && CastleGalleryShouldSwitchParties())
+            {
+                return 1;
+            }
             // NG-083: The shared station enters its own native DYING and party-selection branch.
             return world.HasStrategicCastlePartyKnockouts(1) ? 2 : null;
         }

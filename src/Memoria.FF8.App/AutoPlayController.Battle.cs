@@ -109,6 +109,8 @@ internal sealed partial class AutoPlayController
             { FieldId: 570, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 363, ProgramHash: AutoPlayTraversalPolicy.SphinxMagicProgram };
         bool castleFinale = world.Events.PendingInteractiveBattle is
             { FieldId: 573, ObjectId: 7, ScriptId: 36, Operation: 334, Encounter: 511, ProgramHash: CastleFinalBattleProgram };
+        bool preparedGallery = world.Events.PendingInteractiveBattle is
+            { FieldId: 557, ObjectId: 6, ScriptId: 27, Operation: 126, Encounter: 431, ProgramHash: CastleGalleryProgram };
         for (int callback = 0; callback < 30; callback++)
         {
             BattleSession? active = world.Battle;
@@ -123,7 +125,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat, preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter || preparedSphinx || castleFinale, protectGuardianForces: trainingEncounter ? CastleWardGuardians : null, preferFinaleSupport: castleFinale) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat, preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter || preparedSphinx || castleFinale || preparedGallery, protectGuardianForces: trainingEncounter ? CastleWardGuardians : null, preferFinaleSupport: castleFinale || preparedGallery) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
