@@ -35,6 +35,9 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
             string effects = Directory.CreateDirectory(Path.Combine(tables, "effect-presentation")).FullName;
             File.WriteAllText(Path.Combine(effects, "heal-timing.json"), """{"schemaVersion":1,"effect":59,"operation":"recovery-counters","recoveryCounters":{"targetRelease":11,"contact":17}}""");
+            string damage = Directory.CreateDirectory(Path.Combine(tables, "damage-preparation")).FullName;
+            File.WriteAllText(Path.Combine(damage, "local-percentage.json"), """{"schemaVersion":1,"stage":"enemy-resistance","attackType":8,"resistance":[{"savedStatus":256,"shift":2}]}""");
+            File.WriteAllText(Path.Combine(damage, "local-healing-shell.json"), """{"schemaVersion":1,"stage":"curative-shell","ignoreCurativeShell":true}""");
             string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
             File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":23}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
@@ -85,6 +88,12 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(0, equipment.Bonus(2, 13, NativeEquipmentBonusStat.Spirit));
             Assert.Equal(new NativeBattleRecoveryCounters(11, 17), assets.ReadNativeRecoveryResources(59).Counters);
             Assert.Equal("fire-camera", assets.ReadNativeEffectCatalogForEffects([54]).Single(binding => binding.Effect == 54).PresentationVariant!.Camera!.Identity);
+            using BattleAssets battle = new(gameDirectory!, host.Resources);
+            NativeBattleDamagePreparation damageRules = Assert.IsType<NativeBattleDamagePreparation>(battle.NativeDamagePreparation);
+            Assert.Equal(17, damageRules.ApplyPercentageResistance(68, 8, 256, enemy: true));
+            Assert.Equal(68, damageRules.ApplyPercentageResistance(68, 7, 256, enemy: true));
+            Assert.False(damageRules.BypassPercentageImmunity);
+            Assert.True(damageRules.IgnoreCurativeShell);
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -202,6 +211,34 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(9, tuning.GuaranteedMugCharacter);
         }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
+        if (fixture.ActiveFeatures.Contains("enemy-gravity-diablos-resistance"))
+        {
+            NativeBattleDamagePreparation gravity = Assert.IsType<NativeBattleDamagePreparation>(battleAssets.NativeDamagePreparation);
+            Assert.Equal(10, gravity.ApplyPercentageResistance(83, 8, 0x0C00, enemy: true));
+            Assert.Equal(10, gravity.ApplyPercentageResistance(83, 20, 0x0C00, enemy: true));
+            Assert.Equal(83, gravity.ApplyPercentageResistance(83, 20, 0x0C00, enemy: false));
+            Assert.Equal(new byte[] { 39, 10, 1 }, battleAssets.ReadEnemyAi(11, 10).Scripts[0][..3]);
+            if (fixture.ActiveFeatures.Contains("gravity-equipped-weapon-power"))
+            {
+                Assert.Contains(battleAssets.NativeActions, action => action is { Command: 2, ActionId: 13, AttackType: 8, Power: 4 });
+                Assert.Contains(battleAssets.NativeActions, action => action is { Command: 4, ActionId: 28, AttackType: 8, Power: 5 });
+                Assert.Contains(battleAssets.NativeActions, action => action is { KernelSection: 2, KernelIndex: 5, AttackType: 20, PowerModifier: 0, LevelModifier: 0 });
+                Assert.Equal(new NativeBattlePreparedWeaponPower(new(4, 23), 4, 1), Assert.Single(gravity.MagicWeaponPower));
+            }
+        }
+        if (fixture.ActiveFeatures.Contains("missing-hp-magic-formula"))
+        {
+            NativeBattleDamagePreparation magic = Assert.IsType<NativeBattleDamagePreparation>(battleAssets.NativeDamagePreparation);
+            Assert.Equal(new NativeBattleMissingHpMagicRule(7, 1000, new(0, 6), 3000), magic.MissingHpMagic);
+            Assert.Contains(battleAssets.NativeActions, action => action is { Command: 8, ActionId: 26, AttackType: 2, Power: 7 });
+            Assert.Contains(battleAssets.NativeActions, action => action is { Command: 30, KernelSection: 10, KernelIndex: 4, AttackType: 22, Power: 7 });
+            if (fixture.ActiveFeatures.Contains("equipped-weapon-percent-healing"))
+            {
+                Assert.Contains(battleAssets.NativeActions, action => action is { Command: 25, KernelSection: 10, KernelIndex: 2, AttackType: 32, Power: 4 });
+                Assert.Contains(battleAssets.NativeActions, action => action is { Command: 32, KernelSection: 10, KernelIndex: 5, AttackType: 32, Power: 3 });
+                Assert.Equal(2, magic.PercentageHealingWeapons.Length);
+            }
+        }
         if (fixture.ActiveFeatures.Contains("scan-enemy-types"))
         {
             Assert.True(tuning.UseExpandedEnemyTypes);
@@ -279,6 +316,25 @@ public sealed class JunctionCompatibilityInstalledTests
         {
             Assert.Equal(5, tuning.PermanentStatIncrement);
         }
+        if (fixture.ActiveFeatures.Contains("battle-minor-revival"))
+        {
+            Assert.Equal(4, tuning.BattleMinorRevivalDivisor);
+            using GameAssets native = new(gameDirectory!, resources: host.Resources);
+            NativeStatDefinitions field = native.ReadNewGameCharacterVitals().Definitions;
+            Assert.Equal(4, field.FieldMagicRevivalDivisor);
+            Assert.Equal(4, field.FieldItemRevivalDivisor);
+        }
+        if (fixture.ActiveFeatures.Contains("angelo-search-success-text"))
+        {
+            Assert.Equal((byte)125, tuning.AngeloSearchSuccessText);
+            using BattleAssets original = new(gameDirectory!);
+            Assert.Equal(original.ReadNativeGlobalBattleMessages()[64], battleAssets.ReadNativeGlobalBattleMessages()[125]);
+        }
+        if (fixture.ActiveFeatures.Contains("tonberry-death-resistance"))
+        {
+            Assert.Equal(14, tuning.DeathResistanceGuardianForce);
+            Assert.Equal(50, tuning.DeathResistanceBonus);
+        }
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);
         if (fixture.DrawPoint is { } drawPoint)
@@ -331,6 +387,68 @@ public sealed class JunctionCompatibilityInstalledTests
             VerifyParentLifecycle(host, fixture.PackageId, gameDirectory!, applicationBase, locations, cache);
         }
     }
+
+    [Theory]
+    [InlineData("casual", "MEMORIA_FF8_GAME_DIR")]
+    [InlineData("lionhard", "MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void InstalledCompanionFeatureSettingRoundTripsWithoutChangingTheSelectedKernel(string profile, string installationVariable)
+    {
+        string? fixtureCatalog = Environment.GetEnvironmentVariable("MEMORIA_FF8_TEST_FIXTURE_CATALOG");
+        string? gameDirectory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(File.Exists(fixtureCatalog) && Directory.Exists(gameDirectory), "Configure the optional fixture catalog and corresponding installed game.");
+        Dictionary<string, string> fixtures = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(fixtureCatalog!))!;
+        Assert.SkipUnless(fixtures.TryGetValue($"junction-compatibility-option-{profile}", out string? configured), "Configure the optional profile setting fixture.");
+        string configuration = Path.GetFullPath(configured!, Path.GetDirectoryName(Path.GetFullPath(fixtureCatalog!))!);
+        FeatureSettingFixture fixture = JsonSerializer.Deserialize<FeatureSettingFixture>(File.ReadAllText(configuration)) ?? throw new InvalidDataException("A profile setting fixture requires Mods and catalog directories.");
+        string directory = Path.GetDirectoryName(configuration)!;
+        string cache = Path.GetFullPath(fixture.Catalog, directory);
+        using TemporaryModRoot temporary = new(Path.GetFullPath(fixture.Mods, directory));
+        string preferences = Path.Combine(temporary.Mods, "Junction", Path.GetFileName(fixture.PackageId) + ".ini");
+        File.WriteAllText(preferences, $"enabled = 1\noption.Difficulty = {fixture.Difficulty}\n");
+        ModDirectories locations = new(temporary.Mods, [], temporary.Mods, temporary.Mods);
+        ResourceKey kernel = new("main/kernel.bin");
+        const string featureId = "missing-hp-magic-formula";
+        using (GameResourceHost enabled = OpenHost())
+        {
+            Verify(enabled, value: true);
+            SetEnabled(enabled, value: false);
+        }
+        using (GameResourceHost disabled = OpenHost())
+        {
+            Verify(disabled, value: false);
+            SetEnabled(disabled, value: true);
+        }
+        using (GameResourceHost enabled = OpenHost())
+        {
+            Verify(enabled, value: true);
+        }
+
+        GameResourceHost OpenHost()
+        {
+            return new(gameDirectory!, applicationBaseDirectory: temporary.Root, watch: false, modLocations: locations, compatibilityCatalogDirectory: cache);
+        }
+
+        void SetEnabled(GameResourceHost host, bool value)
+        {
+            ModOperationResult change = host.Mods.SetBehaviorSetting(fixture.PackageId, "compatibility", featureId, value ? 1 : 0);
+            Assert.True(change.Success, change.Error);
+        }
+
+        void Verify(GameResourceHost host, bool value)
+        {
+            ModPackage package = Assert.Single(host.Mods.Catalog.Packages, package => package.Id == fixture.PackageId);
+            Assert.True(package.Status == ModEffectiveStatus.Active, string.Join(Environment.NewLine, host.Mods.Diagnostics.Take(16)));
+            CompatibilityFeatureState active = Assert.Single(package.Compatibility!.Features, feature => feature.Id == featureId);
+            Assert.Equal(value, active.EffectiveEnabled);
+            using BattleAssets assets = new(gameDirectory!, host.Resources);
+            NativeBattleDamagePreparation rules = Assert.IsType<NativeBattleDamagePreparation>(assets.NativeDamagePreparation);
+            Assert.Equal(value, rules.MissingHpMagic is not null);
+            Assert.NotNull(rules.MagicBaseScale);
+            Assert.Equal(fixture.KernelSha256, Convert.ToHexString(SHA256.HashData(host.Resources.Read(kernel))), ignoreCase: true);
+        }
+    }
+
+    private sealed record FeatureSettingFixture(string Mods, string Catalog, string PackageId, int Difficulty, string KernelSha256);
 
     private static void VerifyParentLifecycle(GameResourceHost host, string packageId, string gameDirectory, string applicationBase, ModDirectories locations, string cache)
     {

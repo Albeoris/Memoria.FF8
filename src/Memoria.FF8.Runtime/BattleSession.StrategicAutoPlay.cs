@@ -894,7 +894,7 @@ public sealed partial class BattleSession
         }
         if (native.Command == 33)
         {
-            return fresh && target.Level >= actor.Level + 5 && target.CurrentHp * 2L >= target.MaximumHp && (target.NativeCombatantFlags & 0x8000) == 0
+            return fresh && target.Level >= actor.Level + 5 && target.CurrentHp * 2L >= target.MaximumHp && !BlocksNativeLevelChange(target)
                 ? target.MaximumHp * 0.35
                 : 0;
         }
@@ -928,8 +928,9 @@ public sealed partial class BattleSession
             {
                 3 => CalculateNativeCure(actor, native.Power, 128),
                 4 => 50 * native.Power,
-                5 or 6 => CalculateNativeMagicDamage(actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), ResolveWeaponMagicPower(actor, native).Power, 128, false),
-                21 or 32 => target.MaximumHp * native.Power / 16,
+                5 or 6 => ForecastMagicHit(actor, target, native, actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), statuses, 128),
+                21 => target.MaximumHp * native.Power / 16,
+                32 => target.MaximumHp * NativePercentageHealingPower(actor, native.Power) / 16,
                 25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
                 _ => 0
             };
@@ -949,19 +950,21 @@ public sealed partial class BattleSession
             {
                 7 or 8 or 20 => ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, action.Level).Damage,
                 11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
-                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => CalculateNativeMagicDamage(actor.Magic, spirit, ResolveWeaponMagicPower(actor, native).Power, 128, false),
+                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => ForecastMagicHit(actor, target, native, actor.Magic, spirit, statuses, 128),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,
-                29 => 1000 * (native.Power * action.Level / 1000 + 1),
-                33 when definition.NativeElapsedCounter is uint elapsed => unchecked((int)(native.Power * (elapsed / 1000))),
+                29 => CalculateNativeFixedSummonDamage(native.Power, action.Level),
+                33 when definition.NativeElapsedCounter is uint elapsed => CalculateElapsedMagicDamage(actor, PrepareNativeFormulaOperands(actor, native).Power, elapsed),
                 35 => 1,
-                26 or 33 or 34 => 0,
-                _ when native.UsesPhysicalDamageFormula => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), native.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality), NativePhysicalFormulaPower(actor, target, native), 128),
+                18 => NativeKamikazeDamage(actor),
+                26 or 33 => 0,
+                34 when !UsesSelectedOrdinaryPhysicalDispatch(native) => 0,
+                _ when native.UsesPhysicalDamageFormula => CalculateNativePhysicalDamage(actor, native, ReadNativePhysicalVitality(target, native), NativePhysicalFormulaPower(actor, target, native), 128),
                 _ => 0
             };
-            if (native.UsesMagicDamageFormula)
+            if (native.UsesMagicDamageFormula && native.AttackType != 26)
             {
-                damage = ForecastMagicMitigation(target, native, damage, statuses);
+                damage = ApplyNativeLevelMatchedMagicDamage(actor, target, native.Command, ResolveNativeStatusChance(actor, native), ForecastMagicMitigation(target, native, damage, statuses));
             }
             if (native.Command == 28 && actor.CurrentHp <= actor.MaximumHp / 5)
             {
@@ -987,7 +990,7 @@ public sealed partial class BattleSession
             if (value > 0 && !BlocksAuthoredStatus(statuses, status))
             {
                 int index = (int)status < 16 ? (int)status : (int)status - 8;
-                if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), ResolveWeaponMagicPower(actor, native).StatusChance, null))
+                if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), ResolveWeaponMagicPower(actor, native).StatusChance, null, status == NativeStatusId.Ko ? DeathResistanceBonus(target) : 0))
                 {
                     score += target.CurrentHp * value;
                 }

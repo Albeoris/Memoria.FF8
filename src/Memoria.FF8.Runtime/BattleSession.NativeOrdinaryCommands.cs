@@ -17,7 +17,7 @@ public sealed partial class BattleSession
 
     private void ResolveNativeLevelChange(BattleCombatant actor, BattleCombatant recipient, BattleActionPresentation command, BattleNativeAction native)
     {
-        if ((recipient.NativeCombatantFlags & 0x8000) != 0 || native.StatusAttack <= NextRandomByte())
+        if (BlocksNativeLevelChange(recipient) || native.StatusAttack <= NextRandomByte())
         {
             MarkNativeContactFlags(0, 4);
             Log("Miss", actor.Id, recipient.Id, 0, $"{native.Name}: level change failed.");
@@ -36,7 +36,10 @@ public sealed partial class BattleSession
         MarkNativeContactFlags(1, 0);
         recipient.BindNativeLevel(level);
         recipient.CurrentHp = native.AttackType == 16 ? recipient.MaximumHp - missingHp : Math.Min(recipient.CurrentHp, recipient.MaximumHp);
-        QueueNativeSpecialText(actor, recipient, change.Format(), levelChange: change);
+        if (definition.NativeDamagePreparation?.SuppressLevelChangeText != true)
+        {
+            QueueNativeSpecialText(actor, recipient, change.Format(), levelChange: change);
+        }
         RecordNativeActionMemory(actor, recipient, command);
         Log("LevelChanged", actor.Id, recipient.Id, Math.Abs(level - previousLevel), $"{recipient.Name}: level {previousLevel} → {level}.");
         DispatchNativeActionCounter(recipient);
@@ -44,6 +47,11 @@ public sealed partial class BattleSession
         {
             RefreshExpandedLevelDrawSlots(recipient);
         }
+    }
+
+    private bool BlocksNativeLevelChange(BattleCombatant recipient)
+    {
+        return (recipient.NativeCombatantFlags & 0x8000) != 0 && definition.NativeDamagePreparation?.IgnoreLevelChangeImmunity != true;
     }
 
     private static bool IsNativeLevelCommand(BattleNativeAction action)

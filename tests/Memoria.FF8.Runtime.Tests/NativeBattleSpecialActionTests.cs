@@ -150,10 +150,12 @@ public sealed partial class NativeBattleSpecialActionTests
         Assert.Equal(vitals.Records[0].HitPointBonus, after.Records[0].HitPointBonus);
     }
 
-    [Fact]
-    public void AngeloSearchAdvancesTwoSeparateRandomOwnersAndAddsTheFoundItemImmediately()
+    [Theory]
+    [InlineData(64, " found")]
+    [InlineData(125, " was found")]
+    public void AngeloSearchUsesTheSelectedSuccessTextAndRetainsBothOriginalRandomOwners(byte suffixIndex, string suffix)
     {
-        BattleSession battle = Create(23);
+        BattleSession battle = Create(23, configure: source => source with { Tuning = source.Tuning with { AngeloSearchSuccessText = suffixIndex } });
         NativeCrtRandomState expectedCrt = NativeCrtRandomState.FromColdProcess().Draw(out ushort category);
         Assert.Equal((ushort)41, category);
         NativeBattleRandomState expectedBattle = battle.Capture().Random!.Draw(out byte roll);
@@ -165,6 +167,7 @@ public sealed partial class NativeBattleSpecialActionTests
         Assert.Equal(expectedBattle.Indexes.ToArray(), battle.Capture().Random!.Indexes.ToArray());
         Assert.Equal(1, Assert.Single(battle.Items).Count);
         Assert.Equal(item, Assert.Single(battle.Items).Id);
+        Assert.Contains(battle.Events, entry => entry.Kind == "NativeText" && entry.Message == $"Item{item}{suffix}");
     }
 
     [Theory]
@@ -289,7 +292,7 @@ public sealed partial class NativeBattleSpecialActionTests
         ushort id = type == 17 ? (ushort)10 : type == 19 ? (ushort)9 : (ushort)14;
         byte flags = type == 23 ? (byte)0x19 : (byte)0x50;
         BattleNativeAction action = new(command, id, type == 23 ? 9 : 10, id) { MagicId = type == 17 ? (ushort)182 : type == 19 ? (ushort)62 : (ushort)92, AttackType = type, Power = 0, HitCount = 1, TargetFlags = flags, AttackFlags = 3, DamagePresentation = 0, Element = 0, ElementPercent = null, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = null, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [1], SupplementalRecord = [] };
-        string?[] messages = new string?[119];
+        string?[] messages = new string?[126];
         messages[9] = "Converted";
         messages[11] = " ";
         messages[16] = "card";
@@ -297,6 +300,7 @@ public sealed partial class NativeBattleSpecialActionTests
         messages[64] = " found";
         messages[71] = "";
         messages[112] = "Cannot devour";
+        messages[125] = " was found";
         NativeBattleAiDefinition ai = new([[0], [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
         // Explicit component source records exercise the native algorithms without declaring an installed encounter.
         //48FE20 LABEL83 prepares240's level from acquired GF rows before dispatch, even for Search; this fixture owns one acquired level5 GF.

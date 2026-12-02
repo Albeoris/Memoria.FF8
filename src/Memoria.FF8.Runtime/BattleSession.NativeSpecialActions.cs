@@ -164,7 +164,7 @@ public sealed partial class BattleSession
                     chocoboRewards = awardedLedger;
                     added = delivered.Sum(stock => stock.Count);
                 }
-                QueueNativeSpecialText(actor, recipient, added > 0 ? NativeBattleGlobalText(71) + itemName + NativeBattleGlobalText(64) : alreadyAcquired ? $"{itemName}: already obtained." : $"{itemName}: inventory full.");
+                QueueNativeSpecialText(actor, recipient, added > 0 ? NativeBattleGlobalText(71) + itemName + NativeBattleGlobalText(definition.Tuning.AngeloSearchSuccessText) : alreadyAcquired ? $"{itemName}: already obtained." : $"{itemName}: inventory full.");
                 RecordNativeActionMemory(actor, recipient, command);
                 return true;
             default:

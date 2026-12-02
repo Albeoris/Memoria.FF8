@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -68,6 +69,28 @@ public sealed class MagicRecoveryTests
         Assert.Null(battle.PreviewMagicRecovery("caster"));
     }
 
+    [Theory]
+    [InlineData(5, 8, 1003, 125)]
+    [InlineData(5, 4, 1003, 250)]
+    [InlineData(5, 4, 3, 1)]
+    [InlineData(6, 4, 1003, 1003)]
+    public void Selected_native_revival_amount_matches_preview_and_the_committed_contact(byte type, int divisor, int maximumHp, int expected)
+    {
+        BattleActionDefinition revive = Spell(1, BattleActionEffect.Revive, 0) with { NativeAction = Native(1, type, 0) with { MagicId = type == 5 ? (ushort)35 : (ushort)27, Statuses0 = 1, TargetFlags = 0x15, AttackFlags = 0xF1 } };
+        BattleSession battle = Create([revive], [Ally("fallen", 0) with { MaximumHp = maximumHp }], revivalDivisor: divisor, hosted: true);
+        BattleMagicRecoveryChoice choice = Assert.IsType<BattleMagicRecoveryChoice>(battle.PreviewMagicRecovery("caster"));
+        Assert.Equal(expected, choice.ExpectedHealing);
+        battle.QueueAction("caster", "fallen", BattleAbility.Magic, revive.Id);
+        for (int tick = 0; tick < 40 && !battle.Events.Any(item => item.Kind == "Healing"); tick++)
+        {
+            StepHosted(battle);
+        }
+        BattleCombatant revived = battle.Combatants.Single(actor => actor.Id == "fallen");
+        Assert.True(revived.CurrentHp == expected, string.Join(Environment.NewLine, battle.Events.Select(item => $"{item.Kind} {item.TargetId} {item.Message}")));
+        Assert.True(revived.IsAlive);
+        Assert.Equal(expected, Assert.Single(battle.Events, item => item.Kind == "Healing").Amount);
+    }
+
     [Fact]
     public void NativeRevivalRespectsFieldProhibition()
     {
@@ -128,16 +151,19 @@ public sealed class MagicRecoveryTests
         return new() { Id = id, Name = id, IsPlayer = true, MaximumHp = 1000, CurrentHp = hp, NativeStatus0 = hp == 0 ? (ushort)1 : (ushort)0 };
     }
 
-    private static BattleSession Create(BattleActionDefinition[] actions, BattleCombatantDefinition[] allies, int casterHp = 500, byte fieldRules = 0, BattleStock[]? stocks = null)
+    private static BattleSession Create(BattleActionDefinition[] actions, BattleCombatantDefinition[] allies, int casterHp = 500, byte fieldRules = 0, BattleStock[]? stocks = null, int revivalDivisor = 8, bool hosted = false)
     {
         BattleCombatantDefinition caster = Ally("caster", casterHp) with { InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], Magic = 20, MagicStocks = stocks ?? actions.Select(action => new BattleStock(action.Id, 5)).ToArray() };
-        return new(new BattleDefinition
+        BattleDefinition definition = new()
         {
             Name = "Magic recovery",
+            Tuning = new() { BattleMinorRevivalDivisor = revivalDivisor },
             NativeFieldBattleRules = fieldRules,
             Combatants = [caster, .. allies, new() { Id = "enemy", Name = "Enemy", MaximumHp = 1000, CurrentHp = 1000 }],
+            NativeActions = actions.Select(action => action.NativeAction).OfType<BattleNativeAction>().ToArray(),
             ActionDefinitions = actions
-        }, BattleAtbMode.TurnBased);
+        };
+        return hosted ? CreateHosted(definition) : new(definition, BattleAtbMode.TurnBased);
     }
 
     private static BattleNativeAction Native(int id, byte type, byte power)

@@ -26,7 +26,7 @@ public static class NativeActionFormulaResources
     private static readonly ResourceKey CoveredAttackScale = new("tables/native-weapon-damage/covered-attack-scale");
     private static readonly ResourceKey AttackStatus = new("tables/native-weapon-damage/attack-status");
 
-    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower, GuardianElementAttack, CoverScale, AngelWingDamageMultiplier, StatusActionDamageMultiplier, GuardianActionPower }
+    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower, GuardianElementAttack, CoverScale, AngelWingDamageMultiplier, StatusActionDamageMultiplier, GuardianActionPower, PhysicalAuraPowerPercent, SharedPhysicalAuraRandomBase, KamikazeMaxHpMultiplier, GunbladeSharedPhysical, LegacyGunbladeVitalityShift, LegacyGunbladeTimingBase }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -106,10 +106,16 @@ public static class NativeActionFormulaResources
         DamageStageDocument? cover = Read(DamageStage.CoverScale);
         int? angelWing = Read(DamageStage.AngelWingDamageMultiplier)?.Value;
         DamageStageDocument? statusAction = Read(DamageStage.StatusActionDamageMultiplier);
+        int? physicalAuraPowerPercent = Read(DamageStage.PhysicalAuraPowerPercent)?.Value;
+        int? sharedPhysicalAuraRandomBase = Read(DamageStage.SharedPhysicalAuraRandomBase)?.Value;
+        int? kamikazeMaxHpMultiplier = Read(DamageStage.KamikazeMaxHpMultiplier)?.Value;
+        DamageStageDocument? gunblade = Read(DamageStage.GunbladeSharedPhysical);
+        int? legacyGunbladeVitalityShift = Read(DamageStage.LegacyGunbladeVitalityShift)?.Value;
+        int? legacyGunbladeTimingBase = Read(DamageStage.LegacyGunbladeTimingBase)?.Value;
         BattleGuardianCurePower[] guardianCurePower = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianCurePower, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianCurePower(stage.GuardianForce!.Value, stage.Value)).ToArray();
         BattleGuardianElementAttack[] guardianElementAttack = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianElementAttack, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianElementAttack(stage.GuardianForce!.Value, stage.Element!.Value, checked((byte)stage.Value))).ToArray();
         BattleGuardianActionPower[] guardianActionPower = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianActionPower, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianActionPower(stage.GuardianForce!.Value, stage.Command!.Value, stage.KernelSection!.Value, stage.Element!.Value, stage.Value)).ToArray();
-        return magic is null && shell is null && spirit is null && darkside is null && protect is null && cover is null && angelWing is null && statusAction is null && guardianCurePower.Length == 0 && guardianElementAttack.Length == 0 && guardianActionPower.Length == 0
+        return magic is null && shell is null && spirit is null && darkside is null && protect is null && cover is null && angelWing is null && statusAction is null && guardianCurePower.Length == 0 && guardianElementAttack.Length == 0 && guardianActionPower.Length == 0 && physicalAuraPowerPercent is null && sharedPhysicalAuraRandomBase is null && kamikazeMaxHpMultiplier is null && gunblade is null && legacyGunbladeVitalityShift is null && legacyGunbladeTimingBase is null
             ? null : new(magic, ToScale(shell), spirit, darkside, ToScale(protect))
             {
                 GuardianCurePower = guardianCurePower.Length == 0 ? null : guardianCurePower,
@@ -117,7 +123,13 @@ public static class NativeActionFormulaResources
                 CoverScale = ToScale(cover),
                 AngelWingDamageMultiplier = angelWing,
                 StatusActionDamageMultiplier = statusAction is null ? null : new(statusAction.RequiredBattleStatus!.Value, statusAction.Command!.Value, statusAction.Action!.Value, checked((byte)statusAction.Value)),
-                GuardianActionPower = guardianActionPower.Length == 0 ? null : guardianActionPower
+                GuardianActionPower = guardianActionPower.Length == 0 ? null : guardianActionPower,
+                PhysicalAuraPowerPercent = physicalAuraPowerPercent,
+                SharedPhysicalAuraRandomBase = sharedPhysicalAuraRandomBase,
+                KamikazeMaxHpMultiplier = kamikazeMaxHpMultiplier,
+                GunbladeSharedPhysical = gunblade is null ? null : new(gunblade.Value, gunblade.Multiplier!.Value),
+                LegacyGunbladeVitalityShift = legacyGunbladeVitalityShift,
+                LegacyGunbladeTimingBase = legacyGunbladeTimingBase
             };
 
         static BattleDamageShiftScale? ToScale(DamageStageDocument? stage) => stage is null ? null : new(stage.Value, stage.Multiplier!.Value);
@@ -145,6 +157,12 @@ public static class NativeActionFormulaResources
              { Stage: DamageStage.StatusActionDamageMultiplier, Value: >= 1 and <= 5, Multiplier: null, GuardianForce: null, Element: null, RequiredBattleStatus: > 0, Command: not null, Action: not null } or
              { Stage: DamageStage.GuardianActionPower, Value: >= 1 and <= 255, Multiplier: null, GuardianForce: >= 0 and <= 15, Element: > 0, Command: not null, KernelSection: >= 0 and <= 255 } or
              { Stage: DamageStage.Vit0SpiritShift, Value: >= 0 and <= 8, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.PhysicalAuraPowerPercent, Value: >= 100 and <= 200, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.SharedPhysicalAuraRandomBase, Value: >= 240 and <= 511, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.KamikazeMaxHpMultiplier, Value: >= 1 and <= 5, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.GunbladeSharedPhysical, Value: >= 1 and <= 8, Multiplier: >= 256 and <= 512, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.LegacyGunbladeVitalityShift, Value: >= 0 and <= 8, Multiplier: null, GuardianForce: null, Element: null } or
+             { Stage: DamageStage.LegacyGunbladeTimingBase, Value: >= 1 and <= 8, Multiplier: null, GuardianForce: null, Element: null } or
              { Stage: DamageStage.DarksideMultiplier, Value: >= 1 and <= 4, Multiplier: null, GuardianForce: null, Element: null } or
              { Stage: DamageStage.GuardianCurePower, Value: >= 1 and <= 32, Multiplier: null, GuardianForce: >= 0 and <= 15, Element: null } or
              { Stage: DamageStage.GuardianElementAttack, Value: >= 1 and <= 255, Multiplier: null, GuardianForce: >= 0 and <= 15, Element: 1 or 2 or 4 or 8 or 16 or 32 or 64 or 128 }))

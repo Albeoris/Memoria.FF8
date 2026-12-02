@@ -158,7 +158,7 @@ public sealed partial class BattleSession
             return preferred;
         }
         return Roster(preferred.Side).Where(candidate => candidate.Slot is not null && IsBattleTargetEligible(candidate, targets))
-            .OrderBy(candidate => damaging && ModifyNativeElement(candidate, action, 100, false) < 0 ? 1 : 0)
+            .OrderBy(candidate => damaging && ApplySharedMagicTargetDefense(candidate, action, 100, NativeBattleStatusBits(candidate)) < 0 ? 1 : 0)
             .ThenBy(candidate => statuses ? NativeSlotsStatusPriority(candidate, action, !players) : 0)
             .ThenBy(candidate => healing ? candidate.CurrentHp : 0)
             .ThenBy(candidate => candidate == preferred ? 0 : 1)

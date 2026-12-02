@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Text.Json;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Resources;
 
 namespace Memoria.FF8.Assets.Tests;
 
@@ -62,6 +63,44 @@ public sealed class NativeFieldMagicTests
         Assert.Equal(0, after.Records[1].Status & 1);
         Assert.Same(after, after.CastFieldMagic(0, spell, 1, battle.ReadPlayerNativeStatRules(after, 0), out used));
         Assert.False(used);
+    }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void Independent_field_revival_divisors_use_native_resources_and_debit_one_stock(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets game = new(directory!);
+        using BattleAssets battle = new(directory!);
+        const int lifeSpell = 24;
+        NativeCharacterVitals stock = Prepare(game, lifeSpell, targetHp: 0, targetStatus: 1);
+        stock.Records[1] = stock.Records[1] with { MemberFlags = (ushort)(stock.Records[1].MemberFlags | 1) };
+        byte[] fieldItems = game.ReadResource(new ResourceKey("menu/mitem.bin"));
+        int phoenixDown = Enumerable.Range(1, fieldItems.Length / 4 - 1).First(id => fieldItems[id * 4] == 1 && (fieldItems[id * 4 + 1] & 7) == 3);
+        int index = phoenixDown * 4;
+        NativeFieldItem item = new(fieldItems[index], fieldItems[index + 1], fieldItems[index + 2], fieldItems[index + 3]);
+        NativeEconomy economy = game.ReadNewGameEconomy().AddItem(phoenixDown, 2, out _);
+        int maximum = stock.GetMagicMaximumHitPoints(1);
+        foreach ((int spellDivisor, int itemDivisor) in new[] { (4, 8), (8, 4) })
+        {
+            NativeCharacterVitals selected = stock with { Definitions = stock.Definitions with { FieldMagicRevivalDivisor = spellDivisor, FieldItemRevivalDivisor = itemDivisor } };
+            NativeCharacterVitals cast = selected.CastFieldMagic(0, lifeSpell, 1, battle.ReadPlayerNativeStatRules(selected, 0), out bool used);
+            Assert.True(used);
+            Assert.Equal(maximum / spellDivisor, cast.Records[1].HitPoints.Minimum);
+            Assert.Equal(0, cast.Records[1].Status & 1);
+            Assert.Equal(1, cast.GetMagicCount(0, lifeSpell));
+
+            var applied = item.Use(selected, economy, phoenixDown, 1);
+            Assert.True(applied.Changed);
+            Assert.Equal(maximum / itemDivisor, applied.Vitals.Records[1].HitPoints.Minimum);
+            Assert.Equal(0, applied.Vitals.Records[1].Status & 1);
+            Assert.Equal(economy.Items.Single(entry => entry.ItemId == phoenixDown).Count - 1, applied.Economy.Items.Single(entry => entry.ItemId == phoenixDown).Count);
+            Assert.False(item.Use(applied.Vitals, applied.Economy, phoenixDown, 1).Changed);
+        }
+        Assert.Equal(2, stock.GetMagicCount(0, lifeSpell));
+        Assert.Equal(0, stock.Records[1].HitPoints.Minimum);
     }
 
     [Fact]

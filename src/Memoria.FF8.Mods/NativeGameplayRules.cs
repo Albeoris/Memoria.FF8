@@ -45,7 +45,13 @@ public enum NativeGameplaySetting
     ShotTimerRawBonus,
     CrisisLevelOneGuardianForce,
     ScanHiddenHpModel,
-    PermanentStatIncrement
+    PermanentStatIncrement,
+    BattleMinorRevivalDivisor,
+    FieldMagicRevivalDivisor,
+    FieldItemRevivalDivisor,
+    AngeloSearchSuccessText,
+    DeathResistanceGuardianForce,
+    DeathResistanceBonus
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -279,6 +285,12 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.CrisisLevelOneGuardianForce => tuning with { CrisisLevelOneGuardianForce = Integer(value) },
             NativeGameplaySetting.ScanHiddenHpModel => tuning with { ScanHiddenHpModel = checked((byte)Integer(value)) },
             NativeGameplaySetting.PermanentStatIncrement => tuning with { PermanentStatIncrement = Integer(value) },
+            NativeGameplaySetting.BattleMinorRevivalDivisor => tuning with { BattleMinorRevivalDivisor = Integer(value) },
+            NativeGameplaySetting.FieldMagicRevivalDivisor => tuning with { FieldMagicRevivalDivisor = Integer(value) },
+            NativeGameplaySetting.FieldItemRevivalDivisor => tuning with { FieldItemRevivalDivisor = Integer(value) },
+            NativeGameplaySetting.AngeloSearchSuccessText => tuning with { AngeloSearchSuccessText = checked((byte)Integer(value)) },
+            NativeGameplaySetting.DeathResistanceGuardianForce => tuning with { DeathResistanceGuardianForce = Integer(value) },
+            NativeGameplaySetting.DeathResistanceBonus => tuning with { DeathResistanceBonus = Integer(value) },
             NativeGameplaySetting.RareItemFirst => tuning with { RareItem = tuning.RareItem with { First = value } },
             NativeGameplaySetting.RareItemSecond => tuning with { RareItem = tuning.RareItem with { Second = value } },
             NativeGameplaySetting.RareItemThird => tuning with { RareItem = tuning.RareItem with { Third = value } },

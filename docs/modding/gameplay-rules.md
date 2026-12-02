@@ -40,6 +40,16 @@ The first active package in catalog precedence owns each field. A complete Rare 
 
 The engine's bundled compatibility manifest translates earlier reviewed Junction packages into these same native contributions. The recognized groups contain the complete reviewed sections and directive context, so imported options retain their existing scope. Reviewed denials remain visible under the imported package.
 
+## Battle result text and resistance
+
+`AngeloSearchSuccessText` selects the byte-sized miscellaneous kernel text ordinal used after a successful item delivery from Angelo Search. The original slot is 64. Use an ordinal that exists in the selected kernel. Inventory and repeated reward handling retain their own messages and rules.
+
+`DeathResistanceGuardianForce` and `DeathResistanceBonus` specify a GF ID from 0 to 15 and a byte-sized addend. Assigning that GF to a native battle-party member increases the recipient's Death resistance in the contact calculation. The native immunity gate and random admission read the adjusted byte. Other statuses and the displayed junction values retain their own rules.
+
+## Minor revival
+
+`BattleMinorRevivalDivisor`, `FieldMagicRevivalDivisor` and `FieldItemRevivalDivisor` are independent tuning values from 1 to 16. The original amount is maximum HP divided by eight. The battle rule preserves the one-HP minimum and the Med Data quarter formula for qualifying items. The field rules cover partial Life and Phoenix Down recovery of characters. Full revival, field GF items and stock usage keep their separate native rules.
+
 ## Card and Devour
 
 An optional `cardRate` object specifies `characterId`, `weaponId` and `multiplier` from 1 to 8. The multiplier applies to the matching actor's Card conversion threshold. Card keeps its original eligibility checks and native random draws.
@@ -156,3 +166,35 @@ Put one operation per JSON file under `tables/effect-presentation/`. Use `schema
 | `custom-animation-keys` | Effect 310. Set `suppressCustomAnimationKey` to `true` to clear the supported scale key and node selection for custom variants. |
 
 For the three custom animation operations, the current action must supply an element byte other than 128. Older saves without a recorded action selector use the ordinary presentation. The already selected initializer, camera and geometry resources remain part of the active effect state.
+
+## Damage preparation and percentage damage
+
+Use one JSON file per stage under `tables/damage-preparation/` with `schemaVersion` 1. The first active package owns each stage and, where specified, each attack type independently.
+
+| `stage` | Parameters |
+|---|---|
+| `percentage-immunity` | `bypass` set to `true` lets all three percentage formulas through the original formula-specific immunity flag. |
+| `enemy-maximum-hp` | `attackType` 7 or 8 and a single-bit `casterSavedStatus` WORD mask. An enemy caster with the bit uses the recipient’s maximum HP instead of its current HP. |
+| `enemy-resistance` | `attackType` 7, 8 or 20 and a `resistance` array of up to sixteen distinct single-bit `savedStatus` masks. Each `shift` ranges from 1 to 15. All matching enemy recipient masks apply signed right shifts after the percentage division. |
+| `magic-weapon-power`, `item-weapon-power` | Up to sixteen `weaponPower` entries. Each selects an exact `basePower` byte plus equipped `weapon.character` and `weapon.weapon` IDs. The first match adds `addPower` to the formula input. Magic and item records have separate stages. |
+| `guardian-magic` | Up to sixteen `guardianMagic` entries for original party members. Select the assigned `guardianForce` (0–15) and exact `basePower` byte. Apply `addPower`, `battleStatusLow` or `statusAttack` in array order before the magic weapon stage. `battleStatusLow` replaces only the low status byte. |
+
+Percentage damage uses the prepared power times the selected HP divided by sixteen for attack types 7 and 8. Attack type 20 uses summon level times maximum HP divided by `100 + powerModifier - levelModifier`. Multiplication, truncation and signed resistance shifts precede the existing formula's shared mitigation and damage commitment.
+
+| Additional `stage` | Parameters |
+|---|---|
+| `magic-dispatch` | Set `magicDispatch.drainSpiritGuardianForce` to ignore the target's Spirit when the original party caster has that Guardian Force and the action drains HP. `petrifyReplacementGuardianForce` selects the caster who replaces an eligible Petrify action's low saved-status byte and writes `replacementBattleStatusByte` into the second battle-status byte. |
+| `missing-hp-magic` | `missingHpMagic.power` selects the ordinary magic formula input before its late weapon power edit. The amount is the caster's missing HP plus `partyBonus` for party members. A matching `equipped` selector adds `equippedBonus`. The original random roll is consumed. |
+| `magic-base-scale` | `magicBaseScale` applies `multiplier` then `rightShift` when `requiredBattleStatus` is active and `excludingBattleStatus` is clear. `replaceEnemyHalf` bypasses the original native enemy half. A caster with the assigned `guardianForce` whose `command` and `elementMask` match applies `guardianMultiplier` afterward. |
+| `zombie-magic` | `zombieMagic.elementMask` chooses the native magic elements that use `defense` on Zombies. `skipElementBattleStatus` separately skips the element step after native mitigation and applies `additionalShift`. |
+| `death-magic-weapon` | `deathMagicWeapon.equipped` selects the weapon and character. `power` replaces the ordinary magic formula input for eligible Death contacts and `addChance` adds to the unsigned status chance byte with wrapping. |
+| `curative-shell` | `ignoreCurativeShell` set to `true` skips the curative magic Shell step for types 3 and 21. |
+| `percentage-healing-weapons` | `percentageHealingWeapons` lists up to sixteen `weapon`, `basePower` and `addPower` combinations for percentage-based treatment, type 32. The hit and status rolls retain their native order. |
+
+| Special `stage` | Parameters |
+|---|---|
+| `elapsed-magic-weapon` | `elapsedMagicWeapon` selects the `equipped` character and weapon and exact input `power`. Apply `multiplier` then `rightShift` to the elapsed-counter damage, and cap it at `maximum` before ordinary mitigation. |
+| `level-matched-magic` | `levelMatchedMagic` selects `command` and `statusAttack`. When the current levels match, index `multipliers` by the saved weapon of `savedCharacterRecord` minus `firstWeapon`. Unlisted weapons retain the normal amount. |
+| `fixed-summon-multiplier` | `fixedSummonMultiplier` scales the original type 29 thousand-point units after division and before the damage cap. |
+| `level-change-immunity` | `ignoreLevelChangeImmunity` set to `true` skips the native immunity flag for level change. The hit roll, rebinding checks and change still use the ordinary battle owner. |
+| `level-change-text` | `suppressLevelChangeText` set to `true` suppresses the successful level change message. |

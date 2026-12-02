@@ -74,7 +74,7 @@ public sealed partial record NativeCharacterVitals
                 {
                     return this;
                 }
-                hp = type == 5 ? maximum / 8 : maximum;
+                hp = type == 5 ? maximum / Definitions.FieldMagicRevivalDivisor : maximum;
                 status = FieldMagicStatus(hp, maximum, status);
                 break;
             default:

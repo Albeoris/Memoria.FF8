@@ -326,7 +326,7 @@ public sealed partial class BattleSession
         if (!target.IsAlive)
         {
             return (removable.Saved & 1) != 0
-                ? target.MaximumHp + (native.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / 8))
+                ? target.MaximumHp + (native.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / definition.Tuning.BattleMinorRevivalDivisor))
                 : 0;
         }
 
@@ -370,7 +370,7 @@ public sealed partial class BattleSession
         int resistanceIndex = bit < 16 ? bit : bit - 8;
         byte chance = ResolveWeaponMagicPower(actor, native).StatusChance;
         return (chance == 255 || target.NativeStatusResistances.Count == 40) &&
-            NativeStatusChanceSucceeds(target, resistanceIndex, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), chance, null);
+            NativeStatusChanceSucceeds(target, resistanceIndex, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), chance, null, status == NativeStatusId.Ko ? DeathResistanceBonus(target) : 0);
     }
 
     private static AngelWingElement AngelWingElementMask(AngelWingPolicy policy) => policy.Elements.Aggregate((AngelWingElement)0, (mask, element) => mask | element);

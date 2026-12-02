@@ -27,7 +27,7 @@ public sealed partial class BattleSession
                 BattleStatusPresentation removable = ReadRemovableRecoveryStatuses(target.Id, action);
                 if (!target.IsAlive && (removable.Saved & 1) != 0)
                 {
-                    double revived = action.NativeAction is { } revive ? revive.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / 8) : action.Power == 0 ? Math.Max(1, target.MaximumHp / 8) : target.MaximumHp;
+                    double revived = action.NativeAction is { } revive ? revive.AttackType == 6 ? target.MaximumHp : Math.Max(1, target.MaximumHp / definition.Tuning.BattleMinorRevivalDivisor) : action.Power == 0 ? Math.Max(1, target.MaximumHp / 8) : target.MaximumHp;
                     candidates.Add((action, target, 0, revived, null));
                     continue;
                 }
@@ -81,6 +81,7 @@ public sealed partial class BattleSession
         {
             return null;
         }
+        int power = PrepareNativeFormulaOperands(actor, native).Power;
         return BattleActionForecaster.FromNativePhases(draw =>
         {
             int damage;
@@ -90,7 +91,7 @@ public sealed partial class BattleSession
                 {
                     return 0;
                 }
-                damage = native.AttackType == 32 ? -native.Power * target.MaximumHp / 16 : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * native.Power;
+                damage = native.AttackType == 32 ? -NativePercentageHealingPower(actor, power) * target.MaximumHp / 16 : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * power;
                 if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                 {
                     uint passives = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
@@ -103,9 +104,9 @@ public sealed partial class BattleSession
             }
             else
             {
-                damage = native.AttackType == 3 ? -CalculateNativeCure(actor, native.Power, draw()) : -native.Power * target.MaximumHp / 16;
+                damage = native.AttackType == 3 ? -CalculateNativeCure(actor, power, draw()) : -power * target.MaximumHp / 16;
             }
-            if (native.AttackType is 3 or 21 && (statuses & 0x40) != 0)
+            if (native.AttackType is 3 or 21 && (statuses & 0x40) != 0 && definition.NativeDamagePreparation?.IgnoreCurativeShell != true)
             {
                 damage >>= 1;
             }

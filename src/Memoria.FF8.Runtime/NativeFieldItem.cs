@@ -247,12 +247,12 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
         }
         else
         {
-            //4F93E4 and4FC350 accept only KO, then restore maximum/8 or maximum HP.
+            //4F93E4 and4FC350 accept only KO, then restore partial or full HP.
             if ((status & 1) == 0)
             {
                 return (vitals, economy, false);
             }
-            hp = Type == 1 ? maximum / 8 : maximum;
+            hp = Type == 1 ? maximum / vitals.Definitions.FieldItemRevivalDivisor : maximum;
             status = RecomputeStatus(hp, maximum, status);
         }
         if (hp == target.HitPoints.Minimum && status == target.Status)

@@ -71,7 +71,8 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        if (!NativeStatusChanceSucceeds(recipient, resistanceIndex, attack, defense, chance, () => checked((byte)NextRandomByte())))
+        int resistanceBonus = !battle && mask == 1 ? DeathResistanceBonus(recipient) : 0;
+        if (!NativeStatusChanceSucceeds(recipient, resistanceIndex, attack, defense, chance, () => checked((byte)NextRandomByte()), resistanceBonus))
         {
             return false;
         }
@@ -116,13 +117,18 @@ public sealed partial class BattleSession
         return true;
     }
 
-    private static bool NativeStatusChanceSucceeds(BattleCombatant recipient, int resistanceIndex, int attack, int defense, byte chance, Func<byte>? draw)
+    private int DeathResistanceBonus(BattleCombatant recipient)
+    {
+        return definition.Tuning.DeathResistanceGuardianForce is int guardianForce && GuardianForceIsAssignedToActor(recipient, guardianForce) ? definition.Tuning.DeathResistanceBonus : 0;
+    }
+
+    private static bool NativeStatusChanceSucceeds(BattleCombatant recipient, int resistanceIndex, int attack, int defense, byte chance, Func<byte>? draw, int resistanceBonus = 0)
     {
         if (chance == 255)
         {
             return true;
         }
-        int resistance = GetNativeStatusResistance(recipient, resistanceIndex);
+        int resistance = unchecked((byte)(GetNativeStatusResistance(recipient, resistanceIndex) + resistanceBonus));
         int effective = chance + attack / 4 - defense / 4 - resistance;
         if (resistance >= 200 || effective <= 0)
         {

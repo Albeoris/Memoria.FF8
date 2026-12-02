@@ -91,6 +91,7 @@ public sealed partial class GameAssets : IDisposable
     public static ResourceKey StatusDisplayPolicyKey { get; } = new("gameplay/status-display-policy");
     public static ResourceKey LevelUpBonusSuppressionKey { get; } = new("gameplay/level-up-bonus-suppression");
     public static ResourceKey EquipmentStatBonusesKey { get; } = new("gameplay/equipment-stat-bonuses");
+    public static ResourceKey FieldRevivalDivisorsKey { get; } = new("gameplay/field-revival-divisors");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
@@ -109,8 +110,16 @@ public sealed partial class GameAssets : IDisposable
             equipment?.Validate();
             equipmentStatPolicy = (generation, equipment);
         }
+        (int magicRevivalDivisor, int itemRevivalDivisor) = resources.ReadOptionalEncoded(FieldRevivalDivisorsKey) switch
+        {
+            null => (8, 8),
+            [>= 1 and <= 16, >= 1 and <= 16] and var bytes => (bytes[0], bytes[1]),
+            _ => throw new InvalidDataException("The selected field revival HP divisors are invalid.")
+        };
         return definitions with
         {
+            FieldMagicRevivalDivisor = magicRevivalDivisor,
+            FieldItemRevivalDivisor = itemRevivalDivisor,
             EquipmentStatBonuses = equipmentStatPolicy.Policy,
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
             RequireFieldMagicForSpell = resources.ReadOptionalEncoded(FieldMagicRequirementKey) switch

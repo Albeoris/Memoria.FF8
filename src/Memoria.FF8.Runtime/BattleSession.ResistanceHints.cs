@@ -133,9 +133,10 @@ public sealed partial class BattleSession
             return BattleResistanceHintRating.Ineffective;
         }
         bool primaryDamageGetsThrough = profile.DealsDamage && !(native.UsesPercentageDamageFormula && BlocksPercentageDamage(target));
-        if (primaryDamageGetsThrough && profile.ElementIndex is int element)
+        bool checksElement = !native.UsesMagicDamageFormula || definition.NativeDamagePreparation?.ZombieMagic is not { } zombie || (NativeBattleStatusBits(target) & zombie.SkipElementBattleStatus) == 0;
+        if (checksElement && primaryDamageGetsThrough && profile.ElementIndex is int element)
         {
-            int percent = EffectiveNativeElementDefense(target, element) - 800;
+            int percent = (native.UsesMagicDamageFormula ? ReadNativeMagicElementDefense(target, element) : EffectiveNativeElementDefense(target, element)) - 800;
             if (BattleResistanceHintProfile.Classify(percent, status: false) == BattleResistanceHintRating.Favorable)
             {
                 return BattleResistanceHintRating.Favorable;

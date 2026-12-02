@@ -560,6 +560,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.EquipmentStatBonusesKey, "equipment-stat-bonuses-v1", catalog.Generation, "Native equipment statistic bonuses", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(equipment))).ToArray();
         }
+        GameplayTuning recovery = gameplayPolicy.Apply(new());
+        if (recovery.FieldMagicRevivalDivisor != 8 || recovery.FieldItemRevivalDivisor != 8)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldRevivalDivisorsKey, "field-revival-divisors-v1", catalog.Generation, "Field revival HP rules", [(byte)recovery.FieldMagicRevivalDivisor, (byte)recovery.FieldItemRevivalDivisor])).ToArray();
+        }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)

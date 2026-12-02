@@ -60,6 +60,8 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
+    public int FieldMagicRevivalDivisor { get; init; } = 8;
+    public int FieldItemRevivalDivisor { get; init; } = 8;
 
     public int ProjectJunctionQuantity(int quantity)
     {
@@ -87,6 +89,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public void Validate()
     {
         EquipmentStatBonuses?.Validate();
+        if (FieldMagicRevivalDivisor is < 1 or > 16 || FieldItemRevivalDivisor is < 1 or > 16)
+        {
+            throw new InvalidDataException("Field revival HP divisors range from 1 to 16.");
+        }
         if ((SuppressedLevelUpBonusFlags & ~BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) != 0)
         {
             throw new InvalidDataException("Level-up bonus suppression requires supported character ability flags.");
