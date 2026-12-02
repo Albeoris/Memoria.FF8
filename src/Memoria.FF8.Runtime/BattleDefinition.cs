@@ -1,4 +1,4 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -198,6 +198,8 @@ public sealed record BattleDefinition
     public NativeBattleUiRandomState? NativeBattleUiRandom { get; init; }
     public uint? NativeElapsedCounter { get; init; }
     public BattleNativeDevourEffect[] NativeDevourEffects { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public uint? NativeWeaponRecipeBits { get; init; }
     public string?[] NativeCardNames { get; init; } = [];
     public string?[] NativeItemNames { get; init; } = [];
     public byte? NativeSavedBattleFlags { get; init; }
@@ -267,6 +269,7 @@ public sealed record BattleDefinition
     public byte? EnemyHpLinearCoefficient { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
+    public NativeBattleDamagePreparation? NativeDamagePreparation { get; init; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

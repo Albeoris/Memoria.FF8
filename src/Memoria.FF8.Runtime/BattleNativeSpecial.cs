@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
@@ -65,3 +67,27 @@ public sealed record BattleNativeCharacterGrowth(ushort HitPointBonus, Immutable
 }
 public sealed record BattleNativeGrowthChange(byte Row, BattleNativeCharacterGrowth Before, BattleNativeCharacterGrowth After);
 public sealed record BattleNativeCardChange(NativeCardInventory Before, NativeCardInventory After);
+
+/// <summary>Increases the provisional Card threshold for an exact character and equipped weapon.</summary>
+public sealed record NativeCardRateRule([property: JsonRequired] int CharacterId, [property: JsonRequired] int WeaponId, [property: JsonRequired] int Multiplier)
+{
+    public void Validate()
+    {
+        if (CharacterId is < 0 or > 10 || WeaponId is < 0 or > 255 || Multiplier is < 1 or > 8)
+        {
+            throw new InvalidDataException("Card rate requires a character, a weapon and a multiplier from 1 to 8.");
+        }
+    }
+}
+
+/// <summary>Scales the actor HP term before the native Devour guard and success calculation.</summary>
+public sealed record NativeDevourHpRule([property: JsonRequired] int BaseMultiplier, [property: JsonRequired] int SavedFirstWeapon, [property: JsonRequired] int EmptyRecipeByteMultiplier, [property: JsonRequired] int NativeCharacter, [property: JsonRequired] int NonemptyRecipeByteMultiplier)
+{
+    public void Validate()
+    {
+        if (BaseMultiplier is < 1 or > 8 || EmptyRecipeByteMultiplier is < 1 or > 8 || NonemptyRecipeByteMultiplier is < 1 or > 8 || SavedFirstWeapon is < 0 or > 255 || NativeCharacter is < 0 or > 10)
+        {
+            throw new InvalidDataException("Devour HP rules require supported saved selectors and multipliers from 1 to 8.");
+        }
+    }
+}

@@ -31,11 +31,12 @@ public static class NativeEffectPresentationPolicies
         EnemyPanning,
         CustomFanTiming,
         CustomAnimationKeys,
-        TextureRoutes
+        TextureRoutes,
+        CustomFanBasis
     }
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] ushort Effect, [property: JsonRequired] Operation Operation,
-        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes);
+        NativeBattleRecoveryCounters? RecoveryCounters, string? Texture, NativeBattleMadRushTaskLayout? TargetPools, string? Camera, byte? Element, bool? ResetCasterYaw, NativeBattleEffectSpriteRadius? SpriteRadius, uint? Sound, ImmutableArray<NativeBattleEnemyCameraGate>? EnemyPanning, bool? ResetCustomFanAge, bool? SuppressCustomAnimationKey, ImmutableArray<NativeBattleEffectTextureSelector>? TextureRoutes, bool? RetainCustomFanBasis);
 
     public static ResourceKey Validate(byte[] bytes)
     {
@@ -98,6 +99,11 @@ public static class NativeEffectPresentationPolicies
         return ReadOptional(resources, effect, Operation.TextureRoutes)?.TextureRoutes ?? [];
     }
 
+    internal static bool RetainCustomFanBasis(ResourceService resources, ushort effect)
+    {
+        return ReadOptional(resources, effect, Operation.CustomFanBasis)?.RetainCustomFanBasis == true;
+    }
+
     private static ResourceKey Key(ushort effect, Operation operation)
     {
         return new($"tables/native-effect-presentation/{effect}/{JsonNamingPolicy.KebabCaseLower.ConvertName(operation.ToString())}");
@@ -134,13 +140,14 @@ public static class NativeEffectPresentationPolicies
             Operation.CustomFanTiming => document is { Effect: 310, ResetCustomFanAge: true, Element: null },
             Operation.CustomAnimationKeys => document is { Effect: 310, SuppressCustomAnimationKey: true, Element: null },
             Operation.TextureRoutes => document is { Effect: 310, Element: null, TextureRoutes: { Length: > 0 and <= 16 } routes } && routes.All(IsHeroTextureSelector) && routes.Distinct().Count() == routes.Length,
+            Operation.CustomFanBasis => document is { Effect: 310, RetainCustomFanBasis: true, Element: null },
             _ => false
         };
         return valid ? document! : throw new InvalidDataException("The presentation rule requires a supported effect owner and bounded operation parameters.");
     }
     private static int CountPayloads(Document document)
     {
-        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes }.Count(value => value is not null);
+        return new object?[] { document.RecoveryCounters, document.Texture, document.TargetPools, document.Camera, document.ResetCasterYaw, document.SpriteRadius, document.Sound, document.EnemyPanning, document.ResetCustomFanAge, document.SuppressCustomAnimationKey, document.TextureRoutes, document.RetainCustomFanBasis }.Count(value => value is not null);
     }
     private static bool IsHeroTextureSelector(NativeBattleEffectTextureSelector selector)
     {

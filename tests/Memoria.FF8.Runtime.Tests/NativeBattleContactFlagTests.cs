@@ -380,7 +380,7 @@ public sealed class NativeBattleContactFlagTests
         } : null;
         BattleSession session = WeaponContactSession(0, 4, 0, rules, targetHp: 10_000, targetInfo: targetType);
         BattleNativeAction native = Action(10, 0) with { Command = command, Power = 12 };
-        int power = (int)typeof(BattleSession).GetMethod("NativePhysicalFormulaPower", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [session.Combatants[0], session.Combatants[1], native, null])!;
+        int power = (int)typeof(BattleSession).GetMethod("NativePhysicalFormulaPower", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [session.Combatants[0], session.Combatants[1], native, null, null])!;
         Assert.Equal(expected, power);
     }
 
@@ -480,6 +480,143 @@ public sealed class NativeBattleContactFlagTests
         Assert.Equal(covered, contact.Primary.CoverSource is not null);
     }
 
+    [Theory]
+    [InlineData(0x02000000u, 2, 0, true, 2697)]
+    [InlineData(0x02000000u, 2, 0, false, 4495)]
+    [InlineData(0x02000000u, 8, 0, true, 2697)]
+    [InlineData(0x02000000u, 8, 0, false, 899)]
+    [InlineData(0x10000000u, 249, 1, true, 3596)]
+    [InlineData(0x10000000u, 249, 0, true, 899)]
+    [InlineData(0x10000000u, 2, 1, true, 899)]
+    [InlineData(0x12000000u, 249, 1, true, 2697)]
+    [InlineData(0u, 249, 1, true, 899)]
+    public void FinalStatusDamageMultiplierUsesOriginalCommandAndActionAndKeepsFirstMatchingBranch(uint status, byte command, ushort actionId, bool enabled, int expected)
+    {
+        BattleDefinition basis = WeaponContactSession(0, 5, 0, null, targetHp: 10_000).Capture().Definition;
+        BattleSession session = new(basis with
+        {
+            NativeDamageStages = enabled ? new(null, null, null, null) { AngelWingDamageMultiplier = 3, StatusActionDamageMultiplier = new(0x10000000, 249, 1, 4) } : null,
+            Combatants = [basis.Combatants[0] with { NativeStatus1 = status }, basis.Combatants[1]]
+        }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(27, 0) with { Command = command, KernelSection = command == 249 ? 5 : 1, ActionId = actionId, Power = 9, Hit = 1 };
+        Assert.Equal(enabled ? 3 : null, session.ReadDefinition().NativeDamageStages?.AngelWingDamageMultiplier);
+        NativeBattleContactPacket contact = Resolve(session, action);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(10_000 - expected, session.Combatants[1].CurrentHp);
+    }
+
+    [Theory]
+    [InlineData(1, 0x40u, 0, 100, 0x4040u, 0, 150)]
+    [InlineData(1, 0x4000u, 0, 120, 0x4000u, 0, 120)]
+    [InlineData(3, 0x01000000u, 0, 127, 0x02000000u, 0, 177)]
+    [InlineData(3, 0xFF000020u, 0, 128, 0x20u, 0, 128)]
+    [InlineData(5, 0u, 8, 99, 0u, 24, 99)]
+    [InlineData(5, 0u, 16, 110, 0u, 16, 110)]
+    [InlineData(5, 0u, 0, 110, 0u, 16, 160)]
+    public void WeaponAttackStatusesUseNativeByteAdditionAndSignedChanceBounds(int weapon, uint originalBattle, ushort originalSaved, byte originalChance, uint expectedBattle, ushort expectedSaved, byte expectedChance)
+    {
+        NativeBattleWeaponAttackStatusRule[] rules = [new(new(0, 1), true, 0x4000, false, 100, 127, 50), new(new(0, 3), true, 0x1000000, true, 100, 127, 50), new(new(0, 5), false, 0x10, false, 100, 127, 50)];
+        BattleNativeAction action = Action(1, 0) with { Command = 1, KernelSection = 4, Power = 12, StatusAttack = originalChance, Statuses1 = originalBattle, Statuses0 = originalSaved };
+        byte chance = originalChance;
+        BattleNativeAction prepared = rules.Single(rule => rule.Equipped.Weapon == weapon).Apply(action, ref chance);
+        Assert.Equal((expectedBattle, expectedSaved, expectedChance), (prepared.Statuses1, prepared.Statuses0, chance));
+
+        BattleDefinition basis = WeaponContactSession(0, weapon, 0, null, targetHp: 10_000).Capture().Definition with { NativeStatusRules = new(0, [.. Enumerable.Repeat((byte)99, 14)]) };
+        BattleSession equivalent = new(basis, BattleAtbMode.Normal);
+        BattleSession selected = new(basis with { NativeWeaponDamage = new(null, null) { AttackStatus = rules } }, BattleAtbMode.Normal);
+        Assert.Equal(Resolve(equivalent, prepared), Resolve(selected, action));
+        Assert.Equal(equivalent.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
+    [InlineData(7, true, false, 0, 0x0C00, true, 49)]
+    [InlineData(8, true, false, 0, 0x0C00, true, 49)]
+    [InlineData(20, true, false, 0, 0x0C00, true, 37)]
+    [InlineData(7, false, true, 0x8000, 0x0C00, true, 750)]
+    [InlineData(8, false, true, 0x8000, 0x0C00, true, 750)]
+    [InlineData(8, false, true, 0, 0x0C00, true, 399)]
+    [InlineData(8, true, false, 0x8000, 0x0C00, false, 0)]
+    [InlineData(20, true, false, 0, 0, false, 0)]
+    public void Percentage_contact_orders_immunity_current_or_maximum_hp_and_stacked_enemy_shifts(byte type, bool partySource, bool partyTarget, ushort casterStatus, ushort targetStatus, bool enabled, int expected)
+    {
+        NativeBattleDamagePreparation? rules = enabled ? new()
+        {
+            BypassPercentageImmunity = true,
+            MaximumHp = [new(7, 0x8000), new(8, 0x8000)],
+            Resistance = [new(7, [new(0x0400, 1), new(0x0800, 2)]), new(8, [new(0x0400, 1), new(0x0800, 2)]), new(20, [new(0x0400, 1), new(0x0800, 2)])]
+        } : null;
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamagePreparation = rules,
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = partySource, ModelId = 1, MaximumHp = 1000, CurrentHp = 1000, NativeStatus0 = casterStatus },
+                new() { Id = "target", Name = "Target", IsPlayer = partyTarget, ModelId = 2, MaximumHp = 1501, CurrentHp = 799, NativeStatus0 = targetStatus, NativeCombatantFlags = 0x10000 }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleSession restored = session.ForkForContinuation();
+        NativeBattleContactPacket result = Resolve(session, Action(type, 0) with { Power = 8 }, level: 20);
+        Assert.Equal(expected, result.Primary.PresentedAmount);
+        Assert.Equal(Math.Max(0, 799 - expected), session.Combatants.Single(actor => actor.Id == "target").CurrentHp);
+        Assert.Equal(!enabled, (result.Primary.HitFlags & 4) != 0);
+        Assert.Equal(result, Resolve(restored, Action(type, 0) with { Power = 8 }, level: 20));
+        Assert.Equal(session.Capture().Random!.Indexes.ToArray(), restored.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
+    [InlineData(4, 23, 1, 4, 125)]
+    [InlineData(4, 23, 7, 5, 150)]
+    [InlineData(5, 27, 7, 5, 175)]
+    [InlineData(5, 26, 7, 5, 125)]
+    [InlineData(4, 23, 7, 4, 100)]
+    [InlineData(4, 23, 3, 4, 100)]
+    public void Percentage_weapon_power_uses_the_prepared_record_family_character_equipment_and_exact_power(int character, int weapon, int section, byte power, int expected)
+    {
+        BattleDefinition basis = WeaponContactSession(character, weapon, 0, null).Capture().Definition;
+        BattleSession session = new(basis with
+        {
+            NativeDamagePreparation = new()
+            {
+                MagicWeaponPower = [new(new(4, 23), 4, 1)],
+                ItemWeaponPower = [new(new(4, 23), 5, 1), new(new(5, 27), 5, 2)]
+            }
+        }, BattleAtbMode.Normal);
+        BattleNativeAction definition = Action(8, 0) with { Power = power, Command = section == 7 ? (byte)4 : (byte)2, KernelSection = section };
+        Assert.Equal(expected, Resolve(session, definition).Primary.PresentedAmount);
+    }
+
+    [Theory]
+    [InlineData(4, 16, 28, 0x02000020u, 32)]
+    [InlineData(11, 26, 42, 0x02000020u, 32)]
+    [InlineData(11, 22, 36, 0x02000020u, 32)]
+    [InlineData(5, 4, 5, 0x0200000Du, 100)]
+    [InlineData(1, 4, 5, 0x02000020u, 32)]
+    public void Assigned_guardian_operands_keep_upper_status_bytes_and_compose_with_equipped_magic(byte guardian, byte power, byte finalPower, uint finalStatuses, byte finalChance)
+    {
+        BattleDefinition basis = WeaponContactSession(4, 23, 0, null).Capture().Definition;
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        NativeCharacterVital character = vitals.Records[0];
+        vitals.Records[0] = character with { Junction = character.Junction with { GuardianForces = (ushort)(1 << guardian) } };
+        BattleSession session = new(basis with
+        {
+            MagicVitals = vitals,
+            Combatants = [basis.Combatants[0] with { MagicRecordId = 0 }, basis.Combatants[1]],
+            NativeDamagePreparation = new()
+            {
+                GuardianMagic = [new(4, 16, 12), new(11, 26, 16), new(11, 22, 14), new(5, 4, BattleStatusLow: 13, StatusAttack: 100)],
+                MagicWeaponPower = [new(new(4, 23), 4, 1)]
+            }
+        }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(8, 0) with { Command = 2, KernelSection = 1, Power = power, Statuses1 = 0x02000020, StatusAttack = 32 };
+        NativeBattleRandomState? before = session.Capture().Random;
+        var result = ((int Power, BattleNativeAction Action))typeof(BattleSession).GetMethod("PrepareNativeFormulaOperands", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [session.Combatants[0], action])!;
+        Assert.Equal(finalPower, result.Power);
+        Assert.Equal(finalStatuses, result.Action.Statuses1);
+        Assert.Equal(finalChance, result.Action.StatusAttack);
+        Assert.Equal(before!.Indexes.ToArray(), session.Capture().Random!.Indexes.ToArray());
+    }
+
     private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401, byte? targetInfo = null, uint targetStatuses = 0)
     {
         return new(new BattleDefinition
@@ -511,12 +648,12 @@ public sealed class NativeBattleContactFlagTests
         return new(8, 0, -1, -1) { MagicId = 0, AttackType = attackType, Power = 2, HitCount = 1, AttackFlags = attackFlags, TargetFlags = 0, PowerModifier = 0, LevelModifier = 0, DamagePresentation = 4, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, RawRecord = [], SupplementalRecord = [] };
     }
 
-    private static NativeBattleContactPacket Resolve(BattleSession session, BattleNativeAction native, BattleModelOwner? coverSource = null)
+    private static NativeBattleContactPacket Resolve(BattleSession session, BattleNativeAction native, BattleModelOwner? coverSource = null, int level = 1)
     {
         BattleCombatant actor = session.Combatants.Single(item => item.Id == "actor");
         BattleCombatant target = session.Combatants.Single(item => item.Id == "target");
         BattleActionPresentation presentation = new(actor.Id, target.Id, BattleActionPhase.Windup, new BattleTargetRequest(new BattleTargetSelection.Explicit([target.IsPlayer ? new BattlePartyActorReference(target.Id) : new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = native.Command };
-        BattleActionDefinition action = new(BattleAbility.Attack, 0, "Contact", BattleActionEffect.Native, 20, false) { NativeAction = native };
+        BattleActionDefinition action = new(BattleAbility.Attack, 0, "Contact", BattleActionEffect.Native, 20, false, Level: level) { NativeAction = native };
         typeof(BattleSession).GetMethod("BeginNativeReactionBatch", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, []);
         return (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, target, presentation, action, native, coverSource, false, null])!;
     }

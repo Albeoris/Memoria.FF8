@@ -230,8 +230,13 @@ public sealed partial class BattleSession
         {
             MarkNativeContactFlags(0, 1);
         }
+        (int preparedPower, native) = PrepareNativeFormulaOperands(actor, native);
         int damage;
         byte statusChance = ResolveNativeStatusChance(actor, native);
+        if (physical && UsesNativeWeaponJunctionSetup(native, native.Command) && definition.NativeWeaponDamage?.AttackStatus?.FirstOrDefault(rule => rule.Equipped.Matches(actor)) is { } statusRule)
+        {
+            native = statusRule.Apply(native, ref statusChance);
+        }
         bool applyStatuses = true;
         if (native.AttackType is 5 or 6)
         {
@@ -246,7 +251,7 @@ public sealed partial class BattleSession
                     return;
                 }
                 int spirit = NativeMagicDamageSpirit(recipient, saved, statuses);
-                (int power, statusChance) = ResolveWeaponMagicPower(actor, native);
+                (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
                 damage = ModifyNativeMagicDamage(recipient, native, CalculateNativeMagicDamage(actor.Magic, spirit, power, NextRandomByte(), !actor.IsPlayer));
             }
             else if ((saved & 1) != 0 || recipient.CurrentHp == 0)
@@ -300,16 +305,17 @@ public sealed partial class BattleSession
                 MarkNativeContactFlags(0, 2);
             }
             int vitality = native.AttackType == 36 ? 0 : EffectiveStat(recipient, BattleStatId.Vitality);
-            int power = NativePhysicalFormulaPower(actor, recipient, native);
-            if (native.AttackType == 7 && BlocksPercentageDamage(recipient))
+            int power = NativePhysicalFormulaPower(actor, recipient, native, preparedPower: preparedPower);
+            (int percent, bool blocked) = native.AttackType == 7 ? ReadNativePercentageDamage(actor, recipient, native, preparedPower, action.Level) : default;
+            if (blocked)
             {
                 MarkNativeContactFlags(0, 4);
             }
             damage = native.AttackType switch
             {
-                7 => BlocksPercentageDamage(recipient) ? 0 : (int)((long)native.Power * recipient.CurrentHp / 16),
+                7 => percent,
                 18 => 5 * actor.MaximumHp,
-                34 => recipient.IsPlayer ? native.Power * recipient.NativeKillCount : 0,
+                34 => recipient.IsPlayer ? preparedPower * recipient.NativeKillCount : 0,
                 10 => NativeGunbladeAttack.Damage(EffectiveStat(actor, BattleStatId.Strength), vitality, power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
                 _ => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, NextRandomByte())
             };
@@ -370,7 +376,7 @@ public sealed partial class BattleSession
                     }
                     break;
                 case 3:
-                    damage = -CalculateNativeCure(actor, native.Power, NextRandomByte());
+                    damage = -CalculateNativeCure(actor, preparedPower, NextRandomByte());
                     break;
                 case 4:
                 case 25:
@@ -381,7 +387,7 @@ public sealed partial class BattleSession
                         Log("Miss", actor.Id, recipient.Id, 0, $"{action.Name}: {recipient.Name} was unaffected.");
                         return;
                     }
-                    damage = native.AttackType == 32 ? (int)(-(long)native.Power * recipient.MaximumHp / 16) : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * native.Power;
+                    damage = native.AttackType == 32 ? (int)(-(long)preparedPower * recipient.MaximumHp / 16) : native.AttackType == 25 ? -(actor.MaximumHp - ReadNativeRecoverSourceHp(actor)) : -50 * preparedPower;
                     if ((native.AttackFlags & 3) == 2 && (actor.IsPlayer))
                     {
                         uint passiveFlags = actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? throw new NotSupportedException("Native item healing requires the equipped character-ability flags.");
@@ -393,17 +399,19 @@ public sealed partial class BattleSession
                     applyStatuses = native.StatusAttack > NextRandomByte() % 100 + 1;
                     break;
                 case 21:
-                    damage = (int)(-(long)native.Power * recipient.MaximumHp / 16);
+                    damage = (int)(-(long)preparedPower * recipient.MaximumHp / 16);
                     break;
                 case 8:
-                    damage = BlocksPercentageDamage(recipient) ? 0 : (int)((long)native.Power * recipient.CurrentHp / 16);
-                    break;
                 case 20:
-                    damage = BlocksPercentageDamage(recipient) ? 0 : (int)((long)action.Level * recipient.MaximumHp / ((native.PowerModifier ?? 0) - (native.LevelModifier ?? 0) + 100));
+                    (damage, bool blocked) = ReadNativePercentageDamage(actor, recipient, native, preparedPower, action.Level);
+                    if (blocked)
+                    {
+                        MarkNativeContactFlags(0, 4);
+                    }
                     break;
                 case 11:
                 case 15:
-                    damage = NativeBattleDamage.GuardianForce(spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, NextRandomByte(), native.Command == 254 ? nativeActionScratch.GuardianBoostPercent ?? throw new NotSupportedException("Native GF formula lacks its4850A0 Boost byte.") : 100);
+                    damage = NativeBattleDamage.GuardianForce(spirit, preparedPower, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, NextRandomByte(), native.Command == 254 ? nativeActionScratch.GuardianBoostPercent ?? throw new NotSupportedException("Native GF formula lacks its4850A0 Boost byte.") : 100);
                     break;
                 case 26:
                     if (recipient.Level % (native.Hit ?? 255) != 0)
@@ -415,7 +423,7 @@ public sealed partial class BattleSession
                     goto default;
                 case 27:
                     applyStatuses = false;
-                    damage = 100 * native.Power - (native.Hit ?? 255);
+                    damage = 100 * preparedPower - (native.Hit ?? 255);
                     break;
                 case 28:
                     applyStatuses = false;
@@ -423,7 +431,7 @@ public sealed partial class BattleSession
                     break;
                 case 29:
                     applyStatuses = false;
-                    damage = 1000 * (native.Power * action.Level / 1000 + 1);
+                    damage = 1000 * (preparedPower * action.Level / 1000 + 1);
                     break;
                 case 35:
                     applyStatuses = false;
@@ -431,10 +439,10 @@ public sealed partial class BattleSession
                     break;
                 case 33:
                     uint counter = definition.NativeElapsedCounter ?? throw new NotSupportedException("Native attack type33 requires its field elapsed counter DWORD at battle entry.");
-                    damage = unchecked((int)(native.Power * (counter / 1000)));
+                    damage = unchecked((int)(preparedPower * (counter / 1000)));
                     break;
                 default:
-                    (int power, statusChance) = ResolveWeaponMagicPower(actor, native);
+                    (int power, statusChance) = ResolveWeaponMagicPower(actor, native, preparedPower);
                     damage = CalculateNativeMagicDamage(actor.Magic, spirit, power, NextRandomByte(), !actor.IsPlayer);
                     break;
             }
@@ -492,7 +500,7 @@ public sealed partial class BattleSession
                     ApplyNativeActionStatuses(actor, recipient, native with { StatusAttack = statusChance }, cure: true);
                 }
                 // The removal callback returns zero to the shared magic contact. Zero power marks ADE bit 2.
-                if (native.Power == 0)
+                if (preparedPower == 0)
                 {
                     MarkNativeContactFlags(0, 4);
                 }
@@ -522,10 +530,7 @@ public sealed partial class BattleSession
         {
             damage = randomBonus.AddToSignedAmount(damage, NextRandomByte());
         }
-        if (native.Command == 2 && HasNativeAngelWing(actor) && (definition.AngelWingPolicy is null || !curative))
-        {
-            damage *= 5;
-        }
+        damage = ApplyFinalStatusDamageMultiplier(actor, native, damage, stockAngelWingMultiplies: definition.AngelWingPolicy is null || !curative);
         if (nativeContactWorking is { CoverSource: not null })
         {
             damage = ApplyNativeCoverScale(actor, damage);
@@ -593,6 +598,27 @@ public sealed partial class BattleSession
         return scale is null ? amount / 2 : Math.Sign(amount) * scale.Apply(Math.Abs(amount));
     }
 
+    private int ApplyFinalStatusDamageMultiplier(BattleCombatant actor, BattleNativeAction? action, int amount, bool stockAngelWingMultiplies = true)
+    {
+        if (HasNativeAngelWing(actor))
+        {
+            if (definition.NativeDamageStages?.AngelWingDamageMultiplier is int multiplier)
+            {
+                return amount * multiplier;
+            }
+            if (action?.Command == 2 && stockAngelWingMultiplies)
+            {
+                return amount * 5;
+            }
+        }
+        if (definition.NativeDamageStages?.StatusActionDamageMultiplier is { } rule && action?.Command == rule.Command && action.ActionId == rule.Action &&
+            (NativeBattleStatusBits(actor) & rule.RequiredBattleStatus) != 0)
+        {
+            return amount * rule.Multiplier;
+        }
+        return amount;
+    }
+
     private bool NativePhysicalActionHits(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native)
     {
         int hit = native.Hit ?? 255;
@@ -621,14 +647,15 @@ public sealed partial class BattleSession
         return (targetSavedStatus & 0x40) != 0 && definition.NativeWeaponDamage?.IgnorePhysicalZombieMitigation?.Any(rule => rule.Matches(actor)) != true;
     }
 
-    private int NativePhysicalFormulaPower(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, byte? previewCommand = null)
+    private int NativePhysicalFormulaPower(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, byte? previewCommand = null, int? preparedPower = null)
     {
+        int basePower = preparedPower ?? PrepareNativeFormulaOperands(actor, action).Power;
         byte command = previewCommand ?? action.Command;
         bool trigger = command is 243 or 248 or 251 or 253;
         NativeBattleWeaponPhysicalPowerRule[]? rules = trigger ? definition.NativeWeaponDamage?.PhysicalTriggerPower : definition.NativeWeaponDamage?.PhysicalBasePower;
         if (rules is null)
         {
-            return action.Power;
+            return basePower;
         }
         byte contactClass = trigger ? (byte)0 : action.KernelSection switch
         {
@@ -638,20 +665,24 @@ public sealed partial class BattleSession
         };
         uint statuses = NativeBattleStatusBits(target);
         NativeBattleWeaponPhysicalPowerRule? rule = rules.FirstOrDefault(candidate => candidate.Matches(actor, target, command, contactClass, statuses));
-        return action.Power + (rule?.AddPower ?? 0);
+        return basePower + (rule?.AddPower ?? 0);
     }
 
-    private (int Power, byte StatusChance) ResolveWeaponMagicPower(BattleCombatant actor, BattleNativeAction action)
+    private (int Power, byte StatusChance) ResolveWeaponMagicPower(BattleCombatant actor, BattleNativeAction action, int? preparedPower = null)
     {
+        if (preparedPower is null)
+        {
+            (preparedPower, action) = PrepareNativeFormulaOperands(actor, action);
+        }
         NativeBattleWeaponMagicPowerRule? rule = definition.NativeWeaponDamage?.MagicBasePower?.FirstOrDefault(candidate => candidate.Matches(actor, action));
-        return (action.Power + (rule?.AddPower ?? 0), rule?.StatusChance ?? ResolveNativeStatusChance(actor, action));
+        return (preparedPower.Value + (rule?.AddPower ?? 0), rule?.StatusChance ?? ResolveNativeStatusChance(actor, action));
     }
 
     private byte NativePhysicalElementPercent(BattleCombatant actor, BattleNativeAction action, byte? previewCommand = null)
     {
         int percent = action.ElementPercent.GetValueOrDefault();
         byte command = previewCommand ?? action.Command;
-        if (action.KernelSection != 4 || command is not (1 or 12 or 28 or 243 or 248 or 253) || action.Element == 0)
+        if (!UsesNativeWeaponJunctionSetup(action, command) || action.Element == 0)
         {
             return (byte)percent;
         }
@@ -664,6 +695,11 @@ public sealed partial class BattleSession
         return unchecked((byte)(percent + (weapon?.AddPercent ?? 0)));
     }
 
+    private static bool UsesNativeWeaponJunctionSetup(BattleNativeAction action, byte command)
+    {
+        return action.KernelSection == 4 && command is 1 or 12 or 28 or 243 or 248 or 253;
+    }
+
     private int CalculateNativeCure(BattleCombatant actor, int power, int randomByte)
     {
         if (power != 0 && definition.NativeDamageStages?.GuardianCurePower is { } rules)
@@ -671,6 +707,16 @@ public sealed partial class BattleSession
             power += rules.Where(rule => GuardianForceIsAssignedToActor(actor, rule.GuardianForce)).Sum(rule => rule.AddPower);
         }
         return NativeBattleDamage.Cure(actor.Magic, power, randomByte);
+    }
+
+    private int ReadGuardianWeaponPower(BattleCombatant actor, BattleNativeAction action)
+    {
+        int power = action.Power;
+        if (definition.NativeDamageStages?.GuardianActionPower is { } rules)
+        {
+            power += rules.Where(rule => action.Command == rule.Command && action.KernelSection == rule.KernelSection && (action.Element & rule.ElementMask) != 0 && GuardianForceIsAssignedToActor(actor, rule.GuardianForce)).Sum(rule => rule.AddPower);
+        }
+        return power;
     }
 
     private int NativeMagicDamageSpirit(BattleCombatant target, ushort saved, uint statuses)
@@ -729,7 +775,6 @@ public sealed partial class BattleSession
         return native.UsesFixedDamageFormula && ((saved & 4) != 0 || (statuses & ActiveInvincibilityMask) != 0);
     }
 
-    private static bool BlocksPercentageDamage(BattleCombatant target) => (target.NativeCombatantFlags & 0x10000) != 0;
 
     private void DispatchNativeActionCounter(BattleCombatant recipient)
     {

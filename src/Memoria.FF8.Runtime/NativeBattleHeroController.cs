@@ -211,7 +211,8 @@ public static class NativeBattleHeroController
             current = AdvanceWorkspace(current, inputs, resources.Main, slot, profile.MainOffset, 0x13C, context, initialized);
         }
         NativeBattleActionPresentationData? provenance = inputs.Packets.ReadHeader(current.Effect.Parameters!.Header).PresentationData;
-        int fanAge = resources.ResetCustomFanAge && provenance?.Element is { } element && element != 128 ? 0 : age - 16;
+        bool custom = provenance?.Element is { } element && element != 128;
+        int fanAge = resources.ResetCustomFanAge && custom ? 0 : age - 16;
         if (unchecked((uint)fanAge) < 20)
         {
             int fade = fanAge <= 5 ? 4096 - (fanAge << 12) / 5 : ((fanAge - 5) << 12) / 15;
@@ -221,7 +222,7 @@ public static class NativeBattleHeroController
                 task = current.Effect.Pools[1].Slots[slot];
                 int row = profile.SpokeOffset + index * 16;
                 NativeBattleVector angles = new(unchecked((short)task.ReadWord(row)), unchecked((short)task.ReadWord(row + 2)), unchecked((short)task.ReadWord(row + 4)));
-                current = Execute(current, inputs, new NativeBattleHeroFan(angles, anchor, radius, fade, -(radius / 8), profile.FanSource, index) { PilotIdentity = inputs.CapturePresentation ? NativeBattlePilotVisualLifetimes.Identity(checked((ushort)profile.Effect), current.Effect.Pools[1].Slots[slot], unchecked(0x10000 + index)) with { ResourceGeneration = profile.FanSource } : null });
+                current = Execute(current, inputs, new NativeBattleHeroFan(angles, anchor, radius, fade, -(radius / 8), profile.FanSource, index) { RetainBasis = resources.RetainCustomFanBasis && custom, PilotIdentity = inputs.CapturePresentation ? NativeBattlePilotVisualLifetimes.Identity(checked((ushort)profile.Effect), current.Effect.Pools[1].Slots[slot], unchecked(0x10000 + index)) with { ResourceGeneration = profile.FanSource } : null });
                 task = current.Effect.Pools[1].Slots[slot];
                 for (int axis = 0; axis < 3; axis++)
                 {

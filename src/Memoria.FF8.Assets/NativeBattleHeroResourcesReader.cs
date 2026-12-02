@@ -130,6 +130,7 @@ public sealed partial class GameAssets
             {
                 SpriteRadius = NativeEffectPresentationPolicies.SpriteRadius(this.resources, effect),
                 StatusSound = NativeEffectPresentationPolicies.StatusSound(this.resources, effect),
+                RetainCustomFanBasis = NativeEffectPresentationPolicies.RetainCustomFanBasis(this.resources, effect),
                 ResetCustomFanAge = NativeEffectPresentationPolicies.ResetCustomFanAge(this.resources, effect),
                 CustomAnimation = NativeEffectPresentationPolicies.SuppressCustomAnimationKey(this.resources, effect) ? ProjectCustomHolyWarAnimation(result.Main) : null
             };

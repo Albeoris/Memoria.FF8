@@ -33,6 +33,8 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Fixture name"}],"descriptions":[{"id":18,"text":"Fixture card"}]}""");
             File.WriteAllText(Path.Combine(tables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":7310}]}""");
             File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
+            string effects = Directory.CreateDirectory(Path.Combine(tables, "effect-presentation")).FullName;
+            File.WriteAllText(Path.Combine(effects, "heal-timing.json"), """{"schemaVersion":1,"effect":59,"operation":"recovery-counters","recoveryCounters":{"targetRelease":11,"contact":17}}""");
             string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
             File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":23}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
@@ -44,6 +46,9 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(additionalTables, "triple-triad-definitions.json"), """{"schemaVersion":1,"cards":[{"id":3,"top":2,"left":9},{"id":6,"bottom":10}]}""");
             File.WriteAllText(Path.Combine(additionalTables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Lower priority"},{"id":5,"text":"Second name"}],"descriptions":[{"id":18,"text":"Lower priority"},{"id":19,"text":"Second card"}]}""");
             File.WriteAllText(Path.Combine(additionalTables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":2720},{"rank":5,"gil":9320}]}""");
+            string additionalEffects = Directory.CreateDirectory(Path.Combine(additionalTables, "effect-presentation")).FullName;
+            File.WriteAllText(Path.Combine(additionalEffects, "lower-timing.json"), """{"schemaVersion":1,"effect":59,"operation":"recovery-counters","recoveryCounters":{"targetRelease":9,"contact":13}}""");
+            File.WriteAllText(Path.Combine(additionalEffects, "surviving-camera.json"), """{"schemaVersion":1,"effect":54,"operation":"camera-resource","camera":"fire"}""");
             string additionalGameplay = Directory.CreateDirectory(Path.Combine(additional, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(additionalGameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":12},{"characterId":2,"weaponId":14,"stat":"Speed","amount":7}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":2,"second":3,"third":4,"fourth":5}},{"weaponId":3,"thresholds":{"first":3,"second":7,"third":11,"fourth":17}}],"levelOverrides":[{"weaponId":2,"belowLevel":17,"levelIndex":6}]}}""");
             ModDirectories locations = new(mods, [], mods, mods);
@@ -78,6 +83,8 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(23, equipment.Bonus(2, 14, NativeEquipmentBonusStat.Spirit));
             Assert.Equal(7, equipment.Bonus(2, 14, NativeEquipmentBonusStat.Speed));
             Assert.Equal(0, equipment.Bonus(2, 13, NativeEquipmentBonusStat.Spirit));
+            Assert.Equal(new NativeBattleRecoveryCounters(11, 17), assets.ReadNativeRecoveryResources(59).Counters);
+            Assert.Equal("fire-camera", assets.ReadNativeEffectCatalogForEffects([54]).Single(binding => binding.Effect == 54).PresentationVariant!.Camera!.Identity);
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -136,6 +143,18 @@ public sealed class JunctionCompatibilityInstalledTests
             {
                 byte[] spells = Enumerable.Range(0, 256).Select(roll => table.Select((byte)roll)).ToArray();
                 Assert.Equal(reviewedRolls[table.WeaponId], Convert.ToHexString(SHA256.HashData(spells)));
+            }
+        }
+        if (fixture.ActiveFeatures.Contains("megalixir-animation-speed"))
+        {
+            using GameAssets presentation = new(gameDirectory!, resources: host.Resources);
+            Assert.Equal(new NativeBattleRecoveryCounters(8, 12), presentation.ReadNativeRecoveryResources(59).Counters);
+            if (fixture.ActiveFeatures.Contains("holy-war-animation-camera"))
+            {
+                var holyWar = presentation.ReadNativeEffectCatalogForEffects([310]).Single(binding => binding.Effect == 310);
+                Assert.Equal("white-wind-camera", holyWar.PresentationVariant!.Camera!.Identity);
+                Assert.Equal(300018u, holyWar.HeroResources!.StatusSound);
+                Assert.True(holyWar.HeroResources.RetainCustomFanBasis);
             }
         }
         if (fixture.ActiveFeatures.Contains("guardian-force-once-per-battle"))
@@ -245,6 +264,20 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(50, equipment.Bonus(4, 23, NativeEquipmentBonusStat.Magic));
             Assert.Equal(20, equipment.Bonus(1, 10, NativeEquipmentBonusStat.Luck));
             Assert.Equal(0, equipment.Bonus(0, 2, NativeEquipmentBonusStat.Speed));
+        }
+        if (fixture.ActiveFeatures.Contains("card-red-scorpion-chance"))
+        {
+            Assert.Equal(new NativeCardRateRule(3, 17, 2), tuning.CardRate);
+        }
+        if (fixture.ActiveFeatures.Contains("devour-hp-chance"))
+        {
+            Assert.Equal(new NativeDevourHpRule(2, 4, 4, 10, 8), tuning.DevourHp);
+            using GameAssets native = new(gameDirectory!, resources: host.Resources);
+            Assert.Equal(0x01088881u, native.ReadNewGameWeaponRecipes().Bits);
+        }
+        if (fixture.ActiveFeatures.Contains("permanent-battle-stat-gain"))
+        {
+            Assert.Equal(5, tuning.PermanentStatIncrement);
         }
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);

@@ -7,6 +7,22 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleHeroDrawingTests
 {
+    [Fact]
+    public void HolyWar_custom_fan_reuses_known_prior_temporary_rotation_and_falls_back_for_missing_old_bytes()
+    {
+        var fixture = Fixture(310);
+        var allocation = Allocate(136);
+        NativeBattleHeroFan operation = Fan(fixture.Frame.Profile, 0) with { RetainBasis = true };
+        NativeBattleFileStaging initial = allocation.Staging.Write(allocation.Address, new byte[18]);
+        NativeBattleHeroDrawResult retained = NativeBattleHeroDrawing.DrawFan(fixture.Frame, operation, fixture.Resources, fixture.Projection, Colors, fixture.View, NativeBattleTestSnapshots.Independent(initial), allocation.Address);
+        Assert.Equal(new byte[18], retained.Staging.Read(allocation.Address, 18));
+        NativeBattleFileStaging unknown = initial.MarkUnknown(allocation.Address, 2);
+        NativeBattleHeroDrawResult stock = NativeBattleHeroDrawing.DrawFan(fixture.Frame, operation with { RetainBasis = false }, fixture.Resources, fixture.Projection, Colors, fixture.View, unknown, allocation.Address);
+        NativeBattleHeroDrawResult cold = NativeBattleHeroDrawing.DrawFan(fixture.Frame, operation, fixture.Resources, fixture.Projection, Colors, fixture.View, unknown, allocation.Address);
+        Assert.Equal(stock.Staging.Read(allocation.Address, 18), cold.Staging.Read(allocation.Address, 18));
+        Assert.Contains(stock.Staging.Read(allocation.Address, 18), value => value != 0);
+    }
+
     [Theory]
     [InlineData((ushort)309, false)]
     [InlineData((ushort)310, false)]

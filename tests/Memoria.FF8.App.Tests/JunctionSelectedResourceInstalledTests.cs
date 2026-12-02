@@ -15,12 +15,13 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer, FireCavernApproachFixture? FireCavernApproach);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer, FireCavernApproachFixture? FireCavernApproach, FireCavernBattleFixture? FireCavernBattle);
     private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
     private sealed record WorldDepartureFixture(string Source, PlayerAction Action);
     private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle, string? SelectedKernel = null);
+    private sealed record FireCavernBattleFixture(string Source, string? AfterVictory, byte Seed = 1, string? RestoredColdPresentation = null);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
@@ -195,6 +196,10 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             if (fixture.FireCavernApproach is { } cavern)
             {
                 AssertSelectedFireCavernApproach(assets, host, cavern, fixtureDirectory);
+            }
+            if (fixture.FireCavernBattle is { } ifrit)
+            {
+                AssertSelectedFireCavernBattle(assets, host, ifrit, fixtureDirectory);
             }
             if (fixture.Gameplay is { } gameplay)
             {
@@ -726,6 +731,77 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             }
             fled.Add(formation);
         }
+    }
+
+    private void AssertSelectedFireCavernBattle(GameAssets assets, GameResourceHost host, FireCavernBattleFixture fixture, string fixtureDirectory)
+    {
+        string source = Path.GetFullPath(fixture.Source, fixtureDirectory);
+        GameState checkpoint = GameSession.Load(source);
+        if (fixture.RestoredColdPresentation is { } restoredPath)
+        {
+            Assert.Empty(checkpoint.AppliedBattleResultIds);
+            NativeBattleRetainedMemory memory = Assert.IsType<NativeBattleRetainedMemory>(checkpoint.NativeBattleMemory);
+            NativeBattleEffectMemory effect = Assert.IsType<NativeBattleEffectMemory>(memory.EffectMemory);
+            NativeBattleGeometryRegisters geometry = Assert.IsType<NativeBattleGeometryRegisters>(effect.GeometryRegisters);
+            Assert.All(geometry.AnchorScratch8, Assert.Null);
+            Assert.Null(effect.ModuleSpriteBillboard21DFED0);
+            NativeBattleEffectMemory cold = assets.ReadColdProcessNativeBattleMemory().EffectMemory!;
+            var anchor = cold.GeometryRegisters!.AnchorScratch8;
+            NativeBattlePackedMatrix32 billboard = Assert.IsType<NativeBattlePackedMatrix32>(cold.ModuleSpriteBillboard21DFED0);
+            Assert.All(anchor, value => Assert.NotNull(value));
+            JsonObject field = JsonNode.Parse(checkpoint.EventState!.Value.GetRawText())!.AsObject();
+            JsonNode fieldEffect = field["Scene"]!["NativeEyeProcess"]!["Memory"]![nameof(NativeBattleRetainedMemory.EffectMemory)]!;
+            JsonNode fieldGeometry = fieldEffect[nameof(NativeBattleEffectMemory.GeometryRegisters)]!;
+            Assert.All(fieldGeometry[nameof(NativeBattleGeometryRegisters.AnchorScratch8)]!.AsArray(), Assert.Null);
+            Assert.Null(fieldEffect[nameof(NativeBattleEffectMemory.ModuleSpriteBillboard21DFED0)]);
+            fieldGeometry[nameof(NativeBattleGeometryRegisters.AnchorScratch8)] = JsonSerializer.SerializeToNode(anchor);
+            fieldEffect[nameof(NativeBattleEffectMemory.ModuleSpriteBillboard21DFED0)] = JsonSerializer.SerializeToNode(billboard);
+            GameState restored = checkpoint with
+            {
+                EventState = JsonSerializer.SerializeToElement(field),
+                NativeBattleMemory = memory with { EffectMemory = effect with { GeometryRegisters = geometry with { AnchorScratch8 = anchor }, ModuleSpriteBillboard21DFED0 = billboard } }
+            };
+            string migrated = Path.GetFullPath(restoredPath, fixtureDirectory);
+            Assert.NotEqual(source, migrated);
+            new GameSession(restored).Save(migrated, compact: true);
+            checkpoint = GameSession.Load(migrated);
+        }
+        GameSession session = new(checkpoint);
+        using GameWorld active = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
+        Assert.True(active.EnsureField());
+        Assert.True(active.Events.PendingInteractiveBattle is { Encounter: 94, Flags: 4 });
+        Assert.Equal(130, session.State.FieldId);
+        Assert.Equal(1, session.State.Variables[554]);
+        int initialTimer = session.State.ExamTimer!.RequireRemaining();
+        string[] applied = session.State.AppliedBattleResultIds;
+        active.ApplyBattleInput(new(BattleInputKind.StartEncounter, NativeSeed: fixture.Seed));
+        BattleSession fight = Assert.IsType<BattleSession>(active.Battle);
+        int commands = 0;
+        for (int input = 0; input < 5000 && active.Battle is not null && fight.Outcome != BattleOutcome.Defeat; input++)
+        {
+            BattleInput action = AutoPlayController.PlanBattleInput(fight);
+            if (action.Kind == BattleInputKind.Action)
+            {
+                commands++;
+            }
+            active.ApplyBattleInput(action.Kind == BattleInputKind.Tick ? action with { Frames = 8 } : action);
+        }
+        Assert.True(fight.Outcome == BattleOutcome.Victory, $"Ifrit ended in {fight.Outcome} with {commands} ordinary commands, after {fight.NativeHostCallbacks} callbacks and {session.State.ExamTimer?.RequireRemaining()} seconds remaining.");
+        Assert.Null(active.Battle);
+        Assert.True(commands > 0);
+        Assert.Single(session.State.AppliedBattleResultIds.Except(applied));
+        int time = session.State.ExamTimer!.RequireRemaining();
+        Assert.InRange(time, 1, initialTimer);
+        if (fixture.AfterVictory is { } outputPath)
+        {
+            string destination = Path.GetFullPath(outputPath, fixtureDirectory);
+            Assert.NotEqual(source, destination);
+            session.Save(destination, compact: true);
+            GameState restored = GameSession.Load(destination);
+            Assert.Equal(session.State.AppliedBattleResultIds, restored.AppliedBattleResultIds);
+            Assert.Equal(time, restored.ExamTimer!.RequireRemaining());
+        }
+        output.WriteLine($"Selected Ifrit victory applied once after {commands} ordinary commands and {fight.NativeHostCallbacks} native callbacks. Field {session.State.FieldId}, frame {active.Events.Frame}, timer {time}, reward eligibility {session.State.Variables.GetValueOrDefault(554)}.");
     }
 
     private static void SelectWhenReady(GameWorld active, DialogueState dialogue, int selection)

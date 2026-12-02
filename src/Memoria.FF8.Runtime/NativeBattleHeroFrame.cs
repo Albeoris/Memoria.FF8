@@ -14,7 +14,10 @@ public sealed record NativeBattleHeroSound(uint Sound, int Channel, int Pan) : N
 public sealed record NativeBattleHeroContact(BattleContactOccurrence Index) : NativeBattleHeroOperation;
 public sealed record NativeBattleHeroAct(NativeBattleGfAnimationSource Source, NativeBattleGfAnimationNode Node, NativeBattleHeroDrawContext Context) : NativeBattleHeroOperation;
 public sealed record NativeBattleHeroFanBegin(int TemporaryBytes) : NativeBattleHeroOperation;
-public sealed record NativeBattleHeroFan(NativeBattleVector Angles, NativeBattleModuleAnchor Anchor, int Radius, int Fade, int Depth, uint MeshAddress, int Index) : NativeBattleHeroOperation;
+public sealed record NativeBattleHeroFan(NativeBattleVector Angles, NativeBattleModuleAnchor Anchor, int Radius, int Fade, int Depth, uint MeshAddress, int Index) : NativeBattleHeroOperation
+{
+    public bool RetainBasis { get; init; }
+}
 public sealed record NativeBattleHeroFanEnd(int TemporaryBytes) : NativeBattleHeroOperation;
 
 public sealed record NativeBattleHeroDrawContext(NativeBattleVector Anchor, short? AnchorWord6, int ScaleX, int ScaleY, int ScaleZ, bool? ScaleEnabled, int Depth, int ScratchArenaOffset);

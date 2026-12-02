@@ -251,6 +251,7 @@ public sealed partial class BattleSession
                 {
                     value = randomBonus.AddToSignedAmount(value, draw());
                 }
+                value = ApplyFinalStatusDamageMultiplier(actor, native, value);
                 int maximum = ((native?.AttackFlags ?? 0) & 8) != 0 ? 60_000 : 9_999;
                 return Math.Clamp(value, -maximum, NativePrimaryDamageLimit(native?.AttackFlags ?? 0));
             }

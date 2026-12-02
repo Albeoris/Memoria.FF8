@@ -10,6 +10,7 @@ public sealed record NativeBattleHeroResources(ushort Effect, NativeBattleGfAnim
     public NativeBattleEffectSpriteRadius? SpriteRadius { get; init; }
     public uint? StatusSound { get; init; }
     public bool ResetCustomFanAge { get; init; }
+    public bool RetainCustomFanBasis { get; init; }
     public NativeBattleGfAnimationSource? CustomAnimation { get; init; }
 
     public void Validate()

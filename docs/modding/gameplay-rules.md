@@ -40,6 +40,14 @@ The first active package in catalog precedence owns each field. A complete Rare 
 
 The engine's bundled compatibility manifest translates earlier reviewed Junction packages into these same native contributions. The recognized groups contain the complete reviewed sections and directive context, so imported options retain their existing scope. Reviewed denials remain visible under the imported package.
 
+## Card and Devour
+
+An optional `cardRate` object specifies `characterId`, `weaponId` and `multiplier` from 1 to 8. The multiplier applies to the matching actor's Card conversion threshold. Card keeps its original eligibility checks and native random draws.
+
+An optional `devourHp` object specifies `baseMultiplier`, `savedFirstWeapon`, `emptyRecipeByteMultiplier`, `nativeCharacter` and `nonemptyRecipeByteMultiplier`. Devour multiplies the attacker's effective HP term before the usual target comparison and roll. The first original enemy slot uses a nonzero sentinel. The following three use one byte each from the saved weapon recipe flags, starting with the low byte. The empty-byte override requires the given weapon in the first saved character record. The nonempty-byte override requires the chosen attacking character. Other cases use the base multiplier. All three multipliers range from 1 to 8.
+
+The `PermanentStatIncrement` tuning value ranges from 1 to 255. It sets the permanent gain per Devour stat flag and per level for original Strength, Vitality, Magic and Spirit bonus abilities that grant permanent gains. HP and item gains keep their own rules. A selected level-up suppression still prevents the corresponding gain.
+
 ## Equipment statistics
 
 An `equipmentStatBonuses` array in `gameplay/rules.json` adds live stat bonuses for exact character and equipped weapon IDs. Use `HitPoints`, `Strength`, `Vitality`, `Magic`, `Spirit`, `Speed` or `Luck`. The maximum addend is 9999 for HP and 255 for other stats. The normal percentage modifiers and caps still apply. The renderer and battle use the same calculated stats, and bonuses disappear when a different weapon is equipped. Item and level-up growth stay in their saved banks. Each combination of character, weapon and statistic goes to the first active package declaring it.
@@ -127,3 +135,24 @@ Use `gameplay/status-timing.json` with `schemaVersion` 1. Each rule has an indep
 | `clearBattleExitSavedStatuses` | Select temporary marker bits from the native mask `0x1C80` to clear when projecting final battle statuses to the field. Live battle snapshots retain those bits. |
 | `guardianStatusChance` | Use `guardianForce` (0–15), `minimumChance`, `maximumChance` and `addChance` to adjust the status chance in the Attack, Magic, Blue Magic, Shot and Item preparation families. The selected owner must use the original party allocation. |
 | `enemyCriticalStatusMask` | Select a raw enemy battle status bit. An enemy with this status succeeds on the existing physical critical roll after that roll is consumed. |
+
+## Battle effect presentation
+
+Put one operation per JSON file under `tables/effect-presentation/`. Use `schemaVersion` 1 and supply `effect`, the native effect ID. Operations that apply to the casting camera or action geometry use effect `0`. The first active package owns each effect and operation independently.
+
+| `operation` | Parameters |
+|---|---|
+| `recovery-counters` | Effect 59. `recoveryCounters.targetRelease` and `recoveryCounters.contact` each range from 1 to 60. They change the visual release equality and signed contact threshold. |
+| `initializer-texture` | Effect 58 can load `mag032.tim` through `texture`. Effect 25 can load `mag054-071.tim` with `element` 64. |
+| `camera-resource` | Choose `fire` for effect 54, `zombie` for effect 25 with `element` 64, or `white-wind` for effect 310. The effect retains its original camera entry and task ownership. |
+| `target-pools` | Effect 273. Supply `targetPools.targetCapacity` from 3 to 8 and `targetPools.particleStride` of 24 or 32. The result always accommodates the actual contact count. |
+| `enemy-panning` | Effect 0. Supply `enemyPanning` with one to sixteen distinct gates. Each gate selects `model` and at least one of `command`, `statusAttack`, `hasStatusAttack` or `magicPromptPointerLow`. The engine still performs the normal camera selection before applying the gate. |
+| `caster-facing` | Effect 0. Set `resetCasterYaw` to `true` to clear the source facing for the supported single-recipient action marker or yaw value. |
+| `texture-routes` | Effect 310. Supply `textureRoutes` with one to sixteen distinct selectors, each naming a supported `texture` and one or more of `element`, `statusAttack`, `command` or `battleStatusLow`. The selected action must match exactly one selector. |
+| `sprite-radius` | Effect 310. `spriteRadius.statusAttack` selects the exact action byte and `spriteRadius.radius` from 1 to 4096 supplies the sparkle radius. |
+| `status-sound` | Effect 310. Set `sound` to `300018` to use that sound when the signed action status byte is below −2. |
+| `custom-fan-timing` | Effect 310. Set `resetCustomFanAge` to `true` to hold the final fan at the start of its fade for custom variants. |
+| `custom-fan-basis` | Effect 310. Set `retainCustomFanBasis` to `true` to keep the basis already present in the temporary fan bank. If the saved bytes are unknown, the engine uses the ordinary facing. |
+| `custom-animation-keys` | Effect 310. Set `suppressCustomAnimationKey` to `true` to clear the supported scale key and node selection for custom variants. |
+
+For the three custom animation operations, the current action must supply an element byte other than 128. Older saves without a recorded action selector use the ordinary presentation. The already selected initializer, camera and geometry resources remain part of the active effect state.

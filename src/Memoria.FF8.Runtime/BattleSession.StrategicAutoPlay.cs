@@ -947,16 +947,15 @@ public sealed partial class BattleSession
             int spirit = NativeMagicDamageSpirit(target, saved, statuses);
             int damage = native.AttackType switch
             {
-                8 when !BlocksPercentageDamage(target) => target.CurrentHp * native.Power / 16,
+                7 or 8 or 20 => ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, action.Level).Damage,
                 11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
-                20 when !BlocksPercentageDamage(target) => action.Level * target.MaximumHp / Math.Max(1, (native.PowerModifier ?? 0) - (native.LevelModifier ?? 0) + 100),
                 26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => CalculateNativeMagicDamage(actor.Magic, spirit, ResolveWeaponMagicPower(actor, native).Power, 128, false),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,
                 29 => 1000 * (native.Power * action.Level / 1000 + 1),
                 33 when definition.NativeElapsedCounter is uint elapsed => unchecked((int)(native.Power * (elapsed / 1000))),
                 35 => 1,
-                7 or 8 or 20 or 26 or 33 or 34 => 0,
+                26 or 33 or 34 => 0,
                 _ when native.UsesPhysicalDamageFormula => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), native.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality), NativePhysicalFormulaPower(actor, target, native), 128),
                 _ => 0
             };

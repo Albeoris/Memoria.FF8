@@ -190,7 +190,7 @@ public static partial class BattleResultProjection
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
             experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience);
-            vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party);
+            vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party, result.Tuning.PermanentStatIncrement);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
             List<byte> grantedCards = [.. loot.CardsGranted];
             foreach (byte id in result.NativeScriptEffects.Cards)

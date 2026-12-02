@@ -46,21 +46,7 @@ public sealed partial class BattlePresentationProcess
             if (root.ReadByte(15) == 0)
             {
                 root = root.WriteByte(15, 1);
-                const int originalTargetCapacity = 3;
-                int count = Math.Max(header.ReadContactCount(), resources.TaskLayout?.TargetCapacity ?? originalTargetCapacity);
-                uint targetBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer);
-                if (count > originalTargetCapacity)
-                {
-                    (NativeEffectMemory, targetBank) = NativeBattlePresentationTaskStorage.Reserve(NativeEffectMemory!, effect, nativeActionPackets.Roster, 0x310, count);
-                }
-                targets = NativeBattleEffectTaskPool.Initialize(0x2508520, targetBank, 0x310, checked((ushort)Math.Max(originalTargetCapacity, count)));
-                ushort particleStride = resources.TaskLayout?.ParticleStride ?? 0x18;
-                uint particleBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer + 0x930);
-                if (particleStride != 0x18)
-                {
-                    (NativeEffectMemory, particleBank) = NativeBattlePresentationTaskStorage.Reserve(NativeEffectMemory!, effect, nativeActionPackets.Roster, particleStride, 0x40);
-                }
-                particles = NativeBattleEffectTaskPool.Initialize(0x2508510, particleBank, particleStride, 0x40);
+                (NativeEffectMemory, targets, particles) = PrepareMadRushTaskPools(NativeEffectMemory!, effect, nativeActionPackets.Roster, buffer, header.ReadContactCount(), resources.TaskLayout);
             }
             BattleContactCursor first = header.FirstContact;
             for (int contact = 0; contact < header.ReadContactCount(); contact++)
@@ -246,5 +232,24 @@ public sealed partial class BattlePresentationProcess
             effect = effect with { DrawArenaOffset = written.Cursor };
             graphics = graphics with { PrimitiveFrame = graphics.PrimitiveFrame with { Pending = written.Ordering } };
         }
+    }
+    internal static (NativeBattleEffectMemory Memory, NativeBattleEffectTaskPool Targets, NativeBattleEffectTaskPool Particles) PrepareMadRushTaskPools(NativeBattleEffectMemory memory, NativeBattleOriginalEffectState effect, BattleModelRoster roster, int buffer, int contacts, NativeBattleMadRushTaskLayout? layout)
+    {
+        const int originalTargetCapacity = 3;
+        int count = Math.Max(contacts, layout?.TargetCapacity ?? originalTargetCapacity);
+        uint targetBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer);
+        if (count > originalTargetCapacity)
+        {
+            (memory, targetBank) = NativeBattlePresentationTaskStorage.Reserve(memory, effect, roster, 0x310, count);
+        }
+        NativeBattleEffectTaskPool targets = NativeBattleEffectTaskPool.Initialize(0x2508520, targetBank, 0x310, checked((ushort)count));
+        ushort particleStride = layout?.ParticleStride ?? 0x18;
+        uint particleBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer + 0x930);
+        if (particleStride != 0x18)
+        {
+            (memory, particleBank) = NativeBattlePresentationTaskStorage.Reserve(memory, effect, roster, particleStride, 0x40);
+        }
+        NativeBattleEffectTaskPool particles = NativeBattleEffectTaskPool.Initialize(0x2508510, particleBank, particleStride, 0x40);
+        return (memory, targets, particles);
     }
 }

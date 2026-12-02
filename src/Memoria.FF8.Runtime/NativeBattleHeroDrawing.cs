@@ -72,7 +72,8 @@ public static class NativeBattleHeroDrawing
             RequireHeader(0x38, unchecked((uint)operation.Depth));
             RequireHeader(0x3C, 0xF0);
         }
-        NativeBattleActionMatrix matrix = NativeBattleHeroGeometry.FanMatrix(operation, currentView.ReadMatrix());
+        NativeBattleActionMatrix? retained = operation.RetainBasis ? ReadFanBasis(staging, temporary) : null;
+        NativeBattleActionMatrix matrix = NativeBattleHeroGeometry.FanMatrix(operation, currentView.ReadMatrix(), retained);
         staging = StoreMatrix(staging, temporary, matrix);
         if (operation.Index == 0)
         {
@@ -121,6 +122,21 @@ public static class NativeBattleHeroDrawing
         (byte[] bytes, bool[] known) = staging.ReadSnapshot(rgb, 3);
         registers = registers with { FarRed = known[0] ? (uint)bytes[0] << 4 : null, FarGreen = known[1] ? (uint)bytes[1] << 4 : null, FarBlue = known[2] ? (uint)bytes[2] << 4 : null };
         return frame with { Memory = frame.Memory with { PrimitiveProcess = process with { ModelRendererRegisters = registers } } };
+    }
+
+    private static NativeBattleActionMatrix? ReadFanBasis(NativeBattleFileStaging staging, uint address)
+    {
+        (byte[] bytes, bool[] known) = staging.ReadSnapshot(address, 18);
+        if (known.Any(value => !value))
+        {
+            return null;
+        }
+        ImmutableArray<short>.Builder rotation = ImmutableArray.CreateBuilder<short>(9);
+        for (int index = 0; index < rotation.Capacity; index++)
+        {
+            rotation.Add(BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(index * 2)));
+        }
+        return new(rotation.MoveToImmutable(), 0, 0, 0, 4096);
     }
 
     private static NativeBattleFileStaging StoreMatrix(NativeBattleFileStaging staging, uint address, NativeBattleActionMatrix matrix)

@@ -258,7 +258,7 @@ public sealed partial class BattleSession
         BattleDamageForecast forecast = BattleActionForecaster.FromNativePhases(draw =>
         {
             int damage = native.AttackType == 8
-                ? ForecastMagicMitigation(target, native, BlocksPercentageDamage(target) ? 0 : (int)((long)native.Power * target.CurrentHp / 16), statuses)
+                ? ForecastMagicMitigation(target, native, ReadNativePercentageDamage(actor, target, native, PrepareNativeFormulaOperands(actor, native).Power, level: 0).Damage, statuses)
                 : ForecastMagicHit(actor, target, native, actor.Magic, spirit, statuses, draw());
             return Math.Clamp(damage * 5, minimum, maximum);
         }, target.CurrentHp);

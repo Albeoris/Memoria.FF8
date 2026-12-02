@@ -7,12 +7,17 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     public BattleGuardianCurePower[]? GuardianCurePower { get; init; }
     public BattleGuardianElementAttack[]? GuardianElementAttack { get; init; }
     public BattleDamageShiftScale? CoverScale { get; init; }
+    public int? AngelWingDamageMultiplier { get; init; }
+    public BattleStatusActionDamageMultiplier? StatusActionDamageMultiplier { get; init; }
+    public BattleGuardianActionPower[]? GuardianActionPower { get; init; }
 
     public void Validate()
     {
         if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || !IsSupportedCoverScale(CoverScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
+            AngelWingDamageMultiplier is < 1 or > 5 || StatusActionDamageMultiplier is { IsValid: false } ||
             GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length) ||
-            GuardianElementAttack is { } element && (element.Length is < 1 or > 16 || element.Any(rule => rule is null || !rule.IsValid) || element.Select(rule => rule.GuardianForce).Distinct().Count() != element.Length))
+            GuardianElementAttack is { } element && (element.Length is < 1 or > 16 || element.Any(rule => rule is null || !rule.IsValid) || element.Select(rule => rule.GuardianForce).Distinct().Count() != element.Length) ||
+            GuardianActionPower is { } action && (action.Length is < 1 or > 16 || action.Any(rule => rule is null || !rule.IsValid) || action.Select(rule => rule.GuardianForce).Distinct().Count() != action.Length))
         {
             throw new InvalidDataException("The selected battle damage stages contain unsupported integer operands.");
         }
@@ -24,6 +29,16 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     }
 
     internal static bool IsSupportedCoverScale(BattleDamageShiftScale? scale) => scale is { Shift: 0, Multiplier: 1 } || IsSupportedMitigation(scale);
+}
+
+public sealed record BattleGuardianActionPower([property: JsonRequired] int GuardianForce, [property: JsonRequired] byte Command, [property: JsonRequired] int KernelSection, [property: JsonRequired] byte ElementMask, [property: JsonRequired] int AddPower)
+{
+    internal bool IsValid => GuardianForce is >= 0 and <= 15 && KernelSection is >= 0 and <= 255 && ElementMask != 0 && AddPower is >= 1 and <= 255;
+}
+
+public sealed record BattleStatusActionDamageMultiplier([property: JsonRequired] uint RequiredBattleStatus, [property: JsonRequired] byte Command, [property: JsonRequired] byte Action, [property: JsonRequired] byte Multiplier)
+{
+    internal bool IsValid => System.Numerics.BitOperations.IsPow2(RequiredBattleStatus) && Multiplier is >= 1 and <= 5;
 }
 
 public sealed record BattleGuardianCurePower([property: JsonRequired] int GuardianForce, [property: JsonRequired] int AddPower);
@@ -46,6 +61,7 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
     public NativeBattleWeaponElementAttackRule[]? PhysicalElementAttack { get; init; }
     public NativeBattleWeaponRandomBonus[]? AttackRandomBonus { get; init; }
     public NativeBattleWeaponCoverScale[]? CoveredAttackScale { get; init; }
+    public NativeBattleWeaponAttackStatusRule[]? AttackStatus { get; init; }
 
     public static NativeBattleWeaponDamageRules Compose(IReadOnlyList<NativeBattleWeaponDamageRules> contributions)
     {
@@ -55,13 +71,15 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
         NativeBattleWeaponElementAttackRule[] element = contributions.SelectMany(rules => rules.PhysicalElementAttack ?? []).DistinctBy(rule => rule.Selector).ToArray();
         NativeBattleWeaponRandomBonus[] bonuses = contributions.SelectMany(rules => rules.AttackRandomBonus ?? []).DistinctBy(rule => rule.Equipped).ToArray();
         NativeBattleWeaponCoverScale[] covers = contributions.SelectMany(rules => rules.CoveredAttackScale ?? []).DistinctBy(rule => rule.Equipped).ToArray();
+        NativeBattleWeaponAttackStatusRule[] statuses = contributions.SelectMany(rules => rules.AttackStatus ?? []).DistinctBy(rule => rule.Equipped).ToArray();
         NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger)
         {
             PhysicalBasePower = SelectPhysical(rules => rules.PhysicalBasePower),
             PhysicalTriggerPower = SelectPhysical(rules => rules.PhysicalTriggerPower),
             PhysicalElementAttack = element.Length == 0 ? null : element,
             AttackRandomBonus = bonuses.Length == 0 ? null : bonuses,
-            CoveredAttackScale = covers.Length == 0 ? null : covers
+            CoveredAttackScale = covers.Length == 0 ? null : covers,
+            AttackStatus = statuses.Length == 0 ? null : statuses
         };
         result.Validate();
         return result;
@@ -81,7 +99,8 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
             InvalidPhysical(PhysicalBasePower, trigger: false) || InvalidPhysical(PhysicalTriggerPower, trigger: true) ||
             PhysicalElementAttack is { } element && (element.Length is < 1 or > MaximumStageRules || element.Any(rule => rule is null || !rule.IsValid) || element.DistinctBy(rule => rule.Selector).Count() != element.Length) ||
             AttackRandomBonus is { } bonuses && (bonuses.Length is < 1 or > MaximumStageRules || bonuses.Any(rule => rule is null || !rule.IsValid) || bonuses.DistinctBy(rule => rule.Equipped).Count() != bonuses.Length) ||
-            CoveredAttackScale is { } covers && (covers.Length is < 1 or > MaximumStageRules || covers.Any(rule => rule is null || !rule.IsValid) || covers.DistinctBy(rule => rule.Equipped).Count() != covers.Length))
+            CoveredAttackScale is { } covers && (covers.Length is < 1 or > MaximumStageRules || covers.Any(rule => rule is null || !rule.IsValid) || covers.DistinctBy(rule => rule.Equipped).Count() != covers.Length) ||
+            AttackStatus is { } statuses && (statuses.Length is < 1 or > MaximumStageRules || statuses.Any(rule => rule is null || !rule.IsValid) || statuses.DistinctBy(rule => rule.Equipped).Count() != statuses.Length))
         {
             throw new InvalidDataException("Weapon damage rules require valid nonduplicate equipment selectors and bounded formula operands.");
         }
@@ -90,6 +109,28 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
     private static bool InvalidPhysical(NativeBattleWeaponPhysicalPowerRule[]? entries, bool trigger)
     {
         return entries is not null && (entries.Length is < 1 or > MaximumStageRules || entries.Any(entry => entry is null || !entry.IsValid || trigger && (entry.ContactClass is not null || entry.Command is not (243 or 248 or 251 or 253))) || entries.DistinctBy(entry => entry.Selector).Count() != entries.Length);
+    }
+}
+
+public sealed record NativeBattleWeaponAttackStatusRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] bool BattleBank, [property: JsonRequired] uint Mask, [property: JsonRequired] bool AddWhenPresent, [property: JsonRequired] byte MinimumChance, [property: JsonRequired] byte MaximumChance, [property: JsonRequired] byte AddChance)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && System.Numerics.BitOperations.IsPow2(Mask) && (BattleBank || Mask <= ushort.MaxValue) && MinimumChance <= MaximumChance && MaximumChance + AddChance <= byte.MaxValue;
+
+    internal BattleNativeAction Apply(BattleNativeAction action, ref byte chance)
+    {
+        uint current = BattleBank ? action.Statuses1 : action.Statuses0;
+        if (!AddWhenPresent && (current & Mask) != 0)
+        {
+            return action;
+        }
+        if (chance >= MinimumChance && chance <= MaximumChance)
+        {
+            chance += AddChance;
+        }
+        int shift = System.Numerics.BitOperations.TrailingZeroCount(Mask) & ~7;
+        uint updatedByte = unchecked((byte)((current >> shift) + (Mask >> shift)));
+        uint updated = (current & ~(0xFFu << shift)) | (updatedByte << shift);
+        return BattleBank ? action with { Statuses1 = updated, StatusAttack = chance } : action with { Statuses0 = (ushort)updated, StatusAttack = chance };
     }
 }
 

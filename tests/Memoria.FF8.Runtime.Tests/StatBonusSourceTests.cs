@@ -129,19 +129,16 @@ public sealed class StatBonusSourceTests
 public sealed partial class NativeBattleSpecialActionTests
 {
     [Fact]
-    public void DevourKeepsItsSourceAcrossJsonContinuationEvenWhenNativeTotalIsSaturated()
+    public void DevourKeepsItsSourceAcrossRetainedBattleAndGrowthJsonEvenWhenNativeTotalIsSaturated()
     {
-        BattleSnapshot snapshot = Create(19).Capture();
-        snapshot = snapshot with { Definition = snapshot.Definition with { Tuning = snapshot.Definition.Tuning with { LevelBasedStatBonuses = true } } };
-        BattleSession battle = BattleSession.Restore(snapshot);
+        BattleSession battle = Create(19, configure: source => source with { Tuning = source.Tuning with { LevelBasedStatBonuses = true } });
         BattleNativeCharacterGrowth before = battle.Combatants[0].NativeGrowth!;
         battle.QueueNativePlayerCommand("party-0", "enemy", 7, 9);
-        battle.Tick();
-        BattleSnapshot midpoint = JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!;
-        BattleSession restored = BattleSession.Restore(midpoint);
+        StartHostedAction(battle);
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
-        BattleNativeCharacterGrowth after = restored.Combatants[0].NativeGrowth!;
+        BattleNativeCharacterGrowth after = JsonSerializer.Deserialize<BattleNativeCharacterGrowth>(JsonSerializer.Serialize(restored.Combatants[0].NativeGrowth))!;
         Assert.Equal(1, Assert.Single(after.Sources.Groups, group => group.Source == NativeStatBonusSources.Devour).Stats[0]);
         Assert.Equal(before.Sources.Total(true).StatBonuses[0] + 1, after.Sources.Total(true).StatBonuses[0]);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));

@@ -9,6 +9,24 @@ public sealed class NativeBattleMadRush273PresentationTests
     private static readonly NativeBattleActionMatrix View = NativeBattleCuragaMatrices.Identity8DD770();
     private static readonly NativeBattleCameraProjection Projection = new(View, 100, 160, 108);
 
+    [Fact]
+    public void Selected_pools_reserve_four_targets_and_a_disjoint_widened_particle_bank()
+    {
+        NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess().BeginLoad(272);
+        NativeBattleOriginalEffectState effect = new(273, 272, new(273, 0x68D6A0, 0x68D6B0), null, null);
+        var stock = BattlePresentationProcess.PrepareMadRushTaskPools(memory, effect, Memoria.FF8.Tests.NativeBattleTypedFixture.OriginalRoster, 0x1000, 1, null);
+        var selected = BattlePresentationProcess.PrepareMadRushTaskPools(memory, effect, Memoria.FF8.Tests.NativeBattleTypedFixture.OriginalRoster, 0x1000, 4, new(4, 32));
+        Assert.Equal(3, stock.Targets.Slots.Length);
+        Assert.Equal(24, stock.Particles.Stride);
+        Assert.Equal(4, selected.Targets.Slots.Length);
+        Assert.Equal(0x310, selected.Targets.Stride);
+        Assert.Equal(32, selected.Particles.Stride);
+        Assert.True(selected.Particles.BankAddress >= selected.Targets.BankAddress + 4 * (uint)selected.Targets.Stride);
+        NativeBattleEffectMemory restored = NativeBattleTestSnapshots.Independent(selected.Memory);
+        var next = BattlePresentationProcess.PrepareMadRushTaskPools(restored, effect with { Pools = [selected.Targets, selected.Particles] }, Memoria.FF8.Tests.NativeBattleTypedFixture.OriginalRoster, 0x1000, 4, new(4, 32));
+        Assert.True(next.Targets.BankAddress >= selected.Particles.BankAddress + 64 * (uint)selected.Particles.Stride);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -92,6 +92,7 @@ public sealed partial class BattleSession
                 if (!preliminary && contact.FormulaStarted && ReadNativeAttackRandomBonus(actor, native) is { } randomBonus)
                 {
                     amount = randomBonus.AddToSignedAmount(0, NextRandomByte());
+                    amount = ApplyFinalStatusDamageMultiplier(actor, native, amount);
                     if (coverSource is not null)
                     {
                         amount = ApplyNativeCoverScale(actor, amount);

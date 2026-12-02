@@ -81,9 +81,9 @@ public static class NativeBattleHeroGeometry
         return local with { X = unchecked(view.X + translation.x), Y = unchecked(view.Y + translation.y), Z = unchecked(view.Z + translation.z) };
     }
 
-    public static NativeBattleActionMatrix FanMatrix(NativeBattleHeroFan fan, NativeBattleActionMatrix view)
+    public static NativeBattleActionMatrix FanMatrix(NativeBattleHeroFan fan, NativeBattleActionMatrix view, NativeBattleActionMatrix? retained = null)
     {
-        NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(NativeBattleGfMatrices.Euler56CD50(fan.Angles), fan.Radius, fan.Radius, fan.Radius);
+        NativeBattleActionMatrix local = NativeBattlePoseMatrices.Scale56BEF0(retained ?? NativeBattleGfMatrices.Euler56CD50(fan.Angles), fan.Radius, fan.Radius, fan.Radius);
         local = local with { X = fan.Anchor.X, Y = fan.Anchor.Y, Z = fan.Anchor.Z };
         return NativeBattlePoseMatrices.Compose56C2F0(view, local);
     }

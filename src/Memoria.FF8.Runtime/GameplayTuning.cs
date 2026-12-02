@@ -36,6 +36,9 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public int ShotTimerRawBonus { get; init; }
     public int? CrisisLevelOneGuardianForce { get; init; }
     public byte? ScanHiddenHpModel { get; init; }
+    public NativeCardRateRule? CardRate { get; init; }
+    public NativeDevourHpRule? DevourHp { get; init; }
+    public int PermanentStatIncrement { get; init; } = 1;
 
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? UnrecognizedProperties { get; private set; }
@@ -62,7 +65,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && Slots == other.Slots && ShotTimerWeapon == other.ShotTimerWeapon && ShotTimerRawBonus == other.ShotTimerRawBonus && CrisisLevelOneGuardianForce == other.CrisisLevelOneGuardianForce && ScanHiddenHpModel == other.ScanHiddenHpModel && CardRate == other.CardRate && DevourHp == other.DevourHp && PermanentStatIncrement == other.PermanentStatIncrement;
     }
 
     public override int GetHashCode()
@@ -96,6 +99,9 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(ShotTimerRawBonus);
         hash.Add(CrisisLevelOneGuardianForce);
         hash.Add(ScanHiddenHpModel);
+        hash.Add(CardRate);
+        hash.Add(DevourHp);
+        hash.Add(PermanentStatIncrement);
         return hash.ToHashCode();
     }
 
@@ -125,6 +131,12 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         {
             throw new InvalidDataException("Shot and crisis rules require an original weapon or Guardian Force ID and a bounded timer bonus.");
         }
+        if (PermanentStatIncrement is < 1 or > 255)
+        {
+            throw new InvalidDataException("Permanent level-up and Devour stat increments range from 1 to 255.");
+        }
+        CardRate?.Validate();
+        DevourHp?.Validate();
         RareItem.Validate();
         Slots?.Validate();
     }

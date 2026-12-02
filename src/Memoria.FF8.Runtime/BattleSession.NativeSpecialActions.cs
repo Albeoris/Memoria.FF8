@@ -25,10 +25,10 @@ public sealed partial class BattleSession
             return command;
         }
         BattleCombatant? target = ResolveBattleTargets(command.TargetRequest).FirstOrDefault();
-        return command with { NativeSpecial = PrepareNativeSpecialTarget(target, command.NativeAction.AttackType) };
+        return command with { NativeSpecial = PrepareNativeSpecialTarget(actor, target, command.NativeAction.AttackType) };
     }
 
-    private BattleNativeSpecialContext PrepareNativeSpecialTarget(BattleCombatant? target, byte attackType)
+    private BattleNativeSpecialContext PrepareNativeSpecialTarget(BattleCombatant actor, BattleCombatant? target, byte attackType)
     {
         if (target is null)
         {
@@ -50,6 +50,10 @@ public sealed partial class BattleSession
             //48FBA0 performs these rolls before48E830 executes the effect, including a guaranteed miss's first roll.
             uint chance = unchecked(256u - 255u * (uint)target.CurrentHp / (uint)target.MaximumHp);
             int cardRoll = NextRandomByte();
+            if (definition.Tuning.CardRate is { } rule && actor.IsPlayer && NativeModelId(actor) == rule.CharacterId && actor.WeaponId == rule.WeaponId)
+            {
+                chance *= (uint)rule.Multiplier;
+            }
             if (chance == 0 || chance < cardRoll)
             {
                 return new(255, null, null, false);
@@ -109,7 +113,8 @@ public sealed partial class BattleSession
                     throw new InvalidDataException("Rejected Devour invocation must use its internal zero command.");
                 }
                 int effectIndex = devour.DevourEffect ?? throw new InvalidDataException("Devour lacks its prepared level-band effect BYTE.");
-                if (recipient.CurrentHp > actor.CurrentHp)
+                int attackerHp = DevourAttackerHp(actor, recipient);
+                if (recipient.CurrentHp > attackerHp)
                 {
                     MarkNativeContactFlags(0, 4);
                     CommitNativeSpecialContact(actor, recipient, "Devour", 8, false);
@@ -117,7 +122,7 @@ public sealed partial class BattleSession
                     return true;
                 }
                 //4922B0 ->48F0C0 consumes the roll even when equal HP yields a zero success threshold.
-                int threshold = 255 * (actor.CurrentHp - recipient.CurrentHp) / actor.CurrentHp;
+                int threshold = 255 * (attackerHp - recipient.CurrentHp) / attackerHp;
                 int roll = NextRandomByte();
                 if (threshold == 0 || threshold < roll)
                 {
@@ -207,6 +212,29 @@ public sealed partial class BattleSession
         ApplyDamage(actor, recipient, amount, source, bypassDamageLimit: true, cause: eject ? EncounterHpCause.ScriptAssignment : EncounterHpCause.Damage);
     }
 
+    private int DevourAttackerHp(BattleCombatant actor, BattleCombatant target)
+    {
+        if (definition.Tuning.DevourHp is not { } rule)
+        {
+            return actor.CurrentHp;
+        }
+        int multiplier = rule.BaseMultiplier;
+        if (target.NativeActorIndex is int index && index >= NativeBattleSlots.AllyCount)
+        {
+            int position = index - NativeBattleSlots.AllyCount;
+            byte recipeByte = position == 0 ? byte.MaxValue : unchecked((byte)((definition.NativeWeaponRecipeBits ?? throw new InvalidDataException("Devour requires the saved weapon recipe owner.")) >> (8 * (position - 1))));
+            if (recipeByte == 0 && definition.MagicVitals?.Records[0].Weapon == rule.SavedFirstWeapon)
+            {
+                multiplier = rule.EmptyRecipeByteMultiplier;
+            }
+            else if (recipeByte != 0 && NativeModelId(actor) == rule.NativeCharacter)
+            {
+                multiplier = rule.NonemptyRecipeByteMultiplier;
+            }
+        }
+        return unchecked(actor.CurrentHp * multiplier);
+    }
+
     private static void ValidateNativeDevourGrowth(BattleCombatant actor, BattleNativeDevourEffect effect)
     {
         if (effect.Effect == 30 && (effect.StatFlags != 0 || effect.HitPointBonus != 0))
@@ -229,7 +257,7 @@ public sealed partial class BattleSession
                 {
                     if ((effect.StatFlags & (1 << index)) != 0)
                     {
-                        gains[index] = 1;
+                        gains[index] = definition.Tuning.PermanentStatIncrement;
                     }
                 }
                 actor.NativeGrowth = growth.Add(NativeStatBonusSources.Devour, effect.HitPointBonus, gains, definition.Tuning.LevelBasedStatBonuses);

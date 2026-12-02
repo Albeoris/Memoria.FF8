@@ -174,7 +174,7 @@ public sealed partial class BattleSession
         if (command.Ability == BattleAbility.NativeCommand && IsExpandedTargetedSpecial(native))
         {
             // The expanded host prepares and applies the contact at the same callback, after windup revalidation.
-            BattleNativeSpecialContext special = PrepareNativeSpecialTarget(recipients.Single(), native.AttackType);
+            BattleNativeSpecialContext special = PrepareNativeSpecialTarget(actor, recipients.Single(), native.AttackType);
             command = command with { NativeSpecial = special };
         }
         if (command.Ability == BattleAbility.GuardianForce && command.TargetRequest.Selection is BattleTargetSelection.RandomOnSide)

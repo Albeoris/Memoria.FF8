@@ -60,6 +60,7 @@ public sealed partial class BattleAssets : IDisposable
             NativeActions = actionCatalog.NativeActions;
             NativePrimaryDamageLimit = NativeActionFormulaResources.ReadPrimaryDamageLimit(resources);
             NativeDamageStages = NativeActionFormulaResources.ReadDamageStages(resources);
+            NativeDamagePreparation = NativeDamagePreparationResources.Read(resources);
             NativeWeaponDamage = NativeActionFormulaResources.ReadWeaponDamage(resources);
             NativeKernelRecords = actionCatalog.Records;
             playerStats = new BattlePlayerStatReader(kernel);
@@ -90,6 +91,7 @@ public sealed partial class BattleAssets : IDisposable
     public IReadOnlyList<BattleNativeKernelRecord> NativeKernelRecords { get; }
     public int? NativePrimaryDamageLimit { get; }
     public NativeBattleDamageStages? NativeDamageStages { get; }
+    public NativeBattleDamagePreparation? NativeDamagePreparation { get; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; }
     public string?[] ReadNativeGlobalBattleMessages() => battleKernel.MiscTexts.ToArray();
     public BattlePlayerStats ReadPlayerStats(Memoria.FF8.Runtime.NativeCharacterVitals vitals, int row, int? weaponId = null) => playerStats.Read(vitals, row, weaponId);

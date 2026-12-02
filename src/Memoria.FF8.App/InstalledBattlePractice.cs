@@ -108,6 +108,7 @@ internal static class InstalledBattlePractice
             NativeInputButtonMap = input.ButtonMap,
             NativeMessageSpeed = input.BattleMessageSpeed,
             NativeSavedOptions = input.Options,
+            NativeWeaponRecipeBits = source.NativeWeaponRecipeBits ?? (source.Tuning.DevourHp is not null ? game.ReadNewGameWeaponRecipes().Bits : null),
             NativeFieldBattleRules = commandRestrictions,
             NativeLimitsDisabled = source.NativeLimitsDisabled ?? ((commandRestrictions & (byte)NativeCommandSeal.LimitBreak) != 0),
             LimitProgress = source.LimitProgress ?? game.ReadNewGameLimitProgress(),
@@ -130,6 +131,7 @@ internal static class InstalledBattlePractice
             NativeEntryWaveFile = assets.ReadNativeBattleFile(0xA5),
             NativeVictoryFile = assets.ReadNativeBattleFile(766),
             NativeActionCameraRules = game.ReadNativeActionCameraRules(),
+            NativeDamagePreparation = source.NativeDamagePreparation ?? assets.NativeDamagePreparation,
             Combatants = source.Combatants.Select(BindActor).ToArray()
         };
         BattleSession active = new(definition, mode);

@@ -160,7 +160,7 @@ public sealed partial class BattleSession
         }
         return new(owner, original, sequence, camera, action, effect, data)
         {
-            PresentationData = effect == 0 ? null : ReadPresentationData(native, command.NativeQueuedCommand ?? original, original == 2)
+            PresentationData = original == 0 ? null : ReadPresentationData(native, command.NativeQueuedCommand ?? original, original == 2)
         };
     }
 

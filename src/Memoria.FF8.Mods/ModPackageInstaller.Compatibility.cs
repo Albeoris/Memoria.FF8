@@ -124,6 +124,10 @@ public sealed partial class ModPackageInstaller
         {
             throw new InvalidDataException(diagnostics[0].Message);
         }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeDamagePreparationResources.Contract))
+        {
+            _ = NativeDamagePreparationResources.Validate(file.ReadBytes());
+        }
         foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectPresentationPolicies.Contract))
         {
             _ = NativeEffectPresentationPolicies.Validate(file.ReadBytes());

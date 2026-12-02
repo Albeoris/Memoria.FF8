@@ -31,13 +31,17 @@ public sealed record NativeBattleExperienceDefinition(string KernelSha256, Immut
 public sealed partial record NativeCharacterVitals
 {
     /// <summary>Native496CB0/496F30 add their ushort awards; level gains apply equipped bonuses before the ordinary saved-stat rebuild.</summary>
-    public NativeCharacterVitals AwardBattleExperience(IReadOnlyDictionary<byte, ushort> characterAwards, IReadOnlyDictionary<byte, ushort> guardianForceAwards, NativeBattleExperienceDefinition definition, IReadOnlyList<byte>? battleRows = null)
+    public NativeCharacterVitals AwardBattleExperience(IReadOnlyDictionary<byte, ushort> characterAwards, IReadOnlyDictionary<byte, ushort> guardianForceAwards, NativeBattleExperienceDefinition definition, IReadOnlyList<byte>? battleRows = null, int permanentStatIncrement = 1)
     {
         Validate();
         ArgumentNullException.ThrowIfNull(characterAwards);
         ArgumentNullException.ThrowIfNull(guardianForceAwards);
         ArgumentNullException.ThrowIfNull(definition);
         definition.Validate();
+        if (permanentStatIncrement is < 1 or > 255)
+        {
+            throw new InvalidDataException("Permanent battle stat increments range from 1 to 255.");
+        }
         if (!string.Equals(KernelSha256, definition.KernelSha256, StringComparison.OrdinalIgnoreCase) || characterAwards.Keys.Any(row => row >= Records.Length || !(battleRows ?? CombatParty).Contains(row)) || guardianForceAwards.Keys.Any(id => id >= GuardianForces.Length || (GuardianForces[id].Flags & 1) == 0))
         {
             throw new InvalidDataException("Experience awards require current canonical recipients and matching kernel resources.");
@@ -71,7 +75,7 @@ public sealed partial record NativeCharacterVitals
                 {
                     if ((flags & (0x100u << stat)) != 0)
                     {
-                        statGains[stat] = levelsGained;
+                        statGains[stat] = permanentStatIncrement * levelsGained;
                     }
                 }
             }

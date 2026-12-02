@@ -109,10 +109,7 @@ public sealed partial class BattleSession
             {
                 damage >>= 1;
             }
-            if (native.Command == 2 && HasNativeAngelWing(actor) && !angelWingTactics)
-            {
-                damage *= 5;
-            }
+            damage = ApplyFinalStatusDamageMultiplier(actor, native, damage, stockAngelWingMultiplies: !angelWingTactics);
             int maximum = (native.AttackFlags & 8) != 0 ? 60_000 : 9_999;
             return -Math.Clamp(damage, -maximum, NativePrimaryDamageLimit(native.AttackFlags));
         }, target.MaximumHp - target.CurrentHp);
