@@ -742,6 +742,7 @@ internal static class AutoPlayTraversalPolicy
         }
         string[] routes = visit switch
         {
+            "570:4050" when canReviveOutside => ["570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"],
             "570:4050" => ["570:gateway:6", "570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4", "570:gateway:5"],
             "569:4050" when canReviveOutside => ["569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12"],
             "569:4050" => ["569:gateway:0"],

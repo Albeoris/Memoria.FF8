@@ -32,6 +32,15 @@ public sealed class AutoPlayProgressionOrderTests
         Assert.Equal(exit, AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, candidate => candidate == exit, canReviveOutside: true));
     }
 
+    [Fact]
+    public void CastleRecoveryUsesTheLowerStaircaseWhileThePrisonRouteUsesTheRightOne()
+    {
+        const string prisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+        static bool BothStairsAvailable(string candidate) => candidate is "570:gateway:0" or "570:gateway:6";
+        Assert.Equal("570:gateway:0", AutoPlayTraversalPolicy.CastleResurrectionPassage("570:4050", prisonProgram, BothStairsAvailable, canReviveOutside: true));
+        Assert.Equal("570:gateway:6", AutoPlayTraversalPolicy.CastleResurrectionPassage("570:4050", prisonProgram, BothStairsAvailable));
+    }
+
     [Theory]
     [InlineData("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", 3)]
     [InlineData("582:4050:8:67:452:4:1:2", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", null)]
