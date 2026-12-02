@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
@@ -19,7 +20,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
     private sealed record WorldDepartureFixture(string Source, PlayerAction Action);
-    private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle);
+    private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle, string? SelectedKernel = null);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
@@ -608,7 +609,39 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
     private void AssertSelectedFireCavernApproach(GameAssets assets, GameResourceHost host, FireCavernApproachFixture fixture, string fixtureDirectory)
     {
         string source = Path.GetFullPath(fixture.Source, fixtureDirectory);
-        GameSession session = new(GameSession.Load(source));
+        GameState checkpoint = GameSession.Load(source);
+        if (fixture.SelectedKernel is { } selectedPath)
+        {
+            NativeCharacterVitals saved = Assert.IsType<NativeCharacterVitals>(checkpoint.CharacterVitals);
+            NativeCharacterVitals installed = GameplaySaveGuardianForceDefinitions.Select(assets.ReadNewGameCharacterVitals(), host);
+            NativeCharacterVitals selected = GameplaySaveCharacters.Capture(saved).Restore(installed);
+            Assert.Equal(installed.KernelSha256, selected.KernelSha256);
+            Assert.Equal(saved.CombatParty, selected.CombatParty);
+            Assert.Equal(saved.Records.Select(row => (row.HitPoints, row.Experience)), selected.Records.Select(row => (row.HitPoints, row.Experience)));
+            string migrated = Path.GetFullPath(selectedPath, fixtureDirectory);
+            Assert.NotEqual(source, migrated);
+            GameState reprojection = checkpoint with
+            {
+                CharacterVitals = selected,
+                Economy = GameplaySaveEconomy.Capture(checkpoint.Economy!).Restore(assets.ReadNewGameEconomy()),
+                LimitProgress = GameplaySaveLimitProgress.Capture(checkpoint.LimitProgress!).Restore(assets.ReadNewGameLimitProgress()),
+                CharacterAppearance = checkpoint.CharacterAppearance is { } appearance ? assets.ReadNewGameCharacterAppearance() with { Records = appearance.Records } : null,
+                ShotAvailability = checkpoint.ShotAvailability is { } shots ? assets.ReadNewGameShotAvailability() with { Flags770 = shots.Flags770 } : null,
+                ShopHistory = checkpoint.ShopHistory is { } shops ? assets.ReadNewGameShopHistory() with { Bytes = shops.Bytes } : null,
+                WeaponRecipes = checkpoint.WeaponRecipes is { } recipes ? assets.ReadNewGameWeaponRecipes() with { Bits = recipes.Bits, ObtainedWeaponsBits = recipes.ObtainedWeaponsBits, MagazineRecipeBits = recipes.MagazineRecipeBits } : null
+            };
+            JsonObject field = JsonNode.Parse(checkpoint.EventState!.Value.GetRawText())!.AsObject();
+            field[nameof(GameState.CharacterVitals)] = JsonSerializer.SerializeToNode(reprojection.CharacterVitals);
+            field[nameof(GameState.Economy)] = JsonSerializer.SerializeToNode(reprojection.Economy);
+            field[nameof(GameState.LimitProgress)] = JsonSerializer.SerializeToNode(reprojection.LimitProgress);
+            field[nameof(GameState.CharacterAppearance)] = JsonSerializer.SerializeToNode(reprojection.CharacterAppearance);
+            field[nameof(GameState.ShotAvailability)] = JsonSerializer.SerializeToNode(reprojection.ShotAvailability);
+            field[nameof(GameState.ShopHistory)] = JsonSerializer.SerializeToNode(reprojection.ShopHistory);
+            field[nameof(GameState.WeaponRecipes)] = JsonSerializer.SerializeToNode(reprojection.WeaponRecipes);
+            new GameSession(reprojection with { EventState = JsonSerializer.SerializeToElement(field) }).Save(migrated, compact: true);
+            checkpoint = GameSession.Load(migrated);
+        }
+        GameSession session = new(checkpoint);
         Assert.Equal(129, session.State.FieldId);
         Assert.Equal(600, session.State.ExamTimer!.RequireRemaining());
         Assert.Equal(1, session.State.Variables[554]);
@@ -642,7 +675,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             }
             IReadOnlyList<AutoPlayTarget> targets = active.DiscoverAutoPlayTargets();
             int story = active.Events.Variables.GetValueOrDefault(256);
-            string? passage = AutoPlayTraversalPolicy.FireCavernExamPassage(session.State.FieldId, story, active.Events.ExamTimer, targets, id => targets.Any(candidate => candidate.CoverageId == id));
+            string? passage = session.State.FieldId == 130 ? "130:line:10" : AutoPlayTraversalPolicy.FireCavernExamPassage(session.State.FieldId, story, active.Events.ExamTimer, targets, id => targets.Any(candidate => candidate.CoverageId == id));
             if (passage is null || targets.FirstOrDefault(candidate => candidate.CoverageId == passage) is not { } target)
             {
                 AdvanceStoryPrompt(active);

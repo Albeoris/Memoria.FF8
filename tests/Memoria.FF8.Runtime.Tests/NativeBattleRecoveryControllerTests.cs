@@ -107,10 +107,14 @@ public sealed class NativeBattleRecoveryControllerTests
     [InlineData((ushort)53)]
     [InlineData((ushort)58)]
     [InlineData((ushort)59)]
-    public void Native_target_contact_is_signed_threshold_release_is_equality_and_sound_is_its_own_counter(ushort effect)
+    [InlineData((ushort)59, true)]
+    public void Native_target_contact_is_signed_threshold_release_is_equality_and_sound_is_its_own_counter(ushort effect, bool faster = false)
     {
         var fixture = Fixture(effect);
         NativeBattleRecoveryProfile profile = NativeBattleRecoveryProfile.ForEffect(effect);
+        NativeBattleRecoveryResources selected = Resources(effect) with { Counters = faster ? new(8, 12) : null };
+        short contactCounter = selected.Counters?.Contact ?? profile.ContactCounter;
+        ushort releaseCounter = selected.Counters?.TargetRelease ?? profile.TargetReleaseCounter;
         NativeBattleRecoveryFrame MakeTarget(byte phase, ushort counter)
         {
             NativeBattleEffectHierarchy hierarchy = new(fixture.Frame.Effect.Pools);
@@ -120,24 +124,24 @@ public sealed class NativeBattleRecoveryControllerTests
             hierarchy = target.Hierarchy.Write(target.Address, target.Hierarchy.Read(target.Address).WriteByte(0x29, phase).WriteWord(0x24, counter));
             return fixture.Frame with { Effect = fixture.Frame.Effect with { Pools = hierarchy.Pools } };
         }
-        NativeBattleRecoveryFrame contact = MakeTarget(2, unchecked((ushort)(profile.ContactCounter - 1)));
-        NativeBattleRecoveryControllerStep waiting = NativeBattleRecoveryController.Advance(contact, fixture.Inputs, Resources(effect));
+        NativeBattleRecoveryFrame contact = MakeTarget(2, unchecked((ushort)(contactCounter - 1)));
+        NativeBattleRecoveryControllerStep waiting = NativeBattleRecoveryController.Advance(contact, fixture.Inputs, selected);
         Assert.Empty(waiting.Contacts);
-        NativeBattleRecoveryControllerStep reached = NativeBattleRecoveryController.Advance(waiting.Frame, fixture.Inputs, Resources(effect));
+        NativeBattleRecoveryControllerStep reached = NativeBattleRecoveryController.Advance(waiting.Frame, fixture.Inputs, selected);
         Assert.Equal(new[] { 0 }, reached.Contacts.Select(value => value.Ordinal));
-        Assert.Empty(NativeBattleRecoveryController.Advance(reached.Frame, fixture.Inputs, Resources(effect)).Contacts);
-        NativeBattleRecoveryFrame release = MakeTarget(1, unchecked((ushort)(profile.TargetReleaseCounter + 1)));
-        release = NativeBattleRecoveryController.Advance(release, fixture.Inputs, Resources(effect)).Frame;
+        Assert.Empty(NativeBattleRecoveryController.Advance(reached.Frame, fixture.Inputs, selected).Contacts);
+        NativeBattleRecoveryFrame release = MakeTarget(1, unchecked((ushort)(releaseCounter + 1)));
+        release = NativeBattleRecoveryController.Advance(release, fixture.Inputs, selected).Frame;
         Assert.Equal((byte)1, release.Effect.Pools[0].Slots[0].ReadByte(0x63));
-        release = MakeTarget(1, profile.TargetReleaseCounter);
-        release = NativeBattleRecoveryController.Advance(release, fixture.Inputs, Resources(effect)).Frame;
+        release = MakeTarget(1, releaseCounter);
+        release = NativeBattleRecoveryController.Advance(release, fixture.Inputs, selected).Frame;
         Assert.Equal((byte)0, release.Effect.Pools[0].Slots[0].ReadByte(0x63));
         NativeBattleRecoveryFrame sound = MakeTarget(3, unchecked((ushort)(profile.SoundCounter - 1)));
-        NativeBattleRecoveryControllerStep beforeSound = NativeBattleRecoveryController.Advance(sound, fixture.Inputs, Resources(effect));
+        NativeBattleRecoveryControllerStep beforeSound = NativeBattleRecoveryController.Advance(sound, fixture.Inputs, selected);
         Assert.Empty(beforeSound.Sounds);
-        NativeBattleRecoveryControllerStep played = NativeBattleRecoveryController.Advance(beforeSound.Frame, fixture.Inputs, Resources(effect));
-        Assert.Equal(Resources(effect).Sound, Assert.Single(played.Sounds).Sound);
-        Assert.Empty(NativeBattleRecoveryController.Advance(played.Frame, fixture.Inputs, Resources(effect)).Sounds);
+        NativeBattleRecoveryControllerStep played = NativeBattleRecoveryController.Advance(beforeSound.Frame, fixture.Inputs, selected);
+        Assert.Equal(selected.Sound, Assert.Single(played.Sounds).Sound);
+        Assert.Empty(NativeBattleRecoveryController.Advance(played.Frame, fixture.Inputs, selected).Sounds);
     }
 
     private static NativeBattleRecoveryResources Resources(ushort effect) => new(effect, effect == 53 ? 300170u : 300182u, new(effect, []));

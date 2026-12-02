@@ -126,8 +126,30 @@ public sealed partial class GameAssets
             result = effect == 310
                 ? NativeBattleHeroResourcesReader.Read(ReadNativeMemory(), effect)
                 : NativeBattleHeroResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            result = result with
+            {
+                SpriteRadius = NativeEffectPresentationPolicies.SpriteRadius(this.resources, effect),
+                StatusSound = NativeEffectPresentationPolicies.StatusSound(this.resources, effect),
+                ResetCustomFanAge = NativeEffectPresentationPolicies.ResetCustomFanAge(this.resources, effect),
+                CustomAnimation = NativeEffectPresentationPolicies.SuppressCustomAnimationKey(this.resources, effect) ? ProjectCustomHolyWarAnimation(result.Main) : null
+            };
             nativeHeroResources.Add(effect, result);
         }
         return result;
+    }
+    private static NativeBattleGfAnimationSource ProjectCustomHolyWarAnimation(NativeBattleGfAnimationSource original)
+    {
+        const int frameFourteenX = 0x634;
+        const int nodeHeader = 0x6BC;
+        byte[] bytes = original.Data.ToArray();
+        if (BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(frameFourteenX - 4)) != 14 ||
+            BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(frameFourteenX)) != 0x10000000 ||
+            BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(nodeHeader)) != 0x201)
+        {
+            throw new InvalidDataException("The selected Holy War animation requires its original frame and node layout.");
+        }
+        bytes.AsSpan(frameFourteenX, 4).Clear();
+        bytes.AsSpan(nodeHeader, 4).Clear();
+        return new(original.Address, bytes.ToImmutableArray());
     }
 }

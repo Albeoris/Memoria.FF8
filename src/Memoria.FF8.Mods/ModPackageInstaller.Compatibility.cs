@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.Mods;
 
@@ -122,6 +123,10 @@ public sealed partial class ModPackageInstaller
             || !BattleStatusTimingMods.TryPrepare(catalog, out _, out diagnostics))
         {
             throw new InvalidDataException(diagnostics[0].Message);
+        }
+        foreach (ModFile file in catalog.Files.Where(file => file.CompatibilityContract == NativeEffectPresentationPolicies.Contract))
+        {
+            _ = NativeEffectPresentationPolicies.Validate(file.ReadBytes());
         }
     }
 

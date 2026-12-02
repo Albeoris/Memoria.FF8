@@ -7,7 +7,8 @@ public sealed partial class BattlePresentationProcess
         if (phase == 0)
         {
             graphics = PublishNativeOriginalEffectTitle(graphics, context);
-            graphics = BeginNativeOriginalEffect(graphics, nativeActionPackets.ReadHeader(context.Header).Effect, destination21DFEC0: true);
+            NativeBattleActionHeaderSlot header = nativeActionPackets.ReadHeader(context.Header);
+            graphics = BeginNativeOriginalEffect(graphics, header.Effect, destination21DFEC0: true, presentation: header.PresentationData);
             return (graphics, 1, false);
         }
         if (phase == 1)

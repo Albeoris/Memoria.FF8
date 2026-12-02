@@ -24,6 +24,7 @@ internal sealed class GameplayTuningPolicy
     public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; private init; } = [];
     public BattleDrawPolicy? DrawPolicy { get; private init; }
     public BattleStatusTimingPolicy? StatusTimingPolicy { get; private init; }
+    public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; private set; }
     public IReadOnlySet<string> BattleStatusTimingPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public NativeMenuRules MenuRules { get; private init; } = NativeMenuRules.Original;
     public int? JunctionFullStockAt { get; private init; }
@@ -88,6 +89,7 @@ internal sealed class GameplayTuningPolicy
         policy.settings = rules.Tuning;
         policy.slots = rules.Slots;
         policy.slotsOwner = rules.SlotsOwnerName;
+        policy.EquipmentStatBonuses = rules.EquipmentStatBonuses;
         policy.Apply(new GameplayTuning()).Validate();
         return policy;
     }

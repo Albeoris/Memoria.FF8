@@ -5,11 +5,14 @@ namespace Memoria.FF8.Runtime;
 public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamageShiftScale? ShellScale, int? Vit0SpiritShift, int? DarksideMultiplier, BattleDamageShiftScale? ProtectScale = null)
 {
     public BattleGuardianCurePower[]? GuardianCurePower { get; init; }
+    public BattleGuardianElementAttack[]? GuardianElementAttack { get; init; }
+    public BattleDamageShiftScale? CoverScale { get; init; }
 
     public void Validate()
     {
-        if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
-            GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length))
+        if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || !IsSupportedCoverScale(CoverScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
+            GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length) ||
+            GuardianElementAttack is { } element && (element.Length is < 1 or > 16 || element.Any(rule => rule is null || !rule.IsValid) || element.Select(rule => rule.GuardianForce).Distinct().Count() != element.Length))
         {
             throw new InvalidDataException("The selected battle damage stages contain unsupported integer operands.");
         }
@@ -19,9 +22,16 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
     {
         return scale is null or { Shift: 1, Multiplier: 1 } or { Shift: 2, Multiplier: 1 or 2 or 3 };
     }
+
+    internal static bool IsSupportedCoverScale(BattleDamageShiftScale? scale) => scale is { Shift: 0, Multiplier: 1 } || IsSupportedMitigation(scale);
 }
 
 public sealed record BattleGuardianCurePower([property: JsonRequired] int GuardianForce, [property: JsonRequired] int AddPower);
+
+public sealed record BattleGuardianElementAttack([property: JsonRequired] int GuardianForce, [property: JsonRequired] byte Element, [property: JsonRequired] byte AddPercent)
+{
+    internal bool IsValid => GuardianForce is >= 0 and <= 15 && System.Numerics.BitOperations.IsPow2(Element) && AddPercent > 0;
+}
 
 public sealed record BattleDamageShiftScale(int Shift, int Multiplier)
 {
@@ -33,16 +43,25 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
     private const int MaximumStageRules = 1024;
     public NativeBattleWeaponPhysicalPowerRule[]? PhysicalBasePower { get; init; }
     public NativeBattleWeaponPhysicalPowerRule[]? PhysicalTriggerPower { get; init; }
+    public NativeBattleWeaponElementAttackRule[]? PhysicalElementAttack { get; init; }
+    public NativeBattleWeaponRandomBonus[]? AttackRandomBonus { get; init; }
+    public NativeBattleWeaponCoverScale[]? CoveredAttackScale { get; init; }
 
     public static NativeBattleWeaponDamageRules Compose(IReadOnlyList<NativeBattleWeaponDamageRules> contributions)
     {
         NativeBattleWeaponSelector[] bypass = contributions.SelectMany(rules => rules.IgnorePhysicalZombieMitigation ?? []).Distinct().ToArray();
         NativeBattleWeaponMagicPowerRule[] power = contributions.SelectMany(rules => rules.MagicBasePower ?? []).DistinctBy(rule => rule.Selector).ToArray();
         NativeBattleWeaponTriggerPowerRule[] trigger = contributions.SelectMany(rules => rules.TriggerPower ?? []).DistinctBy(rule => rule.Selector).ToArray();
+        NativeBattleWeaponElementAttackRule[] element = contributions.SelectMany(rules => rules.PhysicalElementAttack ?? []).DistinctBy(rule => rule.Selector).ToArray();
+        NativeBattleWeaponRandomBonus[] bonuses = contributions.SelectMany(rules => rules.AttackRandomBonus ?? []).DistinctBy(rule => rule.Equipped).ToArray();
+        NativeBattleWeaponCoverScale[] covers = contributions.SelectMany(rules => rules.CoveredAttackScale ?? []).DistinctBy(rule => rule.Equipped).ToArray();
         NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger)
         {
             PhysicalBasePower = SelectPhysical(rules => rules.PhysicalBasePower),
-            PhysicalTriggerPower = SelectPhysical(rules => rules.PhysicalTriggerPower)
+            PhysicalTriggerPower = SelectPhysical(rules => rules.PhysicalTriggerPower),
+            PhysicalElementAttack = element.Length == 0 ? null : element,
+            AttackRandomBonus = bonuses.Length == 0 ? null : bonuses,
+            CoveredAttackScale = covers.Length == 0 ? null : covers
         };
         result.Validate();
         return result;
@@ -59,7 +78,10 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
         if (IgnorePhysicalZombieMitigation is { } bypass && (bypass.Length is < 1 or > MaximumStageRules || bypass.Any(entry => entry is null || !entry.IsValid) || bypass.Distinct().Count() != bypass.Length) ||
             MagicBasePower is { } power && (power.Length is < 1 or > MaximumStageRules || power.Any(entry => entry is null || !entry.IsValid) || power.DistinctBy(entry => entry.Selector).Count() != power.Length) ||
             TriggerPower is { } trigger && (trigger.Length is < 1 or > MaximumStageRules || trigger.Any(entry => entry is null || !entry.IsValid) || trigger.DistinctBy(entry => entry.Selector).Count() != trigger.Length) ||
-            InvalidPhysical(PhysicalBasePower, trigger: false) || InvalidPhysical(PhysicalTriggerPower, trigger: true))
+            InvalidPhysical(PhysicalBasePower, trigger: false) || InvalidPhysical(PhysicalTriggerPower, trigger: true) ||
+            PhysicalElementAttack is { } element && (element.Length is < 1 or > MaximumStageRules || element.Any(rule => rule is null || !rule.IsValid) || element.DistinctBy(rule => rule.Selector).Count() != element.Length) ||
+            AttackRandomBonus is { } bonuses && (bonuses.Length is < 1 or > MaximumStageRules || bonuses.Any(rule => rule is null || !rule.IsValid) || bonuses.DistinctBy(rule => rule.Equipped).Count() != bonuses.Length) ||
+            CoveredAttackScale is { } covers && (covers.Length is < 1 or > MaximumStageRules || covers.Any(rule => rule is null || !rule.IsValid) || covers.DistinctBy(rule => rule.Equipped).Count() != covers.Length))
         {
             throw new InvalidDataException("Weapon damage rules require valid nonduplicate equipment selectors and bounded formula operands.");
         }
@@ -69,6 +91,28 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
     {
         return entries is not null && (entries.Length is < 1 or > MaximumStageRules || entries.Any(entry => entry is null || !entry.IsValid || trigger && (entry.ContactClass is not null || entry.Command is not (243 or 248 or 251 or 253))) || entries.DistinctBy(entry => entry.Selector).Count() != entries.Length);
     }
+}
+
+public sealed record NativeBattleWeaponCoverScale([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] BattleDamageShiftScale Scale)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && Scale is not null && NativeBattleDamageStages.IsSupportedCoverScale(Scale);
+}
+
+public sealed record NativeBattleWeaponRandomBonus([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] System.Collections.Immutable.ImmutableArray<ushort> QuartileAmounts)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && !QuartileAmounts.IsDefault && QuartileAmounts.Length == 4 && QuartileAmounts.All(amount => amount <= 60_000);
+
+    internal int AddToSignedAmount(int damage, int roll)
+    {
+        int bonus = QuartileAmounts[roll >> 6];
+        return damage < 0 ? damage - bonus : damage + bonus;
+    }
+}
+
+public sealed record NativeBattleWeaponElementAttackRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] byte Element, [property: JsonRequired] byte AddPercent)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && System.Numerics.BitOperations.IsPow2(Element) && AddPercent > 0;
+    internal (NativeBattleWeaponSelector Equipped, byte Element) Selector => (Equipped, Element);
 }
 
 public sealed record NativeBattleWeaponTriggerPowerRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] byte Command, [property: JsonRequired] byte BasePower, [property: JsonRequired] byte ResultPower)

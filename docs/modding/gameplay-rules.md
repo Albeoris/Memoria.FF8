@@ -40,6 +40,19 @@ The first active package in catalog precedence owns each field. A complete Rare 
 
 The engine's bundled compatibility manifest translates earlier reviewed Junction packages into these same native contributions. The recognized groups contain the complete reviewed sections and directive context, so imported options retain their existing scope. Reviewed denials remain visible under the imported package.
 
+## Equipment statistics
+
+An `equipmentStatBonuses` array in `gameplay/rules.json` adds live stat bonuses for exact character and equipped weapon IDs. Use `HitPoints`, `Strength`, `Vitality`, `Magic`, `Spirit`, `Speed` or `Luck`. The maximum addend is 9999 for HP and 255 for other stats. The normal percentage modifiers and caps still apply. The renderer and battle use the same calculated stats, and bonuses disappear when a different weapon is equipped. Item and level-up growth stay in their saved banks. Each combination of character, weapon and statistic goes to the first active package declaring it.
+
+~~~json
+{
+  "schemaVersion": 1,
+  "equipmentStatBonuses": [
+    { "characterId": 2, "weaponId": 13, "stat": "Spirit", "amount": 10 }
+  ]
+}
+~~~
+
 ## Slots weapon and level rules
 
 An optional `slots` object in `gameplay/rules.json` can set a `defaultThresholds` row, `weaponBuckets` rows, or `levelOverrides` rows. Each thresholds row specifies four ordered boundaries from 0 to 256. A sampled byte below `first` selects the first bucket. The remaining comparisons use `second`, `third` and `fourth` in order. A weapon row applies to its `weaponId`. Each level row supplies `weaponId`, `belowLevel` from 2 to 100 and `levelIndex` from 0 to 10. The index replaces the ordinary level divided by ten when the actor's current level falls below the threshold. Slots retains its four original random draws.

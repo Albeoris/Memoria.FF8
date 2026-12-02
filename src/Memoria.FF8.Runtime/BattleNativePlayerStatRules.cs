@@ -10,6 +10,8 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
     public bool LevelBasedStatBonuses { get; init; }
 
     public uint? NativeStatusPassiveFlags { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public byte? EquippedWeapon { get; init; }
 
     public void Validate()
     {
@@ -54,7 +56,8 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             int junctionBonus = MagicRecords[spell][23 + junction] * Quantity(spell) / 100;
             int baseValue = kind is 5 or 8 ? Level * data[0] + Level / data[1] - Level / data[3] + data[2] : (data[2] + Level * data[0] / 10 + Level / data[1] - Level * Level / data[3] / 2) / 4;
             int weaponBonus = kind == 1 ? WeaponRecord[8] : 0;
-            int value = Math.Min(255, growth.StatBonuses[bonus] + baseValue + junctionBonus + weaponBonus);
+            int equippedBonus = SavedDefinitions.EquipmentStatBonuses?.Bonus(CharacterId, EquippedWeapon, (NativeEquipmentBonusStat)kind) ?? 0;
+            int value = Math.Min(255, growth.StatBonuses[bonus] + baseValue + junctionBonus + weaponBonus + equippedBonus);
             if (Level > GameplayLevelRules.DefaultMaximumLevel)
             {
                 value = Math.Max(0, value);
@@ -83,7 +86,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         }
         int elementSpell = MagicJunctions[9];
         byte hpSpell = MagicJunctions[0];
-        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, Quantity(hpSpell), Abilities);
+        ushort maximumHp = SavedDefinitions.CharacterMaximum(CharacterId, Level, growth.HitPointBonus, hpSpell, Quantity(hpSpell), Abilities, EquippedWeapon);
         return new BattleNativePlayerStatistics(maximumHp, Stat(1, 12, 1, 0), Stat(2, 16, 2, 1), Stat(3, 20, 3, 2), Stat(4, 24, 4, 3), speed, Stat(8, 32, 8, 5), hit, evade, defenses.ToImmutableArray(), MagicRecords[elementSpell][32], MagicRecords[elementSpell][33] * Quantity(elementSpell) / 100);
     }
 

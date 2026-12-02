@@ -400,12 +400,42 @@ public sealed class NativeBattleHeroControllerTests
         Assert.Throws<NotSupportedException>(() => (stack with { ResolveCurrentWord = _ => null }).RequireScale(false));
     }
 
-    private static (NativeBattleHeroFrame Frame, NativeBattleHeroResources Resources, NativeBattleHeroInputs Inputs, List<NativeBattleHeroOperation> Operations) Fixture(ushort effect, byte[] actors)
+    [Theory]
+    [InlineData(0, 251, 1536, 300018u, 40)]
+    [InlineData(0, 252, 3072, 300018u, 40)]
+    [InlineData(0, 128, 3072, 300018u, 40)]
+    [InlineData(0, 254, 3072, 300188u, 40)]
+    [InlineData(128, 127, 3072, 300188u, 20)]
+    public void HolyWar_variants_preserve_contacts_and_use_current_action_scaling_sound_and_fan_controls(byte element, byte status, ushort radius, uint sound, int fanFrames)
+    {
+        var fixture = Fixture(310, [3], new(element, status, 0, 4));
+        NativeBattleHeroResources selected = fixture.Resources with { SpriteRadius = new(251, 1536), StatusSound = 300018, ResetCustomFanAge = true };
+        NativeBattleHeroFrame frame = fixture.Frame;
+        for (int tick = 0; frame.Effect.ReturnedDescriptor != 0 && tick < 60; tick++)
+        {
+            frame = NativeBattleHeroController.Advance(frame, selected, fixture.Inputs);
+            if (tick == 6)
+            {
+                frame = NativeBattleTestSnapshots.Independent(frame);
+            }
+        }
+        Assert.Equal(0u, frame.Effect.ReturnedDescriptor);
+        Assert.Single(fixture.Operations.OfType<NativeBattleHeroContact>());
+        Assert.Equal(sound, Assert.Single(fixture.Operations.OfType<NativeBattleHeroSound>()).Sound);
+        Assert.Equal(fanFrames, fixture.Operations.OfType<NativeBattleHeroFanBegin>().Count());
+        Assert.All(fixture.Operations.OfType<NativeBattleHeroFan>(), fan => Assert.Equal(radius, fan.Radius));
+        if (element != 128)
+        {
+            Assert.All(fixture.Operations.OfType<NativeBattleHeroFan>(), fan => Assert.Equal(4096, fan.Fade));
+        }
+    }
+
+    private static (NativeBattleHeroFrame Frame, NativeBattleHeroResources Resources, NativeBattleHeroInputs Inputs, List<NativeBattleHeroOperation> Operations) Fixture(ushort effect, byte[] actors, NativeBattleActionPresentationData? presentation = null)
     {
         NativeBattleHeroProfile profile = NativeBattleHeroProfile.ForEffect(effect);
         NativeBattleHeroResources resources = new(effect, Source(profile.MainSource, 0x888, 4, 40), Source(profile.OrbitSource, 0x7BC, 3, 18), Fan(), 300188);
         NativeBattleActionPacketsState packets = OriginalPackets();
-        (packets, _) = packets.Prepare(new(OriginalOwner(4), 0, 0, 0, 18, effect, null));
+        (packets, _) = packets.Prepare(new(OriginalOwner(4), 0, 0, 0, 18, effect, null) { PresentationData = presentation });
         foreach (byte actor in actors)
         {
             (packets, _) = packets.AppendContact(new(new(OriginalOwner(actor), 1, 0, 0, 0, 100, 0), null));

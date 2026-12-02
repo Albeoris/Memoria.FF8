@@ -337,7 +337,7 @@ public sealed partial class BattleSession
             {
                 damage >>= 1;
             }
-            damage = ModifyNativeElement(recipient, native, damage, true);
+            damage = ModifyNativeElement(recipient, native, damage, true, NativePhysicalElementPercent(actor, native));
         }
         else
         {
@@ -518,13 +518,17 @@ public sealed partial class BattleSession
         {
             damage *= definition.NativeDamageStages?.DarksideMultiplier ?? 3;
         }
+        if (ReadNativeAttackRandomBonus(actor, native) is { } randomBonus)
+        {
+            damage = randomBonus.AddToSignedAmount(damage, NextRandomByte());
+        }
         if (native.Command == 2 && HasNativeAngelWing(actor) && (definition.AngelWingPolicy is null || !curative))
         {
             damage *= 5;
         }
         if (nativeContactWorking is { CoverSource: not null })
         {
-            damage /= 2;
+            damage = ApplyNativeCoverScale(actor, damage);
         }
         int maximum = (native.AttackFlags & 8) != 0 ? 60_000 : 9_999;
         int damageLimit = actor.IsPlayer && command.Ability == BattleAbility.GuardianForce && action.Ability == BattleAbility.GuardianForce &&
@@ -574,6 +578,19 @@ public sealed partial class BattleSession
     {
         int nativeMaximum = definition.NativePrimaryDamageLimit ?? ((attackFlags & 8) != 0 ? 60_000 : 9_999);
         return definition.Tuning.MaximumDamage == 9_999 ? nativeMaximum : definition.Tuning.MaximumDamage;
+    }
+
+    private NativeBattleWeaponRandomBonus? ReadNativeAttackRandomBonus(BattleCombatant actor, BattleNativeAction? action)
+    {
+        return action is { Command: 1, KernelSection: 4, UsesPhysicalDamageFormula: true }
+            ? definition.NativeWeaponDamage?.AttackRandomBonus?.FirstOrDefault(rule => rule.Equipped.Matches(actor))
+            : null;
+    }
+
+    private int ApplyNativeCoverScale(BattleCombatant attacker, int amount)
+    {
+        BattleDamageShiftScale? scale = definition.NativeWeaponDamage?.CoveredAttackScale?.FirstOrDefault(rule => rule.Equipped.Matches(attacker))?.Scale ?? definition.NativeDamageStages?.CoverScale;
+        return scale is null ? amount / 2 : Math.Sign(amount) * scale.Apply(Math.Abs(amount));
     }
 
     private bool NativePhysicalActionHits(BattleCombatant actor, BattleCombatant recipient, BattleNativeAction native)
@@ -630,6 +647,23 @@ public sealed partial class BattleSession
         return (action.Power + (rule?.AddPower ?? 0), rule?.StatusChance ?? ResolveNativeStatusChance(actor, action));
     }
 
+    private byte NativePhysicalElementPercent(BattleCombatant actor, BattleNativeAction action, byte? previewCommand = null)
+    {
+        int percent = action.ElementPercent.GetValueOrDefault();
+        byte command = previewCommand ?? action.Command;
+        if (action.KernelSection != 4 || command is not (1 or 12 or 28 or 243 or 248 or 253) || action.Element == 0)
+        {
+            return (byte)percent;
+        }
+        if (definition.NativeDamageStages?.GuardianElementAttack is { } guardians)
+        {
+            percent += guardians.Where(rule => (action.Element & rule.Element) != 0 && GuardianForceIsAssignedToActor(actor, rule.GuardianForce)).Sum(rule => rule.AddPercent);
+        }
+        NativeBattleWeaponElementAttackRule? weapon = definition.NativeWeaponDamage?.PhysicalElementAttack?.FirstOrDefault(rule => (action.Element & rule.Element) != 0 && rule.Equipped.Matches(actor));
+        // 4903BF's command setup publishes the adjusted byte before 48F600 consumes it.
+        return unchecked((byte)(percent + (weapon?.AddPercent ?? 0)));
+    }
+
     private int CalculateNativeCure(BattleCombatant actor, int power, int randomByte)
     {
         if (power != 0 && definition.NativeDamageStages?.GuardianCurePower is { } rules)
@@ -659,7 +693,7 @@ public sealed partial class BattleSession
         return ModifyNativeElement(recipient, native, damage, false);
     }
 
-    private int ModifyNativeElement(BattleCombatant recipient, BattleNativeAction native, int damage, bool physical)
+    private static int ModifyNativeElement(BattleCombatant recipient, BattleNativeAction native, int damage, bool physical, byte? physicalPercent = null)
     {
         if (native.Element == 0)
         {
@@ -667,7 +701,7 @@ public sealed partial class BattleSession
         }
         int element = System.Numerics.BitOperations.TrailingZeroCount((uint)native.Element);
         int defense = EffectiveNativeElementDefense(recipient, element);
-        return NativeBattleDamage.Element(damage, native.Element, defense, physical, native.ElementPercent.GetValueOrDefault());
+        return NativeBattleDamage.Element(damage, native.Element, defense, physical, physicalPercent ?? native.ElementPercent.GetValueOrDefault());
     }
 
     private static int EffectiveNativeElementDefense(BattleCombatant target, int element)

@@ -186,7 +186,10 @@ public sealed partial class BattlePresentationProcess
         }
         else
         {
-            NativeGraphics = BeginNativeOriginalEffect(NativeGraphics!, inputs.Effect);
+            NativeBattleActionPresentationData? presentation = inputs.Invocation is NativeBattleEffectInvocation.Combat combat
+                ? nativeActionPackets.ReadHeader(combat.Parameters.Header).PresentationData
+                : null;
+            NativeGraphics = BeginNativeOriginalEffect(NativeGraphics!, inputs.Effect, presentation: presentation);
         }
         if (IsHostedGuardianSummon)
         {

@@ -54,6 +54,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
 {
     public NativeSlotsPolicy? Slots { get; init; }
     public string? SlotsOwnerName { get; init; }
+    public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
 
     internal const string Contract = "native-gameplay-rules-v1";
     public const string PayloadPath = "gameplay/rules.json";
@@ -67,11 +68,12 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         Converters =
         {
             new JsonStringEnumConverter<NativeStartupRule>(allowIntegerValues: false),
-            new JsonStringEnumConverter<NativeGameplaySetting>(allowIntegerValues: false)
+            new JsonStringEnumConverter<NativeGameplaySetting>(allowIntegerValues: false),
+            new JsonStringEnumConverter<NativeEquipmentBonusStat>(allowIntegerValues: false)
         }
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default);
 
     private static bool IsInput(ModFile file)
     {
@@ -97,12 +99,14 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         Dictionary<NativeGameplaySetting, (decimal Value, string Owner)> tuning = [];
         List<ModDiagnostic> errors = [];
         List<(string Owner, NativeSlotsPolicy Policy)> slots = [];
+        Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipment = [];
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var group in catalog.Files.Where(IsInput).Where(file => packages.ContainsKey(file.PackageId)).GroupBy(file => file.PackageId, StringComparer.OrdinalIgnoreCase))
         {
             ModPackage package = packages[group.Key];
             HashSet<NativeStartupRule> startupLayer = [];
             Dictionary<NativeGameplaySetting, decimal> tuningLayer = [];
+            Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipmentLayer = [];
             foreach (ModFile file in group)
             {
                 try
@@ -120,6 +124,19 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                     {
                         slotsLayer.Validate();
                         slots.Add((package.Name, slotsLayer));
+                    }
+                    if (!source.EquipmentStatBonuses.IsDefault)
+                    {
+                        new NativeEquipmentStatBonuses(source.EquipmentStatBonuses).Validate();
+                        foreach (NativeEquipmentStatBonus entry in source.EquipmentStatBonuses)
+                        {
+                            var key = (entry.CharacterId, entry.WeaponId, entry.Stat);
+                            if (equipmentLayer.TryGetValue(key, out NativeEquipmentStatBonus previous) && previous.Amount != entry.Amount)
+                            {
+                                throw new InvalidDataException($"Conflicting equipment bonus for character {entry.CharacterId}, weapon {entry.WeaponId} and {entry.Stat}.");
+                            }
+                            equipmentLayer[key] = entry;
+                        }
                     }
                     startupLayer.UnionWith(source.Startup ?? []);
                     foreach (NativeGameplayOverride rule in source.Tuning ?? [])
@@ -161,6 +178,10 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             {
                 tuning.TryAdd(setting, (value, package.Name));
             }
+            foreach (var (key, entry) in equipmentLayer)
+            {
+                equipment.TryAdd(key, entry);
+            }
             owners.Add(package.Id);
         }
         diagnostics = errors.AsReadOnly();
@@ -172,7 +193,8 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                 WeaponBuckets = slots.SelectMany(layer => layer.Policy.WeaponBuckets).DistinctBy(rule => rule.WeaponId).OrderBy(rule => rule.WeaponId).ToImmutableArray(),
                 LevelOverrides = slots.SelectMany(layer => layer.Policy.LevelOverrides).DistinctBy(rule => rule.WeaponId).OrderBy(rule => rule.WeaponId).ToImmutableArray()
             },
-            SlotsOwnerName = slots.Count == 0 ? null : slots[0].Owner
+            SlotsOwnerName = slots.Count == 0 ? null : slots[0].Owner,
+            EquipmentStatBonuses = equipment.Count == 0 ? null : new(equipment.Values.OrderBy(entry => entry.CharacterId).ThenBy(entry => entry.WeaponId).ThenBy(entry => entry.Stat).ToImmutableArray())
         };
         return errors.Count == 0;
     }
@@ -189,11 +211,11 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
         }
         Document? source = JsonSerializer.Deserialize<Document>(content, Json);
-        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault
             || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
             || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
         {
-            throw new InvalidDataException("A gameplay rule document needs schema version 1 and distinct supported startup or tuning operations.");
+            throw new InvalidDataException("A gameplay rule document needs schema version 1 and distinct supported startup or gameplay operations.");
         }
         return source;
     }

@@ -73,7 +73,12 @@ public sealed record NativeBattleRecoveryProfile(ushort Effect, uint Entry, uint
     }
 }
 
-public sealed record NativeBattleRecoveryResources(ushort Effect, uint Sound, NativeBattleRecoveryExecutableSource Executable);
+public sealed record NativeBattleRecoveryCounters([property: JsonRequired] ushort TargetRelease, [property: JsonRequired] short Contact);
+
+public sealed record NativeBattleRecoveryResources(ushort Effect, uint Sound, NativeBattleRecoveryExecutableSource Executable)
+{
+    public NativeBattleRecoveryCounters? Counters { get; init; }
+}
 
 public sealed record NativeBattleRecoveryState([property: JsonRequired] int SourceArenaOffset, [property: JsonRequired] int? PrimaryDrawCursor, [property: JsonRequired] int? SecondaryDrawCursor, [property: JsonRequired] int AuxiliaryCursor, [property: JsonRequired] NativeBattleActionMatrix? CopiedCamera)
 {

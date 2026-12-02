@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleActionHeaderSlot(BattleModelOwner Source, byte Command, byte Sequence, sbyte CameraChoice, ushort Action, ushort Effect, BattleContactCursor FirstContact, NativeBattleActionDataReference? Data, int? ContactCount, byte? RepeatModeMinusOne)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleActionPresentationData? PresentationData { get; init; }
     internal BattleModelOwner? ReflectedCaster { get; init; }
     internal BattleModelOwner Caster => ReflectedCaster ?? Source;
 
@@ -91,7 +94,7 @@ public sealed class NativeBattleActionPacketsState
         NativeBattleRetainedActionHeaderSlot? retained = index < RetainedStorage.Headers.Length ? RetainedStorage.Headers[index] : null;
         int? count = previous is null ? retained?.ReadKnownByte(16) : previous.ContactCount;
         byte? repeat = previous is null ? retained?.ReadKnownByte(17) : previous.RepeatModeMinusOne;
-        NativeBattleActionHeaderSlot slot = new(preparation.Source, preparation.Command, preparation.Sequence, preparation.CameraChoice, preparation.Action, preparation.Effect, new(ContactCount), preparation.Data, count, repeat) { ReflectedCaster = preparation.ReflectedCaster };
+        NativeBattleActionHeaderSlot slot = new(preparation.Source, preparation.Command, preparation.Sequence, preparation.CameraChoice, preparation.Action, preparation.Effect, new(ContactCount), preparation.Data, count, repeat) { ReflectedCaster = preparation.ReflectedCaster, PresentationData = preparation.PresentationData };
         BattleActionHeaderReference reference = new(index);
         NativeBattleRetainedActionPackets raw = NativeBattleActionPacketBoundary.PrepareHeader(RetainedStorage, reference, slot, aliases);
         return (new(Roster, aliases, raw, grown.SetItem(index, slot), contacts, ActionCount, ContactCount, ActiveHeader, ActiveContact), reference);

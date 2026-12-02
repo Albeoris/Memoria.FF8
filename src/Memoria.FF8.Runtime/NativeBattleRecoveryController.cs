@@ -205,7 +205,7 @@ public static class NativeBattleRecoveryController
                     state = Next(state, address);
                     break;
                 case 1:
-                    if (task.ReadWord(0x24) == profile.TargetReleaseCounter)
+                    if (task.ReadWord(0x24) == (resources.Counters?.TargetRelease ?? profile.TargetReleaseCounter))
                     {
                         uint root = task.ReadDword(0x10);
                         state = state.Write(root, state.Read(root).WriteByte(0x63, 0));
@@ -213,7 +213,7 @@ public static class NativeBattleRecoveryController
                     }
                     break;
                 case 2:
-                    if (unchecked((short)task.ReadWord(0x24)) >= profile.ContactCounter)
+                    if (unchecked((short)task.ReadWord(0x24)) >= (resources.Counters?.Contact ?? profile.ContactCounter))
                     {
                         BattleActionHeaderReference header = parameters.Header.Advance(unchecked((sbyte)task.ReadByte(0x2A)));
                         BattleContactOccurrence contact = inputs.Packets.ReadContact(inputs.Packets.ReadHeader(header).FirstContact.Advance(task.ReadTraversalPosition(0x2B))).Occurrence ?? throw new InvalidDataException("Effect contact has no occurrence reference.");

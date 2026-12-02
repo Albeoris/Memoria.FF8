@@ -2,15 +2,50 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private NativeBattleGraphicsState BeginNativeOriginalEffect(NativeBattleGraphicsState graphics, ushort effect, bool destination21DFEC0 = false)
+    private NativeBattleGraphicsState BeginNativeOriginalEffect(NativeBattleGraphicsState graphics, ushort effect, bool destination21DFEC0 = false, NativeBattleActionPresentationData? presentation = null)
     {
         NativeBattleOriginalEffectState selected = NativeBattleOriginalEffects.Select(effect, this.resources.NativeEffectCatalog);
         selected = NativeBattleEffectResourceResolver.MaterializeSelected(selected, nativeEffectResourceResolver);
+        selected = selected with { Binding = SelectPresentationVariant(selected.Binding, presentation) };
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native50AF20 requires its retained571870 allocator owner; migrate the standalone snapshot explicitly.");
         memory = memory.RetainReturnedTaskOnModuleLoad(graphics.OriginalEffect);
         (memory, selected) = NativeBattleOriginalEffects.Initialize(memory, selected);
         NativeEffectMemory = memory.PublishEntry50AF20(selected.Binding, destination21DFEC0);
         return graphics with { OriginalEffect = selected, GuardianAnimationSkip = null };
+    }
+
+    internal static NativeBattleEffectBinding SelectPresentationVariant(NativeBattleEffectBinding binding, NativeBattleActionPresentationData? action)
+    {
+        if (binding.HeroResources is { CustomAnimation: { } animation } hero)
+        {
+            binding = binding with { HeroResources = hero with { Main = action?.Element is { } heroElement && heroElement != 128 ? animation : hero.Main, CustomAnimation = null } };
+        }
+        if (binding.PresentationVariant is not { } variant)
+        {
+            return binding;
+        }
+        NativeBattleEffectInitializerAsset? texture = variant.TextureElement is null || action?.Element == variant.TextureElement ? variant.Texture : null;
+        if (action is not null && !variant.TextureRoutes.IsEmpty)
+        {
+            NativeBattleEffectTextureRoute[] matches = variant.TextureRoutes.Where(route => route.Selector.Matches(action)).Take(2).ToArray();
+            if (matches.Length == 1)
+            {
+                texture = matches[0].Asset;
+            }
+        }
+        if (texture is not null && binding.InitializerResource is { } original)
+        {
+            binding = binding with { InitializerResource = original with { Name = texture.Name }, InitializerAsset = texture };
+        }
+        if (variant.Camera is { } camera && variant.CameraElement is { } element)
+        {
+            if (action?.Element == element && binding.CuraResources is { } cura)
+            {
+                binding = binding with { CuraResources = cura with { Animation = camera } };
+            }
+            variant = variant with { Camera = null };
+        }
+        return binding with { PresentationVariant = variant.Camera is null ? null : variant with { Texture = null, TextureRoutes = [] } };
     }
 
     private NativeBattleGraphicsState PrepareNativeOriginalEffectParameters(NativeBattleGraphicsState graphics, NativeBattleActionGraphicsState context, byte parameterFlags = 0)
@@ -1200,7 +1235,8 @@ public sealed partial class BattlePresentationProcess
         }
         if (phase == 1)
         {
-            graphics = BeginNativeOriginalEffect(graphics, nativeActionPackets.ReadHeader(context.Header).Effect);
+            NativeBattleActionHeaderSlot header = nativeActionPackets.ReadHeader(context.Header);
+            graphics = BeginNativeOriginalEffect(graphics, header.Effect, presentation: header.PresentationData);
             return (graphics, 2, false);
         }
         if (phase == 2)

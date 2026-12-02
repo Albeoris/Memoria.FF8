@@ -33,7 +33,7 @@ public sealed class BattlePlayerStatReader(byte[] kernel)
                 statusPassiveFlags |= (uint)(passive[5] | passive[6] << 8 | passive[7] << 16);
             }
         }
-        rules = rules with { NativeStatusPassiveFlags = statusPassiveFlags, LevelBasedStatBonuses = vitals.LevelBasedStatBonuses };
+        rules = rules with { NativeStatusPassiveFlags = statusPassiveFlags, LevelBasedStatBonuses = vitals.LevelBasedStatBonuses, EquippedWeapon = vitals.Definitions.EquipmentStatBonuses is null ? null : checked((byte)weapon) };
         rules.Validate();
         return rules;
     }

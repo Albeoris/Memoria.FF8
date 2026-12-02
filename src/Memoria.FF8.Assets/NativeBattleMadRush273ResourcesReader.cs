@@ -22,6 +22,6 @@ public sealed partial class GameAssets
 
     public NativeBattleMadRush273Resources ReadNativeMadRush273Resources()
     {
-        return nativeMadRush273Resources ??= NativeBattleMadRush273ResourcesReader.Read(ReadNativeMemory());
+        return nativeMadRush273Resources ??= NativeBattleMadRush273ResourcesReader.Read(ReadNativeMemory()) with { TaskLayout = NativeEffectPresentationPolicies.TargetPools(resources, 273) };
     }
 }

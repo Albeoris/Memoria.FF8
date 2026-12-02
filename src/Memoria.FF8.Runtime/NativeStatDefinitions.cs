@@ -58,6 +58,9 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public uint SuppressedLevelUpBonusFlags { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
+
     public int ProjectJunctionQuantity(int quantity)
     {
         return JunctionFullStockAt is int threshold && quantity >= threshold ? 100 : quantity;
@@ -83,6 +86,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     public void Validate()
     {
+        EquipmentStatBonuses?.Validate();
         if ((SuppressedLevelUpBonusFlags & ~BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) != 0)
         {
             throw new InvalidDataException("Level-up bonus suppression requires supported character ability flags.");
@@ -157,17 +161,18 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         int level = Level(character.Experience, curve, maximumLevel);
         byte spell = character.Junction.MagicJunctions[0];
         int quantity = spell == 0 ? 0 : character.MagicInventory.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0;
-        return CharacterMaximum(character.CharacterId, level, character.Growth.Effective(levelBasedStatBonuses, level, character.Junction.Abilities, SuppressedLevelUpBonusFlags).HitPointBonus, spell, quantity, character.Junction.Abilities);
+        return CharacterMaximum(character.CharacterId, level, character.Growth.Effective(levelBasedStatBonuses, level, character.Junction.Abilities, SuppressedLevelUpBonusFlags).HitPointBonus, spell, quantity, character.Junction.Abilities, character.Weapon);
     }
 
-    public ushort CharacterMaximum(int characterId, int level, ushort hitPointBonus, byte spell, int quantity, uint abilities)
+    public ushort CharacterMaximum(int characterId, int level, ushort hitPointBonus, byte spell, int quantity, uint abilities, byte? equippedWeapon = null)
     {
         NativeStatCurve curve = Characters[characterId];
         if (spell >= MagicHitPoints.Length)
         {
             throw new NotSupportedException("Native HP junction requires its actual magic kernel definition.");
         }
-        int baseMaximum = hitPointBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectJunctionQuantity(quantity) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
+        int equippedBonus = EquipmentStatBonuses?.Bonus(characterId, equippedWeapon, NativeEquipmentBonusStat.HitPoints) ?? 0;
+        int baseMaximum = hitPointBonus + equippedBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectJunctionQuantity(quantity) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
         int percentage = 100;
         for (int slot = 0; slot < 4; slot++)
         {

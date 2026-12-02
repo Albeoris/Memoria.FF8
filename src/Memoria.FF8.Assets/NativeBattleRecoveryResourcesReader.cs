@@ -111,7 +111,7 @@ public sealed partial class GameAssets
         _ = NativeBattleRecoveryProfile.ForEffect(effect);
         if (!nativeRecoveryResources.TryGetValue(effect, out NativeBattleRecoveryResources? resources))
         {
-            resources = NativeBattleRecoveryResourcesReader.Read(ReadNativeMemory(), effect);
+            resources = NativeBattleRecoveryResourcesReader.Read(ReadNativeMemory(), effect) with { Counters = NativeEffectPresentationPolicies.RecoveryCounters(this.resources, effect) };
             nativeRecoveryResources.Add(effect, resources);
         }
         return resources;

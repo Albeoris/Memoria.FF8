@@ -87,9 +87,20 @@ public sealed partial class BattleSession
             }
             if (!contact.PrimaryCommitted && recipient.IsActive)
             {
-                //Even a formula miss reaches494410 with magnitude0 and its original counter/action metadata.
+                //49106C can add a post-formula amount after a physical miss or immunity. 494410 never gates HP on ADE4.
+                int amount = 0;
+                if (!preliminary && contact.FormulaStarted && ReadNativeAttackRandomBonus(actor, native) is { } randomBonus)
+                {
+                    amount = randomBonus.AddToSignedAmount(0, NextRandomByte());
+                    if (coverSource is not null)
+                    {
+                        amount = ApplyNativeCoverScale(actor, amount);
+                    }
+                    amount = Math.Min(amount, NativePrimaryDamageLimit(native.AttackFlags));
+                    SetNativeContactDamage(amount);
+                }
                 FinalizeNativeContactPresentation();
-                ApplyDamage(actor, recipient, 0, action.Name, publishDamage: false);
+                ApplyDamage(actor, recipient, amount, action.Name, publishDamage: amount > 0, bypassDamageLimit: amount > 0);
             }
             FinalizeNativeContactPresentation();
             NativeBattleContactPacket packet = BuildNativeContactPacket(contact);

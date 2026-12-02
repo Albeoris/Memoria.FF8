@@ -44,7 +44,7 @@ public sealed partial class BattlePresentationProcess
                     hidden = hidden.Add(entry.Owner);
                 }
             }
-            graphics = BeginNativeOriginalEffect(graphics, header.Effect);
+            graphics = BeginNativeOriginalEffect(graphics, header.Effect, presentation: header.PresentationData);
             context = context with { Guardian = new(hidden, selector, 0) };
             return (graphics with { ActionGraphics = context, OriginalEffect = graphics.OriginalEffect! with { Parameters = CreateNativeOriginalEffectParameters(graphics, context) } }, 2, false);
         }

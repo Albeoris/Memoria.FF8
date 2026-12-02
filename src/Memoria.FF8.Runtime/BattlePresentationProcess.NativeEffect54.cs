@@ -67,7 +67,7 @@ public sealed partial class BattlePresentationProcess
                     NativeBattleEffectHeapAllocation tim = new(resources.MainTim.Name, NativeBattleEffect54Controller.ReadBytes(current, upload.Source, resources.MainTim.Data.Length).Read(0, resources.MainTim.Data.Length).ToImmutableArray());
                     return current with { Memory = current.Memory with { Textures = (current.Memory.Textures ?? throw new NotSupportedException("Effect54 requires its texture scheduler.")).EnqueueTim505E30(tim).State } };
                 case NativeBattleEffect54RegisterCamera5099A0 registration when registration.Source == CameraAddress:
-                    NativeBattleEffectTextureState textures = (current.Memory.Textures ?? throw new NotSupportedException("Effect54 requires its texture scheduler.")).Register5099A0(resources.Camera);
+                    NativeBattleEffectTextureState textures = (current.Memory.Textures ?? throw new NotSupportedException("Effect54 requires its texture scheduler.")).Register5099A0(effect.Binding.PresentationVariant?.Camera ?? resources.Camera);
                     NativeCamera = Camera().RegisterControlResource(textures.Animation);
                     return current with { Memory = current.Memory with { Textures = textures } };
                 case NativeBattleEffect54Sound501330 sound:

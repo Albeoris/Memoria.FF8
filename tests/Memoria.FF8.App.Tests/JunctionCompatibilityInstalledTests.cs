@@ -35,7 +35,7 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
             string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
-            File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
+            File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":23}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
             File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nenabled=1\npriority=5\n");
             string additional = Path.Combine(mods, "Memoria", "additional-table-rules");
             string additionalTables = Directory.CreateDirectory(Path.Combine(additional, "tables")).FullName;
@@ -45,7 +45,7 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(additionalTables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Lower priority"},{"id":5,"text":"Second name"}],"descriptions":[{"id":18,"text":"Lower priority"},{"id":19,"text":"Second card"}]}""");
             File.WriteAllText(Path.Combine(additionalTables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":2720},{"rank":5,"gil":9320}]}""");
             string additionalGameplay = Directory.CreateDirectory(Path.Combine(additional, "gameplay")).FullName;
-            File.WriteAllText(Path.Combine(additionalGameplay, "rules.json"), """{"schemaVersion":1,"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":2,"second":3,"third":4,"fourth":5}},{"weaponId":3,"thresholds":{"first":3,"second":7,"third":11,"fourth":17}}],"levelOverrides":[{"weaponId":2,"belowLevel":17,"levelIndex":6}]}}""");
+            File.WriteAllText(Path.Combine(additionalGameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":12},{"characterId":2,"weaponId":14,"stat":"Speed","amount":7}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":2,"second":3,"third":4,"fourth":5}},{"weaponId":3,"thresholds":{"first":3,"second":7,"third":11,"fourth":17}}],"levelOverrides":[{"weaponId":2,"belowLevel":17,"levelIndex":6}]}}""");
             ModDirectories locations = new(mods, [], mods, mods);
             using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: Path.Combine(fixture.FullName, "empty-cache"));
             Assert.True(host.Mods.Catalog.Packages.Any(item => item.Id == "Memoria/independent-table-rules" && item.Status == ModEffectiveStatus.Active), string.Join(Environment.NewLine, host.Mods.Diagnostics));
@@ -74,6 +74,10 @@ public sealed class JunctionCompatibilityInstalledTests
             NativeSlotsPolicy slots = Assert.IsType<NativeSlotsPolicy>(host.GameplayPolicy.Apply(new()).Slots);
             Assert.Equal([new NativeSlotsWeaponBuckets(2, new(13, 77, 133, 244)), new NativeSlotsWeaponBuckets(3, new(3, 7, 11, 17))], slots.WeaponBuckets.ToArray());
             Assert.Equal(new NativeSlotsLevelOverride(2, 17, 6), Assert.Single(slots.LevelOverrides));
+            NativeEquipmentStatBonuses equipment = Assert.IsType<NativeEquipmentStatBonuses>(assets.ReadNewGameCharacterVitals().Definitions.EquipmentStatBonuses);
+            Assert.Equal(23, equipment.Bonus(2, 14, NativeEquipmentBonusStat.Spirit));
+            Assert.Equal(7, equipment.Bonus(2, 14, NativeEquipmentBonusStat.Speed));
+            Assert.Equal(0, equipment.Bonus(2, 13, NativeEquipmentBonusStat.Spirit));
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -230,6 +234,17 @@ public sealed class JunctionCompatibilityInstalledTests
         if (fixture.ActiveFeatures.Contains("scan-hp-reveal"))
         {
             Assert.Equal((byte)126, tuning.ScanHiddenHpModel);
+        }
+        if (fixture.ActiveFeatures.Contains("weapon-equipment-hp"))
+        {
+            using GameAssets assets = new(gameDirectory!, resources: host.Resources);
+            NativeEquipmentStatBonuses equipment = Assert.IsType<NativeEquipmentStatBonuses>(assets.ReadNewGameCharacterVitals().Definitions.EquipmentStatBonuses);
+            Assert.Equal(33, equipment.Entries.Length);
+            Assert.Equal(200, equipment.Bonus(0, 2, NativeEquipmentBonusStat.HitPoints));
+            Assert.Equal(450, equipment.Bonus(4, 22, NativeEquipmentBonusStat.HitPoints));
+            Assert.Equal(50, equipment.Bonus(4, 23, NativeEquipmentBonusStat.Magic));
+            Assert.Equal(20, equipment.Bonus(1, 10, NativeEquipmentBonusStat.Luck));
+            Assert.Equal(0, equipment.Bonus(0, 2, NativeEquipmentBonusStat.Speed));
         }
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);

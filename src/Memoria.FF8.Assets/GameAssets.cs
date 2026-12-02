@@ -27,6 +27,7 @@ public sealed partial class GameAssets : IDisposable
     private NativeWeaponShopDefinitions? nativeWeaponShopDefinitions;
     private NativeDrawPointCatalog? nativeDrawPointCatalog;
     private long nativeDrawPointGeneration = -1;
+    private (long Generation, NativeEquipmentStatBonuses? Policy) equipmentStatPolicy = (-1, null);
     private NativeEncounterTables? nativeEncounterTables;
 
     public GameAssets(string gameDirectory, IAssetOverrideSource? overrides = null, ResourceService? resources = null, IMusicCueResolver? musicCueResolver = null, IModelOverrideSource? modelOverrides = null)
@@ -89,6 +90,7 @@ public sealed partial class GameAssets : IDisposable
     public static ResourceKey FieldMagicRequirementKey { get; } = new("gameplay/field-magic-requirement");
     public static ResourceKey StatusDisplayPolicyKey { get; } = new("gameplay/status-display-policy");
     public static ResourceKey LevelUpBonusSuppressionKey { get; } = new("gameplay/level-up-bonus-suppression");
+    public static ResourceKey EquipmentStatBonusesKey { get; } = new("gameplay/equipment-stat-bonuses");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
@@ -98,8 +100,18 @@ public sealed partial class GameAssets : IDisposable
             [<= 3] and var bytes => bytes[0],
             _ => throw new InvalidDataException("The selected status display policy is invalid.")
         };
+        long generation = resources.Generation;
+        if (equipmentStatPolicy.Generation != generation)
+        {
+            NativeEquipmentStatBonuses? equipment = resources.ReadOptionalEncoded(EquipmentStatBonusesKey) is { } equipmentBytes
+                ? System.Text.Json.JsonSerializer.Deserialize<NativeEquipmentStatBonuses>(equipmentBytes) ?? throw new InvalidDataException("The selected equipment stat policy is invalid.")
+                : null;
+            equipment?.Validate();
+            equipmentStatPolicy = (generation, equipment);
+        }
         return definitions with
         {
+            EquipmentStatBonuses = equipmentStatPolicy.Policy,
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
             RequireFieldMagicForSpell = resources.ReadOptionalEncoded(FieldMagicRequirementKey) switch
             {

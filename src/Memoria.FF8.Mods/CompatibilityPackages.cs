@@ -82,7 +82,8 @@ internal static class CompatibilityPackages
         NativeActionFormulaResources.PrimaryDamageLimitContract,
         NativeActionFormulaResources.DamageStagesContract,
         NativeActionFormulaResources.WeaponDamageContract,
-        NativeBattleEffectScriptPolicies.Contract
+        NativeBattleEffectScriptPolicies.Contract,
+        NativeEffectPresentationPolicies.Contract
     };
 
     internal static bool TryParentRange(string? text, out string minimum, out string maximum)

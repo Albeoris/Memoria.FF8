@@ -2,7 +2,7 @@ namespace Memoria.FF8.Runtime;
 
 public static partial class NativeBattleActionGeometryRules
 {
-    public static NativeBattleGraphicsState PrepareGeometry50D300(NativeBattleGraphicsState graphics, BattleModelOwner source, BattleModelTargets sourceTargets, BattleModelTargets targetActors, NativeBattleActionGeometryGlobals globals, Func<NativeBattleGraphicsState, BattleModelOwner, byte, short, NativeBattleVector> readBone, bool sourceHasNonActorSelectors = false)
+    public static NativeBattleGraphicsState PrepareGeometry50D300(NativeBattleGraphicsState graphics, BattleModelOwner source, BattleModelTargets sourceTargets, BattleModelTargets targetActors, NativeBattleActionGeometryGlobals globals, Func<NativeBattleGraphicsState, BattleModelOwner, byte, short, NativeBattleVector> readBone, bool sourceHasNonActorSelectors = false, bool resetCasterYaw = false, byte? statusAttack = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(sourceTargets);
@@ -47,6 +47,10 @@ public static partial class NativeBattleActionGeometryRules
         bool sameOwner = source == recipientOwner;
         short? yaw = sameOwner ? context.TargetYaw : unchecked((short)NativeWorldScriptedPathMath.NativeAngle(second.X - first.X, second.Z - first.Z));
         short actorYaw = sameOwner ? neutralYaw : unchecked((short)NativeWorldScriptedPathMath.NativeAngle(first.X - second.X, first.Z - second.Z));
+        if (!sameOwner && resetCasterYaw && (statusAttack == 253 || actorYaw == 1234))
+        {
+            actorYaw = 0;
+        }
         bool self = !sourceHasNonActorSelectors && sourceTargets.IsSingle(source);
         context = context with
         {

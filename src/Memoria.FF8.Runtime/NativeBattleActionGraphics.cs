@@ -191,8 +191,27 @@ public static class NativeBattleActionGraphics
     }
 }
 
+public sealed record NativeBattleEffectTextureSelector(string Texture, byte? Element, byte? StatusAttack, byte? Command, byte? BattleStatusLow)
+{
+    public bool Matches(NativeBattleActionPresentationData action)
+    {
+        return (Element is null || Element == action.Element) && (StatusAttack is null || StatusAttack == action.StatusAttack) &&
+            (Command is null || Command == action.Command) && (BattleStatusLow is null || BattleStatusLow == unchecked((byte)action.BattleStatuses));
+    }
+}
+
+public sealed record NativeBattleEffectTextureRoute(NativeBattleEffectTextureSelector Selector, NativeBattleEffectInitializerAsset Asset);
+
+public sealed record NativeBattleEffectPresentationVariant(NativeBattleEffectInitializerAsset? Texture, byte? TextureElement, NativeBattleEffectHeapAllocation? Camera, byte? CameraElement)
+{
+    public ImmutableArray<NativeBattleEffectTextureRoute> TextureRoutes { get; init; } = [];
+}
+
 public sealed record NativeBattleEffectBinding(ushort Effect, uint Entry, uint Initializer)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleEffectPresentationVariant? PresentationVariant { get; init; }
+
     [JsonIgnore]
     internal bool PresentsFirstActionHeaderOnly => (Entry, Initializer) is (0x67E730, 0x67E740) or (0x5BC960, 0x5BC940) or (0x6791F0, 0x679200);
 

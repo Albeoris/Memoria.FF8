@@ -15,6 +15,12 @@ public sealed partial class BattlePresentationProcess
         {
             //571B50 returns the fixed effect-arena base, independently of its TIM allocator cursor.
             frame = NativeBattleHeroController.Initialize(memory, effect, random, resources, 0);
+            if (effect.Binding.PresentationVariant?.Camera is { } camera)
+            {
+                NativeBattleEffectTextureState textures = frame.Memory.Textures!.Register5099A0(camera);
+                NativeCamera = (NativeCamera ?? throw new NotSupportedException("The Hero camera requires its original control owner.")).RegisterControlResource(textures.Animation);
+                frame = frame with { Memory = frame.Memory with { Textures = textures } };
+            }
             Publish(frame);
             return graphics with { OriginalEffect = frame.Effect };
         }

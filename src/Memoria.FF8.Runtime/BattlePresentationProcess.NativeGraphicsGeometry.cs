@@ -3,11 +3,11 @@ namespace Memoria.FF8.Runtime;
 public sealed partial class BattlePresentationProcess
 {
 
-    private NativeBattleGraphicsState PrepareNativeActionGeometry(NativeBattleGraphicsState graphics, BattleModelOwner source, BattleModelTargets sourceTargets, BattleModelTargets targetActors, bool sourceHasNonActorSelectors = false)
+    private NativeBattleGraphicsState PrepareNativeActionGeometry(NativeBattleGraphicsState graphics, BattleModelOwner source, BattleModelTargets sourceTargets, BattleModelTargets targetActors, bool sourceHasNonActorSelectors = false, byte? statusAttack = null)
     {
         NativeBattleEffectMemory memory = NativeEffectMemory ?? throw new NotSupportedException("Native50D300 requires its retained camera alias memory.");
         NativeBattleActionGeometryGlobals globals = memory.ActionGeometryGlobals ?? NativeBattleActionGeometryGlobals.Unknown();
-        NativeBattleGraphicsState prepared = NativeBattleActionGeometryRules.PrepareGeometry50D300(graphics, source, sourceTargets, targetActors, globals, ReadNativeGraphicsBone, sourceHasNonActorSelectors);
+        NativeBattleGraphicsState prepared = NativeBattleActionGeometryRules.PrepareGeometry50D300(graphics, source, sourceTargets, targetActors, globals, ReadNativeGraphicsBone, sourceHasNonActorSelectors, resources.NativeActionCameraRules?.ResetCasterYaw == true, statusAttack);
         NativeBattleCameraAliases aliases = memory.CameraAliases ?? NativeBattleCameraAliases.Unknown();
         NativeEffectMemory = memory with
         {

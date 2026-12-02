@@ -3,8 +3,15 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
+public sealed record NativeBattleEffectSpriteRadius(byte StatusAttack, short Radius);
+
 public sealed record NativeBattleHeroResources(ushort Effect, NativeBattleGfAnimationSource Main, NativeBattleGfAnimationSource Orbit, ImmutableArray<byte> Fan, uint Sound)
 {
+    public NativeBattleEffectSpriteRadius? SpriteRadius { get; init; }
+    public uint? StatusSound { get; init; }
+    public bool ResetCustomFanAge { get; init; }
+    public NativeBattleGfAnimationSource? CustomAnimation { get; init; }
+
     public void Validate()
     {
         NativeBattleHeroProfile profile = NativeBattleHeroProfile.ForEffect(Effect);

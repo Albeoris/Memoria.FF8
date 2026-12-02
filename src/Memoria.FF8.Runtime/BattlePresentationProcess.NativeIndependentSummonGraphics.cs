@@ -36,7 +36,7 @@ public sealed partial class BattlePresentationProcess
             }
             PublishNativeModuleSound(new(0x18, 0, null) { Pan = 0x80 });
             PublishNativeModuleSound(new(0x19, 0, null) { Pan = 0x80 });
-            graphics = BeginNativeOriginalEffect(graphics, header.Effect);
+            graphics = BeginNativeOriginalEffect(graphics, header.Effect, presentation: header.PresentationData);
             context = context with { HiddenPartyActors = hidden };
             return (graphics with { ActionGraphics = context, OriginalEffect = graphics.OriginalEffect! with { Parameters = CreateNativeOriginalEffectParameters(graphics, context) } }, 2, false);
         }

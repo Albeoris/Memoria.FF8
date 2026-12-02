@@ -20,6 +20,21 @@ public sealed class NativeBattleActionGeometryMaskTests
         }
     }
 
+    [Fact]
+    public void Selected_facing_resets_only_the_nonself_source_word_and_keeps_target_yaw()
+    {
+        NativeBattleGraphicsState original = CreateGraphics();
+        NativeBattleActionGeometryGlobals globals = NativeBattleActionGeometryGlobals.FromColdProcess();
+        BattleModelTargets single = Selection(2);
+        NativeBattleGraphicsState stock = NativeBattleActionGeometryRules.PrepareGeometry50D300(original, Owner(0), single, single, globals, ReadBone);
+        Assert.NotEqual((short)0, stock.ActorModels.Get(Owner(0)).Rotation14);
+        NativeBattleGraphicsState selected = NativeBattleActionGeometryRules.PrepareGeometry50D300(original, Owner(0), single, single, globals, ReadBone, resetCasterYaw: true, statusAttack: 253);
+        Assert.Equal((short)0, selected.ActorModels.Get(Owner(0)).Rotation14);
+        Assert.Equal(stock.ActionContext!.TargetYaw, selected.ActionContext!.TargetYaw);
+        NativeBattleGraphicsState ordinary = NativeBattleActionGeometryRules.PrepareGeometry50D300(original, Owner(0), single, single, globals, ReadBone, resetCasterYaw: true, statusAttack: 252);
+        Assert.Equal(stock.ActorModels.Get(Owner(0)).Rotation14, ordinary.ActorModels.Get(Owner(0)).Rotation14);
+    }
+
     [Theory]
     [MemberData(nameof(PhysicalSelections))]
     public void Every_physical_mask_prepares_native_scalars_rotations_flags_and_all_matrices(int actorIndex, ushort mask)

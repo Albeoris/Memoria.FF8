@@ -29,5 +29,5 @@ public sealed partial class GameAssets
 {
     private NativeBattleActionCameraRules? nativeActionCameraRules;
 
-    public NativeBattleActionCameraRules ReadNativeActionCameraRules() => nativeActionCameraRules ??= NativeBattleActionCameraRulesReader.Read(GameDataResources.ReadNativeMemory(this.resources));
+    public NativeBattleActionCameraRules ReadNativeActionCameraRules() => nativeActionCameraRules ??= NativeBattleActionCameraRulesReader.Read(GameDataResources.ReadNativeMemory(this.resources)) with { ResetCasterYaw = NativeEffectPresentationPolicies.ResetCasterYaw(this.resources), EnemyPanning = NativeEffectPresentationPolicies.EnemyPanning(this.resources) };
 }

@@ -62,7 +62,10 @@ public sealed partial class BattleSession
             ushort drawAction = draw.Failed ? (ushort)9 : draw.Selection;
             ushort drawEffect = draw.Failed ? (ushort)0 : command.DrawCast ? native.MagicId : (ushort)15;
             NativeBattleActionDataReference drawTitle = command.DrawCast && !draw.Failed ? new(0x495280, 0) { FormattedText = NativeDrawResultText(actor, draw, true) } : new(0x47EBD0, 6) { FormattedText = definition.NativeCommandNames.ElementAtOrDefault(6) };
-            return new(owner, drawCommand, drawSequence, -1, drawAction, drawEffect, drawTitle);
+            return new(owner, drawCommand, drawSequence, -1, drawAction, drawEffect, drawTitle)
+            {
+                PresentationData = draw.Failed ? null : ReadPresentationData(native, command.NativeQueuedCommand ?? drawCommand, command.DrawCast)
+            };
         }
         byte original = NativeHeaderCommand(actor, command, native);
         byte sequence = ResolveNativeDispatchSequence(actor, original, command.NativeSequence ?? 0, native.ActionId);
@@ -155,7 +158,16 @@ public sealed partial class BattleSession
         {
             data = data with { FormattedText = ResolveNativeActionHeaderName(data, native) };
         }
-        return new(owner, original, sequence, camera, action, effect, data);
+        return new(owner, original, sequence, camera, action, effect, data)
+        {
+            PresentationData = effect == 0 ? null : ReadPresentationData(native, command.NativeQueuedCommand ?? original, original == 2)
+        };
+    }
+
+    private static NativeBattleActionPresentationData ReadPresentationData(BattleNativeAction native, byte command, bool hasMagicPrompt)
+    {
+        byte? magicPrompt = hasMagicPrompt && native.KernelSection == 1 ? unchecked((byte)(0x8E + 60 * native.KernelIndex)) : null;
+        return new(native.Element, native.StatusAttack, native.Statuses1, command, magicPrompt);
     }
 
     private byte ResolveNativeDispatchSequence(BattleCombatant actor, byte command, byte supplied, ushort action)

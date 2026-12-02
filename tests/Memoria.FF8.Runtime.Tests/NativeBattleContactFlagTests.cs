@@ -384,6 +384,102 @@ public sealed class NativeBattleContactFlagTests
         Assert.Equal(expected, power);
     }
 
+    [Theory]
+    [InlineData(0, 2, 4, 1, 100, true, true, 150)]
+    [InlineData(0, 2, 4, 1, 100, true, false, 125)]
+    [InlineData(0, 2, 4, 1, 100, false, true, 125)]
+    [InlineData(0, 2, 4, 1, 100, false, false, 100)]
+    [InlineData(0, 3, 7, 7, 100, true, true, 175)]
+    [InlineData(0, 2, 1, 1, 100, true, true, 125)]
+    [InlineData(0, 2, 4, 1, 250, true, true, 44)]
+    [InlineData(2, 12, 0, 32, 100, true, true, 150)]
+    [InlineData(3, 16, 0, 8, 100, true, true, 150)]
+    public void PhysicalElementalAttackMatchesEquippedSourceAndPreservesNativeByteArithmetic(int character, int weapon, ushort junction, byte element, byte percent, bool guardianEnabled, bool weaponEnabled, byte expected)
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = junction } };
+        BattleDefinition basis = WeaponContactSession(character, weapon, 0, null, targetHp: 10_000).Capture().Definition;
+        BattleCombatantDefinition actor = basis.Combatants[0];
+        int maximumHp = actor.NativePlayerStatRules!.Project([], actor.NativeGrowth!).MaximumHp;
+        actor = actor with { MagicRecordId = 0, MaximumHp = maximumHp, CurrentHp = maximumHp, NativeStatusResistances = actor.NativePlayerStatRules.ProjectStatusResistances([]).ToArray() };
+        BattleCombatantDefinition target = basis.Combatants[1] with { ElementDefenses = Enumerable.Repeat(700, 8).ToArray() };
+        BattleDefinition definition = basis with { MagicVitals = vitals, Combatants = [actor, target] };
+        BattleSession equivalent = new(definition, BattleAtbMode.Normal);
+        BattleSession selected = new(definition with
+        {
+            NativeDamageStages = guardianEnabled ? new(null, null, null, null) { GuardianElementAttack = [new(0, 4, 25), new(1, 2, 25), new(2, 1, 25)] } : null,
+            NativeWeaponDamage = weaponEnabled ? new(null, null) { PhysicalElementAttack = [new(new(0, 2), 1, 25), new(new(2, 12), 32, 50), new(new(3, 16), 8, 50)] } : null
+        }, BattleAtbMode.Normal);
+        equivalent.Combatants[0].BindRosterSlot(BattleRosterSlot.Ally(0));
+        selected.Combatants[0].BindRosterSlot(BattleRosterSlot.Ally(0));
+        equivalent.Combatants[0].ReprojectNativePlayerStatistics();
+        selected.Combatants[0].ReprojectNativePlayerStatistics();
+        BattleSession equivalentRestored = BattleSession.Restore(equivalent.Capture());
+        BattleSession restored = BattleSession.Restore(selected.Capture());
+        BattleNativeAction action = Action(1, 0) with { Command = 1, KernelSection = 4, Critical = 0, Power = 12, Element = element, ElementPercent = percent };
+        NativeBattleContactPacket reference = Resolve(equivalent, action with { ElementPercent = expected });
+        Assert.True(reference.Primary.PresentedAmount > 0);
+        Assert.Equal(reference, Resolve(selected, action));
+        Assert.Equal(Resolve(equivalentRestored, action with { ElementPercent = expected }), Resolve(restored, action));
+        Assert.Equal(equivalent.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+
+        MethodInfo prepare = typeof(BattleSession).GetMethod("NativePhysicalElementPercent", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Assert.Equal(expected, (byte)prepare.Invoke(selected, [selected.Combatants[0], action, (byte)253])!);
+        Assert.Equal(percent, (byte)prepare.Invoke(selected, [selected.Combatants[0], action, (byte)251])!);
+        Assert.Equal(percent, (byte)prepare.Invoke(selected, [selected.Combatants[0], action with { KernelSection = 21 }, null])!);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, true, 7)]
+    [InlineData(0, 0, 1, true, 7777)]
+    [InlineData(255, 4, 1, true, 7)]
+    [InlineData(255, 4, 6, true, 777)]
+    [InlineData(255, 4, 10, true, 77)]
+    [InlineData(255, 0, 0, true, 7777)]
+    [InlineData(0, 0, 1, false, 0)]
+    public void WeaponRandomBonusRetainsNativeMissPresentationAndCommitsAmount(byte hit, ushort savedStatus, byte rngPhase, bool enabled, int expected)
+    {
+        BattleDefinition basis = WeaponContactSession(2, 13, savedStatus, null, targetHp: 10_000).Capture().Definition;
+        BattleDefinition definition = basis with { InitialRandom = NativeBattleRandomState.ForecastPhase(rngPhase) };
+        BattleSession stock = new(definition, BattleAtbMode.Normal);
+        BattleSession selected = new(definition with { NativeWeaponDamage = enabled ? new(null, null) { AttackRandomBonus = [new(new(2, 13), [7, 77, 777, 7777])] } : null }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(1, 0) with { Command = 1, KernelSection = 4, Power = 12, Hit = hit };
+
+        NativeBattleContactPacket baseContact = Resolve(stock, action);
+        NativeBattleContactPacket contact = Resolve(selected, action);
+        int applied = baseContact.Primary.PresentedAmount + expected;
+        Assert.Equal(applied, contact.Primary.PresentedAmount);
+        Assert.Equal(10_000 - applied, selected.Combatants[1].CurrentHp);
+        Assert.Equal(hit == 0 ? 4 : 0, contact.Primary.HitFlags & 4);
+        Assert.Equal(baseContact.Primary.HitFlags, contact.Primary.HitFlags);
+        Assert.Equal(baseContact.Primary.Sequence, contact.Primary.Sequence);
+        NativeBattleRandomState expectedNext = stock.Capture().Random!;
+        if (enabled)
+        {
+            expectedNext = expectedNext.Draw(out _);
+        }
+        Assert.Equal(expectedNext.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
+    [InlineData(0, 5, true, true, 672)]
+    [InlineData(0, 4, true, true, 899)]
+    [InlineData(2, 5, true, true, 899)]
+    [InlineData(0, 5, false, true, 449)]
+    [InlineData(0, 5, true, false, 899)]
+    public void CoveredDamageUsesTheAttackingWeaponAndOriginalIntegerScale(int character, int weapon, bool enabled, bool covered, int expected)
+    {
+        NativeBattleWeaponDamageRules? rules = enabled ? new(null, null) { CoveredAttackScale = [new(new(0, 5), new(2, 3))] } : null;
+        BattleDefinition basis = WeaponContactSession(character, weapon, 0, rules, targetHp: 10_000).Capture().Definition;
+        BattleSession session = new(basis with { NativeDamageStages = enabled ? new(null, null, null, null) { CoverScale = new(0, 1) } : null }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(27, 0) with { Command = 1, KernelSection = 4, Power = 9, Hit = 1 };
+        BattlePartyActorModel? cover = covered ? new(new("covering-party-member")) : null;
+        NativeBattleContactPacket contact = Resolve(session, action, cover);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(10_000 - expected, session.Combatants[1].CurrentHp);
+        Assert.Equal(covered, contact.Primary.CoverSource is not null);
+    }
+
     private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401, byte? targetInfo = null, uint targetStatuses = 0)
     {
         return new(new BattleDefinition
@@ -415,13 +511,13 @@ public sealed class NativeBattleContactFlagTests
         return new(8, 0, -1, -1) { MagicId = 0, AttackType = attackType, Power = 2, HitCount = 1, AttackFlags = attackFlags, TargetFlags = 0, PowerModifier = 0, LevelModifier = 0, DamagePresentation = 4, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = 0, RawRecord = [], SupplementalRecord = [] };
     }
 
-    private static NativeBattleContactPacket Resolve(BattleSession session, BattleNativeAction native)
+    private static NativeBattleContactPacket Resolve(BattleSession session, BattleNativeAction native, BattleModelOwner? coverSource = null)
     {
         BattleCombatant actor = session.Combatants.Single(item => item.Id == "actor");
         BattleCombatant target = session.Combatants.Single(item => item.Id == "target");
         BattleActionPresentation presentation = new(actor.Id, target.Id, BattleActionPhase.Windup, new BattleTargetRequest(new BattleTargetSelection.Explicit([target.IsPlayer ? new BattlePartyActorReference(target.Id) : new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = native.Command };
         BattleActionDefinition action = new(BattleAbility.Attack, 0, "Contact", BattleActionEffect.Native, 20, false) { NativeAction = native };
         typeof(BattleSession).GetMethod("BeginNativeReactionBatch", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, []);
-        return (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, target, presentation, action, native, null, false, null])!;
+        return (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, target, presentation, action, native, coverSource, false, null])!;
     }
 }

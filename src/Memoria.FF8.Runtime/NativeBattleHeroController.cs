@@ -60,7 +60,7 @@ public static class NativeBattleHeroController
                 {
                     BattleContactCursor first = header.FirstContact;
                     BattleModelOwner actor = inputs.Packets.ReadContact(first.Advance(ordinal)).Primary.Recipient;
-                    current = AppendChild(current, resources, inputs, actor);
+                    current = AppendChild(current, resources, inputs, actor, header.PresentationData);
                     initialized = true;
                     if (profile.Effect == 310)
                     {
@@ -148,13 +148,14 @@ public static class NativeBattleHeroController
         return frame with { Effect = effect, Memory = NativeBattleEffectTaskMemory.BindArenaBankOwnership(frame.Memory, [children]) };
     }
 
-    private static NativeBattleHeroFrame AppendChild(NativeBattleHeroFrame frame, NativeBattleHeroResources resources, NativeBattleHeroInputs inputs, BattleModelOwner actor)
+    private static NativeBattleHeroFrame AppendChild(NativeBattleHeroFrame frame, NativeBattleHeroResources resources, NativeBattleHeroInputs inputs, BattleModelOwner actor, NativeBattleActionPresentationData? action)
     {
         NativeBattleHeroProfile profile = frame.Profile;
         NativeBattleGraphicsModel model = inputs.ReadModel(actor);
         NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("The Hero child requires its actual model scale and angle WORDs.");
         (NativeBattleEffectTaskPool pool, int slot) = frame.Effect.Pools[1].Append(profile.Child);
-        NativeBattleModulePoolTask task = pool.Slots[slot].WriteWord(12, 0).WriteWord(14, unchecked((ushort)Radius(transform.Scale38)));
+        short radius = resources.SpriteRadius is { } selected && action?.StatusAttack == selected.StatusAttack ? selected.Radius : Radius(transform.Scale38);
+        NativeBattleModulePoolTask task = pool.Slots[slot].WriteWord(12, 0).WriteWord(14, unchecked((ushort)radius));
         if (profile.Effect == 310)
         {
             task.WriteExecutionReference(16, 4, new BattleExecutionReference.Model(actor), inputs.Packets.ModelAliases.EncodeAddress(actor));
@@ -209,7 +210,8 @@ public static class NativeBattleHeroController
             NativeBattleHeroDrawContext context = new(new(anchor.X, anchor.Y, anchor.Z), anchor.W, radius, radius, radius, null, -(radius / 8), scratch);
             current = AdvanceWorkspace(current, inputs, resources.Main, slot, profile.MainOffset, 0x13C, context, initialized);
         }
-        int fanAge = age - 16;
+        NativeBattleActionPresentationData? provenance = inputs.Packets.ReadHeader(current.Effect.Parameters!.Header).PresentationData;
+        int fanAge = resources.ResetCustomFanAge && provenance?.Element is { } element && element != 128 ? 0 : age - 16;
         if (unchecked((uint)fanAge) < 20)
         {
             int fade = fanAge <= 5 ? 4096 - (fanAge << 12) / 5 : ((fanAge - 5) << 12) / 15;
@@ -232,7 +234,8 @@ public static class NativeBattleHeroController
         }
         if (age == 1)
         {
-            current = Execute(current, inputs, new NativeBattleHeroSound(resources.Sound, 0, 128));
+            uint sound = resources.StatusSound is { } alternate && provenance is not null && unchecked((sbyte)provenance.StatusAttack) < -2 ? alternate : resources.Sound;
+            current = Execute(current, inputs, new NativeBattleHeroSound(sound, 0, 128));
         }
         if (age == 32)
         {

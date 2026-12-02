@@ -242,16 +242,27 @@ public sealed partial class BattleSession
         uint statuses = NativeBattleStatusBits(target);
         ushort saved = NativeSavedStatusBits(target);
         bool gunblade = IsGunbladeAttack(actor, BattleAbility.Attack);
+        NativeBattleWeaponRandomBonus? randomBonus = gunblade ? null : ReadNativeAttackRandomBonus(actor, native);
         return BattleActionForecaster.FromNativePhases(draw =>
         {
+            int CompleteDamage(int value)
+            {
+                if (randomBonus is not null)
+                {
+                    value = randomBonus.AddToSignedAmount(value, draw());
+                }
+                int maximum = ((native?.AttackFlags ?? 0) & 8) != 0 ? 60_000 : 9_999;
+                return Math.Clamp(value, -maximum, NativePrimaryDamageLimit(native?.AttackFlags ?? 0));
+            }
+
             if (((native?.Statuses1 ?? 0) & 0x4000000) == 0 && ((saved & 4) != 0 || (statuses & (0x180000 | ActiveInvincibilityMask)) != 0))
             {
-                return 0;
+                return CompleteDamage(0);
             }
             int hit = native?.Hit ?? actor.Hit;
             if (!gunblade && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, target.Luck, NativeSavedStatusBits(actor), statuses, (statuses & 9) != 0 || hit == 255 ? 0 : draw()))
             {
-                return 0;
+                return CompleteDamage(0);
             }
             bool critical = !gunblade && NativeBattleDamage.PhysicalCritical(native?.Critical ?? 0, actor.Luck, draw());
             int strength = EffectiveStat(actor, BattleStatId.Strength);
@@ -276,15 +287,14 @@ public sealed partial class BattleSession
             }
             if (native is not null)
             {
-                damage = ForecastElement(target, native, damage, true);
+                damage = ModifyNativeElement(target, native, damage, true, NativePhysicalElementPercent(actor, native, gunblade ? (byte)253 : null));
             }
             else if (actor.ElementAttack != 0)
             {
                 int element = System.Numerics.BitOperations.TrailingZeroCount((uint)actor.ElementAttack);
                 damage = NativeBattleDamage.Element(damage, (byte)actor.ElementAttack, target.ElementDefenses[element], true, actor.ElementAttackPercent);
             }
-            int maximum = ((native?.AttackFlags ?? 0) & 8) != 0 ? 60_000 : 9_999;
-            return Math.Clamp(damage, -maximum, NativePrimaryDamageLimit(native?.AttackFlags ?? 0));
+            return CompleteDamage(damage);
         }, Math.Max(1, target.CurrentHp));
     }
 
@@ -296,13 +306,6 @@ public sealed partial class BattleSession
 
     private int ForecastMagicMitigation(BattleCombatant target, BattleNativeAction native, int damage, uint statuses)
     {
-        return ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses, definition.NativeDamageStages?.ShellScale), false);
-    }
-
-    private static int ForecastElement(BattleCombatant target, BattleNativeAction native, int damage, bool physical)
-    {
-        int element = native.Element == 0 ? 0 : System.Numerics.BitOperations.TrailingZeroCount((uint)native.Element);
-        int defense = EffectiveNativeElementDefense(target, element);
-        return NativeBattleDamage.Element(damage, native.Element, defense, physical, native.ElementPercent.GetValueOrDefault());
+        return ModifyNativeElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses, definition.NativeDamageStages?.ShellScale), false);
     }
 }

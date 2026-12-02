@@ -59,7 +59,7 @@ public sealed partial class BattlePresentationProcess
         {
             effective = effective.Add(context.FirstTargetBinding?.Resolve(graphics.ActorModels, graphics.NativeBindings) ?? source);
         }
-        return PrepareNativeActionGeometry(graphics, source, selection, effective);
+        return PrepareNativeActionGeometry(graphics, source, selection, effective, statusAttack: header.PresentationData?.StatusAttack);
     }
 
     private NativeBattleGraphicsState CompleteNativeHeaderGraphics(NativeBattleGraphicsState graphics)

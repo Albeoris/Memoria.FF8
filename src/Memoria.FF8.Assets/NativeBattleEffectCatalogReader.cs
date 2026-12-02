@@ -1910,6 +1910,23 @@ public sealed partial class GameAssets
             {
                 continue;
             }
+            (string Texture, byte? Element)? selectedTexture = NativeEffectPresentationPolicies.InitializerTexture(this.resources, binding.Effect);
+            string? selectedCamera = NativeEffectPresentationPolicies.Camera(this.resources, binding.Effect);
+            NativeBattleEffectHeapAllocation? camera = selectedCamera switch
+            {
+                "fire" => new("fire-camera", NativeBattleEffectStaticResourcesReader.Read(ReadNativeMemory(), 0xDED5FC, 0x630)),
+                "white-wind" => new("white-wind-camera", NativeBattleEffectStaticResourcesReader.Read(ReadNativeMemory(), 0x113555C, 0x70)),
+                "zombie" => new("zombie-camera", NativeBattleEffectStaticResourcesReader.Read(ReadNativeMemory(), 0x12BD8D8, 0x95C)),
+                _ => null
+            };
+            ImmutableArray<NativeBattleEffectTextureRoute> textureRoutes = NativeEffectPresentationPolicies.TextureRoutes(this.resources, binding.Effect)
+                .Select(selector => new NativeBattleEffectTextureRoute(selector, new(selector.Texture, NativeBattleTelemetry.Immutable(1154, Read(magic, selector.Texture))))).ToImmutableArray();
+            if (selectedTexture is not null || camera is not null || !textureRoutes.IsEmpty)
+            {
+                NativeBattleEffectInitializerAsset? alternate = selectedTexture is { } texture ? new(texture.Texture, NativeBattleTelemetry.Immutable(1154, Read(magic, texture.Texture))) : null;
+                binding = binding with { PresentationVariant = new(alternate, selectedTexture?.Element, camera, selectedCamera == "zombie" ? (byte)64 : null) { TextureRoutes = textureRoutes } };
+                catalog = catalog.SetItem(index, binding);
+            }
             ImmutableArray<NativeBattleEffectInitializerResource> resources = NativeBattleEffectInitializerPolicy.Resources(binding);
             if (resources.IsEmpty)
             {

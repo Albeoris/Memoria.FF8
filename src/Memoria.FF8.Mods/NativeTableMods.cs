@@ -68,6 +68,10 @@ public static partial class NativeTableMods
         {
             return NativeActionFormulaResources.DamageStagesContract;
         }
+        if (path.StartsWith(NativeEffectPresentationPolicies.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeEffectPresentationPolicies.Contract;
+        }
         if (path.StartsWith(NativeBattleEffectScriptPolicies.Directory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
         {
             return NativeBattleEffectScriptPolicies.Contract;
@@ -232,7 +236,7 @@ public static partial class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract or NativeActionFormulaResources.WeaponDamageContract or NativeBattleEffectScriptPolicies.Contract or NativeEffectPresentationPolicies.Contract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -276,6 +280,7 @@ public static partial class NativeTableMods
                     NativeActionFormulaResources.Contract => (NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input)),
                     NativeActionFormulaResources.PrimaryDamageLimitContract => (NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input)),
                     NativeActionFormulaResources.DamageStagesContract => (NativeActionFormulaResources.ValidateDamageStage(input), input),
+                    NativeEffectPresentationPolicies.Contract => (NativeEffectPresentationPolicies.Validate(input), input),
                     _ => (NativeBattleEffectScriptPolicies.Validate(input), input)
                 };
                 if (keys.Add(prepared.Key))

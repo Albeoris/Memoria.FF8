@@ -47,14 +47,20 @@ public sealed partial class BattlePresentationProcess
             {
                 root = root.WriteByte(15, 1);
                 const int originalTargetCapacity = 3;
-                int count = header.ReadContactCount();
+                int count = Math.Max(header.ReadContactCount(), resources.TaskLayout?.TargetCapacity ?? originalTargetCapacity);
                 uint targetBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer);
                 if (count > originalTargetCapacity)
                 {
                     (NativeEffectMemory, targetBank) = NativeBattlePresentationTaskStorage.Reserve(NativeEffectMemory!, effect, nativeActionPackets.Roster, 0x310, count);
                 }
                 targets = NativeBattleEffectTaskPool.Initialize(0x2508520, targetBank, 0x310, checked((ushort)Math.Max(originalTargetCapacity, count)));
-                particles = NativeBattleEffectTaskPool.Initialize(0x2508510, checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer + 0x930), 0x18, 0x40);
+                ushort particleStride = resources.TaskLayout?.ParticleStride ?? 0x18;
+                uint particleBank = checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)buffer + 0x930);
+                if (particleStride != 0x18)
+                {
+                    (NativeEffectMemory, particleBank) = NativeBattlePresentationTaskStorage.Reserve(NativeEffectMemory!, effect, nativeActionPackets.Roster, particleStride, 0x40);
+                }
+                particles = NativeBattleEffectTaskPool.Initialize(0x2508510, particleBank, particleStride, 0x40);
             }
             BattleContactCursor first = header.FirstContact;
             for (int contact = 0; contact < header.ReadContactCount(); contact++)

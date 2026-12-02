@@ -556,6 +556,10 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
                 encodedResources = encodedResources.Append(new EncodedResource(GameAssets.LevelUpBonusSuppressionKey, "level-up-bonus-suppression-v1", catalog.Generation, "Native level-up ability bonus policy", [(byte)(statusTiming.SuppressedLevelUpBonusFlags >> 7)])).ToArray();
             }
         }
+        if (gameplayPolicy.EquipmentStatBonuses is { } equipment)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.EquipmentStatBonusesKey, "equipment-stat-bonuses-v1", catalog.Generation, "Native equipment statistic bonuses", System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(equipment))).ToArray();
+        }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)

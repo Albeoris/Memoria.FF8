@@ -9,6 +9,11 @@ public sealed partial class BattlePresentationProcess
         if (phase == 0)
         {
             (graphics, bool selected) = ChooseNativeActionCamera(graphics, context);
+            if (selected && header.PresentationData is { } presentation && context.ResolveActor(graphics) is BattleEnemyModelOwner enemy &&
+                graphics.ActorModels.Get(enemy).ModelId4 is { } model && resources.NativeActionCameraRules is { } rules)
+            {
+                selected = rules.KeepCastingCamera(selected, model, presentation);
+            }
             context = context with { UseActionCamera = selected };
             graphics = graphics with { ActionGraphics = context };
             phase = 1;
@@ -34,7 +39,7 @@ public sealed partial class BattlePresentationProcess
             graphics = graphics with { ActorModels = graphics.ActorModels.Set(context.ResolveActor(graphics), actor with { Flags8 = (actor.Flags8 ?? throw new InvalidDataException("Native50A9A0 requires its loaded model DWORD8.")) & ~0x800000u }) };
             graphics = SelectNativeHeaderSequence(graphics, context.ResolveActor(graphics), header.Sequence);
             graphics = StartNativeHeaderCamera(graphics, context);
-            graphics = BeginNativeOriginalEffect(graphics, header.Effect);
+            graphics = BeginNativeOriginalEffect(graphics, header.Effect, presentation: header.PresentationData);
             return (graphics with { OriginalEffect = graphics.OriginalEffect! with { Parameters = parameters } }, 3, false);
         }
         if (phase == 3)
