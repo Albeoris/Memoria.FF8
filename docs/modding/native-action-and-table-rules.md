@@ -83,6 +83,8 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 
 The two legacy gunblade operands apply when the shared gunblade rule is absent. Each has its own package setting. Entering the shared formula uses its own timing base and the ordinary Vit 0 owner.
 
+The shared gunblade formula also checks the retained Shot and Devour selector. A selector above 19 uses the physical target slot index as base damage and skips the damage variance roll. Normal hit, critical and mitigation processing still applies.
+
 ## Weapon damage rules
 
 Place formula rules in `tables/weapon-damage/`. A document uses `schemaVersion: 1` and supplies one array under `rules`.

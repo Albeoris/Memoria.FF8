@@ -477,15 +477,21 @@ public sealed class BattleStatusTimingPolicyTests
     }
 
     [Theory]
-    [InlineData(0, false, 15, 0, true, 360)]
-    [InlineData(5, false, 251, 0, true, 810)]
-    [InlineData(5, true, 241, 0, false, 486)]
-    [InlineData(0, true, 22, 0, false, 216)]
-    [InlineData(2, false, 19, 0, true, -1111)]
-    [InlineData(2, false, 19, 4, false, -1111)]
-    [InlineData(2, false, 19, 5, false, 540)]
-    [InlineData(2, false, 2, 0, false, -1111)]
-    public void FatigueObservesCommandExemptionAndAssignedGuardianForce(byte speed, bool assigned, byte nativeCommand, ushort id, bool physical, short expected)
+    [InlineData(0, false, 15, 15, 0, true, false, false, true, 360)]
+    [InlineData(5, false, 251, 5, 0, true, false, false, true, 810)]
+    [InlineData(5, true, 251, 250, 0, true, false, false, true, 486)]
+    [InlineData(5, true, 241, 241, 0, false, false, false, true, 486)]
+    [InlineData(0, true, 22, 22, 0, false, false, false, true, 216)]
+    [InlineData(2, false, 2, 16, 0, false, false, false, true, 540)]
+    [InlineData(2, false, 19, 19, 0, true, false, true, false, -1111)]
+    [InlineData(2, false, 19, 19, 4, false, false, true, false, -1111)]
+    [InlineData(2, false, 19, 19, 0, true, true, true, false, 78)]
+    [InlineData(2, false, 19, 19, 4, false, true, true, false, 78)]
+    [InlineData(2, false, 19, 19, 4, false, true, false, true, 78)]
+    [InlineData(2, false, 19, 19, 5, false, true, true, true, 78)]
+    [InlineData(2, false, 19, 19, 5, false, false, false, true, 540)]
+    [InlineData(2, false, 2, 2, 0, false, false, false, false, -1111)]
+    public void FatigueObservesCommandExemptionAndAssignedGuardianForce(byte speed, bool assigned, byte nativeCommand, byte queuedCommand, ushort id, bool physical, bool cursedBefore, bool clear, bool cursedAfter, short expected)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Create();
         if (assigned)
@@ -493,7 +499,7 @@ public sealed class BattleStatusTimingPolicyTests
             NativeCharacterVital character = vitals.Records[0];
             vitals.Records[0] = character with { Junction = character.Junction with { GuardianForces = 1 << 12 } };
         }
-        BattleStatusTimingPolicy policy = new(new([15, 16, 17, 18, 19, 20, 21, 22, 237, 241, 251], 45, 12, 27, [new(19, Physical: true), new(19, 4, false)]));
+        BattleStatusTimingPolicy policy = new(new([15, 16, 17, 18, 19, 20, 21, 22, 237, 241, 251], 45, 12, 27, [new(19, Physical: true, ClearExisting: clear), new(19, 4, false, clear)]));
         BattleSession session = new(new()
         {
             StatusTimingPolicy = policy,
@@ -503,16 +509,23 @@ public sealed class BattleStatusTimingPolicyTests
             Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, MagicRecordId = 0 }, new() { Id = "enemy", Name = "Enemy" }]
         }, BattleAtbMode.Normal);
         BattleCombatant caster = session.Combatants[0];
+        if (cursedBefore)
+        {
+            caster.NativeStatus1 |= 0x200;
+            caster.NativeStatusTimers[9] = 78;
+            caster.NativePresentationStatus = new(0, 0x200);
+        }
         BattleNativeAction action = new(nativeCommand, id, 1, id)
         {
             MagicId = 0, AttackType = physical ? (byte)1 : (byte)2, Power = 1, HitCount = 1, TargetFlags = 0x54, AttackFlags = 1, DamagePresentation = 0,
             Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
         };
-        BattleActionPresentation contact = new(caster.Id, "enemy", BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.LimitBreak, id) { NativeQueuedCommand = nativeCommand, NativeAction = action };
+        BattleActionPresentation contact = new(caster.Id, "enemy", BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.LimitBreak, id) { NativeQueuedCommand = queuedCommand, NativeAction = action };
         DetachedExpandedAiFixture.InvokeBattle(session, "ApplyActionFatigue", caster, contact, action, physical);
         Assert.Equal(expected, caster.NativeStatusTimers[9]);
-        Assert.Equal(expected > 0, (caster.NativeStatus1 & 0x200) != 0);
-        if (expected > 0)
+        Assert.Equal(cursedAfter, (caster.NativeStatus1 & 0x200) != 0);
+        Assert.Equal(cursedAfter, (caster.NativePresentationStatus.Battle.GetValueOrDefault() & 0x200) != 0);
+        if (cursedAfter)
         {
             caster.NativeStatusTimers[9]--;
             BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());

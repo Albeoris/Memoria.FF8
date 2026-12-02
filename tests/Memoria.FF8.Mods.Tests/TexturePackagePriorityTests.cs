@@ -62,7 +62,21 @@ public sealed class TexturePackagePriorityTests : IDisposable
         Write(root, ModFormat.Demaster, "Alpha", "base");
         Write(root, ModFormat.Demaster, "Zeta", "addon", "priority = -1\n");
         using ModRuntime runtime = new(root, watch: true, debounce: TimeSpan.Zero);
-        Publish(runtime);
+        // A watcher callback can supersede initial preparation before the owner commits it.
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            if (!runtime.PreparePending(force: true))
+            {
+                return false;
+            }
+            if (runtime.CommitPending(out bool superseded))
+            {
+                return true;
+            }
+            Assert.True(superseded, string.Join(Environment.NewLine, runtime.Diagnostics));
+            return false;
+        }, TimeSpan.FromSeconds(5)));
+        Assert.Equal("base", Winner(runtime, ModFormat.Demaster));
         WriteConfiguration(root, ModFormat.Demaster, "Zeta", "priority = 1\n");
         DateTime deadline = DateTime.UtcNow.AddSeconds(5);
         while (Winner(runtime, ModFormat.Demaster) != "addon" && DateTime.UtcNow < deadline)

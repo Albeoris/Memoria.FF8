@@ -193,7 +193,7 @@ public sealed partial class ModRuntime
                 {
                     JunctionHextConflict? conflict = package.JunctionHextConflicts.FirstOrDefault(conflict => ReferenceEquals(conflict.First.Section, section) || ReferenceEquals(conflict.Second.Section, section));
                     string reason = conflict is not null ? DescribeCompatibilityConflict(conflict)
-                        : !document.IsComplete || !section.IsValid || package.JunctionHextIndeterminateProfiles.Contains(document.TargetProfile) ? "This patch target could not be parsed safely."
+                        : !document.IsComplete || !section.IsValid || package.IsJunctionHextProfileIndeterminate(document.TargetProfile) ? "This patch target could not be parsed safely."
                         : "No verified compatibility feature covers this section.";
                     string label = string.IsNullOrWhiteSpace(section.Heading) ? "General" : section.Heading;
                     states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = label }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, [section.Source])

@@ -48,7 +48,13 @@ public sealed record ModPackage(string Id, string Name, ModFormat Format, bool? 
     public JunctionManifestMetadata? JunctionMetadata { get; init; }
     public IReadOnlyList<JunctionHextDocument> JunctionHextDocuments { get; init; } = [];
     public IReadOnlyList<JunctionHextConflict> JunctionHextConflicts { get; init; } = [];
+    internal IReadOnlySet<string> JunctionHextLocalIndeterminateProfiles { get; init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public IReadOnlySet<string> JunctionHextIndeterminateProfiles { get; init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
+
+    internal bool IsJunctionHextProfileIndeterminate(string profile)
+    {
+        return JunctionHextLocalIndeterminateProfiles.Contains(profile) || JunctionHextIndeterminateProfiles.Contains(profile);
+    }
 }
 
 /// <summary>A seekable, uncompressed payload inside a physical file.</summary>

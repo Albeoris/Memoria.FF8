@@ -11,6 +11,8 @@ public sealed record NativeBattleWeaponSetupMemory
     public short? LastGunbladeContactCount { get; init; }
     public short? LastGunbladeTiming { get; init; }
 
+    internal bool UsesSharedSelectorFallback => ShotStep > 0 || DevourPublication > 0 || DevourEffect > 0;
+
     public static NativeBattleWeaponSetupMemory FromColdProcess()
     {
         return new()

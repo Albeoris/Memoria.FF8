@@ -272,7 +272,7 @@ public sealed partial class BattleSession
             int vitality = ReadNativePhysicalVitality(target, native, gunblade || redirected);
             int power = native is null ? actor.PhysicalPower : NativePhysicalFormulaPower(actor, target, native, gunblade ? (byte)253 : null);
             int damage = redirected ? ReadRedirectedWeaponDamage(actor, target, native!.Command, vitality, power, () => draw()).Damage
-                : gunblade ? CalculateNativeGunbladeDamage(actor, 253, vitality, power, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0)
+                : gunblade ? ReadTriggeredGunbladeDamage(actor, target, 253, vitality, power, HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0, () => draw(), retainSelector: true)
                 : CalculateNativePhysicalDamage(actor, native, vitality, power, draw());
             if ((statuses & 0x20) != 0)
             {

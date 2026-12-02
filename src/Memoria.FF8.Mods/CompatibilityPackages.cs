@@ -126,7 +126,7 @@ internal static class CompatibilityPackages
 
     internal static IReadOnlyDictionary<string, JunctionHextSection> MatchSections(CompatibilityRelease release, ModPackage parent, bool includeConflictedEvidence = false)
     {
-        if (parent.JunctionHextIndeterminateProfiles.Contains(release.TargetProfile))
+        if (parent.IsJunctionHextProfileIndeterminate(release.TargetProfile))
         {
             return new Dictionary<string, JunctionHextSection>();
         }

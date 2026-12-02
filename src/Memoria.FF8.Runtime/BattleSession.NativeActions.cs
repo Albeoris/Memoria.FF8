@@ -334,7 +334,7 @@ public sealed partial class BattleSession
                 18 => NativeKamikazeDamage(actor),
                 10 when redirectedWeaponSetup => ResolveRedirectedWeaponDamage(actor, recipient, native, vitality, power),
                 34 when !UsesSelectedOrdinaryPhysicalDispatch(native) => recipient.IsPlayer ? preparedPower * recipient.NativeKillCount : 0,
-                10 or 34 or 36 when native.AttackType == 10 || UsesSelectedTriggerTiming(native) => CalculateNativeGunbladeDamage(actor, native.Command, vitality, power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
+                10 or 34 or 36 when native.AttackType == 10 || UsesSelectedTriggerTiming(native) => ReadTriggeredGunbladeDamage(actor, recipient, native.Command, vitality, power, ResolveGunbladeTiming(actor, recipient, command), NextRandomByte, retainSelector: native.AttackType == 10),
                 _ => CalculateNativePhysicalDamage(actor, native, vitality, power, NextRandomByte())
             };
             if (nativeContactWorking is { } physicalContact)
@@ -668,6 +668,15 @@ public sealed partial class BattleSession
             return EffectiveStat(target, BattleStatId.Vitality, NativeSavedStatusBits(target), NativeBattleStatusBits(target) & ~Vit0) >> shift;
         }
         return native is { AttackType: 36 } && !UsesSelectedOrdinaryPhysicalDispatch(native) ? 0 : EffectiveStat(target, BattleStatId.Vitality);
+    }
+
+    private int ReadTriggeredGunbladeDamage(BattleCombatant actor, BattleCombatant target, byte command, int vitality, int power, short timing, Func<int> draw, bool retainSelector)
+    {
+        if (retainSelector && definition.NativeDamageStages?.GunbladeSharedPhysical is not null && WeaponSetupMemory.UsesSharedSelectorFallback)
+        {
+            return target.RequireNativeActorIndex();
+        }
+        return CalculateNativeGunbladeDamage(actor, command, vitality, power, draw(), timing);
     }
 
     private int CalculateNativeGunbladeDamage(BattleCombatant actor, byte command, int vitality, int power, int randomByte, short timing)

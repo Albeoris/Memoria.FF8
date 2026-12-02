@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Numerics;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Mods.Tests;
@@ -192,15 +193,15 @@ public sealed class ModelModInstalledTests
         {
             Assert.Contains(banks, bank => bank.Bank.StartsWith("victory-", StringComparison.Ordinal));
         }
-        else if (character is 7 or 8 or 10)
+        else if (character is 7 or 8)
         {
-            string unresolved = character switch { 7 => "actor-228", 8 => "actor-261", _ => "actor-263" };
+            string unresolved = character == 7 ? "actor-228" : "actor-261";
             Assert.Contains(discovered, item => item.Kind == ModelAssetDiscoveryKind.Diagnostic && item.Id.Contains(unresolved, StringComparison.Ordinal) && item.Error is not null);
             Assert.DoesNotContain(banks, bank => bank.Bank == unresolved);
         }
         else
         {
-            string expected = character switch { 1 => "duel-112", 2 => "shot-188", 3 => "actor-71", 4 => "actor-86", 6 => "actor-200", _ => throw new InvalidOperationException() };
+            string expected = character switch { 1 => "duel-112", 2 => "shot-188", 3 => "actor-71", 4 => "actor-86", 6 => "actor-200", 10 => "actor-263", _ => throw new InvalidOperationException() };
             Assert.Contains(banks, bank => bank.Bank == expected);
         }
         List<ModelModReplacement> replacements = [];
@@ -225,10 +226,27 @@ public sealed class ModelModInstalledTests
         NativeBattleGraphicsResource originalResource = originalAssets.ReadNativeGraphicsResource(actor);
         Assert.NotEqual(originalResource.PoseSource!.Sample(0, 1, 0).Translation, resource.PoseSource!.Sample(0, 1, 0).Translation);
         Assert.Equal(banks.Length - 1, resource.AnimationBankOverrides.Length);
+        using var nativeSource = GameDataSourceFactory.Open(game!);
+        IReadOnlyList<ModelBoundExternalBank> partitionedBanks = ModelExternalBankCatalog.ForCharacter(character, originalAssets.NativeActions).Where(binding => binding.BodyAnimationCount is not null).ToArray();
         foreach (NativeBattleAnimationBankOverride bank in resource.AnimationBankOverrides)
         {
             NativeBattlePoseSource source = System.Text.Json.JsonSerializer.Deserialize<NativeBattlePoseSource>(originals[bank.Bank].NativeMetadata.GetProperty("NativePoseSource"))!;
-            NativeBattleGraphicsResource resolved = (resource with { PoseSource = source }).ApplyAnimationBankOverrides(bank.Bank);
+            NativeBattleGraphicsResource resolved;
+            if (partitionedBanks.SingleOrDefault(binding => binding.Descriptor.Bank == bank.Bank) is ModelBoundExternalBank binding)
+            {
+                IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(new ResourceService(nativeSource));
+                byte[] nativeBank = ModelAssetDiscoveryBindings.ReadExternalBank(memory, binding.Descriptor.Address, binding.SectionCount);
+                int start = NativeBattleDatDirectory.Section(nativeBank, 0);
+                int end = NativeBattleDatDirectory.Section(nativeBank, 1);
+                NativeBattlePoseSource stagedSource = source with { Animations = nativeBank[start..end].ToImmutableArray() };
+                Assert.Throws<InvalidDataException>(() => (resource with { PoseSource = source }).ApplyAnimationBankOverrides(null, binding.Descriptor.Address));
+                resolved = (resource with { PoseSource = stagedSource }).ApplyAnimationBankOverrides(null, binding.Descriptor.Address);
+                Assert.Equal(binding.BodyAnimationCount, resolved.AnimationFrames.Length);
+            }
+            else
+            {
+                resolved = (resource with { PoseSource = source }).ApplyAnimationBankOverrides(bank.Bank);
+            }
             Assert.NotEqual(source.Sample(0, 1, 0).Translation, resolved.PoseSource!.Sample(0, 1, 0).Translation);
         }
         NativeBattleModelDatSource staged = assets.ReadNativeModelDatSource((byte)character, false, 0);

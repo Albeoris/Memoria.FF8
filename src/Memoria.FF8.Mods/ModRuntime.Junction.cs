@@ -149,7 +149,7 @@ public sealed partial class ModRuntime
                 JunctionMetadata = manifestMetadata,
                 JunctionHextDocuments = hextDocuments,
                 JunctionHextConflicts = localHext?.Conflicts.Select(conflict => conflict with { First = conflict.First with { PackageId = id }, Second = conflict.Second with { PackageId = id } }).ToArray() ?? [],
-                JunctionHextIndeterminateProfiles = localHext?.IndeterminateProfiles ?? System.Collections.Frozen.FrozenSet<string>.Empty
+                JunctionHextLocalIndeterminateProfiles = localHext?.IndeterminateProfiles ?? System.Collections.Frozen.FrozenSet<string>.Empty
             });
         }
         ApplyJunctionRelationships(packages, files, notices);

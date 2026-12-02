@@ -64,6 +64,35 @@ public sealed class NativeBattleCardDevourAdmissionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CompletedDevourRetainsItsEffectForTheSharedR1Formula(bool shared)
+    {
+        BattleSession battle = Create(19, special: new(4, 4, [1, 1, 1], 10), keepOtherEnemy: true, sharedGunblade: shared);
+        Use(battle, 19);
+        Complete(battle);
+        Assert.Equal((byte?)0, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.DevourPublication);
+        Assert.Equal((byte?)1, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.DevourEffect);
+
+        BattleCombatant actor = battle.Combatants[0];
+        BattleCombatant target = battle.Combatants.Single(member => member.Id == "enemy-active");
+        BattleNativeAction strike = new(253, 0, 4, 0)
+        {
+            AttackType = 10, HitCount = 1, Power = 80, Hit = 255, Critical = 0, AttackFlags = 0, DamagePresentation = 4,
+            TargetFlags = 0x50, MagicId = 0, Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        BattleActionPresentation contact = new(actor.Id, target.Id, BattleActionPhase.Windup, BattleTargetRequest.None, BattleAbility.Attack, 0) { NativeAction = strike, NativeQueuedCommand = 1, GunbladeTriggerTiming = 25 };
+        BattleActionDefinition action = new(BattleAbility.Attack, 0, "R1", BattleActionEffect.Native, 80, false) { NativeAction = strike };
+        NativeBattleRandomState before = battle.Capture().Random!;
+        NativeBattleRandomState expectedRandom = before.Draw(out byte roll);
+        int expected = shared ? target.RequireNativeActorIndex() : NativeGunbladeAttack.Damage(actor.Attack, target.Defense, 80, roll, 25, 2, 240);
+        _ = DetachedExpandedAiFixture.InvokeBattle(battle, "BeginNativeReactionBatch");
+        NativeBattleContactPacket result = Assert.IsType<NativeBattleContactPacket>(DetachedExpandedAiFixture.InvokeBattle(battle, "ResolveInstalledNativeHitWithContact", actor, target, contact, action, strike, null, false, null));
+        Assert.Equal(expected, result.Primary.PresentedAmount);
+        DetachedExpandedAiFixture.AssertSameRandom(expectedRandom, battle.Capture().Random);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Devour_formula_miss_keeps_eight_damage_and_exact_native_roll_admission(bool equalHp)
@@ -252,7 +281,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
     }
 
 
-    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0)
+    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0, bool keepOtherEnemy = false, bool sharedGunblade = false)
     {
         byte command = type == 17 ? (byte)29 : (byte)7;
         ushort id = type == 17 ? (ushort)10 : (ushort)9;
@@ -270,13 +299,14 @@ public sealed class NativeBattleCardDevourAdmissionTests
             new() { Id = "party-0", Name = "Squall", IsPlayer = true, MaximumHp = 1000, CurrentHp = actorHp, Speed = 1, InitialAtb = BattleSession.AtbMaximum, NativeCommands = [new(command, "Special", 0x50, (byte)id)] },
             new() { Id = "enemy", Name = "Enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = targetHp, Speed = 1, NativeStatus0 = saved, NativeStatus1 = enemyBattleStatuses, NativeCombatantFlags = enemyFlags, NativeAi = ai, NativeSpecial = special ?? new(4, 4, [0, 0, 0], 10) }
         ];
-        if ((saved & 4) != 0)
+        if ((saved & 4) != 0 || keepOtherEnemy)
         {
             combatants = [.. combatants, new() { Id = "enemy-active", Name = "Active enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = 1000, Speed = 1, NativeAi = ai }];
         }
         BattleSession battle = CreateHosted(new()
         {
             StatusTimingPolicy = statusTimingPolicy,
+            NativeDamageStages = sharedGunblade ? new(null, null, null, null) { GunbladeSharedPhysical = new(4, 410) } : null,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [action],
             ActionDefinitions = [new(BattleAbility.NativeCommand, command << 16 | id, "Special", BattleActionEffect.Native, 0, false) { NativeAction = action }],
@@ -284,10 +314,10 @@ public sealed class NativeBattleCardDevourAdmissionTests
             NativeMessageSpeed = 1,
             NativeGlobalMessages = messages,
             NativeCardNames = Enumerable.Range(0, 110).Select(index => (string?)$"Card{index}").ToArray(),
-            NativeDevourEffects = [new(30, 0, 0, 0, 0, 0, "Devour effect")],
+            NativeDevourEffects = [new(30, 0, 0, 0, 0, 0, "Devour effect"), new(30, 0, 0, 0, 0, 0, "Devour effect")],
             Combatants = combatants
         }, BattleAtbMode.Normal);
-        Assert.Equal((saved & 4) != 0 ? 2 : 1, battle.QueuedActions.Count);
+        Assert.Equal(combatants.Length - 1, battle.QueuedActions.Count);
         for (int tick = 0; tick < 8 && battle.QueuedActions.Count != 0; tick++)
         {
             Assert.All(battle.QueuedActions, queued =>

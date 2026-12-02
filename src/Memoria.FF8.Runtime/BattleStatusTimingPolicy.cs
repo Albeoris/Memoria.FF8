@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record BattleFatigueExemption([property: JsonRequired] byte Command, ushort? ActionId = null, bool? Physical = null);
+public sealed record BattleFatigueExemption([property: JsonRequired] byte Command, ushort? ActionId = null, bool? Physical = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool ClearExisting = false);
 
 public sealed record BattleFatigueRule(
     [property: JsonRequired] ImmutableArray<byte> Commands,
@@ -18,16 +18,31 @@ public sealed record BattleFatigueRule(
             || DurationScale is < 1 or > 50 || AssignedGuardianForce is < 0 or > 15 || AssignedGuardianForceDurationScale is < 1 or > 50
             || (AssignedGuardianForce is null) != (AssignedGuardianForceDurationScale is null)
             || !Exemptions.IsDefault && (Exemptions.Length > 64 || Exemptions.Any(entry => entry is null || !Commands.Contains(entry.Command))
-                || Exemptions.Distinct().Count() != Exemptions.Length))
+                || Exemptions.DistinctBy(entry => (entry.Command, entry.ActionId, entry.Physical)).Count() != Exemptions.Length))
         {
             throw new InvalidDataException("A Fatigue rule requires unique native commands, bounded duration scales and valid command exemptions.");
         }
     }
 
-    internal bool Applies(byte command, ushort actionId, bool physical)
+    internal bool? ExemptionClearsCurse(byte command, ushort actionId, bool physical)
     {
-        return Commands.Contains(command) && (Exemptions.IsDefaultOrEmpty || !Exemptions.Any(entry => entry.Command == command
-            && (entry.ActionId is null || entry.ActionId == actionId) && (entry.Physical is null || entry.Physical == physical)));
+        if (Exemptions.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+        bool? clears = null;
+        foreach (BattleFatigueExemption entry in Exemptions)
+        {
+            if (entry.Command == command && (entry.ActionId is null || entry.ActionId == actionId) && (entry.Physical is null || entry.Physical == physical))
+            {
+                if (entry.ClearExisting)
+                {
+                    return true;
+                }
+                clears = false;
+            }
+        }
+        return clears;
     }
 }
 

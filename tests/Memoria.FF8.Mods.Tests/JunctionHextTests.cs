@@ -136,7 +136,8 @@ public sealed class JunctionHextTests : IDisposable
         Assert.Equal("Junction/One", Assert.Single(runtime.Catalog.Files).PackageId);
         Assert.All(runtime.Catalog.Packages, package =>
         {
-            Assert.Equal(ModEffectiveStatus.Active, package.Status);
+            Assert.True(package.RequestedEnabled);
+            Assert.Equal(package.Id == "Junction/One" ? ModEffectiveStatus.Active : ModEffectiveStatus.NoUsableEntries, package.Status);
             Assert.Single(package.JunctionHextConflicts);
             Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.PackageId == package.Id && diagnostic.Code == "junction-hext-overlap" && diagnostic.Message.Contains("0x101", StringComparison.Ordinal));
         });
@@ -150,6 +151,7 @@ public sealed class JunctionHextTests : IDisposable
         Assert.True(runtime.Catalog.Generation > generation);
         Assert.DoesNotContain(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-hext-overlap");
         Assert.All(runtime.Catalog.Packages, package => Assert.Empty(package.JunctionHextConflicts));
+        Assert.Equal("Junction/One", Assert.Single(runtime.Catalog.Files).PackageId);
     }
 
     [Fact]
@@ -166,6 +168,15 @@ public sealed class JunctionHextTests : IDisposable
         Assert.True(runtime.SetEnabled("Junction/Two", false).Success);
         Publish(runtime);
         Assert.All(runtime.Catalog.Packages, package => Assert.Empty(package.JunctionHextIndeterminateProfiles));
+        Assert.DoesNotContain(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-hext-indeterminate");
+        ModPackage disabled = Assert.Single(runtime.Catalog.Packages, package => package.Id == "Junction/Two");
+        Assert.Equal(ModEffectiveStatus.Disabled, disabled.Status);
+        Assert.Equal(CompatibilitySupport.Partial, disabled.Compatibility!.Support);
+        Assert.Contains(runtime.Diagnostics, diagnostic => diagnostic.PackageId == disabled.Id && diagnostic.Code == "junction-hext-syntax");
+
+        Assert.True(runtime.SetEnabled(disabled.Id, true).Success);
+        Publish(runtime);
+        Assert.All(runtime.Catalog.Packages, package => Assert.Equal(JunctionHext.ClassicEnglishNv, Assert.Single(package.JunctionHextIndeterminateProfiles)));
     }
 
     private static JunctionHextDocument Parse(string source, string path = "vector.txt", string profile = JunctionHext.ClassicEnglishNv)

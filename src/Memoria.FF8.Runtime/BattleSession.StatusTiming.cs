@@ -55,9 +55,27 @@ public sealed partial class BattleSession
 
     private void ApplyActionFatigue(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction action, bool physical)
     {
-        if (definition.StatusTimingPolicy?.Fatigue is not { } rule || actor.NativeActorIndex is not int index || index >= NativeBattleSlots.AllyCount
-            || !actor.IsPlayer || (NativeBattleStatusBits(actor) & NativeCurseMask) != 0
-            || !rule.Applies(command.NativeQueuedCommand ?? action.Command, action.ActionId, physical))
+        if (definition.StatusTimingPolicy?.Fatigue is not { } rule || actor.NativeActorIndex is not int index || index >= NativeBattleSlots.AllyCount || !actor.IsPlayer)
+        {
+            return;
+        }
+        // The trigger callback publishes its resolved strike command instead of the queued Limit header.
+        byte commandId = action.Command is 243 or 248 or 251 or 253 ? action.Command : command.NativeQueuedCommand ?? action.Command;
+        if (!rule.Commands.Contains(commandId))
+        {
+            return;
+        }
+        bool cursed = (NativeBattleStatusBits(actor) & NativeCurseMask) != 0;
+        if (rule.ExemptionClearsCurse(commandId, action.ActionId, physical) is bool clear)
+        {
+            if (clear && cursed)
+            {
+                actor.NativeStatus1 &= ~NativeCurseMask;
+                RefreshNativePresentationStatus(actor);
+            }
+            return;
+        }
+        if (cursed)
         {
             return;
         }
