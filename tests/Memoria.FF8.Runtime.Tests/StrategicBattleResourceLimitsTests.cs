@@ -215,6 +215,19 @@ public sealed class StrategicBattleResourceLimitsTests
     }
 
     [Theory]
+    [InlineData(true, false, false, BattleAbility.Draw, 1)]
+    [InlineData(true, false, true, BattleAbility.Magic, 1)]
+    [InlineData(false, false, true, BattleAbility.Magic, 50)]
+    [InlineData(true, true, true, BattleAbility.Draw, 70)]
+    public void TrainingDefersOrdinaryStockWhileKeepingScanAndGuardianAcquisition(bool scanKnown, bool sharedGuardian, bool training, BattleAbility expectedAbility, int expectedId)
+    {
+        BattleSession battle = Prepare(scanKnown: scanKnown, pendingStock: true, coveredEnemy: true, sharedGuardian: sharedGuardian);
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null, deferOrdinaryStock: training);
+        Assert.Equal((expectedAbility, expectedId), (input.Ability, input.ActionId));
+        Assert.Equal(1, battle.ReadStrategicAutoPlayProgress().EligibleUnstocked - (sharedGuardian ? 2 : 0));
+    }
+
+    [Theory]
     [InlineData(true, false, 1100, false, false, false, true)]
     [InlineData(false, false, 1100, false, false, false, false)]
     [InlineData(true, true, 1100, false, false, false, false)]

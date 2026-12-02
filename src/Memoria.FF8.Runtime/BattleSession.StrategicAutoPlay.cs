@@ -191,7 +191,7 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -236,7 +236,7 @@ public sealed partial class BattleSession
         bool allyBusy = allies.Any(actor => actor.IsBusy);
         HashSet<string> protectedTargets = new(StringComparer.Ordinal);
         List<(string Enemy, int Spell)> cappedDraws = [];
-        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, protectedTargets, allyBusy, allowOrdinaryStock: !lethalPressure, out bool waitingToDraw);
+        BattleInput? draw = ObserveStrategicDrawOptions(targets, available, ready, cappedDraws, protectedTargets, allyBusy, allowOrdinaryStock: !lethalPressure && !deferOrdinaryStock, out bool waitingToDraw);
         BattleInput? scan = ObserveStrategicScanOptions(targets, available, ready, protectedTargets, out bool waitingToScan);
         if (CanQueueNativeScanInput)
         {

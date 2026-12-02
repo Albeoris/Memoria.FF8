@@ -103,6 +103,7 @@ internal sealed partial class AutoPlayController
             world.Events.PendingMenuBattle is null && worldOccurrence.Formation == worldRequest.Formation && worldOccurrence.SourceFrame == worldRequest.Frame &&
             worldOccurrence.SourceHash == worldRequest.SourceHash && session.State.SavedWorld?.FootReturn is { WorldMode: 3 } departure &&
             departure.SourceWorldFrame == worldRequest.Frame;
+        bool trainingEncounter = optionalWorldEncounter && run.CastleWardTraining && !run.CastleWardTrainingComplete;
         for (int callback = 0; callback < 30; callback++)
         {
             BattleSession? active = world.Battle;
@@ -117,7 +118,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat, preferElementalSequence: UseCellarElementalTactics(world)) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat, preferElementalSequence: UseCellarElementalTactics(world), deferOrdinaryStock: trainingEncounter) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();
