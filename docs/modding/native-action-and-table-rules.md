@@ -64,7 +64,7 @@ The formula uses the ordinary magic damage calculation. On the final hit it remo
 
 Set `maximum` in `tables/primary-damage-limit.json` to an integer from 1 through 60000. This value sets the upper limit on the native primary contact amount. Secondary drain keeps its own limit.
 
-Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVersion: 1` with a `stage` and an integer `value`. `ShellScale` and `ProtectScale` also require a `multiplier`.
+Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVersion: 1` with a `stage` and an integer `value`. Supply `multiplier` for the stages that list it below.
 
 | Stage | Value |
 | --- | --- |
@@ -74,6 +74,14 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | `Vit0SpiritShift` | Right shift `0` through `8` on the target's Spirit input to the magic damage calculation while Vit 0 is active. |
 | `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
 | `GuardianCurePower` | Add `value` from 1 through 32 to nonzero ordinary Cure formula power while the caster has the specified `guardianForce` (0 through 15) assigned in an original party slot. Distinct Guardian Force IDs can contribute independently. |
+| `PhysicalAuraPowerPercent` | Scale the ordinary physical formula's integer power term by `value` percent from 100 through 200 before applying variance. Applies to a caster with Aura in an original party slot. |
+| `SharedPhysicalAuraRandomBase` | Set the variance base from 240 through 511 for a party caster with Aura on the shared physical formula. The original amount is 240 plus the sampled byte modulo 33. |
+| `KamikazeMaxHpMultiplier` | Set the maximum-HP damage multiplier from 1 through 5 for attack type 18. |
+| `GunbladeSharedPhysical` | Use the shared physical hit and critical rolls for a gunblade contact. `value` from 1 through 8 supplies the timing base. `multiplier` from 256 through 512 supplies the critical multiplier in units of 1/256 for the corresponding native commands. |
+| `LegacyGunbladeVitalityShift` | Apply an integer right shift from 0 through 8 to the target's Vitality when Vit 0 is active and the original gunblade formula is selected. |
+| `LegacyGunbladeTimingBase` | Set a timing base from 1 through 8 for the original gunblade formula. The default is 2. |
+
+The two legacy gunblade operands apply when the shared gunblade rule is absent. Each has its own package setting. Entering the shared formula uses its own timing base and the ordinary Vit 0 owner.
 
 ## Weapon damage rules
 

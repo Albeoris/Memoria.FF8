@@ -12,6 +12,7 @@ internal sealed class GameplayTuningPolicy
     private NativeSlotsPolicy? slots;
     private NativeCardRateRule? cardRate;
     private NativeDevourHpRule? devourHp;
+    private NativeSharedExperienceRule? sharedExperience;
     private string? slotsOwner;
     internal const string ExtendedRosterPackageId = "Memoria/Extended FFVIII Roster";
     private IReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)> settings = new Dictionary<NativeGameplaySetting, (decimal Value, string Owner)>();
@@ -94,13 +95,14 @@ internal sealed class GameplayTuningPolicy
         policy.EquipmentStatBonuses = rules.EquipmentStatBonuses;
         policy.cardRate = rules.CardRate;
         policy.devourHp = rules.DevourHp;
+        policy.sharedExperience = rules.SharedExperienceOnDefeat;
         policy.Apply(new GameplayTuning()).Validate();
         return policy;
     }
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, DevourHp = devourHp ?? configured.DevourHp };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots, CardRate = cardRate ?? configured.CardRate, DevourHp = devourHp ?? configured.DevourHp, SharedExperienceOnDefeat = sharedExperience ?? configured.SharedExperienceOnDefeat };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);

@@ -114,6 +114,7 @@ public sealed partial class BattleSession
         if (expandedPresentationProcess is { } process)
         {
             candidate.readHostedAiHeapMessage = process.ReadAiHeapMessage;
+            candidate.readHostedEnemyExperience = process.ReadEnemySharedExperience;
         }
         return candidate;
     }

@@ -35,6 +35,7 @@ public sealed partial class BattleSession
             credit = BattleDefeatCredit.GuardianForce;
             guardianForce = checked((byte)(action!.NativeAction is { } native ? native.ActionId - 64 : action.ActionId));
         }
+        NativeSharedExperienceBasis? sharedExperience = ObserveSharedExperienceBasis(target, nativeCommand);
         // Native494410 grants card486750, then drop486650 before accruing EXP/AP494AF0.
         //Both chance rolls precede their bank-capacity checks. A full item bank suppresses only the rarity roll; stolen800 suppresses both item rolls.
         bool card = rewards.SelectCard(checked((byte)NextRandomByte())) && enemyDefeats.Count(defeat => defeat.CardSelected) < 8;
@@ -43,7 +44,7 @@ public sealed partial class BattleSession
         {
             nativeRewardItems.Add(rewards.Drop(target.Level, selection));
         }
-        BattleEnemyDefeat fact = new(slot, target.Level, credit, row, guardianForce, card, selection) { AllocationId = target.Id, NativeCommand = nativeCommand };
+        BattleEnemyDefeat fact = new(slot, target.Level, credit, row, guardianForce, card, selection) { AllocationId = target.Id, NativeCommand = nativeCommand, SharedExperience = sharedExperience };
         fact.Validate();
         if (guardianForce is byte id)
         {
@@ -67,10 +68,18 @@ public sealed partial class BattleSession
         foreach (BattleEnemyDefeat defeat in defeats)
         {
             defeat.Validate();
+            if (defeat.SharedExperience is not null && definition.Tuning.SharedExperienceOnDefeat is null)
+            {
+                throw new InvalidDataException("Adjusted enemy experience requires its retained battle rule.");
+            }
             BattleCombatantDefinition source = definition.Combatants.SingleOrDefault(actor => actor.RewardSlot == defeat.Slot && actor.Rewards is not null) ?? throw new InvalidDataException("Observed enemy defeat has no installed reward owner.");
             if (!byId.TryGetValue(defeat.AllocationId ?? source.Id, out BattleCombatant? defeated) || defeated.IsPlayer || defeated.SceneSlot != source.SceneSlot || defeated.SourceDefinition.RewardSlot != source.RewardSlot)
             {
                 throw new InvalidDataException("Observed enemy defeat has no matching combatant allocation.");
+            }
+            if (defeat.SharedExperience is { } experience && experience.ModelId != defeated.ModelId)
+            {
+                throw new InvalidDataException("Adjusted enemy experience refers to a different resource model.");
             }
             if (!rewardedAllocations.Add(defeated.Id))
             {

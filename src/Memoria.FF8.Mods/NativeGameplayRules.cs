@@ -64,6 +64,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
     public NativeEquipmentStatBonuses? EquipmentStatBonuses { get; init; }
     public NativeCardRateRule? CardRate { get; init; }
     public NativeDevourHpRule? DevourHp { get; init; }
+    public NativeSharedExperienceRule? SharedExperienceOnDefeat { get; init; }
 
     internal const string Contract = "native-gameplay-rules-v1";
     public const string PayloadPath = "gameplay/rules.json";
@@ -82,7 +83,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         }
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<NativeEquipmentStatBonus> EquipmentStatBonuses = default, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeCardRateRule? CardRate = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeDevourHpRule? DevourHp = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NativeSharedExperienceRule? SharedExperienceOnDefeat = null);
 
     private static bool IsInput(ModFile file)
     {
@@ -111,6 +112,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipment = [];
         NativeCardRateRule? cardRate = null;
         NativeDevourHpRule? devourHp = null;
+        NativeSharedExperienceRule? sharedExperience = null;
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var group in catalog.Files.Where(IsInput).Where(file => packages.ContainsKey(file.PackageId)).GroupBy(file => file.PackageId, StringComparer.OrdinalIgnoreCase))
         {
@@ -120,6 +122,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             Dictionary<(byte CharacterId, byte WeaponId, NativeEquipmentBonusStat Stat), NativeEquipmentStatBonus> equipmentLayer = [];
             NativeCardRateRule? cardRateLayer = null;
             NativeDevourHpRule? devourHpLayer = null;
+            NativeSharedExperienceRule? sharedExperienceLayer = null;
             foreach (ModFile file in group)
             {
                 try
@@ -155,10 +158,16 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                     {
                         throw new InvalidDataException("Conflicting special action rules in one package.");
                     }
+                    if (source.SharedExperienceOnDefeat is { } experience && sharedExperienceLayer is not null && sharedExperienceLayer != experience)
+                    {
+                        throw new InvalidDataException("Conflicting shared experience rules in one package.");
+                    }
                     source.CardRate?.Validate();
                     source.DevourHp?.Validate();
                     cardRateLayer ??= source.CardRate;
                     devourHpLayer ??= source.DevourHp;
+                    source.SharedExperienceOnDefeat?.Validate();
+                    sharedExperienceLayer ??= source.SharedExperienceOnDefeat;
                     startupLayer.UnionWith(source.Startup ?? []);
                     foreach (NativeGameplayOverride rule in source.Tuning ?? [])
                     {
@@ -205,6 +214,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             }
             cardRate ??= cardRateLayer;
             devourHp ??= devourHpLayer;
+            sharedExperience ??= sharedExperienceLayer;
             owners.Add(package.Id);
         }
         diagnostics = errors.AsReadOnly();
@@ -219,7 +229,8 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             SlotsOwnerName = slots.Count == 0 ? null : slots[0].Owner,
             EquipmentStatBonuses = equipment.Count == 0 ? null : new(equipment.Values.OrderBy(entry => entry.CharacterId).ThenBy(entry => entry.WeaponId).ThenBy(entry => entry.Stat).ToImmutableArray()),
             CardRate = cardRate,
-            DevourHp = devourHp
+            DevourHp = devourHp,
+            SharedExperienceOnDefeat = sharedExperience
         };
         return errors.Count == 0;
     }
@@ -236,7 +247,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
         }
         Document? source = JsonSerializer.Deserialize<Document>(content, Json);
-        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null && source.EquipmentStatBonuses.IsDefault && source.CardRate is null && source.DevourHp is null && source.SharedExperienceOnDefeat is null
             || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
             || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
         {

@@ -152,8 +152,51 @@ public sealed class NativeBattleContactFlagTests
     }
 
     [Theory]
+    [InlineData(null, null, false, 0, 2)]
+    [InlineData(1, null, false, 23, 2)]
+    [InlineData(null, 4, false, 0, 4)]
+    [InlineData(1, 4, false, 23, 4)]
+    [InlineData(1, 4, true, 0, 5)]
+    public void LegacyGunbladeClausesApplyOnlyWhenTheirDispatcherIsReached(int? vitalityShift, int? timingOperand, bool redirected, int vitality, int timingBase)
+    {
+        NativeBattleRandomState initial = NativeBattleRandomState.ForecastPhase(53);
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = new(null, null, null, null)
+            {
+                GunbladeSharedPhysical = redirected ? new(5, 410) : null,
+                LegacyGunbladeVitalityShift = vitalityShift,
+                LegacyGunbladeTimingBase = timingOperand
+            },
+            InitialRandom = initial,
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 0, Attack = 41 },
+                new() { Id = "target", Name = "Target", MaximumHp = 10000, CurrentHp = 10000, Defense = 47, NativeStatus1 = 0x1000000 }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        BattleNativeAction attack = Action(10, 0) with { Command = 253, Power = 17 };
+        if (redirected)
+        {
+            initial = initial.Draw(out _);
+        }
+        NativeBattleRandomState expectedNext = initial.Draw(out byte roll);
+        int accumulator = 4 * 17 * ((265 - vitality) * (41 + 41 * 41 / 16) / 256) / 128;
+        int expected = (roll % 33 + 240) * (1 + timingBase) * accumulator / 256;
+
+        NativeBattleContactPacket contact = Resolve(session, attack, timing: 25);
+
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(10000 - expected, session.Combatants[1].CurrentHp);
+        Assert.Equal(contact, Resolve(resumed, attack, timing: 25));
+        Assert.Equal(expectedNext.Indexes.ToArray(), resumed.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
     [InlineData((byte)128, true, 47)]
-    [InlineData((byte)252, true, 47)]
+    [InlineData((byte)240, true, 47)]
     [InlineData((byte)254, true, 0)]
     [InlineData((byte)127, true, 0)]
     [InlineData((byte)239, false, 0)]

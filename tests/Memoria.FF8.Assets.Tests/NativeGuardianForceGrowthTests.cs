@@ -7,6 +7,34 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeGuardianForceGrowthTests
 {
     [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void SharedExperienceReceiptsPreserveEarlierBasesAndTheEscapeFraction(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets assets = new(directory!);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0).ToggleGuardianForceJunction(0, 0).RebuildParty().Rest();
+        int level = vitals.CharacterLevel(vitals.Records[0]);
+        BattleEnemyRewardDefinition original = new(8, 20, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray());
+        Dictionary<int, BattleEnemyRewardDefinition> definitions = new() { [0] = original, [1] = original, [2] = original };
+        BattleEnemyDefeat[] defeats =
+        [
+            new(0, level, BattleDefeatCredit.Unattributed, null, null, false, -1) { SharedExperience = new(5, 16, 80) },
+            new(1, level, BattleDefeatCredit.Unattributed, null, null, false, -1) { SharedExperience = new(5, 16, 320) }
+        ];
+        BattleEnemyRemainingExperience[] escaped = [new(2, level, 100, 50, 5) { SharedExperience = 320 }];
+        GameplayTuning tuning = new() { SharedExperienceOnDefeat = new(0x20000000, 4) };
+        var saved = JsonSerializer.SerializeToUtf8Bytes((defeats, escaped, tuning), new JsonSerializerOptions { IncludeFields = true });
+        var (restoredDefeats, restoredEscape, restoredTuning) = JsonSerializer.Deserialize<(BattleEnemyDefeat[], BattleEnemyRemainingExperience[], GameplayTuning)>(saved, new JsonSerializerOptions { IncludeFields = true });
+        BattleExperienceAwards experience = NativeBattleRewardDistribution.Experience(restoredDefeats, vitals, definitions, false, restoredEscape, restoredTuning, [0]);
+        const ushort total = 4 * (80 + 320 + 160);
+        Assert.Equal(total, experience.Characters[0]);
+        Assert.Equal(total, experience.GuardianForces[0]);
+        Assert.Throws<InvalidDataException>(() => NativeBattleRewardDistribution.Experience(defeats, vitals, definitions, false, escaped, new(), [0]));
+    }
+
+    [Theory]
     [InlineData("MEMORIA_FF8_GAME_DIR", 32, 32, 91, 2, 2, 1)]
     [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR", 64, 192, 91, 2, 2, 1)]
     [InlineData("MEMORIA_FF8_GAME_DIR", 32, 32, 90, 3, 4, null)]

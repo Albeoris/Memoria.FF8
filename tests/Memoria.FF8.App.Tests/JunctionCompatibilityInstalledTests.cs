@@ -211,6 +211,11 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(9, tuning.GuaranteedMugCharacter);
         }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
+        if (fixture.ActiveFeatures.Contains("enemy-shared-experience"))
+        {
+            Assert.Equal(new NativeSharedExperienceRule(0x20000000, 4), tuning.SharedExperienceOnDefeat);
+            AssertSharedEnemyExperience(host, battleAssets, gameDirectory!);
+        }
         if (fixture.ActiveFeatures.Contains("enemy-gravity-diablos-resistance"))
         {
             NativeBattleDamagePreparation gravity = Assert.IsType<NativeBattleDamagePreparation>(battleAssets.NativeDamagePreparation);
@@ -385,6 +390,82 @@ public sealed class JunctionCompatibilityInstalledTests
         if (fixture.VerifyLifecycle)
         {
             VerifyParentLifecycle(host, fixture.PackageId, gameDirectory!, applicationBase, locations, cache);
+        }
+    }
+
+    private static void AssertSharedEnemyExperience(GameResourceHost host, BattleAssets battleAssets, string gameDirectory)
+    {
+        const int formation = 928;
+        const int model = 16;
+        const uint status = 0x20000000;
+        ushort original = battleAssets.ReadEnemyRewards(model).SharedExperience;
+        Assert.Equal(20, original);
+        using GameAssets assets = new(gameDirectory, resources: host.Resources);
+        GameSession session = GameWorld.CreateColdProcess(assets);
+        session.StartNewGame();
+        using GameWorld setup = new(session, gameDirectory, resources: host.Resources, sharedAssets: assets, readGameplayPolicy: () => host.GameplayPolicy);
+        Assert.True(setup.EnsureField());
+        setup.SynchronizeGameplayTuning();
+        BattleSession fight = setup.PrepareBattleEntry(formation, 0, 0, BattleAtbMode.Normal).Battle;
+        for (int callback = 0; callback < 1200 && (!fight.NativeEntryReady || fight.Combatants.Any(actor => !actor.IsPlayer && actor.IsActive && (actor.NativeStatus1 & status) == 0)); callback++)
+        {
+            fight.Tick();
+        }
+        Assert.True(fight.NativeEntryReady);
+        BattleCombatant[] enemies = fight.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive).ToArray();
+        Assert.Equal(3, enemies.Length);
+        Assert.All(enemies, enemy =>
+        {
+            Assert.Equal(model, enemy.ModelId);
+            Assert.True((enemy.NativeStatus1 & status) != 0, $"The selected initialization did not publish the reward flag for model {enemy.ModelId} at callback {fight.NativeHostCallbacks}.");
+            // Hold the opponents' regular turns while exercising normal attack contacts and reward settlement.
+            enemy.NativeStatus1 |= 8;
+            enemy.Atb = 0;
+        });
+
+        Defeat(fight, enemies[0].Id);
+        NativeSharedExperienceBasis first = Assert.IsType<NativeSharedExperienceBasis>(Assert.Single(fight.EnemyDefeats).SharedExperience);
+        Assert.Equal(80, first.Value);
+        BattleSession fork = fight.ForkForContinuation();
+        Defeat(fight, enemies[1].Id);
+        Defeat(fork, enemies[1].Id);
+        Assert.Equal(fight.EnemyDefeats.ToArray(), fork.EnemyDefeats.ToArray());
+        Assert.Equal(new NativeSharedExperienceBasis(first.ResourceId, model, 320), fight.EnemyDefeats[1].SharedExperience);
+        BattleCombatant third = fight.Combatants.Single(actor => actor.Id == enemies[2].Id);
+        third.NativeStatus1 &= ~status;
+        Defeat(fight, third.Id);
+        Assert.Equal(fight.EnemyDefeats[1].SharedExperience, fight.EnemyDefeats[2].SharedExperience);
+        Assert.Equal(first, fight.EnemyDefeats[0].SharedExperience);
+
+        static void Defeat(BattleSession battle, string targetId)
+        {
+            int before = battle.EnemyDefeats.Count;
+            BattleCombatant target = battle.Combatants.Single(actor => actor.Id == targetId);
+            BattleCombatant caster = battle.Combatants.First(actor => actor.IsPlayer && actor.IsAlive);
+            for (int callback = 0; callback < 600 && battle.ObserveDiagnosticDrainBlockers().Count != 0; callback++)
+            {
+                foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer))
+                {
+                    enemy.Atb = 0;
+                }
+                battle.Tick();
+            }
+            Assert.Empty(battle.ObserveDiagnosticDrainBlockers());
+            battle.PrepareDiagnosticPlayerReadiness(caster.Id);
+            Assert.Contains(caster, battle.ReadyPlayerCommandOrder);
+            target.CurrentHp = 1;
+            battle.SetGunbladeMode(BattleGunbladeMode.Automatic);
+            battle.QueueAttack(caster.Id, target.Id);
+            for (int callback = 0; callback < 600 && battle.EnemyDefeats.Count == before; callback++)
+            {
+                foreach (BattleCombatant enemy in battle.Combatants.Where(actor => !actor.IsPlayer))
+                {
+                    enemy.Atb = 0;
+                }
+                battle.Tick();
+            }
+            Assert.True(battle.EnemyDefeats.Count == before + 1, $"The queued Attack did not defeat {target.Id}. HP {target.CurrentHp}. Outcome {battle.Outcome}. Last events {string.Join(", ", battle.Events.TakeLast(8).Select(entry => entry.Kind))}.");
+            Assert.Equal(target.Id, battle.EnemyDefeats[^1].AllocationId);
         }
     }
 

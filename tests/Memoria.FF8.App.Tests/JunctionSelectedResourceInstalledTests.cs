@@ -16,13 +16,13 @@ namespace Memoria.FF8.App.Tests;
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
     private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer, FireCavernApproachFixture? FireCavernApproach, FireCavernBattleFixture? FireCavernBattle, FireCavernRewardFixture? FireCavernReward);
-    private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
+    private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages, string[]? DisabledFeatures, Dictionary<string, bool>? Notices);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
     private sealed record WorldDepartureFixture(string Source, PlayerAction Action);
     private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle, string? SelectedKernel = null);
     private sealed record FireCavernRewardFixture(string Source, string? AfterReward);
-    private sealed record FireCavernBattleFixture(string Source, string? AfterVictory, byte Seed = 1, string? RestoredColdPresentation = null, int[]? RecoveryItems = null, int[]? GuardianForces = null);
+    private sealed record FireCavernBattleFixture(string Source, string? AfterVictory, byte Seed = 1, string? RestoredColdPresentation = null, int[]? RecoveryItems = null, int[]? GuardianForces = null, bool CheckGunbladeContact = false, int? GunbladeDamage = null);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
@@ -52,7 +52,8 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             string mods = Directory.CreateDirectory(Path.Combine(temporary, "Mods")).FullName;
             string path = Path.Combine(Directory.CreateDirectory(Path.Combine(mods, "Junction")).FullName, "selected.iroj");
             File.Copy(archive, path);
-            File.WriteAllText(path + ".ini", $"enabled = 1\noption.Difficulty = {difficulty}\n");
+            string[] disabledFeatures = fixture.Companion?.DisabledFeatures ?? [];
+            File.WriteAllText(path + ".ini", $"enabled = 1\noption.Difficulty = {difficulty}\n" + string.Concat(disabledFeatures.Select(feature => $"compatibility.{feature} = 0\n")));
             string? compatibilityCatalog = null;
             if (fixture.Companion is { } companion)
             {
@@ -103,6 +104,14 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
                 var features = package.Compatibility!.Features;
                 Assert.True(requested.RequiredFeatures.Order().SequenceEqual(features.Where(feature => feature.EffectiveEnabled).Select(feature => feature.Id).Order()),
                     string.Join(Environment.NewLine, features.Select(feature => $"{feature.Id}: {feature.EffectiveEnabled}, {feature.UnavailableReason}")));
+                foreach ((string id, bool equivalent) in requested.Notices ?? [])
+                {
+                    CompatibilityFeatureState notice = Assert.Single(features, feature => feature.Id == id);
+                    Assert.True(notice.IsNotice);
+                    Assert.False(notice.EffectiveEnabled);
+                    Assert.Equal(equivalent, notice.IsReviewedEquivalent);
+                    Assert.NotNull(notice.NoticeTranslations);
+                }
             }
             Assert.Equal(difficulty, package.JunctionMetadata?.Options["Difficulty"]);
             using GameAssets assets = new(gameDirectory!, resources: host.Resources);
@@ -781,6 +790,11 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         string[] applied = session.State.AppliedBattleResultIds;
         active.ApplyBattleInput(new(BattleInputKind.StartEncounter, NativeSeed: fixture.Seed));
         BattleSession fight = Assert.IsType<BattleSession>(active.Battle);
+        if (fixture.CheckGunbladeContact)
+        {
+            AssertSelectedGunbladeContact(active, fight, fixture.GunbladeDamage);
+            return;
+        }
         int commands = 0;
         int recoveries = 0;
         HashSet<int> summons = [];
@@ -824,6 +838,47 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         output.WriteLine($"Selected Ifrit victory applied once after {commands} ordinary commands ({recoveries} recovery items and GF choices [{string.Join(", ", summons)}]) and {fight.NativeHostCallbacks} native callbacks. Field {session.State.FieldId}, frame {active.Events.Frame}, timer {time}, reward eligibility {session.State.Variables.GetValueOrDefault(554)}.");
     }
 
+    private void AssertSelectedGunbladeContact(GameWorld active, BattleSession fight, int? expectedDamage)
+    {
+        fight.SetGunbladeMode(BattleGunbladeMode.Manual);
+        BattleCombatant caster = Assert.Single(fight.Combatants, actor => actor.IsPlayer && actor.ModelId == 0);
+        BattleCombatant recipient = Assert.Single(fight.Combatants, actor => !actor.IsPlayer && actor.IsActive);
+        for (int callback = 0; callback < 1600 && !fight.GunbladeTriggerWindowOpen; callback++)
+        {
+            BattleInput action = AutoPlayController.PlanBattleInput(fight);
+            if (action.Kind == BattleInputKind.Action)
+            {
+                action = new(BattleInputKind.Attack, ActorId: action.ActorId, TargetId: recipient.Id);
+            }
+            active.ApplyBattleInput(action);
+        }
+        Assert.True(fight.GunbladeTriggerWindowOpen, "The installed attack did not reach its native R1 input window.");
+        BattleSession restored = fight.ForkForContinuation();
+        int before = fight.Events.Count;
+        int restoredBefore = restored.Events.Count;
+        Assert.True(fight.TriggerGunblade());
+        Assert.True(restored.TriggerGunblade());
+        int[] actual = [];
+        for (int callback = 0; callback < 240 && actual.Length == 0; callback++)
+        {
+            active.ApplyBattleInput(new(BattleInputKind.Tick));
+            restored.Tick();
+            actual = ReadDamage(fight, before);
+        }
+        int amount = Assert.Single(actual);
+        Assert.True(amount > 0);
+        Assert.Equal(actual, ReadDamage(restored, restoredBefore));
+        if (expectedDamage is int expected)
+        {
+            Assert.Equal(expected, amount);
+        }
+        Assert.Equal(recipient.CurrentHp, restored.Combatants.Single(actor => actor.Id == recipient.Id).CurrentHp);
+        Assert.Equal(fight.Capture().Random!.Indexes.ToArray(), restored.Capture().Random!.Indexes.ToArray());
+        output.WriteLine($"Normal Ifrit R1 contact dealt {amount} HP at callback {fight.NativeHostCallbacks}. Shared formula {fight.Capture().Definition.NativeDamageStages?.GunbladeSharedPhysical is not null}. Pre-input restore agreed.");
+
+        int[] ReadDamage(BattleSession battle, int start) => battle.Events.Skip(start).Where(item => item.Kind == "Damage" && item.ActorId == caster.Id && item.TargetId == recipient.Id).Select(item => item.Amount).ToArray();
+    }
+
     private static void SelectWhenReady(GameWorld active, DialogueState dialogue, int selection)
     {
         if (dialogue.CanConfirm && active.Events.CanReceiveDialogueInput(dialogue))
@@ -849,23 +904,20 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         using GameWorld active = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
         Assert.True(active.EnsureField());
         List<int> fields = [130];
+        int routeVariant = 0;
+        string? routeDiagnostic = null;
         for (int input = 0; input < 1600 && CountReward(session.State) == before; input++)
         {
             int field = session.State.FieldId;
             if (fields[^1] != field)
             {
                 fields.Add(field);
+                routeVariant = 0;
             }
             Assert.False(active.Events.PendingInteractiveBattle is not null || session.State.RandomEncounters?.Pending is not null, $"The exit route encountered a battle in field {field} at {active.NextTrigger}.");
-            if (active.PendingEntityName is not null || active.Events.CurrentDialogue is { IsNamePrompt: true })
-            {
-                PlayerActionResult name = active.Apply(new(PlayerActionKind.EnterName));
-                Assert.True(name.Accepted, name.Detail);
-                continue;
-            }
             if (active.NextTrigger.Kind != PlayerTriggerKind.Playable)
             {
-                AdvanceStoryPrompt(active);
+                AdvanceRewardInput(active, session);
                 continue;
             }
             IReadOnlyList<AutoPlayTarget> targets = active.DiscoverAutoPlayTargets();
@@ -876,19 +928,31 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
                 131 => 129,
                 _ => -1
             };
-            AutoPlayTarget? target = field == 129 ? targets.FirstOrDefault(candidate => candidate.CoverageId == "129:talk:9") ?? targets.FirstOrDefault(candidate => candidate.CoverageId == "129:talk:10") : targets.FirstOrDefault(candidate => candidate.DestinationField == destination);
-            if (target is null)
+            AutoPlayTarget[] candidates = field == 129
+                ? targets.Where(candidate => candidate.CoverageId is "129:talk:9" or "129:talk:10").ToArray()
+                : targets.Where(candidate => candidate.DestinationField == destination).ToArray();
+            if (candidates.Length == 0)
             {
-                AdvanceStoryPrompt(active);
+                routeDiagnostic = $"No exit target to {destination}; map jump disabled {active.Events.Scene.MapJumpDisabled}; targets [{string.Join(", ", targets.Select(candidate => candidate.CoverageId).Distinct())}].";
+                AdvanceRewardInput(active, session);
                 continue;
             }
+            AutoPlayTarget target = candidates[routeVariant++ % candidates.Length];
             AutoPlayWalkResult step = active.WalkAutoPlayApproach(target, () => { });
+            routeDiagnostic = $"{target.Id}: {step}; native player {active.Events.Scene.NativePlayerPosition}.";
             if (step.Arrived && session.State.FieldId == field && !step.ContactTriggered && !step.Interrupted)
             {
-                active.WalkAutoPlayContact(target, () => { });
+                if (target.Kind == AutoPlayTargetKind.Talk)
+                {
+                    active.Apply(new(PlayerActionKind.Interact, Value: target.ObjectId));
+                }
+                else
+                {
+                    active.WalkAutoPlayContact(target, () => { });
+                }
             }
         }
-        Assert.True(CountReward(session.State) == before + 1, $"The selected reward did not arrive at {active.NextTrigger}, after fields [{string.Join(", ", fields)}]. State field {session.State.FieldId}, frame {active.Events.Frame}, story {session.State.Variables.GetValueOrDefault(256)}, timer word {session.State.Variables.GetValueOrDefault(732)}.");
+        Assert.True(CountReward(session.State) == before + 1, $"The selected reward did not arrive at {active.NextTrigger}, after fields [{string.Join(", ", fields)}]. State field {session.State.FieldId}, frame {active.Events.Frame}, story {session.State.Variables.GetValueOrDefault(256)}, timer word {session.State.Variables.GetValueOrDefault(732)}. {routeDiagnostic}");
         Assert.Equal(129, session.State.FieldId);
         Assert.Equal(30, session.State.Variables[256]);
         Assert.InRange(session.State.Variables[732], 1, 600);
@@ -904,8 +968,8 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             Assert.True(restored.EnsureField());
             for (int input = 0; input < 90; input++)
             {
-                AdvanceStoryPrompt(active);
-                AdvanceStoryPrompt(restored);
+                AdvanceRewardInput(active, session);
+                AdvanceRewardInput(restored, fork);
             }
             Assert.Equal(before + 1, CountReward(fork.State));
             Assert.Equal(CountReward(session.State), CountReward(fork.State));
@@ -915,7 +979,26 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         output.WriteLine($"Selected Fire Cavern exit granted item {Reward} once in field 129 at frame {active.Events.Frame}, story 30, timer word {session.State.Variables[732]}, through fields [{string.Join(", ", fields)}].");
 
         static int CountReward(GameState state) => Assert.IsType<NativeEconomy>(state.Economy).Items.Where(item => item.ItemId == Reward).Sum(item => item.Count);
+
+        static void AdvanceRewardInput(GameWorld world, GameSession game)
+        {
+            if (world.PendingEntityName is not null || world.Events.CurrentDialogue is { IsNamePrompt: true })
+            {
+                PlayerActionResult name = world.Apply(new(PlayerActionKind.EnterName));
+                Assert.True(name.Accepted, name.Detail);
+            }
+            else if (world.Events.Scene.NativeTutorial is not null || world.Events.Scene.NativeMenuTutorial is not null)
+            {
+                world.Apply(new(world.Tutorial is null ? PlayerActionKind.Cancel : PlayerActionKind.Confirm));
+            }
+            else
+            {
+                Assert.True(game.State.Scene == SceneKind.Field && world.Events.PartyMenu is null && world.Events.PendingHostedBattle is null, $"Field input owner is {game.State.Scene} / {world.NextTrigger}; party menu {world.Events.PartyMenu is not null}; hosted battle {world.Events.PendingHostedBattle is not null}.");
+                AdvanceStoryPrompt(world);
+            }
+        }
     }
+
     private static void AdvanceStoryPrompt(GameWorld active)
     {
         if (active.Events.CurrentDialogue is { FirstChoice: null, CanConfirm: true, IsNamePrompt: false } dialogue && active.Events.CanReceiveDialogueInput(dialogue))

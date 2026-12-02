@@ -22,10 +22,12 @@ public sealed record BattleEnemyDefeat([property: JsonRequired] int Slot, [prope
 {
     public byte? NativeCommand { get; init; }
     public string? AllocationId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeSharedExperienceBasis? SharedExperience { get; init; }
     public string AllocationKey => AllocationId ?? $"scene-{Slot}";
     public void Validate()
     {
-        if (Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= 16 || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
+        if (SharedExperience is { ResourceId: < 0 } or { ModelId: < 0 or > 239 } || SharedExperience is not null && NativeCommand is 7 or 29 || Slot is < 0 or >= ExpandedBattleFormation.MaximumRewardSlots || AllocationId is not null && string.IsNullOrWhiteSpace(AllocationId) || Level is < 1 or > GameplayLevelRules.HighestLevel || !Enum.IsDefined(Credit) || KillerRow is >= NativeCharacterVitals.ExtendedRecordCount || GuardianForceId is >= 16 || DropSelection is < -1 or > 3 || Credit == BattleDefeatCredit.Unattributed && (KillerRow is not null || GuardianForceId is not null) || Credit == BattleDefeatCredit.Character && (KillerRow is null || GuardianForceId is not null) || Credit == BattleDefeatCredit.GuardianForce && (KillerRow is null || GuardianForceId is null))
         {
             throw new InvalidDataException("Enemy defeat fact lacks its observed level, credit or selected reward branch.");
         }
@@ -66,8 +68,11 @@ public sealed record BattleEnemyRewardDefinition(ushort KillExperience, ushort S
 public sealed record BattleExperienceAwards(IReadOnlyDictionary<byte, ushort> Characters, IReadOnlyDictionary<byte, ushort> GuardianForces);
 
 /// <summary>Current enemy operands used to settle shared experience after an escape.</summary>
-public sealed record BattleEnemyRemainingExperience(int Slot, int Level, int MaximumHp, int CurrentHp, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? NativeIndex)
+public sealed record BattleEnemyRemainingExperience(int Slot, int Level, int MaximumHp, int CurrentHp, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? NativeIndex)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ushort? SharedExperience { get; init; }
+
     public void Validate()
     {
         if (NativeIndex is < 3 or > 6 || Slot < 0 || Slot >= (NativeIndex.HasValue ? NativeBattleSlots.FormationSlotCount : ExpandedBattleFormation.MaximumRewardSlots) || Level is < 1 or > GameplayLevelRules.HighestLevel || MaximumHp < 1 || CurrentHp < 0 || CurrentHp > MaximumHp)
@@ -163,6 +168,10 @@ public static class NativeBattleRewardDistribution
         newGamePlusRewards?.Validate();
         tuning ??= new();
         tuning.Validate();
+        if (tuning.SharedExperienceOnDefeat is null && (defeats.Any(defeat => defeat.SharedExperience is not null) || remainingEnemies?.Any(enemy => enemy.SharedExperience.HasValue) == true))
+        {
+            throw new InvalidDataException("Adjusted enemy experience requires its retained battle rule.");
+        }
         guardianGrowth?.Validate();
         vitals.Validate();
         IReadOnlyList<byte> party = battleRows ?? vitals.CombatParty.Where(row => row != 255).ToArray();
@@ -183,7 +192,8 @@ public static class NativeBattleRewardDistribution
             {
                 continue;
             }
-            shared = Accumulate(shared, ScaledExperience(definition.SharedExperience, defeat.Level, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
+            ushort sharedBasis = defeat.SharedExperience?.Value ?? definition.SharedExperience;
+            shared = Accumulate(shared, ScaledExperience(sharedBasis, defeat.Level, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
             if (defeat.KillerRow is byte killerRow && !party.Contains(killerRow))
             {
                 throw new InvalidDataException("Enemy defeat credit belongs to a character outside the actual battle party.");
@@ -209,7 +219,7 @@ public static class NativeBattleRewardDistribution
         foreach (BattleEnemyRemainingExperience enemy in remainingEnemies ?? [])
         {
             enemy.Validate();
-            ushort basis = definitions[enemy.Slot].SharedExperience;
+            ushort basis = enemy.SharedExperience ?? definitions[enemy.Slot].SharedExperience;
             if (basis == 0 || enemy.CurrentHp == enemy.MaximumHp)
             {
                 continue;
