@@ -14,6 +14,9 @@ public sealed class AutoPlayProgressionOrderTests
     [InlineData("585:4050", "585:gateway:0", "585:gateway:0")]
     [InlineData("568:4050", "568:gateway:2", "568:gateway:2")]
     [InlineData("572:4050", "572:talk:8", "572:talk:8")]
+    [InlineData("596:4050", "596:line:8", "596:line:8")]
+    [InlineData("596:4050", "596:gateway:0", null)]
+    [InlineData("598:4050", "598:gateway:1", "598:gateway:1")]
     [InlineData("572:4060", "572:talk:8", null)]
     public void CastleResurrectionPassageNeedsTheAuthoredReachableTarget(string visit, string available, string? expected)
     {

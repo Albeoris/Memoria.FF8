@@ -2098,9 +2098,14 @@ internal sealed partial class AutoPlayController : IDisposable
 
     private bool WantsCastleResurrection(GameWorld world, string visit)
     {
-        return StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) &&
-            session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true &&
-            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 1) == 0;
+        if (!StrategicCombatEnabled || !visit.EndsWith(":4050", StringComparison.Ordinal) ||
+            world.Events.EventMemory.Read(372, 1).Values is not [int guardians] || (guardians & 1) != 0)
+        {
+            return false;
+        }
+        return world.Events.FieldId is 596 or 598
+            ? world.Events.EventMemory.Read(243, 1).Values is [int rules] && (rules & (byte)NativeCommandSeal.Resurrection) != 0
+            : session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
     }
 
     private static int? ReadForwardTrainPhase(GameWorld world)

@@ -752,6 +752,8 @@ internal static class AutoPlayTraversalPolicy
             "585:4050" => ["585:gateway:0"],
             "568:4050" => ["568:gateway:2"],
             "572:4050" => ["572:talk:8", "572:push:8"],
+            "596:4050" => ["596:line:8", "596:line:7", "596:line-action:8", "596:line-action:7"],
+            "598:4050" => ["598:gateway:0", "598:gateway:1"],
             _ => []
         };
         return routes.FirstOrDefault(available);
