@@ -217,6 +217,30 @@ public sealed class NativeBattleWaterWorkCommandTests
         Assert.Equal(arena + streamingOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xB8));
     }
 
+    [Theory]
+    [InlineData(false, 0x2C8C8u, 0x1A0C8u, 0x3C8C8u)]
+    [InlineData(true, 0x8C8C8u, 0x5A0C8u, 0x9C8C8u)]
+    public void Effect204_uses_the_selected_model_stream_and_packet_workspace_offsets(bool remastered, uint modelOffset, uint streamOffset, uint packetOffset)
+    {
+        NativeBattleWaterScriptProgram program = new(0x1000, 8, Pc);
+        NativeBattleWaterExecutionFrame frame = Fixture(0x8021, 0xC800, 2);
+        frame = frame with { Arena = PutDword(frame.Arena, ResourceOffset + 0x1C, 0xC8) };
+        frame = Execute(frame);
+        Assert.Equal(Resource + modelOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x70));
+        Assert.Equal(Resource + modelOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
+
+        frame = Execute(Reenter(frame, 0x9021, 0xA000, 1, 0));
+        Assert.Equal(Resource + modelOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0x74));
+        Assert.Equal(Resource + streamOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xB8));
+
+        frame = Execute(Reenter(frame, 0xA021, 0xC800, 3, 0xA0).WriteTemporaryByte(0x141, 1));
+        Assert.Equal(Resource + packetOffset, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xD4));
+        Assert.Equal(0x5000u, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xDC));
+        Assert.Equal(Resource + packetOffset + 0x5000u, WaterSchedulerFixture.ReadCoreDword(frame, Manager + 0xD8));
+
+        NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame current) => NativeBattleWaterWorkCommands.Execute(current, program, null, remasteredIfritWorkspace: false, remasteredEffect204Workspace: remastered);
+    }
+
     private static NativeBattleWaterExecutionFrame Fixture(ushort instruction, ushort low = 0, ushort high = 0, ushort size = 0)
     {
         NativeBattleWaterExecutionFrame frame = WaterSchedulerFixture.Create();

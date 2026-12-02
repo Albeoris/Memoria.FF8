@@ -10,7 +10,7 @@ public static class NativeBattleWaterWorkCommands
         return Execute(frame, program, magicTextureBufferAddress, false);
     }
 
-    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool remasteredIfritWorkspace, bool remasteredLeviathanWorkspace = false)
+    internal static NativeBattleWaterExecutionFrame Execute(NativeBattleWaterExecutionFrame frame, NativeBattleWaterScriptProgram program, uint? magicTextureBufferAddress, bool remasteredIfritWorkspace, bool remasteredLeviathanWorkspace = false, bool remasteredEffect204Workspace = false)
     {
         ushort instruction = frame.ReadTemporaryWord(0x14A);
         uint pc = NativeBattleWaterExecutionFields.CoreDword(frame, 0x2797450);
@@ -25,6 +25,10 @@ public static class NativeBattleWaterWorkCommands
                     high += 2;
                 }
                 uint immediate = (high << (remasteredIfritWorkspace ? 17 : 16)) | Operand(2);
+                if (remasteredEffect204Workspace)
+                {
+                    immediate = unchecked(immediate + (mode == 1 ? 0x40000u : 0x60000u));
+                }
                 uint baseAddress;
                 if ((instruction & 0x8000) != 0)
                 {

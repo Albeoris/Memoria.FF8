@@ -559,8 +559,8 @@ public sealed partial class BattlePresentationProcess
                     return current;
                 case 0x21:
                 case 0x7D:
-                    bool remasteredLeviathanWorkspace = profile.Effect == 6 && this.resources.NativeGraphics!.Rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
-                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredIfritWorkspace, remasteredLeviathanWorkspace);
+                    bool remastered = this.resources.NativeGraphics!.Rules.ExecutableSha256 == NativeFieldRuntimeProfile.RemasteredEnImageHash;
+                    return NativeBattleWaterWorkCommands.Execute(current, program, RequireWaterMemory().MagicTextureBufferAddress1D99A88, resources.RemasteredIfritWorkspace, remasteredLeviathanWorkspace: profile.Effect == 6 && remastered, remasteredEffect204Workspace: profile.Effect == 204 && remastered);
                 case 0x20:
                     return NativeBattleWaterContextCommands.Execute(current, program, context);
                 case 0x22:
