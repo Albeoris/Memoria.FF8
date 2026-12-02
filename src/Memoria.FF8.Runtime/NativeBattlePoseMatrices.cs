@@ -116,12 +116,32 @@ public static partial class NativeBattlePoseMatrices
         {
             throw new InvalidDataException("Native502170 bone alias exceeds its original skeleton.");
         }
+        NativeBattleActionMatrix retained = bones[bone];
+        short parent = ReadWord(source.Skeleton, 16 + bone * 48);
+        short length = parent < 0 ? (short)0 : ReadWord(source.Skeleton, 18 + bone * 48);
+        return ComposeBoneAnchor502170(model, transform, retained, length, fraction);
+    }
+
+    internal static NativeBattleBoneAnchorProducer ResolveRetainedBoneAnchor502170(NativeBattleGraphicsModel model, ReadOnlySpan<byte> record, short fraction)
+    {
+        NativeBattleModelTransform transform = model.Transform ?? throw new NotSupportedException("Native502170 requires its model transform owner.");
+        if (record.Length != 48 || (model.Flags0 & 2) == 0)
+        {
+            throw new InvalidDataException("Native502170 requires an active model and a full retained record.");
+        }
+        Span<bool> known = stackalloc bool[32];
+        known.Fill(true);
+        NativeBattleActionMatrix retained = NativeBattlePackedMatrix32.ReadMatrix(record[16..], known);
+        short length = BinaryPrimitives.ReadInt16LittleEndian(record) < 0 ? (short)0 : BinaryPrimitives.ReadInt16LittleEndian(record[2..]);
+        return ComposeBoneAnchor502170(model, transform, retained, length, fraction);
+    }
+
+    private static NativeBattleBoneAnchorProducer ComposeBoneAnchor502170(NativeBattleGraphicsModel model, NativeBattleModelTransform transform, NativeBattleActionMatrix retained, short length, short fraction)
+    {
         NativeBattleActionMatrix cached = model.GeometryWorldMatrix ?? throw new NotSupportedException("Native502170 requires its retained502AB0 model matrix.");
         Matrix world = new(cached.Rotation.ToArray(), cached.X, cached.Y, cached.Z);
-        NativeBattleActionMatrix retained = bones[bone];
         Matrix selected = Compose(world, new(retained.Rotation.ToArray(), retained.X, retained.Y, retained.Z));
-        short parent = ReadWord(source.Skeleton, 16 + bone * 48);
-        int distance = parent < 0 ? 0 : fraction * ReadWord(source.Skeleton, 18 + bone * 48) >> 12;
+        int distance = fraction * length >> 12;
         return new(new(selected.Rotation.ToImmutableArray(), selected.X, selected.Y, selected.Z, 4096), unchecked((short)distance), transform.Position28);
     }
 

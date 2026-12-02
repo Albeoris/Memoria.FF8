@@ -9,6 +9,35 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleWildCannonBlow156ResourcesTests
 {
     [Fact]
+    public void Literal_trajectory_anchor_reads_the_published_heap_and_rejects_an_unbacked_clone()
+    {
+        using BattleAssets battle = new(TestResources.GameDirectory);
+        NativeBattleGraphicsResource droma = battle.ReadEnemyNativeGraphicsResource(110);
+        Assert.Equal(11, droma.PoseSource!.BoneCount);
+        NativeBattleModelDatSource dat = Assert.Single(droma.ModelLoadSources ?? throw new InvalidDataException("Droma has no native DAT source."));
+        NativeBattleModelCpuResources cpu = NativeBattleModelCpuResources.FromColdProcess() with { EnemyCursor = 0, EnemyLinkedSlots = 0, ScratchMaximum = 0 };
+        NativeBattleFileStaging staging = NativeBattleFileStaging.Unknown();
+        (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 0, null, false);
+
+        int originalRecord = dat.Section(0) + 16 + 15 * 48;
+        Assert.True(originalRecord >= dat.Section(1));
+        byte[] record = BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, cpu.Rows[0].Require(12), 15);
+        Assert.Equal(dat.Bytes.AsSpan(originalRecord, 48).ToArray(), record);
+
+        NativeBattleGraphicsModel model = new(0) { Flags0 = 2, Transform = new(new(0, 0, 0), new(0, 0, 0), 0, 0, 4096), GeometryWorldMatrix = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096) };
+        NativeBattleBoneAnchorProducer anchor = NativeBattlePoseMatrices.ResolveRetainedBoneAnchor502170(model, record, 4096);
+        ReadOnlySpan<byte> original = dat.Bytes.AsSpan(originalRecord, 48);
+        Assert.Equal(BinaryPrimitives.ReadInt16LittleEndian(original) < 0 ? 0 : BinaryPrimitives.ReadInt16LittleEndian(original[2..]), anchor.Distance);
+        Assert.Equal(BinaryPrimitives.ReadInt32LittleEndian(original[36..]), anchor.Matrix!.X);
+        Assert.Equal(BinaryPrimitives.ReadInt32LittleEndian(original[40..]), anchor.Matrix.Y);
+        Assert.Equal(BinaryPrimitives.ReadInt32LittleEndian(original[44..]), anchor.Matrix.Z);
+
+        (cpu, staging) = NativeBattleModelEnemyHeap.Load(cpu, staging, dat, 1, 0, false);
+        Assert.Throws<NotSupportedException>(() => BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, cpu.Rows[1].Require(12), 15));
+        Assert.Throws<ArgumentOutOfRangeException>(() => BattlePresentationProcess.ReadWildCannonLiteralAnchorRecord(cpu, staging, cpu.Rows[0].Require(12), 0xF1));
+    }
+
+    [Fact]
     public void Original_four_meshes_keep_distinct_sources_groups_and_sprite_fronts()
     {
         using GameAssets game = Open();

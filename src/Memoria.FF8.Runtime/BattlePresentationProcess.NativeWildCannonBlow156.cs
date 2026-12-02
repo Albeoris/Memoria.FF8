@@ -4,6 +4,35 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private NativeBattleBoneAnchorProducer ResolveWildCannonLiteralAnchor(BattleModelOwner actor, NativeBattleGraphicsModel model, int selector, short distance, NativeBattleFileStaging staging)
+    {
+        if (actor is not BattleEnemyActorModel || model.ModelId4 is not byte modelId || modelId < 16 || model.ActiveResourceRow100 is null || model.ActiveResourceRow100 != model.OriginalResourceRow104)
+        {
+            throw new NotSupportedException("Wild Cannon Blow literal anchor requires the acting enemy's original loaded resource row.");
+        }
+        NativeBattleModelCpuResources cpu = NativeModelCpuResources ?? throw new NotSupportedException("Wild Cannon Blow literal anchor requires the retained enemy heap.");
+        NativeBattleModelCpuReference skeleton = RequireNativeEnemyInformationRow(actor, modelId - 16).Require(12);
+        byte[] record = ReadWildCannonLiteralAnchorRecord(cpu, staging, skeleton, selector);
+        return NativeBattlePoseMatrices.ResolveRetainedBoneAnchor502170(model, record, distance);
+    }
+
+    internal static byte[] ReadWildCannonLiteralAnchorRecord(NativeBattleModelCpuResources cpu, NativeBattleFileStaging staging, NativeBattleModelCpuReference skeleton, int selector)
+    {
+        if (selector is not (9 or 15))
+        {
+            throw new ArgumentOutOfRangeException(nameof(selector));
+        }
+        const int recordSize = 48;
+        int offset = checked(16 + selector * recordSize);
+        // The native trajectory callback uses literal record offsets from the loaded skeleton pointer.
+        if (skeleton.Bank != 3 || cpu.EnemyCursor is not int end || (long)skeleton.Offset + offset + recordSize > end)
+        {
+            throw new NotSupportedException($"Wild Cannon Blow literal anchor {selector} leaves the currently loaded enemy heap.");
+        }
+        uint address = checked(skeleton.NativePlacementAddress + (uint)offset);
+        return NativeBattleModelEnemyHeap.ReadGuest(cpu, staging, skeleton, address, recordSize);
+    }
+
     private NativeBattleGraphicsState RunNativeWildCannonBlow156(NativeBattleGraphicsState graphics, bool initialize)
     {
         NativeBattleOriginalEffectState effect = graphics.OriginalEffect ?? throw new NotSupportedException("Wild Cannon Blow requires its selected original effect.");
@@ -37,9 +66,12 @@ public sealed partial class BattlePresentationProcess
 
         NativeBattleWildCannonBlow156PointStep Bone(NativeBattleWildCannonBlow156Frame current, BattleModelOwner actor, int selector, int distance)
         {
+            NativeBattleGraphicsModel model = graphics.ActorModels.Get(actor);
             NativeBattlePoseSource source = NativeGraphicsPoseResource(graphics, actor).PoseSource ?? throw new NotSupportedException("Wild Cannon Blow requires its current actor skeleton.");
-            NativeBattleBoneAnchorProducer producer = NativeBattlePoseMatrices.ResolveBoneAnchor502170(graphics.ActorModels.Get(actor), source, checked((byte)selector), checked((short)distance));
             NativeFileStaging = current.Staging ?? throw new NotSupportedException("Wild Cannon Blow bone query requires its actual temporary memory.");
+            NativeBattleBoneAnchorProducer producer = (model.Flags0 & 2) != 0 && selector is 9 or 15 && selector >= source.BoneCount
+                ? ResolveWildCannonLiteralAnchor(actor, model, selector, checked((short)distance), NativeFileStaging)
+                : NativeBattlePoseMatrices.ResolveBoneAnchor502170(model, source, checked((byte)selector), checked((short)distance));
             NativeBattleEffectMemory observed = ObserveNativeBoneAnchor(current.Memory, producer);
             NativeBattleVector point = producer.Enabled ? new(unchecked((short)observed.ScriptedColorRegisters!.Mac[0]!.Value), unchecked((short)observed.ScriptedColorRegisters!.Mac[1]!.Value), unchecked((short)observed.ScriptedColorRegisters!.Mac[2]!.Value)) : producer.DisabledPosition;
             return new(current with { Memory = observed, Staging = NativeFileStaging }, Point(point));
