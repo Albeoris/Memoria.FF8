@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
@@ -21,6 +22,10 @@ internal sealed partial class AutoPlayRunState
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CastleRecoveryVisit? CastleRecovery { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastleWardTraining { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastleWardTrainingComplete { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -69,6 +74,21 @@ internal sealed partial class AutoPlayController
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
         int field = world.Events.FieldId;
+        if (run.CastleWardTraining && !run.CastleWardTrainingComplete)
+        {
+            return field switch
+            {
+                569 => CastleRecoveryExit(world, available) ?? (available("569:gateway:5") ? "569:gateway:5" : null),
+                >= 556 and <= 595 => CastleRecoveryExit(world, available),
+                596 when available("596:gateway:0") => "596:gateway:0",
+                598 when available("598:gateway:3") => "598:gateway:3",
+                _ => null
+            };
+        }
+        if (run.CastleWardTraining && run.CastleWardTrainingComplete && field == 969)
+        {
+            return new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available);
+        }
         if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
             run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
             world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)
@@ -127,6 +147,87 @@ internal sealed partial class AutoPlayController
         }
         return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
+    }
+
+    private bool PrepareCastleWardTraining(GameWorld world)
+    {
+        int field = world.Events.FieldId;
+        if (run.CastleWardTraining && run.CastleWardTrainingComplete && session.State.Scene == SceneKind.Field &&
+            field == 596 && world.Events.Scene.PreviousFieldWord84 == 969)
+        {
+            run.CastleWardTraining = false;
+        }
+        if (run.CastleWardTrainingComplete || session.State.CharacterVitals is not { } vitals || ReadStoryWord(session.State) != 4050)
+        {
+            return false;
+        }
+        bool trained = CastleWardSkills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
+        if (trained)
+        {
+            run.CastleWardTrainingComplete = run.CastleWardTraining;
+            return false;
+        }
+        if (!run.CastleWardTraining)
+        {
+            if (field != 569 || run.CastleRecovery is not { ReturnedInside: true, FromFinalAntechamber: true } ||
+                session.InputConfiguration?.CommandSeals is not NativeCommandSeal seals || (seals & CastleFinalPreparationSeals) != CastleFinalPreparationSeals ||
+                world.ReadAutoPlayFieldProgramHash(570) != AutoPlayTraversalPolicy.SphinxMagicProgram ||
+                !CastleWardSkills.All(skill => (vitals.GuardianForces[skill.Guardian].Flags & 1) != 0 &&
+                    vitals.GuardianForceAbilities(skill.Guardian).Any(ability => ability.Ability == skill.Ability)))
+            {
+                return false;
+            }
+            run.CastleWardTraining = true;
+        }
+        if (session.State.Scene != SceneKind.Field || field is not (596 or 598) || !world.Events.CanOpenFieldMenu)
+        {
+            return false;
+        }
+        byte[] party = vitals.GetBattlePartyRows(3);
+        foreach (var skill in CastleWardSkills)
+        {
+            NativeGuardianForceVital guardian = vitals.GuardianForces[skill.Guardian];
+            if (guardian.HasLearnedAbility(skill.Ability))
+            {
+                continue;
+            }
+            int currentOwner = Array.FindIndex(vitals.Records, record => (record.Junction.GuardianForces & 1 << skill.Guardian) != 0);
+            if (!party.Contains((byte)currentOwner))
+            {
+                int recipient = party.OrderBy(row => System.Numerics.BitOperations.PopCount((uint)vitals.Records[row].Junction.GuardianForces)).First();
+                if (currentOwner < 0)
+                {
+                    Apply(new(PlayerActionKind.JunctionGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}")));
+                }
+                else
+                {
+                    Apply(new(PlayerActionKind.ReassignGuardianForce, recipient, Text: FormattableString.Invariant($"{skill.Guardian}"), Quantity: currentOwner));
+                }
+                return true;
+            }
+            if (guardian.Learning != skill.Ability)
+            {
+                Apply(new(PlayerActionKind.SelectGuardianForceLearning, skill.Guardian, Text: FormattableString.Invariant($"{skill.Ability}")));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
+
+    private void FollowCastleWardTrainingWalk(WorldMapScene world, WorldState previous)
+    {
+        SaveLocationEntry();
+        PlayerActionResult movement = Apply(world.PlanAutoPlayEncounterTraining(run.CastleWardTrainingComplete));
+        if (!movement.Accepted || movement.FramesAdvanced == 0)
+        {
+            throw new NotSupportedException($"The native training walk rejected ordinary movement: {movement.Detail}");
+        }
+        if (session.State.World is { } advanced && (advanced.X != previous.X || advanced.Z != previous.Z))
+        {
+            ResetIdleDeadline();
+        }
     }
 
     private string? FindCastleArmoryPassage(GameWorld world, bool needsPreparation, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)

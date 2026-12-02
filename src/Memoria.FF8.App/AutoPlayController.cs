@@ -753,6 +753,11 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
+        if (StrategicCombatEnabled && PrepareCastleWardTraining(world))
+        {
+            ResetIdleDeadline();
+            return;
+        }
         bool restoringCastleParty = world.Events.FieldId == 596 && run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true };
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
@@ -1166,8 +1171,9 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             string? ReadCondition(AutoPlayTarget target) => world.ReadAutoPlayConditions(target.CoverageId, target.ObjectId).Fingerprint;
             AutoPlayAuthoredWalkRetry? retry = ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, ReadCondition);
+            int? castleContactDestination = run.CastleWardTraining && world.Events.Scene.PreviousFieldWord84 == 571 && eventId is "569:line:11" or "569:line-action:11" ? 596 : null;
             return retry ?? (WantsCastleResurrection(world, visit) && world.Events.PlayerActor is { } player
-                ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, player.WalkmeshTriangle, item, targets, ReadCondition) : null);
+                ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, player.WalkmeshTriangle, item, targets, ReadCondition, castleContactDestination) : null);
         }
         bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
 
@@ -1416,8 +1422,14 @@ internal sealed partial class AutoPlayController : IDisposable
                 string checkpoint = BeforeVariant();
                 RecordRecentAction("Walk " + variant.Id);
                 AutoPlayWalkAttempt attempt = CaptureWalkAttempt(world, source, targets);
-                int? requiredGateway = castlePassage == variant.CoverageId && variant.Kind == AutoPlayTargetKind.Gateway
-                    ? int.Parse(variant.CoverageId.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture) : null;
+                int? requiredGateway = castlePassage == variant.CoverageId
+                    ? variant.Kind switch
+                    {
+                        AutoPlayTargetKind.Gateway => int.Parse(variant.CoverageId.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture),
+                        AutoPlayTargetKind.Contact when run.CastleWardTraining => -1,
+                        _ => null
+                    }
+                    : null;
                 AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway);
                 RecordRecentAction($"Approach {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 bool canFaceDoor = !walk.Interrupted && variant.RequiresConfirm && world.Events.IsAutoPlayDoorActionNearby(variant.ObjectId);
@@ -2010,6 +2022,12 @@ internal sealed partial class AutoPlayController : IDisposable
                 return;
             }
         }
+        bool wardTraining = run.CastleWardTraining && ReadStoryWord(session.State) == 4050;
+        if (wardTraining && run.ActiveVisit is null && run.ActiveEvent is null)
+        {
+            FollowCastleWardTrainingWalk(world.WorldScene, current);
+            return;
+        }
         string visit = "world:" + session.State.Variables.GetValueOrDefault(256);
         string signature = WorldConditionSignature(session.State);
         IReadOnlyList<WorldAutoPlayTarget> targets;
@@ -2045,6 +2063,11 @@ internal sealed partial class AutoPlayController : IDisposable
         run.ActiveAvailabilityFingerprint = null;
         run.SceneFrames = 0;
         SaveLocationEntry();
+        if (wardTraining)
+        {
+            FollowCastleWardTrainingWalk(world.WorldScene, current);
+            return;
+        }
         AutoPlayPlanStep? cavern = StrategicCombatEnabled && AutoPlayTraversalPolicy.WantsFireCavernEntrance(ReadStoryWord(session.State), IsQuistisInOpeningParty())
             ? targets.Where(target => target.DestinationField == 136).Select(target => AvailableProgressionPassage(visit, target.Id)).FirstOrDefault(passage => passage is not null) : null;
         AutoPlayPlanStep next = cavern ?? AvailableProgressionPassage(visit, AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 })) ?? planner.PlanNavigation(navigation, run.RefreshTargetVisit is null ? null : _ => false, run.RefreshTargetVisit, vertex => IsNavigationResourceCurrent(world, vertex), canTravel: TravelAdmission(navigation), preferredGoal: preferredGoal) ?? throw new NotSupportedException("Reachable world frontier exhausted before the ending.");

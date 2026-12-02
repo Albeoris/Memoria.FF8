@@ -139,6 +139,55 @@ public sealed class StrategicCastleRetreatTests
         Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Reached native exterior after {optionalFights} optional encounter(s).");
     }
 
+    [Theory]
+    [InlineData(true, 570)]
+    [InlineData(false, 596)]
+    public void RecoveredPartyUsesTheNativePathForItsCurrentObjective(bool trainingComplete, int destination)
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.3");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(569, original.FieldId);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-guardian-route");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        {
+            AutoPlayFastMovement = true
+        };
+        world.EnsureField();
+        const System.Reflection.BindingFlags privateInstance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        using AutoPlayController controller = new(session, () => world, session.Restore, output) { StrategicCombat = true };
+        Type type = typeof(AutoPlayController);
+        saved.CastleWardTrainingComplete = trainingComplete;
+        type.GetField("run", privateInstance)!.SetValue(controller, saved);
+        type.GetField("planner", privateInstance)!.SetValue(controller, new AutoPlayPlanner(saved.Coverage));
+        type.GetField("runDirectory", privateInstance)!.SetValue(controller, output);
+        var tick = type.GetMethod("Tick", privateInstance)!;
+        void PresentBattle(BattleSession battle)
+        {
+            battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * 6);
+            world.SynchronizeBattlePresentation();
+        }
+        Action<BattleSession> presentBattle = PresentBattle;
+        for (int step = 0; step < 500 && session.State.FieldId != destination && session.State.NativeGameOver is null; step++)
+        {
+            tick.Invoke(controller, [presentBattle, null]);
+            saved.Steps++;
+        }
+        if (!trainingComplete)
+        {
+            Assert.True(saved.CastleWardTraining);
+        }
+        Assert.True(destination == session.State.FieldId, $"Expected field {destination}, got {session.State.FieldId}. {string.Join(" | ", saved.RecentActions.TakeLast(12))}");
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+    }
     [Fact]
     public void NativeCastleExitPreservesTheNewSeal()
     {
