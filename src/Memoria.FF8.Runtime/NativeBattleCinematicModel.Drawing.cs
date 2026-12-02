@@ -36,6 +36,11 @@ public static partial class NativeBattleCinematicModel
             pilotIdentity = resourceIdentity with { ResourceGeneration = unchecked(resourceIdentity.ResourceGeneration * 397 ^ geometry) };
         }
         int objects = selectedBody is { } selected ? BinaryPrimitives.ReadInt32LittleEndian(selected.Span) : unchecked((int)Dword(geometry));
+        if (objects == 0)
+        {
+            // 5099D0 publishes color before entering the object loop. An empty table leaves all draw cursors intact.
+            return new(frame, 0, new([], 0));
+        }
         if (objects != 1)
         {
             throw new NotSupportedException($"Native cinematic embedded geometry object count {objects} requires its selected rendering contract.");

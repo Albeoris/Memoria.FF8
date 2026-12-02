@@ -38,6 +38,27 @@ public sealed partial class NativeBattleCinematicModelTests
     }
 
     [Fact]
+    public void Effect204_empty_geometry_directory_leaves_projection_and_packet_owners_untouched()
+    {
+        NativeBattleWaterExecutionFrame frame = RenderFixture();
+        frame = frame with { Arena = frame.Arena.Write(0x12000, BitConverter.GetBytes(0u)).MarkUnknown(0x12004, 56).MarkUnknown(Model + 0x40, 0x10) };
+        NativeBattleCameraProjection projection = new(null, 216, 160, 108);
+        NativeBattleSummonColors colors = new(0, 0, 1f / 4096, 6755401588539392d);
+        NativeBattlePilotVisualIdentity identity = new(204, 1, 2, 3, 4);
+        NativeBattleCinematicModelDraw Draw(NativeBattleWaterExecutionFrame current) => NativeBattleCinematicModel.Render(current, Base + Model, projection, colors, _ => throw new InvalidOperationException(), identity);
+
+        NativeBattleCinematicModelDraw result = Draw(frame);
+
+        Assert.Same(frame, result.Frame);
+        Assert.Equal(0, result.ProjectedBytesWritten);
+        Assert.Equal(0, result.Packets.AllocationBytes);
+        Assert.Empty(result.Packets.Attempts);
+        Assert.Null(result.SourceCursor);
+        Assert.Throws<NotSupportedException>(() => Draw(frame with { Arena = frame.Arena.MarkUnknown(0x12000, 4) }));
+        Assert.Throws<NotSupportedException>(() => Draw(frame with { Arena = frame.Arena.Write(0x12000, BitConverter.GetBytes(2u)) }));
+    }
+
+    [Fact]
     public void Unreached_colored_groups_and_work_aliases_fail_explicitly()
     {
         NativeBattleWaterExecutionFrame frame = RenderFixture();
