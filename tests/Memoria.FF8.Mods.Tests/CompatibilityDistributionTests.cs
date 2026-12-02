@@ -73,6 +73,28 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Empty(Rules(reopened).AbilityPointCosts);
     }
 
+    [Theory]
+    [InlineData(true, CompatibilitySupport.Partial)]
+    [InlineData(false, CompatibilitySupport.Full)]
+    public void SharedEvidenceNeedsAnExplicitCoverageClaim(bool evidenceOnly, CompatibilitySupport support)
+    {
+        WriteParent(ParentPatch[..ParentPatch.IndexOf("# Unreviewed", StringComparison.Ordinal)]);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", sharedEvidence: true, evidenceOnly: evidenceOnly);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        StageOffline(release, archive);
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+
+        var summary = Assert.Single(runtime.InstalledPackages).Compatibility!;
+        Assert.Equal(support, summary.Support);
+        Assert.Equal(2, summary.Features.Count(feature => feature.EffectiveEnabled));
+        Assert.Equal(2, Assert.Single(summary.Features, feature => feature.Id == "first-feature").Sources.Count);
+        Assert.Equal(evidenceOnly, summary.Features.Any(feature => feature.UnavailableReason is not null && feature.SourceHeadings.Contains("Second fixture section")));
+        Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
+        Assert.Equal(36, Rules(runtime).AbilityPointCosts[73]);
+    }
+
     [Fact]
     public void UnpinnedOfflinePayloadCannotBeResealedByEditingManifestAndReceipt()
     {
@@ -300,7 +322,7 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false)
     {
         OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["en"]);
         CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
@@ -361,7 +383,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
                 id,
                 name = new { en = name },
                 description = new { en = "Synthetic feature." },
-                requiresAll = new[] { section },
+                requiresAll = sharedEvidence && section == "member-0" ? new[] { section, "member-1" } : [section],
+                covers = sharedEvidence && section == "member-0" ? new[] { section } : evidenceOnly && section == "member-1" ? [] : null,
                 mount = decodeDrawPoints ? [] : new[] { new { contract = capability, path } },
                 decode = decodeDrawPoints ? new[] { new { contract = capability, section } } : [],
                 requiresResources = needsResource ? new[] { new { path = "main/kernel.bin", sha256 = Digest([17]) } } : [],

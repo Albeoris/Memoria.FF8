@@ -49,6 +49,31 @@ Place a rule at `gameplay/post-action-hp-costs.json`. Set `command` and `actionI
 
 On successful completion, the player caster pays the cost once, including when several targets receive the action. The calculation first divides maximum HP by `maximumHpDivisor`, then multiplies by `numerator` and divides by `denominator`. Each division truncates. The debit can knock out the caster. An action cancelled before execution incurs no cost.
 
+## Battle damage rules
+
+Place formula bindings at `tables/action-formulas.json`. Each binding assigns an unused attack type from 37 through 255. The selected kernel continues to provide power, element, targeting, presentation and status masks.
+
+```json
+{
+  "schemaVersion": 1,
+  "formulas": [{ "attackType": 37, "damage": "Magic", "statuses": "Remove" }]
+}
+```
+
+The formula uses the ordinary magic damage calculation. On the final hit it removes the selected statuses after mitigation, preserving the original protection of permanent effects. An unassigned attack type requires a supported binding to resolve its contacts.
+
+Set `maximum` in `tables/primary-damage-limit.json` to an integer from 1 through 60000. This value sets the upper limit on the native primary contact amount. Secondary drain keeps its own limit.
+
+Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVersion: 1` with a `stage` and an integer `value`. `ShellScale` and `ProtectScale` also require a `multiplier`.
+
+| Stage | Value |
+| --- | --- |
+| `MagicPowerShift` | `7` or `8` for the right shift after multiplying base magic damage by power, before applying variance. |
+| `ShellScale` | Right shift `1` with multiplier `1`, or shift `2` with multiplier `1` through `3`. The shift runs first. |
+| `ProtectScale` | The same operands for physical mitigation. |
+| `Vit0SpiritShift` | Right shift `0` through `8` on the target's Spirit input to the magic damage calculation while Vit 0 is active. |
+| `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
+
 ## Native tables
 
 Each document uses `schemaVersion: 1`.
@@ -66,3 +91,22 @@ For example, the following salary document changes the rank-four payment.
   "salaries": [{ "rank": 4, "gil": 5000 }]
 }
 ```
+
+## Native menu rules
+
+Use `tables/menu-rules.json` to select one or more independent operations.
+
+```json
+{
+  "schemaVersion": 1,
+  "seeDExamLevelDivisor": 3,
+  "seeDRankPointCap": 3155,
+  "weaponRemodelPriceMultiplier": 21,
+  "callShops": [{ "id": 12, "dreamWorld": false }]
+}
+```
+
+- `seeDExamLevelDivisor` divides Squall's level, rounding down, to determine the highest eligible new test. Rank A bypasses the requirement. Completed tests remain available for review.
+- `seeDRankPointCap` sets the point ceiling within rank A, from 3,100 through 3,199. It applies to field awards and field and world salary callbacks.
+- `weaponRemodelPriceMultiplier` multiplies the weapon recipe's base cost, from 1 through 655. The shop uses that amount for its quote, funds check and debit with or without Haggle.
+- `callShops` chooses present-day (`false`) or dream-world (`true`) availability for each supplied catalog ID from 0 to 19. Call Shop still requires a recorded visit.

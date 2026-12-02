@@ -252,7 +252,7 @@ public sealed partial class BattleSession
         }
 
         uint statuses = NativeBattleStatusBits(target);
-        int spirit = EffectiveStat(target, BattleStatId.Spirit);
+        int spirit = NativeMagicDamageSpirit(target, NativeSavedStatusBits(target), statuses);
         int minimum = (native.AttackFlags & 8) != 0 ? -60_000 : -9_999;
         int maximum = NativePrimaryDamageLimit(native.AttackFlags);
         BattleDamageForecast forecast = BattleActionForecaster.FromNativePhases(draw =>

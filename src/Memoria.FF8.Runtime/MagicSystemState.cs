@@ -5,7 +5,11 @@ namespace Memoria.FF8.Runtime;
 public enum MagicAttackMode { PhysicalOnly, SmartMagic }
 public enum MagicCastContext { Field, Battle }
 public enum MagicOperationReason { DrawStock, DrawPoint, ScriptReward, RefinementInput, RefinementOutput, OrdinaryCast, Transfer, Discard, ScriptRemoval }
-public sealed record MagicCastReservation(string ActionId, int BankId, int ActorRow, int SpellId, MagicCastContext Context, int Count, int TicketMask, int CommittedCount = 0);
+public sealed record MagicCastReservation(string ActionId, int BankId, int ActorRow, int SpellId, MagicCastContext Context, int Count, int TicketMask, int CommittedCount = 0)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool PreservesStock { get; init; }
+}
 public sealed record MagicStockMutation(int BankId, int SpellId, int Requested, int Accepted, int Rejected)
 {
     public IReadOnlyList<int> AffectedRecords { get; init; } = Array.Empty<int>();

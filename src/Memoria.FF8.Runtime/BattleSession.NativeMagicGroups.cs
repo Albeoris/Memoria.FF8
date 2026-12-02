@@ -196,7 +196,7 @@ public sealed partial class BattleSession
             CommitMagicReservation(reservationId, completed);
             return InfiniteMagic || UnlimitedMagic || actor.MagicStocks.Any(stock => stock.Id == spell && stock.Count > 0);
         }
-        if (!actor.IsPlayer || UnlimitedMagic)
+        if (!actor.IsPlayer || UnlimitedMagic || HasStockPreservingAbility(actor))
         {
             return true;
         }

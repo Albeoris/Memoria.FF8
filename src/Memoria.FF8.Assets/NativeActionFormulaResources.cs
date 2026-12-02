@@ -1,0 +1,114 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Assets;
+
+public static class NativeActionFormulaResources
+{
+    public static ResourceKey Key { get; } = new("tables/battle-action-formulas");
+    public const string Contract = "native-battle-action-formulas-v1";
+    public static ResourceKey PrimaryDamageLimit { get; } = new("tables/primary-damage-limit");
+    public const string PrimaryDamageLimitContract = "native-primary-damage-limit-v1";
+    public const string DamageStagesContract = "native-battle-damage-stages-v1";
+    public const string DamageStagesDirectory = "tables/damage-stages/";
+
+    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale }
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false,
+        AllowDuplicateProperties = false,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        Converters = { new JsonStringEnumConverter<BattleActionDamageFormula>(allowIntegerValues: false), new JsonStringEnumConverter<BattleActionStatusOperation>(allowIntegerValues: false), new JsonStringEnumConverter<DamageStage>(allowIntegerValues: false) }
+    };
+
+    private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] Entry[] Formulas);
+    private sealed record Entry([property: JsonRequired] byte AttackType, [property: JsonRequired] BattleActionDamageFormula Damage, [property: JsonRequired] BattleActionStatusOperation Statuses);
+    private sealed record DamageLimitDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] int Maximum);
+    private sealed record DamageStageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] DamageStage Stage, [property: JsonRequired] int Value, int? Multiplier);
+
+    public static ResourceKey ValidateDamageStage(byte[] bytes) => DamageStageKey(ReadDamageStage(bytes).Stage);
+
+    internal static NativeBattleDamageStages? ReadDamageStages(ResourceService resources)
+    {
+        DamageStageDocument? Read(DamageStage stage) => resources.ReadOptionalEncoded(DamageStageKey(stage)) is { } bytes ? ReadDamageStage(bytes, stage) : null;
+
+        int? magic = Read(DamageStage.MagicPowerShift)?.Value;
+        DamageStageDocument? shell = Read(DamageStage.ShellScale);
+        int? spirit = Read(DamageStage.Vit0SpiritShift)?.Value;
+        int? darkside = Read(DamageStage.DarksideMultiplier)?.Value;
+        DamageStageDocument? protect = Read(DamageStage.ProtectScale);
+        return magic is null && shell is null && spirit is null && darkside is null && protect is null
+            ? null : new(magic, ToScale(shell), spirit, darkside, ToScale(protect));
+
+        static BattleDamageShiftScale? ToScale(DamageStageDocument? stage) => stage is null ? null : new(stage.Value, stage.Multiplier!.Value);
+    }
+
+    private static ResourceKey DamageStageKey(DamageStage stage) => new($"tables/native-damage-stage/{stage.ToString().ToLowerInvariant()}");
+
+    private static DamageStageDocument ReadDamageStage(byte[] bytes, DamageStage? expected = null)
+    {
+        DamageStageDocument? document = JsonSerializer.Deserialize<DamageStageDocument>(bytes, Json);
+        if (document is not { SchemaVersion: 1 } || expected.HasValue && document.Stage != expected || document is not
+            ({ Stage: DamageStage.MagicPowerShift, Value: 7 or 8, Multiplier: null } or
+             { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 1, Multiplier: 1 } or { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 2, Multiplier: 1 or 2 or 3 } or
+             { Stage: DamageStage.Vit0SpiritShift, Value: >= 0 and <= 8, Multiplier: null } or
+             { Stage: DamageStage.DarksideMultiplier, Value: >= 1 and <= 4, Multiplier: null }))
+        {
+            throw new InvalidDataException("A damage stage document must select a supported native stage and valid integer operands.");
+        }
+        return document;
+    }
+
+    internal static IReadOnlyDictionary<byte, BattleActionFormula> Read(ResourceService resources)
+    {
+        return resources.ReadOptionalEncoded(Key) is { } bytes ? Read(bytes) : new Dictionary<byte, BattleActionFormula>();
+    }
+
+    public static byte[] ValidateDocument(byte[] bytes)
+    {
+        _ = Read(bytes);
+        return bytes;
+    }
+
+    internal static int? ReadPrimaryDamageLimit(ResourceService resources)
+    {
+        return resources.ReadOptionalEncoded(PrimaryDamageLimit) is { } bytes ? ReadPrimaryDamageLimit(bytes) : null;
+    }
+
+    public static byte[] ValidatePrimaryDamageLimit(byte[] bytes)
+    {
+        _ = ReadPrimaryDamageLimit(bytes);
+        return bytes;
+    }
+
+    private static int ReadPrimaryDamageLimit(byte[] bytes)
+    {
+        DamageLimitDocument? document = JsonSerializer.Deserialize<DamageLimitDocument>(bytes, Json);
+        if (document is not { SchemaVersion: 1, Maximum: >= 1 and <= 60_000 })
+        {
+            throw new InvalidDataException("A primary damage limit requires schema version 1 and a maximum between 1 and 60000.");
+        }
+        return document.Maximum;
+    }
+
+    private static IReadOnlyDictionary<byte, BattleActionFormula> Read(byte[] bytes)
+    {
+        Document? document = JsonSerializer.Deserialize<Document>(bytes, Json);
+        if (document is not { SchemaVersion: 1, Formulas.Length: > 0 and <= 219 })
+        {
+            throw new InvalidDataException("A battle action formula document requires schema version 1 and at least one unused attack type binding.");
+        }
+        Dictionary<byte, BattleActionFormula> result = [];
+        foreach (Entry entry in document.Formulas)
+        {
+            if (entry is null || entry.AttackType <= 36 || !result.TryAdd(entry.AttackType, new(entry.Damage, entry.Statuses)))
+            {
+                throw new InvalidDataException("Battle action formula bindings require distinct attack types in the range 37–255.");
+            }
+        }
+        return result;
+    }
+}

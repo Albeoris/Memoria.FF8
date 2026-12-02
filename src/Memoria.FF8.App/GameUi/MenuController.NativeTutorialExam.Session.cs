@@ -5,7 +5,7 @@ namespace Memoria.FF8.GameUi;
 
 public sealed partial class MenuController
 {
-    public void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, GameSession session)
+    public void ConnectNativeTutorialExam(NativeTutorialExamCatalog catalog, GameSession session, Func<NativeMenuRules>? readMenuRules = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         NativeTutorialExamProgress ReadProgress()
@@ -14,13 +14,13 @@ public sealed partial class MenuController
             int level = party is null ? 1 : NativeStatDefinitions.Level(party.Records[0].Experience, party.Definitions.Characters[0], party.MaximumCharacterLevel);
             NativeSeeDState? seeD = session.SeeD;
             int rank = seeD is { SalaryUiEnabled: true } ? seeD.RankPoints / 100 : -1;
-            return new NativeTutorialExamProgress(seeD?.TestLevel ?? 0, rank, level, party);
+            return new NativeTutorialExamProgress(seeD?.TestLevel ?? 0, rank, level, party) { TestLevelDivisor = (readMenuRules?.Invoke() ?? NativeMenuRules.Original).SeeDExamLevelDivisor };
         }
         void CommitProgress(NativeTutorialExamProgress before, NativeTutorialExamProgress after)
         {
             NativeSeeDState seeD = session.SeeD ?? throw new NotSupportedException("SeeD tests require persistent rank and test progress.");
             NativeTutorialExamProgress current = ReadProgress();
-            if (current.PassedTests != before.PassedTests || current.SeeDRank != before.SeeDRank || current.CharacterLevel != before.CharacterLevel)
+            if (current.PassedTests != before.PassedTests || current.SeeDRank != before.SeeDRank || current.CharacterLevel != before.CharacterLevel || current.TestLevelDivisor != before.TestLevelDivisor)
             {
                 throw new InvalidOperationException("SeeD test eligibility changed while answering the questions.");
             }

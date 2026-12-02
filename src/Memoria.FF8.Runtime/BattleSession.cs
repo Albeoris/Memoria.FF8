@@ -1276,6 +1276,11 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Invalid or unsupported battle action catalog.");
         }
+        if (source.NativePrimaryDamageLimit is < 1 or > 60_000)
+        {
+            throw new InvalidDataException("The selected primary damage limit must be between 1 and 60000.");
+        }
+        source.NativeDamageStages?.Validate();
     }
 
     private void RestoreValidated(BattleSnapshot snapshot, HostedBattleTerminal? preparedTerminal, NativeBattleTriggerReceipt? preparedRenzokukenTrigger)

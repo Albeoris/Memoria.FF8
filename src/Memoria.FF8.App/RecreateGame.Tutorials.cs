@@ -36,7 +36,7 @@ internal sealed partial class RecreateGame
             world ??= CreateWorld();
             world.BeginMenuTutorial(id);
         });
-        menu.ConnectNativeTutorialExam(connected.Catalogs.Exam, session);
+        menu.ConnectNativeTutorialExam(connected.Catalogs.Exam, session, () => resourceHost?.GameplayPolicy.MenuRules ?? NativeMenuRules.Original);
     }
 
     private bool UpdateNativeTutorialUi(TimeSpan elapsed, InputFrame input)

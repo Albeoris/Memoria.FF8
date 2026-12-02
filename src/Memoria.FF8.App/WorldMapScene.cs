@@ -16,6 +16,7 @@ internal sealed partial class WorldMapScene : IDisposable
     private GameSession session;
     private readonly WorldAssets assets;
     internal NativeSalaryTable? SelectedSalaryTable { get; set; }
+    internal Func<NativeMenuRules>? ResolveNativeMenuRules { get; set; }
     private readonly ResourceService? resources;
     private readonly IReadOnlyDictionary<int, int> replacements;
     private readonly byte storyByte;
@@ -601,7 +602,7 @@ internal sealed partial class WorldMapScene : IDisposable
                     //6519D0 still consumes the retained accepted magnitude when script12 skips the position query.
                     salary = salary.PrepareDrawPointAging(movementUnits).PrepareMovementProgress(movementUnits);
                 }
-                NativeSalaryResult? salaryResult = samplesMovementProgress ? GameSession.SampleWorldSalary(session.State, salary.SeeD, salary.Economy, movementUnits, SelectedSalaryTable) : null;
+                NativeSalaryResult? salaryResult = samplesMovementProgress ? GameSession.SampleWorldSalary(session.State, salary.SeeD, salary.Economy, movementUnits, SelectedSalaryTable, ResolveNativeMenuRules?.Invoke().SeeDRankPointCap ?? NativeMenuRules.OriginalSeeDRankPointCap) : null;
                 NativeSalaryEffects effects;
                 if (salaryResult?.Payment is not null)
                 {

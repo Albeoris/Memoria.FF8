@@ -85,13 +85,41 @@ public sealed partial class GameAssets : IDisposable
     {
         return new NativeShakeTables(ReadResource(new ResourceKey("tables/field-random")), ReadResource(new ResourceKey("tables/cosine")));
     }
+    public static ResourceKey JunctionFullStockKey { get; } = new("gameplay/junction-full-stock");
+    public static ResourceKey FieldMagicRequirementKey { get; } = new("gameplay/field-magic-requirement");
+
+    public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
+    {
+        return definitions with
+        {
+            JunctionFullStockAt = ReadJunctionFullStockThreshold(),
+            RequireFieldMagicForSpell = resources.ReadOptionalEncoded(FieldMagicRequirementKey) switch
+            {
+                null => false,
+                [1] => true,
+                _ => throw new InvalidDataException("The selected field Magic requirement is invalid.")
+            }
+        };
+    }
+
+    public int? ReadJunctionFullStockThreshold()
+    {
+        return resources.ReadOptionalEncoded(JunctionFullStockKey) switch
+        {
+            null => null,
+            [>= 1 and <= 100] and var bytes => bytes[0],
+            _ => throw new InvalidDataException("The selected junction full-stock threshold must be between 1 and 100.")
+        };
+    }
+
     public NativeCharacterVitals ReadNewGameCharacterVitals()
     {
         if (NativeRuntimeProfile is null)
         {
             throw UnsupportedRuntime("Native character initialization requires the proved installed executable.");
         }
-        return NativeCharacterInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"));
+        NativeCharacterVitals vitals = NativeCharacterInitialization.Read(Read("main", "init.out"), Read("main", "kernel.bin"));
+        return vitals with { Definitions = SelectStatPolicies(vitals.Definitions) };
     }
 
     public NativeBattleExperienceDefinition ReadNativeBattleExperienceDefinition()

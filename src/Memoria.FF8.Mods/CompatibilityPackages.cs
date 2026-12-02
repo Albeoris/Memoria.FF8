@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Platform;
 using Memoria.FF8.Runtime;
 using NuGet.Versioning;
@@ -35,7 +36,7 @@ internal sealed record CompatibilityMount(string Contract, string Path);
 
 internal sealed record CompatibilityDecode(string Contract, string Section);
 
-internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null);
+internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null);
 
 internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features);
 
@@ -59,6 +60,7 @@ internal static class CompatibilityPackages
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal)
     {
         NativeGameplayRules.Contract,
+        NativeMenuRuleMods.Contract,
         BattleDrawMods.Contract,
         ScanTextContract,
         TripleTriadDefinitionsContract,
@@ -68,7 +70,10 @@ internal static class CompatibilityPackages
         CommandSelectionContract,
         AngelWingContract,
         GuardianForceContract,
-        DrawPointMods.Contract
+        DrawPointMods.Contract,
+        NativeActionFormulaResources.Contract,
+        NativeActionFormulaResources.PrimaryDamageLimitContract,
+        NativeActionFormulaResources.DamageStagesContract
     };
 
     internal static bool TryParentRange(string? text, out string minimum, out string maximum)
@@ -173,6 +178,8 @@ internal static class CompatibilityPackages
             if (feature is null || !NativeModDescriptor.IsId(feature.Id) || !featureIds.Add(feature.Id)
                 || feature.RequiresAll is not { Count: > 0 } || feature.RequiresAll.Any(section => !sections.Contains(section))
                 || feature.RequiresAll.Distinct(StringComparer.Ordinal).Count() != feature.RequiresAll.Count
+                || feature.Covers is { } covers && (covers.Any(section => !feature.RequiresAll.Contains(section, StringComparer.Ordinal))
+                    || covers.Distinct(StringComparer.Ordinal).Count() != covers.Count)
                 || (feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 })
                 || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
@@ -208,7 +215,7 @@ internal static class CompatibilityPackages
 
     private static bool IsDecoderContract(string contract)
     {
-        return contract is DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract;
+        return contract is DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract;
     }
 
     internal static (string Path, byte[] Content) DecodeReviewed(string contract, JunctionHextSection source)
@@ -216,9 +223,39 @@ internal static class CompatibilityPackages
         return contract switch
         {
             DrawPointMods.Contract => DrawPointMods.DecodeReviewed(source),
+            NativeActionFormulaResources.Contract => DecodeReviewedActionFormula(source),
+            NativeActionFormulaResources.DamageStagesContract => DecodeReviewedDamageStage(source),
             ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract => NativeTableMods.DecodeReviewed(contract, source),
             _ => throw new InvalidDataException($"Unsupported compatibility decoder '{contract}'.")
         };
+    }
+
+    private static (string Path, byte[] Content) DecodeReviewedDamageStage(JunctionHextSection source)
+    {
+        if (!source.IsValid || source.DirectiveFingerprint is not null)
+        {
+            throw new InvalidDataException("The damage stage decoder requires a valid reviewed write section.");
+        }
+        (string filename, byte[] bytes) = source.WriteFingerprint switch
+        {
+            "db945f9e7ddb64f572c12c310ea40959a1120dbb34709804b61dddd33773be36" => ("darkside-multiplier.json", """{"schemaVersion":1,"stage":"DarksideMultiplier","value":2}"""u8.ToArray()),
+            "46b664bab59c5ba321f293526b23316fd5c5651e4a646c89777ff75185dbe508" => ("vit0-spirit.json", """{"schemaVersion":1,"stage":"Vit0SpiritShift","value":1}"""u8.ToArray()),
+            "77673c07a09e55940b286a0c002f7cc821f7c31bb0d73c35ebf4f99d2c221313" => ("magic-power.json", """{"schemaVersion":1,"stage":"MagicPowerShift","value":7}"""u8.ToArray()),
+            "1eb5371a400e3ced2336be8cac15f626a8496f43a95a4b4711ec43972f5fa26f" => ("shell-scale.json", """{"schemaVersion":1,"stage":"ShellScale","value":2,"multiplier":3}"""u8.ToArray()),
+            "29e1cbc1963f018ef79a4369423c5ab15c434e7ead2ff1e39abecbf3ed5e8f6e" => ("protect-scale.json", """{"schemaVersion":1,"stage":"ProtectScale","value":2,"multiplier":3}"""u8.ToArray()),
+            _ => throw new InvalidDataException("The selected executable section has no reviewed battle damage stage mapping.")
+        };
+        return (NativeActionFormulaResources.DamageStagesDirectory + filename, bytes);
+    }
+
+    private static (string Path, byte[] Content) DecodeReviewedActionFormula(JunctionHextSection source)
+    {
+        const string reviewed = "47300f3603631c442939d041c102976cedeba9e4a702b0c57fd6401e3f2a8d77";
+        if (!source.IsValid || source.DirectiveFingerprint is not null || source.WriteFingerprint != reviewed || source.Writes.Count != 6)
+        {
+            throw new InvalidDataException("The action formula decoder requires the complete reviewed magic damage and status removal contribution.");
+        }
+        return ("tables/action-formulas.json", """{"schemaVersion":1,"formulas":[{"attackType":37,"damage":"Magic","statuses":"Remove"}]}"""u8.ToArray());
     }
 
     private static void ReadTranslations(IReadOnlyDictionary<string, string>? values, string name)

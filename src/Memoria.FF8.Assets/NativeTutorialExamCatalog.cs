@@ -11,7 +11,15 @@ namespace Memoria.FF8.Assets;
 
 public sealed record NativeTutorialExamQuestion(int Index, byte CorrectAnswer, string Text, ImmutableArray<string> Options, ImmutableArray<byte> Bytes);
 public sealed record NativeTutorialExamLevel(int Level, ImmutableArray<NativeTutorialExamQuestion> Questions);
-public sealed record NativeTutorialExamProgress(int PassedTests, int SeeDRank, int CharacterLevel, NativeCharacterVitals? Party = null, IReadOnlyDictionary<int, long>? InformationNumbers = null);
+public sealed record NativeTutorialExamProgress(int PassedTests, int SeeDRank, int CharacterLevel, NativeCharacterVitals? Party = null, IReadOnlyDictionary<int, long>? InformationNumbers = null)
+{
+    public int TestLevelDivisor { get; init; } = 1;
+
+    public bool CanTakeTest(int level, bool review = false)
+    {
+        return level is >= 1 and <= 30 && (review ? level <= PassedTests : level == PassedTests + 1 && SeeDRank >= 0 && (SeeDRank == 31 || level <= CharacterLevel / TestLevelDivisor));
+    }
+}
 public sealed record NativeTutorialExamResult(int Score, bool Passed, int PromptIndex, NativeTutorialExamProgress Progress);
 public sealed record NativeTutorialInformationNode(int Id, ushort OriginId, ushort LeftId, ushort RightId, string Title, ImmutableArray<byte> Body)
 {
@@ -48,7 +56,7 @@ public sealed class NativeTutorialExamCatalog
         {
             throw new ArgumentException("The original SeeD test requires ten YES/NO answer indices.", nameof(answers));
         }
-        if (review ? level > progress.PassedTests : level != progress.PassedTests + 1 || (progress.SeeDRank != 31 && level > progress.CharacterLevel) || progress.SeeDRank < 0)
+        if (!progress.CanTakeTest(level, review))
         {
             throw new InvalidOperationException("The selected original SeeD test is not available at the current isolated progress.");
         }
@@ -164,7 +172,7 @@ public sealed class NativeTutorialExamCatalog
     public static void ValidateProgress(NativeTutorialExamProgress progress)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        if (progress.PassedTests is < 0 or > 30 || progress.SeeDRank is < -1 or > 31 || progress.CharacterLevel is < 1 or > GameplayLevelRules.HighestLevel)
+        if (progress.PassedTests is < 0 or > 30 || progress.SeeDRank is < -1 or > 31 || progress.CharacterLevel is < 1 or > GameplayLevelRules.HighestLevel || progress.TestLevelDivisor is < 1 or > 100)
         {
             throw new ArgumentException("Original SeeD test progress requires thirty levels, native rank and Squall's actual character level.", nameof(progress));
         }

@@ -64,12 +64,18 @@ public static class NativeTableMods
 
     private static string? Prescription(string path)
     {
+        if (path.StartsWith(NativeActionFormulaResources.DamageStagesDirectory, StringComparison.OrdinalIgnoreCase) && path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            return NativeActionFormulaResources.DamageStagesContract;
+        }
         return path.ToLowerInvariant() switch
         {
             "tables/scan-text.json" => CompatibilityPackages.ScanTextContract,
             "tables/triple-triad-definitions.json" => CompatibilityPackages.TripleTriadDefinitionsContract,
             "tables/triple-triad-text.json" => CompatibilityPackages.TripleTriadTextContract,
             "tables/seed-salary.json" => CompatibilityPackages.SeeDSalaryContract,
+            "tables/action-formulas.json" => NativeActionFormulaResources.Contract,
+            "tables/primary-damage-limit.json" => NativeActionFormulaResources.PrimaryDamageLimitContract,
             _ => null
         };
     }
@@ -216,7 +222,7 @@ public static class NativeTableMods
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria))
         {
             string? contract = file.CompatibilityContract ?? Prescription(file.RelativePath);
-            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract)
+            if (contract is not (CompatibilityPackages.ScanTextContract or CompatibilityPackages.TripleTriadDefinitionsContract or CompatibilityPackages.TripleTriadTextContract or CompatibilityPackages.SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.PrimaryDamageLimitContract or NativeActionFormulaResources.DamageStagesContract)
                 || !active.TryGetValue(file.PackageId, out ModPackage? package))
             {
                 continue;
@@ -240,7 +246,7 @@ public static class NativeTableMods
                 {
                     throw new InvalidDataException("The native table document exceeds its size limit.");
                 }
-                bool imported = file.CompatibilityDescriptor is not null && file.RelativePath.StartsWith(DecodedDirectory, StringComparison.Ordinal);
+                bool imported = file.CompatibilityDescriptor is not null && file.RelativePath.Contains("/" + DecodedDirectory, StringComparison.Ordinal);
                 (ResourceKey Key, byte[] Bytes)[] prepared = contract switch
                 {
                     CompatibilityPackages.ScanTextContract => [(NativeTableResources.ScanText, imported ? BuildScan(selected, JsonSerializer.Deserialize<ScanDocument>(input, Json))
@@ -249,6 +255,9 @@ public static class NativeTableMods
                         imported ? JsonSerializer.Deserialize<CardDocument>(input, Json) : ReadAuthoredCards(JsonSerializer.Deserialize<AuthoredCardValues>(input, Json))))],
                     CompatibilityPackages.TripleTriadTextContract => imported ? BuildCardText(selected, JsonSerializer.Deserialize<CardTextDocument>(input, Json))
                         : BuildAuthoredCardText(selected, JsonSerializer.Deserialize<AuthoredCardText>(input, Json)),
+                    NativeActionFormulaResources.Contract => [(NativeActionFormulaResources.Key, NativeActionFormulaResources.ValidateDocument(input))],
+                    NativeActionFormulaResources.PrimaryDamageLimitContract => [(NativeActionFormulaResources.PrimaryDamageLimit, NativeActionFormulaResources.ValidatePrimaryDamageLimit(input))],
+                    NativeActionFormulaResources.DamageStagesContract => [(NativeActionFormulaResources.ValidateDamageStage(input), input)],
                     _ => [(NativeTableResources.Salary, BuildSalary(selected, imported ? JsonSerializer.Deserialize<SalaryDocument>(input, Json)
                         : ReadAuthoredSalary(JsonSerializer.Deserialize<AuthoredSalary>(input, Json))))]
                 };

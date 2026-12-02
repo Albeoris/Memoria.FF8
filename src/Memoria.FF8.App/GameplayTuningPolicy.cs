@@ -21,6 +21,10 @@ internal sealed class GameplayTuningPolicy
     public ImmutableArray<CompelledCommandExclusion> CompelledCommandExclusions { get; private init; } = [];
     public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; private init; } = [];
     public BattleDrawPolicy? DrawPolicy { get; private init; }
+    public NativeMenuRules MenuRules { get; private init; } = NativeMenuRules.Original;
+    public int? JunctionFullStockAt { get; private init; }
+    public bool RequireFieldMagicForSpell { get; private init; }
+    public IReadOnlySet<string> BattleDrawPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public IReadOnlySet<string> PostActionHpCostPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
 
     public static GameplayTuningPolicy FromCatalog(ModCatalogSnapshot catalog, StatusMods? statusMods = null)
@@ -45,6 +49,10 @@ internal sealed class GameplayTuningPolicy
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, drawDiagnostics.Select(diagnostic => diagnostic.Message)));
         }
+        if (!NativeMenuRuleMods.TryPrepare(catalog, out NativeMenuRuleMods menu, out IReadOnlyList<ModDiagnostic> menuDiagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, menuDiagnostics.Select(diagnostic => diagnostic.Message)));
+        }
         GameplayTuningPolicy policy = new()
         {
             StatusStatModifiers = statusMods.Modifiers,
@@ -54,6 +62,10 @@ internal sealed class GameplayTuningPolicy
             CompelledCommandExclusions = commandSelectionMods.Exclusions,
             PostActionHpCosts = postActionHpCosts.Costs,
             DrawPolicy = draw.Policy,
+            MenuRules = menu.Rules,
+            JunctionFullStockAt = draw.JunctionFullStockAt,
+            RequireFieldMagicForSpell = draw.RequireFieldMagicForSpell,
+            BattleDrawPackageIds = draw.PackageIds,
             PostActionHpCostPackageIds = postActionHpCosts.PackageIds,
             ExtendedRosterEnabled = catalog.Packages.Any(package => package.IsBundled && package.Status == ModEffectiveStatus.Active && package.Id.Equals(ExtendedRosterPackageId, StringComparison.OrdinalIgnoreCase)),
             LevelBasedStatBonusesEnabled = catalog.Packages.Any(package => package.IsBundled && package.Status == ModEffectiveStatus.Active && package.Id.Equals(LevelBasedStatBonusesPackageId, StringComparison.OrdinalIgnoreCase))

@@ -300,6 +300,8 @@ internal sealed partial class GameWorld
             CompelledCommandExclusions = restoredDefinition?.CompelledCommandExclusions ?? GameplayPolicy.CompelledCommandExclusions,
             PostActionHpCosts = restoredDefinition?.PostActionHpCosts ?? GameplayPolicy.PostActionHpCosts,
             DrawPolicy = restoredDefinition is null ? GameplayPolicy.DrawPolicy : restoredDefinition.DrawPolicy,
+            NativePrimaryDamageLimit = restoredDefinition is null ? BattleResources.NativePrimaryDamageLimit : restoredDefinition.NativePrimaryDamageLimit,
+            NativeDamageStages = restoredDefinition is null ? BattleResources.NativeDamageStages : restoredDefinition.NativeDamageStages,
             ChocoboWorldMode = session.State.GameplayPreferences.ChocoboWorldMode,
             ChocoboRewards = session.State.ChocoboRewards,
             LimitOncePerTurn = session.State.GameplayPreferences.LimitOncePerTurn,

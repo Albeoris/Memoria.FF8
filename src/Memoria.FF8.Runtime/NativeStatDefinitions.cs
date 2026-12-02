@@ -46,6 +46,17 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<uint> CharacterStatusPassiveFlags { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? JunctionFullStockAt { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireFieldMagicForSpell { get; init; }
+
+    public int ProjectJunctionQuantity(int quantity)
+    {
+        return JunctionFullStockAt is int threshold && quantity >= threshold ? 100 : quantity;
+    }
+
     public uint EquippedStatusPassiveFlags(uint abilities)
     {
         uint result = 0;
@@ -66,6 +77,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     public void Validate()
     {
+        if (JunctionFullStockAt is < 1 or > 100)
+        {
+            throw new InvalidDataException("A junction full-stock threshold must be between 1 and 100.");
+        }
         if (!CharacterStatusPassiveFlags.IsDefault && CharacterStatusPassiveFlags.Length != 20)
         {
             throw new InvalidDataException("Character status abilities require all twenty kernel flag records.");
@@ -142,7 +157,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         {
             throw new NotSupportedException("Native HP junction requires its actual magic kernel definition.");
         }
-        int baseMaximum = hitPointBonus + curve.HitPointConstant + level * curve.HitPointLinear + quantity * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
+        int baseMaximum = hitPointBonus + curve.HitPointConstant + level * curve.HitPointLinear + ProjectJunctionQuantity(quantity) * MagicHitPoints[spell] - 10 * level * level / curve.HitPointDivisor;
         int percentage = 100;
         for (int slot = 0; slot < 4; slot++)
         {

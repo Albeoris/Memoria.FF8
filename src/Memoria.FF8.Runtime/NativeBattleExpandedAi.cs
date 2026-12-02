@@ -171,7 +171,7 @@ public static class NativeBattleExpandedAi
                             }
                             if (!ExpandedBattleActionRules.SupportsDrawnEnemyMagic(drawn))
                             {
-                                MarkUnsupportedService("drawn-magic-contract");
+                                MarkUnsupportedService($"drawn-magic-contract:{drawn.Command}/{drawn.ActionId}");
                             }
                         }
                         break;
@@ -303,18 +303,30 @@ public static class NativeBattleExpandedAi
     {
         if (action is { Command: 4, KernelSection: 7, TargetFlags: byte flags })
         {
-            // Enemy AI owns the target. The type-2 Aura item uses the normal zero-damage magic contact.
+            // Enemy AI owns the target. Type-2 items use the shared magic contact and native status banks.
             return (flags & 3) == 0 &&
-                action is { AttackType: 4 } or { AttackType: 2, Power: 0, Element: 0, HitCount: 1, Statuses0: 0, Statuses1: 1u << ((int)NativeStatusId.Aura - 16) } &&
-                ExpandedBattleActionRules.SupportsContacts(action);
+                ExpandedBattleActionRules.SupportsContacts(action) && (action.AttackType == 4 || SupportsMagicItem(action));
         }
         if (action.Command == 236)
         {
             //48D200/48FE20 share enemy records and formulas with command8. The special graphics route uses the authored placement.
             return action is { KernelSection: 3, TargetFlags: null } && ExpandedBattleActionRules.SupportsEnemyContacts(action);
         }
+        if (action is { Command: 2, KernelSection: 1, AttackType: 5 or 6, TargetFlags: 0x15, HitCount: 1, Statuses0: 1, Statuses1: 0 })
+        {
+            // The AI supplies its recipient. The shared revival formula can apply Death to a living Zombie.
+            return ExpandedBattleActionRules.SupportsContacts(action);
+        }
         return action.Command is 2 or 8 && ExpandedBattleActionRules.SupportsEnemyContacts(action) && action.AttackType is not (5 or 6) &&
             ((action.TargetFlags.GetValueOrDefault() & 3) == 0 || action is { Command: 2, ActionId: 16 } ||
              action is { Command: 8, AttackType: 0, Power: 0, Statuses0: 0, Statuses1: 0, AttackFlags: 3, HitCount: 1 } && (action.TargetFlags.GetValueOrDefault() & 3) == 1);
+    }
+
+    private static bool SupportsMagicItem(BattleNativeAction action)
+    {
+        const uint supportedBattleStatuses = 0x3FFFu | 1u << ((int)NativeStatusId.Vit0 - 16);
+        return action is { AttackType: 2, HitCount: 1 } && (action.Statuses0 & ~0x7Fu) == 0 &&
+            (action.Statuses1 & ~supportedBattleStatuses) == 0 &&
+            (action.Power > 0 || action.Element == 0 && (action.Statuses0 != 0 || action.Statuses1 != 0));
     }
 }

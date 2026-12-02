@@ -26,3 +26,24 @@ The supported automatic startup rules are `SkipPublisherMovie`, `SkipSquareLogo`
 The first active package in catalog precedence owns each field. A complete Rare Item table has one owner. These effective values are layered over the player's independent gameplay settings and release those settings when the owning rule is disabled. Save-owned stock, rewards and progress retain their existing formats.
 
 The engine's bundled compatibility manifest translates earlier reviewed Junction packages into these same native contributions. The recognized groups contain the complete reviewed sections and directive context, so imported options retain their existing scope. Reviewed denials remain visible under the imported package.
+
+## Battle Draw, spell choice and junction strength
+
+A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and include one or more rules. The first active package in catalog precedence owns each rule independently.
+
+| Rule | Values and scope |
+|---|---|
+| `quantity` | `numerator` 1–16 and `divisor` 1–256 scale the signed native battle Draw input, truncating toward zero. `maximum` is 1–100. `subtractSlotResistance` selects whether to subtract the enemy slot's resistance after division. The selected spell's Draw resistance still applies. An optional `assignedGuardianForce` (0–15) adds `assignedGuardianForceBonus` (−100 to 100) to the input when that GF is assigned. |
+| `cast` | The Draw Cast scale factor is the consumed random byte AND `randomMask` (0–255), plus `randomBias` (0–255). Apply that factor to signed damage or healing and divide by `divisor` (1–256). |
+| `junctionFullStockAt` | A threshold from 1–100. Junction stats read the full-strength projection at or above this threshold. Actual stock is retained. |
+| `requireBattleMagicForSpell` | Require the caster's nonzero battle Magic to meet the stocked spell's kernel Draw resistance. |
+| `requireFieldMagicForSpell` | Require the field caster's projected Magic to meet the stocked spell's kernel Draw resistance. |
+| `stockPreservingPassiveMask` | Select one bit of the native 24-bit character ability flag set. An equipped matching passive preserves the character's spell stock when casting in battle or receiving an enemy Draw debit. Optional per-battle Magic tickets still apply. |
+
+```json
+{
+  "schemaVersion": 1,
+  "quantity": { "numerator": 1, "divisor": 4, "maximum": 16, "subtractSlotResistance": true },
+  "junctionFullStockAt": 95
+}
+```

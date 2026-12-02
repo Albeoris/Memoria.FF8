@@ -48,6 +48,58 @@ public sealed class NativeChocoboWorldReaderTests
         }
     }
 
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void Native_boko_return_preserves_the_source_and_the_saved_receipt_blocks_replay(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets assets = new(directory!);
+        NativeChocoboWorldTransferTable table = assets.ReadNativeChocoboWorldTransferTable();
+        NativePocketStationState pocket = assets.ReadNewGamePocketStation();
+        byte[] image = PcImage();
+        image[2] |= 4;
+        image[2 + 0x14] = 2;
+        byte[] raw = pocket.Raw.ToArray();
+        raw[0] = 3;
+        image.AsSpan(2 + 0x28, sizeof(uint)).CopyTo(raw.AsSpan(0x28));
+        var fixture = Directory.CreateTempSubdirectory("ff8-chocobo-return-");
+        try
+        {
+            string source = Path.Combine(fixture.FullName, "chocobo.ff8");
+            string continuation = Path.Combine(fixture.FullName, "after-import.json");
+            File.WriteAllBytes(source, image);
+            NativeMenuRandomState random = NativeMenuRandomState.FromColdProcess();
+            GameSession session = new(new GameState
+            {
+                GameplayPreferences = new() { ChocoboWorldMode = ChocoboWorldMode.NativeImport },
+                MenuRandom = random,
+                PocketStation = pocket with { Raw = raw.ToImmutableArray() },
+                Economy = assets.ReadNewGameEconomy()
+            });
+            NativeChocoboWorldImport import = NativeChocoboWorldReader.Read(File.ReadAllBytes(source));
+            ChocoboImportPreview preview = session.PreviewChocoboWorldImport(import, table);
+            Assert.True(preview.CanImport, preview.Message);
+            session.CommitChocoboWorldImport(preview, NativeChocoboWorldReader.Read(File.ReadAllBytes(source)).ContentSha256);
+            Assert.Equal(image, File.ReadAllBytes(source));
+            Assert.Equal(0, session.State.PocketStation!.Flags & 2);
+            Assert.Equal(1, session.State.Economy!.Items.Single(item => item.ItemId == 65).Count);
+            Assert.Equal(random.Advance(2), session.State.MenuRandom);
+            session.Save(continuation, compact: true);
+            GameSession restored = new(GameSession.Load(continuation));
+            ChocoboImportPreview repeated = restored.PreviewChocoboWorldImport(NativeChocoboWorldReader.Read(File.ReadAllBytes(source)), table);
+            Assert.False(repeated.CanImport);
+            Assert.Empty(repeated.Items);
+            Assert.True(ChocoboWorldTransfers.SameOwners(session.State, restored.State));
+            Assert.Equal(image, File.ReadAllBytes(source));
+        }
+        finally
+        {
+            fixture.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public void Pc_decodes_packed_decimal_and_preserves_unknown_world_bytes()
     {

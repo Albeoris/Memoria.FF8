@@ -44,7 +44,8 @@ public sealed partial record NativeCharacterVitals
             int mask = 0;
             foreach (MagicCastReservation reservation in group)
             {
-                if ((mask & reservation.TicketMask) != 0 || MagicSystem.UnlimitedMagic && reservation.TicketMask != 0 || MagicSystem.InfiniteMagic && !MagicSystem.UnlimitedMagic && System.Numerics.BitOperations.PopCount((uint)reservation.TicketMask) != reservation.Count - reservation.CommittedCount || (reservation.BankId == -1) != MagicSystem.SharedMagicStock || MagicSystem.CommittedActionIds.Contains(reservation.ActionId, StringComparer.Ordinal))
+                if ((mask & reservation.TicketMask) != 0 || MagicSystem.UnlimitedMagic && reservation.TicketMask != 0 || MagicSystem.InfiniteMagic && !MagicSystem.UnlimitedMagic && System.Numerics.BitOperations.PopCount((uint)reservation.TicketMask) != reservation.Count - reservation.CommittedCount || (reservation.BankId == -1) != MagicSystem.SharedMagicStock || MagicSystem.CommittedActionIds.Contains(reservation.ActionId, StringComparer.Ordinal)
+                    || reservation.PreservesStock && (reservation.Context != MagicCastContext.Battle || MagicSystem.InfiniteMagic || MagicSystem.UnlimitedMagic || reservation.TicketMask != 0))
                 {
                     throw new InvalidDataException("Saved magic reservations overlap or contradict their active storage rules.");
                 }

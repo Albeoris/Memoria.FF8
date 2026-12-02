@@ -1,3 +1,6 @@
+using System.Collections.Immutable;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
+
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleAiDrawTests
@@ -73,17 +76,18 @@ public sealed class NativeBattleAiDrawTests
         NativeMagicStock[] slots = Enumerable.Repeat(new NativeMagicStock(0, 0), 32).ToArray();
         slots[5] = new(2, 3);
         slots[10] = new(1, 9);
-        BattleSession battle = Create([4, 201, 3, 1, 6, 4, 200, opcode, 42, 0], slots);
+        BattleSession battle = Create([4, 201, 3, 1, 6, 4, 200, opcode, 42, 0], slots, interpretDetached: true);
 
         BattleSnapshot snapshot = battle.Capture();
         BattleAttackCommand cast = snapshot.QueuedActions.Last();
-        Assert.Equal((ushort)1, NativeBattleTargetRequestAdapter.ProjectOriginalWord(cast.TargetRequest, _ => null));
+        BattleTargetSelection.Explicit targets = Assert.IsType<BattleTargetSelection.Explicit>(cast.TargetRequest.Selection);
+        Assert.Equal(new BattlePartyActorReference("party"), Assert.Single(targets.Actors));
         Assert.Equal(2, cast.ActionId);
         Assert.Equal((byte)11, cast.NativeSequence);
         Assert.Equal(expected, Assert.Single(battle.Events, entry => entry.Kind == "NativeText").Message);
         Assert.Equal((byte)2, snapshot.Combatants.Single(actor => actor.Id == "enemy").NativeParticipant!.DrawnSpell);
         Assert.Equal(slots, snapshot.Combatants.Single(actor => actor.Id == "party").NativeMagicInventory);
-        Assert.Equal(slots, BattleSession.Restore(snapshot).Capture().Combatants.Single(actor => actor.Id == "party").NativeMagicInventory);
+        Assert.Equal(slots, DetachedExpandedAiFixture.Restore(snapshot).Capture().Combatants.Single(actor => actor.Id == "party").NativeMagicInventory);
     }
 
     [Fact]
@@ -99,7 +103,7 @@ public sealed class NativeBattleAiDrawTests
         Assert.Equal(new NativeMagicStock(1, 1), battle.Capture().Combatants.Single(actor => actor.Id == "party").NativeMagicInventory![5]);
         for (int frame = 0; frame < 1200 && !(battle.Events.Any(item => item.Kind == "EffectContact")); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
 
         NativeMagicStock[] current = battle.Capture().Combatants.Single(actor => actor.Id == "party").NativeMagicInventory!;
@@ -126,12 +130,15 @@ public sealed class NativeBattleAiDrawTests
     [InlineData(46, 3, false, false)]
     [InlineData(41, 1, true, false)]
     [InlineData(46, 3, false, true)]
-    public void ExpandedDrawDebitsTheFirstActualContactAndUsesPreviousQueuedRecipient(byte opcode, int removed, bool miss, bool group)
+    [InlineData(46, 0, false, false, 9)]
+    [InlineData(46, 3, false, false, 10)]
+    public void ExpandedDrawDebitsTheFirstActualContactAndUsesPreviousQueuedRecipient(byte opcode, int removed, bool miss, bool group, int protectedActor = -1)
     {
         BattleNativeAction attack = Spell(1) with
         {
             Command = 8, ActionId = 194, KernelSection = 3, KernelIndex = 194, Name = "No damage",
-            AttackType = (byte)(miss ? 1 : 0), AttackFlags = (byte)(miss ? 0 : 3), Hit = (byte)(miss ? 0 : 255), TargetFlags = null, MagicId = 37
+            AttackType = (byte)(miss ? 1 : 0), AttackFlags = (byte)(miss ? 0 : 3), Hit = (byte)(miss ? 0 : 255), TargetFlags = null, MagicId = 37,
+            RawRecord = [.. new byte[20]]
         };
         NativeBattleAiAbility[] abilities = Enumerable.Repeat(new NativeBattleAiAbility(8, 12, 194), 48).ToArray();
         // Queue a hit on a different ally before selecting the stocked source. Only the second target
@@ -146,7 +153,8 @@ public sealed class NativeBattleAiDrawTests
         BattleCombatantDefinition[] allies = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
         {
             Id = $"ally-{index}", Name = $"Ally {index}", IsPlayer = true, ModelId = index, Speed = 1,
-            NativeMagicInventory = BattleCombatant.ExpandMagicStocks(index switch { 0 or 9 => [new BattleStock(1, 5)], 10 => [new BattleStock(1, 3)], _ => [] })
+            NativeMagicInventory = BattleCombatant.ExpandMagicStocks(index switch { 0 or 9 => [new BattleStock(1, 5)], 10 => [new BattleStock(1, 3)], _ => [] }),
+            NativePlayerStatRules = protectedActor == index ? StockProtectionStats(index) : null
         }).ToArray();
         BattleCombatantDefinition[] enemies = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
         {
@@ -157,45 +165,50 @@ public sealed class NativeBattleAiDrawTests
         {
             Combatants = [.. allies, .. enemies],
             NativeActions = [Spell(1), attack],
+            DrawPolicy = protectedActor < 0 ? null : new() { StockPreservingPassiveMask = 0x10 },
             NativeSeed = 0,
             NativeGlobalMessages = messages,
             NativeMessageSpeed = 0
         }, BattleAtbMode.Normal);
-        DetachedExpandedAiFixture.DispatchLeadingInitializers(battle);
-        DetachedExpandedAiFixture.AdvanceTo(battle, () => battle.ActiveAction is { ActorId: "enemy-10", NativeAiCallbackStage: 1 }, "The enemy Draw turn must start its first admitted invocation.");
+        DetachedExpandedAiFixture.InterpretLeadingInitializers(battle);
+        DetachedExpandedAiFixture.InterpretScalarCallback(battle, "enemy-10", 1);
         BattleSnapshot pending = battle.Capture();
-        Assert.Equal(new BattlePendingEnemyDraw("enemy-10", 1, (byte)removed), pending.PendingEnemyDraw);
+        Assert.Equal(new BattlePendingEnemyDraw("enemy-10", 1, opcode == 41 ? (byte)1 : (byte)3), pending.PendingEnemyDraw);
         string firstRecipient = group ? "ally-0" : "ally-9";
-        Assert.Equal(group ? "enemy-10" : firstRecipient, pending.ActiveAction?.TargetId);
-        if (group)
-        {
-            BattleTargetSelection.SideGroup side = Assert.IsType<BattleTargetSelection.SideGroup>(pending.ActiveAction!.TargetRequest.Selection);
-            Assert.Equal(BattleTargetSide.Allies, side.Side);
-        }
         BattlePreviousTarget.Actor previous = Assert.IsType<BattlePreviousTarget.Actor>(Assert.Single(pending.Combatants, actor => actor.Id == "enemy-10").NativeParticipant!.PreviousTarget);
         Assert.Equal(new BattlePartyActorReference("ally-10"), previous.Reference);
-        Assert.Equal("ally-10", Assert.Single(pending.QueuedActions).TargetId);
-        BattleSession restored = BattleSession.Restore(pending);
-
-        string[] expectedContacts = group ? [.. allies.Select(ally => ally.Id), "ally-10"] : ["ally-9", "ally-10"];
-        for (int frame = 0; frame < 160 && restored.Events.Count(entry => entry.Kind == "EffectContact") < expectedContacts.Length; frame++)
+        Assert.Equal("ally-10", pending.QueuedActions[1].TargetId);
+        BattleSession restored = DetachedExpandedAiFixture.Restore(pending);
+        var (prepared, invocation) = DetachedExpandedAiFixture.PrepareQueuedInvocation(restored);
+        Assert.Equal(group ? "enemy-10" : firstRecipient, invocation.Command.TargetId);
+        if (group)
         {
-            restored.Tick();
+            BattleTargetSelection.SideGroup side = Assert.IsType<BattleTargetSelection.SideGroup>(invocation.Command.TargetRequest.Selection);
+            Assert.Equal(BattleTargetSide.Allies, side.Side);
         }
-
-        BattleEvent debit = Assert.Single(restored.Events, entry => entry.Kind == "EnemyDrawStock");
-        Assert.Equal(firstRecipient, debit.TargetId);
-        Assert.Equal(removed, debit.Amount);
-        BattleEvent[] contacts = restored.Events.Where(entry => entry.Kind == "EffectContact").ToArray();
-        Assert.Equal(expectedContacts, contacts.Select(entry => entry.TargetId));
+        string[] expectedContacts = group ? allies.Select(ally => ally.Id).ToArray() : ["ally-9"];
+        Assert.Equal(expectedContacts, invocation.Contacts.Select(entry => entry.RecipientId));
         if (miss)
         {
-            Assert.Contains(restored.Events, entry => entry.Kind == "Miss" && entry.TargetId == firstRecipient);
+            Assert.Contains(prepared.Events, entry => entry.Kind == "Miss" && entry.TargetId == firstRecipient);
         }
-        Assert.Equal(contacts[0].Frame, debit.Frame);
-        Assert.Equal(5 - removed, Assert.Single(restored.Combatants.Single(actor => actor.Id == firstRecipient).MagicStocks).Count);
-        Assert.Equal(3, Assert.Single(restored.Combatants.Single(actor => actor.Id == "ally-10").MagicStocks).Count);
-        Assert.Null(restored.Capture().PendingEnemyDraw);
+        object?[] debit = [invocation.Contacts[0].RecipientId, invocation.EnemyDraw];
+        DetachedExpandedAiFixture.InvokeBattle(prepared, "CommitExpandedEnemyDraw", debit);
+        BattleEvent result = Assert.Single(prepared.Events, entry => entry.Kind == "EnemyDrawStock");
+        Assert.Equal(firstRecipient, result.TargetId);
+        Assert.Equal(removed, result.Amount);
+        Assert.Equal(5 - removed, Assert.Single(prepared.Combatants.Single(actor => actor.Id == firstRecipient).MagicStocks).Count);
+        Assert.Equal(3, Assert.Single(prepared.Combatants.Single(actor => actor.Id == "ally-10").MagicStocks).Count);
+        Assert.Null(debit[1]);
+    }
+
+    private static BattleNativePlayerStatRules StockProtectionStats(int character)
+    {
+        return new(character, 1, [.. new byte[36]], [.. new byte[12]], [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[60]), 57)],
+            [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[8]), 19)], [.. new byte[20]], 0, MagicSystemFixture.Create().Definitions)
+        {
+            NativeStatusPassiveFlags = 0x10
+        };
     }
 
     [Theory]
@@ -285,10 +298,10 @@ public sealed class NativeBattleAiDrawTests
         List<string> blockers = [];
 
         Assert.Equal(ExpandedAiAdmission.RequiresUnsupportedService, NativeBattleExpandedAi.Evaluate(ai, [unsupported], 0, blockers));
-        Assert.Equal("drawn-magic-contract", Assert.Single(blockers));
+        Assert.Equal("drawn-magic-contract:2/1", Assert.Single(blockers));
     }
 
-    private static BattleSession Create(byte[] initial, NativeMagicStock[] slots)
+    private static BattleSession Create(byte[] initial, NativeMagicStock[] slots, bool interpretDetached = false)
     {
         NativeBattleAiDefinition ai = new([initial, [0], [0], [0], [0]], Enumerable.Repeat(new NativeBattleAiAbility(0, 0, 0), 48).ToArray(), 0, []);
         string?[] messages = new string?[119];
@@ -298,7 +311,7 @@ public sealed class NativeBattleAiDrawTests
         messages[117] = "stocked";
         messages[118] = " stock";
         BattleNativeAction[] spells = [Spell(1), Spell(2)];
-        BattleSession battle = new(new BattleDefinition
+        BattleDefinition definition = new()
         {
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
@@ -312,8 +325,15 @@ public sealed class NativeBattleAiDrawTests
                 new() { Id = "party", Name = "Party", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, NativeMagicInventory = slots, Abilities = [BattleAbility.Attack, BattleAbility.Magic] },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 1, NativeAi = ai }
             ]
-        }, BattleAtbMode.Normal);
-        battle.Tick();
+        };
+        if (interpretDetached)
+        {
+            BattleSession detached = new(definition, BattleAtbMode.Normal);
+            DetachedExpandedAiFixture.InterpretLeadingInitializers(detached);
+            return detached;
+        }
+        BattleSession battle = CreateHosted(definition, BattleAtbMode.Normal);
+        StepHosted(battle);
         return battle;
     }
 

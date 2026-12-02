@@ -68,7 +68,7 @@ public sealed partial class GameAssets
         {
             byte[] kernel = resources.Read(new ResourceKey("main/kernel.bin"));
             definitions = BattleKernelReader.Weapons(kernel, resources.Source.Language).Where(definition => definition.CharacterId == character && character != 7).ToArray();
-            nativeActions = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language).NativeActions;
+            nativeActions = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources)).NativeActions;
         }
         catch (Exception exception) when (CatalogError(exception))
         {

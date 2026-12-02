@@ -5,22 +5,29 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Platform;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
-public sealed class JunctionSelectedResourceInstalledTests
+public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay);
-    private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, string? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion);
+    private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
+    private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
+    private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus);
+    private sealed record WorldDepartureFixture(string Source, int WaitFrames);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void InstalledArchiveAccountsForSelectedResources(int difficulty)
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    public void InstalledArchiveAccountsForSelectedResources(int difficulty, bool remastered)
     {
         string? fixturePath = Environment.GetEnvironmentVariable("MEMORIA_FF8_TEST_FIXTURE_CATALOG");
         Assert.SkipUnless(File.Exists(fixturePath), "Configure the optional fixture catalog.");
@@ -30,7 +37,10 @@ public sealed class JunctionSelectedResourceInstalledTests
         ArchiveFixture fixture = JsonSerializer.Deserialize<ArchiveFixture>(File.ReadAllText(configuration)) ?? throw new InvalidDataException("Fixture must describe an archive and its expected selected-resource outcome.");
         string archive = Path.GetFullPath(fixture.Archive, Path.GetDirectoryName(configuration)!);
         Assert.SkipUnless(File.Exists(archive), "The optional Junction resource archive is unavailable.");
-        using IsolatedFieldGame game = new();
+        string fixtureDirectory = Path.GetDirectoryName(configuration)!;
+        using IsolatedFieldGame? game = remastered ? null : new();
+        string? gameDirectory = game?.GameDirectory ?? Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_GAME_DIR");
+        Assert.SkipUnless(Directory.Exists(gameDirectory) && (!remastered || fixture.Companion is not null), "Configure the installed edition and its verified compatibility fixture.");
         string temporary = Directory.CreateTempSubdirectory("ff8-junction-resource-").FullName;
         try
         {
@@ -38,7 +48,21 @@ public sealed class JunctionSelectedResourceInstalledTests
             string path = Path.Combine(Directory.CreateDirectory(Path.Combine(mods, "Junction")).FullName, "selected.iroj");
             File.Copy(archive, path);
             File.WriteAllText(path + ".ini", $"enabled = 1\noption.Difficulty = {difficulty}\n");
-            using GameResourceHost host = new(game.GameDirectory, watch: false, modsDirectory: mods);
+            string? compatibilityCatalog = null;
+            if (fixture.Companion is { } companion)
+            {
+                string source = Path.Combine(Path.GetFullPath(companion.Mods, fixtureDirectory), "Compatibility");
+                foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                {
+                    string destination = Path.Combine(mods, "Compatibility", Path.GetRelativePath(source, file));
+                    Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                    File.Copy(file, destination);
+                }
+                compatibilityCatalog = Path.GetFullPath(companion.Catalog, fixtureDirectory);
+            }
+            ModDirectories modLocations = new(mods, [], mods, mods);
+            using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: temporary, watch: false, modLocations: modLocations, compatibilityCatalogDirectory: compatibilityCatalog);
+            Assert.Equal(remastered ? GameDataEdition.Remastered : GameDataEdition.Classic, host.Resources.Source.Edition);
             const string packageId = "Junction/selected.iroj";
             JunctionModPackage selected = JunctionModImporter.Open(archive, new Dictionary<string, int> { ["Difficulty"] = difficulty });
             Assert.Equal(difficulty, selected.Manifest.Options["Difficulty"]);
@@ -65,9 +89,15 @@ public sealed class JunctionSelectedResourceInstalledTests
             }
             ModPackage package = Assert.Single(host.Mods.Catalog.Packages, candidate => candidate.Id == packageId);
             Assert.True(package.Status == ModEffectiveStatus.Active, string.Join(Environment.NewLine, host.Mods.Diagnostics.Select(item => $"{item.Code} {item.PackageId} {item.RelativePath} {item.Message}")));
+            if (fixture.Companion is { } requested)
+            {
+                var features = package.Compatibility!.Features;
+                Assert.True(requested.RequiredFeatures.Order().SequenceEqual(features.Where(feature => feature.EffectiveEnabled).Select(feature => feature.Id).Order()),
+                    string.Join(Environment.NewLine, features.Select(feature => $"{feature.Id}: {feature.EffectiveEnabled}, {feature.UnavailableReason}")));
+            }
             Assert.Equal(difficulty, package.JunctionMetadata?.Options["Difficulty"]);
-            using GameAssets assets = new(game.GameDirectory, resources: host.Resources);
-            using GameAssets baseGame = new(game.GameDirectory);
+            using GameAssets assets = new(gameDirectory!, resources: host.Resources);
+            using GameAssets baseGame = new(gameDirectory!);
             Dictionary<ResourceKey, ResourceContent> publishedResources = host.Resources.CaptureEncodedResources().ToDictionary(item => item.Key, item => item.Content);
             List<string> failures = [];
             foreach (var item in mounted)
@@ -107,6 +137,7 @@ public sealed class JunctionSelectedResourceInstalledTests
                 }
             }
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, host.Mods.Diagnostics.Where(item => item.Code == "Junction.InvalidFieldResource").Select(item => item.Message).Distinct().Concat(failures)));
+            output.WriteLine($"{host.Resources.Source.Edition} profile {difficulty} accounted for {selected.Files.Count} archive members and verified {mounted.Length - fieldFailures.Length - archiveOnly.Length} runtime resource winners.");
             _ = assets.ReadNativeShopDefinitions();
             _ = assets.ReadNativeWeaponShopDefinitions();
             _ = assets.ReadNativeChocoboWorldTransferTable();
@@ -114,9 +145,20 @@ public sealed class JunctionSelectedResourceInstalledTests
             LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
             Assert.Equal(6, menu.MagicSortChoices().Count);
             Assert.Equal(Hash(host.Resources.Read(new("main/init.out"))), assets.ReadNewGameCharacterVitals().InitOutSha256);
-            using BattleAssets battle = new(game.GameDirectory, host.Resources);
+            using BattleAssets battle = new(gameDirectory!, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("battle/scene.out"))), battle.EncounterSourceHash);
-            using WorldAssets world = new(game.GameDirectory, host.Resources);
+            if (fixture.Companion is { } expected)
+            {
+                Assert.Equal(expected.PrimaryDamageLimit, battle.NativePrimaryDamageLimit);
+                Assert.Equal(expected.DamageStages, battle.NativeDamageStages);
+                if (expected.ActionFormula is { } formula)
+                {
+                    BattleNativeAction selectedAction = Assert.Single(battle.NativeActions, action => action.Command == formula.Command && action.ActionId == formula.Id);
+                    Assert.Equal(formula.AttackType, selectedAction.AttackType);
+                    Assert.Equal(formula.Formula, selectedAction.Formula);
+                }
+            }
+            using WorldAssets world = new(gameDirectory!, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("world/wmsetus.obj"))), world.AllocationProgramSha256);
             if (fixture.Gameplay is { } gameplay)
             {
@@ -125,7 +167,7 @@ public sealed class JunctionSelectedResourceInstalledTests
                 {
                     try
                     {
-                        AssertSelectedWorldDeparture(assets, world, Path.GetFullPath(departure, Path.GetDirectoryName(configuration)!), temporary);
+                        AssertSelectedWorldDeparture(assets, baseGame, world, Path.GetFullPath(departure.Source, fixtureDirectory), departure.WaitFrames, temporary);
                     }
                     catch (Exception exception)
                     {
@@ -134,7 +176,7 @@ public sealed class JunctionSelectedResourceInstalledTests
                 }
                 try
                 {
-                    AssertGameplayConsumers(assets, menu, world, battle, gameplay, difficulty, temporary);
+                    AssertGameplayConsumers(assets, menu, world, battle, gameplay, difficulty, temporary, host.GameplayPolicy);
                 }
                 catch (Exception exception)
                 {
@@ -149,7 +191,7 @@ public sealed class JunctionSelectedResourceInstalledTests
         }
     }
 
-    private static void AssertGameplayConsumers(GameAssets assets, LiveMenuCatalog menu, WorldAssets worldAssets, BattleAssets battleAssets, GameplayFixture fixture, int difficulty, string temporary)
+    private void AssertGameplayConsumers(GameAssets assets, LiveMenuCatalog menu, WorldAssets worldAssets, BattleAssets battleAssets, GameplayFixture fixture, int difficulty, string temporary, GameplayTuningPolicy policy)
     {
         WorldEncounterFixture area = fixture.Area;
         ushort[] formations = area.GroundTypes.SelectMany(ground => Assert.IsType<NativeWorldEncounterDefinition>(worldAssets.ReadRandomEncounterDefinition(area.X, area.RawZ, checked((byte)ground), 1)).Formations).Distinct().Order().ToArray();
@@ -159,7 +201,7 @@ public sealed class JunctionSelectedResourceInstalledTests
 
         GameSession session = GameWorld.CreateColdProcess(assets);
         session.StartNewGame();
-        using GameWorld game = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets);
+        using GameWorld game = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, readGameplayPolicy: () => policy);
         Assert.True(game.EnsureField());
         FieldAssets field = Assert.IsType<FieldAssets>(game.Field);
         NativeCharacterVitals vitals = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
@@ -173,7 +215,7 @@ public sealed class JunctionSelectedResourceInstalledTests
         string save = Path.Combine(temporary, "field.json");
         session.Save(save);
         GameSession resumed = new(GameSession.Load(save));
-        using GameWorld resumedGame = new(resumed, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets);
+        using GameWorld resumedGame = new(resumed, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, readGameplayPolicy: () => policy);
         Assert.True(resumedGame.EnsureField());
         Assert.Equal(field.Id, resumedGame.Field!.Id);
         Assert.Equal(vitals.GetMagicInventory(row), resumed.State.CharacterVitals!.GetMagicInventory(row));
@@ -212,11 +254,13 @@ public sealed class JunctionSelectedResourceInstalledTests
                         {
                             other.Atb = other == enemy ? BattleSession.AtbMaximum : 0;
                         }
-                        for (int callback = 0; callback < 600 && !HasEnemyTurn(turn, enemy.Id); callback++)
+                        bool completedTurn = false;
+                        turn.DiagnosticCounterCallbackObserved += receipt => completedTurn |= receipt.Actor.Id == enemy.Id && receipt.AiStage == 1 && receipt.Phase == BattleDiagnosticCounterCallbackPhase.AiExited;
+                        for (int callback = 0; callback < 600 && !completedTurn; callback++)
                         {
                             turn.Tick();
                         }
-                        Assert.True(HasEnemyTurn(turn, enemy.Id), "No enemy turn began within 600 callbacks.");
+                        Assert.True(completedTurn, "No enemy turn callback completed within 600 callbacks.");
                         BattleSession continued = turn.ForkForContinuation();
                         turn.Tick();
                         continued.Tick();
@@ -237,25 +281,28 @@ public sealed class JunctionSelectedResourceInstalledTests
                 failures.Add($"Formation {formation}: {exception.Message}");
             }
         }
-        Assert.True(failures.Count == 0, $"Profile {difficulty}. Native-ready {ready}/{encounters.Length}. Initialized enemies [{string.Join(", ", loaded.Order())}]. Executed turns [{string.Join(", ", played.Order())}].{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+        string coverage = $"{assets.Resources.Source.Edition} profile {difficulty}. Native-ready {ready}/{encounters.Length}. Initialized enemies [{string.Join(", ", loaded.Order())}]. Executed turns [{string.Join(", ", played.Order())}].";
+        output.WriteLine(coverage);
+        Assert.True(failures.Count == 0, $"{coverage}{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
 
-        static bool HasEnemyTurn(BattleSession battle, string enemy)
-        {
-            return battle.ActiveAction?.ExpandedAiCallback is { Stage: 1 } active && active.Actor.ActorId == enemy || battle.QueuedActions.Any(action => action.ExpandedAiCallback is { Stage: 1 } queued && queued.Actor.ActorId == enemy);
-        }
     }
 
-    private static void AssertSelectedWorldDeparture(GameAssets assets, WorldAssets selectedWorld, string departure, string temporary)
+    private static void AssertSelectedWorldDeparture(GameAssets assets, GameAssets original, WorldAssets selectedWorld, string departure, int waitFrames, string temporary)
     {
-        GameSession departing = new(GameSession.Load(departure));
+        GameState originalState = GameSession.Load(departure);
+        GameState compatible = NativeCharacterInitialization.RestoreMissingStatusPassiveFlags(originalState, original.ReadNewGameCharacterVitals());
+        string migratedDeparture = Path.Combine(temporary, "world-departure-with-status-flags.json");
+        GameSession migration = new(compatible);
+        using (GameWorld source = new(migration, original.GameDirectory, resources: original.Resources, sharedAssets: original, validateWorldPresentation: false))
+        {
+            Assert.True(source.EnsureField());
+            Assert.Equal(originalState.EventState!.Value.GetProperty("Frame").GetInt64(), source.Events.Frame);
+            migration.Save(migratedDeparture);
+        }
+        GameSession departing = new(GameSession.Load(migratedDeparture));
         using GameWorld active = new(departing, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false);
         Assert.True(active.EnsureField());
-        Assert.True(active.Apply(new(PlayerActionKind.Wait)).Accepted);
-        for (int callback = 0; callback < 16; callback++)
-        {
-            Assert.True(active.Apply(new(PlayerActionKind.Move, Vertical: 1)).Accepted);
-        }
-        Assert.True(active.Apply(new(PlayerActionKind.Wait)).Accepted);
+        Assert.True(active.Apply(new(PlayerActionKind.Wait, Frames: waitFrames)).Accepted);
         Assert.Equal(SceneKind.WorldMap, departing.State.Scene);
         Assert.Equal(selectedWorld.AllocationProgramSha256, active.WorldScene!.AllocationProgramSha256);
 

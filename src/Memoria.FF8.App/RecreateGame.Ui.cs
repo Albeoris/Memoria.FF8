@@ -190,7 +190,7 @@ internal sealed partial class RecreateGame
                 menuState = menuState with { GameplayPreferences = menuState.GameplayPreferences with { BattleAllyCount = currentWorld.ConfiguredBattleAllyCount } };
             }
             data = LiveMenuData.Build(menuState, events?.Scene.Names, liveMenuCatalog!, placeId: events?.Scene.PlaceId);
-            NativeShopMenuProjection.AugmentAbilities(data, menuState, liveMenuCatalog!);
+            NativeShopMenuProjection.AugmentAbilities(data, menuState, liveMenuCatalog!, resourceHost?.GameplayPolicy.MenuRules);
             if (session.State.CharacterVitals is not null && session.State.Economy is not null)
             {
                 nativeRefinementDefinitions ??= ReadLiveRefinementDefinitions();

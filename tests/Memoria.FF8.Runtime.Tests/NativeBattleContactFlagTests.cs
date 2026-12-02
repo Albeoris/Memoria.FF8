@@ -79,6 +79,116 @@ public sealed class NativeBattleContactFlagTests
     }
 
     [Theory]
+    [InlineData(null, 9_999)]
+    [InlineData(60_000, 60_000)]
+    public void AuthoredPositiveDamageLimitPreservesSecondaryDrain(int? limit, int expectedDamage)
+    {
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativePrimaryDamageLimit = limit,
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, MaximumHp = 14_000, CurrentHp = 1000, NativeStatusResistances = new byte[40] },
+                new() { Id = "target", Name = "Target", MaximumHp = 200_000, CurrentHp = 200_000, NativeStatusResistances = new byte[40] }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleNativeAction attack = Action(18, 0) with { Statuses1 = 0x8000, StatusAttack = 100 };
+        NativeBattleContactPacket contact = Resolve(session, attack);
+        Assert.Equal(expectedDamage, contact.Primary.PresentedAmount);
+        Assert.Equal((ushort)expectedDamage, contact.Primary.Amount6);
+        Assert.Equal(200_000 - expectedDamage, session.Combatants.Single(item => item.Id == "target").CurrentHp);
+        Assert.Equal(9_999, contact.Secondary!.PresentedAmount);
+        Assert.Equal(10_999, session.Combatants.Single(item => item.Id == "actor").CurrentHp);
+        Assert.Equal(limit, session.ForkForContinuation().Capture().Definition.NativePrimaryDamageLimit);
+    }
+
+    [Theory]
+    [InlineData(false, 0x1000040u, (byte)1)]
+    [InlineData(true, 0x1000040u, (byte)1)]
+    [InlineData(true, 0x1000000u, (byte)1)]
+    [InlineData(true, 0x1000040u, (byte)3)]
+    [InlineData(true, 0x40u, (byte)1)]
+    public void AuthoredMagicStagesUseNativeIntegerOrderAndPhaseOwners(bool enabled, uint statuses, byte attackFlags)
+    {
+        NativeBattleRandomState initial = NativeBattleRandomState.ForecastPhase(53);
+        NativeBattleRandomState next = initial.Draw(out byte random);
+        BattleDefinition definition = new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = enabled ? new(7, new(2, 3), 1, null) : null,
+            InitialRandom = initial,
+            Combatants = [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Magic = 47 },
+                new() { Id = "target", Name = "Target", MaximumHp = 10000, CurrentHp = 10000, Spirit = 65, NativeStatus1 = statuses }
+            ]
+        };
+        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        BattleNativeAction spell = Action(2, attackFlags) with { Command = 2, Power = 21 };
+        int spirit = (statuses & 0x1000000) != 0 ? enabled ? 32 : 0 : 65;
+        int expected = ((random % 33 + 240) * ((21 * ((265 - spirit) * (21 + 47) / 4)) >> (enabled ? 7 : 8))) >> 8;
+        bool shell = (statuses & 0x40) != 0 && (attackFlags & 3) == 1;
+        if (shell)
+        {
+            expected = enabled ? (expected >> 2) * 3 : expected >> 1;
+        }
+        NativeBattleContactPacket contact = Resolve(session, spell);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(shell, (contact.Primary.Flags2 & 0x20) != 0);
+        Assert.Equal(10000 - expected, session.Combatants[1].CurrentHp);
+        Assert.Equal(contact, Resolve(resumed, spell));
+        Assert.Equal(next.Indexes.ToArray(), resumed.Capture().Random!.Indexes.ToArray());
+        Assert.Equal(definition.NativeDamageStages, resumed.Capture().Definition.NativeDamageStages);
+    }
+
+    [Theory]
+    [InlineData(28, null, 3)]
+    [InlineData(28, 2, 2)]
+    [InlineData(243, 2, 2)]
+    [InlineData(8, 2, 1)]
+    public void DarksideStageUsesBothOriginalCommandBytes(byte command, int? multiplier, int expectedMultiplier)
+    {
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = multiplier is int value ? new(null, null, null, value) : null,
+            Combatants = [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1 },
+                new() { Id = "target", Name = "Target", MaximumHp = 2000, CurrentHp = 2000 }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleNativeAction action = Action(27, 3) with { Command = command, Hit = 0 };
+        NativeBattleContactPacket contact = Resolve(session, action);
+        Assert.Equal(200 * expectedMultiplier, contact.Primary.PresentedAmount);
+        Assert.Equal(2000 - 200 * expectedMultiplier, session.Combatants[1].CurrentHp);
+    }
+
+    [Theory]
+    [InlineData(false, 0x20u, 101)]
+    [InlineData(true, 0x20u, 150)]
+    [InlineData(true, 0u, 203)]
+    public void ProtectStageShiftsBeforeMultiplyingAndKeepsItsPhysicalFlag(bool enabled, uint statuses, int expected)
+    {
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            NativeDamageStages = enabled ? new(null, null, null, null, new(2, 3)) : null,
+            Combatants = [
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1 },
+                new() { Id = "target", Name = "Target", MaximumHp = 800, CurrentHp = 407, NativeStatus1 = statuses }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        BattleNativeAction action = Action(7, 0) with { Power = 8 };
+        NativeBattleContactPacket contact = Resolve(session, action);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(407 - expected, session.Combatants[1].CurrentHp);
+        Assert.Equal(statuses != 0, (contact.Primary.Flags2 & 0x10) != 0);
+        Assert.Equal(contact, Resolve(resumed, action));
+    }
+
+    [Theory]
     [InlineData((byte)1, (byte)128, 0u, false)]
     [InlineData((byte)1, (byte)0, 0x4000000u, true)]
     [InlineData((byte)2, (byte)128, 0u, false)]
@@ -173,6 +283,6 @@ public sealed class NativeBattleContactFlagTests
         BattleActionPresentation presentation = new(actor.Id, target.Id, BattleActionPhase.Windup, new BattleTargetRequest(new BattleTargetSelection.Explicit([target.IsPlayer ? new BattlePartyActorReference(target.Id) : new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None), BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = native.Command };
         BattleActionDefinition action = new(BattleAbility.Attack, 0, "Contact", BattleActionEffect.Native, 20, false) { NativeAction = native };
         typeof(BattleSession).GetMethod("BeginNativeReactionBatch", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, []);
-        return (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, target, presentation, action, native, null, false])!;
+        return (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [actor, target, presentation, action, native, null, false, null])!;
     }
 }

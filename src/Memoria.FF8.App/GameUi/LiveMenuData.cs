@@ -507,7 +507,7 @@ public static class LiveMenuData
         {
             if (!quotes.TryGetValue((row, spell), out MagicCastQuote? result))
             {
-                result = MagicCastingService.Quote(vitals, row, spell, MagicCastContext.Field);
+                result = vitals.QuoteFieldMagic(row, spell, vitals.Definitions.RequireFieldMagicForSpell ? Rules(row) : null);
                 quotes.Add((row, spell), result);
             }
             return result;

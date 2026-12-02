@@ -19,7 +19,7 @@ public static class MagicCastingService
         return !bound ? 1 : actorId is 3 or 4 or 5 or 7 ? 1 + (stock - 1) / 33 : 1 + stock / 50;
     }
 
-    public static MagicCastQuote Quote(NativeCharacterVitals vitals, int row, int spellId, MagicCastContext context, string? actionId = null, int? characterId = null)
+    public static MagicCastQuote Quote(NativeCharacterVitals vitals, int row, int spellId, MagicCastContext context, string? actionId = null, int? characterId = null, bool preservesStock = false)
     {
         if (!MagicJunctionPolicy.CanAccess(vitals, row, spellId))
         {
@@ -52,18 +52,20 @@ public static class MagicCastingService
         }
         else
         {
-            available = Math.Max(0, stock - others.Sum(r => r.Count - r.CommittedCount));
+            int remaining = Math.Max(0, stock - others.Where(r => !r.PreservesStock).Sum(r => r.Count - r.CommittedCount));
+            available = preservesStock && remaining > 0 ? int.MaxValue : remaining;
         }
         return new(available, capacity, available > 0, available > 0 ? null : "No unreserved casts remain.");
     }
 
-    public static NativeCharacterVitals Reserve(NativeCharacterVitals vitals, int row, int spellId, MagicCastContext context, string actionId, int count = 1, int? characterId = null)
+    public static NativeCharacterVitals Reserve(NativeCharacterVitals vitals, int row, int spellId, MagicCastContext context, string actionId, int count = 1, int? characterId = null, bool preservesStock = false)
     {
         if (string.IsNullOrWhiteSpace(actionId) || count < 1)
         {
             throw new ArgumentException("A cast reservation requires a stable action identity and positive count.");
         }
         MagicSystemState state = vitals.MagicSystem;
+        preservesStock &= context == MagicCastContext.Battle && !state.InfiniteMagic && !state.UnlimitedMagic;
         if (state.CommittedActionIds.Contains(actionId, StringComparer.Ordinal))
         {
             return vitals;
@@ -71,13 +73,13 @@ public static class MagicCastingService
         MagicCastReservation? existing = state.Reservations.FirstOrDefault(r => r.ActionId == actionId);
         if (existing is not null)
         {
-            if (existing.ActorRow != row || existing.SpellId != spellId || existing.Context != context || existing.Count != count)
+            if (existing.ActorRow != row || existing.SpellId != spellId || existing.Context != context || existing.Count != count || existing.PreservesStock != preservesStock)
             {
                 throw new InvalidOperationException("A cast action identity cannot be reused for a different reservation.");
             }
             return vitals;
         }
-        MagicCastQuote quote = Quote(vitals, row, spellId, context, characterId: characterId);
+        MagicCastQuote quote = Quote(vitals, row, spellId, context, characterId: characterId, preservesStock: preservesStock);
         if (quote.Available < count)
         {
             throw new InvalidOperationException("The requested magic casts are no longer affordable.");
@@ -99,7 +101,7 @@ public static class MagicCastingService
                 }
             }
         }
-        return vitals with { MagicSystem = state with { Reservations = [.. state.Reservations, new(actionId, bank, row, spellId, context, count, tickets)] } };
+        return vitals with { MagicSystem = state with { Reservations = [.. state.Reservations, new MagicCastReservation(actionId, bank, row, spellId, context, count, tickets) { PreservesStock = preservesStock }] } };
     }
 
     /// <summary>Commits the cumulative number of casts actually performed by an action. Repeated receipts are harmless.</summary>
@@ -123,7 +125,7 @@ public static class MagicCastingService
         int tickets = reservation.TicketMask;
         for (int cast = reservation.CommittedCount; cast < performedCount; cast++)
         {
-            if (!state.InfiniteMagic && !state.UnlimitedMagic)
+            if (!state.InfiniteMagic && !state.UnlimitedMagic && !reservation.PreservesStock)
             {
                 next = next.ChangeMagicStock(reservation.ActorRow, reservation.SpellId, -1, MagicOperationReason.OrdinaryCast, out MagicStockMutation debit);
                 if (debit.Accepted != 1)
@@ -132,7 +134,7 @@ public static class MagicCastingService
                 }
                 state = next.MagicSystem;
             }
-            else if (!state.UnlimitedMagic)
+            else if (state.InfiniteMagic && !state.UnlimitedMagic)
             {
                 int ticket = LowestBit(tickets);
                 if (ticket == 0)

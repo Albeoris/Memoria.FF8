@@ -12,7 +12,7 @@ public sealed partial class MenuController
     private Func<NativeTutorialExamProgress>? _nativeExamContext;
     private Action<NativeTutorialExamProgress, NativeTutorialExamProgress>? _commitNativeExamProgress;
     private NativeTutorialExamProgress? _nativeExamProgress;
-    private (int Passed, int Rank, int Level)? _nativeExamBaseline;
+    private (int Passed, int Rank, int Level, int Divisor)? _nativeExamBaseline;
     private int _nativeExamLevel;
     private bool _nativeExamReview;
     private readonly List<byte> _nativeExamAnswers = [];
@@ -78,7 +78,7 @@ public sealed partial class MenuController
         {
             NativeTutorialExamProgress source = _nativeExamContext();
             NativeTutorialExamCatalog.ValidateProgress(source);
-            var baseline = (source.PassedTests, source.SeeDRank, source.CharacterLevel);
+            var baseline = (source.PassedTests, source.SeeDRank, source.CharacterLevel, source.TestLevelDivisor);
             if (_nativeExamBaseline != baseline)
             {
                 _nativeExamProgress = source;
@@ -99,7 +99,7 @@ public sealed partial class MenuController
         if (action.Kind is "native-exam-begin" or "native-exam-review")
         {
             _nativeExamReview = action.Kind == "native-exam-review";
-            if (value is < 1 or > 30 || (_nativeExamReview ? value > _nativeExamProgress.PassedTests : value != _nativeExamProgress.PassedTests + 1 || (_nativeExamProgress.SeeDRank != 31 && value > _nativeExamProgress.CharacterLevel) || _nativeExamProgress.SeeDRank < 0))
+            if (!_nativeExamProgress.CanTakeTest(value, _nativeExamReview))
             {
                 throw new InvalidOperationException("Original SeeD test is unavailable at the current isolated progress.");
             }
@@ -123,7 +123,7 @@ public sealed partial class MenuController
                     _commitNativeExamProgress?.Invoke(_nativeExamProgress, _nativeExamResult.Progress);
                     if (_commitNativeExamProgress is not null)
                     {
-                        _nativeExamBaseline = (_nativeExamResult.Progress.PassedTests, _nativeExamResult.Progress.SeeDRank, _nativeExamResult.Progress.CharacterLevel);
+                        _nativeExamBaseline = (_nativeExamResult.Progress.PassedTests, _nativeExamResult.Progress.SeeDRank, _nativeExamResult.Progress.CharacterLevel, _nativeExamResult.Progress.TestLevelDivisor);
                     }
                 }
                 _nativeExamProgress = _nativeExamResult.Progress;
@@ -165,7 +165,7 @@ public sealed partial class MenuController
             return false;
         }
         NativeTutorialExamProgress source = _nativeExamContext();
-        var baseline = (source.PassedTests, source.SeeDRank, source.CharacterLevel);
+        var baseline = (source.PassedTests, source.SeeDRank, source.CharacterLevel, source.TestLevelDivisor);
         NativeTutorialExamProgress progress = _nativeExamBaseline == baseline ? _nativeExamProgress ?? source : source;
         return kind switch
         {
@@ -231,7 +231,7 @@ public sealed partial class MenuController
 
     private IReadOnlyList<MenuEntry> NativeExamStartEntries()
     {
-        if (_nativeExamProgress is null || _nativeExamProgress.PassedTests >= 30 || (_nativeExamProgress.SeeDRank != 31 && _nativeExamProgress.PassedTests + 1 > _nativeExamProgress.CharacterLevel) || _nativeExamProgress.SeeDRank < 0)
+        if (_nativeExamProgress is null || !_nativeExamProgress.CanTakeTest(_nativeExamProgress.PassedTests + 1))
         {
             return [new MenuEntry("back", "GO BACK", "GO BACK", Action: new MenuAction("menu-back"))];
         }
@@ -244,7 +244,7 @@ public sealed partial class MenuController
         {
             return "";
         }
-        int prompt = _nativeExamProgress.PassedTests >= 30 ? 5 : _nativeExamProgress.SeeDRank == 31 ? 6 : _nativeExamProgress.PassedTests + 1 > _nativeExamProgress.CharacterLevel ? 10 : _nativeExamProgress.PassedTests == 0 ? 0 : 1;
+        int prompt = _nativeExamProgress.PassedTests >= 30 ? 5 : _nativeExamProgress.SeeDRank == 31 ? 6 : !_nativeExamProgress.CanTakeTest(_nativeExamProgress.PassedTests + 1) ? 10 : _nativeExamProgress.PassedTests == 0 ? 0 : 1;
         return NativeExamText(NativeRecordText(95, prompt, _nativeExamCatalog.Prompts[prompt]), prompt == 10 ? _nativeExamProgress.CharacterLevel : _nativeExamProgress.PassedTests, _nativeExamProgress.PassedTests + 1, _nativeExamProgress.SeeDRank);
     }
 

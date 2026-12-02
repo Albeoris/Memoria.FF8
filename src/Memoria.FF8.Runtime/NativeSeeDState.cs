@@ -44,11 +44,18 @@ public sealed record NativeSeeDState
         SalaryTable?.Validate();
     }
 
-    public NativeSeeDState AddRankPoints(int rawOperand)
+    public NativeSeeDState AddRankPoints(int rawOperand, int maximum = NativeMenuRules.OriginalSeeDRankPointCap)
     {
         Validate();
         short wrapped = unchecked((short)(RankPoints + rawOperand));
-        return this with { RankPoints = (ushort)Math.Clamp((int)wrapped, 100, 3100) };
+        return this with { RankPoints = ClampRankPoints(wrapped, maximum) };
+    }
+
+    internal static ushort ClampRankPoints(short value, int maximum)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maximum, NativeMenuRules.OriginalSeeDRankPointCap);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maximum, 3199);
+        return (ushort)Math.Clamp((int)value, 100, maximum);
     }
 
     public NativeSeeDState WithSalaryUiEnabled(bool enabled)

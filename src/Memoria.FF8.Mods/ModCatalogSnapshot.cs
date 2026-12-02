@@ -27,6 +27,7 @@ public sealed class ModCatalogSnapshot
     internal ImmutableDictionary<string, int> StatusPreferences { get; init; } = ImmutableDictionary<string, int>.Empty;
     internal StatusMods? PreparedStatusMods { get; set; }
     internal NativeGameplayRules? PreparedNativeGameplayRules { get; set; }
+    internal NativeMenuRuleMods? PreparedNativeMenuRules { get; set; }
     internal BattleDrawMods? PreparedBattleDrawMods { get; set; }
     internal GuardianForceRules? PreparedGuardianForceRules { get; set; }
     internal AngelWingMods? PreparedAngelWingMods { get; set; }

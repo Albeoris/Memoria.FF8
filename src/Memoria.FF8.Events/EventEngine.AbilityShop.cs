@@ -42,7 +42,7 @@ public sealed partial class EventEngine
 
         switch (action.Kind)
         {
-            case PlayerActionKind.OpenCallShop when !HasAbilityShop && NativeShopMenuAbilities.CanUse(vitals, services.ShopHistory, NativeShopMenuAbilities.CallShop, action.Value):
+            case PlayerActionKind.OpenCallShop when !HasAbilityShop && NativeShopMenuAbilities.CanUse(vitals, services.ShopHistory, NativeShopMenuAbilities.CallShop, action.Value, MenuRules):
                 NativeShopDefinitions definitions = ResolveNativeShopDefinitions?.Invoke() ?? throw new NotSupportedException("Call Shop requires installed shop definitions.");
                 var opened = NativeShopTransaction.Open(action.Value, definitions, economy, vitals, services.ShopHistory!, services.MenuRandom ?? throw new NotSupportedException("Call Shop requires the menu random state."));
                 Publish(vitals, opened.Economy, opened.History, opened.MenuRandom);
@@ -50,7 +50,7 @@ public sealed partial class EventEngine
                 return true;
             case PlayerActionKind.OpenJunkShop when !HasAbilityShop && NativeShopMenuAbilities.CanUse(vitals, services.ShopHistory, NativeShopMenuAbilities.JunkShop):
                 NativeWeaponShopDefinitions weapons = ResolveNativeWeaponShopDefinitions?.Invoke() ?? throw new NotSupportedException("Junk Shop requires installed weapon definitions.");
-                var workshop = NativeWeaponShopTransaction.Begin(null, weapons, economy, vitals, Recipes(), services.GameplayPreferences, services.CurrentBattleLoadouts);
+                var workshop = NativeWeaponShopTransaction.Begin(null, weapons, economy, vitals, Recipes(), services.GameplayPreferences, services.CurrentBattleLoadouts, MenuRules);
                 Publish(workshop.Vitals, workshop.Economy, recipes: workshop.Recipes);
                 CalledWorkshop = workshop.Shop;
                 return true;

@@ -928,7 +928,7 @@ public sealed partial class BattleSession
             {
                 3 => NativeBattleDamage.Cure(actor.Magic, native.Power, 128),
                 4 => 50 * native.Power,
-                5 or 6 => NativeBattleDamage.Magic(actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.Power, 128, false, Difficulty),
+                5 or 6 => CalculateNativeMagicDamage(actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), native.Power, 128, false),
                 21 or 32 => target.MaximumHp * native.Power / 16,
                 25 => actor.MaximumHp - ReadNativeRecoverSourceHp(actor),
                 _ => 0
@@ -937,20 +937,20 @@ public sealed partial class BattleSession
         }
 
         double score = 0;
-        if (native.AttackType is 2 or 22 && native.Power > 0)
+        if ((native.AttackType is 2 or 22 || native.Formula?.Damage == BattleActionDamageFormula.Magic) && native.Power > 0)
         {
             BattleDamageForecast forecast = ForecastMagic(actor, target, native, 1);
             score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);
         }
         else if (native.UsesPhysicalDamageFormula || native.UsesMagicDamageFormula || native.UsesFixedDamageFormula)
         {
-            int spirit = EffectiveStat(target, BattleStatId.Spirit);
+            int spirit = NativeMagicDamageSpirit(target, saved, statuses);
             int damage = native.AttackType switch
             {
                 8 when !BlocksPercentageDamage(target) => target.CurrentHp * native.Power / 16,
                 11 or 15 => NativeBattleDamage.GuardianForce(native.AttackType == 15 ? 0 : spirit, native.Power, action.Level, native.LevelModifier ?? 0, native.PowerModifier ?? 0, action.DamagePercent, 128),
                 20 when !BlocksPercentageDamage(target) => action.Level * target.MaximumHp / Math.Max(1, (native.PowerModifier ?? 0) - (native.LevelModifier ?? 0) + 100),
-                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => NativeBattleDamage.Magic(actor.Magic, spirit, native.Power, 128, false, Difficulty),
+                26 when target.Level % Math.Max(1, (int)(native.Hit ?? 255)) == 0 => CalculateNativeMagicDamage(actor.Magic, spirit, native.Power, 128, false),
                 27 => 100 * native.Power - (native.Hit ?? 255),
                 28 => target.CurrentHp - 1,
                 29 => 1000 * (native.Power * action.Level / 1000 + 1),
@@ -962,7 +962,7 @@ public sealed partial class BattleSession
             };
             if (native.UsesMagicDamageFormula)
             {
-                damage = ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses), false);
+                damage = ForecastMagicMitigation(target, native, damage, statuses);
             }
             if (native.Command == 28 && actor.CurrentHp <= actor.MaximumHp / 5)
             {
@@ -970,11 +970,11 @@ public sealed partial class BattleSession
             }
             if (native.Command == 28)
             {
-                damage *= 3;
+                damage *= definition.NativeDamageStages?.DarksideMultiplier ?? 3;
             }
             score = StrategicDamageScore(target, (long)damage * native.HitCount, damage >= target.CurrentHp ? 0.7 : 0);
         }
-        ulong availableStatuses = ((ulong)native.AppliedBattleStatuses << 16 | (uint)(native.Statuses0 & 0x7F)) & ~((ulong)statuses << 16 | saved);
+        ulong availableStatuses = native.Formula?.Statuses == BattleActionStatusOperation.Remove ? 0 : ((ulong)native.AppliedBattleStatuses << 16 | (uint)(native.Statuses0 & 0x7F)) & ~((ulong)statuses << 16 | saved);
         for (; availableStatuses != 0; availableStatuses &= availableStatuses - 1)
         {
             NativeStatusId status = (NativeStatusId)BitOperations.TrailingZeroCount(availableStatuses);

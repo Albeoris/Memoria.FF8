@@ -169,6 +169,7 @@ internal sealed partial class GameWorld : IDisposable
             clock.ResolveGameFile = resolveGameFile;
         }
         Events = new EventEngine(session);
+        Events.ResolveNativeMenuRules = () => GameplayPolicy.MenuRules;
         Events.ResolveNameDefault = ReadNameDefault;
         Events.ReadBattlePartyCapacity = () => EffectiveBattleAllyCount;
         Events.PreparingCheckpoint += CaptureNativeTutorialPlayback;
@@ -187,7 +188,7 @@ internal sealed partial class GameWorld : IDisposable
         Events.OperationCompleted += ObservePendingBattle;
         if (assets.NativeRuntimeProfile is { IsVerified: true })
         {
-            if (assets.Resources.Source.Edition == GameDataEdition.Remastered)
+            if (assets.Resources.Source.Edition == GameDataEdition.Remastered || assets.Resources.HasEncodedReplacement(NativeTableResources.Salary))
             {
                 Events.SelectedSalaryTable = assets.ReadNativeSalaryTable();
             }

@@ -68,6 +68,7 @@ internal sealed partial class GameWorld
         scene.ResolveNativeAutoJunction = Events.ResolveNativeAutoJunction;
         scene.PrepareSalaryEffects = Events.PrepareSalaryEffects;
         scene.SelectedSalaryTable = Events.SelectedSalaryTable;
+        scene.ResolveNativeMenuRules = Events.ResolveNativeMenuRules;
         scene.PrepareGlobalSound = Events.PrepareGlobalSound;
         scene.ReadDrawPointCatalog = assets.ReadNativeDrawPointCatalog;
         scene.PublishSalaryEffects = Events.PublishSalaryEffects;

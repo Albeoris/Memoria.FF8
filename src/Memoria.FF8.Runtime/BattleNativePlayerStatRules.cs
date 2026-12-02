@@ -25,7 +25,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
         Validate();
         growth.Validate();
         growth = growth.Effective(LevelBasedStatBonuses, Level, Abilities);
-        int Quantity(int spell) => spell == 0 ? 0 : stocks.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0;
+        int Quantity(int spell) => JunctionQuantity(stocks, spell);
         int Percentage(int selector)
         {
             int percent = 100;
@@ -90,7 +90,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
     public BattleNativeAction ProjectAttack(BattleNativeAction source, IReadOnlyList<NativeMagicStock> stocks, BattleNativePlayerStatistics statistics)
     {
         int spellId = MagicJunctions[10];
-        int quantity = spellId == 0 ? 0 : stocks.FirstOrDefault(stock => stock.SpellId == spellId)?.Count ?? 0;
+        int quantity = JunctionQuantity(stocks, spellId);
         ImmutableArray<byte> spell = MagicRecords[spellId];
         return source with { Hit = checked((byte)statistics.Hit), Element = checked((byte)statistics.ElementAttack), ElementPercent = checked((byte)statistics.ElementAttackPercent), StatusAttack = checked((byte)(100 + spell[36] * quantity / 100)) };
     }
@@ -108,7 +108,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
                 int spellId = MagicJunctions[slot];
                 ImmutableArray<byte> spell = MagicRecords[spellId];
                 int enabled = spell[40] | spell[41] << 8;
-                int quantity = spellId == 0 ? 0 : stocks.FirstOrDefault(stock => stock.SpellId == spellId)?.Count ?? 0;
+                int quantity = JunctionQuantity(stocks, spellId);
                 if ((enabled & (1 << bit)) != 0)
                 {
                     total += spell[37] * quantity / 100;
@@ -136,5 +136,10 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
             }
         }
         return resistance.ToImmutableArray();
+    }
+
+    private int JunctionQuantity(IReadOnlyList<NativeMagicStock> stocks, int spell)
+    {
+        return spell == 0 ? 0 : SavedDefinitions.ProjectJunctionQuantity(stocks.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0);
     }
 }

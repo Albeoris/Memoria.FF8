@@ -6,7 +6,7 @@ namespace Memoria.FF8.GameUi;
 /// <summary>Read-only UI rows from the actual native shop cache and its authenticated definitions.</summary>
 public static class NativeShopMenuProjection
 {
-    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog)
+    public static void AugmentAbilities(MenuData data, GameState state, LiveMenuCatalog catalog, NativeMenuRules? rules = null)
     {
         if (state.CharacterVitals is not { } vitals)
         {
@@ -27,14 +27,14 @@ public static class NativeShopMenuProjection
                 NativeShopMenuAbilities.JunkShop => "shop-junk",
                 _ => null
             };
-            bool enabled = id >= NativeShopMenuAbilities.CallShop && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id);
+            bool enabled = id >= NativeShopMenuAbilities.CallShop && NativeShopMenuAbilities.CanUse(vitals, state.ShopHistory, id, rules: rules);
             data.ShopAbilities.Add(new MenuEntry($"ability-{id}", name, description, destination, id == NativeShopMenuAbilities.JunkShop ? new MenuAction("junk-shop-open") : null, enabled)
             {
                 DisabledReason = id >= NativeShopMenuAbilities.CallShop && !enabled ? catalog.ShopAbilityUnavailableReason(id) : null
             });
             if (id == NativeShopMenuAbilities.CallShop && enabled)
             {
-                foreach (int shop in NativeShopMenuAbilities.CallableCatalogs(state.ShopHistory!, vitals.DreamEnabled))
+                foreach (int shop in NativeShopMenuAbilities.CallableCatalogs(state.ShopHistory!, vitals.DreamEnabled, rules))
                 {
                     string subject = shop.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     string shopName = catalog.ShopName(shop);

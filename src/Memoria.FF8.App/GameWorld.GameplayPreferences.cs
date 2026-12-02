@@ -36,6 +36,7 @@ internal sealed partial class GameWorld
         }
         GameplayTuningPolicy policy = GameplayPolicy;
         SynchronizeExtendedRoster(policy);
+        SynchronizeStatPolicies();
         GameplayTuning configured = session.State.ConfiguredGameplayTuning ?? session.State.GameplayPreferences.Tuning;
         GameplayTuning effective = policy.Apply(configured);
         if (ReadGameplayTuning() == effective || session.MagicMutationUnavailableReason is not null)
@@ -43,6 +44,19 @@ internal sealed partial class GameWorld
             return;
         }
         session.ConfigureGameplayTuning(configured, effective);
+    }
+
+    private void SynchronizeStatPolicies()
+    {
+        if (session.State.CharacterVitals is not { } vitals || session.HasActiveBattle || session.State.PendingBattleEncounter is not null || session.MagicMutationUnavailableReason is not null)
+        {
+            return;
+        }
+        NativeStatDefinitions selected = assets.SelectStatPolicies(vitals.Definitions);
+        if (vitals.Definitions != selected)
+        {
+            session.SetCharacterVitals(vitals with { Definitions = selected }, updateFieldCheckpoints: true);
+        }
     }
 
     private void SynchronizeExtendedRoster(GameplayTuningPolicy policy)

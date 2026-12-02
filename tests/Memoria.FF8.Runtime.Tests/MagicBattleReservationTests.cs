@@ -217,6 +217,50 @@ public sealed class MagicBattleReservationTests
         Assert.Throws<InvalidDataException>(() => BattleSession.Restore(saved with { MagicVitals = changed }));
     }
 
+    [Theory]
+    [InlineData(false, 0x10u, 3, 1, true)]
+    [InlineData(false, 0u, 1, 0, false)]
+    [InlineData(true, 0x10u, 1, 1, false)]
+    public void StockPassivePreservesPhysicalStockWithoutWaivingOptionalTickets(bool infinite, uint passive, int casts, int remaining, bool preservesStock)
+    {
+        BattleSession battle = Create(infinite: infinite, stock: 1, transient: 0x40000, passive: passive, drawPolicy: new() { StockPreservingPassiveMask = 0x10 });
+        Assert.Equal(casts, battle.GetPlayerMagicCastCounts("caster", 1).Max());
+        battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
+        BattleSnapshot saved = battle.Capture();
+        MagicCastReservation reservation = Assert.Single(saved.MagicVitals!.MagicSystem.Reservations);
+        Assert.Equal(preservesStock, reservation.PreservesStock);
+        BattleSession restored = battle.ForkForContinuation();
+        Advance(battle);
+        Advance(restored);
+        Assert.Equal(casts, restored.Events.Count(item => item.Kind == "Damage" && item.TargetId == "enemy"));
+        Assert.Equal(remaining, restored.MagicVitals!.GetMagicCount(4, 1));
+        Assert.Equal(infinite ? 1 : 0, restored.MagicVitals.MagicSystem.SharedBattleMasks[1]);
+        Assert.Empty(restored.MagicVitals.MagicSystem.Reservations);
+        Assert.Equal(System.Text.Json.JsonSerializer.Serialize(battle.Capture()), System.Text.Json.JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(99, false)]
+    [InlineData(100, true)]
+    public void MagicRequirementUsesProjectedStatAndKeepsBattleZeroException(int magic, bool allowed)
+    {
+        BattleSession battle = Create(infinite: false, stock: 1, drawPolicy: new() { RequireBattleMagicForSpell = true }, drawResistance: 100, magic: magic);
+        Assert.Equal(allowed, battle.QuoteMagic("caster", 1).Allowed);
+        Assert.Equal(allowed ? 1 : 0, battle.GetAvailableMagicCasts("caster", 1));
+        if (allowed)
+        {
+            battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1);
+            Assert.Single(battle.MagicVitals!.MagicSystem.Reservations);
+        }
+        else
+        {
+            Assert.Throws<InvalidOperationException>(() => battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1));
+            Assert.Empty(battle.MagicVitals!.MagicSystem.Reservations);
+            Assert.Equal(1, battle.MagicVitals.GetMagicCount(4, 1));
+        }
+    }
+
     private static void Advance(BattleSession battle)
     {
         for (int frame = 0; frame < 1200 && !(battle.ActiveAction is null && battle.QueuedActions.Count == 0); frame++)
@@ -227,7 +271,7 @@ public sealed class MagicBattleReservationTests
         Assert.Empty(battle.QueuedActions);
     }
 
-    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0)
+    private static BattleSession Create(bool infinite = true, int stock = 100, uint transient = 0, int enemyHp = 60000, bool unlimited = false, uint passive = 0, BattleDrawPolicy? drawPolicy = null, int drawResistance = 0, int? magic = null)
     {
         NativeCharacterVitals vitals = MagicSystemFixture.Modes(MagicSystemFixture.Stock(MagicSystemFixture.Create(), 0, 1, stock), shared: true, infinite: infinite);
         vitals = vitals with { MagicSystem = vitals.MagicSystem with { UnlimitedMagic = unlimited } };
@@ -241,7 +285,14 @@ public sealed class MagicBattleReservationTests
             character[offset + 3] = 1;
         }
         BattleNativePlayerStatRules rules = new(4, 1, character.ToImmutableArray(), new byte[12].ToImmutableArray(), Enumerable.Range(0, 57).Select(_ => new byte[60].ToImmutableArray()).ToImmutableArray(), Enumerable.Range(0, 19).Select(_ => new byte[8].ToImmutableArray()).ToImmutableArray(), vitals.Records[4].Junction.MagicJunctions.ToImmutableArray(), 0, vitals.Definitions) { NativeStatusPassiveFlags = passive };
-        BattleNativeCharacterGrowth growth = new(0, new byte[6].ToImmutableArray());
+        byte[] bonuses = new byte[6];
+        if (magic is int projected)
+        {
+            character[22] = 0;
+            bonuses[2] = checked((byte)projected);
+            rules = rules with { CharacterRecord = character.ToImmutableArray() };
+        }
+        BattleNativeCharacterGrowth growth = new(0, bonuses.ToImmutableArray());
         int maximumHp = rules.Project(vitals.GetMagicInventory(4), growth).MaximumHp;
         return CreateHosted(new BattleDefinition
         {
@@ -249,10 +300,11 @@ public sealed class MagicBattleReservationTests
             NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [spell],
-            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, false) { NativeAction = spell }],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Spell", BattleActionEffect.Native, 0, false, DrawResist: drawResistance) { NativeAction = spell }],
+            DrawPolicy = drawPolicy,
             Combatants =
             [
-                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
+                new() { Id = "caster", Name = "Caster", IsPlayer = true, ModelId = 1, MagicRecordId = 4, MaximumHp = maximumHp, CurrentHp = maximumHp, InitialAtb = BattleSession.AtbMaximum, Magic = magic ?? 100, Abilities = [BattleAbility.Attack, BattleAbility.Magic], NativePlayerStatRules = rules, NativeStatusResistances = new byte[40], NativeGrowth = growth, NativeCommandSlots = [1, 2, 0, 0], NativeStatus1 = transient },
                 new() { Id = "enemy", Name = "Enemy", ModelId = 2, MaximumHp = enemyHp, CurrentHp = enemyHp, ElementDefenses = [800, 800, 800, 800, 800, 800, 800, 800] }
             ]
         });

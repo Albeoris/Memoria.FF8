@@ -120,7 +120,7 @@ public sealed partial class EventEngine
 
     private int[] ExecuteAddSeeDLevel(Fiber fiber)
     {
-        NativeSeeDState next = services.SeeD!.AddRankPoints(fiber.Stack.Peek());
+        NativeSeeDState next = services.SeeD!.AddRankPoints(fiber.Stack.Peek(), MenuRules.SeeDRankPointCap);
         PublishNativeSeeD(fiber, next);
         return Pop(fiber, 1);
     }

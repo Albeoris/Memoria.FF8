@@ -55,7 +55,7 @@ public sealed partial class BattleSession
             }
             else
             {
-                continueAffinity = UnlimitedMagic || actor.TryConsumeMagic(spell) && actor.NativeMagicInventory.Any(stock => stock.SpellId == spell && stock.Count > 0);
+                continueAffinity = UnlimitedMagic || HasStockPreservingAbility(actor) || actor.TryConsumeMagic(spell) && actor.NativeMagicInventory.Any(stock => stock.SpellId == spell && stock.Count > 0);
             }
         }
         ReprojectNativePlayerStatistics(actor);

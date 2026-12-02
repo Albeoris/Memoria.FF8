@@ -8,10 +8,20 @@ internal static partial class BattleActionKernelReader
 {
     public static IReadOnlyList<BattleActionDefinition> Read(byte[] bytes, string language) => ReadCatalogue(bytes, language).Actions;
 
-    public static BattleActionCatalog ReadCatalogue(byte[] bytes, string language)
+    public static BattleActionCatalog ReadCatalogue(byte[] bytes, string language, IReadOnlyDictionary<byte, BattleActionFormula>? formulas = null)
     {
         KernelData kernel = KernelData.ReadFromArray(bytes, NativeTextEncoding.Create(language));
         BattleNativeAction[] native = ReadNativeActions(bytes, kernel, out BattleNativeKernelRecord[] records);
+        if (formulas is not null)
+        {
+            for (int index = 0; index < native.Length; index++)
+            {
+                if (formulas.TryGetValue(native[index].AttackType, out BattleActionFormula? formula))
+                {
+                    native[index] = native[index] with { Formula = formula };
+                }
+            }
+        }
         List<BattleActionDefinition> result = [];
         for (int id = 1; id < kernel.MagicSpells.Count; id++)
         {
@@ -25,6 +35,7 @@ internal static partial class BattleActionKernelReader
                 5 or 6 => BattleActionEffect.Revive,
                 12 => BattleActionEffect.Scan,
                 32 => BattleActionEffect.FullHeal,
+                _ when action.Formula?.Statuses == BattleActionStatusOperation.Remove && action.Power == 0 => BattleActionEffect.RemoveStatus,
                 _ => BattleActionEffect.Native
             };
             result.Add(Wrap(BattleAbility.Magic, id, action, effect, kernel.MagicSpells[id].DrawResist));

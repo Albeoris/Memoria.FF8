@@ -55,9 +55,11 @@ public sealed partial class BattleAssets : IDisposable
                 int end = name.IndexOf((byte)0);
                 return NativeTextEncoding.Create(resources.Source.Language).GetString(end < 0 ? name : name[..end]);
             }
-            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language);
+            BattleActionCatalog actionCatalog = BattleActionKernelReader.ReadCatalogue(kernel, resources.Source.Language, NativeActionFormulaResources.Read(resources));
             ActionDefinitions = actionCatalog.Actions.Select(action => action.Ability == Memoria.FF8.Runtime.BattleAbility.GuardianForce ? action with { DisplayName = GuardianName(action.Id) } : action).ToArray();
             NativeActions = actionCatalog.NativeActions;
+            NativePrimaryDamageLimit = NativeActionFormulaResources.ReadPrimaryDamageLimit(resources);
+            NativeDamageStages = NativeActionFormulaResources.ReadDamageStages(resources);
             NativeKernelRecords = actionCatalog.Records;
             playerStats = new BattlePlayerStatReader(kernel);
             battleKernel = Albeoris.Games.FF8.KernelBin.KernelData.ReadFromArray(kernel, NativeTextEncoding.Create(resources.Source.Language));
@@ -85,6 +87,8 @@ public sealed partial class BattleAssets : IDisposable
     public IReadOnlyList<Memoria.FF8.Runtime.BattleActionDefinition> ActionDefinitions { get; }
     public IReadOnlyList<BattleNativeAction> NativeActions { get; }
     public IReadOnlyList<BattleNativeKernelRecord> NativeKernelRecords { get; }
+    public int? NativePrimaryDamageLimit { get; }
+    public NativeBattleDamageStages? NativeDamageStages { get; }
     public string?[] ReadNativeGlobalBattleMessages() => battleKernel.MiscTexts.ToArray();
     public BattlePlayerStats ReadPlayerStats(Memoria.FF8.Runtime.NativeCharacterVitals vitals, int row, int? weaponId = null) => playerStats.Read(vitals, row, weaponId);
 

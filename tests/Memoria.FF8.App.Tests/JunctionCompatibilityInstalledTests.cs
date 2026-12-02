@@ -30,9 +30,10 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "triple-triad-definitions.json"), """{"schemaVersion":1,"cards":[{"id":3,"top":10,"element":"Wind"}]}""");
             File.WriteAllText(Path.Combine(tables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Fixture name"}],"descriptions":[{"id":18,"text":"Fixture card"}]}""");
             File.WriteAllText(Path.Combine(tables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":7310}]}""");
+            File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
             ModDirectories locations = new(mods, [], mods, mods);
             using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: Path.Combine(fixture.FullName, "empty-cache"));
-            Assert.Contains(host.Mods.Catalog.Packages, item => item.Id == "Memoria/independent-table-rules" && item.Status == ModEffectiveStatus.Active);
+            Assert.True(host.Mods.Catalog.Packages.Any(item => item.Id == "Memoria/independent-table-rules" && item.Status == ModEffectiveStatus.Active), string.Join(Environment.NewLine, host.Mods.Diagnostics));
             using GameAssets assets = new(gameDirectory!, resources: host.Resources);
             NativeBattleScanTextResources scan = assets.ReadNativeScanTextResources();
             ReadOnlySpan<byte> scanRow = scan.DescriptionBytes.AsSpan()[scan.DescriptionOffsets[7]..];
@@ -44,6 +45,7 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal("Fixture card", menu.CardDescription(18));
             TripleTriadCard card = menu.CardDefinition(3)!;
             Assert.Equal((10, TripleTriadElement.Wind), (card.Top, card.Element));
+            VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
         {
@@ -72,7 +74,10 @@ public sealed class JunctionCompatibilityInstalledTests
         ModPackage? package = host.Mods.Catalog.Packages.SingleOrDefault(package => package.Id == fixture.PackageId);
         Assert.True(package?.Status == ModEffectiveStatus.Active, $"{edition} update {host.Mods.View.Outcome}\n" + string.Join("\n", host.Mods.Diagnostics.Where(diagnostic => diagnostic.Code is not ("Junction.InvalidFieldResource" or "Junction.DynamicFieldTextReference" or "Junction.ArchiveOnlyFieldModel")).Take(20)));
         Assert.Equal(CompatibilitySupport.Partial, package!.Compatibility!.Support);
-        Assert.All(fixture.ActiveFeatures, feature => Assert.Contains(package.Compatibility.Features, entry => entry.Id == feature && entry.EffectiveEnabled));
+        string[] active = package.Compatibility.Features.Where(entry => entry.EffectiveEnabled).Select(entry => entry.Id).ToArray();
+        string[] missing = fixture.ActiveFeatures.Except(active, StringComparer.Ordinal).ToArray();
+        string[] unexpected = active.Except(fixture.ActiveFeatures, StringComparer.Ordinal).ToArray();
+        Assert.True(missing.Length == 0 && unexpected.Length == 0, $"Missing: {string.Join(", ", missing.Select(id => $"{id} ({package.Compatibility.Features.FirstOrDefault(entry => entry.Id == id)?.UnavailableReason ?? "absent"})"))}\nUnexpected: {string.Join(", ", unexpected)}");
 
         Assert.Contains(new CompelledCommandExclusion(NativeStatusId.Confuse, CompelledCommandKind.Magic), host.GameplayPolicy.CompelledCommandExclusions);
         if (fixture.ActionCost is { } cost)
@@ -102,18 +107,99 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(scan.DescriptionPointer(159), address);
             Assert.Equal(scan.ReadDescriptionByte(address), restored.ReadDescriptionByte(address));
             Assert.Equal((byte)0, restored.ReadDescriptionByte(0x18875B4u + (uint)tables.ScanByteLength - 1));
+            foreach (EncodedRowFixture expected in tables.ScanRows)
+            {
+                ReadOnlySpan<byte> row = restored.DescriptionBytes.AsSpan()[restored.DescriptionOffsets[expected.Id]..];
+                Assert.Equal(expected.Bytes, row[..row.IndexOf((byte)0)].ToArray());
+            }
             Assert.Equal(tables.Salary, assets.ReadNativeSalaryTable().Pay(tables.Rank));
             var cards = TripleTriadCatalog.Load(NativeMenuTables.Read(host.Resources));
             Assert.Equal(tables.Element, cards.Cards[tables.Card].Element);
             LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
             Assert.Equal(tables.Element, menu.CardDefinition(tables.Card)!.Element);
-            if (tables.NameByte is { } nameByte)
+            if (tables.CardText is { } cardText)
             {
-                Assert.Equal(nameByte.Value, NativeTableResources.ReadCardNames(host.Resources)[nameByte.Offset]);
-                Assert.True(host.Resources.HasEncodedReplacement(NativeTableResources.CardDescriptions));
-                Assert.Equal(cards.Name(nameByte.Card), menu.CardName(nameByte.Card));
-                Assert.False(string.IsNullOrEmpty(menu.CardDescription(nameByte.DescriptionCard)));
+                FF8Encoding encoding = NativeTextEncoding.Create(host.Resources.Source.Language);
+                string expectedName = encoding.GetString(cardText.Name.Bytes);
+                Assert.Equal(expectedName, cards.Name(cardText.Name.Id));
+                Assert.Equal(expectedName, menu.CardName(cardText.Name.Id));
+                byte[] bank = Assert.IsType<byte[]>(host.Resources.ReadOptionalEncoded(NativeTableResources.CardDescriptions));
+                Assert.Equal(cardText.Description.Bytes, JsonSerializer.Deserialize<byte[][]>(bank)![cardText.Description.Id]);
+                Assert.Equal(LiveMenuCatalog.FormatText(encoding.GetString(cardText.Description.Bytes)), menu.CardDescription(cardText.Description.Id));
             }
+        }
+        if (fixture.Menu is { } menuFixture)
+        {
+            using GameAssets assets = new(gameDirectory!, resources: host.Resources);
+            VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, menuFixture);
+        }
+    }
+
+    private static void VerifyMenuRules(GameAssets assets, NativeMenuRules rules, MenuFixture expected)
+    {
+        Assert.Equal(expected.LevelDivisor, rules.SeeDExamLevelDivisor);
+        Assert.Equal(expected.PointCap, rules.SeeDRankPointCap);
+        Assert.Equal(expected.WeaponPriceMultiplier, rules.WeaponRemodelPriceMultiplier);
+        int characterLevel = expected.LevelDivisor * 3 - 1;
+        NativeTutorialExamProgress progress = new(2, 1, characterLevel) { TestLevelDivisor = rules.SeeDExamLevelDivisor };
+        Assert.False(progress.CanTakeTest(3));
+        Assert.True((progress with { CharacterLevel = characterLevel + 1 }).CanTakeTest(3));
+        Assert.True((progress with { SeeDRank = 31 }).CanTakeTest(3));
+        Assert.True(progress.CanTakeTest(2, review: true));
+        NativeSeeDState fromSave = JsonSerializer.Deserialize<NativeSeeDState>(JsonSerializer.Serialize(NativeSeeDState.CreateNewGame() with { RankPoints = 3100 }))!;
+        Assert.Equal(expected.PointCap, fromSave.AddRankPoints(100, rules.SeeDRankPointCap).RankPoints);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().DeepCopy();
+        NativeSalaryTable table = assets.ReadNativeSalaryTable();
+        NativeEconomy economy = assets.ReadNewGameEconomy().DeepCopy();
+        NativeSalaryResult capped = NativeSalaryCalculator.Sample(fromSave with { RankPoints = 3200 }, economy, vitals, 1, 0x10, table, rules.SeeDRankPointCap);
+        Assert.Equal(expected.PointCap, capped.SeeD.RankPoints);
+        NativeSalaryResult paid = NativeSalaryCalculator.Sample(fromSave with { RankPoints = 3200, SalaryMovementCounter = 24575 }, economy, vitals, 1, 0x10, table, rules.SeeDRankPointCap);
+        Assert.Equal(expected.PointCap, paid.SeeD.RankPoints);
+        Assert.Equal(economy.Gil + (uint)table.Pay(31), paid.Economy!.Gil);
+
+        NativeShopHistory history = assets.ReadNewGameShopHistory();
+        var savedShops = history.Bytes.ToBuilder();
+        foreach (int id in expected.PresentDayShops)
+        {
+            savedShops[id * 20 + 16] = 0;
+            savedShops[id * 20 + 17] = 0;
+        }
+        NativeShopHistory unvisited = history with { Bytes = savedShops.ToImmutable() };
+        Assert.All(expected.PresentDayShops, id => Assert.DoesNotContain(id, NativeShopMenuAbilities.CallableCatalogs(unvisited, false, rules)));
+        NativeShopDefinitions shops = assets.ReadNativeShopDefinitions();
+        foreach (int id in expected.PresentDayShops)
+        {
+            unvisited = unvisited.Refresh(shops, id, 0);
+            NativeShopHistory restored = JsonSerializer.Deserialize<NativeShopHistory>(JsonSerializer.Serialize(unvisited))!;
+            Assert.Contains(id, NativeShopMenuAbilities.CallableCatalogs(restored, false, rules));
+            Assert.DoesNotContain(id, NativeShopMenuAbilities.CallableCatalogs(restored, true, rules));
+        }
+
+        NativeWeaponShopDefinitions weapons = assets.ReadNativeWeaponShopDefinitions();
+        NativeWeaponRecipes recipes = assets.ReadNewGameWeaponRecipes();
+        int recipe = Enumerable.Range(0, 28).First(id => weapons.Recipes[id] is { Character: 0, CostBase: > 0 } && id != vitals.Records[0].Weapon);
+        NativeItemStock[] materials = weapons.Recipes[recipe].Materials.Where(material => material.ItemId != 0).GroupBy(material => material.ItemId)
+            .Select(group => new NativeItemStock(group.Key, checked((byte)group.Sum(material => material.Count)))).ToArray();
+        foreach ((NativeItemStock material, int index) in materials.Select((material, index) => (material, index)))
+        {
+            economy.Items[index] = material;
+        }
+        uint fee = checked((uint)(weapons.Recipes[recipe].CostBase * expected.WeaponPriceMultiplier));
+        foreach (bool haggle in new[] { false, true })
+        {
+            vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = new(0, haggle ? 1UL << 28 : 0) };
+            Assert.Equal(haggle, (vitals.ShopAbilityMask() & 1) != 0);
+            var poor = NativeWeaponShopTransaction.Begin(null, weapons, economy with { Gil = fee - 1 }, vitals, recipes, menuRules: rules);
+            poor.Shop.Remodel(recipe, poor.Vitals, poor.Recipes, out bool accepted);
+            Assert.False(accepted);
+            var funded = NativeWeaponShopTransaction.Begin(null, weapons, economy with { Gil = fee }, vitals, recipes, menuRules: rules);
+            NativeWeaponShopTransaction restored = JsonSerializer.Deserialize<NativeWeaponShopTransaction>(JsonSerializer.Serialize(funded.Shop))!;
+            Assert.Equal(fee, restored.Price(recipe));
+            Assert.Equal((int)fee, NativeWeaponShopMenuProjection.Build(restored, funded.Vitals).Items.Single(item => item.Id == $"weapon-{recipe}").Price);
+            var remodel = restored.Remodel(recipe, funded.Vitals, funded.Recipes, out accepted);
+            Assert.True(accepted);
+            Assert.Equal(0u, remodel.Shop.Gil);
+            Assert.Equal(0u, remodel.Shop.Commit(funded.Economy).Gil);
         }
     }
 
@@ -155,7 +241,9 @@ public sealed class JunctionCompatibilityInstalledTests
     }
 
     private sealed record DrawPointFixture(int Index, byte Record, string Spell);
-    private sealed record CardTextFixture(int Offset, byte Value, int Card, int DescriptionCard);
-    private sealed record TableFixture(int ScanByteLength, int Rank, int Salary, int Card, TripleTriadElement Element, CardTextFixture? NameByte);
-    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables);
+    private sealed record EncodedRowFixture(int Id, byte[] Bytes);
+    private sealed record CardTextFixture(EncodedRowFixture Name, EncodedRowFixture Description);
+    private sealed record TableFixture(int ScanByteLength, int Rank, int Salary, int Card, TripleTriadElement Element, EncodedRowFixture[] ScanRows, CardTextFixture? CardText);
+    private sealed record MenuFixture(int LevelDivisor, int PointCap, int WeaponPriceMultiplier, int[] PresentDayShops);
+    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables, MenuFixture? Menu);
 }

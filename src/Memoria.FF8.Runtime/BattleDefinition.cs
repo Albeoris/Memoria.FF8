@@ -255,6 +255,8 @@ public sealed record BattleDefinition
     public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleDrawPolicy? DrawPolicy { get; init; }
+    public int? NativePrimaryDamageLimit { get; init; }
+    public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }

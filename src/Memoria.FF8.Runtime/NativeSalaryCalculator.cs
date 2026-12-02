@@ -46,7 +46,7 @@ public sealed record NativeSalaryResult(NativeSeeDState SeeD, NativeEconomy? Eco
 /// <summary>Native529FF0/6519D0 salary sampling, including52B140/651C10 saved effects. Process presentation consumes the explicit callback effects.</summary>
 public static class NativeSalaryCalculator
 {
-    public static NativeSalaryResult Sample(NativeSeeDState current, NativeEconomy? economy, NativeCharacterVitals? vitals, uint units, uint eventFlags104, NativeSalaryTable? selectedTable = null)
+    public static NativeSalaryResult Sample(NativeSeeDState current, NativeEconomy? economy, NativeCharacterVitals? vitals, uint units, uint eventFlags104, NativeSalaryTable? selectedTable = null, int maximumRankPoints = NativeMenuRules.OriginalSeeDRankPointCap)
     {
         current.Validate();
         economy?.Validate();
@@ -83,7 +83,7 @@ public static class NativeSalaryCalculator
                 }
                 ushort oldPoints = current.RankPoints;
                 short rawPoints = unchecked((short)(oldPoints + kills - current.KillBaseline18 - 10));
-                ushort points = (ushort)Math.Clamp((int)rawPoints, 100, 3100);
+                ushort points = NativeSeeDState.ClampRankPoints(rawPoints, maximumRankPoints);
                 int newRank = points / 100;
                 int newPay = table.Pay(newRank);
                 uint gil = Math.Min(unchecked(economy.Gil + (uint)newPay), NativeEconomy.GilCeiling);
@@ -98,7 +98,7 @@ public static class NativeSalaryCalculator
             }
             else
             {
-                next = next with { SalaryMovementCounter = counter, RankPoints = (ushort)Math.Clamp((int)unchecked((short)current.RankPoints), 100, 3100) };
+                next = next with { SalaryMovementCounter = counter, RankPoints = NativeSeeDState.ClampRankPoints(unchecked((short)current.RankPoints), maximumRankPoints) };
             }
         }
         bool close = false;

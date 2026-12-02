@@ -6,6 +6,22 @@ public sealed partial record NativeCharacterVitals
 {
     public static bool IsFieldResurrectionMagic(int attackType) => attackType is 5 or 6;
 
+    public MagicCastQuote QuoteFieldMagic(int sourceRow, int magicId, BattleNativePlayerStatRules? sourceRules = null)
+    {
+        MagicCastQuote quote = MagicCastingService.Quote(this, sourceRow, magicId, MagicCastContext.Field);
+        if (!quote.Allowed || !Definitions.RequireFieldMagicForSpell)
+        {
+            return quote;
+        }
+        BattleNativePlayerStatRules rules = sourceRules ?? throw new InvalidOperationException("The selected field spell rules require current caster statistics.");
+        int magic = rules.Project(GetMagicInventory(sourceRow), Records[sourceRow].Growth).Magic;
+        if (magic < rules.MagicRecords[magicId][12])
+        {
+            return quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement." };
+        }
+        return quote;
+    }
+
     /// <summary>Native4F02F0 case22 and4F66B0/4F6770: successful field effects consume one saved stock, without battle RNG.</summary>
     public NativeCharacterVitals CastFieldMagic(int sourceRow, int magicId, int targetRow, BattleNativePlayerStatRules sourceRules, out bool used)
     {
@@ -21,7 +37,7 @@ public sealed partial record NativeCharacterVitals
         {
             throw new InvalidDataException("Field magic requires the current caster's native statistic rules.");
         }
-        MagicCastQuote quote = MagicCastingService.Quote(this, sourceRow, magicId, MagicCastContext.Field);
+        MagicCastQuote quote = QuoteFieldMagic(sourceRow, magicId, sourceRules);
         used = false;
         if (!quote.Allowed)
         {

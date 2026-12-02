@@ -81,19 +81,39 @@ public sealed partial class BattleSession
 
     public MagicCastQuote QuoteMagic(string actorId, int spellId)
     {
-        BattleCombatant actor = GetActor(actorId);
+        return QuoteMagic(GetActor(actorId), spellId, null);
+    }
+
+    private MagicCastQuote QuoteMagic(BattleCombatant actor, int spellId, string? actionId)
+    {
+        bool freeStock = HasStockPreservingAbility(actor);
+        MagicCastQuote quote;
         if (magicVitals is not null && actor.MagicRecordId is int row && spellId is >= 1 and <= 56)
         {
-            return MagicCastingService.Quote(magicVitals, row, spellId, MagicCastContext.Battle);
+            quote = MagicCastingService.Quote(magicVitals, row, spellId, MagicCastContext.Battle, actionId, preservesStock: freeStock);
         }
-        int stock = actor.MagicStocks.FirstOrDefault(stock => stock.Id == spellId)?.Count ?? 0;
-        return new(actor.IsPlayer && UnlimitedMagic && stock > 0 ? int.MaxValue : stock, stock, stock > 0);
+        else
+        {
+            int stock = actor.MagicStocks.FirstOrDefault(stock => stock.Id == spellId)?.Count ?? 0;
+            quote = new(actor.IsPlayer && (UnlimitedMagic || freeStock) && stock > 0 ? int.MaxValue : stock, stock, stock > 0);
+        }
+        if (quote.Allowed && actor.IsPlayer && actor.Magic > 0 && definition.DrawPolicy?.RequireBattleMagicForSpell == true
+            && definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.Id == spellId) is { } spell && actor.Magic < spell.DrawResist)
+        {
+            return quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement." };
+        }
+        return quote;
     }
 
     public int GetAvailableMagicCasts(string actorId, int spellId, string? actionId = null)
     {
-        BattleCombatant actor = GetActor(actorId);
-        return magicVitals is not null && actor.MagicRecordId is int row && spellId is >= 1 and <= 56 ? MagicCastingService.Quote(magicVitals, row, spellId, MagicCastContext.Battle, actionId).Available : QuoteMagic(actorId, spellId).Available;
+        return QuoteMagic(GetActor(actorId), spellId, actionId).Available;
+    }
+
+    private bool HasStockPreservingAbility(BattleCombatant actor)
+    {
+        uint mask = definition.DrawPolicy?.StockPreservingPassiveMask ?? 0;
+        return actor.IsPlayer && ((actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0) & mask) != 0;
     }
 
     private static int MagicCost(BattleCombatant actor, BattleAttackCommand command)
@@ -114,7 +134,11 @@ public sealed partial class BattleSession
         }
         string identity = Guid.NewGuid().ToString("N");
         int count = Math.Min(MagicCost(actor, command), GetAvailableMagicCasts(actor.Id, spell));
-        magicVitals = MagicCastingService.Reserve(magicVitals, row, spell, MagicCastContext.Battle, identity, count);
+        if (count == 0)
+        {
+            throw new InvalidOperationException(QuoteMagic(actor, spell, null).Reason ?? "No available magic casts remain.");
+        }
+        magicVitals = MagicCastingService.Reserve(magicVitals, row, spell, MagicCastContext.Battle, identity, count, preservesStock: HasStockPreservingAbility(actor));
         return command with { MagicReservationId = identity };
     }
 
@@ -195,7 +219,7 @@ public sealed partial class BattleSession
         {
             MagicCastReservation? reservation = magicVitals.MagicSystem.Reservations.FirstOrDefault(candidate => candidate.ActionId == command.MagicReservationId);
             int cost = Math.Min(MagicCost(GetActor(command.ActorId), command), GetAvailableMagicCasts(command.ActorId, command.ActionId, command.MagicReservationId));
-            if (reservation is null || reservation.Count != cost)
+            if (reservation is null || reservation.Count != cost || reservation.PreservesStock != (!magicVitals.MagicSystem.InfiniteMagic && !magicVitals.MagicSystem.UnlimitedMagic && HasStockPreservingAbility(GetActor(command.ActorId))))
             {
                 throw new InvalidDataException("A saved repeated spell requires its complete quoted cast reservation.");
             }
@@ -231,7 +255,7 @@ public sealed partial class BattleSession
         {
             return GetAvailableMagicCasts(actor.Id, command.ActionId, reservation.ActionId) > 0 && (NativeSavedStatusBits(actor) & 0x10) == 0 && actor.Abilities.Contains(BattleAbility.Magic);
         }
-        MagicCastQuote quote = MagicCastingService.Quote(magicVitals, row, reservation.SpellId, MagicCastContext.Battle, reservation.ActionId);
+        MagicCastQuote quote = QuoteMagic(actor, reservation.SpellId, reservation.ActionId);
         return quote.Available > 0 && (command.Ability != BattleAbility.Magic || (admitSilencedInvocation || (NativeSavedStatusBits(actor) & 0x10) == 0) && (command.GuardianFormAction.HasValue || actor.Abilities.Contains(BattleAbility.Magic) || HasRetainedReservedCommand(actor, command.Ability, command.NativeQueuedCommand)));
     }
 

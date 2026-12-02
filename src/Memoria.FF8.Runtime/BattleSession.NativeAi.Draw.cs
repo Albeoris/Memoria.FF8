@@ -87,9 +87,9 @@ public sealed partial class BattleSession
         {
             return;
         }
-        // 493D80 debits the primary contact's recipient, including misses, and clears the shared result.
+        // 493D80 debits the primary contact's recipient through the shared stock helper, including misses.
         BattleCombatant recipient = GetActor(recipientId);
-        int removed = recipient.RemoveMagicStock(draw.SpellId, draw.Quantity);
+        int removed = HasStockPreservingAbility(recipient) ? 0 : recipient.RemoveMagicStock(draw.SpellId, draw.Quantity);
         pending = null;
         Log("EnemyDrawStock", draw.ActorId, recipient.Id, removed, NativeBattleGlobalText(19));
     }

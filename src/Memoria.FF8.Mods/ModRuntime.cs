@@ -560,6 +560,17 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
+                if (!NativeMenuRuleMods.TryPrepare(candidate, out NativeMenuRuleMods nativeMenuRules, out IReadOnlyList<ModDiagnostic> nativeMenuErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(nativeMenuErrors), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(nativeMenuErrors).Append(new ModDiagnostic("reload-failed", "Native menu rule preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
+                    return false;
+                }
                 if (!StatusMods.TryPrepare(candidate, out StatusMods statuses, out IReadOnlyList<ModDiagnostic> statusErrors))
                 {
                     if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(statusErrors), nextAutoEnable, identity))
@@ -638,6 +649,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     return false;
                 }
                 candidate.PreparedNativeGameplayRules = nativeGameplayRules;
+                candidate.PreparedNativeMenuRules = nativeMenuRules;
                 candidate.PreparedBattleDrawMods = battleDrawMods;
                 candidate.PreparedStatusMods = statuses;
                 candidate.PreparedGuardianForceRules = guardianForceRules;
@@ -674,6 +686,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     HashSet<string> usable = new(result.UsablePackageIds.Concat(candidateLighting.PackageIds).Concat(candidateScenes3D.PackageIds).Concat(guardianForceRules.PackageIds).Concat(candidate.Files.Where(file => file.CompatibilityContract is not null).Select(file => file.PackageId)), StringComparer.OrdinalIgnoreCase);
                     usable.UnionWith(nativeGameplayRules.PackageIds);
+                    usable.UnionWith(nativeMenuRules.PackageIds);
                     usable.UnionWith(battleDrawMods.PackageIds);
                     usable.UnionWith(candidate.Packages.Where(package => package.JunctionMetadata?.Behaviors.Any(behavior =>
                         behavior is JunctionBehavior.InstantManualSkip or JunctionBehavior.SaveAnywhere or JunctionBehavior.DreamJunctionCarry) == true).Select(package => package.Id));
@@ -690,6 +703,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     Hardcore = candidate.Hardcore,
                     StatusPreferences = candidate.StatusPreferences,
                     PreparedNativeGameplayRules = nativeGameplayRules,
+                    PreparedNativeMenuRules = nativeMenuRules,
                     PreparedBattleDrawMods = battleDrawMods,
                     PreparedStatusMods = statuses,
                     PreparedGuardianForceRules = guardianForceRules,

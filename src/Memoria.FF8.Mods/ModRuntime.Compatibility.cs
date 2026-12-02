@@ -19,6 +19,7 @@ public sealed partial class ModRuntime
     {
         return path.Equals(PostActionHpCostMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(NativeGameplayRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(NativeMenuRuleMods.Path, StringComparison.OrdinalIgnoreCase)
             || path.Equals(BattleDrawMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
@@ -143,7 +144,7 @@ public sealed partial class ModRuntime
                     });
                     if (reason is null)
                     {
-                        covered.UnionWith(present);
+                        covered.UnionWith((feature.Covers ?? feature.RequiresAll).Select(id => matches[id]));
                     }
                     if (!effective)
                     {
@@ -160,7 +161,6 @@ public sealed partial class ModRuntime
                 }
             }
 
-            HashSet<JunctionHextSource> displayedSources = states.SelectMany(state => state.Sources).ToHashSet();
             foreach (JunctionHextDocument document in package.JunctionHextDocuments)
             {
                 foreach (JunctionHextSection section in document.Sections.Where(section => !covered.Contains(section)))
@@ -170,11 +170,10 @@ public sealed partial class ModRuntime
                         : !document.IsComplete || !section.IsValid || package.JunctionHextIndeterminateProfiles.Contains(document.TargetProfile) ? "This patch target could not be parsed safely."
                         : "No verified compatibility feature covers this section.";
                     string label = string.IsNullOrWhiteSpace(section.Heading) ? "General" : section.Heading;
-                    if (displayedSources.Contains(section.Source))
+                    states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = label }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, [section.Source])
                     {
-                        continue;
-                    }
-                    states.Add(new($"unavailable/{states.Count}", new Dictionary<string, string> { ["en"] = label }, new Dictionary<string, string> { ["en"] = reason }, false, false, false, reason, [section.Source]));
+                        SourceHeadings = [label]
+                    });
                 }
             }
 

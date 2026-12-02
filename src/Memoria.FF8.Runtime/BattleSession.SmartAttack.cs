@@ -174,8 +174,9 @@ public sealed partial class BattleSession
         uint statuses = NativeBattleStatusBits(target);
         ushort saved = NativeSavedStatusBits(target);
         bool immune = NativeMagicContactBlocked(native, saved, statuses);
-        bool canApplyPoison = native.Statuses0 == SavedPoisonMask;
-        uint statusMask = native.Statuses1;
+        bool removesStatuses = native.Formula?.Statuses == BattleActionStatusOperation.Remove;
+        bool canApplyPoison = !removesStatuses && native.Statuses0 == SavedPoisonMask;
+        uint statusMask = removesStatuses ? 0 : native.Statuses1;
         int resistanceIndex = StatusStatRules.TryGetStatusId(false, statusMask, out NativeStatusId status) ? (int)status - 8 : -1;
         int[] powers = new int[casts];
         List<NativeMagicStock> stocks = actor.MagicStocks.Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToList();
@@ -183,7 +184,7 @@ public sealed partial class BattleSession
         for (int cast = 0; cast < casts; cast++)
         {
             powers[cast] = cast == 0 || actor.NativePlayerStatRules is null || actor.NativeGrowth is null ? actor.Magic : actor.NativePlayerStatRules.Project(stocks, actor.NativeGrowth).Magic;
-            if (!UnlimitedMagic && !InfiniteMagic && cast + 1 >= castsForFirstUse)
+            if (!UnlimitedMagic && !InfiniteMagic && !HasStockPreservingAbility(actor) && cast + 1 >= castsForFirstUse)
             {
                 int index = stocks.FindIndex(stock => stock.SpellId == native.ActionId);
                 if (index >= 0)
@@ -212,7 +213,8 @@ public sealed partial class BattleSession
             for (int cast = 0; cast < casts && total < target.CurrentHp; cast++)
             {
                 int spirit = EffectiveStat(target, BattleStatId.Spirit, currentSavedStatuses, currentStatuses);
-                int damage = ForecastMagicHit(actor, target, native, powers[cast], spirit, currentStatuses, draw());
+                int damageSpirit = NativeMagicDamageSpirit(target, currentSavedStatuses, currentStatuses);
+                int damage = ForecastMagicHit(actor, target, native, powers[cast], damageSpirit, currentStatuses, draw());
                 if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
                     NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, native.StatusAttack, draw))
                 {
@@ -256,7 +258,7 @@ public sealed partial class BattleSession
             int damage = gunblade ? NativeGunbladeAttack.Damage(strength, vitality, native?.Power ?? actor.PhysicalPower, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0) : NativeBattleDamage.Physical(strength, vitality, native?.Power ?? actor.PhysicalPower, draw());
             if ((statuses & 0x20) != 0)
             {
-                damage >>= 1;
+                damage = definition.NativeDamageStages?.ProtectScale?.Apply(damage) ?? (damage >> 1);
             }
             if ((statuses & 0x800000) != 0)
             {
@@ -286,13 +288,13 @@ public sealed partial class BattleSession
 
     private int ForecastMagicHit(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int magic, int spirit, uint statuses, byte roll)
     {
-        int damage = NativeBattleDamage.Magic(magic, native.AttackType == 22 ? 0 : spirit, native.Power, roll, !actor.IsPlayer, Difficulty);
+        int damage = CalculateNativeMagicDamage(magic, native.AttackType == 22 ? 0 : spirit, native.Power, roll, !actor.IsPlayer);
         return ForecastMagicMitigation(target, native, damage, statuses);
     }
 
-    private static int ForecastMagicMitigation(BattleCombatant target, BattleNativeAction native, int damage, uint statuses)
+    private int ForecastMagicMitigation(BattleCombatant target, BattleNativeAction native, int damage, uint statuses)
     {
-        return ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses), false);
+        return ForecastElement(target, native, NativeBattleDamage.MagicMitigation(damage, native.AttackFlags, statuses, definition.NativeDamageStages?.ShellScale), false);
     }
 
     private static int ForecastElement(BattleCombatant target, BattleNativeAction native, int damage, bool physical)

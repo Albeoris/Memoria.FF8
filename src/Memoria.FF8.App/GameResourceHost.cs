@@ -436,6 +436,15 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: guardianRuleDiagnostics);
         }
+        if (!NativeTableMods.TryBuildResources(catalog, dataCandidate, out IReadOnlyList<EncodedResource> nativeTables, out IReadOnlyList<string> nativeTablePackages, out IReadOnlyList<ModDiagnostic> nativeTableDiagnostics))
+        {
+            return ModPreparationResult.RejectPackagePayloads(nativeTableDiagnostics);
+        }
+        if (nativeTables.Count > 0)
+        {
+            dataCandidate = new ResourceService(source, resourceLanguage);
+            dataCandidate.Prepare(null, encodedResources: encodedResources.Concat(nativeTables).ToArray()).Commit();
+        }
         if (gameplayPolicy.AngelWingWeaponPolicy is not null || !gameplayPolicy.PostActionHpCosts.IsEmpty)
         {
             try
@@ -522,15 +531,20 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             encodedResources = encodedResources.Append(drawPointDefinitions).ToArray();
             usable.AddRange(drawPointMods.PackageIds);
         }
-        if (!NativeTableMods.TryBuildResources(catalog, dataCandidate, out IReadOnlyList<EncodedResource> nativeTables, out IReadOnlyList<string> nativeTablePackages, out IReadOnlyList<ModDiagnostic> nativeTableDiagnostics))
-        {
-            return ModPreparationResult.RejectPackagePayloads(nativeTableDiagnostics);
-        }
         if (nativeTables.Count > 0)
         {
             encodedResources = encodedResources.Concat(nativeTables).ToArray();
             usable.AddRange(nativeTablePackages);
         }
+        if (gameplayPolicy.JunctionFullStockAt is int junctionFullStockAt)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.JunctionFullStockKey, "junction-full-stock-v1", catalog.Generation, "Native junction full-stock threshold", [(byte)junctionFullStockAt])).ToArray();
+        }
+        if (gameplayPolicy.RequireFieldMagicForSpell)
+        {
+            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldMagicRequirementKey, "field-magic-requirement-v1", catalog.Generation, "Native field spell Magic requirement", [1])).ToArray();
+        }
+        usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)
         {
             usable.Add(GameplayTuningPolicy.ExtendedRosterPackageId);

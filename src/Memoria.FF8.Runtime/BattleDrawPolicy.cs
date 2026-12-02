@@ -41,13 +41,23 @@ public sealed record BattleDrawCastRule(
 
 public sealed record BattleDrawPolicy(BattleDrawQuantityRule? Quantity = null, BattleDrawCastRule? Cast = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint StockPreservingPassiveMask { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RequireBattleMagicForSpell { get; init; }
+
     internal int MaximumQuantity => (Quantity ?? BattleDrawQuantityRule.Original).Maximum;
 
     public void Validate()
     {
-        if (Quantity is null && Cast is null)
+        if (Quantity is null && Cast is null && StockPreservingPassiveMask == 0 && !RequireBattleMagicForSpell)
         {
-            throw new InvalidDataException("A battle Draw policy needs a Stock quantity or Cast scaling rule.");
+            throw new InvalidDataException("A battle Draw policy requires at least one rule.");
+        }
+        if (StockPreservingPassiveMask != 0 && (!System.Numerics.BitOperations.IsPow2(StockPreservingPassiveMask) || StockPreservingPassiveMask > 0x800000))
+        {
+            throw new InvalidDataException("A stock-preserving passive must select one native character ability flag.");
         }
         Quantity?.Validate();
         Cast?.Validate();

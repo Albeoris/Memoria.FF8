@@ -1,5 +1,26 @@
 namespace Memoria.FF8.Runtime;
 
+public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamageShiftScale? ShellScale, int? Vit0SpiritShift, int? DarksideMultiplier, BattleDamageShiftScale? ProtectScale = null)
+{
+    public void Validate()
+    {
+        if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4)
+        {
+            throw new InvalidDataException("The selected battle damage stages contain unsupported integer operands.");
+        }
+    }
+
+    private static bool IsSupportedMitigation(BattleDamageShiftScale? scale)
+    {
+        return scale is null or { Shift: 1, Multiplier: 1 } or { Shift: 2, Multiplier: 1 or 2 or 3 };
+    }
+}
+
+public sealed record BattleDamageShiftScale(int Shift, int Multiplier)
+{
+    internal int Apply(int damage) => (damage >> Shift) * Multiplier;
+}
+
 /// <summary>Integer operation order from original492C40,491AD0,493280; RNG byte is supplied by the battle owner.</summary>
 public static class NativeBattleDamage
 {
@@ -12,11 +33,11 @@ public static class NativeBattleDamage
         return physical ? damage + damage * elementPercent * (800 - defense) / 10_000 : damage * (900 - defense) / 100;
     }
 
-    public static int MagicMitigation(int damage, byte attackFlags, uint statuses)
+    public static int MagicMitigation(int damage, byte attackFlags, uint statuses, BattleDamageShiftScale? shellScale = null)
     {
         if ((attackFlags & 3) == 1 && (statuses & 0x40) != 0)
         {
-            damage >>= 1;
+            damage = shellScale?.Apply(damage) ?? (damage >> 1);
         }
         if ((statuses & 0x80000) != 0)
         {
@@ -50,9 +71,9 @@ public static class NativeBattleDamage
         return (randomByte % 33 + 240) * (power * ((265 - vitality) * (strength + strength * strength / 16) / 256) / 16) / 256;
     }
 
-    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal)
+    public static int Magic(int magic, int spirit, int power, int randomByte, bool enemy, BattleDifficulty difficulty = BattleDifficulty.Normal, int powerShift = 8)
     {
-        int value = (randomByte % 33 + 240) * (power * ((265 - spirit) * (power + magic) / 4) / 256) / 256;
+        int value = (randomByte % 33 + 240) * (power * ((265 - spirit) * (power + magic) / 4) / (1 << powerShift)) / 256;
         return enemy && difficulty.ReducesEnemyMagicDamage() ? value >> 1 : value;
     }
 
