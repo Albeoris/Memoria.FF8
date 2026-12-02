@@ -109,7 +109,8 @@ public sealed partial class BattleSession
         bool supportOwner = reaction switch
         {
             BattleNativePlayerReaction.AutomaticGuardian when native is { Command: 245, ActionId: 1 } => definition.StrategicPhoenixRecovery || definition.EncounterId != 317 && PhoenixRecoveryUnlocked(),
-            BattleNativePlayerReaction.AngeloPeriodic or BattleNativePlayerReaction.AutomaticGuardian or BattleNativePlayerReaction.PhoenixRevival => nativeSupport is { EntryInitialized: true },
+            BattleNativePlayerReaction.PhoenixRevival => definition.StrategicPhoenixRecovery,
+            BattleNativePlayerReaction.AngeloPeriodic or BattleNativePlayerReaction.AutomaticGuardian => nativeSupport is { EntryInitialized: true },
             _ => true
         };
         bool valid = actor.IsPlayer && supportOwner && (reaction switch

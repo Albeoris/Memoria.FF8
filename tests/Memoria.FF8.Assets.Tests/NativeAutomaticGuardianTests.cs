@@ -356,6 +356,52 @@ public sealed class NativeAutomaticGuardianTests
     }
 
     [Fact]
+    public void StrategicPhoenixRetainsItsNativeAllyRevivalWithoutAnOffensiveRecipient()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        BattleSession battle = CreateFatalBattle(game, assets, 0, 0, 2, includeKoAlly: true, strategicPhoenix: true);
+        BattleCombatant enemy = Assert.Single(battle.Combatants, actor => !actor.IsPlayer);
+        enemy.Untargetable = true;
+        int enemyHp = enemy.CurrentHp;
+        for (int frame = 0; frame < 600 && battle.StrategicPhoenixProgress?.Invocations != 1 && battle.Outcome == BattleOutcome.Active; frame++)
+        {
+            battle.Tick();
+        }
+
+        Assert.True(battle.StrategicPhoenixProgress?.Invocations == 1, $"{battle.Outcome}: {string.Join(", ", battle.Combatants.Select(actor => $"{actor.Id}/{actor.CurrentHp}/{actor.NativeStatus0}"))}.");
+        if (battle.ActiveAction is { NativePlayerReaction: BattleNativePlayerReaction.PhoenixRevival } active)
+        {
+            Assert.Equal((byte)0, active.NativeQueuedCommand);
+            Assert.Equal(8, active.ActionId);
+        }
+        else
+        {
+            BattleAttackCommand revival = Assert.Single(battle.QueuedActions, action => action.NativePlayerReaction == BattleNativePlayerReaction.PhoenixRevival);
+            Assert.Equal((byte)0, revival.NativeQueuedCommand);
+            Assert.Equal(8, revival.ActionId);
+        }
+        Assert.Equal("QueuedRevivalOnly", battle.StrategicPhoenixProgress!.Last.Decision);
+        Assert.Equal(0, battle.StrategicPhoenixProgress.Last.LegalDamageTargets);
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.Equal(0, actor.CurrentHp));
+
+        BattleSession restored = NativeBattleTypedFixture.RestoreBattle(battle.CaptureForContinuation());
+        for (int frame = 0; frame < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0 || battle.StrategicPhoenixProgress.Rebirths == 0); frame++)
+        {
+            battle.Tick();
+            restored.Tick();
+        }
+
+        Assert.Equal(BattleOutcome.Active, battle.Outcome);
+        Assert.Equal(enemyHp, enemy.CurrentHp);
+        Assert.Equal(1, battle.StrategicPhoenixProgress.Rebirths);
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.True(actor.IsAlive && actor.CurrentHp > 0));
+        Assert.Equal(1, battle.Combatants.First(actor => actor.IsPlayer).NativeGrowth!.HitPointBonus);
+        Assert.Equal(new[] { "party-0", "party-1" }, battle.Events.Where(item => item.Kind == "EffectHealing").Select(item => item.TargetId));
+        Assert.Equal(battle.Events, restored.Events);
+    }
+
+    [Fact]
     public void StrategicPhoenixDoesNotReviveAPetrifiedPartyWithPositiveHitPoints()
     {
         using GameAssets game = new(TestResources.GameDirectory);

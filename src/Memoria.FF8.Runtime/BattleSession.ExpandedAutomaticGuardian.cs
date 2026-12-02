@@ -42,7 +42,7 @@ public sealed partial class BattleSession
         {
             strategicPhoenixWipeOpen = false;
             bool recovered = allies.Any(actor => actor.IsActive && actor.Slot.HasValue && actor.CurrentHp > 0 && IsNativeBattleCapable(actor));
-            StrategicPhoenixProgress = progress with { Rebirths = progress.Rebirths + (recovered && progress.Last.Decision == "Queued" ? 1 : 0), Last = progress.Last with { Recovered = recovered } };
+            StrategicPhoenixProgress = progress with { Rebirths = progress.Rebirths + (recovered && IsQueuedStrategicPhoenixDecision(progress.Last.Decision) ? 1 : 0), Last = progress.Last with { Recovered = recovered } };
         }
     }
 
@@ -89,35 +89,40 @@ public sealed partial class BattleSession
             return false;
         }
         bool eligibleEnemy = ExpandedAutomaticGuardianTargets().Any(IsNativeBattleCapable);
-        if (!eligibleEnemy)
-        {
-            RecordStrategicPhoenixDecision("NoEligibleEnemy", false);
-            return false;
-        }
         if (!IsGuardianSummonOccupied)
         {
-            QueueExpandedAutomaticGuardian(1, strategicPhoenix: true);
-            RecordStrategicPhoenixDecision("Queued", true);
+            if (eligibleEnemy)
+            {
+                QueueExpandedAutomaticGuardian(1, strategicPhoenix: true);
+                RecordStrategicPhoenixDecision("Queued", true);
+            }
+            else
+            {
+                QueueStrategicPhoenixRevival();
+                RecordStrategicPhoenixDecision("QueuedRevivalOnly", false);
+            }
         }
         else
         {
-            RecordStrategicPhoenixDecision("SummonOccupied", true);
+            RecordStrategicPhoenixDecision("SummonOccupied", eligibleEnemy);
         }
         return true;
     }
 
     private void RecordStrategicPhoenixDecision(string decision, bool eligibleEnemy)
     {
-        if (!strategicPhoenixWipeOpen || StrategicPhoenixProgress is not { } progress || progress.Last.Decision == decision && decision != "Queued")
+        if (!strategicPhoenixWipeOpen || StrategicPhoenixProgress is not { } progress || progress.Last.Decision == decision && !IsQueuedStrategicPhoenixDecision(decision))
         {
             return;
         }
         StrategicPhoenixProgress = progress with
         {
-            Invocations = progress.Invocations + (decision == "Queued" ? 1 : 0),
+            Invocations = progress.Invocations + (IsQueuedStrategicPhoenixDecision(decision) ? 1 : 0),
             Last = progress.Last with { Decision = decision, EligibleEnemy = decision == "IneligibleParty" ? null : eligibleEnemy }
         };
     }
+
+    private static bool IsQueuedStrategicPhoenixDecision(string? decision) => decision is "Queued" or "QueuedRevivalOnly";
 
     private bool IsStrategicPartyWipe()
     {
@@ -126,7 +131,23 @@ public sealed partial class BattleSession
             return false;
         }
         BattleCombatant[] party = allies.Where(actor => actor.IsActive && actor.Slot.HasValue).ToArray();
-        return party.Length != 0 && party.All(actor => (NativeSavedStatusBits(actor) & 5) == 1);
+        return party.Length != 0 && party.All(actor => actor.CurrentHp == 0 && (NativeSavedStatusBits(actor) & 5) == 1);
+    }
+
+    private void QueueStrategicPhoenixRevival()
+    {
+        // Effect 140 requires an offensive recipient to place its animation. Its native
+        // 484050 ally branch has its own KO set and does not require that damage header.
+        BattleCombatant actor = NativeSupportActor();
+        BattleNativeAction revival = NativePhoenixRevivalAction();
+        actions.Enqueue(new(actor.Id, actor.Id, SelectPhoenixRevivalTargets(), BattleAbility.EnemyAbility, revival.ActionId)
+        {
+            NativePlayerReaction = BattleNativePlayerReaction.PhoenixRevival,
+            NativeQueuedCommand = revival.Command,
+            NativeAction = revival
+        });
+        actor.IsBusy = true;
+        Log("Queued", actor.Id, actor.Id, revival.ActionId, $"{actor.Name}: Rebirth Flame queued.");
     }
 
     private void AwardStrategicPhoenixGrowth()

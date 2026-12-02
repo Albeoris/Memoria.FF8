@@ -1580,6 +1580,11 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved expanded automatic guardian lacks its installed actor, action, or logical target side.");
         }
+        if (reaction == BattleNativePlayerReaction.PhoenixRevival &&
+            (actor != target || actor != NativeSupportActor() || nativeQueuedCommand != 0 || actionId != 8 || targetRequest != SelectPhoenixRevivalTargets()))
+        {
+            throw new InvalidDataException("Saved independent Phoenix revival must retain its original party KO selection and support owner.");
+        }
         if (reaction is BattleNativePlayerReaction.AngeloRush or BattleNativePlayerReaction.AngeloRecover or BattleNativePlayerReaction.AngeloReverse or BattleNativePlayerReaction.AngeloPeriodic &&
             (!IsExpandedAngeloAction(nativeAction) || nativeQueuedCommand != 240 || actionId != nativeAction!.ActionId ||
                 (reaction == BattleNativePlayerReaction.AngeloPeriodic ? actor != NativeSupportActor() : reaction != BattleNativePlayerReaction.AngeloRush && actor != target) ||

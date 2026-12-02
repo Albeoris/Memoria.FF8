@@ -165,8 +165,7 @@ public sealed partial class BattleSession
         // 484050 selects every allocated party row with the KO modifier before command 0/8 runs.
         BattleNativeAction revival = NativePhoenixRevivalAction() with { Name = source.NativeAction!.Name };
         BattleActionDefinition action = new(source.Ability, source.ActionId, revival.Name ?? "Rebirth Flame", BattleActionEffect.Native, 0, true) { NativeAction = revival };
-        BattleTargetRequest request = new(new BattleTargetSelection.SideGroup(BattleTargetSide.Allies), BattleTargetEligibility.SavedStatus, true, BattleTargetReplacement.UseCurrentBattlePolicy);
-        BattleActionPresentation command = source with { NativeQueuedCommand = 0, NativeAction = revival, TargetRequest = request };
+        BattleActionPresentation command = source with { NativeQueuedCommand = 0, NativeAction = revival, TargetRequest = SelectPhoenixRevivalTargets() };
         NativeBattleActionHeaderPreparation header = BuildExpandedActionHeaderPreparation(command, revival);
         ReserveExpandedAiInvocation(command, header);
         NativeBattleActionScratch previousScratch = nativeActionScratch;
@@ -187,6 +186,9 @@ public sealed partial class BattleSession
             nativeActionScratch = nativeActionScratch with { Command = previousScratch.Command, Action = previousScratch.Action };
         }
     }
+
+    private static BattleTargetRequest SelectPhoenixRevivalTargets() => new(new BattleTargetSelection.SideGroup(BattleTargetSide.Allies),
+        BattleTargetEligibility.SavedStatus, true, BattleTargetReplacement.UseCurrentBattlePolicy);
 
     private void ValidateIndependentGuardianInvocation(BattleCombatant actor, BattleActionPresentation command)
     {

@@ -234,7 +234,7 @@ public sealed partial class BattleSession
         }
 
         bool independentSupport = IsExpandedIndependentSupport(native, command.NativePlayerReaction);
-        byte? eventLane = producingExpandedAiCallback ? nativeActionScratch.EventLane : actor.IsPlayer && !independentSupport && originalNative.Command != 246 ? (byte)2 : (byte)0;
+        byte? eventLane = producingExpandedAiCallback ? nativeActionScratch.EventLane : actor.IsPlayer && !independentSupport && command.NativePlayerReaction != BattleNativePlayerReaction.PhoenixRevival && originalNative.Command != 246 ? (byte)2 : (byte)0;
         nativeActionScratch = nativeActionScratch with { DeferredEffectsE00 = hostedGuardian, EventLane = eventLane, Command = stockDraw is not null || native.Command is 0 or 248 or 253 ? native.Command : command.NativeQueuedCommand ?? native.Command, Action = native.ActionId };
         RecordWeaponSetupShot(command, native);
         if (command.Ability == BattleAbility.GuardianForce)
@@ -311,6 +311,10 @@ public sealed partial class BattleSession
                 {
                     AwardStrategicPhoenixGrowth();
                 }
+            }
+            else if (command.NativePlayerReaction == BattleNativePlayerReaction.PhoenixRevival && !contacts.IsEmpty)
+            {
+                AwardStrategicPhoenixGrowth();
             }
         }
         finally
