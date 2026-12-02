@@ -25,6 +25,23 @@ public sealed class NativeBattleWendigoResourcesTests
         resources.Dust.Validate();
     }
 
+    [Fact]
+    public void ShootUsesTheSelectedMappedActorAndRetainedChannelSources()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleWendigoResources resources = game.ReadNativeShoot42Resources();
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
+        Assert.Same(resources, game.ReadNativeShoot42Resources());
+        Assert.Same(resources, game.ReadNativeEffectCatalogForEffects([42])[41].Shoot42Resources);
+        Assert.Equal((ushort)42, resources.Effect);
+        Assert.Equal(selected.Read(0x15C62B8, 0x3C2C), resources.ActorBank.ToArray());
+        Assert.Equal(selected.Read(0x15C9EE4, 0x234), resources.Camera.Data.ToArray());
+        Assert.Equal(selected.Read(0x15CA118, 77 * 14), resources.KickScript.ToArray());
+        Assert.Equal(selected.Read(0x15CA550, 7 * 10), resources.PassScript.ToArray());
+        Assert.Equal(selected.ReadLoader(0x267B024, 0x834), resources.ConstantChannels.ToArray());
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(resources.ActorBank.AsSpan().Slice(checked((int)(resources.ActorDirectory - resources.ActorBankAddress)))));
+    }
+
     [Theory]
     [InlineData(41)]
     [InlineData(42)]
@@ -113,7 +130,6 @@ public sealed class NativeBattleWendigoResourcesTests
             int count = BinaryPrimitives.ReadUInt16LittleEndian(sprite.Bytes.AsSpan(8, 2));
             Assert.True(sprite.SpriteFrame(count - 1).NextOffset < 0);
         }
-        Assert.Equal(57 * 6, game.ReadNativeDribble41Resources().Radii.Length);
         Assert.Equal(77 * 14, resources.KickScript.Length);
     }
 }

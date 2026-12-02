@@ -40,5 +40,5 @@ public sealed partial class GameAssets
     private NativeBattleWendigoResources? nativeDribble41Resources;
     private NativeBattleWendigoResources? nativeShoot42Resources;
     public NativeBattleWendigoResources ReadNativeDribble41Resources() => nativeDribble41Resources ??= NativeBattleWendigoResourcesReader.Read(ReadNativeMemory(), 41);
-    public NativeBattleWendigoResources ReadNativeShoot42Resources() => nativeShoot42Resources ??= NativeBattleWendigoResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), 42);
+    public NativeBattleWendigoResources ReadNativeShoot42Resources() => nativeShoot42Resources ??= NativeBattleWendigoResourcesReader.Read(ReadNativeMemory(), 42);
 }
