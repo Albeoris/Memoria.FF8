@@ -1399,7 +1399,8 @@ internal sealed partial class AutoPlayController : IDisposable
                 string checkpoint = BeforeVariant();
                 RecordRecentAction("Walk " + variant.Id);
                 AutoPlayWalkAttempt attempt = CaptureWalkAttempt(world, source, targets);
-                AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines);
+                int? requiredGateway = castlePassage == variant.CoverageId && variant.Kind == AutoPlayTargetKind.Gateway ? int.Parse(variant.CoverageId.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture) : null;
+                AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway);
                 RecordRecentAction($"Approach {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 bool canFaceDoor = !walk.Interrupted && variant.RequiresConfirm && world.Events.IsAutoPlayDoorActionNearby(variant.ObjectId);
                 // A native proposal can activate held contact before the mesh

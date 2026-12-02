@@ -264,6 +264,9 @@ internal static partial class Program
         (EventEngine duplicateGate, GameSession duplicateSession) = Create(gateProgram, known, contacts: true);
         duplicateGate.Step();
         duplicateGate.InfGateways = [gateway, gateway with { NativeIndex = 7 }];
+        JsonElement beforeProbe = duplicateGate.Capture();
+        int prospective = duplicateGate.ProbeInfMovementGateway(new(-2 * 4096, 0, 0), new(4096, 0, 0));
+        Require(prospective == 1 && JsonElement.DeepEquals(beforeProbe, duplicateGate.Capture()), "The movement preview must identify the last matching native gateway without modifying the field.");
         FieldTeleportContactResult duplicateTransfer = duplicateGate.TeleportPlayerAndDispatchContacts(new(1, 0, 0, 0, 64));
         Require(duplicateTransfer.AdmittedGatewayIndex == 1 && duplicateSession.State.WorldArrival == new WorldTransition(0, 0, 0) && duplicateGate.Scene.WorldTransitionRequest?.Gateway?.NativeIndex == 7, "Diagnostic admission did not retain the last matching list index for identical packets with distinct original gateway indices.");
 

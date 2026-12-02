@@ -36,13 +36,13 @@ internal sealed partial class AutoPlayController
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
     }
 
-    private static string? FindCastleArmoryPassage(GameWorld world, bool needsPreparation, Func<string, bool> available)
+    private string? FindCastleArmoryPassage(GameWorld world, bool needsPreparation, Func<string, bool> available)
     {
         // NG-083: Use INF reachability for the authored key and guardian, and the original door interaction.
         int field = world.Events.FieldId;
         if (needsPreparation)
         {
-            return world.FindAutoPlayGatewayToward(569, 556, 595, available);
+            return GatewayToward(569);
         }
         int keys = world.Events.EventMemory.Read(373, 1).RequireExact();
         if ((keys & CastleArmoryKey) == 0)
@@ -53,7 +53,7 @@ internal sealed partial class AutoPlayController
             }
             return field == 561
                 ? (available("561:talk:7") ? "561:talk:7" : null)
-                : world.FindAutoPlayGatewayToward(561, 556, 595, available);
+                : GatewayToward(561);
         }
         if (field == 560)
         {
@@ -63,6 +63,16 @@ internal sealed partial class AutoPlayController
         {
             return new[] { "568:line-action:9", "568:line:9" }.FirstOrDefault(available);
         }
-        return world.FindAutoPlayGatewayToward(560, 556, 595, available);
+        return GatewayToward(560);
+
+        string? GatewayToward(int destination)
+        {
+            return world.FindAutoPlayGatewayToward(destination, 556, 595, available, (arrival, exit) =>
+                run.ContactInterruptions.Where(item => item.Source.FieldId == arrival.DestinationField &&
+                    item.Source.Story == 4050 && item.Source.Target.CoverageId == exit &&
+                    item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
+                    item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
+                    .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2);
+        }
     }
 }

@@ -24,28 +24,8 @@ public sealed partial class EventEngine
         Vector3 proposed = NativeInfPoint(new Vector3(proposal.X, proposal.Y, previous.Z));
         int radius = (ushort)player.PushRadius;
         int radiusSquared = radius * radius;
-        InfGateway? selectedGateway = null;
-        int selectedGatewayIndex = -1;
-        int gatewayIndex = -1;
-        foreach (InfGateway gateway in Scene.MapJumpDisabled ? [] : InfGateways)
-        {
-            gatewayIndex++;
-            if (gateway.Destination.FieldId == 0x7FFF || gateway.Destination.FieldId >= 72 && gateway.Destination.Triangle == 0xFFFF)
-            {
-                continue;
-            }
-            int distance = NativeInfDistance(gateway.Start, gateway.End, proposed, out _);
-            if (distance == -1 || distance >= radiusSquared || !NativeInfCrosses(gateway.Start, gateway.End, current, proposed))
-            {
-                continue;
-            }
-            if (gateway.Destination.FieldId is < 0 or > ushort.MaxValue || gateway.Destination.Direction is < 0 or > 255 || gateway.Destination.FieldId >= 72 && (gateway.Destination.X == 0x7FFF || gateway.Destination.Triangle is < 0 or >= 0x7FFF))
-            {
-                throw new NotSupportedException("Reached INF gateway requires an unproved world or sentinel arrival contract; movement and transition packet preserved.");
-            }
-            selectedGateway = gateway;
-            selectedGatewayIndex = gatewayIndex;
-        }
+        int selectedGatewayIndex = SelectInfMovementGateway(current, proposed, radiusSquared);
+        InfGateway? selectedGateway = selectedGatewayIndex < 0 ? null : InfGateways[selectedGatewayIndex];
         Action? gatewayCommit = selectedGateway is null ? null : PrepareInfGatewayAdmission(selectedGateway);
         List<(ActorState Actor, bool Contact, bool Entry, int InfIndex)> changes = [];
         EventObject[] areas = program!.NativeObjects.Select(index => program.Objects[index]).Where(obj => obj.IsArea).ToArray();
@@ -111,6 +91,46 @@ public sealed partial class EventEngine
             gatewayCommit?.Invoke();
             observeInfGatewayAdmission?.Invoke(selectedGatewayIndex);
         }
+    }
+
+    private int SelectInfMovementGateway(Vector3 current, Vector3 proposed, int radiusSquared)
+    {
+        int selected = -1;
+        if (Scene.MapJumpDisabled)
+        {
+            return selected;
+        }
+        for (int index = 0; index < InfGateways.Count; index++)
+        {
+            InfGateway gateway = InfGateways[index];
+            if (gateway.Destination.FieldId == 0x7FFF || gateway.Destination.FieldId >= 72 && gateway.Destination.Triangle == 0xFFFF)
+            {
+                continue;
+            }
+            int distance = NativeInfDistance(gateway.Start, gateway.End, proposed, out _);
+            if (distance == -1 || distance >= radiusSquared || !NativeInfCrosses(gateway.Start, gateway.End, current, proposed))
+            {
+                continue;
+            }
+            if (gateway.Destination.FieldId is < 0 or > ushort.MaxValue || gateway.Destination.Direction is < 0 or > 255 || gateway.Destination.FieldId >= 72 && (gateway.Destination.X == 0x7FFF || gateway.Destination.Triangle is < 0 or >= 0x7FFF))
+            {
+                throw new NotSupportedException("Reached INF gateway requires an unproved world or sentinel arrival contract; movement and transition packet preserved.");
+            }
+            selected = index;
+        }
+        return selected;
+    }
+
+    public int ProbeInfMovementGateway(FieldFixedPosition from, FieldFixedPosition to)
+    {
+        if (PlayerActor is not { } player)
+        {
+            return -1;
+        }
+        int radius = (ushort)player.PushRadius;
+        Vector3 current = NativeInfPoint(new(from.X >> 12, from.Y >> 12, from.Z >> 12));
+        Vector3 proposed = NativeInfPoint(new(to.X >> 12, to.Y >> 12, from.Z >> 12));
+        return SelectInfMovementGateway(current, proposed, radius * radius);
     }
 
     private bool IsDisabledInfModuleAlias(int overflowIndex)

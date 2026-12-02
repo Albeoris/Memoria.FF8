@@ -53,20 +53,20 @@ internal sealed partial class GameWorld
         return moved;
     }
 
-    public AutoPlayWalkResult WalkAutoPlayApproach(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline = null, IReadOnlySet<int>? avoidedLines = null)
+    public AutoPlayWalkResult WalkAutoPlayApproach(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline = null, IReadOnlySet<int>? avoidedLines = null, int? requiredGateway = null)
     {
         bool restoreFast = AutoPlayFastMovement && Events.FieldId == 561 &&
             Events.EventMemory.Read(376, 1).Values is [0] && Events.EventMemory.Read(373, 1).Values is [int keys] && (keys & 4) == 0 &&
             ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram;
         if (!restoreFast)
         {
-            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines);
+            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway);
         }
         try
         {
             // NG-083: Walk on the bridge until the original key is picked up.
             AutoPlayFastMovement = false;
-            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines);
+            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines, requiredGateway);
         }
         finally
         {
@@ -74,7 +74,7 @@ internal sealed partial class GameWorld
         }
     }
 
-    private AutoPlayWalkResult WalkAutoPlayApproachCore(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines)
+    private AutoPlayWalkResult WalkAutoPlayApproachCore(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines, int? requiredGateway)
     {
         int field = Events.FieldId;
         if (field == 777 && target is { ObjectId: 11, Kind: AutoPlayTargetKind.Contact, RequiresConfirm: false } && Events.Variables.GetValueOrDefault(256) == 467 &&
@@ -97,12 +97,13 @@ internal sealed partial class GameWorld
             }
         }
 
-        NativePlayerMovementResult AvoidLines(FieldFixedPosition position, NativePlayerMovementResult result)
+        NativePlayerMovementResult AvoidOtherTransitions(FieldFixedPosition position, NativePlayerMovementResult result)
         {
-            if (result.Accepted && avoidedLines is { Count: > 0 })
+            if (result.Accepted)
             {
                 FieldFixedPosition proposed = new(result.FixedX, result.FixedY, result.FixedZ);
-                if (avoidedLines.Any(line => line != approachObjectId && Events.CrossesAutoPlayDoor(position, proposed, line)))
+                if (avoidedLines is { Count: > 0 } && avoidedLines.Any(line => line != approachObjectId && Events.CrossesAutoPlayDoor(position, proposed, line)) ||
+                    requiredGateway is int expected && Events.ProbeInfMovementGateway(position, proposed) is >= 0 and int crossing && crossing != expected)
                 {
                     return result with { Accepted = false };
                 }
@@ -111,7 +112,7 @@ internal sealed partial class GameWorld
         }
         NativePlayerMovementResult ProbeLiveStep(FieldFixedPosition position, int triangle, Vector2 delta)
         {
-            return AvoidLines(position, Events.ProbeAutoPlayMovement(position, triangle, delta));
+            return AvoidOtherTransitions(position, Events.ProbeAutoPlayMovement(position, triangle, delta));
         }
         int plannedTriangle = -1;
         for (int frame = 0; frame < 20_000; frame++)
@@ -123,14 +124,14 @@ internal sealed partial class GameWorld
             var nativeProbe = Events.CreateAutoPlayRouteProbe();
             NativePlayerMovementResult ProbeRoute(FieldFixedPosition position, int triangle, Vector2 delta)
             {
-                return AvoidLines(position, nativeProbe(position, triangle, delta));
+                return AvoidOtherTransitions(position, nativeProbe(position, triangle, delta));
             }
             int currentTriangle = Events.PlayerActor!.WalkmeshTriangle;
             bool searchRoute = plannedTriangle != currentTriangle;
             plannedTriangle = currentTriangle;
             AutoPlayWalkResult WalkRoute(AutoPlayWalkingRoute route)
             {
-                return WalkAutoPlayRoute(route, onProgress, approachObjectId, approachTarget: contactTarget, stepProbe: avoidedLines is { Count: > 0 } ? ProbeLiveStep : null);
+                return WalkAutoPlayRoute(route, onProgress, approachObjectId, approachTarget: contactTarget, stepProbe: avoidedLines is { Count: > 0 } || requiredGateway is not null ? ProbeLiveStep : null);
             }
             if (searchRoute && TryFindAutoPlayWalkingRoute(target, out AutoPlayWalkingRoute route, idleDeadline, ProbeRoute))
             {

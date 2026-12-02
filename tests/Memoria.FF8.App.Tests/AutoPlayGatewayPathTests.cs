@@ -21,6 +21,19 @@ public sealed class AutoPlayGatewayPathTests
         Assert.Null(GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, id => id == "1:gateway:1"));
     }
 
+    [Fact]
+    public void RepeatedObservedDiversionsCanPreferADifferentLandingForTheSameDestination()
+    {
+        Dictionary<int, IReadOnlyList<FieldGateway>> topology = new()
+        {
+            [1] = [Gateway(2, 0), Gateway(2, 90)],
+            [2] = [Gateway(4, 0, 100)],
+            [4] = []
+        };
+        Assert.Equal("1:gateway:1", GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, _ => true));
+        Assert.Equal("1:gateway:0", GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, _ => true, (arrival, exit) => arrival.DestinationX == 90 && exit == "2:gateway:0"));
+    }
+
     private static FieldGateway Gateway(ushort field, short arrivalX, int exitX = 0)
     {
         return new(new Vector3(exitX, 0, 0), new Vector3(exitX, 0, 0), arrivalX, 0, 0, field, 0, 0, 0);
