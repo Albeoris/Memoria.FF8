@@ -1,10 +1,30 @@
 using System.Numerics;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal int? ReadAutoPlayGatewayLanding()
+    {
+        if (session.State is not { FieldLoadContext.Origin: NativeFieldLoadOrigin.FieldRequest, FieldArrival: { Triangle: >= 0 } arrival } ||
+            arrival.FieldId != Events.FieldId || Events.Scene.PreviousFieldWord84 is not ushort source || source is < 72 or >= 0x7FFF)
+        {
+            return null;
+        }
+        try
+        {
+            return assets.ReadFieldInformation(source).Gateways.Any(gateway => gateway.Defined && gateway.DestinationField == arrival.FieldId &&
+                gateway.DestinationTriangle == arrival.Triangle && gateway.DestinationX == arrival.X && gateway.DestinationY == arrival.Y)
+                ? arrival.Triangle : null;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or InvalidDataException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
     internal string? FindAutoPlayGatewayToward(int destination, int firstField, int lastField, Func<string, bool> available, Func<FieldGateway, string, bool> previouslyDiverted, IReadOnlyList<(int From, int To)> scriptPassages, Func<int, FieldGateway, bool> routeAllows)
     {
         Dictionary<int, IReadOnlyList<FieldGateway>> topology = [];

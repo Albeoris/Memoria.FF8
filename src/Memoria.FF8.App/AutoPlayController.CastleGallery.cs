@@ -9,6 +9,8 @@ internal sealed partial class AutoPlayController
     private const string CastleGalleryStairProgram = "CC24578C4EB2208C05E68B4F7DFFE7BC081609448FFF48193DE4D318409E78A4";
     private const string CastleGalleryUpperProgram = "B56C382119039FF78DDC024F3FAE0B8D3C0CEF7B709CE57E001F1ECCD9330982";
     private const string CastleGalleryTitleProgram = "2F4D66160156F40D5A5B0FAB81A0BCD70D29F5B92C9DD6061F1EA959C0D427C3";
+    private const string CastleGallerySwitchProgram = "5DFE85F8580EA9151EFAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9";
+    private const string CastleArmorySwitchProgram = "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477";
 
     private bool WantsCastleGallery(GameWorld world)
     {
@@ -26,6 +28,11 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: Use native painting contacts, then let the title script admit its guardian.
         int field = world.Events.FieldId;
+        if (CastleGalleryPartyStation(world) is { } station && CastleGalleryPartySelection(world, station.Position) is not null &&
+            available($"{field}:line:{station.Object}"))
+        {
+            return $"{field}:line:{station.Object}";
+        }
         if (world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 16) != 0)
         {
             return field == 557 ? new[] { "557:push:6", "557:talk:6" }.FirstOrDefault(available) : CastleGatewayToward(world, 557, available);
@@ -66,6 +73,11 @@ internal sealed partial class AutoPlayController
         {
             return null;
         }
+        if (CastleGalleryPartyStation(world) is { } station && dialogue.ObjectId == station.Object &&
+            dialogue.ScriptId == station.Script && dialogue.Operation == station.Prompt && dialogue is { FirstChoice: 1, LastChoice: 3 })
+        {
+            return CastleGalleryPartySelection(world, station.Position);
+        }
         return world.Events.FieldId switch
         {
             579 => CastleGalleryTitleChoice(dialogue, ReadCastleGalleryTitles(world)),
@@ -76,4 +88,29 @@ internal sealed partial class AutoPlayController
 
     internal static int? CastleReadinessDecline(DialogueState dialogue) =>
         dialogue is { Channel: 4, ObjectId: 9, ScriptId: 70, Operation: 557 or 587 or 617 or 647, FirstChoice: 2, LastChoice: 3 } ? 3 : null;
+
+    private static (int Position, int Object, int Script, int Prompt)? CastleGalleryPartyStation(GameWorld world) =>
+        world.Events.FieldId switch
+        {
+            582 when world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram => (6, 8, 67, 452),
+            585 when world.ReadAutoPlayFieldProgramHash(585) == CastleArmorySwitchProgram => (5, 7, 47, 265),
+            _ => null
+        };
+
+    private int? CastleGalleryPartySelection(GameWorld world, int station)
+    {
+        if (!world.HasStrategicCastlePartyKnockouts() || world.Events.EventMemory.Read(370, 1).Values is not [int reservePosition] || reservePosition is < 1 or > 9 ||
+            session.State.CharacterVitals is not { } vitals)
+        {
+            return null;
+        }
+        if (reservePosition == station)
+        {
+            // NG-083: The shared station enters its own native DYING and party-selection branch.
+            return 2;
+        }
+        byte[] reserve = vitals.JunctionPartyBackup.Skip(3).ToArray();
+        return reserve.Length == 3 && reserve.Distinct().Count() == 3 && reserve.All(row => row < 6 && vitals.IsRosterMember(row) &&
+            vitals.Records[row] is { HitPoints.IsPositive: true, Status: var status } && (status & 5) == 0) ? 1 : null;
+    }
 }
