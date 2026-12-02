@@ -30,6 +30,12 @@ public sealed class NativeBattleEerieSoundWave130ResourcesTests
         Assert.Equal(0x1220990u, resources.ImpactAct.Address);
         Assert.Equal(1960, resources.ImpactAct.Data.Length);
         Assert.Equal(0x64197u, resources.Sound);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x1223810, 160), resources.Camera.Data.ToArray());
+        foreach (NativeBattleGfAnimationSource act in new[] { resources.MainAct, resources.TravelAct, resources.ImpactAct })
+        {
+            Assert.Equal(memory.Read(act.Address, act.Data.Length), act.Data.ToArray());
+        }
     }
 
     [Fact]

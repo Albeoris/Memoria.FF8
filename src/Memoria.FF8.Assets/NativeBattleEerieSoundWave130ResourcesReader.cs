@@ -9,7 +9,11 @@ public static class NativeBattleEerieSoundWave130ResourcesReader
 {
     public static NativeBattleEerieSoundWave130Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEerieSoundWave130Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x12238B0, 11)) != "mag129.tim\0")
         {
             throw new InvalidDataException("Eerie Sound Wave requires its original initializer texture name.");
@@ -23,5 +27,8 @@ public static class NativeBattleEerieSoundWave130ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEerieSoundWave130Resources? nativeEerieSoundWave130Resources;
-    public NativeBattleEerieSoundWave130Resources ReadNativeEerieSoundWave130Resources() => nativeEerieSoundWave130Resources ??= NativeBattleEerieSoundWave130ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEerieSoundWave130Resources ReadNativeEerieSoundWave130Resources()
+    {
+        return nativeEerieSoundWave130Resources ??= NativeBattleEerieSoundWave130ResourcesReader.Read(ReadNativeMemory());
+    }
 }
