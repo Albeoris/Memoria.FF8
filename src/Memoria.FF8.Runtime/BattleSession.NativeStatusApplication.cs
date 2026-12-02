@@ -14,9 +14,10 @@ public sealed partial class BattleSession
                 battleMask &= ~(allocation.Battle & 0x2000);
             }
             bool removable = (NativeSavedStatusBits(recipient) & savedMask & 0x7F) != 0;
+            uint admittedBattleMask = ProtectTimedBattleStatuses(recipient, savedMask, battleMask, preservePermanent: true);
             for (int bit = 0; bit < 32; bit++)
             {
-                if ((NativeBattleStatusBits(recipient) & battleMask & (1u << bit)) != 0 && (bit >= 14 || recipient.NativeStatusTimers[bit] != -1111))
+                if ((NativeBattleStatusBits(recipient) & admittedBattleMask & (1u << bit)) != 0 && (bit >= 14 || recipient.NativeStatusTimers[bit] != -1111))
                 {
                     removable = true;
                 }
@@ -90,7 +91,8 @@ public sealed partial class BattleSession
                 {
                     throw new InvalidDataException("Native status duration table requires exactly fourteen original bytes.");
                 }
-                recipient.NativeStatusTimers[bit] = unchecked((short)(4 * (rules.BattleSpeed + 1) * rules.Durations[bit]));
+                recipient.NativeStatusTimers[bit] = definition.StatusTimingPolicy?.StatusDuration?.Apply(rules.BattleSpeed, rules.Durations[bit])
+                    ?? unchecked((short)(4 * (rules.BattleSpeed + 1) * rules.Durations[bit]));
             }
             recipient.NativeStatus1 |= mask;
             recipient.ReceivedInvincibility |= invincibility;

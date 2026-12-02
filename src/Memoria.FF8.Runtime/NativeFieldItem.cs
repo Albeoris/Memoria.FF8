@@ -2,6 +2,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeFieldItemContext(bool RestAllowed, byte MenuFlags)
 {
+    public bool PreserveOtherGuardianCompatibility { get; init; }
     public static bool AllowsRest(SceneKind scene, byte? fieldMenuSelection)
     {
         // The original world map opens the normal menu with selection 0xFFFF.
@@ -177,7 +178,7 @@ public sealed record NativeFieldItem(byte Type, byte TargetFlags, byte Power, by
                 {
                     continue;
                 }
-                int amount = Power == 255 || Power == id ? -StatusMask : (TargetFlags & 0x80) != 0 ? StatusMask / 2 : 0;
+                int amount = Power == 255 || Power == id ? -StatusMask : (TargetFlags & 0x80) != 0 && context?.PreserveOtherGuardianCompatibility != true ? StatusMask / 2 : 0;
                 ushort value = (ushort)Math.Clamp(compatibility[id] + amount, 1000, 6000);
                 changed |= value != compatibility[id];
                 compatibility[id] = value;

@@ -22,6 +22,7 @@ public sealed partial class BattleSession
     private void CompleteNativeActionOwners(BattleCombatant actor, BattleActionPresentation command, bool silencedMagic)
     {
         CompleteNativeOrdinaryCommand(actor, command);
+        RegisterGuardianForceSummon(actor, command);
         bool continueAffinity = CompleteNativeActionInventory(actor, command, silencedMagic);
         if (continueAffinity && command.MagicCasts.IsDefaultOrEmpty)
         {

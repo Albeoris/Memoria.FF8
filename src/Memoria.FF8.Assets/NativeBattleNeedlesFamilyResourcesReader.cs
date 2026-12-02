@@ -9,8 +9,12 @@ public static class NativeBattleNeedlesFamilyResourcesReader
 {
     public static NativeBattleNeedlesFamilyResources Read(byte[] executable, int effect)
     {
+        return Read(new NativeExecutableMemory(executable), effect);
+    }
+
+    internal static NativeBattleNeedlesFamilyResources Read(IGameNativeMemorySource memory, int effect)
+    {
         NativeBattleNeedlesFamilyProfile p = NativeBattleNeedlesFamilyProfile.ForEffect(effect);
-        NativeExecutableMemory memory = new(executable);
         if (Encoding.ASCII.GetString(memory.Read(p.TextureNameAddress, 11)) != "mag176.tim\0")
         {
             throw new InvalidDataException("Needles requires its original initializer texture name.");
@@ -30,7 +34,7 @@ public sealed partial class GameAssets
         _ = NativeBattleNeedlesFamilyProfile.ForEffect(effect);
         if (!nativeNeedlesFamilyResources.TryGetValue(effect, out NativeBattleNeedlesFamilyResources? value))
         {
-            value = NativeBattleNeedlesFamilyResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), effect);
+            value = NativeBattleNeedlesFamilyResourcesReader.Read(GameDataResources.ReadNativeMemory(resources), effect);
             nativeNeedlesFamilyResources.Add(effect, value);
         }
         return value;

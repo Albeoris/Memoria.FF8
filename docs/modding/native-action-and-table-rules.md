@@ -110,3 +110,9 @@ Use `tables/menu-rules.json` to select one or more independent operations.
 - `seeDRankPointCap` sets the point ceiling within rank A, from 3,100 through 3,199. It applies to field awards and field and world salary callbacks.
 - `weaponRemodelPriceMultiplier` multiplies the weapon recipe's base cost, from 1 through 655. The shop uses that amount for its quote, funds check and debit with or without Haggle.
 - `callShops` chooses present-day (`false`) or dream-world (`true`) availability for each supplied catalog ID from 0 to 19. Call Shop still requires a recorded visit.
+
+## Guardian Force rules
+
+In `gameplay/gf-rules.json`, `oncePerBattle: true` allows each Guardian Force's ordinary summon once per battle. An interrupted charge leaves the summon available. A completed summon dims the corresponding choice and stores its use in an active battle checkpoint.
+
+`preserveOtherCompatibility: true` lets a single-GF compatibility item improve its specified target without its usual penalty to other Guardian Forces. The same rule applies in field and world menus.

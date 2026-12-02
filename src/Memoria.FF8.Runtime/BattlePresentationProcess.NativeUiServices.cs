@@ -51,8 +51,16 @@ public sealed partial class BattlePresentationProcess
             // TODO(TD-009): The current HUD publishes the list transition without native pixel-opening phases.
             NativeGraphics = NativeGraphics with
             {
-                UiServices = open ? ui.SetFlags(0x10) with { Menu957 = 2, Menu955 = -1 } : ui.SetFlags(0, 0x10) with { Menu957 = 4 }
+                UiServices = open ? ui.SetFlags(0x10) with { Menu957 = 2, Menu955 = -1 } : ui.SetFlags(0, 0x10) with { Menu957 = 4, WaitInteraction = BattleWaitInteraction.Commands }
             };
+        }
+    }
+
+    internal void SetWaitInteraction(BattleWaitInteraction interaction)
+    {
+        if (NativeGraphics?.UiServices is { } ui && ui.WaitInteraction != interaction && NativeGraphics.TriggerWidget is null)
+        {
+            NativeGraphics = NativeGraphics with { UiServices = ui with { WaitInteraction = interaction } };
         }
     }
 

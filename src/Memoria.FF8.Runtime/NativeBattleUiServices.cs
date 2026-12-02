@@ -11,6 +11,8 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
     public sbyte? Menu955 { get; init; }
     public ushort? HeldButtons16 { get; init; }
     public NativeBattleUiWindows? Windows { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public BattleWaitInteraction WaitInteraction { get; init; }
     public static NativeBattleUiServices Initialize()
     {
         //506CF0 phase1→47D890→4A94D0;4AD670 sets942bit40 and clears1D75410.
@@ -87,10 +89,12 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
         return AllowsAtb(savedOptions, ReadyMask != 0);
     }
 
-    internal bool AllowsAtb(ushort? savedOptions, bool hasReadyActor)
+    internal bool AllowsAtb(ushort? savedOptions, bool hasReadyActor, BattleWaitTimingRule? timing = null, bool escapeHeld = false)
     {
         //4A9450 can be resolved without an unknown settings WORD only when another original OR operand proves admission.
-        if (Menu957 < 0 || Menu957 == 4 || (Flags942 & 0x10) == 0 || !hasReadyActor)
+        if (!hasReadyActor || (timing is null
+            ? Menu957 < 0 || Menu957 == 4 || (Flags942 & 0x10) == 0
+            : !timing.Pauses(WaitInteraction, escapeHeld)))
         {
             return true;
         }
@@ -102,6 +106,10 @@ public sealed record NativeBattleUiServices([property: JsonRequired] uint Counte
     {
         Commands.Validate(ReadyMask);
         Windows?.Validate();
+        if (!Enum.IsDefined(WaitInteraction))
+        {
+            throw new InvalidDataException("A battle UI clock requires a valid Wait interaction.");
+        }
         if (Duration == 0)
         {
             throw new InvalidDataException("Native4A9220 duration must include its zero-to-one producer normalization.");

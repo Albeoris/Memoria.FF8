@@ -76,8 +76,9 @@ public sealed partial class BattleSession
         snapshot.Resistances.CopyTo(actor.MutableNativeStatusResistances, 0);
     }
 
-    private static void RemoveNativeStatuses(BattleCombatant recipient, ushort savedMask, uint battleMask, bool preservePermanent = true)
+    private void RemoveNativeStatuses(BattleCombatant recipient, ushort savedMask, uint battleMask, bool preservePermanent = true)
     {
+        battleMask = ProtectTimedBattleStatuses(recipient, savedMask, battleMask, preservePermanent);
         //48F140 preserves timed bits whose sentinel marks a permanent installed effect.
         for (int bit = 0; bit < 14; bit++)
         {
@@ -90,7 +91,8 @@ public sealed partial class BattleSession
         recipient.NativeStatus1 &= ~battleMask;
         for (int bit = 0; bit < 14; bit++)
         {
-            if ((battleMask & (1u << bit)) != 0)
+            if ((battleMask & (1u << bit)) != 0
+                && !(bit == NativeCurseTimer && definition.StatusTimingPolicy?.PreserveCurseWhenIncapacitated == true))
             {
                 recipient.NativeStatusTimers[bit] = -1111;
             }

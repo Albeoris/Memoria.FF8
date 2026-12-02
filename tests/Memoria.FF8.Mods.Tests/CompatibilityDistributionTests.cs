@@ -15,6 +15,8 @@ public sealed class CompatibilityDistributionTests : IDisposable
     private const string ArtifactUrl = "https://example.test/compatibility.zip";
     private const string ParentPatch = "# First fixture section\n400120 = AB\n# Second fixture section\n400140 = CD\n# Unreviewed fixture section\n400160 = EF\n";
     private const string DrawPatch = "# First fixture point\nB92332 = 9B\n# Second fixture point\nB92333 = 43\n";
+    private static readonly string AngelWingPatch = "# First weapon\nB76F8F = FE 02" + string.Concat(Enumerable.Repeat(" 00", 54)) +
+        "\n# Second weapon\nB76FC7 = 00 04 FC" + string.Concat(Enumerable.Repeat(" 00", 53)) + "\n";
     private static readonly Guid ParentId = new("764bf4e6-34f0-477c-9a9f-a9165d6760fc");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly string root = Path.Combine(Path.GetTempPath(), "ff8-compatibility-" + Guid.NewGuid().ToString("N"));
@@ -93,6 +95,70 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(evidenceOnly, summary.Features.Any(feature => feature.UnavailableReason is not null && feature.SourceHeadings.Contains("Second fixture section")));
         Assert.Equal(27, Rules(runtime).AbilityPointCosts[72]);
         Assert.Equal(36, Rules(runtime).AbilityPointCosts[73]);
+    }
+
+    [Theory]
+    [InlineData("Classic", false, false)]
+    [InlineData("Remastered", true, false)]
+    [InlineData("Remastered", true, true)]
+    public void ReviewedNoticeHasLocalizedReadOnlyStatusAndNoActiveFeature(string edition, bool noticeOnly, bool equivalent)
+    {
+        WriteParent(ParentPatch[..ParentPatch.IndexOf("# Unreviewed", StringComparison.Ordinal)]);
+        string resource = Path.Combine(Mods, "Junction", "fixture-parent", "Content", "main", "kernel.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(resource)!);
+        File.WriteAllBytes(resource, [17]);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", includeNotice: true, noticeOnly: noticeOnly, noticeIsEquivalent: equivalent);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        StageOffline(release, archive);
+        using ModRuntime runtime = OpenRuntime(edition);
+        Publish(runtime);
+
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        ModCompatibilityState status = package.Compatibility!;
+        Assert.Equal(ModEffectiveStatus.Active, package.Status);
+        Assert.Equal(new byte[] { 17 }, Assert.Single(runtime.Catalog.Files, file => file.Format == ModFormat.Junction).ReadBytes());
+        Assert.Equal(equivalent ? CompatibilitySupport.Full : CompatibilitySupport.Partial, status.Support);
+        CompatibilityFeatureState notice = Assert.Single(status.Features, feature => feature.IsNotice);
+        Assert.Equal(2, notice.Sources.Count);
+        Assert.False(notice.EffectiveEnabled);
+        Assert.Equal(equivalent, notice.IsReviewedEquivalent);
+        Assert.Contains("read-only", runtime.GetBehaviorSettingLockReason(ParentPackageId, "compatibility", notice.Id));
+        Assert.False(runtime.SetBehaviorSetting(ParentPackageId, "compatibility", notice.Id, 1).Success);
+        BehaviorModSetting setting = Assert.Single(runtime.ReadBehaviorSettings(ParentPackageId), row => row.Parameter == notice.Id);
+        Assert.Equal("notice", setting.Control);
+        Assert.Contains("Notice locale", setting.DescriptionForLanguage("fr"));
+        Assert.Equal(noticeOnly ? 0 : 2, status.Features.Count(feature => feature.EffectiveEnabled));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RemasteredAdmissionRetainsIndependentDataWhenGameplaySectionsConflict(bool both)
+    {
+        string additional = "# Overlapping first\n400120 = 71\n" + (both ? "# Overlapping second\n400140 = 72\n" : "");
+        WriteParent(ParentPatch + additional);
+        string content = Path.Combine(Mods, "Junction", "fixture-parent", "Content");
+        string resource = Path.Combine(content, "main", "kernel.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(resource)!);
+        File.WriteAllBytes(resource, [17]);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0");
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        using ModRuntime runtime = OpenRuntime("Remastered");
+        Publish(runtime);
+        Assert.Equal(ModEffectiveStatus.IncompatibleEdition, Assert.Single(runtime.InstalledPackages).Status);
+        Assert.Empty(runtime.Catalog.Files);
+
+        StageOffline(release, archive);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        ModPackage package = Assert.Single(runtime.InstalledPackages);
+        Assert.Equal(ModEffectiveStatus.Active, package.Status);
+        Assert.Equal(CompatibilitySupport.Partial, package.Compatibility!.Support);
+        Assert.Equal(both ? 0 : 1, package.Compatibility.Features.Count(feature => feature.EffectiveEnabled));
+        Assert.Contains(package.Compatibility.Features, feature => feature.UnavailableReason?.Contains("Overlapping writes", StringComparison.Ordinal) == true);
+        Assert.Equal(new byte[] { 17 }, Assert.Single(runtime.Catalog.Files, file => file.Format == ModFormat.Junction).ReadBytes());
     }
 
     [Fact]
@@ -189,6 +255,31 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(0, Assert.Single(runtime.ReadBehaviorSettings(relocated.Id), setting => setting.Parameter == "first-feature").Value);
         Assert.DoesNotContain(72, Rules(runtime).AbilityPointCosts.Keys);
         Assert.Equal(45, Rules(runtime).AbilityPointCosts[73]);
+    }
+
+    [Fact]
+    public void ReviewedAngelWingTablesDecodeAsOneAtomicWeaponPolicy()
+    {
+        WriteParent(AngelWingPatch);
+        (CompatibilityRelease release, byte[] archive) = BuildArtifact("1.0.0", decodeAngelWing: true);
+        Directory.CreateDirectory(Index);
+        File.WriteAllBytes(Path.Combine(Index, "compatibility-v1.json"), IndexDocument(1, release));
+        StageOffline(release, archive);
+        using ModRuntime runtime = OpenRuntime("Classic");
+        Publish(runtime);
+
+        Assert.True(AngelWingMods.TryPrepare(runtime.Catalog, out AngelWingMods prepared, out _));
+        AngelWingWeaponPolicy policy = Assert.IsType<AngelWingWeaponPolicy>(prepared.WeaponPolicy);
+        Assert.Equal(new[] { 19, 20 }, policy.Tables.Select(table => table.WeaponId));
+        Assert.Equal(new[] { new AngelWingSpellWeight(1, 254), new AngelWingSpellWeight(2, 2) }, policy.Tables[0].Spells.ToArray());
+        Assert.Equal(new[] { new AngelWingSpellWeight(2, 4), new AngelWingSpellWeight(3, 252) }, policy.Tables[1].Spells.ToArray());
+
+        File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "Content", "hext", "ff8", "en_nv", "fixture.hext"), AngelWingPatch[..AngelWingPatch.IndexOf("# Second", StringComparison.Ordinal)]);
+        runtime.RequestRefresh();
+        Publish(runtime);
+        Assert.True(AngelWingMods.TryPrepare(runtime.Catalog, out AngelWingMods incomplete, out _));
+        Assert.Null(incomplete.WeaponPolicy);
+        Assert.Contains("member-1", runtime.GetBehaviorSettingLockReason(ParentPackageId, "compatibility", "first-feature"));
     }
 
     [Fact]
@@ -322,21 +413,21 @@ public sealed class CompatibilityDistributionTests : IDisposable
         File.WriteAllText(Path.Combine(Mods, "Junction", "fixture-parent", "mod.xml"), $"<ModInfo><ID>{ParentId}</ID><Name>Fixture parent</Name><Version>2.13</Version><ModFolder Folder=\"Content\" /></ModInfo>");
     }
 
-    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false)
+    private static (CompatibilityRelease Release, byte[] Archive) BuildArtifact(string version, bool requiresResource = false, int secondCost = 36, bool decodeDrawPoints = false, bool sharedEvidence = false, bool evidenceOnly = false, bool includeNotice = false, bool noticeOnly = false, bool noticeIsEquivalent = false, bool decodeAngelWing = false)
     {
         OfficialModTarget target = new("FFVIII", ["Classic", "Remastered"], ["en"]);
         CompatibilityParent parent = new("junction", ParentId, "[2.13,2.13]");
-        using MemoryStream patch = new(Encoding.UTF8.GetBytes(decodeDrawPoints ? DrawPatch : ParentPatch));
+        using MemoryStream patch = new(Encoding.UTF8.GetBytes(decodeAngelWing ? AngelWingPatch : decodeDrawPoints ? DrawPatch : ParentPatch));
         JunctionHextDocument document = JunctionHext.Read(patch, "fixture.hext");
         CompatibilitySection[] sections = document.Sections.Take(2).Select((section, index) => new CompatibilitySection("member-" + index, section.WriteFingerprint, section.DirectiveFingerprint, section.Context)).ToArray();
-        string capability = decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
+        string capability = decodeAngelWing ? "native-angel-wing-v1" : decodeDrawPoints ? "native-draw-point-definition-v1" : "native-gf-rules-v1";
         const string fingerprintFormat = "hext-rva-write-le-v1";
         const string kind = "compatibility";
         Dictionary<string, byte[]> payload = new(StringComparer.Ordinal)
         {
             ["mod.json"] = JsonSerializer.SerializeToUtf8Bytes(new { id = AdapterId, kind, name = "Fixture adapter", package = "Compatibility", description = new { en = "Synthetic compatibility fixture." } }, Json)
         };
-        if (!decodeDrawPoints)
+        if (!decodeDrawPoints && !decodeAngelWing && !noticeOnly)
         {
             payload["rules/first.json"] = Encoding.UTF8.GetBytes("""{"schemaVersion":1,"abilities":[{"id":72,"apCost":27}]}""");
             payload["rules/second.json"] = JsonSerializer.SerializeToUtf8Bytes(new { schemaVersion = 1, abilities = new[] { new { id = 73, apCost = secondCost } } }, Json);
@@ -353,11 +444,21 @@ public sealed class CompatibilityDistributionTests : IDisposable
             fingerprintFormat,
             requiredCapabilities = new[] { capability },
             sections,
-            features = new[]
+            features = new object[]
             {
                 MakeFeature("first-feature", "First feature", "member-0", "rules/first.json", requiresResource),
                 MakeFeature("second-feature", "Second feature", "member-1", "rules/second.json")
-            }
+            }.Take(noticeOnly ? 0 : decodeAngelWing ? 1 : 2).Concat(includeNotice ? [new
+            {
+                id = "behavioral-difference",
+                name = new { en = "Difference", fr = "Différence" },
+                description = new { en = "Selected behavior differs.", fr = "Description locale." },
+                requiresAll = new[] { "member-0", "member-1" },
+                mount = Array.Empty<object>(),
+                defaultEnabled = false,
+                reviewedEquivalent = noticeIsEquivalent,
+                notice = new { en = "The original source remains read-only.", fr = "Notice locale." }
+            }] : [])
         }, Json));
         OfficialModFile[] files = payload.Select(file => new OfficialModFile(file.Key, file.Value.Length, Digest(file.Value), false)).ToArray();
         string engineVersionRange = $"[{EngineBuildMetadata.CompatibilityVersion},)";
@@ -378,15 +479,16 @@ public sealed class CompatibilityDistributionTests : IDisposable
 
         object MakeFeature(string id, string name, string section, string path, bool needsResource = false)
         {
+            string[] required = decodeAngelWing || sharedEvidence && section == "member-0" ? [section, "member-1"] : [section];
             return new
             {
                 id,
                 name = new { en = name },
                 description = new { en = "Synthetic feature." },
-                requiresAll = sharedEvidence && section == "member-0" ? new[] { section, "member-1" } : [section],
+                requiresAll = required,
                 covers = sharedEvidence && section == "member-0" ? new[] { section } : evidenceOnly && section == "member-1" ? [] : null,
-                mount = decodeDrawPoints ? [] : new[] { new { contract = capability, path } },
-                decode = decodeDrawPoints ? new[] { new { contract = capability, section } } : [],
+                mount = decodeDrawPoints || decodeAngelWing ? [] : new[] { new { contract = capability, path } },
+                decode = decodeDrawPoints || decodeAngelWing ? required.Select(member => new { contract = capability, section = member }).ToArray() : [],
                 requiresResources = needsResource ? new[] { new { path = "main/kernel.bin", sha256 = Digest([17]) } } : [],
                 defaultEnabled = true
             };

@@ -549,6 +549,17 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
+                if (!BattleStatusTimingMods.TryPrepare(candidate, out BattleStatusTimingMods battleStatusTimingMods, out IReadOnlyList<ModDiagnostic> timingErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(timingErrors), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(timingErrors).Append(new ModDiagnostic("reload-failed", "Battle status timing preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
+                    return false;
+                }
                 if (!NativeGameplayRules.TryPrepare(candidate, out NativeGameplayRules nativeGameplayRules, out IReadOnlyList<ModDiagnostic> nativeGameplayErrors))
                 {
                     if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(nativeGameplayErrors), nextAutoEnable, identity))
@@ -651,6 +662,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 candidate.PreparedNativeGameplayRules = nativeGameplayRules;
                 candidate.PreparedNativeMenuRules = nativeMenuRules;
                 candidate.PreparedBattleDrawMods = battleDrawMods;
+                candidate.PreparedBattleStatusTimingMods = battleStatusTimingMods;
                 candidate.PreparedStatusMods = statuses;
                 candidate.PreparedGuardianForceRules = guardianForceRules;
                 candidate.PreparedAngelWingMods = angelWingMods;
@@ -705,6 +717,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     PreparedNativeGameplayRules = nativeGameplayRules,
                     PreparedNativeMenuRules = nativeMenuRules,
                     PreparedBattleDrawMods = battleDrawMods,
+                    PreparedBattleStatusTimingMods = battleStatusTimingMods,
                     PreparedStatusMods = statuses,
                     PreparedGuardianForceRules = guardianForceRules,
                     PreparedAngelWingMods = angelWingMods,

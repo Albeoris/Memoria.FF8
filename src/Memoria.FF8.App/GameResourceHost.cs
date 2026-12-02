@@ -545,6 +545,7 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldMagicRequirementKey, "field-magic-requirement-v1", catalog.Generation, "Native field spell Magic requirement", [1])).ToArray();
         }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
+        usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);
         if (gameplayPolicy.ExtendedRosterEnabled)
         {
             usable.Add(GameplayTuningPolicy.ExtendedRosterPackageId);

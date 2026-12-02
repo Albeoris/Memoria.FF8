@@ -180,6 +180,7 @@ internal sealed partial class GameWorld : IDisposable
         Events.ReadFieldMagicStatRules = (vitals, row) => BattleResources.ReadPlayerNativeStatRules(vitals, row, session.State.BattleLoadouts?.ResolveWeaponId(vitals.Records[row].CharacterId));
         Events.IsFieldMagicAvailable = (spell, seals) => FieldItemCatalog.IsFieldMagic(spell, seals);
         Events.ResolveNativeFieldItem = id => FieldItemCatalog.FieldItem(id);
+        Events.PreserveOtherGuardianCompatibility = () => (modelOverrides as GameResourceHost)?.GuardianRules.PreserveOtherCompatibility == true;
         Events.ResolveNativeFieldItemStatRules = assets.ReadFieldItemStatRules;
         Events.ResolveNativeAutoJunction = (vitals, row, priority) => assets.ReadNativeTutorialCatalog().AutoJunction(vitals, row, priority);
         ConfigureTripleTriadHost();

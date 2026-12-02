@@ -55,6 +55,7 @@ public sealed partial class BattleSession
             this.definition.AngelWingPolicy?.Validate();
             this.definition.AngelWingWeaponPolicy?.Validate();
             this.definition.DrawPolicy?.Validate();
+            this.definition.StatusTimingPolicy?.Validate();
             if (this.definition.AngelWingPolicy is not null && this.definition.AngelWingWeaponPolicy is not null ||
                 this.definition.CompelledCommandExclusions.IsDefault ||
                 this.definition.CompelledCommandExclusions.Any(rule => rule is null || !Enum.IsDefined(rule.Status) || !Enum.IsDefined(rule.Command)))
@@ -158,6 +159,7 @@ public sealed partial class BattleSession
             if (initializeNativeAi)
             {
                 actor.LastNativeAction = new(0, null, null, null, null, 0);
+                InitializeTimedStatusRules(actor);
             }
         }
         if (initializeNativeAi)
@@ -479,6 +481,7 @@ public sealed partial class BattleSession
             PendingSlotsDeal = PendingSlotsDeal,
             GuardianForces = GuardianForces.ToArray(),
             GuardianForceCasts = GuardianForceCasts.ToArray(),
+            SummonedGuardianForceMask = summonedGuardianForceMask,
             NativeLastAllocatedTarget = nativeLastAllocatedTarget,
             NativeScriptState = NativeScriptState
         };

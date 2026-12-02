@@ -11,7 +11,11 @@ public static class NativeBattleEffect69ResourcesReader
 {
     public static NativeBattleEffect69Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleEffect69Resources Read(IGameNativeMemorySource memory)
+    {
         ImmutableArray<byte> vibration = Bytes(VibrationAddress, VibrationLength);
         NativeBattleEffect69Resources result = new(new(ProgrammeAddress, Bytes(ProgrammeAddress, ProgrammeLength)), Bytes(SelectorsAddress, 9), new("FF8_EN:14D0858", Bytes(CameraAddress, CameraLength)), new(memory.SourceHash, [BinaryPrimitives.ReadInt32LittleEndian(vibration.AsSpan()), BinaryPrimitives.ReadInt32LittleEndian(vibration.AsSpan().Slice(4))], vibration), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(SoundAddress, 4)), new(0, SpriteAddress, 0, 0, Bytes(SpriteAddress, SpriteLength)));
         result.Validate();
@@ -29,8 +33,7 @@ public sealed partial class GameAssets
     {
         if (nativeEffect69Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
-            NativeExecutableMemory memory = new(executable);
+            IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(resources);
             uint namePointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + 37 * 4, 4));
             byte[] nameBytes = memory.Read(namePointer, 128);
             int length = nameBytes.AsSpan().IndexOf((byte)0);
@@ -40,7 +43,7 @@ public sealed partial class GameAssets
             }
             using IFlArchive battle = OpenArchive("battle");
             NativeBattleEffectFileAsset file = new(37, "A0STG037.X", Read(battle, "A0STG037.X").ToImmutableArray());
-            nativeEffect69Resources = NativeBattleEffect69ResourcesReader.Read(executable) with
+            nativeEffect69Resources = NativeBattleEffect69ResourcesReader.Read(memory) with
             {
                 StageFile37 = file,
                 DecodeReloadStage = bytes => BattleResourceReader.ReadStage(37, bytes).NativeSource ?? throw new InvalidDataException("Effect69 stage reload requires its decoded current stage source.")

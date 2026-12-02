@@ -21,6 +21,7 @@ public sealed partial class ModRuntime
             || path.Equals(NativeGameplayRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(NativeMenuRuleMods.Path, StringComparison.OrdinalIgnoreCase)
             || path.Equals(BattleDrawMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(BattleStatusTimingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
@@ -103,6 +104,7 @@ public sealed partial class ModRuntime
             IReadOnlyDictionary<string, bool> preferences = ModConfiguration.ReadBooleans(ConfigurationPath(package.RootDirectory, ModFormat.Junction), CompatibilityPreferencePrefix);
             List<CompatibilityRelease> installedReleases = [];
             HashSet<JunctionHextSection> covered = new(package.JunctionMetadata?.ReviewedHextSections ?? [], ReferenceEqualityComparer.Instance);
+            HashSet<JunctionHextSection> documentedDifferences = new(ReferenceEqualityComparer.Instance);
             AddReviewedGameplayRules(package, files, identities);
             HashSet<string> featureIds = new(StringComparer.Ordinal);
             Dictionary<CompatibilityMount, (InstalledCompatibility Owner, byte[] Content)> mounts = [];
@@ -120,6 +122,20 @@ public sealed partial class ModRuntime
                     JunctionHextSection[] present = feature.RequiresAll.Where(matches.ContainsKey).Select(id => matches[id]).ToArray();
                     string[] missing = feature.RequiresAll.Where(id => !matches.ContainsKey(id)).ToArray();
                     string? reason = missing.Length > 0 ? $"Missing or blocked section requirements: {string.Join(", ", missing)}." : CheckCompatibilityResources(package, files, packages, feature, selectedResources);
+                    IReadOnlyDictionary<string, string>? notice = null;
+                    if (reason is null && feature.Notice is not null)
+                    {
+                        notice = CompatibilityPackages.Translations(feature.Notice);
+                        reason = notice["en"];
+                        if (feature.ReviewedEquivalent)
+                        {
+                            covered.UnionWith(present);
+                        }
+                        else
+                        {
+                            documentedDifferences.UnionWith(present);
+                        }
+                    }
                     List<(CompatibilityMount Mount, byte[] Content)> decoded = [];
                     if (reason is null)
                     {
@@ -140,7 +156,10 @@ public sealed partial class ModRuntime
                     bool effective = configured && package.RequestedEnabled && package.Status is ModEffectiveStatus.Active or ModEffectiveStatus.NoUsableEntries;
                     states.Add(new(feature.Id, CompatibilityPackages.Translations(feature.Name), CompatibilityPackages.Translations(feature.Description), feature.DefaultEnabled, configured, effective, reason, present.Select(section => section.Source).ToArray())
                     {
-                        SourceHeadings = present.Select(section => section.Heading).ToArray()
+                        SourceHeadings = present.Select(section => section.Heading).ToArray(),
+                        IsNotice = feature.Notice is not null,
+                        IsReviewedEquivalent = feature.ReviewedEquivalent && notice is not null,
+                        NoticeTranslations = notice
                     });
                     if (reason is null)
                     {
@@ -163,7 +182,7 @@ public sealed partial class ModRuntime
 
             foreach (JunctionHextDocument document in package.JunctionHextDocuments)
             {
-                foreach (JunctionHextSection section in document.Sections.Where(section => !covered.Contains(section)))
+                foreach (JunctionHextSection section in document.Sections.Where(section => !covered.Contains(section) && !documentedDifferences.Contains(section)))
                 {
                     JunctionHextConflict? conflict = package.JunctionHextConflicts.FirstOrDefault(conflict => ReferenceEquals(conflict.First.Section, section) || ReferenceEquals(conflict.Second.Section, section));
                     string reason = conflict is not null ? DescribeCompatibilityConflict(conflict)
@@ -178,7 +197,8 @@ public sealed partial class ModRuntime
             }
 
             if (failed.Count > 0 && installedReleases.Count == 0 && package.RequestedEnabled
-                && catalog.Packages.Any(current => current.Id == package.Id && current.Compatibility?.Features.Any(feature => feature.EffectiveEnabled) == true
+                && catalog.Packages.Any(current => current.Id == package.Id && current.Status == ModEffectiveStatus.Active
+                    && current.PinnedCompatibilityReleases.Count > 0
                     && current.JunctionMetadata?.Version == package.JunctionMetadata?.Version))
             {
                 throw new InvalidDataException($"Could not verify the installed compatibility payload for '{package.Name}'. {failed[0]}");
@@ -187,16 +207,11 @@ public sealed partial class ModRuntime
             string? adapterVersion = installedReleases.Count > 0 ? string.Join(", ", installedReleases.Select(release => release.Id + " " + release.Latest.Version)) : null;
             bool partial = failed.Count > 0 || notices.Any(notice => notice.PackageId == package.Id && notice.Code == "Junction.DestinationResourceUnsupported")
                 || !package.JunctionHextDocuments.All(document => document.IsComplete)
-                || states.Any(feature => feature.UnavailableReason is not null) || installedReleases.Count == 0 && covered.Count == 0;
+                || states.Any(feature => feature.UnavailableReason is not null && !feature.IsReviewedEquivalent) || installedReleases.Count == 0 && covered.Count == 0;
             string? message = failed.Count > 0 ? failed[0] : partial
                 ? "Some imported patch sections have no available compatibility implementation."
                 : null;
             CompatibilitySupport support = failed.Count > 0 ? CompatibilitySupport.FailedPreparation : partial ? CompatibilitySupport.Partial : CompatibilitySupport.Full;
-            if (edition == "Remastered" && states.All(feature => feature.UnavailableReason is not null))
-            {
-                package = package with { Status = package.RequestedEnabled ? ModEffectiveStatus.NoUsableEntries : ModEffectiveStatus.Disabled };
-                files.RemoveAll(file => file.PackageId == package.Id);
-            }
             if (package.Status is ModEffectiveStatus.Active or ModEffectiveStatus.NoUsableEntries && package.RequestedEnabled)
             {
                 bool hasUsableEntries = mounts.Count > 0 || files.Any(file => file.PackageId == package.Id)
@@ -378,11 +393,11 @@ public sealed partial class ModRuntime
             bool effective = active.Contains(feature.Id);
             string? pendingDetail = feature.ConfiguredEnabled != effective && package.RequestedEnabled ? effective ? "Currently active." : "Currently inactive." : null;
             IReadOnlyDictionary<string, string> description = feature.Description.ToDictionary(
-                value => value.Key, value => string.Join("\n", new[] { value.Value, source, pendingDetail }.OfType<string>()), StringComparer.Ordinal);
+                value => value.Key, value => string.Join("\n", new[] { value.Value, feature.NoticeTranslations is { } notice ? NativeModDescriptor.TextForLanguage(notice, value.Key) : feature.IsNotice ? feature.UnavailableReason : null, source, pendingDetail }.OfType<string>()), StringComparer.Ordinal);
             return new BehaviorModSetting(CompatibilityBehavior, feature.Id, feature.Name["en"], 0, 1, feature.DefaultEnabled ? 1 : 0, feature.ConfiguredEnabled ? 1 : 0)
             {
                 Category = "Compatibility",
-                Control = "toggle",
+                Control = feature.IsNotice ? "notice" : "toggle",
                 LabelTranslations = feature.Name,
                 DescriptionTranslations = description,
                 Description = description["en"]

@@ -249,6 +249,7 @@ internal sealed partial class RecreateGame
         {
             return true;
         }
+        battleHud!.PublishWaitInteraction();
         if (battleHud!.CardSlotsOwnsInput)
         {
             active.PublishNativeEscapeButtons(0);
@@ -610,6 +611,7 @@ internal sealed partial class RecreateGame
         {
             LimitOncePerTurn = preferences.LimitOncePerTurn,
             InvincibilityOncePerBattle = preferences.InvincibilityOncePerBattle,
+            GuardianForceOncePerBattle = resourceHost?.GuardianRules.OncePerBattle ?? definition.GuardianForceOncePerBattle,
             SelphieCardSlots = preferences.SelphieCardSlots,
             DrawOncePerSpell = preferences.DrawOncePerSpell,
             Tuning = world?.ReadGameplayTuning() ?? (resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty).Apply(session.State.GameplayPreferences.Tuning),

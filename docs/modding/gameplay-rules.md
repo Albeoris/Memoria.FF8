@@ -47,3 +47,17 @@ A native package can add `gameplay/battle-draw.json`. Use `schemaVersion` 1 and 
   "junctionFullStockAt": 95
 }
 ```
+
+## Battle status and clock timing
+
+Use `gameplay/status-timing.json` with `schemaVersion` 1. Each rule has an independent owner in catalog precedence. Existing battle continuations retain their configured policy and prepared integer timers.
+
+| Rule | Values and scope |
+|---|---|
+| `fatigue` | `commands` lists the native queued command IDs. An eligible final physical or magical status contact sets Curse on the original party attacker if they do not have it. The timer is twice `(battleSpeed + 4) × durationScale`. A duration scale is 1–50. The optional `assignedGuardianForce` (0–15) uses `assignedGuardianForceDurationScale` instead when assigned to the attacker. Each optional exemption selects a `command`, optionally restricted to an `actionId` and a physical or magical contact by `physical`. |
+| `autoRegen` | `passiveMask` selects one native 24-bit character ability flag. An owner starts with Regen for `duration` timer units (1–16,000). Their Regen renews and resists dispel. `replacesBattleStatusMask` may remove an existing Protect, Shell or Reflect auto-status when initializing this owner. |
+| `preserveCurseWhenIncapacitated` | Preserve Curse on knockout or petrification. The native clock resumes its remaining duration when the incapacitation ends. |
+| `atb` | `gaugeSpeedBias` (1–16) is added to the battle speed setting when constructing the raw maximum. `participantSpeedBias` (0–255) is added to the participant's Speed when computing per-tick gain. |
+| `statusDuration` | The native timed-status duration is its installed duration byte times `(battleSpeed + speedBias) × multiplier`, with signed WORD storage. Both rule parameters range from 1–16. |
+| `summon` | Compute `((battleSpeed + speedBias) × compatibility) / divisor`, multiply by `numerator` and divide by `scaleDivisor`, then multiply by four for the native charge. Each division truncates immediately. The first divisor ranges from 1–1024. The other rule parameters range from 1–16. |
+| `wait` | Require all five Boolean flags `pauseInActionLists`, `pauseForTarget`, `pauseForMagicCastCount`, `pauseForSlotSearch` and `pauseDuringEscape`. These flags apply to a ready party in saved Wait mode. Setting `pauseDuringEscape` to false allows the existing escape-held input to bypass a selection hold. |

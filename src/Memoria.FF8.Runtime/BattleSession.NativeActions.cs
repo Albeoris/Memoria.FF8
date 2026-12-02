@@ -476,6 +476,12 @@ public sealed partial class BattleSession
         }
         if (applyStatuses)
         {
+            if (recipient.NativeRemainingHits is null or 0 && !curative
+                && (physical || native.UsesMagicDamageFormula || native.AttackType is 5 or 6)
+                && native.Formula?.Statuses != BattleActionStatusOperation.Remove)
+            {
+                ApplyActionFatigue(actor, command, native, physical);
+            }
             if (native.Formula?.Statuses == BattleActionStatusOperation.Remove)
             {
                 if (recipient.NativeRemainingHits is null or 0)

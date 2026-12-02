@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Assets;
@@ -78,6 +79,14 @@ public sealed class JunctionCompatibilityInstalledTests
         string[] missing = fixture.ActiveFeatures.Except(active, StringComparer.Ordinal).ToArray();
         string[] unexpected = active.Except(fixture.ActiveFeatures, StringComparer.Ordinal).ToArray();
         Assert.True(missing.Length == 0 && unexpected.Length == 0, $"Missing: {string.Join(", ", missing.Select(id => $"{id} ({package.Compatibility.Features.FirstOrDefault(entry => entry.Id == id)?.UnavailableReason ?? "absent"})"))}\nUnexpected: {string.Join(", ", unexpected)}");
+        foreach ((string id, bool equivalent) in fixture.Notices ?? [])
+        {
+            CompatibilityFeatureState notice = Assert.Single(package.Compatibility.Features, entry => entry.Id == id);
+            Assert.True(notice.IsNotice);
+            Assert.False(notice.EffectiveEnabled);
+            Assert.Equal(equivalent, notice.IsReviewedEquivalent);
+            Assert.NotNull(notice.NoticeTranslations);
+        }
 
         Assert.Contains(new CompelledCommandExclusion(NativeStatusId.Confuse, CompelledCommandKind.Magic), host.GameplayPolicy.CompelledCommandExclusions);
         if (fixture.ActionCost is { } cost)
@@ -85,6 +94,27 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Contains(cost, host.GameplayPolicy.PostActionHpCosts);
         }
         AngelWingWeaponPolicy weighted = Assert.IsType<AngelWingWeaponPolicy>(host.GameplayPolicy.AngelWingWeaponPolicy);
+        if (fixture.AngelWing is { } reviewedRolls)
+        {
+            Assert.Equal(reviewedRolls.Keys.Order(), weighted.Tables.Select(table => table.WeaponId).Order());
+            foreach (AngelWingWeaponTable table in weighted.Tables)
+            {
+                byte[] spells = Enumerable.Range(0, 256).Select(roll => table.Select((byte)roll)).ToArray();
+                Assert.Equal(reviewedRolls[table.WeaponId], Convert.ToHexString(SHA256.HashData(spells)));
+            }
+        }
+        if (fixture.ActiveFeatures.Contains("guardian-force-once-per-battle"))
+        {
+            Assert.True(host.GuardianRules.OncePerBattle);
+        }
+        if (fixture.ActiveFeatures.Contains("guardian-force-compatibility-item"))
+        {
+            Assert.True(host.GuardianRules.PreserveOtherCompatibility);
+        }
+        if (fixture.ActiveFeatures.Contains("freecast-stock"))
+        {
+            Assert.Equal(64, host.GameplayPolicy.DrawPolicy?.StockPreservingPassiveMask);
+        }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);
@@ -245,5 +275,5 @@ public sealed class JunctionCompatibilityInstalledTests
     private sealed record CardTextFixture(EncodedRowFixture Name, EncodedRowFixture Description);
     private sealed record TableFixture(int ScanByteLength, int Rank, int Salary, int Card, TripleTriadElement Element, EncodedRowFixture[] ScanRows, CardTextFixture? CardText);
     private sealed record MenuFixture(int LevelDivisor, int PointCap, int WeaponPriceMultiplier, int[] PresentDayShops);
-    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables, MenuFixture? Menu);
+    private sealed record Fixture(string Mods, string Catalog, string PackageId, string[] ActiveFeatures, DrawPointFixture? DrawPoint, PostActionHpCost? ActionCost, TableFixture? Tables, MenuFixture? Menu, Dictionary<int, string>? AngelWing, Dictionary<string, bool>? Notices);
 }

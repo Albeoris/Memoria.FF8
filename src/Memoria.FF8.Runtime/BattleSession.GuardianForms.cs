@@ -25,7 +25,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        return CanChoosePlayerCommand(actorId) && !IsPlayerCommandSealed(actor, 3) && CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0 && actor.Abilities.Contains(BattleAbility.GuardianForce) && actor.EquipmentIds.Contains(guardianForceId) && guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 };
+        return CanChoosePlayerCommand(actorId) && !HasUsedGuardianForceSummon(guardianForceId) && !IsPlayerCommandSealed(actor, 3) && CanNativeBattleActorAct(actor) && (actor.NativeStatus0 & 0x35) == 0 && (actor.NativeStatus1 & 0x14000) == 0 && actor.Abilities.Contains(BattleAbility.GuardianForce) && actor.EquipmentIds.Contains(guardianForceId) && guardianForces.GetValueOrDefault(guardianForceId) is { Acquired: true, HitPoints: > 0 };
     }
 
     public BattleActionDefinition GetGuardianFormActionDefinition(string actorId, BattleGuardianFormAction action)

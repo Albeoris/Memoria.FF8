@@ -218,12 +218,13 @@ public sealed class MagicBattleReservationTests
     }
 
     [Theory]
-    [InlineData(false, 0x10u, 3, 1, true)]
+    [InlineData(false, 0x40u, 3, 1, true)]
+    [InlineData(false, 0x10u, 1, 0, false)]
     [InlineData(false, 0u, 1, 0, false)]
-    [InlineData(true, 0x10u, 1, 1, false)]
+    [InlineData(true, 0x40u, 3, 1, false)]
     public void StockPassivePreservesPhysicalStockWithoutWaivingOptionalTickets(bool infinite, uint passive, int casts, int remaining, bool preservesStock)
     {
-        BattleSession battle = Create(infinite: infinite, stock: 1, transient: 0x40000, passive: passive, drawPolicy: new() { StockPreservingPassiveMask = 0x10 });
+        BattleSession battle = Create(infinite: infinite, stock: 1, transient: 0x40000, passive: passive, drawPolicy: new() { StockPreservingPassiveMask = 0x40 });
         Assert.Equal(casts, battle.GetPlayerMagicCastCounts("caster", 1).Max());
         battle.QueueAction("caster", "enemy", BattleAbility.Magic, 1, magicTargets: Enumerable.Repeat("enemy", casts).ToArray());
         BattleSnapshot saved = battle.Capture();

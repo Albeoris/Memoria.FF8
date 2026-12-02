@@ -86,7 +86,7 @@ public sealed partial class BattleSession
                     {
                         decrement = 0;
                     }
-                    if (bit == 4 && decrement != 0 && timer / decrement % (60 / decrement) == 0)
+                    if (bit == NativeRegenTimer && decrement != 0 && timer / decrement % (60 / decrement) == 0)
                     {
                         //483470 enqueues callback6 before decrementing its signed timer.
                         QueueExpandedAiCallback(actor, 6);
@@ -97,6 +97,11 @@ public sealed partial class BattleSession
                 if (bit == 10)
                 {
                     // The action lane admits finished countdowns in roster order before its next command.
+                    continue;
+                }
+                if (bit == NativeRegenTimer && definition.StatusTimingPolicy?.AutoRegen is { } autoRegen && autoRegen.Applies(actor))
+                {
+                    actor.NativeStatusTimers[bit] = autoRegen.Duration;
                     continue;
                 }
                 actor.NativeStatusTimers[bit] = -1111;

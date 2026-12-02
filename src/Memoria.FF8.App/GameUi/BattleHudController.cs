@@ -138,10 +138,15 @@ public sealed partial class BattleHudController
         {
             return session.GetNativePlayerActionChoices(actor.Id, command == BattleAbility.LimitBreak, SelectedNativeCommand);
         }
+        if (command == BattleAbility.GuardianForce)
+        {
+            return session.ActionDefinitions.Where(action => action.Ability == BattleAbility.GuardianForce && actor.EquipmentIds.Contains(action.Id))
+                .Select(action => session.HasUsedGuardianForceSummon(action.Id) ? action with { Available = false } : session.CanSelectExpandedGuardianForce(actor.Id, action.Id) ? action : null)
+                .OfType<BattleActionDefinition>().ToArray();
+        }
         return session.ActionDefinitions.Where(action => command switch
         {
             BattleAbility.Item => action.Ability == BattleAbility.Item && !session.IsGuardianCommandBlocked(action.NativeAction) && session.SupportsExpandedAction(action) && session.Items.Any(stock => stock.Id == action.Id && stock.Count > 0),
-            BattleAbility.GuardianForce => action.Ability == BattleAbility.GuardianForce && session.CanSelectExpandedGuardianForce(actor.Id, action.Id),
             _ => false
         }).ToArray();
     }

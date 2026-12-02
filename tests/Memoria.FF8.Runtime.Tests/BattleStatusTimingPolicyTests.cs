@@ -1,0 +1,219 @@
+using System.Collections.Immutable;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
+
+namespace Memoria.FF8.Runtime.Tests;
+
+public sealed class BattleStatusTimingPolicyTests
+{
+    [Fact]
+    public void AuthoredFatigueUsesTheResolvedContactAndBelongsToTheAttacker()
+    {
+        BattleNativeAction spell = new(2, 1, 1, 1)
+        {
+            Name = "Fixture", MagicId = 0, AttackType = 2, Power = 5, HitCount = 1, TargetFlags = 0x54, AttackFlags = 1, DamagePresentation = 0,
+            Element = 0, ElementPercent = 0, StatusAttack = 255, Statuses0 = 0, Statuses1 = 4, Hit = 255, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        BattleSession session = CreateHosted(new()
+        {
+            StatusTimingPolicy = new(new([2], 45), StatusDuration: new(4, 2)),
+            NativeStatusRules = new(1, [.. Enumerable.Repeat((byte)30, 14)]),
+            NativeActions = [spell],
+            ActionDefinitions = [new(BattleAbility.Magic, 1, "Fixture", BattleActionEffect.Damage, 5, false) { NativeAction = spell }],
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, InitialAtb = BattleSession.AtbMaximum, Abilities = [BattleAbility.Magic], MagicStocks = [new(1, 1)] },
+                new() { Id = "enemy", Name = "Enemy", CurrentHp = 10000, MaximumHp = 10000 }
+            ]
+        });
+        session.QueueAction("party", "enemy", BattleAbility.Magic, 1);
+        BattleSession restored = session.ForkForContinuation();
+        for (int callback = 0; callback < 20 && session.Presentation!.NativeActionPackets.ActionCount == 0; callback++)
+        {
+            StepHosted(session);
+            StepHosted(restored);
+        }
+        Assert.Equal(450, session.Combatants[0].NativeStatusTimers[9]);
+        Assert.Equal(-1111, session.Combatants[1].NativeStatusTimers[9]);
+        Assert.Equal(300, session.Combatants[1].NativeStatusTimers[2]);
+        Assert.Equal(450, restored.Combatants[0].NativeStatusTimers[9]);
+        DetachedExpandedAiFixture.AssertSameContinuation(session, restored);
+    }
+
+    [Theory]
+    [InlineData(0, false, 15, 0, true, 360)]
+    [InlineData(5, false, 251, 0, true, 810)]
+    [InlineData(5, true, 241, 0, false, 486)]
+    [InlineData(0, true, 22, 0, false, 216)]
+    [InlineData(2, false, 19, 0, true, -1111)]
+    [InlineData(2, false, 19, 4, false, -1111)]
+    [InlineData(2, false, 19, 5, false, 540)]
+    [InlineData(2, false, 2, 0, false, -1111)]
+    public void FatigueObservesCommandExemptionAndAssignedGuardianForce(byte speed, bool assigned, byte nativeCommand, ushort id, bool physical, short expected)
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        if (assigned)
+        {
+            NativeCharacterVital character = vitals.Records[0];
+            vitals.Records[0] = character with { Junction = character.Junction with { GuardianForces = 1 << 12 } };
+        }
+        BattleStatusTimingPolicy policy = new(new([15, 16, 17, 18, 19, 20, 21, 22, 237, 241, 251], 45, 12, 27, [new(19, Physical: true), new(19, 4, false)]));
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = policy,
+            MagicVitals = vitals,
+            NativeStatusRules = new(speed, [.. new byte[14]]),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, MagicRecordId = 0 }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        BattleNativeAction action = new(nativeCommand, id, 1, id)
+        {
+            MagicId = 0, AttackType = physical ? (byte)1 : (byte)2, Power = 1, HitCount = 1, TargetFlags = 0x54, AttackFlags = 1, DamagePresentation = 0,
+            Element = 0, ElementPercent = 0, StatusAttack = 0, Statuses0 = 0, Statuses1 = 0, Hit = 255, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        BattleActionPresentation contact = new(caster.Id, "enemy", BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.LimitBreak, id) { NativeQueuedCommand = nativeCommand, NativeAction = action };
+        DetachedExpandedAiFixture.InvokeBattle(session, "ApplyActionFatigue", caster, contact, action, physical);
+        Assert.Equal(expected, caster.NativeStatusTimers[9]);
+        Assert.Equal(expected > 0, (caster.NativeStatus1 & 0x200) != 0);
+        if (expected > 0)
+        {
+            caster.NativeStatusTimers[9]--;
+            BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+            BattleCombatant restoredCaster = restored.Combatants[0];
+            DetachedExpandedAiFixture.InvokeBattle(restored, "ApplyActionFatigue", restoredCaster, contact, action, physical);
+            Assert.Equal(expected - 1, restoredCaster.NativeStatusTimers[9]);
+        }
+    }
+
+    [Fact]
+    public void AutoRegenRenewsTheRealTimerAndSharesNoOwnershipWithOrdinaryRegen()
+    {
+        BattleNativePlayerStatRules equipped = BuildRules();
+        BattleNativeCharacterGrowth growth = new(0, [.. new byte[6]]);
+        int hp = equipped.Project([], growth).MaximumHp;
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(AutoRegen: new(0x2000, 976, ReplacesBattleStatusMask: 0x40), PreserveCurseWhenIncapacitated: true),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativePlayerStatRules = equipped, NativeGrowth = growth, CurrentHp = hp, MaximumHp = hp,
+                    NativeStatusResistances = equipped.ProjectStatusResistances([]).ToArray(), NativeStatus1 = 0x40 },
+                new() { Id = "guest", Name = "Guest", IsPlayer = true },
+                new() { Id = "enemy", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleCombatant automatic = session.Combatants[0];
+        BattleCombatant ordinary = session.Combatants[1];
+        Assert.Equal(0x10u, automatic.NativeStatus1 & 0x50);
+        Assert.Equal(976, automatic.NativeStatusTimers[4]);
+        ordinary.NativeStatus1 |= 0x10;
+        ordinary.NativeStatusTimers[4] = 100;
+        DetachedExpandedAiFixture.InvokeBattle(session, "RemoveNativeStatuses", automatic, (ushort)0, 0x10u, true);
+        DetachedExpandedAiFixture.InvokeBattle(session, "RemoveNativeStatuses", ordinary, (ushort)0, 0x10u, true);
+        Assert.Equal(976, automatic.NativeStatusTimers[4]);
+        Assert.Equal(-1111, ordinary.NativeStatusTimers[4]);
+
+        automatic.NativeStatusTimers[4] = 0;
+        automatic.NativeStatus0 |= 1;
+        automatic.NativeStatus1 |= 0x200;
+        automatic.NativeStatusTimers[9] = 51;
+        DetachedExpandedAiFixture.InvokeBattle(session, "RemoveNativeStatuses", automatic, (ushort)0, 0x210u, true);
+        DetachedExpandedAiFixture.InvokeBattle(session, "DispatchNativeStatusTimers");
+        Assert.Equal(0, automatic.NativeStatusTimers[4]);
+        Assert.Equal(51, automatic.NativeStatusTimers[9]);
+        BattleSession restored = DetachedExpandedAiFixture.Restore(session.Capture());
+        BattleCombatant recipient = restored.Combatants[0];
+        recipient.NativeStatus0 &= 0xFFFE;
+        DetachedExpandedAiFixture.InvokeBattle(restored, "DispatchNativeStatusTimers");
+        Assert.Equal(976, recipient.NativeStatusTimers[4]);
+        Assert.Equal(49, recipient.NativeStatusTimers[9]);
+        Assert.Equal(0x210u, recipient.NativeStatus1 & 0x210);
+        DetachedExpandedAiFixture.InvokeBattle(restored, "RemoveNativeStatuses", recipient, (ushort)0, 0x200u, true);
+        Assert.Equal(0u, recipient.NativeStatus1 & 0x200);
+        Assert.Equal(49, recipient.NativeStatusTimers[9]);
+    }
+
+    [Theory]
+    [InlineData(0x4000u, 0x60u)]
+    [InlineData(0x0400u, 0x2000u)]
+    [InlineData(0x4400u, 0x2060u)]
+    [InlineData(0u, 0u)]
+    public void BattleEntryStatusesFollowTheirOwnEquippedPassive(uint passive, uint expected)
+    {
+        BattleNativePlayerStatRules equipped = BuildRules(passive);
+        BattleNativeCharacterGrowth growth = new(0, [.. new byte[6]]);
+        int hp = equipped.Project([], growth).MaximumHp;
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(AutoStatuses: [new(0x4000, 0x60), new(0x0400, 0x2000)]),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativePlayerStatRules = equipped, NativeGrowth = growth, CurrentHp = hp, MaximumHp = hp,
+                    NativeStatusResistances = equipped.ProjectStatusResistances([]).ToArray() },
+                new() { Id = "enemy", Name = "Enemy" }
+            ]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        Assert.Equal(expected, caster.NativeStatus1 & 0x2060);
+        DetachedExpandedAiFixture.InvokeBattle(session, "RemoveNativeStatuses", caster, (ushort)0, 0x2060u, true);
+        Assert.Equal(expected, caster.NativeStatus1 & 0x2060);
+        Assert.Equal(expected, DetachedExpandedAiFixture.Restore(session.Capture()).Combatants[0].NativeStatus1 & 0x2060);
+    }
+
+    private static BattleNativePlayerStatRules BuildRules(uint passive = 0x2000)
+    {
+        byte[] record = new byte[36];
+        for (int offset = 12; offset < 36; offset += 4)
+        {
+            record[offset + 1] = 1;
+            record[offset + 3] = 1;
+        }
+        return new(0, 1, [.. record], [.. new byte[12]], [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[60]), 57)],
+            [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[8]), 19)], [.. new byte[20]], 0, MagicSystemFixture.Create().Definitions)
+        {
+            NativeStatusPassiveFlags = passive
+        };
+    }
+
+    [Theory]
+    [InlineData(BattleWaitInteraction.Commands, false, true)]
+    [InlineData(BattleWaitInteraction.ActionList, false, true)]
+    [InlineData(BattleWaitInteraction.Target, false, false)]
+    [InlineData(BattleWaitInteraction.MagicCastCount, false, false)]
+    [InlineData(BattleWaitInteraction.SlotSearch, false, true)]
+    [InlineData(BattleWaitInteraction.Target, true, true)]
+    public void WaitClockUsesItsInteractionAndEscapeOwner(BattleWaitInteraction interaction, bool escape, bool waitAllows)
+    {
+        BattleWaitTimingRule policy = new(false, true, true, false, false);
+        NativeBattleUiServices ui = NativeBattleUiServices.Initialize() with { WaitInteraction = interaction };
+        NativeBattleUiServices restored = System.Text.Json.JsonSerializer.Deserialize<NativeBattleUiServices>(System.Text.Json.JsonSerializer.Serialize(ui))!;
+        Assert.Equal(waitAllows, restored.AllowsAtb(1, true, policy, escape));
+        Assert.True(restored.AllowsAtb(0, true, policy, escape));
+        Assert.True(restored.AllowsAtb(1, false, policy, escape));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 24000)]
+    [InlineData(1, 1000, 212, 28000)]
+    [InlineData(5, 333, 124, 44000)]
+    [InlineData(2, 70, 16, 32000)]
+    public void TimingBiasRetainsIntegerGaugeAndSummonChargeOrder(byte speed, ushort compatibility, ushort summonTicks, int maximum)
+    {
+        BattleAtbTimingRule atb = new(6, 50);
+        BattleSummonTimingRule summon = new(4, 70, 3, 4);
+        Assert.Equal(summonTicks, summon.Apply(speed, compatibility));
+        BattleSession session = CreateHosted(new()
+        {
+            StatusTimingPolicy = new(Atb: atb, Summon: summon),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, Speed = 40 }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal, nativeBattleSpeed: speed);
+        BattleCombatant caster = session.Combatants[0];
+        Assert.Equal(maximum, caster.NativeAtb!.Maximum);
+        StepHosted(session);
+        Assert.Equal(45, caster.NativeAtb!.Current);
+        BattleSession restored = session.ForkForContinuation();
+        Assert.Equal(caster.NativeAtb, restored.Combatants[0].NativeAtb);
+    }
+}

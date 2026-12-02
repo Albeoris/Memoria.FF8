@@ -5,6 +5,7 @@ namespace Memoria.FF8.Events;
 public sealed partial class EventEngine
 {
     public Func<int, NativeFieldItem?>? ResolveNativeFieldItem { get; set; }
+    public Func<bool>? PreserveOtherGuardianCompatibility { get; set; }
     public Func<NativeCharacterVitals, int, BattleNativePlayerStatRules>? ResolveNativeFieldItemStatRules { get; set; }
 
     private bool ApplyFieldItemAction(PlayerAction action)
@@ -19,7 +20,7 @@ public sealed partial class EventEngine
         NativeFieldItem item = ResolveNativeFieldItem?.Invoke(action.Value) ?? throw new NotSupportedException("Field item use requires original installed item metadata.");
         NativeInputConfiguration input = services.InputConfiguration ?? throw new NotSupportedException("Field items require the actual saved menu context flags.");
         bool restAllowed = NativeFieldItemContext.AllowsRest(SceneKind.Field, activeMenu ? partyMenu!.NativeEntrySelection : services.WorldControls?.Menu209);
-        NativeFieldItemContext context = new(restAllowed, (byte)(input.Options >> 24));
+        NativeFieldItemContext context = new(restAllowed, (byte)(input.Options >> 24)) { PreserveOtherGuardianCompatibility = PreserveOtherGuardianCompatibility?.Invoke() == true };
         BattleNativePlayerStatRules? rules = item.Type == 20 ? ResolveNativeFieldItemStatRules?.Invoke(vitals, action.Quantity!.Value) : null;
         NativeLimitProgress? progress = null;
         (NativeCharacterVitals Vitals, NativeEconomy Economy, bool Changed) next;

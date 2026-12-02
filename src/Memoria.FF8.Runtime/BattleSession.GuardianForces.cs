@@ -13,9 +13,27 @@ public sealed partial class BattleSession
 {
     private readonly Dictionary<int, BattleGuardianForceVital> guardianForces = [];
     private readonly Dictionary<string, BattleGuardianForceCast> guardianForceCasts = new(StringComparer.Ordinal);
+    private ushort summonedGuardianForceMask;
     private BattleNativeAction? nativeAffinityAction;
     public IReadOnlyList<BattleGuardianForceVital> GuardianForces => guardianForces.Values.OrderBy(gf => gf.Id).ToArray();
     public IReadOnlyList<BattleGuardianForceCast> GuardianForceCasts => guardianForceCasts.Values.ToArray();
+
+    public bool HasUsedGuardianForceSummon(int guardianForceId)
+    {
+        return (uint)guardianForceId < 16 && (summonedGuardianForceMask & 1 << guardianForceId) != 0;
+    }
+
+    private void RegisterGuardianForceSummon(BattleCombatant actor, BattleActionPresentation command)
+    {
+        if (definition.GuardianForceOncePerBattle && actor.IsPlayer && command is { Ability: BattleAbility.GuardianForce, GuardianFormInvocation: null, NativeQueuedCommand: 254 })
+        {
+            if (HasUsedGuardianForceSummon(command.ActionId) || guardianForces.GetValueOrDefault(command.ActionId) is not { Acquired: true })
+            {
+                throw new InvalidDataException("A completed GF summon requires its unused, acquired battle owner.");
+            }
+            summonedGuardianForceMask |= checked((ushort)(1 << command.ActionId));
+        }
+    }
 
     public bool IsGuardianSummonOccupied => CountGuardianSummonOwners() != 0;
 
@@ -55,14 +73,14 @@ public sealed partial class BattleSession
     private void QueueGuardianForce(BattleCombatant actor, BattleAttackCommand command)
     {
         BattleGuardianForceVital gf = guardianForces.GetValueOrDefault(command.ActionId) ?? throw new NotSupportedException("Native GF summoning requires its canonical saved HP owner.");
-        if (!gf.Acquired || gf.HitPoints == 0 || IsGuardianSummonOccupied)
+        if (!gf.Acquired || gf.HitPoints == 0 || IsGuardianSummonOccupied || HasUsedGuardianForceSummon(gf.Id))
         {
             throw new InvalidOperationException("Summoning requires a living GF and an unoccupied summon slot.");
         }
         IReadOnlyList<ushort> compatibility = actor.GuardianForceCompatibility is { Count: 16 } bank ? bank : throw new NotSupportedException("Native GF charge requires all sixteen saved character compatibility WORDs.");
         byte speed = definition.NativeBattleSpeed ?? throw new NotSupportedException("Native GF charge requires the saved battle speed BYTE.");
         //48D200 stores the compatibility/speed product as a WORD;4842B0 decrements it by2,3or1.
-        ushort ticks = unchecked((ushort)(4 * ((speed + 1) * compatibility[gf.Id] / 35)));
+        ushort ticks = definition.StatusTimingPolicy?.Summon?.Apply(speed, compatibility[gf.Id]) ?? unchecked((ushort)(4 * ((speed + 1) * compatibility[gf.Id] / 35)));
         guardianForceCasts.Add(actor.Id, new(actor.Id, command, diagnosticInstantGuardianForceCharge ? (ushort)0 : ticks, ticks));
         BeginNativePresentedGuardianForce(actor, gf);
         actor.NativeStatus1 |= 0x80000000;
@@ -198,6 +216,12 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Invalid saved GF HP state.");
             }
         }
+        summonedGuardianForceMask = saved.SummonedGuardianForceMask;
+        int acquiredMask = guardianForces.Values.Where(gf => gf.Acquired).Aggregate(0, (mask, gf) => mask | 1 << gf.Id);
+        if (!definition.GuardianForceOncePerBattle && summonedGuardianForceMask != 0 || (summonedGuardianForceMask & ~acquiredMask) != 0)
+        {
+            throw new InvalidDataException("Saved GF summon history differs from the battle policy or acquired GF owners.");
+        }
         guardianForceCasts.Clear();
         foreach (BattleGuardianForceCast cast in saved.GuardianForceCasts)
         {
@@ -205,7 +229,7 @@ public sealed partial class BattleSession
             //4842B0 decrements the GF charge WORD separately from growing the participant's ATB DWORD.
             //RestoreNativeAtb already checked the raw gauge and its HUD projection. Clockless components retain their zero-gauge invariant.
             bool retainedRawGauge = actor.NativeAtb is not null;
-            if (saved.Outcome != BattleOutcome.Active || cast.Command.ActorId != actor.Id || cast.Command.Ability != BattleAbility.GuardianForce || !guardianForces.ContainsKey(cast.Command.ActionId) || !actor.EquipmentIds.Contains(cast.Command.ActionId) || cast.RemainingTicks > cast.InitialTicks || !guardianForceCasts.TryAdd(actor.Id, cast) || !retainedRawGauge && actor.Atb != 0)
+            if (saved.Outcome != BattleOutcome.Active || cast.Command.ActorId != actor.Id || cast.Command.Ability != BattleAbility.GuardianForce || !guardianForces.ContainsKey(cast.Command.ActionId) || !actor.EquipmentIds.Contains(cast.Command.ActionId) || HasUsedGuardianForceSummon(cast.Command.ActionId) || cast.RemainingTicks > cast.InitialTicks || !guardianForceCasts.TryAdd(actor.Id, cast) || !retainedRawGauge && actor.Atb != 0)
             {
                 throw new InvalidDataException("Invalid saved GF cast owner.");
             }

@@ -157,6 +157,8 @@ public sealed record BattleDefinition
     public bool GuardianFormsEnabled { get; init; }
     public bool LimitOncePerTurn { get; init; }
     public bool InvincibilityOncePerBattle { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool GuardianForceOncePerBattle { get; init; }
     public bool SelphieCardSlots { get; init; }
     public bool DrawOncePerSpell { get; init; }
     public ImmutableArray<BattleGuardianFormResources> GuardianFormResources { get; init; } = [];
@@ -255,6 +257,9 @@ public sealed record BattleDefinition
     public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; init; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleDrawPolicy? DrawPolicy { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BattleStatusTimingPolicy? StatusTimingPolicy { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public bool RareItem { get; init; }
@@ -506,6 +511,8 @@ public sealed record BattleSnapshot
     public BattleNativeSlotsDeal? PendingSlotsDeal { get; init; }
     public BattleGuardianForceVital[] GuardianForces { get; init; } = [];
     public BattleGuardianForceCast[] GuardianForceCasts { get; init; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ushort SummonedGuardianForceMask { get; init; }
 }
 
 public sealed partial class BattleCombatant

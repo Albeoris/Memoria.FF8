@@ -26,4 +26,16 @@ public sealed partial class BattleSession
         Presentation?.SetActionMenu(false);
     }
 
+    public void PublishWaitInteraction(BattleWaitInteraction interaction)
+    {
+        if (!Enum.IsDefined(interaction))
+        {
+            throw new ArgumentOutOfRangeException(nameof(interaction));
+        }
+        if (definition.StatusTimingPolicy?.Wait is not null)
+        {
+            Presentation?.SetWaitInteraction(interaction);
+        }
+    }
+
 }

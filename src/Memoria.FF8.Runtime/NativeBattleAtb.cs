@@ -10,13 +10,13 @@ public sealed record NativeBattleAtbState([property: JsonRequired] int Maximum, 
 
     public void Validate()
     {
-        if (Maximum is < 4000 or > 1_024_000 || Maximum % 4000 != 0 || Current < 0 || Current > Maximum)
+        if (Maximum is < 4000 or > 1_084_000 || Maximum % 4000 != 0 || Current < 0 || Current > Maximum)
         {
             throw new InvalidDataException("Native ATB requires its original bounded DWORD maximum/current owners.");
         }
     }
 
-    public NativeBattleAtbState Advance(byte speed, byte multiplier, uint actorFlags, ushort savedStatuses, uint battleStatuses)
+    public NativeBattleAtbState Advance(byte speed, byte multiplier, uint actorFlags, ushort savedStatuses, uint battleStatuses, int speedBias = 30)
     {
         Validate();
         if (!CanAdvance(actorFlags, savedStatuses, battleStatuses))
@@ -24,7 +24,7 @@ public sealed record NativeBattleAtbState([property: JsonRequired] int Maximum, 
             return this;
         }
         int rate = (battleStatuses & 4) != 0 ? 5 : (battleStatuses & 2) != 0 ? 15 : 10;
-        int gain = rate * multiplier * (speed + 30) / 100;
+        int gain = rate * multiplier * (speed + speedBias) / 100;
         return this with { Current = Math.Min(Maximum, Current + gain) };
     }
 }
@@ -80,7 +80,7 @@ public sealed partial class BattleSession
         {
             return;
         }
-        bool uiAllows = ui.AllowsAtb(definition.NativeSavedOptions is uint options ? unchecked((ushort)options) : null, hasReadyActor);
+        bool uiAllows = ui.AllowsAtb(definition.NativeSavedOptions is uint options ? unchecked((ushort)options) : null, hasReadyActor, definition.StatusTimingPolicy?.Wait, nativeEscape.Held);
         bool stepAllows = UsesRealTimeBattleClock;
         if (!stepAllows && NativeBattleClockRules.Admit(nativeBattleClock!, uiAllows, false, NativeScriptAllocationPaused).AtbAdmitted != 0)
         {
@@ -109,7 +109,8 @@ public sealed partial class BattleSession
             return;
         }
         bool wasReady = actor.IsReady;
-        actor.NativeAtb = nativeGauge.Advance(actor.NativeAtbSpeed, definition.NativeClockRules!.AtbSpeedMultiplier, actor.NativeCombatantFlags, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor));
+        actor.NativeAtb = nativeGauge.Advance(actor.NativeAtbSpeed, definition.NativeClockRules!.AtbSpeedMultiplier, actor.NativeCombatantFlags, NativeSavedStatusBits(actor), NativeBattleStatusBits(actor),
+            definition.StatusTimingPolicy?.Atb?.ParticipantSpeedBias ?? 30);
         PublishNativeFullGaugeRegistration(actor);
         if (!wasReady && actor.IsReady)
         {
@@ -125,7 +126,7 @@ public sealed partial class BattleSession
             return;
         }
         byte speed = definition.NativeBattleSpeed ?? throw new NotSupportedException("Native484490 requires the actual saved battle-speed BYTE.");
-        int maximum = 4000 * (speed + 1);
+        int maximum = 4000 * (speed + (definition.StatusTimingPolicy?.Atb?.GaugeSpeedBias ?? 1));
         actor.NativeAtb = new(maximum, checked((int)((long)maximum * actor.Atb / AtbMaximum)));
     }
 

@@ -118,7 +118,8 @@ public sealed partial class ModPackageInstaller
             || !PostActionHpCostMods.TryPrepare(catalog, out _, out diagnostics)
             || !NativeGameplayRules.TryPrepare(catalog, out _, out diagnostics)
             || !NativeMenuRuleMods.TryPrepare(catalog, out _, out diagnostics)
-            || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics))
+            || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics)
+            || !BattleStatusTimingMods.TryPrepare(catalog, out _, out diagnostics))
         {
             throw new InvalidDataException(diagnostics[0].Message);
         }

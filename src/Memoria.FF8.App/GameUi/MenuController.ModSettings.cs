@@ -131,6 +131,11 @@ public sealed partial class MenuController
                     rows.Add(new(new("mod-compatibility-status", label, setting.Description, Action: new("mod-compatibility-retry"), Enabled: modLibrary is not null)));
                     continue;
                 }
+                if (setting.Control == "notice")
+                {
+                    rows.Add(new(new(SettingId(setting), ModSettingLabel(setting), ModSettingDescription(setting), Enabled: false)));
+                    continue;
+                }
                 if (setting.ParentComponent is not null)
                 {
                     continue;

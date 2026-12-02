@@ -19,6 +19,9 @@ public enum CompatibilitySupport
 public sealed record CompatibilityFeatureState(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, bool DefaultEnabled, bool ConfiguredEnabled, bool EffectiveEnabled, string? UnavailableReason, IReadOnlyList<JunctionHextSource> Sources)
 {
     public IReadOnlyList<string> SourceHeadings { get; init; } = [];
+    public bool IsNotice { get; init; }
+    public bool IsReviewedEquivalent { get; init; }
+    public IReadOnlyDictionary<string, string>? NoticeTranslations { get; init; }
 }
 
 public sealed record ModCompatibilityState(CompatibilitySupport Support, string? CompanionVersion, string? Message, IReadOnlyList<CompatibilityFeatureState> Features);
@@ -36,7 +39,7 @@ internal sealed record CompatibilityMount(string Contract, string Path);
 
 internal sealed record CompatibilityDecode(string Contract, string Section);
 
-internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null);
+internal sealed record CompatibilityFeature(string Id, IReadOnlyDictionary<string, string> Name, IReadOnlyDictionary<string, string> Description, IReadOnlyList<string> RequiresAll, IReadOnlyList<CompatibilityResource>? RequiresResources, IReadOnlyList<CompatibilityMount>? Mount, bool DefaultEnabled, IReadOnlyList<CompatibilityDecode>? Decode = null, IReadOnlyList<string>? Covers = null, IReadOnlyDictionary<string, string>? Notice = null, bool ReviewedEquivalent = false);
 
 internal sealed record CompatibilityManifest(int SchemaVersion, string Kind, string Id, string Version, CompatibilityParent Parent, string TargetProfile, string ExecutableSha256, string FingerprintFormat, IReadOnlyList<string> RequiredCapabilities, IReadOnlyList<CompatibilitySection> Sections, IReadOnlyList<CompatibilityFeature> Features);
 
@@ -62,6 +65,7 @@ internal static class CompatibilityPackages
         NativeGameplayRules.Contract,
         NativeMenuRuleMods.Contract,
         BattleDrawMods.Contract,
+        BattleStatusTimingMods.Contract,
         ScanTextContract,
         TripleTriadDefinitionsContract,
         TripleTriadTextContract,
@@ -180,7 +184,9 @@ internal static class CompatibilityPackages
                 || feature.RequiresAll.Distinct(StringComparer.Ordinal).Count() != feature.RequiresAll.Count
                 || feature.Covers is { } covers && (covers.Any(section => !feature.RequiresAll.Contains(section, StringComparer.Ordinal))
                     || covers.Distinct(StringComparer.Ordinal).Count() != covers.Count)
-                || (feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 })
+                || (feature.Notice is null ? feature.Mount is not { Count: > 0 } && feature.Decode is not { Count: > 0 }
+                    : feature.DefaultEnabled || feature.Mount is { Count: > 0 } || feature.Decode is { Count: > 0 } || feature.Covers is { Count: > 0 })
+                || feature.ReviewedEquivalent && feature.Notice is null
                 || feature.Mount is { } mounts && (mounts.Any(mount => mount is null || !contracts.Contains(mount.Contract) || !IsLogicalPath(mount.Path)
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
@@ -196,6 +202,10 @@ internal static class CompatibilityPackages
             }
             ReadTranslations(feature.Name, "name");
             ReadTranslations(feature.Description, "description");
+            if (feature.Notice is { } notice)
+            {
+                ReadTranslations(notice, "notice");
+            }
             foreach (CompatibilityMount mount in feature.Mount ?? [])
             {
                 if (mountContracts.TryGetValue(mount.Path, out string? previous) && previous != mount.Contract)
@@ -215,13 +225,14 @@ internal static class CompatibilityPackages
 
     private static bool IsDecoderContract(string contract)
     {
-        return contract is DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract;
+        return contract is AngelWingContract or DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract or NativeActionFormulaResources.Contract or NativeActionFormulaResources.DamageStagesContract;
     }
 
     internal static (string Path, byte[] Content) DecodeReviewed(string contract, JunctionHextSection source)
     {
         return contract switch
         {
+            AngelWingContract => AngelWingMods.DecodeReviewed(source),
             DrawPointMods.Contract => DrawPointMods.DecodeReviewed(source),
             NativeActionFormulaResources.Contract => DecodeReviewedActionFormula(source),
             NativeActionFormulaResources.DamageStagesContract => DecodeReviewedDamageStage(source),

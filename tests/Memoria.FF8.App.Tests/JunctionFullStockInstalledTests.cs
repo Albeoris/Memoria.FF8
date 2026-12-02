@@ -24,11 +24,14 @@ public sealed class JunctionFullStockInstalledTests
             Directory.CreateDirectory(Path.Combine(package, "gameplay"));
             File.WriteAllText(Path.Combine(package, "mod.json"), """{"id":"fixture-stock-rule","name":"Fixture stock rule","package":"Gameplay","description":{"en":"A fixture for junction calculations."}}""");
             File.WriteAllText(Path.Combine(package, "gameplay", "battle-draw.json"), """{"schemaVersion":1,"junctionFullStockAt":90,"requireFieldMagicForSpell":true}""");
+            File.WriteAllText(Path.Combine(package, "gameplay", "status-timing.json"), """{"schemaVersion":1,"atb":{"gaugeSpeedBias":3,"participantSpeedBias":40},"statusDuration":{"speedBias":2,"multiplier":3}}""");
             using GameAssets originalAssets = new(directory);
             Assert.Null(originalAssets.ReadNewGameCharacterVitals().Definitions.JunctionFullStockAt);
             using GameResourceHost host = new(directory, applicationBaseDirectory: root, watch: false, modLocations: new ModDirectories(mods, [], mods, mods));
             const string id = "Memoria/fixture-stock-rule";
             Assert.Contains(host.Mods.Catalog.Packages, candidate => candidate.Id == id && candidate.Status == ModEffectiveStatus.Active);
+            Assert.Equal(new BattleAtbTimingRule(3, 40), host.GameplayPolicy.StatusTimingPolicy?.Atb);
+            Assert.Equal(new BattleStatusDurationRule(2, 3), host.GameplayPolicy.StatusTimingPolicy?.StatusDuration);
             using GameAssets selectedAssets = new(directory, resources: host.Resources);
             NativeCharacterVitals vitals = selectedAssets.ReadNewGameCharacterVitals();
             Assert.Equal(90, vitals.Definitions.JunctionFullStockAt);
@@ -59,6 +62,7 @@ public sealed class JunctionFullStockInstalledTests
             using GameAssets restoredAssets = new(directory, resources: reopened.Resources);
             Assert.Null(restoredAssets.ReadNewGameCharacterVitals().Definitions.JunctionFullStockAt);
             Assert.False(restoredAssets.ReadNewGameCharacterVitals().Definitions.RequireFieldMagicForSpell);
+            Assert.Null(reopened.GameplayPolicy.StatusTimingPolicy);
         }
         finally
         {

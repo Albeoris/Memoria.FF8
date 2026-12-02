@@ -46,7 +46,7 @@ public sealed partial class BattleHudController
 
     public bool CanOpenGuardianFormActions(BattleActionDefinition action)
     {
-        return action.Ability == BattleAbility.GuardianForce && SelectedActor is { } actor && session.CanRequestGuardianForm(actor.Id, action.Id);
+        return action is { Ability: BattleAbility.GuardianForce, Available: true } && SelectedActor is { } actor && session.CanRequestGuardianForm(actor.Id, action.Id);
     }
 
     public void OpenGuardianFormActions(int index)

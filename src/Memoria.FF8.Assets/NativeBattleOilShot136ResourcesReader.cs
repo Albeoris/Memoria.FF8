@@ -10,7 +10,11 @@ public static class NativeBattleOilShot136ResourcesReader
 {
     public static NativeBattleOilShot136Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleOilShot136Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag135.tim\0")
         {
             throw new InvalidDataException("Oil Shot requires its original initializer texture name.");
@@ -63,5 +67,5 @@ public static class NativeBattleOilShot136ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleOilShot136Resources? nativeOilShot136Resources;
-    public NativeBattleOilShot136Resources ReadNativeOilShot136Resources() => nativeOilShot136Resources ??= NativeBattleOilShot136ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleOilShot136Resources ReadNativeOilShot136Resources() => nativeOilShot136Resources ??= NativeBattleOilShot136ResourcesReader.Read(GameDataResources.ReadNativeMemory(resources));
 }

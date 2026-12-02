@@ -150,11 +150,28 @@ public sealed class NativeBattleAiDrawTests
         messages[27] = " has";
         messages[117] = "stocked";
         messages[118] = " stock";
-        BattleCombatantDefinition[] allies = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
+        BattleCombatantDefinition[] allies = Enumerable.Range(0, 11).Select(index =>
         {
-            Id = $"ally-{index}", Name = $"Ally {index}", IsPlayer = true, ModelId = index, Speed = 1,
-            NativeMagicInventory = BattleCombatant.ExpandMagicStocks(index switch { 0 or 9 => [new BattleStock(1, 5)], 10 => [new BattleStock(1, 3)], _ => [] }),
-            NativePlayerStatRules = protectedActor == index ? StockProtectionStats(index) : null
+            BattleCombatantDefinition ally = new()
+            {
+                Id = $"ally-{index}", Name = $"Ally {index}", IsPlayer = true, ModelId = index, Speed = 1,
+                NativeMagicInventory = BattleCombatant.ExpandMagicStocks(index switch { 0 or 9 => [new BattleStock(1, 5)], 10 => [new BattleStock(1, 3)], _ => [] })
+            };
+            if (protectedActor != index)
+            {
+                return ally;
+            }
+            BattleNativePlayerStatRules rules = StockProtectionStats(index);
+            BattleNativeCharacterGrowth growth = new(0, [.. new byte[6]]);
+            int hp = rules.Project([], growth).MaximumHp;
+            return ally with
+            {
+                NativePlayerStatRules = rules,
+                NativeGrowth = growth,
+                NativeStatusResistances = rules.ProjectStatusResistances([]).ToArray(),
+                CurrentHp = hp,
+                MaximumHp = hp
+            };
         }).ToArray();
         BattleCombatantDefinition[] enemies = Enumerable.Range(0, 11).Select(index => new BattleCombatantDefinition
         {
@@ -165,7 +182,7 @@ public sealed class NativeBattleAiDrawTests
         {
             Combatants = [.. allies, .. enemies],
             NativeActions = [Spell(1), attack],
-            DrawPolicy = protectedActor < 0 ? null : new() { StockPreservingPassiveMask = 0x10 },
+            DrawPolicy = protectedActor < 0 ? null : new() { StockPreservingPassiveMask = 0x40 },
             NativeSeed = 0,
             NativeGlobalMessages = messages,
             NativeMessageSpeed = 0
@@ -204,10 +221,16 @@ public sealed class NativeBattleAiDrawTests
 
     private static BattleNativePlayerStatRules StockProtectionStats(int character)
     {
-        return new(character, 1, [.. new byte[36]], [.. new byte[12]], [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[60]), 57)],
+        byte[] record = new byte[36];
+        for (int offset = 12; offset < 36; offset += 4)
+        {
+            record[offset + 1] = 1;
+            record[offset + 3] = 1;
+        }
+        return new(character, 1, [.. record], [.. new byte[12]], [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[60]), 57)],
             [.. Enumerable.Repeat(ImmutableArray.CreateRange(new byte[8]), 19)], [.. new byte[20]], 0, MagicSystemFixture.Create().Definitions)
         {
-            NativeStatusPassiveFlags = 0x10
+            NativeStatusPassiveFlags = 0x40
         };
     }
 

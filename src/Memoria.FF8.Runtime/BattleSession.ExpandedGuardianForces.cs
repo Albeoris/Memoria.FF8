@@ -7,7 +7,7 @@ public sealed partial class BattleSession
     public bool CanSelectExpandedGuardianForce(string actorId, int guardianForceId)
     {
         BattleCombatant actor = GetActor(actorId);
-        if (IsGuardianSummonOccupied || IsPlayerCommandSealed(actor, 3))
+        if (IsGuardianSummonOccupied || IsPlayerCommandSealed(actor, 3) || HasUsedGuardianForceSummon(guardianForceId))
         {
             return false;
         }

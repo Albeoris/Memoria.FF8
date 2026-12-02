@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
@@ -9,6 +10,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
     public AngelWingWeaponPolicy? WeaponPolicy { get; init; }
     public const string PayloadPath = "gameplay/angel-wing.json";
     private const int MaximumDocumentBytes = 128 * 1024;
+    private const string DecodedTableDirectory = "gameplay/decoded-angel-wing/";
     internal const string InvalidDocument = "Memoria.InvalidAngelWingRules";
     private static readonly AngelWingMods Empty = new(null, null);
     private static readonly JsonSerializerOptions DocumentOptions = new()
@@ -46,6 +48,7 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
         }
 
         result = Empty;
+        ModFile? first = null;
         foreach (ModFile file in catalog.Files.Where(file => file.Format == ModFormat.Memoria && (file.CompatibilityContract == CompatibilityPackages.AngelWingContract || file.CompatibilityContract is null && file.RelativePath.Equals(PayloadPath, StringComparison.OrdinalIgnoreCase))))
         {
             if (!packages.TryGetValue(file.PackageId, out ModPackage? package))
@@ -63,12 +66,20 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
                     throw new InvalidDataException("The Angel Wing rules document must be inside its mod directory.");
                 }
                 AngelWingDocument document = Read(file);
-                if (result.PackageId is { } owner)
+                if (result.WeaponPolicy is { } existing && document.WeaponPolicy is { } supplied && first is not null &&
+                    IsDecodedTable(first) && IsDecodedTable(file) && first.PackageId == file.PackageId && first.CompatibilityDescriptor == file.CompatibilityDescriptor)
+                {
+                    AngelWingWeaponPolicy combined = new(existing.Tables.AddRange(supplied.Tables));
+                    combined.Validate();
+                    result = result with { WeaponPolicy = combined };
+                }
+                else if (result.PackageId is { } owner)
                 {
                     errors.Add(new("Memoria.ConflictingAngelWingRules", $"Angel Wing rules in '{owner}' and '{file.PackageId}' both own '{PayloadPath}'. Enable one package that supplies Angel Wing rules.", file.PackageId, file.RelativePath));
                 }
                 else
                 {
+                    first = file;
                     result = new(document.Policy, file.PackageId) { WeaponPolicy = document.WeaponPolicy };
                 }
             }
@@ -85,6 +96,41 @@ public sealed record AngelWingMods(AngelWingPolicy? Policy, string? PackageId)
         }
         result = Empty;
         return false;
+    }
+
+    private static bool IsDecodedTable(ModFile file)
+    {
+        return file.CompatibilityDescriptor is not null && file.RelativePath.Contains("/" + DecodedTableDirectory, StringComparison.Ordinal);
+    }
+
+    internal static (string Path, byte[] Content) DecodeReviewed(JunctionHextSection source)
+    {
+        const uint firstTable = 0x776F8F;
+        const int rowSize = 56;
+        const int tableCount = 5;
+        const int firstWeaponId = 19;
+        if (!source.IsValid || source.DirectiveFingerprint is not null || source.Writes.Count != 1)
+        {
+            throw new InvalidDataException("An Angel Wing source table requires one reviewed weight row.");
+        }
+        JunctionHextWrite row = source.Writes[0];
+        if (row.Rva < firstTable || row.Rva >= firstTable + tableCount * rowSize || (row.Rva - firstTable) % rowSize != 0 ||
+            row.Length != rowSize || row.Payload.IsDefault || row.Payload.Length != rowSize)
+        {
+            throw new InvalidDataException("The selected Angel Wing weights do not belong to a complete reviewed weapon row.");
+        }
+        int weaponId = firstWeaponId + checked((int)(row.Rva - firstTable)) / rowSize;
+        ImmutableArray<AngelWingSpellWeight>.Builder spells = ImmutableArray.CreateBuilder<AngelWingSpellWeight>();
+        for (int index = 0; index < row.Payload.Length; index++)
+        {
+            if (row.Payload[index] != 0)
+            {
+                spells.Add(new(checked((byte)(index + 1)), row.Payload[index]));
+            }
+        }
+        AngelWingWeaponPolicy policy = new([new(weaponId, spells.ToImmutable())]);
+        policy.Validate();
+        return (DecodedTableDirectory + weaponId.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".json", JsonSerializer.SerializeToUtf8Bytes(new AngelWingDocument(1, null, policy), DocumentOptions));
     }
 
     internal static AngelWingDocument Read(ModFile file)

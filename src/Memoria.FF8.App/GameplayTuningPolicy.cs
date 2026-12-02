@@ -21,6 +21,8 @@ internal sealed class GameplayTuningPolicy
     public ImmutableArray<CompelledCommandExclusion> CompelledCommandExclusions { get; private init; } = [];
     public ImmutableArray<PostActionHpCost> PostActionHpCosts { get; private init; } = [];
     public BattleDrawPolicy? DrawPolicy { get; private init; }
+    public BattleStatusTimingPolicy? StatusTimingPolicy { get; private init; }
+    public IReadOnlySet<string> BattleStatusTimingPackageIds { get; private init; } = System.Collections.Frozen.FrozenSet<string>.Empty;
     public NativeMenuRules MenuRules { get; private init; } = NativeMenuRules.Original;
     public int? JunctionFullStockAt { get; private init; }
     public bool RequireFieldMagicForSpell { get; private init; }
@@ -49,6 +51,10 @@ internal sealed class GameplayTuningPolicy
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, drawDiagnostics.Select(diagnostic => diagnostic.Message)));
         }
+        if (!BattleStatusTimingMods.TryPrepare(catalog, out BattleStatusTimingMods timing, out IReadOnlyList<ModDiagnostic> timingDiagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, timingDiagnostics.Select(diagnostic => diagnostic.Message)));
+        }
         if (!NativeMenuRuleMods.TryPrepare(catalog, out NativeMenuRuleMods menu, out IReadOnlyList<ModDiagnostic> menuDiagnostics))
         {
             throw new InvalidDataException(string.Join(Environment.NewLine, menuDiagnostics.Select(diagnostic => diagnostic.Message)));
@@ -62,6 +68,8 @@ internal sealed class GameplayTuningPolicy
             CompelledCommandExclusions = commandSelectionMods.Exclusions,
             PostActionHpCosts = postActionHpCosts.Costs,
             DrawPolicy = draw.Policy,
+            StatusTimingPolicy = timing.Policy,
+            BattleStatusTimingPackageIds = timing.PackageIds,
             MenuRules = menu.Rules,
             JunctionFullStockAt = draw.JunctionFullStockAt,
             RequireFieldMagicForSpell = draw.RequireFieldMagicForSpell,
