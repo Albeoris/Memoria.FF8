@@ -170,13 +170,13 @@ internal sealed partial class RecreateGame
     {
         TimeSpan elapsed = gameplayClock.Advance(presentationElapsed, session.State.Scene, events?.IsScriptedInterface == true, battle: true, battleMultiplier: RenderedAutoPlayBattleSpeed);
         using IDisposable visibleArea = BeginBattleUpdateVisibleArea();
-        AdvanceMeasuredBattlePresentation(active, elapsed);
+        EnsureBattleHud(active);
+        AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
         battlePresentationUpdated = true;
         presentationTiming.ObservePresentationSource(active, active.PreparedPresentation, presentationElapsed.Ticks > 0 ? elapsed.Ticks / (double)presentationElapsed.Ticks : 1);
         world!.SynchronizeBattlePresentation();
         if (ReferenceEquals(active, world.Battle))
         {
-            EnsureBattleHud(active);
             battleHud!.AdvancePresentation(elapsed);
         }
         else

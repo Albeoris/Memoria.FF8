@@ -125,7 +125,7 @@ public sealed partial class MenuController
             }
             Place(party, reserves, 3);
         }
-        var sidebar = VectorRows([0, 85], [1], 12);
+        var sidebar = VectorRows([0, 85], [1], 6);
         var commands = (UiList)Commands(32, 23);
         commands.Paginated = false;
         commands.AutoRowHeight = false;

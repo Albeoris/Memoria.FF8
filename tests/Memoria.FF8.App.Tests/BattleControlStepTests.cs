@@ -31,7 +31,7 @@ public sealed class BattleControlStepTests
             MethodInfo wallTime = typeof(RecreateGame).GetMethod("AdvanceMeasuredBattlePresentation", BindingFlags.Instance | BindingFlags.NonPublic)!;
             MethodInfo command = typeof(RecreateGame).GetMethod("ApplyBattleCommand", BindingFlags.Instance | BindingFlags.NonPublic)!;
             long initialCallback = battle.Presentation!.NativeGraphics!.Callback;
-            wallTime.Invoke(game, [battle, TimeSpan.FromSeconds(0.2)]);
+            wallTime.Invoke(game, [battle, TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(0.2)]);
             long afterWallTime = battle.Presentation!.NativeGraphics!.Callback;
             if (controlStep)
             {
@@ -65,7 +65,7 @@ public sealed class BattleControlStepTests
             command.Invoke(game, [new BattleInput(BattleInputKind.Tick)]);
             long afterExplicitTick = battle.Presentation!.NativeGraphics!.Callback;
             Assert.True(afterExplicitTick > afterWallTime);
-            wallTime.Invoke(game, [battle, TimeSpan.FromSeconds(0.2)]);
+            wallTime.Invoke(game, [battle, TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(0.2)]);
             if (controlStep)
             {
                 Assert.Equal(afterExplicitTick, battle.Presentation!.NativeGraphics!.Callback);

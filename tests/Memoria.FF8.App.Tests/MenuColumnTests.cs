@@ -28,6 +28,55 @@ public sealed class MenuColumnTests
     }
 
     [Theory]
+    [InlineData("item-use", "100%", MenuPresentation.Classic)]
+    [InlineData("item-rearrange", "100%", MenuPresentation.Classic)]
+    [InlineData("item-use", "150%", MenuPresentation.Vector)]
+    [InlineData("item-rearrange", "150%", MenuPresentation.Vector)]
+    public void ItemCommandsAndInventoryStayAlignedWhenEnteringASelection(string destination, string scale, MenuPresentation presentation)
+    {
+        MenuData data = new();
+        data.Settings["Text scale"] = scale;
+        data.Items.Add(new MenuItem { Id = "item-1", Name = "Potion", Quantity = 6, NativeFieldUseSupported = true, Icon = new UiImageSource(UiImageKind.Icon, 223) });
+        MenuController menus = new(() => data) { Presentation = presentation };
+        menus.Open("item");
+        string[] labels = ["Use", "Rearrange", "Sort", "Potion", "6"];
+
+        RecordingCanvas preview = new();
+        UiView root = menus.BuildView();
+        root.Draw(preview, menus.CreateTheme());
+        if (destination == "item-rearrange")
+        {
+            menus.Navigate(MenuInput.Right);
+        }
+        menus.Navigate(MenuInput.Confirm);
+
+        Assert.Equal(destination, menus.ScreenId);
+        RecordingCanvas active = new();
+        UiView selection = menus.BuildView();
+        selection.Draw(active, menus.CreateTheme());
+        Assert.Equal("commands", selection.FocusedElement?.Id);
+        foreach (string label in labels)
+        {
+            TextDraw before = Assert.Single(preview.Texts, draw => draw.Text == label);
+            TextDraw after = Assert.Single(active.Texts, draw => draw.Text == label);
+            Assert.Equal(before.Bounds.X, after.Bounds.X, 3);
+            Assert.Equal(before.Bounds.Y, after.Bounds.Y, 3);
+        }
+        Assert.Equal(Assert.Single(preview.ImageBounds), Assert.Single(active.ImageBounds));
+
+        menus.Navigate(MenuInput.Cancel);
+        Assert.Equal("item", menus.ScreenId);
+        menus.Navigate(MenuInput.Confirm);
+        Assert.Equal(destination, menus.ScreenId);
+        selection = menus.BuildView();
+        string otherDestination = destination == "item-use" ? "item-rearrange" : "item-use";
+        string otherCommand = otherDestination == "item-rearrange" ? "Rearrange" : "Use";
+        UiButton button = Assert.Single(Descendants(selection.Root).OfType<UiButton>(), button => button.Text == otherCommand);
+        selection.Pointer(button.Bounds.X + button.Bounds.Width / 2, button.Bounds.Y + button.Bounds.Height / 2, true);
+        Assert.Equal(otherDestination, menus.ScreenId);
+    }
+
+    [Theory]
     [InlineData("item-target", 960, 672, "100%")]
     [InlineData("magic-target", 1280, 720, "150%")]
     [InlineData("magic-exchange-target", 960, 672, "100%")]

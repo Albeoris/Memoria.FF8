@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
 using Memoria.FF8.Ui;
 
 namespace Memoria.FF8.App.Tests;
@@ -62,6 +63,37 @@ public sealed class MenuPresentationTests
             {
                 yield return new object[] { screen, width, 1080 };
             }
+        }
+    }
+
+    [Fact]
+    public void Vector_main_keeps_Junction_through_Mods_visible_while_navigating_at_1080p()
+    {
+        using ModRuntime mods = new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), watch: false);
+        MenuController menu = new(() => new MenuData { SaveAvailable = true });
+        menu.ConnectMods(mods);
+        menu.Open("main");
+        MenuEntry[] entries = menu.Entries.ToArray();
+        Assert.Equal("junction", entries[0].Id);
+        Assert.Equal("mods", entries[^1].Id);
+
+        foreach (MenuEntry entry in entries)
+        {
+            UiView view = menu.BuildView();
+            view.Resize(1920, 1080);
+            UiList commands = Assert.IsType<UiList>(view.FocusedElement);
+            Assert.Equal("commands", commands.Id);
+            Assert.Equal(entry.Id, menu.SelectedEntry?.Id);
+            Assert.Equal(0, commands.ScrollOffset);
+            Assert.True(commands.VisibleRows >= entries.Length);
+
+            BattleUiTests.TestCanvas canvas = new();
+            commands.Draw(canvas, menu.CreateTheme());
+            Assert.Equal(entries.Select(command => command.Label), canvas.Texts);
+            Assert.All(canvas.TextDraws, draw => Assert.True(draw.Bounds.Bottom <= commands.Bounds.Bottom));
+            Assert.DoesNotContain(canvas.Fills, fill => fill.Bounds.X == commands.Bounds.Right - 3 && fill.Bounds.Width == 2);
+
+            menu.Navigate(MenuInput.Down);
         }
     }
 

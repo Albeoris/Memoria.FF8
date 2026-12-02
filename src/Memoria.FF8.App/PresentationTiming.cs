@@ -23,6 +23,7 @@ internal sealed class PresentationTiming
 
     public TimeSpan SimulationTotal { get; private set; }
     public TimeSpan OverflowElapsed { get; private set; }
+    public TimeSpan? PendingPresentationElapsed => presentationFrameCanAdvance ? accumulated : null;
 
     public void DiscardPendingTime()
     {

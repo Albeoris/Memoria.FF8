@@ -235,7 +235,7 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
 
     public void DrawVitals(IUiCanvas canvas, string name, long hp, long maximumHp, float y, float textScale, UiColor nameColor, UiColor hpColor, int? mp = null, int maximumMp = 0, float? compactHeight = null)
     {
-        float fontSize = compactHeight is float cap ? Math.Min(22 * textScale, cap) * Scale : 22 * Scale * textScale;
+        float fontSize = VitalsFontSize(textScale, compactHeight);
         float height = compactHeight ?? 30;
         UiColor white = new(255, 255, 255);
         if (compactHeight.HasValue)
@@ -255,7 +255,27 @@ internal readonly record struct BattleHudLayout(UiRect Bounds)
         }
     }
 
+    private float VitalsFontSize(float textScale, float? compactHeight) => Math.Min(22 * textScale, compactHeight ?? float.PositiveInfinity) * Scale;
+
     public UiRect AtbGauge(float rowY, float offset = 11) => Rect(830, rowY + offset, 104, 12);
+
+    public UiRect PartyAtbGauge(IUiCanvas canvas, UiTheme theme, BattleHudPartyRow row, float textScale, bool compactParty)
+    {
+        float offset = VitalsGaugeOffset(canvas, theme, row.VitalHeight, VitalsFontSize(textScale, compactParty ? row.VitalHeight : null), row.GaugeOffset);
+        return AtbGauge(row.Top, offset);
+    }
+
+    public float VitalsGaugeOffset(IUiCanvas canvas, UiTheme theme, float height, float fontSize, float classicOffset)
+    {
+        if (theme is not VectorUiTheme)
+        {
+            return classicOffset;
+        }
+        // The HP separator shares the text baseline and stays fixed as the name and digits change.
+        float center = canvas.MeasureTextInkCenter("/", fontSize, height * Scale) / Scale
+            ?? Math.Min(height, canvas.MeasureText("/", fontSize, float.PositiveInfinity).Height / Scale) / 2;
+        return Math.Max(0, center - 6);
+    }
 
     public void DrawCommandPointer(IUiCanvas canvas, UiTheme theme, float columnX, float rowY)
     {

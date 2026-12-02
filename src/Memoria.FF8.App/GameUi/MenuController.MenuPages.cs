@@ -316,7 +316,7 @@ public sealed partial class MenuController
         }
         else
         {
-            var stock = new UiList { Id = "inventory-preview", FontSize = 25 * TextScale, RowHeight = 37 * TextScale, ShowSelection = false, Focusable = true };
+            var stock = new UiList { Id = "inventory-preview", TextFlow = UiTextFlow.SingleLine, TextInset = CommandTextInset, FontSize = 25 * TextScale, RowHeight = 37 * TextScale, ShowSelection = false, Focusable = true };
             stock.Items = Data.Items.Select(value => value.Name).ToList();
             stock.Images = Data.Items.Select(value => value.Icon).ToList();
             inventory = stock;
@@ -341,7 +341,7 @@ public sealed partial class MenuController
         var strip = new UiGrid { Columns = commands.Count, Gap = 0 };
         foreach (MenuEntry command in commands)
         {
-            strip.Children.Add(new UiButton
+            var button = new UiButton
             {
                 Text = command.Label,
                 Enabled = command.Enabled,
@@ -359,7 +359,12 @@ public sealed partial class MenuController
                         Push(destination);
                     }
                 }
-            });
+            };
+            if (rootScreen == "item")
+            {
+                button.TextInset = CommandTextInset;
+            }
+            strip.Children.Add(button);
         }
         return strip;
     }

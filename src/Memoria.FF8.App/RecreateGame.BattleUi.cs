@@ -108,7 +108,7 @@ internal sealed partial class RecreateGame
         {
             if (effectPreviewSubmitted)
             {
-                AdvanceMeasuredBattlePresentation(active, elapsed);
+                AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
                 if (effectComponentSource is not null)
                 {
                     world!.SynchronizeBattlePresentation();
@@ -171,7 +171,7 @@ internal sealed partial class RecreateGame
             active.PublishNativeScanMappedButtons(slotsOwned || duelOwned ? (ushort)0 : ReadDiagnosticScanMappedButtons(active, scanButtons));
             active.PublishNativeGuardianBoostMappedButtons(slotsOwned || duelOwned || scanOwnsInput ? (ushort)0 : keyboard.HeldFieldButtons);
         }
-        AdvanceMeasuredBattlePresentation(active, elapsed);
+        AdvanceMeasuredBattlePresentation(active, elapsed, presentationElapsed);
         battlePresentationUpdated = true;
         presentationTiming.ObservePresentationSource(active, active.PreparedPresentation, presentationElapsed.Ticks > 0 ? elapsed.Ticks / (double)presentationElapsed.Ticks : 1);
         if (ReferenceEquals(active, world?.Battle))
@@ -628,11 +628,15 @@ internal sealed partial class RecreateGame
         SynchronizeBattleAudio();
     }
 
-    private void AdvanceMeasuredBattlePresentation(BattleSession active, TimeSpan elapsed)
+    private void AdvanceMeasuredBattlePresentation(BattleSession active, TimeSpan elapsed, TimeSpan presentationElapsed)
     {
         if (options.ControlStep)
         {
             return;
+        }
+        if (battleHud is { } hud && ReferenceEquals(hud.Session, active))
+        {
+            hud.CaptureVitalsBeforeCallback(elapsed, presentationElapsed);
         }
         using DiagnosticHostPhaseTiming.Scope presentationTimingScope = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.BattlePresentationUpdate);
         using NativeBattlePhaseTiming.ObservationScope nativeTimingScope = NativeBattlePhaseTiming.Observe(diagnosticHostPhaseTiming.Enabled ? diagnosticHostPhaseTiming : null);
@@ -817,7 +821,9 @@ internal sealed partial class RecreateGame
 
     private void DrawBattleHud(Rectangle bounds)
     {
-        UiView view = battleHud!.BuildView();
+        BattleHudController hud = battleHud!;
+        hud.UpdateVitalsPresentationPhase(presentationTiming.PendingPresentationElapsed);
+        UiView view = hud.BuildView();
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(uiCanvas!, uiTheme);
     }

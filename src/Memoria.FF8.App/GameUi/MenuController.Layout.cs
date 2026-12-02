@@ -315,6 +315,8 @@ public sealed partial class MenuController
         return Panel(null, Label(text, 14));
     }
 
+    private float CommandTextInset => IsOriginalMenuPage ? 35 * TextScale : 23;
+
     private UiList Commands(float rowHeight, float fontSize)
     {
         IReadOnlyList<MenuEntry> entries = Entries;
@@ -334,7 +336,7 @@ public sealed partial class MenuController
             ItemTextColor = currentLanguages is null ? null : index => currentLanguages.Contains(entries[index].Id) ? AbilityActivationColor(true) : null,
             HighlightSelection = !IsOriginalMenuPage,
             PointerSize = IsOriginalMenuPage ? 20 * TextScale : 10,
-            TextInset = IsOriginalMenuPage ? 35 * TextScale : 23,
+            TextInset = CommandTextInset,
             SelectedIndex = SelectedIndex,
             RowHeight = rowHeight * TextScale,
             FontSize = fontSize * TextScale,

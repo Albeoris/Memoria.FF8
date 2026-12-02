@@ -3,6 +3,7 @@ using Memoria.FF8.Ui;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Resources.Text;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
@@ -30,10 +31,12 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
     private long artworkGeneration = -1;
     private readonly Dictionary<(int Icon, ControllerPresentation Presentation, int Size), Texture2D> controllerButtons = [];
     private readonly Dictionary<(string Text, float Size, float Width, string Family), UiSize> textMeasurements = [];
+    private readonly Dictionary<(string Text, float Size, float Height, string Family), float?> textInkCenters = [];
 
     internal void ClearTextMeasurements()
     {
         textMeasurements.Clear();
+        textInkCenters.Clear();
         buttonPromptLayouts.Clear();
     }
 
@@ -388,6 +391,30 @@ internal sealed partial class MonoGameUiCanvas(GraphicsDevice device, SpriteBatc
         }
         textMeasurements[key] = result;
         return result;
+    }
+
+    public float? MeasureTextInkCenter(string value, float size, float maximumHeight, string? fontFamily = null)
+    {
+        if (UseNativeFonts && NativeFont is not null)
+        {
+            NativeTextContext context = NativeContextFor(value);
+            float scale = size / NativeFont.LineHeightFor(context);
+            NativeFontLayoutResult layout = NativeFont.Layout(value, context);
+            return layout.Glyphs.Count > 0
+                ? (Math.Max(0, layout.Glyphs.Min(glyph => glyph.Y) * scale) + Math.Min(maximumHeight, layout.Glyphs.Max(glyph => glyph.Y + glyph.Image.Height) * scale)) / 2
+                : null;
+        }
+        var key = (value, size, maximumHeight, fontFamily ?? text.FontFamily);
+        if (!textInkCenters.TryGetValue(key, out float? center))
+        {
+            center = SystemTextLayout.MeasureInkCenter(value, size, maximumHeight, key.Item4);
+            if (textInkCenters.Count >= 128)
+            {
+                textInkCenters.Clear();
+            }
+            textInkCenters.Add(key, center);
+        }
+        return center;
     }
 
     public void OutlinedText(string value, float size, UiRect bounds, UiColor color, UiColor outline, float thickness)

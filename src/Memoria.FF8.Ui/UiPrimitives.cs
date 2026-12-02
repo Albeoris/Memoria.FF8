@@ -146,6 +146,9 @@ public interface IUiCanvas
         return MeasureText(text, fontSize, maximumWidth);
     }
 
+    /// <summary>Measures the vertical midpoint of visible glyphs from the top of a single-line text box.</summary>
+    float? MeasureTextInkCenter(string text, float fontSize, float maximumHeight, string? fontFamily = null) => null;
+
     void Text(string text, float fontSize, UiRect bounds, UiColor color, string? fontFamily, UiAlignment verticalAlignment, UiTextFlow flow)
     {
         Text(text, fontSize, bounds, color, fontFamily);

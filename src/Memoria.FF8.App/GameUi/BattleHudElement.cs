@@ -294,10 +294,9 @@ internal sealed partial class BattleHudElement : UiElement
         BattleGuardianFormState? form = display.Form;
         string label = display.Name;
         BattlePresentedVital presented = display.Vital;
-        int hp = presented.HitPoints;
+        var (hp, gauge) = controller.ReadAnimatedVitals(actor, cast, form, presented);
         int maximumHp = presented.MaximumHitPoints;
-        bool shownAlive = hp > 0;
-        float gauge = cast is null ? actor.Atb / (float)BattleSession.AtbMaximum : cast.InitialTicks == 0 ? 0 : cast.RemainingTicks / (float)cast.InitialTicks;
+        bool shownAlive = presented.HitPoints > 0;
         BattleVitalAppearance appearance = session.ReadVitalAppearance(actor.Id, cast?.Command.ActionId);
         UiColor nameColor = appearance.NameKnockedOut ? new(148, 148, 164) : new(238, 238, 238);
         UiColor hpColor = appearance.HitPointsKnockedOut ? new(255, 41, 24) : appearance.Critical ? new(255, 255, 123) : new(255, 255, 255);
@@ -316,7 +315,7 @@ internal sealed partial class BattleHudElement : UiElement
         if (expandedRow.IsEmpty)
         {
             Layout.DrawVitals(canvas, label, hp, maximumHp, row.Top, controller.TextScale, nameColor, hpColor, compactHeight: compactParty ? row.VitalHeight : null);
-            DrawGauge(canvas, Layout.AtbGauge(row.Top, row.GaugeOffset), gauge, ready, shownAlive, cast is not null, gaugeStatus);
+            DrawGauge(canvas, Layout.PartyAtbGauge(canvas, theme, row, controller.TextScale, compactParty), gauge, ready, shownAlive, cast is not null, gaugeStatus);
             if (compactParty)
             {
                 canvas.PushClip(Rect(520, row.Top + row.StatusOffset, 414, row.Height - row.StatusOffset));
@@ -329,7 +328,7 @@ internal sealed partial class BattleHudElement : UiElement
         }
         else
         {
-            UiRect gaugeBounds = DrawExpandedVitals(canvas, expandedRow, label, hp, maximumHp, nameColor, hpColor);
+            UiRect gaugeBounds = DrawExpandedVitals(canvas, theme, expandedRow, label, hp, maximumHp, nameColor, hpColor);
             DrawGauge(canvas, gaugeBounds, gauge, ready, shownAlive, cast is not null, gaugeStatus);
             DrawStatuses(canvas, theme, statuses, expandedRow.X + 8, row.Top + row.StatusOffset, expandedRow.Width - (showTimer ? 68 : 16), row.StatusTextScale);
         }
@@ -396,7 +395,7 @@ internal sealed partial class BattleHudElement : UiElement
         }
     }
 
-    private UiRect DrawExpandedVitals(IUiCanvas canvas, UiRect row, string name, int hp, int maximumHp, UiColor nameColor, UiColor hpColor)
+    private UiRect DrawExpandedVitals(IUiCanvas canvas, UiTheme theme, UiRect row, string name, int hp, int maximumHp, UiColor nameColor, UiColor hpColor)
     {
         float height = partyList.VitalLineHeight;
         float font = partyList.FontSize * Scale;
@@ -416,7 +415,8 @@ internal sealed partial class BattleHudElement : UiElement
         canvas.Text(current, font, Rect(currentX, vitalY, currentWidth, height), hpColor);
         canvas.AlignedText("/", font, Rect(separatorX, vitalY, 14, height), new UiColor(255, 255, 255), UiAlignment.Center);
         canvas.Text(maximum, font, Rect(maximumX, vitalY, maximumWidth, height), new UiColor(255, 255, 255));
-        return Rect(gaugeX, row.Y + (height - 12) / 2, gaugeWidth, 12);
+        float gaugeOffset = Layout.VitalsGaugeOffset(canvas, theme, height, font, (height - 12) / 2);
+        return Rect(gaugeX, row.Y + gaugeOffset, gaugeWidth, 12);
     }
 
     private static string FitLabel(IUiCanvas canvas, string name, float font, float width)

@@ -22,6 +22,20 @@ internal static class SystemTextLayout
 
     public static SystemTextMeasurer CreateMeasurer(float size, string? fontFamily = null) => new(size, fontFamily);
 
+    public static float? MeasureInkCenter(string text, float size, float maximumHeight, string? fontFamily)
+    {
+        size = Memoria.FF8.Ui.UiTextOverflow.FitFontSize(size, maximumHeight, LineHeight(size, fontFamily));
+        using SystemTextMeasurer measurer = CreateMeasurer(size, fontFamily);
+        var glyphs = measurer.SourceClusters(text);
+        if (glyphs.Count == 0)
+        {
+            return null;
+        }
+        float top = Math.Max(0, measurer.Baseline + glyphs.Min(glyph => glyph.Bounds.Top));
+        float bottom = Math.Min(maximumHeight, measurer.Baseline + glyphs.Max(glyph => glyph.Bounds.Bottom));
+        return bottom > top ? (top + bottom) / 2 : null;
+    }
+
     internal static int RasterMargin(float size) => (int)MathF.Ceiling(size * RasterScale);
 
     public static Microsoft.Xna.Framework.Vector2 MeasureWrapped(string text, float size, float maximumWidth, string? fontFamily = null)
