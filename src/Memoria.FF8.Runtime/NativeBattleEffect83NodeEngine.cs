@@ -121,8 +121,7 @@ public static class NativeBattleEffect83NodeEngine
                         temporary = temporary.Write(offset, BitConverter.GetBytes((ushort)(offset is 0x20 or 0x22 or 0x28 or 0x2A ? 256 : 0)));
                     }
                     uint packedAddress = memory.Pointer(node + 0xAC);
-                    int matrixOffset = NativeBattleWaterExecutionFields.ArenaOffset(packedAddress, 32);
-                    (byte[] packed, bool[] known) = frame.Memory.Arena!.ReadSnapshot(matrixOffset, 32);
+                    (byte[] packed, bool[] known) = NativeBattleEffect83Controller.ReadBytes(frame, packedAddress, 32).ReadSnapshot(0, 32);
                     short? padding = known[18] && known[19] ? BinaryPrimitives.ReadInt16LittleEndian(packed.AsSpan(18)) : null;
                     frame = frame with { Memory = frame.Memory with { GeometryRegisters = NativeBattleGeometry.LoadMatrix(frame.Memory.GeometryRegisters ?? throw new NotSupportedException("Effect83 node mesh requires current geometry registers."), matrix, true, true, padding) } };
                     NativeBattleEffect83Mesh104Step drawn = NativeBattleEffect83Mesh104.DrawLoaded(frame.Memory, resourceAddress, resource, inputs.ReadProjection(frame), temporary, inputs.Colors, captureMatrix: matrix, pilotIdentity: currentPilotIdentity);
