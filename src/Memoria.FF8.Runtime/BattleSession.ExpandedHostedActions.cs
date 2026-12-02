@@ -124,6 +124,15 @@ public sealed partial class BattleSession
         {
             ValidateEffect64Geometry(header, contacts);
         }
+        else if (header.Effect == NativeBattleEffect283Profile.Effect)
+        {
+            if (contacts is not [{ Packet: { Primary: { Recipient: BattleEnemyActorModel recipient, PresentedAmount: 0, Flags2: 1, HitFlags: 0, Sequence: 0, CoverSource: null }, Secondary: null } }] ||
+                command.TargetRequest.Selection is not NativeBattleTargetRequestAdapter.DeferredOperands { Slots: [var slot] } ||
+                ReadOriginalTargetOccupant(slot) != recipient.Actor)
+            {
+                throw new InvalidDataException("Magic Summon requires its single neutral allocation packet for geometry.");
+            }
+        }
         else if (IsHostedCinematicContext(command, header) && contacts.Any(contact => contact.Packet is not
             { Primary: { PresentedAmount: 0, Flags2: 1, HitFlags: 0, Sequence: 0, CoverSource: null }, Secondary: null }))
         {
@@ -266,6 +275,20 @@ public sealed partial class BattleSession
                 TargetActorReference(recipient) != target)
             {
                 throw new InvalidDataException("The native model transformation requires its original death action and dormant recipient.");
+            }
+            return true;
+        }
+        if (header.Effect == NativeBattleEffect283Profile.Effect)
+        {
+            // Sequence 12 uses selector 209's last allocation for geometry. Neither it nor the effect publishes an impact.
+            if (header is not { Command: 8, Action: 261, Sequence: 12, Source: BattleEnemyActorModel source } || definition.EncounterId != 363 ||
+                command is not { Ability: BattleAbility.EnemyAbility, NativeAiCallbackStage: 2, NativeAction: { KernelSection: 3, KernelIndex: 261, Hit: 255 } } ||
+                source.Actor.ActorId != command.ActorId || GetActor(command.ActorId) is not { ModelId: 12, SceneSlot: 1 } caster ||
+                command.TargetRequest.Selection is not NativeBattleTargetRequestAdapter.DeferredOperands { Slots: [var slot], ReservedPositions.IsEmpty: true } ||
+                ReadAiLastAllocation(caster) is not NativeBattleTargetRequestAdapter.OriginalPreviousOperand { Operand: var operand } || NativeBattleSlots.TryEncode(slot) != operand ||
+                ReadOriginalTargetOccupant(slot) is not BattleEnemyActorReference)
+            {
+                throw new InvalidDataException("Magic Summon requires its original counter and last physical allocation.");
             }
             return true;
         }
