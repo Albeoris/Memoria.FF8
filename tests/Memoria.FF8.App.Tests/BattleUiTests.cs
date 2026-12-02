@@ -88,6 +88,40 @@ public sealed class BattleUiTests
         }
     }
 
+    [Fact]
+    public void GuardianChargeGaugeDrainsFromRightToLeft()
+    {
+        BattleDefinition definition = BattleHudGuardianFormTests.Create(enabled: false).ReadDefinition();
+        ushort[] compatibility = new ushort[16];
+        compatibility[2] = 350;
+        definition.Combatants[0] = definition.Combatants[0] with { GuardianForceCompatibility = compatibility };
+        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        battle.QueueAction("actor", "enemy", BattleAbility.GuardianForce, 2);
+        BattleSnapshot snapshot = battle.Capture();
+        BattleGuardianForceCast cast = Assert.Single(snapshot.GuardianForceCasts);
+
+        UiRect initial = DrawCharge(battle);
+        UiRect charging = DrawCharge(BattleSession.Restore(snapshot with { GuardianForceCasts = [cast with { RemainingTicks = (ushort)(cast.InitialTicks / 4) }] }));
+        UiRect instant = DrawCharge(BattleSession.Restore(snapshot with { GuardianForceCasts = [cast with { RemainingTicks = 0, InitialTicks = 0 }] }));
+
+        BattleHudLayout layout = new(new(0, 0, 960, 672));
+        BattleHudPartyRow row = BattleHudLayout.PartyRow(0, 2, 1);
+        UiRect inner = layout.AtbGauge(row.Top, row.GaugeOffset).Inset(2);
+        Assert.Equal(inner, initial);
+        Assert.Equal(inner with { Width = inner.Width / 4 }, charging);
+        Assert.Equal(inner with { Width = 0 }, instant);
+
+        static UiRect DrawCharge(BattleSession battle)
+        {
+            BattleHudController hud = new(battle, battle.QueueAttack, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+            UiView view = hud.BuildView();
+            view.Resize(960, 672);
+            TestCanvas canvas = new();
+            view.Draw(canvas, new UiTheme());
+            return Assert.Single(canvas.Fills, fill => fill.Color == new UiColor(64, 128, 255)).Bounds;
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(99)]

@@ -297,7 +297,7 @@ internal sealed partial class BattleHudElement : UiElement
         int hp = presented.HitPoints;
         int maximumHp = presented.MaximumHitPoints;
         bool shownAlive = hp > 0;
-        float gauge = cast is null ? actor.Atb / (float)BattleSession.AtbMaximum : cast.InitialTicks == 0 ? 1 : 1 - cast.RemainingTicks / (float)cast.InitialTicks;
+        float gauge = cast is null ? actor.Atb / (float)BattleSession.AtbMaximum : cast.InitialTicks == 0 ? 0 : cast.RemainingTicks / (float)cast.InitialTicks;
         BattleVitalAppearance appearance = session.ReadVitalAppearance(actor.Id, cast?.Command.ActionId);
         UiColor nameColor = appearance.NameKnockedOut ? new(148, 148, 164) : new(238, 238, 238);
         UiColor hpColor = appearance.HitPointsKnockedOut ? new(255, 41, 24) : appearance.Critical ? new(255, 255, 123) : new(255, 255, 255);
