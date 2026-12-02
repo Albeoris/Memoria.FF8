@@ -54,6 +54,8 @@ public sealed record NativeBattleEffect83NodeResourceBank(ImmutableArray<byte> D
 
 public sealed record NativeBattleEffect83Resources(NativeBattleEffectInitializerAsset MainTim, NativeBattleEffectHeapAllocation EmbeddedTim, NativeBattleEffectHeapAllocation Camera, uint Sound, uint TargetRecordAddress, NativeBattleEffectOwnedModelResource Model, NativeBattleEffect83NodeResourceBank Nodes)
 {
+    public bool RemasteredWorkspace { get; init; }
+
     public void Validate()
     {
         if (MainTim is null || MainTim.Name != "mag082.tim" || MainTim.Data.IsDefault || MainTim.Data.Length != TextureLength || EmbeddedTim is null || EmbeddedTim.Data.IsDefault || EmbeddedTim.Data.Length != EmbeddedTimLength || Camera is null || Camera.Identity != "FF8_EN:1578444" || Camera.Data.IsDefault || Camera.Data.Length != CameraLength || Sound != 0x66901 || TargetRecordAddress != TargetAddress || Model is null || Model.Address != ModelAddress || Model.Bytes.IsDefault || Model.Bytes.Length != ModelLength || Nodes is null)

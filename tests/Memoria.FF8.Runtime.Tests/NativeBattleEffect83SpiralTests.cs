@@ -150,6 +150,37 @@ public sealed class NativeBattleEffect83SpiralTests
         Assert.Equal(0x2010, NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometry, 1));
         Assert.Equal(NativeBattleEffect83Profile.TransformedCapacity, NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometry, 3));
         Assert.Throws<InvalidDataException>(() => NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometry, 4));
+        Assert.Equal(1001 * 16, NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometry, 7, remastered: true));
+    }
+
+    [Fact]
+    public void Remastered_spiral_uses_vertices_and_persistent_faces_beyond_the_classic_fronts()
+    {
+        const int vertices = 1049;
+        const int faces = 1944;
+        const int lastVertex = (vertices - 1) * 16;
+        const int retainedFace = 1000 * 32;
+        byte[] source = Geometry(false, vertices);
+        int counts = (14 + vertices * 6 + 3) & ~3;
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(counts), faces);
+        BinaryPrimitives.WriteUInt16LittleEndian(source.AsSpan(counts + 16), vertices - 1);
+        BinaryPrimitives.WriteInt16LittleEndian(source.AsSpan(14 + (vertices - 1) * 6 + 2), 100);
+        byte[] template = source.AsSpan(counts + 12, 16).ToArray();
+        Array.Resize(ref source, counts + 12 + faces * 16);
+        for (int face = 1; face < faces; face++)
+        {
+            template.CopyTo(source, counts + 12 + face * 16);
+        }
+
+        NativeBattleModelGeometrySource geometry = NumericGeometry(source);
+        int faceLength = NativeBattleEffect83SpiralDrawing.RequiredFaceLength(geometry, 1);
+        Assert.Equal((faces + 1) * 32, faceLength);
+        Assert.Equal(32, NativeBattleEffect83SpiralDrawing.RequiredFaceLength(geometry, 0));
+        NativeBattleEffectArena retained = NativeBattleEffectArena.Clear().Write(retainedFace + 6, BitConverter.GetBytes((short)2)).Write(retainedFace + 8, BitConverter.GetBytes((short)7));
+        NativeBattleEffect83SpiralDrawingStep result = Raster(source, resourceSource: geometry, faceRows: retained, remastered: true);
+        Assert.Equal((short)100, Word(result.Transformed, lastVertex + 2));
+        Assert.Equal((short)8, Word(result.Faces, retainedFace + 8));
+        Assert.Equal((short)1, Word(result.Faces, faces * 32 + 6));
     }
 
     [Fact]
@@ -177,7 +208,7 @@ public sealed class NativeBattleEffect83SpiralTests
         fixture.AssertTemporary(numeric.Temporary148, logical.Temporary148, 148);
     }
 
-    private static NativeBattleEffect83SpiralDrawingStep Raster(byte[] source, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleModelGeometrySource? resourceSource = null, NativeBattleEffectArena? transformed = null)
+    private static NativeBattleEffect83SpiralDrawingStep Raster(byte[] source, NativeBattlePilotVisualIdentity? pilotIdentity = null, NativeBattleModelGeometrySource? resourceSource = null, NativeBattleEffectArena? transformed = null, NativeBattleEffectArena? faceRows = null, bool remastered = false)
     {
         NativeBattleActionMatrix identity = new([4096, 0, 0, 0, 4096, 0, 0, 0, 4096], 0, 0, 0, 4096);
         NativeBattlePackedMatrix32 bone = NativeBattlePackedMatrix32.FromMatrix(identity, null);
@@ -185,8 +216,9 @@ public sealed class NativeBattleEffect83SpiralTests
         NativeBattleEffectMemory memory = NativeBattleEffectMemory.FromColdProcess() with { GeometryRegisters = NativeBattleGeometry.LoadMatrix(NativeBattleGeometryRegisters.Unknown(), identity, true, true, null), ScriptedColorRegisters = NativeBattleScriptedColorRegisters.Unknown() };
         NativeBattleEffectArena temporary = NativeBattleEffectArena.Clear().MarkUnknown(0, 148).Write(0x48, BitConverter.GetBytes(0x24123456u)).Write(0x4C, BitConverter.GetBytes(0x2C123456u)).Write(0x50, BitConverter.GetBytes(1u)).Write(0x90, new byte[2]);
         NativeBattleModelGeometrySource selected = resourceSource ?? NumericGeometry(source);
-        int transformedLength = NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(selected, 1);
-        return NativeBattleEffect83SpiralDrawing.Draw(memory, temporary, selected, [bone], view, new(identity, 100, 160, 108), NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), transformed ?? NativeBattleEffectArena.Clear(), transformedLength, NativeBattleEffectArena.Clear(), pilotIdentity);
+        int transformedLength = NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(selected, 1, remastered);
+        int faceLength = NativeBattleEffect83SpiralDrawing.RequiredFaceLength(selected, 1);
+        return NativeBattleEffect83SpiralDrawing.Draw(memory, temporary, selected, [bone], view, new(identity, 100, 160, 108), NativeBattleScriptedGraphicsMemory.FromColdProcess().InitializeGeom56BAA0(), transformed ?? NativeBattleEffectArena.Clear(), transformedLength, faceRows ?? NativeBattleEffectArena.Clear(), pilotIdentity, faceLength);
     }
 
     private static NativeBattleModelGeometrySource NumericGeometry(byte[] source) => NativeBattleModelGeometrySource.FromNumericArena(0x1000, (address, length) => NativeBattleEffectArena.Clear().Write(0, source.AsSpan(checked((int)(address - 0x1000)), length)));

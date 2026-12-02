@@ -59,7 +59,10 @@ public static class NativeBattleEffect83ResourcesReader
                 RequireBounded(morph, length);
             }
         }
-        NativeBattleEffect83Resources result = new(mainTim, new("FF8_EN:1738C08", memory.Read(EmbeddedTimAddress, EmbeddedTimLength).ToImmutableArray()), new("FF8_EN:1578444", memory.Read(CameraAddress, CameraLength).ToImmutableArray()), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(SoundAddress, 4)), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(TargetPointerAddress, 4)), model, nodes);
+        NativeBattleEffect83Resources result = new(mainTim, new("FF8_EN:1738C08", memory.Read(EmbeddedTimAddress, EmbeddedTimLength).ToImmutableArray()), new("FF8_EN:1578444", memory.Read(CameraAddress, CameraLength).ToImmutableArray()), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(SoundAddress, 4)), BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(TargetPointerAddress, 4)), model, nodes)
+        {
+            RemasteredWorkspace = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash
+        };
         result.Validate();
         return result;
 

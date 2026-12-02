@@ -6,7 +6,7 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
-    private static NativeBattleEffect83Frame CaptureNativeEffect83Target(NativeBattleEffect83Frame frame, uint taskAddress, NativeBattleGraphicsState graphics, NativeBattleModelAliases aliases)
+    private static NativeBattleEffect83Frame CaptureNativeEffect83Target(NativeBattleEffect83Frame frame, uint taskAddress, NativeBattleGraphicsState graphics, NativeBattleModelAliases aliases, bool remastered)
     {
         NativeBattleModulePoolTask task = NativeBattleEffect83Controller.Read(frame, taskAddress);
         BattleModelOwner actor = task.ReadExecutionReference<BattleExecutionReference.Model>(0x2D, 1).Owner;
@@ -14,17 +14,18 @@ public sealed partial class BattlePresentationProcess
         uint body = checked(taskAddress + 0x6C);
         frame = NativeBattleEffect83Controller.ClearBytes(frame, body, 88);
         NativeBattleEffectArena context = NativeBattleEffect83Controller.ReadBytes(frame, body, 88);
-        context = context.Write(0x40, BitConverter.GetBytes(TransformedAddress)).Write(0x44, BitConverter.GetBytes(DescriptorAddress)).Write(0x4C, BitConverter.GetBytes(0x25C9F74u)).Write(0x50, BitConverter.GetBytes(0x25C9F74u));
+        uint transformedAddress = remastered ? RemasteredTransformedAddress : TransformedAddress;
+        context = context.Write(0x40, BitConverter.GetBytes(transformedAddress)).Write(0x44, BitConverter.GetBytes(DescriptorAddress)).Write(0x4C, BitConverter.GetBytes(0x25C9F74u)).Write(0x50, BitConverter.GetBytes(0x25C9F74u));
         frame = NativeBattleEffect83Controller.WriteBytes(frame, body, context, 88);
         task = NativeBattleEffect83Controller.Read(frame, taskAddress);
         task.WriteExecutionReference(0xB4, 4, new BattleExecutionReference.Model(actor), aliases.EncodeAddress(actor));
         frame = NativeBattleEffect83Controller.Write(frame, taskAddress, task);
-        NativeBattleEffect83State state = frame.State.WriteDword(DescriptorAddress + 4, TransformedAddress).WriteWord(DescriptorAddress + 0x14, 0).WriteWord(DescriptorAddress + 0x16, 0).WriteWord(DescriptorAddress + 0x18, 320).WriteWord(DescriptorAddress + 0x1A, 0).Write(DescriptorAddress + 0x1C, [128, 128, 128]).WriteDword(DescriptorAddress + 0x20, uint.MaxValue).WriteWord(DescriptorAddress + 0x24, 0).WriteDword(0x25CF3F0, 0x209FAB8);
+        NativeBattleEffect83State state = frame.State.WriteDword(DescriptorAddress + 4, transformedAddress).WriteWord(DescriptorAddress + 0x14, 0).WriteWord(DescriptorAddress + 0x16, 0).WriteWord(DescriptorAddress + 0x18, 320).WriteWord(DescriptorAddress + 0x1A, 0).Write(DescriptorAddress + 0x1C, [128, 128, 128]).WriteDword(DescriptorAddress + 0x20, uint.MaxValue).WriteWord(DescriptorAddress + 0x24, 0).WriteDword(0x25CF3F0, 0x209FAB8);
         NativeBattleGuardianWorkBuffer work = frame.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect83 requires its separately retained work buffer.");
-        return frame with { State = state, Memory = frame.Memory with { GuardianWorkBuffer = work.Write(0, new byte[0x7D00]) } };
+        return frame with { State = state, Memory = frame.Memory with { GuardianWorkBuffer = work.Write(0, new byte[FaceClearLength]) } };
     }
 
-    private (NativeBattleGraphicsState Graphics, NativeBattleEffect83Frame Frame) DrawNativeEffect83Target(NativeBattleGraphicsState graphics, NativeBattleEffect83Frame frame, uint bodyAddress, Func<NativeBattleEffect83Frame, NativeBattleGfGeometryBatch, uint, ushort, NativeBattleEffect83Frame> deliver)
+    private (NativeBattleGraphicsState Graphics, NativeBattleEffect83Frame Frame) DrawNativeEffect83Target(NativeBattleGraphicsState graphics, NativeBattleEffect83Frame frame, uint bodyAddress, Func<NativeBattleEffect83Frame, NativeBattleGfGeometryBatch, uint, ushort, NativeBattleEffect83Frame> deliver, bool remastered)
     {
         NativeBattleEffectArena context = NativeBattleEffect83Controller.ReadBytes(frame, bodyAddress, 88);
         uint taskAddress = checked(bodyAddress - 0x6C);
@@ -89,16 +90,20 @@ public sealed partial class BattlePresentationProcess
             NativeDeformedBodyBridge bridge = new(frame.Memory, frame.Effect, frame.Random, graphics, graphics.ActorModels.Get(actor), allocated.Staging, temporary, allocated.Address);
             NativeBattleResourcePointer pointer = NativeDeformedGeometryPointer(bridge, linked);
             NativeBattleModelGeometrySource geometrySource = NativeBattleModelGeometrySource.Open(NativeModelCpuResources ?? throw new NotSupportedException("Model drawing requires its current CPU owner."), allocated.Staging, pointer, (offset, length) => ReadNativeDeformedGeometry(bridge, pointer, offset, length));
-            int transformedLength = NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometrySource, mask);
+            int transformedLength = NativeBattleEffect83SpiralDrawing.RequiredTransformedLength(geometrySource, mask, remastered);
+            int faceLength = NativeBattleEffect83SpiralDrawing.RequiredFaceLength(geometrySource, mask);
             (byte[] bytes, bool[] known) = context.ReadSnapshot(0x20, 32);
             NativeBattlePackedMatrix32 basis = new(bytes.ToImmutableArray(), known.ToImmutableArray());
             uint faceAddress = frame.State.ReadDword(0x25CF3F0);
             int workOffset = checked((int)(faceAddress - 0x209FAB8));
             NativeBattleGuardianWorkBuffer work = frame.Memory.GuardianWorkBuffer ?? throw new NotSupportedException("Effect83 requires its current face records.");
-            NativeBattleEffectArena faces = NativeBattleEffectArena.Clear().Write(0, work.Read(workOffset, 0x7D00));
-            NativeBattleEffect83SpiralDrawingStep drawn = NativeBattleEffect83SpiralDrawing.Draw(frame.Memory, temporary, geometrySource, matrices.Select(matrix => NativeBattlePackedMatrix32.FromMatrix(matrix, null)).ToImmutableArray(), basis, camera.Projection ?? throw new NotSupportedException("Effect83 requires its projection."), frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Effect83 requires its depth controls."), frame.State.ReadView(TransformedAddress, transformedLength), transformedLength, faces, NativeBattlePilotVisualLifetimes.Identity(83, NativeBattleEffect83Controller.Read(frame, checked(bodyAddress - 0x6C)), linked ? 1 : 0) with { ModelOwner = actor, ResourceGeneration = geometrySource.PresentationIdentity });
+            NativeBattleEffectArena faces = NativeBattleEffectArena.Clear().Write(0, work.Read(workOffset, faceLength));
+            // The relocated workspace is shared scratch. This draw produces every lane it reads before using it.
+            NativeBattleEffectArena transformed = remastered ? NativeBattleEffectArena.Clear().MarkUnknown(0, transformedLength) : frame.State.ReadView(TransformedAddress, transformedLength);
+            NativeBattleEffect83SpiralDrawingStep drawn = NativeBattleEffect83SpiralDrawing.Draw(frame.Memory, temporary, geometrySource, matrices.Select(matrix => NativeBattlePackedMatrix32.FromMatrix(matrix, null)).ToImmutableArray(), basis, camera.Projection ?? throw new NotSupportedException("Effect83 requires its projection."), frame.Memory.ScriptedGraphics ?? throw new NotSupportedException("Effect83 requires its depth controls."), transformed, transformedLength, faces, NativeBattlePilotVisualLifetimes.Identity(83, NativeBattleEffect83Controller.Read(frame, checked(bodyAddress - 0x6C)), linked ? 1 : 0) with { ModelOwner = actor, ResourceGeneration = geometrySource.PresentationIdentity }, faceLength);
             NativeBattleFileStaging staged = NativeBattleTemporaryMemory.PublishResourceView(allocated.Staging, allocated.Address, drawn.Temporary148, 148);
-            frame = frame with { Memory = drawn.Memory with { GuardianWorkBuffer = work.Write(workOffset, drawn.Faces.Read(0, 0x7D00)) }, State = frame.State.WriteView(TransformedAddress, drawn.Transformed, transformedLength), Staging = NativeBattleTemporaryMemory.Release5082D0(staged, 148) };
+            NativeBattleEffect83State state = remastered ? frame.State : frame.State.WriteView(TransformedAddress, drawn.Transformed, transformedLength);
+            frame = frame with { Memory = drawn.Memory with { GuardianWorkBuffer = work.Write(workOffset, drawn.Faces.Read(0, faceLength)) }, State = state, Staging = NativeBattleTemporaryMemory.Release5082D0(staged, 148) };
             frame = deliver(frame, drawn.Batch, 0x25C9F74, 0);
 
         }

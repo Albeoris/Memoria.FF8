@@ -6,9 +6,9 @@ public sealed record NativeBattleEffect83SpiralStep(NativeBattleEffectArena Face
 
 public static class NativeBattleEffect83Spiral
 {
-    public static NativeBattleEffect83SpiralStep AdvanceFace(NativeBattleEffectArena faces, int offset, NativeBattleEffectArena temporary148, bool quad)
+    public static NativeBattleEffect83SpiralStep AdvanceFace(NativeBattleEffectArena faces, int offset, NativeBattleEffectArena temporary148, bool quad, int faceLength = NativeBattleEffect83Profile.FaceClearLength)
     {
-        if (offset < 32 || offset % 32 != 0 || offset > 0x7D00 - 32)
+        if (faceLength is < 32 or > NativeBattleGuardianWorkBuffer.Length || offset < 32 || offset % 32 != 0 || offset > faceLength - 32)
         {
             throw new InvalidDataException("Effect83 requires its bounded persistent face record after the leading row.");
         }

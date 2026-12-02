@@ -156,9 +156,9 @@ public sealed partial class BattlePresentationProcess
                     current = NativeBattleEffect83Controller.Write(current, owned.TaskAddress, drawn.Frame.Task);
                     return Deliver(current, drawn.Batch, 0x25C9F74, 0);
                 case NativeBattleEffect83TargetCapture79E590 capture:
-                    return CaptureNativeEffect83Target(current, capture.TaskAddress, graphics, nativeActionPackets.ModelAliases);
+                    return CaptureNativeEffect83Target(current, capture.TaskAddress, graphics, nativeActionPackets.ModelAliases, resources.RemasteredWorkspace);
                 case NativeBattleEffect83TargetDraw79DA20 draw:
-                    (NativeBattleGraphicsState bodyGraphics, NativeBattleEffect83Frame bodyFrame) = DrawNativeEffect83Target(graphics, current, draw.BodyAddress, Deliver);
+                    (NativeBattleGraphicsState bodyGraphics, NativeBattleEffect83Frame bodyFrame) = DrawNativeEffect83Target(graphics, current, draw.BodyAddress, Deliver, resources.RemasteredWorkspace);
                     graphics = graphics with { ActorModels = bodyGraphics.ActorModels };
                     current = bodyFrame;
                     return current;

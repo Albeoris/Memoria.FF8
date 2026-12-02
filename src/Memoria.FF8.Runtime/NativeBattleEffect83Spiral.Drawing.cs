@@ -9,10 +9,11 @@ public static partial class NativeBattleEffect83SpiralDrawing
 {
     private const int TransformedVertexStride = 16;
 
-    internal static int RequiredTransformedLength(NativeBattleModelGeometrySource geometrySource, uint meshMask)
+    internal static int RequiredTransformedLength(NativeBattleModelGeometrySource geometrySource, uint meshMask, bool remastered = false)
     {
         NativeBattleModelGeometryCursor geometryAddress = new(geometrySource);
         int objects = Int(geometryAddress);
+        int capacity = remastered ? NativeBattleEffect83Profile.RemasteredTransformedCapacity : NativeBattleEffect83Profile.TransformedCapacity;
         int length = 0;
         for (int item = 0; item < objects; item++)
         {
@@ -32,7 +33,7 @@ public static partial class NativeBattleEffect83SpiralDrawing
                     throw new InvalidDataException("Effect83 requires a bounded current target bone group.");
                 }
                 vertices += count;
-                if (vertices > NativeBattleEffect83Profile.TransformedCapacity / TransformedVertexStride)
+                if (vertices > capacity / TransformedVertexStride)
                 {
                     throw new InvalidDataException("Effect83 target vertices exceed their physical transformed workspace.");
                 }
@@ -44,12 +45,51 @@ public static partial class NativeBattleEffect83SpiralDrawing
         return length;
     }
 
+    internal static int RequiredFaceLength(NativeBattleModelGeometrySource geometrySource, uint meshMask)
+    {
+        NativeBattleModelGeometryCursor geometry = new(geometrySource);
+        int objects = Int(geometry);
+        int faces = 1;
+        for (int item = 0; item < objects; item++)
+        {
+            if ((meshMask & (1u << (item & 31))) == 0)
+            {
+                continue;
+            }
+            NativeBattleModelGeometryCursor cursor = ObjectAddress(geometry, item);
+            int groups = Short(cursor);
+            cursor += 2;
+            for (int group = 0; group < groups; group++)
+            {
+                int vertices = Short(cursor + 2);
+                if (vertices < 0)
+                {
+                    throw new InvalidDataException("Effect83 requires a bounded current target bone group.");
+                }
+                cursor += 4 + vertices * 6;
+            }
+            cursor = cursor.Align4();
+            int triangles = Short(cursor);
+            int quads = Short(cursor + 2);
+            if (triangles < 0 || quads < 0)
+            {
+                throw new InvalidDataException("Effect83 requires bounded face counts in the selected object.");
+            }
+            faces += triangles + quads;
+            if (faces > NativeBattleGuardianWorkBuffer.Length / 32)
+            {
+                throw new InvalidDataException("Effect83 face records exceed their physical work buffer.");
+            }
+        }
+        return faces * 32;
+    }
+
     public static NativeBattleEffect83SpiralDrawingStep Draw(NativeBattleEffectMemory memory, NativeBattleEffectArena temporary148, Func<uint, int, NativeBattleEffectArena> readGeometry, uint geometryAddress, ImmutableArray<NativeBattlePackedMatrix32> bones, NativeBattlePackedMatrix32 matrix, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory controls, NativeBattleEffectArena transformed, int transformedLength, NativeBattleEffectArena faces, NativeBattlePilotVisualIdentity? pilotIdentity = null)
     {
         return Draw(memory, temporary148, NativeBattleModelGeometrySource.FromNumericArena(geometryAddress, readGeometry), bones, matrix, projection, controls, transformed, transformedLength, faces, pilotIdentity);
     }
 
-    public static NativeBattleEffect83SpiralDrawingStep Draw(NativeBattleEffectMemory memory, NativeBattleEffectArena temporary148, NativeBattleModelGeometrySource geometrySource, ImmutableArray<NativeBattlePackedMatrix32> bones, NativeBattlePackedMatrix32 matrix, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory controls, NativeBattleEffectArena transformed, int transformedLength, NativeBattleEffectArena faces, NativeBattlePilotVisualIdentity? pilotIdentity = null)
+    public static NativeBattleEffect83SpiralDrawingStep Draw(NativeBattleEffectMemory memory, NativeBattleEffectArena temporary148, NativeBattleModelGeometrySource geometrySource, ImmutableArray<NativeBattlePackedMatrix32> bones, NativeBattlePackedMatrix32 matrix, NativeBattleCameraProjection projection, NativeBattleScriptedGraphicsMemory controls, NativeBattleEffectArena transformed, int transformedLength, NativeBattleEffectArena faces, NativeBattlePilotVisualIdentity? pilotIdentity = null, int faceLength = NativeBattleEffect83Profile.FaceClearLength)
     {
         NativeBattleModelGeometryCursor geometryAddress = new(geometrySource);
         Func<NativeBattleModelGeometryCursor, int, NativeBattleEffectArena> readGeometry = static (address, length) => address.Read(length);
@@ -126,7 +166,7 @@ public static partial class NativeBattleEffect83SpiralDrawing
                     }
                     temporary148 = Word(temporary148, 0x8C, ReadWord(temporary148, 0x8C) + 1);
                     faceOffset += 32;
-                    NativeBattleEffect83SpiralStep advanced = NativeBattleEffect83Spiral.AdvanceFace(faces, faceOffset, temporary148, quad);
+                    NativeBattleEffect83SpiralStep advanced = NativeBattleEffect83Spiral.AdvanceFace(faces, faceOffset, temporary148, quad, faceLength);
                     faces = advanced.Faces;
                     temporary148 = advanced.Temporary148;
                     var registers = Registers();

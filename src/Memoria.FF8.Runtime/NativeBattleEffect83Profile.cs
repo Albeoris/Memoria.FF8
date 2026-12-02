@@ -21,6 +21,9 @@ public static class NativeBattleEffect83Profile
     public const uint TransformedAddress = 0x25CA868;
     private const uint SpiralTaskBank = 0x25CE6E8;
     public const int TransformedCapacity = (int)(SpiralTaskBank - TransformedAddress);
+    internal const uint RemasteredTransformedAddress = 0xA2D0000;
+    internal const int RemasteredTransformedCapacity = 0x10000;
+    internal const int FaceClearLength = 0x7D00;
     public const uint DescriptorAddress = 0x25CFA58;
     public const int DescriptorLength = 38;
     public const uint NodeSourceAddress = 0x172C818;
