@@ -9,7 +9,12 @@ public static class NativeBattleRenzokukenLateSpecialResourcesReader
     public static NativeBattleRenzokuken160Resources Read(byte[] executable, ushort effect)
     {
         NativeExecutableMemory memory = new(executable);
-        BattleNativeRenzokukenResource actor = NativeBattleRenzokukenResourceReader.Read(executable).Single(resource => resource.MagicId == effect);
+        return Read(memory, NativeBattleRenzokukenResourceReader.Read(memory).Single(resource => resource.MagicId == effect));
+    }
+
+    internal static NativeBattleRenzokuken160Resources Read(IGameNativeMemorySource memory, BattleNativeRenzokukenResource actor)
+    {
+        ushort effect = actor.MagicId;
         (uint Animation, uint Outer, uint[] Sprites, uint[] Meshes, uint Colors, uint Lead, uint Axis, uint Offsets, uint LateAxis, uint[] ExtraSprites) spec = effect switch
         {
             339 => (0xE55F10, 0xE56798, [0xC9DE9C, 0xC9E16C, 0xC9E048], [0xC9E424, 0xC9EE0C, 0xC9FA74, 0xE55D78, 0xCA1C2C], 0xCA4A40, 0xCA4AB0, 0xCA4AA0, 0, 0xCA4AE0, [0xC9DCF0]),
@@ -46,7 +51,7 @@ public sealed partial class GameAssets
     {
         if (!nativeRenzokukenLateSpecialResources.TryGetValue(effect, out NativeBattleRenzokuken160Resources? resource))
         {
-            resource = NativeBattleRenzokukenLateSpecialResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            resource = NativeBattleRenzokukenLateSpecialResourcesReader.Read(ReadNativeMemory(), ReadNativeRenzokukenResources().Single(candidate => candidate.MagicId == effect));
             nativeRenzokukenLateSpecialResources.Add(effect, resource);
         }
         return resource;

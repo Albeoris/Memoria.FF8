@@ -5,6 +5,22 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeRenzokukenVariantResourcesTests
 {
     [Fact]
+    public void Effect339_binds_its_selected_ACT_geometry_and_both_target_resources()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([339])[338];
+        NativeBattleRenzokuken160Resources resources = Assert.IsType<NativeBattleRenzokuken160Resources>(binding.RenzokukenSpecialResources);
+        Assert.Same(game.ReadNativeRenzokukenLateSpecialResources(339), resources);
+        Assert.Same(game.ReadNativeRenzokukenResources().Single(resource => resource.MagicId == 339), resources.ActorResource);
+        Assert.Equal(new uint[] { 0xE58FCC, 0xE5CC50 }, resources.ActorResource.TargetResources.Select(target => target.ResourceAddress));
+        Assert.Equal(resources.ActorResource.Timeline.InputThresholds.Length, resources.ContactLeadFrames.Length);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0xE55F10, 0x888), resources.Animation.Data.ToArray());
+        Assert.Equal(5, resources.Meshes.Length);
+        Assert.All(resources.Meshes, mesh => Assert.Equal(memory.Read(mesh.Address, mesh.Bytes.Length), mesh.Bytes.ToArray()));
+    }
+
+    [Fact]
     public void OriginalSpecial161UsesItsSelectedPairedActorAndTargetResources()
     {
         using GameAssets game = new(TestResources.GameDirectory);
