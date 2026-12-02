@@ -449,7 +449,15 @@ public sealed partial class BattlePresentationProcess
                 throw new NotSupportedException("Native5027D0 requires its completed507080 resource load; no materialized substitute is available.");
             }
             int equipmentStyle = binding.Resource.CombatStyleModelId ?? binding.ModelId;
-            model = model with { OriginalResourceRow104 = model.ActiveResourceRow100, LinkedTransform = equipmentStyle is 1 or 7 or 9 ? null : new(new(0, 0, 0), new(0, 0, 0)) };
+            // 5027D0 uses 502270 with mask 4 to keep the auxiliary animation pointers. Composed loadouts supply their own paired motion.
+            bool usesEntryAnimation = equipmentStyle == binding.ModelId && NativeModelCpuResources is { } cpu &&
+                cpu.OwnedAnimationSources.TryGetValue(((BattlePartyModelOwner)owner, 8), out NativeBattleModelAnimationCopy? animation) && animation.Length > 0;
+            model = model with
+            {
+                OriginalResourceRow104 = model.ActiveResourceRow100,
+                LinkedTransform = equipmentStyle is 1 or 7 or 9 ? null : new(new(0, 0, 0), new(0, 0, 0)),
+                UsesEntryAnimationBank = usesEntryAnimation
+            };
         }
         NativeBattleStageColors colors = NativeStage?.ModelColors ?? throw new NotSupportedException("Native5027D0 requires the actual stage500EA0 color DWORD producers.");
         model = model with { Color40 = colors.Color40, Color44 = colors.Color44 };

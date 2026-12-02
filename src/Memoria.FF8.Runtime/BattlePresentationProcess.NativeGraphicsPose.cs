@@ -1,7 +1,11 @@
+using System.Runtime.CompilerServices;
+
 namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattlePresentationProcess
 {
+    private readonly ConditionalWeakTable<NativeBattleModelAnimationCopy, NativeBattleGraphicsResource> nativeEntryAnimationResources = new();
+
     private NativeBattleGraphicsResource NativeGraphicsPoseResource(NativeBattleGraphicsState graphics, BattleModelOwner owner)
     {
         NativeBattleGraphicsModel model = graphics.ActorModels.Get(owner);
@@ -96,7 +100,39 @@ public sealed partial class BattlePresentationProcess
             NativeBattleGraphicsResource changed = this.resources.NativeRenzokukenResources.Single(resource => resource.MagicId == magic).BindGraphicsResource(originalResource.PoseSource ?? throw new NotSupportedException("Embedded native pose requires its original skeleton owner."), originalResource.LinkedPoseSource);
             return (changed with { Geometry = originalResource.Geometry, LinkedGeometry = originalResource.LinkedGeometry, LinkedGeometryUsesBodySkeleton = originalResource.LinkedGeometryUsesBodySkeleton, LinkedTexturePack = originalResource.LinkedTexturePack, AnimationBankOverrides = originalResource.AnimationBankOverrides }).ApplyAnimationBankOverrides("renzokuken-" + magic);
         }
-        return originalResource;
+        return model.UsesEntryAnimationBank ? ResolveNativeEntryAnimationResource((BattlePartyModelOwner)owner, originalResource) : originalResource;
+    }
+
+    private NativeBattleGraphicsResource ResolveNativeEntryAnimationResource(BattlePartyModelOwner owner, NativeBattleGraphicsResource original)
+    {
+        NativeBattleModelCpuResources cpu = NativeModelCpuResources ?? throw new InvalidDataException("Party entry animation requires its loaded CPU resources.");
+        if (!cpu.OwnedAnimationSources.TryGetValue((owner, 8), out NativeBattleModelAnimationCopy? body) || body.Length == 0)
+        {
+            throw new InvalidDataException("Party entry animation requires its loaded body animation section.");
+        }
+        if (nativeEntryAnimationResources.TryGetValue(body, out NativeBattleGraphicsResource? cached))
+        {
+            return cached;
+        }
+        NativeBattlePoseSource pose = (original.PoseSource ?? throw new InvalidDataException("Party entry animation requires its loaded skeleton.")) with { Animations = body.Bytes };
+        NativeBattlePoseSource? linked = original.LinkedPoseSource;
+        if (linked is not null)
+        {
+            if (!cpu.OwnedAnimationSources.TryGetValue((owner, 24), out NativeBattleModelAnimationCopy? weapon) || weapon.Length == 0)
+            {
+                throw new InvalidDataException("Party entry animation requires its loaded weapon animation section.");
+            }
+            linked = linked with { Animations = weapon.Bytes };
+        }
+        NativeBattleGraphicsResource resource = original with
+        {
+            PoseSource = pose,
+            AnimationFrames = NativeBattlePoseDecoder.ReadFrameCounts(pose.Animations.AsSpan()),
+            LinkedPoseSource = linked,
+            LinkedAnimationFrames = linked is null ? [] : NativeBattlePoseDecoder.ReadFrameCounts(linked.Animations.AsSpan())
+        };
+        nativeEntryAnimationResources.Add(body, resource);
+        return resource;
     }
 
     private static bool IsNativeEffectArenaAddress(uint address) => address >= NativeBattleEffectNodeMemory.ArenaAddress && (long)address - NativeBattleEffectNodeMemory.ArenaAddress < NativeBattleEffectArena.Length;

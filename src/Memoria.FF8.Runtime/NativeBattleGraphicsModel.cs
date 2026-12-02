@@ -33,6 +33,8 @@ public sealed partial record NativeBattleGraphicsModel(ushort Flags0)
     public byte? ResourceRenzokukenTargetBank { get; init; }
     public uint? ActiveAnimationDirectory { get; init; }
     public string? ActiveAnimationBank { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool UsesEntryAnimationBank { get; init; }
     public NativeBattleModelTransform? Transform { get; init; }
     public System.Collections.Immutable.ImmutableArray<byte?> StatusTimers { get; init; } = System.Collections.Immutable.ImmutableArray.CreateRange(new byte?[32]);
     public ushort? ResourceFlags44 { get; init; }
