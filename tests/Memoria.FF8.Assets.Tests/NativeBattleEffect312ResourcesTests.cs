@@ -29,6 +29,12 @@ public sealed class NativeBattleEffect312ResourcesTests
         Assert.Throws<NotSupportedException>(() => resources.ReadStatic(0xCDF654, 4));
         Assert.Throws<NotSupportedException>(() => resources.Mesh(MeshTableAddress));
         Assert.Throws<NotSupportedException>(() => resources.Sprite(CameraAddress));
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([312])[311];
+        Assert.Same(resources, binding.Effect312Resources);
+        Assert.Equal(InitializerTextureName, binding.InitializerResource!.Name);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.Equal(memory.Read(MeshAddresses[0], MeshLengths[0]), resources.Mesh(MeshAddresses[0]).Bytes.ToArray());
     }
 
     [Fact]
