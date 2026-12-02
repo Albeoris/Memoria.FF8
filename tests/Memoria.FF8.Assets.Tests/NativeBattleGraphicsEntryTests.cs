@@ -47,7 +47,7 @@ public sealed class NativeBattleGraphicsEntryTests
             Assert.False(battle.Presentation!.Graphics.EntryReady);
             Assert.Equal(0, battle.Frame);
             string saved = JsonSerializer.Serialize(battle.Capture());
-            BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(saved)!);
+            BattleSession restored = battle.ForkForContinuation();
             Assert.Equal(saved, JsonSerializer.Serialize(restored.Capture()));
             for (int callback = 0; callback < 200 && !battle.Presentation!.Graphics.EntryReady; callback++)
             {
@@ -94,9 +94,12 @@ public sealed class NativeBattleGraphicsEntryTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleSession seed = Create(game, assets, 61, ready: false);
-        BattleDefinition definition = seed.Capture().Definition with { NativeClockRules = new(10), NativeBattleSpeed = 2, Combatants = seed.Capture().Definition.Combatants.Select(actor => actor with { Speed = 1 }).ToArray() };
-        BattleSession battle = new(definition, BattleAtbMode.Normal);
+        BattleSession battle = Create(game, assets, 61, ready: false, mode: BattleAtbMode.Normal, configure: definition => definition with
+        {
+            NativeClockRules = new(10),
+            NativeBattleSpeed = 2,
+            Combatants = definition.Combatants.Select(actor => actor with { Speed = 1 }).ToArray()
+        });
         for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
         {
             battle.Tick();
@@ -107,10 +110,10 @@ public sealed class NativeBattleGraphicsEntryTests
         Assert.All(battle.Combatants, actor => Assert.Equal(31, actor.NativeAtb!.Current));
         battle.Tick();
         Assert.All(battle.Combatants, actor => Assert.Equal(155, actor.NativeAtb!.Current));
-        BattleSnapshot snapshot = battle.Capture();
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
         BattleCombatantSnapshot[] actors = snapshot.Combatants.ToArray();
         actors[0] = actors[0] with { NativeAtb = new(12000, 11990), Atb = 9991 };
-        battle = BattleSession.Restore(snapshot with { Combatants = actors });
+        battle = RestoreBattle(snapshot with { Combatants = actors });
         battle.SetMode(BattleAtbMode.TurnBased);
         long beforeFrame = battle.Frame;
         long beforeGraphics = battle.Presentation!.Graphics.Callback;
@@ -120,7 +123,7 @@ public sealed class NativeBattleGraphicsEntryTests
         // The automatic logical ATB step owns one Frame increment before the waiting decision.
         long readyFrame = beforeFrame + 1;
         Assert.Equal(readyFrame, battle.Frame);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
         for (int frame = 0; frame < 4; frame++)
         {
             battle.Tick();
@@ -135,34 +138,40 @@ public sealed class NativeBattleGraphicsEntryTests
     [Theory]
     [InlineData(BattleAtbMode.Normal)]
     [InlineData(BattleAtbMode.TurnBased)]
-    public void Initially_full_native_gauge_queues_ui_ready_once_then_wait_menu_stops_atb(BattleAtbMode mode)
+    public void Initially_full_native_gauges_admit_party_commands_and_wait_menu_stops_atb(BattleAtbMode mode)
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleSnapshot seed = Create(game, assets, 61).Capture();
-        BattleSession battle = new(seed.Definition with { NativeClockRules = new(10), NativeBattleSpeed = 2, NativeSavedOptions = 1, Combatants = seed.Definition.Combatants.Select(actor => actor with { Speed = 1 }).ToArray() }, mode);
+        BattleSession battle = Create(game, assets, 61, mode: mode, configure: definition => definition with
+        {
+            NativeClockRules = new(10),
+            NativeBattleSpeed = 2,
+            NativeSavedOptions = 1,
+            Combatants = definition.Combatants.Select(actor => actor with { Speed = 1 }).ToArray()
+        });
         for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
         {
             battle.Tick();
         }
         Assert.True(battle.NativeEntryReady);
-        Assert.Equal(0u, battle.Presentation!.Graphics.UiServices!.ReadyMask);
-        Assert.Equal(3, battle.Presentation!.Graphics.UiServices.Commands.Queue.Length);
+        Assert.Equal(new[] { "party-0", "party-3", "party-4" }, battle.ReadyPlayerCommandOrder.Select(actor => actor.Id));
         battle.Tick();
-        Assert.Equal(7u, battle.Presentation!.Graphics.UiServices.ReadyMask);
-        Assert.Empty(battle.Presentation!.Graphics.UiServices.Commands.Queue);
-        Assert.Equal((sbyte)4, battle.Presentation!.Graphics.UiServices.Menu957);
+        Assert.Equal(new[] { "party-0", "party-3", "party-4" }, battle.ReadyPlayerCommandOrder.Select(actor => actor.Id));
+        Assert.Equal(0u, battle.Presentation!.Graphics.UiServices!.ReadyMask);
+        Assert.Empty(battle.Presentation.Graphics.UiServices.Commands.Queue);
         battle.OpenNativeActionMenu();
-        Assert.False(battle.Presentation!.Graphics.UiServices.AllowsAtb(1));
+        Assert.Equal((sbyte)2, battle.Presentation.Graphics.UiServices.Menu957);
+        Assert.NotEqual(0, battle.Presentation.Graphics.UiServices.Flags942 & 0x10);
         int gauge = battle.Combatants[3].NativeAtb!.Current;
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
         battle.Tick();
         restored.Tick();
         Assert.Equal(gauge, battle.Combatants[3].NativeAtb!.Current);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         battle.CloseNativeActionMenu();
+        Assert.Equal((sbyte)4, battle.Presentation.Graphics.UiServices.Menu957);
+        Assert.Equal(0, battle.Presentation.Graphics.UiServices.Flags942 & 0x10);
         battle.Tick();
-        Assert.True(battle.Presentation!.Graphics.UiServices.AllowsAtb(1));
         if (mode == BattleAtbMode.Normal)
         {
             Assert.True(battle.Combatants[3].NativeAtb!.Current > gauge);
@@ -181,9 +190,12 @@ public sealed class NativeBattleGraphicsEntryTests
     {
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
-        BattleDefinition seed = Create(game, assets, 61, ready: false).Capture().Definition;
-        BattleDefinition definition = seed with { NativeClockRules = new(10), NativeBattleSpeed = 2, Combatants = seed.Combatants.Select((actor, index) => actor with { Speed = index == 0 ? 100 : actor.IsPlayer ? 10 : 1 }).ToArray() };
-        BattleSession battle = new(definition, BattleAtbMode.TurnBased);
+        BattleSession battle = Create(game, assets, 61, ready: false, configure: definition => definition with
+        {
+            NativeClockRules = new(10),
+            NativeBattleSpeed = 2,
+            Combatants = definition.Combatants.Select((actor, index) => actor with { Speed = index == 0 ? 100 : actor.IsPlayer ? 10 : 1 }).ToArray()
+        });
         TimeSpan frame = BattlePresentationTiming.ElapsedForCallbacks(1);
         for (int callback = 0; callback < 200 && !battle.NativeEntryReady; callback++)
         {
@@ -216,7 +228,7 @@ public sealed class NativeBattleGraphicsEntryTests
         }
         Assert.Equal(waitingFrame, battle.Frame);
         Assert.Equal(waitingGauge, battle.Combatants[1].NativeAtb!.Current);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(battle.Capture()))!);
+        BattleSession restored = battle.ForkForContinuation();
 
         int advanced = battle.AdvanceTurn();
         Assert.Equal(advanced, restored.AdvanceTurn());
@@ -232,17 +244,19 @@ public sealed class NativeBattleGraphicsEntryTests
         using GameAssets game = new(TestResources.GameDirectory);
         using BattleAssets assets = new(game.GameDirectory);
         BattleSession battle = Create(game, assets, 61, ready: false);
-        BattleSnapshot snapshot = battle.Capture();
+        BattleSnapshot snapshot = battle.CaptureForContinuation();
         int cached = battle.ReadPresentedVital("party-0").HitPoints;
         Assert.True(cached > 1);
         BattleCombatantSnapshot[] actors = snapshot.Combatants.ToArray();
         actors[0] = actors[0] with { CurrentHp = 1 };
-        BattleSession changed = BattleSession.Restore(snapshot with { Combatants = actors });
+        BattleSession changed = RestoreBattle(snapshot with { Combatants = actors });
         Assert.Equal(1, changed.Combatants[0].CurrentHp);
         Assert.Equal(cached, changed.ReadPresentedVital("party-0").HitPoints);
-        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.Serialize(changed.Capture()))!);
+        BattleSession restored = changed.ForkForContinuation();
         Assert.Equal(changed.ReadPresentedVital("party-0"), restored.ReadPresentedVital("party-0"));
-        Assert.Throws<InvalidDataException>(() => BattleSession.Restore(snapshot.WithFixturePresentation(facts => facts with { NativePartyPresentation = null })));
+        BattleSession.BattleLogicalContinuation continuation = snapshot.LogicalContinuation!;
+        BattleSnapshot missingVital = snapshot with { LogicalContinuation = continuation with { PartyVitals = continuation.PartyVitals!.Remove("party-0") } };
+        Assert.Throws<InvalidDataException>(() => RestoreBattle(missingVital).ReadPresentedVital("party-0"));
     }
 
     [Fact]
@@ -274,22 +288,25 @@ public sealed class NativeBattleGraphicsEntryTests
         NativeBattleAiDefinition original = assets.ReadEnemyAi(61, 1);
         NativeBattleAiDefinition ai = original with { Scripts = [[4, 200, 5, 14, 7, 89, 6, 0], [0], [0], [0], [0]] };
         BattleSession battle = Create(game, assets, 61, ai: ai);
-        for (int callback = 0; callback < 200 && battle.ActiveAction is null; callback++)
+        for (int callback = 0; callback < 300 && battle.ActiveAction?.ExpandedAiCallback is not { Stage: 0 }; callback++)
         {
             battle.Tick();
         }
-        Assert.Equal((byte)14, battle.ActiveAction!.NativeSequence);
-        BattleSnapshot beforeText = battle.Capture();
-        battle = BattleSession.Restore(beforeText with { NativeScriptState = beforeText.NativeScriptState with { Tasks = beforeText.NativeScriptState.Tasks.AppendWait(40) } });
+        Assert.NotNull(battle.ActiveAction?.ExpandedAiCallback);
+        BattleSnapshot beforeContact = battle.CaptureForContinuation();
+        BattleSession.ExpandedHostedInvocation invocation = Assert.Single(beforeContact.LogicalContinuation!.Operations.Operations.OfType<BattleSession.ExpandedHostedInvocation>());
+        Assert.Equal((byte)14, invocation.Command.NativeSequence);
+        Assert.Equal(original.Texts[3], Assert.Single(beforeContact.Events, item => item.Kind == "NativeText").Message);
+        Assert.DoesNotContain(beforeContact.Events, item => item.Kind is "EffectContact" or "ActionComplete");
+        battle = RestoreBattle(beforeContact with { NativeScriptState = beforeContact.NativeScriptState with { Tasks = beforeContact.NativeScriptState.Tasks.AppendWait(40) } });
         battle.Tick();
-        Assert.Equal(original.Texts[3], Assert.Single(battle.Events, item => item.Kind == "NativeText").Message);
         if (Environment.GetEnvironmentVariable("MEMORIA_FF8_NATIVE_GRAPHICS_COMPONENT_OUTPUT") is string output)
         {
             string path = Path.GetFullPath(output);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, JsonSerializer.Serialize(battle.Capture()));
         }
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         for (int callback = 0; callback < 30; callback++)
         {
             battle.Tick();
@@ -297,13 +314,14 @@ public sealed class NativeBattleGraphicsEntryTests
         }
         Assert.True(battle.Presentation!.Graphics.ActionCallbackReady);
         Assert.Equal((ushort)9, Assert.Single(battle.Capture().NativeScriptState.WaitCounters));
-        //AA admits contact; the factual header remains in windup until its final descriptor10 completes.
-        Assert.Equal(BattleActionPhase.Windup, battle.ActiveAction!.Phase);
-        Assert.Equal(beforeText.ReadFixturePresentation().NativeActionPackets!.ActiveHeader, battle.Presentation!.NativeActionPackets.ActiveHeader);
-        Assert.Equal(beforeText.Events.Count(item => item.Kind == "ActionComplete"), battle.Events.Count(item => item.Kind == "ActionComplete"));
+        // AA admits contact while the stage-0 callback still owns its final descriptor10.
+        Assert.Equal(beforeContact.ActiveAction!.ExpandedAiCallback, battle.ActiveAction?.ExpandedAiCallback);
+        Assert.Equal(invocation.HeaderReference, battle.Presentation.NativeActionPackets.ActiveHeader);
+        Assert.DoesNotContain(battle.Events, item => item.Kind == "ActionComplete");
         Assert.Single(battle.Events, item => item.Kind == "NativeText");
-        Assert.Equal(beforeText.Events.Count(item => item.Kind == "Damage"), battle.Events.Count(item => item.Kind == "Damage"));
-        Assert.Equal(beforeText.Combatants.Select(actor => actor.CurrentHp), battle.Capture().Combatants.Select(actor => actor.CurrentHp));
+        Assert.Equal((byte)14, Assert.Single(battle.Events, item => item.Kind == "EffectContact").NativeSequence);
+        Assert.Equal(beforeContact.Events.Count(item => item.Kind == "Damage"), battle.Events.Count(item => item.Kind == "Damage"));
+        Assert.Equal(beforeContact.Combatants.Select(actor => actor.CurrentHp), battle.Capture().Combatants.Select(actor => actor.CurrentHp));
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
         for (int callback = 0; callback < 100 && (battle.ActiveAction is not null || battle.Presentation!.Graphics.Descriptors.Queue.Any(slot => battle.Presentation!.Graphics.Descriptors.Packets[slot].Command == 104)); callback++)
         {
@@ -313,9 +331,9 @@ public sealed class NativeBattleGraphicsEntryTests
         }
         Assert.DoesNotContain(battle.Presentation!.Graphics.Descriptors.Queue, slot => battle.Presentation!.Graphics.Descriptors.Packets[slot].Command == 104);
         Assert.Null(battle.ActiveAction);
-        Assert.Equal(beforeText.Events.Count(item => item.Kind == "ActionComplete") + 1, battle.Events.Count(item => item.Kind == "ActionComplete"));
-        Assert.Equal(beforeText.Events.Count(item => item.Kind == "Damage"), battle.Events.Count(item => item.Kind == "Damage"));
-        Assert.Equal(beforeText.Combatants.Select(actor => actor.CurrentHp), battle.Capture().Combatants.Select(actor => actor.CurrentHp));
+        Assert.Single(battle.Events, item => item.Kind == "ActionComplete");
+        Assert.Equal(beforeContact.Events.Count(item => item.Kind == "Damage"), battle.Events.Count(item => item.Kind == "Damage"));
+        Assert.Equal(beforeContact.Combatants.Select(actor => actor.CurrentHp), battle.Capture().Combatants.Select(actor => actor.CurrentHp));
     }
 
     [Fact]
@@ -363,7 +381,7 @@ public sealed class NativeBattleGraphicsEntryTests
         Assert.Equal(0, session.Frame);
     }
 
-    internal static BattleSession Create(GameAssets game, BattleAssets assets, int model, bool ready = true, NativeBattleAiDefinition? ai = null, BattleEncounter? formation = null)
+    internal static BattleSession Create(GameAssets game, BattleAssets assets, int model, bool ready = true, NativeBattleAiDefinition? ai = null, BattleEncounter? formation = null, BattleAtbMode mode = BattleAtbMode.TurnBased, Func<BattleDefinition, BattleDefinition>? configure = null)
     {
         formation ??= assets.LoadEncounter(94);
         List<BattleCombatantDefinition> actors = [];
@@ -372,8 +390,36 @@ public sealed class NativeBattleGraphicsEntryTests
             actors.Add(new() { Id = $"party-{character}", Name = $"Character{character}", IsPlayer = true, ModelId = character, WeaponId = assets.WeaponDefinitions.First(weapon => weapon.CharacterId == character).Id, InitialAtb = ready ? BattleSession.AtbMaximum : 0, NativeDeathCount = 0 });
         }
         actors.Add(new() { Id = "enemy", Name = "Enemy", Information246 = assets.ReadEnemyNativeInformation246(model), ModelId = model, Speed = 1, NativeAi = ai, NativeCombatantFlags = ai is null ? 0u : 0x10u, SceneSlot = formation.Enemies.First(enemy => enemy.ModelId == model).Slot });
-        NativeBattleGraphicsDefinition graphics = assets.ReadNativeGraphicsDefinition(actors, game.ReadNativeBattleGraphicsRules(), formation);
         NativeBattleMusicEntryPreparation musicEntry = NativeBattleMusicFixture.Prepare(game, formation.Id);
-        return NativeBattleTypedFixture.CreateBattle(new() { NativeClockRules = assets.ReadNativeClockRules(), NativeBattleSpeed = game.ReadNewGameInputConfiguration().NativeBattleSpeedByte, Name = "Installed raw entry component", EncounterId = formation.Id, StageId = formation.StageId, NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(), NativeMusicProcess = musicEntry.MusicProcess, NativeEntryWaveFile = assets.ReadNativeBattleFile(0xA5), NativeGlobalSoundProcess = musicEntry.SoundProcess, NativeFlags = 0x80, NativeEntry = new(0, 0), NativeGlobalRandom = new(0), NativeActions = assets.NativeActions.Where(action => action.Command == 8 && action.ActionId == 89).ToArray(), NativeCommandSequences = game.ReadNativeBattleCommandSequences(), NativeSavedOptions = game.ReadNewGameInputConfiguration().Options, NativeInputButtonMap = game.ReadNewGameInputConfiguration().ButtonMap, NativeStageSource = assets.LoadStage(formation.StageId).NativeSource, NativeStageCameraBank = assets.LoadStage(formation.StageId).NativeCameraBank, NativeStageCameraSelectors = [formation.PrimaryCamera, formation.AlternativeCamera], NativeStageCameraControl = assets.LoadStage(formation.StageId).NativeCameraControl, Combatants = actors.ToArray() }, BattleAtbMode.TurnBased, graphics);
+        var input = game.ReadNewGameInputConfiguration();
+        BattleStage stage = assets.LoadStage(formation.StageId);
+        BattleDefinition definition = new()
+        {
+            NativeClockRules = assets.ReadNativeClockRules(),
+            NativeBattleSpeed = input.NativeBattleSpeedByte,
+            Name = "Installed raw entry component",
+            EncounterId = formation.Id,
+            StageId = formation.StageId,
+            NativeRetainedMemory = game.ReadColdProcessNativeBattleMemory(),
+            NativeMusicProcess = musicEntry.MusicProcess,
+            NativeEntryWaveFile = assets.ReadNativeBattleFile(0xA5),
+            NativeGlobalSoundProcess = musicEntry.SoundProcess,
+            NativeFlags = 0x80,
+            NativeEntry = new(0, 0),
+            NativeGlobalRandom = new(0),
+            NativeActions = assets.NativeActions.Where(action => action.Command == 8 && action.ActionId == 89).ToArray(),
+            NativeCommandSequences = game.ReadNativeBattleCommandSequences(),
+            NativeSavedOptions = input.Options,
+            NativeInputButtonMap = input.ButtonMap,
+            NativeStageSource = stage.NativeSource,
+            NativeStageCameraBank = stage.NativeCameraBank,
+            NativeStageCameraSelectors = [formation.PrimaryCamera, formation.AlternativeCamera],
+            NativeStageCameraControl = stage.NativeCameraControl,
+            NativeActionCameraRules = ai is null ? null : game.ReadNativeActionCameraRules(),
+            Combatants = actors.ToArray()
+        };
+        definition = configure?.Invoke(definition) ?? definition;
+        NativeBattleGraphicsDefinition graphics = assets.ReadNativeGraphicsDefinition(definition.Combatants, game.ReadNativeBattleGraphicsRules(), formation);
+        return NativeBattleTypedFixture.CreateBattle(definition, mode, graphics);
     }
 }

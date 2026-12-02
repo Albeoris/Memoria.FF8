@@ -560,7 +560,7 @@ public sealed class ExpandedBattlePresentationProcessEntryTests
         BattleCombatantDefinition Enemy(BattleEnemyPlacement placement, int slot, bool original)
         {
             byte level = checked((byte)Math.Clamp(placement.Level, 1, 100));
-            NativeBattleEnemyTemplate? template = original ? assets.ReadEnemyTemplate(placement.ModelId, level) with { NativeDrawTables = null } : null;
+            NativeBattleEnemyTemplate? template = expanded ? assets.ReadEnemyTemplate(placement.ModelId, level) with { NativeDrawTables = null } : null;
             return new()
             {
                 Id = $"enemy-{slot}",
