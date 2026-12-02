@@ -10,6 +10,136 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StrategicCastleRetreatTests
 {
     [Fact]
+    public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.2");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(583, original.FieldId);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-antechamber-exit");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        {
+            AutoPlayFastMovement = true,
+            ReadStrategicAutoPlayPartyEnabled = () => true
+        };
+        world.EnsureField();
+        world.PrepareStrategicAutoPlayParty(seedScan: false, saved.StrategicCombatActions);
+        world.PrepareStrategicCastleRetreat();
+        int optionalFights = 0;
+        for (int attempt = 0; attempt < 300 && session.State.FieldId == 583; attempt++)
+        {
+            if (session.State.RandomEncounters?.Pending is not null)
+            {
+                world.ApplyBattleInput(new(BattleInputKind.StartEncounter, Mode: saved.StrategicBattleAtbMode!.Value, NativeSeed: checked((byte)saved.Seed)));
+                BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+                for (int step = 0; step < 2400 && battle.Outcome == BattleOutcome.Active; step++)
+                {
+                    BattleInput input = battle.PlanStrategicAutoPlayInput(saved.StrategicCombatActions, allowGroupEmergencyWithdrawal: true, preferOptionalWithdrawal: true);
+                    if (input.Kind != BattleInputKind.Tick)
+                    {
+                        world.ApplyBattleInput(input);
+                    }
+                    battle.AdvanceNativeGraphicsPresentation(PresentationTiming.SimulationStep * 6);
+                    world.SynchronizeBattlePresentation();
+                }
+                Assert.Equal((byte)2, battle.NativeResult);
+                optionalFights++;
+                continue;
+            }
+            if (world.Events.PartyMenu is { } menu)
+            {
+                world.Apply(GameWorld.PlanAutoPlayPartyInput(menu));
+                continue;
+            }
+            if (world.CurrentDialogue is { } dialogue)
+            {
+                if (!world.Events.CanReceiveDialogueInput(dialogue))
+                {
+                    world.AdvanceAutoPlayInputFrame();
+                    continue;
+                }
+                Assert.Equal(11, dialogue.ObjectId);
+                if (dialogue is { ScriptId: 85, Operation: 752, MessageId: 2, FirstChoice: null })
+                {
+                    if (dialogue.CanConfirm)
+                    {
+                        Assert.True(world.Apply(new(PlayerActionKind.Confirm)).Accepted);
+                    }
+                    else
+                    {
+                        ushort confirm = session.InputConfiguration!.RawForMappedPulse(64);
+                        world.Apply(new(PlayerActionKind.FieldButtons, confirm));
+                        world.AdvanceAutoPlayInputFrame();
+                        world.Apply(new(PlayerActionKind.FieldButtons, 0));
+                    }
+                    continue;
+                }
+                Assert.Equal(3, dialogue.MessageId);
+                Assert.Equal(761, dialogue.Operation);
+                Assert.Equal(2, dialogue.LastChoice);
+                Assert.True(world.Apply(new(PlayerActionKind.Choose, 2)).Accepted);
+                for (int frame = 0; frame < 90 && session.State.FieldId == 583 && !world.HasPendingBattle && world.Events.PartyMenu is null; frame++)
+                {
+                    world.AdvanceAutoPlayInputFrame();
+                }
+                continue;
+            }
+            AutoPlayTarget[] approaches = world.DiscoverAutoPlayTargets().Where(target => target.CoverageId is "583:line:11" or "583:line-action:11").ToArray();
+            foreach (AutoPlayTarget target in approaches)
+            {
+                AutoPlayWalkResult walk = world.WalkAutoPlayApproach(target, () => { });
+                if (walk is { Arrived: true, Interrupted: false })
+                {
+                    walk = world.WalkAutoPlayContact(target, () => { });
+                }
+                if (walk.Interrupted || session.State.FieldId != 583 || world.CurrentDialogue is not null)
+                {
+                    break;
+                }
+            }
+            if (session.State.FieldId == 583 && world.CurrentDialogue is null && world.Events.PartyMenu is null && !world.HasPendingBattle)
+            {
+                world.AdvanceAutoPlayInputFrame();
+            }
+        }
+        Assert.True(session.State.FieldId == 596, $"Field {session.State.FieldId} frame {world.Events.Frame}, dialogue {world.CurrentDialogue}, optional fights {optionalFights}.");
+        Assert.Equal(8, session.EventMemory.Read(334, 1).RequireExact());
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+        for (int frame = 0; frame < 300 && !world.Events.CanOpenFieldMenu; frame++)
+        {
+            if (world.CurrentDialogue is { FirstChoice: null } dialogue && world.Events.CanReceiveDialogueInput(dialogue))
+            {
+                world.Apply(new(PlayerActionKind.Confirm));
+            }
+            else
+            {
+                world.AdvanceAutoPlayInputFrame();
+            }
+        }
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Exterior f{world.Events.Frame}, menu {world.Events.CanOpenFieldMenu}, dialogue {world.CurrentDialogue?.MessageId}, rules {session.InputConfiguration?.CommandSeals}.");
+        for (int action = 0; action < 40 && world.TryApplyStrategicFieldRecovery(96, restoreCombatReadiness: true); action++)
+        {
+        }
+        NativeCharacterVitals recovered = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
+        foreach (byte row in recovered.GetBattlePartyRows(3))
+        {
+            NativeCharacterVital actor = recovered.Records[row];
+            Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Exterior row {row}: HP {actor.HitPoints.Minimum}/{recovered.GetMagicMaximumHitPoints(row)}, status {actor.Status:X4}.");
+            Assert.True(actor.HitPoints.IsPositive && (actor.Status & 0x5D) == 0);
+            Assert.True(actor.HitPoints.Minimum * 100 >= 90 * recovered.GetMagicMaximumHitPoints(row));
+        }
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Reached native exterior after {optionalFights} optional encounter(s).");
+    }
+
+    [Fact]
     public void NativeCastleExitPreservesTheNewSeal()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.1");
@@ -92,5 +222,11 @@ public sealed class StrategicCastleRetreatTests
         Assert.True(returned.ReturnedInside);
         Assert.Same(returned, AutoPlayController.AdvanceCastleRecovery(returned, 8, 571, 576, true));
         Assert.Equal(new CastleRecoveryVisit(10, false), AutoPlayController.AdvanceCastleRecovery(returned, 10, 570, 569, true));
+
+        CastleRecoveryVisit antechamber = Assert.IsType<CastleRecoveryVisit>(AutoPlayController.AdvanceCastleRecovery(returned, 8, 583, 566, false, needsAntechamberRecovery: true));
+        Assert.Equal(new CastleRecoveryVisit(8, false, true), antechamber);
+        CastleRecoveryVisit secondReturn = Assert.IsType<CastleRecoveryVisit>(AutoPlayController.AdvanceCastleRecovery(antechamber, 8, 569, 596, false));
+        Assert.Equal(new CastleRecoveryVisit(8, true, true), secondReturn);
+        Assert.Same(secondReturn, AutoPlayController.AdvanceCastleRecovery(secondReturn, 8, 583, 566, false, needsAntechamberRecovery: true));
     }
 }

@@ -7,6 +7,8 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    private const ushort CastleCombatReadinessStatuses = (1 << (int)NativeStatusId.Ko) | (1 << (int)NativeStatusId.Petrify) |
+        (1 << (int)NativeStatusId.Blind) | (1 << (int)NativeStatusId.Silence) | (1 << (int)NativeStatusId.Zombie);
     private NativeCharacterVitals? strategicAutoPlayPreparedVitals;
     private byte[]? strategicAutoPlayJunctionKernel;
     private int strategicAutoPlayPreparedBattleCount = -1;
@@ -19,6 +21,12 @@ internal sealed partial class GameWorld
     {
         return session.State.CharacterVitals is { } vitals && vitals.GetBattlePartyRows(EffectiveBattleAllyCount)
             .Count(row => vitals.Records[row] is { HitPoints.IsZero: true } actor && (actor.Status & 1) != 0) >= 2;
+    }
+
+    internal bool HasStrategicCastlePartyReadinessDeficit()
+    {
+        return session.State.CharacterVitals is { } vitals && vitals.GetBattlePartyRows(EffectiveBattleAllyCount)
+            .Any(row => vitals.Records[row] is var actor && (!actor.HitPoints.IsPositive || (actor.Status & CastleCombatReadinessStatuses) != 0));
     }
 
     internal void PrepareStrategicCastleRetreat()
@@ -95,7 +103,7 @@ internal sealed partial class GameWorld
                 MagicCastingService.Quote(vitals, row, action.ActionId, MagicCastContext.Field).Allowed));
     }
 
-    internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50)
+    internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50, bool restoreCombatReadiness = false)
     {
         bool menuAvailable = session.State.Scene switch
         {
@@ -110,14 +118,18 @@ internal sealed partial class GameWorld
         byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
         IEnumerable<int> casters = Enumerable.Range(0, vitals.Records.Length).OrderByDescending(caster => party.Contains((byte)caster));
         const ushort petrify = 1 << (int)NativeStatusId.Petrify;
+        const ushort recoverableReadinessStatuses = CastleCombatReadinessStatuses & ~(1 << (int)NativeStatusId.Ko);
+        ushort statusMask = restoreCombatReadiness ? recoverableReadinessStatuses : petrify;
         foreach (int row in party)
         {
             NativeCharacterVital target = vitals.Records[row];
-            if ((target.Status & petrify) == 0 || !target.HitPoints.IsPositive || target.HitPoints.Minimum != target.HitPoints.Maximum)
+            ushort status = (ushort)(target.Status & statusMask);
+            if (status == 0 || !target.HitPoints.IsPositive || target.HitPoints.Minimum != target.HitPoints.Maximum)
             {
                 continue;
             }
-            if (TryApplyStrategicFieldCureItem(vitals, row, petrify) || TryCastStrategicFieldRecovery(vitals, casters, row, petrify))
+            ushort priority = (ushort)(status & -status);
+            if (TryApplyStrategicFieldCureItem(vitals, row, priority) || TryCastStrategicFieldRecovery(vitals, casters, row, priority))
             {
                 return true;
             }

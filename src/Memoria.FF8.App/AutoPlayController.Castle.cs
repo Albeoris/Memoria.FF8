@@ -12,7 +12,7 @@ internal enum CastleArmoryPreparation
     CellarPrepared
 }
 
-internal sealed record CastleRecoveryVisit(byte ReleasedSeals, bool ReturnedInside);
+internal sealed record CastleRecoveryVisit(byte ReleasedSeals, bool ReturnedInside, bool FromFinalAntechamber = false);
 
 internal sealed partial class AutoPlayRunState
 {
@@ -36,6 +36,7 @@ internal sealed partial class AutoPlayController
     private const byte CastleChandelierFallen = 16;
     private const byte CastleCellarGuardianCleared = 8;
     private const byte CastleArmoryGuardianCleared = 32;
+    private const NativeCommandSeal CastleFinalPreparationSeals = NativeCommandSeal.Magic | NativeCommandSeal.Resurrection;
     private bool KeepsCellarLoadout => run.ArmoryPreparation is CastleArmoryPreparation.SeekingCellarPreparation or CastleArmoryPreparation.CellarPrepared &&
         session.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 8) == 0;
 
@@ -67,7 +68,37 @@ internal sealed partial class AutoPlayController
 
     private string? CastlePreparationPassage(GameWorld world, string visit, IReadOnlyList<AutoPlayTarget> targets, Func<string, bool> available)
     {
-        if (!WantsCastleResurrection(world, visit))
+        int field = world.Events.FieldId;
+        if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
+            run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
+            world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)
+        {
+            run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)mask), field, world.Events.Scene.PreviousFieldWord84,
+                needsRecovery: false, needsAntechamberRecovery: field == 583 && world.HasStrategicCastlePartyReadinessDeficit());
+            if (run.CastleRecovery is { ReturnedInside: false })
+            {
+                world.PrepareStrategicCastleRetreat();
+                return CastleRecoveryExit(world, available);
+            }
+            NativeCommandSeal current = session.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None;
+            if ((current & CastleFinalPreparationSeals) == 0)
+            {
+                return CastleFinalPassage(world, available);
+            }
+            if (field == 583)
+            {
+                return new[] { "583:line:6", "583:line-action:6" }.FirstOrDefault(available);
+            }
+            if (field is not (569 or 570) && current.HasFlag(NativeCommandSeal.Magic))
+            {
+                return CastleGatewayToward(world, 570, available);
+            }
+            if (field is not (569 or 570 or 582 or 557 or 585 or 568 or 572) && current.HasFlag(NativeCommandSeal.Resurrection))
+            {
+                return CastleGatewayToward(world, 572, available);
+            }
+        }
+        if (!WantsCastleResurrection(world, visit) && !(field == 596 && run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true }))
         {
             return null;
         }
@@ -82,12 +113,6 @@ internal sealed partial class AutoPlayController
             {
                 world.PrepareStrategicCastleRetreat();
                 return CastleRecoveryExit(world, available);
-            }
-            if (world.Events.FieldId is >= 556 and <= 595 && run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
-                (released & (byte)NativeCommandSeal.Draw) != 0 && !seals.HasFlag(NativeCommandSeal.Draw) &&
-                world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram)
-            {
-                return CastleFinalPassage(world, available);
             }
         }
         const NativeCommandSeal earlySeals = NativeCommandSeal.Magic | NativeCommandSeal.Item;
@@ -162,6 +187,16 @@ internal sealed partial class AutoPlayController
 
     private string? CastleRecoveryExit(GameWorld world, Func<string, bool> available)
     {
+        if (world.Events.FieldId == 583 && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram)
+        {
+            if (world.Events.EventMemory.Read(261, 1).Values is [int savePoint] && (savePoint & 1) == 0)
+            {
+                // NG-083: The native save-point choice offers a return to the exterior.
+                return new[] { "583:line:11", "583:line-action:11" }.FirstOrDefault(available) ??
+                    new[] { "583:line:6", "583:line-action:6" }.FirstOrDefault(available);
+            }
+            return new[] { "583:line:6", "583:line-action:6" }.FirstOrDefault(available);
+        }
         if (world.Events.FieldId == 569)
         {
             return new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available);
@@ -197,11 +232,15 @@ internal sealed partial class AutoPlayController
         world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
         world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
 
-    internal static CastleRecoveryVisit? AdvanceCastleRecovery(CastleRecoveryVisit? previous, byte releasedSeals, int field, int? previousField, bool needsRecovery)
+    internal static CastleRecoveryVisit? AdvanceCastleRecovery(CastleRecoveryVisit? previous, byte releasedSeals, int field, int? previousField, bool needsRecovery, bool needsAntechamberRecovery = false)
     {
         if (previous is { ReturnedInside: false })
         {
             return field == 569 && previousField == 596 ? previous with { ReturnedInside = true } : previous;
+        }
+        if (field == 583 && needsAntechamberRecovery && (previous is not { FromFinalAntechamber: true } || previous.ReleasedSeals != releasedSeals))
+        {
+            return new(releasedSeals, false, FromFinalAntechamber: true);
         }
         if (field is >= 556 and <= 595 && needsRecovery && releasedSeals != 0 && previous?.ReleasedSeals != releasedSeals)
         {

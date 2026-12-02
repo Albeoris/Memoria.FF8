@@ -753,7 +753,11 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
-        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50) || world.TryTransferStrategicRecoveryMagic()))
+        bool restoringCastleParty = world.Events.FieldId == 596 && run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true };
+        bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
+            session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
+                restoreCombatReadiness: maintainsCastleParty) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;
@@ -2303,9 +2307,15 @@ internal sealed partial class AutoPlayController : IDisposable
         if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && session.State.FieldId == 583 &&
             dialogue is { ObjectId: 9, ScriptId: 70, Operation: 647, MessageId: 9, FirstChoice: 2 } &&
             getWorld().ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram && session.EventMemory.Read(334, 1).Values is [int released] &&
-            (released & (byte)NativeCommandSeal.Draw) != 0)
+            (released & (byte)(NativeCommandSeal.Draw | CastleFinalPreparationSeals)) == (byte)(NativeCommandSeal.Draw | CastleFinalPreparationSeals))
         {
             // NG-083: The selected partial-seal prompt accepts the first native row.
+            authoredSelection = 2;
+        }
+        if (run.CastleRecovery is { ReturnedInside: false } && session.State.FieldId == 583 && getWorld().ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
+            dialogue is { ObjectId: 11, ScriptId: 85, Operation: 761, MessageId: 3, FirstChoice: 1, LastChoice: 2 })
+        {
+            // NG-083: The second native row leaves the castle for the unsealed exterior.
             authoredSelection = 2;
         }
         if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && WantsCastleResurrection(getWorld(), VisitKey()))
