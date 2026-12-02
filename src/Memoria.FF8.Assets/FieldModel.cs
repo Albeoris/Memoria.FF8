@@ -23,6 +23,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     public ResourceSourceDescriptor? TextureSourceDescriptor { get; init; }
     public EditableModel? EditableOverride { get; init; }
     public IReadOnlyList<FieldSpringBoneJoint> SpringBones { get; init; } = [];
+    public bool HasEditedRestRotations => EditableOverride?.ImportTarget?.FieldRestRotation is not null;
     /// <summary>The native main-character library entry that supplies this model's geometry.</summary>
     public string? MainCharacterSourceId { get; init; }
     internal FieldModel? NativeTextureSource { get; init; }
@@ -72,6 +73,10 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 
     public Vector3[] Pose(int animationId, float frameNumber, Vector3? firstControlRotation = null, float rootTranslationZ = 0, IReadOnlyDictionary<int, Vector3>? skinTranslations = null)
     {
+        if (HasEditedRestRotations)
+        {
+            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, frameNumber, firstControlRotation, rootTranslationZ, null), skinTranslations);
+        }
         if (EditableOverride is { } edited)
         {
             return ModelExchange.Pose(edited, animationId, frameNumber / edited.NativeFramesPerSecond).SelectMany(mesh => mesh).Select(position => ModelExchange.ToNative(position) + new Vector3(0, 0, rootTranslationZ)).ToArray();
@@ -98,6 +103,11 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
     public Vector3[] PoseInterpolated(int animationId, float previousFrameNumber, float currentFrameNumber, float blend, Vector3? firstControlRotation = null, float rootTranslationZ = 0, IReadOnlyDictionary<int, Vector3>? skinTranslations = null, int firstFrame = 0, int? terminalFrame = null, bool loop = false)
     {
         ValidateInterpolation(previousFrameNumber, currentFrameNumber, blend);
+        if (HasEditedRestRotations)
+        {
+            FieldAnimationBlend sample = new(previousFrameNumber, currentFrameNumber, blend, firstFrame, terminalFrame, loop);
+            return PosePresentationBones(ReadPresentationBoneTransforms(animationId, currentFrameNumber, firstControlRotation, rootTranslationZ, sample), skinTranslations);
+        }
         if (EditableOverride is not null)
         {
             return Pose(animationId, float.Lerp(previousFrameNumber, currentFrameNumber, blend), firstControlRotation, rootTranslationZ, skinTranslations);
@@ -140,7 +150,7 @@ public sealed record FieldModel(string Name, IReadOnlyList<ModelBone> Bones, IRe
 
     public Matrix4x4[] ReadPresentationBoneTransforms(int animationId, float frameNumber, Vector3? firstControlRotation, float rootTranslationZ, FieldAnimationBlend? blend)
     {
-        if (EditableOverride is { } edited)
+        if (!HasEditedRestRotations && EditableOverride is { } edited)
         {
             float phase = blend is { } sample ? float.Lerp(sample.PreviousFrame, sample.CurrentFrame, sample.Fraction) : frameNumber;
             Matrix4x4[] transforms = ModelExchange.SampleTransforms(edited, animationId, phase / edited.NativeFramesPerSecond);

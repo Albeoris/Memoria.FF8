@@ -9,6 +9,7 @@ public sealed record ModelModVariant(string ModelId, string PackageId, string Re
     public string Bank { get; init; } = "embedded";
     public int? ClipSlot { get; init; }
     public bool GeometryOnly { get; init; }
+    public string? FieldRestRotation { get; init; }
 }
 
 /// <summary>Immutable model replacements in package precedence order.</summary>
@@ -27,6 +28,23 @@ public sealed class ModelMods : IModelOverrideSource
     public IReadOnlyList<ModelModVariant> Variants { get; }
     public bool HasModelOverride(string modelId) => files.Any(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == "embedded");
     public IReadOnlyList<string> BattleBanks(string modelId) => files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase)).Select(item => item.Variant.Bank).Where(bank => bank != "embedded").Distinct(StringComparer.Ordinal).ToArray();
+
+    public const string DraftPackageId = "<model import draft>";
+
+    public ModelMods WithDraft(ModelModInstallPlan plan)
+    {
+        ModCatalogSnapshot draft = new(0, [], plan.Files.Select(file => new ModFile(DraftPackageId, ModFormat.Memoria, file.RelativePath, 0, () => file.Content)));
+        if (!TryPrepare(draft, out ModelMods imports, out IReadOnlyList<ModDiagnostic> diagnostics))
+        {
+            throw new InvalidDataException(string.Join("\n", diagnostics.Select(diagnostic => $"{diagnostic.RelativePath}: {diagnostic.Message}")));
+        }
+        return new(imports.files.Concat(files).ToArray());
+    }
+
+    public string? ClipProvider(string target, string bank, int slot, string? packageId = null)
+    {
+        return Variants.FirstOrDefault(component => component.ModelId.Equals(target, StringComparison.OrdinalIgnoreCase) && component.Bank == bank && (packageId is null || component.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase)) && !component.GeometryOnly && (component.ClipSlot is null || component.ClipSlot == slot))?.PackageId;
+    }
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out ModelMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
@@ -68,7 +86,7 @@ public sealed class ModelMods : IModelOverrideSource
             if (model.ImportTarget is { } target)
             {
                 target.Validate();
-                variant = new(target.ModelId.ToLowerInvariant(), file.PackageId, file.RelativePath) { Bank = target.Bank.ToLowerInvariant(), ClipSlot = target.ClipSlot, GeometryOnly = target.Mode == "geometry" };
+                variant = new(target.ModelId.ToLowerInvariant(), file.PackageId, file.RelativePath) { Bank = target.Bank.ToLowerInvariant(), ClipSlot = target.ClipSlot, GeometryOnly = target.Mode == "geometry", FieldRestRotation = target.FieldRestRotation };
             }
             else
             {
@@ -157,12 +175,7 @@ public sealed class ModelMods : IModelOverrideSource
 
     public EditableModel Resolve(string modelId, EditableModel original, string? packageId = null, string bank = "embedded")
     {
-        EditableModel model = original;
-        foreach (var item in files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == bank && (packageId is null || item.Variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))).Reverse())
-        {
-            model = Merge(model, item.Variant, ModelExchange.ImportGlb(item.File.ReadBytes(), allowBoneCountChange: true).Model);
-        }
-        return model;
+        return ResolveComponents(original, files.Where(item => item.Variant.ModelId.Equals(modelId, StringComparison.OrdinalIgnoreCase) && item.Variant.Bank == bank && (packageId is null || item.Variant.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))));
     }
 
     public EditableModel Load(ModelModVariant variant, EditableModel original)
@@ -172,10 +185,10 @@ public sealed class ModelMods : IModelOverrideSource
         {
             throw new FileNotFoundException("The model variant is no longer present in the active catalog.");
         }
-        return Merge(original, item.Variant, ModelExchange.ImportGlb(item.File.ReadBytes(), allowBoneCountChange: true).Model);
+        return ResolveComponents(original, [item]);
     }
 
-    public FieldModel Apply(string modelId, FieldModel original) => Apply(modelId, "embedded", original, model => ModelExchange.FromField(model, modelId.StartsWith("world/", StringComparison.OrdinalIgnoreCase) ? ModelExchange.WorldFramesPerSecond : ModelExchange.FramesPerSecond), (model, source) => ModelModAnimationConverter.ToField(model, HasGeometryOverride(modelId, "embedded") ? ModelExchange.ToField(model, source) : source with { EditableOverride = model }));
+    public FieldModel Apply(string modelId, FieldModel original) => Apply(modelId, "embedded", original, model => ModelExchange.FromField(model, modelId.StartsWith("world/", StringComparison.OrdinalIgnoreCase) ? ModelExchange.WorldFramesPerSecond : ModelExchange.FramesPerSecond), (model, source) => ApplyResolvedFieldModel(source, model, HasGeometryOverride(modelId, "embedded")));
     public BattleModel Apply(string modelId, BattleModel original) => ApplyBattleBank(modelId, "embedded", original);
     public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => Apply(modelId, bank, original, ModelExchange.FromBattle, (model, source) => ModelModAnimationConverter.ToBattle(model, HasGeometryOverride(modelId, bank) ? ApplyBattleGeometry(model, source) : source with { EditableOverride = model }));
     public BattleStage Apply(string modelId, BattleStage original) => Apply(modelId, "embedded", original, ModelExchange.FromStage, (model, source) => throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available."));
@@ -195,13 +208,150 @@ public sealed class ModelMods : IModelOverrideSource
         {
             return (T)cached;
         }
-        EditableModel model = from(original);
-        foreach (var match in matches.Reverse())
-        {
-            model = Merge(model, match.Variant, ModelExchange.ImportGlb(match.File.ReadBytes(), allowBoneCountChange: true).Model);
-        }
+        EditableModel model = ResolveComponents(from(original), matches);
         T replacement = to(model, original);
         return (T)replacements.GetOrAdd(key, replacement);
+    }
+
+    private static EditableModel ResolveComponents(EditableModel original, IEnumerable<(ModelModVariant Variant, ModFile File)> matches)
+    {
+        var components = matches.Reverse().ToArray();
+        if (components.Any(item => item.Variant.FieldRestRotation is not null))
+        {
+            return ResolveFieldRestRotations(original, components);
+        }
+        EditableModel model = original;
+        foreach (var item in components)
+        {
+            model = Merge(model, item.Variant, ReadComponent(item.File));
+        }
+        return model;
+    }
+
+    private static EditableModel ReadComponent(ModFile file)
+    {
+        return ModelExchange.ImportGlb(file.ReadBytes(), allowBoneCountChange: true).Model;
+    }
+
+    private static EditableModel ResolveFieldRestRotations(EditableModel original, IReadOnlyList<(ModelModVariant Variant, ModFile File)> components)
+    {
+        // A whole-model entry replaces lower-priority geometry and clips. It has no retained-rig contract.
+        int lastWholeModel = -1;
+        int lastGeometry = -1;
+        for (int index = 0; index < components.Count; index++)
+        {
+            ModelModVariant variant = components[index].Variant;
+            if (variant.ClipSlot is null)
+            {
+                lastGeometry = index;
+                if (!variant.GeometryOnly)
+                {
+                    lastWholeModel = index;
+                }
+            }
+        }
+        if (lastGeometry == lastWholeModel || components[lastGeometry].Variant.FieldRestRotation is null)
+        {
+            EditableModel strict = original;
+            foreach (var item in components.Skip(lastWholeModel < 0 ? 0 : lastWholeModel).Where(item => item.Variant.FieldRestRotation is null))
+            {
+                strict = Merge(strict, item.Variant, ReadComponent(item.File));
+            }
+            return strict;
+        }
+        if (lastWholeModel >= 0)
+        {
+            throw new NotSupportedException("Edited field rest rotations cannot be combined with a whole-model replacement. Use separate geometry and clip components.");
+        }
+
+        EditableModel model = original;
+        foreach (var item in components.Where(item => item.Variant.GeometryOnly))
+        {
+            EditableModel geometry = ReadComponent(item.File);
+            int[] retainedParts = ReadRetainedParts(geometry);
+            model = ApplyGeometry(original, model, item.Variant, geometry, retainedParts);
+        }
+        Dictionary<int, (ModelModVariant Variant, ModFile File)> selectedClips = [];
+        foreach (var item in components.Where(item => item.Variant.ClipSlot is not null))
+        {
+            selectedClips[item.Variant.ClipSlot!.Value] = item;
+        }
+        model = ApplyFieldStockClipPolicy(original, model, components[lastGeometry].Variant.FieldRestRotation!, selectedClips.Keys);
+        foreach (var item in selectedClips.Values)
+        {
+            EditableModel clip = ReadComponent(item.File);
+            // Stock-rig clips and edited-rig clips carry absolute local keys. Missing keys sample edited rest.
+            EditableModel aligned = AlignFieldClip(original, model, clip);
+            ValidateNativeTracks(aligned);
+            ModelModAnimationConverter.Validate(aligned);
+            model = SetClip(model, item.Variant.ClipSlot!.Value, aligned);
+        }
+        return model;
+    }
+
+    private static EditableModel AlignFieldClip(EditableModel original, EditableModel effective, EditableModel clip)
+    {
+        if (Math.Abs(original.NativeFramesPerSecond - clip.NativeFramesPerSecond) > 0.0001f)
+        {
+            throw new NotSupportedException("The imported clip clock does not match the target native playback contract.");
+        }
+        try
+        {
+            return AlignRetainedRig(effective, clip);
+        }
+        catch (NotSupportedException editedRigError)
+        {
+            // Validate stock authoring as a second supported rig. The resulting track IDs are identical.
+            try
+            {
+                return AlignRetainedRig(original, clip) with { Bones = effective.Bones };
+            }
+            catch (NotSupportedException stockRigError)
+            {
+                throw new NotSupportedException($"The authored clip must use the effective edited field rig or the original stock rig. Edited rig: {editedRigError.Message} Stock rig: {stockRigError.Message}", editedRigError);
+            }
+        }
+    }
+
+    private static EditableModel ApplyFieldStockClipPolicy(EditableModel stock, EditableModel edited, string policy, IEnumerable<int> supplied)
+    {
+        HashSet<int> covered = supplied.ToHashSet();
+        int[] uncovered = Enumerable.Range(0, stock.Animations.Count).Where(slot => !covered.Contains(slot)).ToArray();
+        if (policy == ModelImportTarget.RequireReplacementClips && uncovered.Length != 0)
+        {
+            throw new NotSupportedException($"Supply a replacement for every native field clip. Missing slots: {string.Join(", ", uncovered)}.");
+        }
+        EditableAnimation[] animations = stock.Animations.ToArray();
+        if (policy == ModelImportTarget.LocalRotationDelta)
+        {
+            foreach (int slot in uncovered)
+            {
+                EditableAnimation animation = animations[slot];
+                animations[slot] = animation with { Channels = animation.Channels.Select(channel => ApplyStockRotation(channel, stock.Bones[channel.Bone], edited.Bones[channel.Bone])).ToArray() };
+            }
+        }
+        return edited with { Animations = animations };
+    }
+
+    private static EditableAnimationChannel ApplyStockRotation(EditableAnimationChannel channel, EditableBone stock, EditableBone edited)
+    {
+        if (channel.Path != "rotation" || RotationDifference(stock.Rotation, edited.Rotation) <= 0.00001f)
+        {
+            return channel;
+        }
+        if (channel.Interpolation != "LINEAR")
+        {
+            throw new NotSupportedException("Stock field rotation tracks must contain native absolute linear samples.");
+        }
+        // System.Numerics row matrices use R(sample) * inverse(R(stockRest)) * R(editedRest).
+        // Hamilton quaternion multiplication has the opposite order for these row matrices.
+        Quaternion correction = edited.Rotation * Quaternion.Inverse(stock.Rotation);
+        Vector4[] values = channel.Values.Select(value =>
+        {
+            Quaternion rotation = Quaternion.Normalize(correction * new Quaternion(value.X, value.Y, value.Z, value.W));
+            return new Vector4(rotation.X, rotation.Y, rotation.Z, rotation.W);
+        }).ToArray();
+        return channel with { Values = values };
     }
 
     private static BattleModel ApplyBattleGeometry(EditableModel edited, BattleModel original)
@@ -225,59 +375,117 @@ public sealed class ModelMods : IModelOverrideSource
         {
             throw new NotSupportedException("The imported clip clock does not match the target native playback contract.");
         }
-        int[] retainedParts = variant.GeometryOnly && edited.NativeMetadata.ValueKind == System.Text.Json.JsonValueKind.Object && edited.NativeMetadata.TryGetProperty("memoria_preserve_native_parts", out var preservedParts) ? preservedParts.EnumerateArray().Select(part => part.GetInt32()).ToArray() : [];
-        edited = AlignRetainedRig(original, edited);
         if (variant.GeometryOnly)
         {
-            // Older field geometry exports used native slot order without writing the material binding.
-            if (variant.ModelId.StartsWith("field/", StringComparison.OrdinalIgnoreCase) && edited.Meshes.All(mesh => mesh.NativeTexture < 0) &&
-                edited.Textures.Count == original.Textures.Count && Enumerable.Range(0, edited.Textures.Count).All(slot => ResourceTextureList.LogicalSize(edited.Textures, slot) == ResourceTextureList.LogicalSize(original.Textures, slot)))
-            {
-                edited = edited with { Meshes = edited.Meshes.Select(mesh => mesh with { NativeTexture = mesh.Texture }).ToArray() };
-            }
-            return RetainParts(original, original with { Meshes = edited.Meshes, Textures = edited.Textures }, retainedParts);
+            return ApplyGeometry(original, original, variant, edited, ReadRetainedParts(edited));
         }
-        int slot = variant.ClipSlot!.Value;
-        if (slot >= original.Animations.Count)
+        edited = AlignRetainedRig(original, edited);
+        ValidateNativeTracks(edited);
+        return SetClip(original, variant.ClipSlot!.Value, edited);
+    }
+
+    private static EditableModel SetClip(EditableModel original, int slot, EditableModel edited)
+    {
+        if (slot < 0 || slot >= original.Animations.Count)
         {
             throw new InvalidDataException($"Clip slot {slot} is absent from the target bank; adding gameplay slots is unsupported.");
         }
         EditableAnimation[] animations = original.Animations.ToArray();
-        ValidateNativeTracks(edited);
         animations[slot] = edited.Animations.Single();
         return original with { Animations = animations };
     }
 
-    public static EditableModel Preview(EditableModel original, ModelModReplacement replacement)
+    private static int[] ReadRetainedParts(EditableModel geometry)
+    {
+        return geometry.NativeMetadata.ValueKind == System.Text.Json.JsonValueKind.Object && geometry.NativeMetadata.TryGetProperty("memoria_preserve_native_parts", out var parts)
+            ? parts.EnumerateArray().Select(part => part.GetInt32()).ToArray()
+            : [];
+    }
+
+    private static EditableModel ApplyGeometry(EditableModel stock, EditableModel prior, ModelModVariant variant, EditableModel geometry, IReadOnlyList<int> retainedParts)
+    {
+        EditableModel aligned = AlignRetainedRig(stock, geometry, variant.FieldRestRotation is not null);
+        // Older field geometry exports used native slot order without writing the material binding.
+        if (variant.ModelId.StartsWith("field/", StringComparison.OrdinalIgnoreCase) && aligned.Meshes.All(mesh => mesh.NativeTexture < 0) &&
+            aligned.Textures.Count == stock.Textures.Count && Enumerable.Range(0, aligned.Textures.Count).All(slot => ResourceTextureList.LogicalSize(aligned.Textures, slot) == ResourceTextureList.LogicalSize(stock.Textures, slot)))
+        {
+            aligned = aligned with { Meshes = aligned.Meshes.Select(mesh => mesh with { NativeTexture = mesh.Texture }).ToArray() };
+        }
+        if (variant.FieldRestRotation is not null && (retainedParts.Count != 0 || aligned.Meshes.Count == 0))
+        {
+            throw new NotSupportedException("Edited field rest rotations require a complete geometry replacement. Export the entire skin with its inverse binds.");
+        }
+        return RetainParts(prior, prior with { Bones = aligned.Bones, Meshes = aligned.Meshes, Textures = aligned.Textures, ImportTarget = variant.FieldRestRotation is null ? prior.ImportTarget : geometry.ImportTarget }, retainedParts);
+    }
+
+    public static EditableModel Preview(EditableModel original, ModelModReplacement replacement, EditableModel? fieldStock = null)
     {
         if (original.Kind == "stage" && replacement.ReplaceGeometry)
         {
             throw new NotSupportedException("Battle stage replacement requires an unsupported native stage geometry binding. Stage export remains available.");
         }
-        EditableModel aligned = AlignRetainedRig(original, replacement.Model);
-        EditableModel result = replacement.ReplaceGeometry ? RetainParts(original, original with { Meshes = aligned.Meshes, Textures = aligned.Textures }, replacement.PreserveNativeParts) : original;
-        if (replacement.ReplaceGeometry && original.Kind == "battle")
+        if (!replacement.ReplaceGeometry && replacement.Clips.Count == 0 && replacement.FieldRestRotation is null)
         {
-            _ = NativeBattleModelGeometryWriter.Encode(result, original);
+            _ = AlignRetainedRig(original, replacement.Model);
+            return original;
         }
-        EditableAnimation[] animations = original.Animations.ToArray();
+        EditableModel result = original;
+        if (replacement.ReplaceGeometry)
+        {
+            ModelImportTarget target = new(replacement.FieldRestRotation is null ? 1 : 2, replacement.ModelId, "geometry") { FieldRestRotation = replacement.FieldRestRotation };
+            target.Validate();
+            ModelModVariant variant = new(replacement.ModelId, "", "") { GeometryOnly = true, FieldRestRotation = target.FieldRestRotation };
+            result = ApplyGeometry(original, original, variant, replacement.Model with { ImportTarget = target, Animations = [] }, replacement.PreserveNativeParts);
+            if (original.Kind == "battle")
+            {
+                _ = NativeBattleModelGeometryWriter.Encode(result, original);
+            }
+        }
+        else if (replacement.FieldRestRotation is not null)
+        {
+            throw new NotSupportedException("A field rest rotation policy belongs to a geometry replacement.");
+        }
+        if (replacement.FieldRestRotation is { } policy)
+        {
+            if (replacement.Clips.Any(clip => clip.Bank != "embedded"))
+            {
+                throw new NotSupportedException("Edited field rest rotations can only be combined with embedded native clip slots.");
+            }
+            result = ApplyFieldStockClipPolicy(original, result, policy, replacement.Clips.Select(clip => clip.Slot));
+        }
+
         HashSet<(string Bank, int Slot)> targets = [];
         foreach (ModelModClipReplacement clip in replacement.Clips)
         {
-            if (Math.Abs(original.NativeFramesPerSecond - replacement.Model.NativeFramesPerSecond) > 0.0001f)
-            {
-                throw new NotSupportedException("The imported clip clock does not match the target native playback contract.");
-            }
-            if (!targets.Add((clip.Bank, clip.Slot)) || clip.Slot < 0 || clip.Slot >= animations.Length)
+            if (!targets.Add((clip.Bank, clip.Slot)) || clip.Slot < 0 || clip.Slot >= result.Animations.Count)
             {
                 throw new InvalidDataException("The selection duplicates a target clip or maps to an absent gameplay slot.");
             }
-            EditableModel selected = AlignRetainedRig(original, replacement.Model with { Animations = [clip.Animation] });
+            EditableModel authored = replacement.Model with { Bones = clip.AuthoredBones ?? replacement.Model.Bones, Meshes = [], Animations = [clip.Animation] };
+            EditableModel selected;
+            if (original.Kind == "field" && result.ImportTarget?.FieldRestRotation is not null)
+            {
+                selected = AlignFieldClip(fieldStock ?? original, result, authored);
+            }
+            else
+            {
+                if (Math.Abs(original.NativeFramesPerSecond - authored.NativeFramesPerSecond) > 0.0001f)
+                {
+                    throw new NotSupportedException("The imported clip clock does not match the target native playback contract.");
+                }
+                selected = AlignRetainedRig(original, authored);
+            }
             ValidateNativeTracks(selected);
-            ModelModAnimationConverter.Validate(selected with { NativeMetadata = original.NativeMetadata });
-            animations[clip.Slot] = selected.Animations[0];
+            ModelModAnimationConverter.Validate(selected);
+            result = SetClip(result, clip.Slot, selected);
         }
-        return result with { Animations = animations };
+        return result;
+    }
+
+    public static FieldModel ApplyResolvedFieldModel(FieldModel original, EditableModel model, bool replaceGeometry)
+    {
+        FieldModel geometry = replaceGeometry ? ModelExchange.ToField(model, original) : original with { EditableOverride = model };
+        return ModelModAnimationConverter.ToField(model, geometry);
     }
 
     private static EditableModel RetainParts(EditableModel original, EditableModel edited, IReadOnlyList<int> retained)
@@ -337,24 +545,30 @@ public sealed class ModelMods : IModelOverrideSource
         }
     }
 
-    internal static EditableModel AlignRetainedRig(EditableModel original, EditableModel edited)
+    internal static EditableModel AlignRetainedRig(EditableModel original, EditableModel edited, bool allowRestRotations = false)
     {
         int[] originals = Enumerable.Range(0, original.Bones.Count).Where(index => original.Bones[index].IsJoint).ToArray();
         int[] incoming = Enumerable.Range(0, edited.Bones.Count).Where(index => edited.Bones[index].IsJoint).ToArray();
-        if (original.Kind != edited.Kind || originals.Length != incoming.Length)
+        if (original.Kind != edited.Kind)
         {
-            throw new NotSupportedException("Selective replacements must retain the target model kind and native rig.");
+            throw new NotSupportedException($"Expected a {original.Kind} model for the selected target. The input is {edited.Kind}.");
         }
         Dictionary<int, int> map = [];
+        List<string> errors = [];
         foreach (int index in incoming)
         {
             EditableBone bone = edited.Bones[index];
             int[] matches = originals.Where(target => bone.NativeIndex >= 0 ? original.Bones[target].NativeIndex == bone.NativeIndex : original.Bones[target].Name == bone.Name).ToArray();
             if (matches.Length != 1 || map.ContainsValue(matches[0]))
             {
-                throw new NotSupportedException("Native joint identities must map unambiguously to the retained rig.");
+                errors.Add($"{JointName(bone)} cannot be matched uniquely. Preserve its exported native joint ID or name.");
+                continue;
             }
             map.Add(index, matches[0]);
+        }
+        foreach (int target in originals.Except(map.Values))
+        {
+            errors.Add($"{JointName(original.Bones[target])} is missing from the imported rig.");
         }
         foreach ((int index, int target) in map)
         {
@@ -364,17 +578,35 @@ public sealed class ModelMods : IModelOverrideSource
             while (parent >= 0 && !map.ContainsKey(parent))
             {
                 EditableBone helper = edited.Bones[parent];
-                if (helper.Translation.Length() > 0.001f || Vector3.Distance(helper.Scale, Vector3.One) > 0.001f || 1 - Math.Abs(Quaternion.Dot(Quaternion.Normalize(helper.Rotation), Quaternion.Identity)) > 0.00001f)
+                if (helper.Translation.Length() > 0.001f || Vector3.Distance(helper.Scale, Vector3.One) > 0.001f || RotationDifference(helper.Rotation, Quaternion.Identity) > 0.00001f)
                 {
-                    throw new NotSupportedException("Apply helper transforms before selective import.");
+                    errors.Add($"{JointName(a)} has a transformed helper parent '{helper.Name}'. Apply helper transforms before export.");
+                    break;
                 }
                 parent = helper.Parent;
             }
-            int expectedParent = parent < 0 ? -1 : map[parent];
-            if (a.Parent != expectedParent || Vector3.Distance(a.Translation, b.Translation) > 0.001f || Vector3.Distance(a.Scale, b.Scale) > 0.001f || 1 - Math.Abs(Quaternion.Dot(Quaternion.Normalize(a.Rotation), Quaternion.Normalize(b.Rotation))) > 0.00001f)
+            int expectedParent = parent < 0 ? -1 : map.GetValueOrDefault(parent, -2);
+            if (a.Parent != expectedParent)
             {
-                throw new NotSupportedException("Selective replacements require the native hierarchy and rest transforms unchanged.");
+                string expected = a.Parent < 0 ? "root" : JointName(original.Bones[a.Parent]);
+                errors.Add($"{JointName(a)} has a different parent. Restore its native parent ({expected}).");
             }
+            if (Vector3.Distance(a.Translation, b.Translation) > 0.001f)
+            {
+                errors.Add($"{JointName(a)} has a different local rest translation. Restore the native translation.");
+            }
+            if (Vector3.Distance(a.Scale, b.Scale) > 0.001f)
+            {
+                errors.Add($"{JointName(a)} has a different local rest scale. Restore the native scale.");
+            }
+            if (!allowRestRotations && RotationDifference(a.Rotation, b.Rotation) > 0.00001f)
+            {
+                errors.Add($"{JointName(a)} has a different local rest rotation. Restore the native rotation.");
+            }
+        }
+        if (errors.Count != 0)
+        {
+            throw new NotSupportedException(string.Join(" ", errors));
         }
         EditableAnimation[] animations = edited.Animations.Select(animation => animation with { Channels = animation.Channels.Select(channel => channel with { Bone = map.TryGetValue(channel.Bone, out int target) ? target : throw new NotSupportedException("Animation of exporter helper nodes is unsupported.") }).ToArray() }).ToArray();
         EditableMesh[] meshes = edited.Meshes.Select(mesh => mesh with
@@ -384,9 +616,32 @@ public sealed class ModelMods : IModelOverrideSource
             Vertices = mesh.Vertices.Select(vertex => vertex with { Joints = new(Map(vertex.Joints.X, vertex.Weights.X), Map(vertex.Joints.Y, vertex.Weights.Y), Map(vertex.Joints.Z, vertex.Weights.Z), Map(vertex.Joints.W, vertex.Weights.W)) }).ToArray(),
             InverseBindMatrices = mesh.InverseBindMatrices?.ToDictionary(pair => map[pair.Key], pair => pair.Value)
         }).ToArray();
-        return edited with { Bones = original.Bones, Meshes = meshes, Animations = animations, NativeFramesPerSecond = original.NativeFramesPerSecond, NativeMetadata = original.NativeMetadata };
+        IReadOnlyList<EditableBone> bones = original.Bones;
+        if (allowRestRotations)
+        {
+            EditableBone[] rotated = original.Bones.ToArray();
+            foreach ((int source, int target) in map)
+            {
+                if (RotationDifference(rotated[target].Rotation, edited.Bones[source].Rotation) > 0.00001f)
+                {
+                    rotated[target] = rotated[target] with { Rotation = edited.Bones[source].Rotation };
+                }
+            }
+            bones = rotated;
+        }
+        return edited with { Bones = bones, Meshes = meshes, Animations = animations, NativeFramesPerSecond = original.NativeFramesPerSecond, NativeMetadata = original.NativeMetadata };
 
         float Map(float joint, float weight) => weight == 0 ? 0 : map.TryGetValue((int)joint, out int target) ? target : throw new NotSupportedException("A weighted joint is absent from the retained rig.");
     }
+    private static float RotationDifference(Quaternion a, Quaternion b)
+    {
+        return 1 - Math.Abs(Quaternion.Dot(Quaternion.Normalize(a), Quaternion.Normalize(b)));
+    }
+
+    private static string JointName(EditableBone bone)
+    {
+        return bone.NativeIndex >= 0 ? $"FF8 joint {bone.NativeIndex} ({bone.Name})" : $"Joint '{bone.Name}'";
+    }
+
     public static bool IsModelId(string id) => ModelImportTarget.IsModelId(id);
 }

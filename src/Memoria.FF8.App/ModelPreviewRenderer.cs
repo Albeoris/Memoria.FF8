@@ -18,9 +18,22 @@ internal readonly record struct ModelPreviewBounds(Vector3 Minimum, Vector3 Maxi
 /// <summary>Fits the selected model to a stable orbit preview without advancing the game.</summary>
 internal static class ModelPreviewRenderer
 {
+    private static readonly IReadOnlyDictionary<int, int> EmptyBackground = new Dictionary<int, int>();
     private static readonly Matrix4x4 FieldToView = Matrix4x4.CreateRotationX(-MathF.PI / 2);
 
     public static PixelImage RenderFieldModel(FieldModel model, ModelPreviewCamera camera, int animation, float seconds, ModelPreviewBounds framing, int width, int height)
+    {
+        ActorVisual actor = FieldPreviewActor(animation, FieldFrame(model, animation, seconds));
+        byte[] rgba = RenderFieldActor(null, model, camera, actor, framing, width, height);
+        return new(width, height, MemoryMarshal.Cast<byte, Rgba32>(rgba).ToArray());
+    }
+
+    public static ActorVisual FieldPreviewActor(int animation, float frame)
+    {
+        return new(0, 0, 0, 0, 0, -64, animation, frame, true, PolygonColor: new Vector3(128), GroundShadowEnabled: false);
+    }
+
+    public static byte[] RenderFieldActor(ITriangleRenderer? graphics, FieldModel model, ModelPreviewCamera camera, ActorVisual actor, ModelPreviewBounds framing, int width, int height)
     {
         // Fixed camera distance keeps the posed mesh in front of the near plane while zoom changes the viewport scale.
         float radius = Vector3.Distance(framing.Minimum, framing.Maximum) * 0.5f;
@@ -41,10 +54,8 @@ internal static class ModelPreviewRenderer
         Vector3 translation = new(-Vector3.Dot(x, center), -Vector3.Dot(y, center), distance - Vector3.Dot(z, center));
         FieldCamera view = new(x, y, z, translation, pan, focal);
         FieldAssets field = new(0, model.Name, [], [], [], view, new FieldWalkmesh([]), [model]);
-        ActorVisual actor = new(0, 0, 0, 0, 0, -64, animation, FieldFrame(model, animation, seconds), true, PolygonColor: new Vector3(128), GroundShadowEnabled: false);
-        FieldRenderer renderer = new(field, width, height) { ClearColor = new(14, 17, 23, 255) };
-        byte[] rgba = renderer.Render(new Dictionary<int, int>(), [actor], TimeSpan.Zero);
-        return new(width, height, MemoryMarshal.Cast<byte, Rgba32>(rgba).ToArray());
+        FieldRenderer renderer = new(field, width, height, allocateSoftwareFramebuffer: graphics is null) { ClearColor = new(14, 17, 23, 255), TriangleRenderer = graphics };
+        return renderer.Render(EmptyBackground, [actor], TimeSpan.Zero);
     }
 
     private static float FieldFrame(FieldModel model, int animation, float seconds)

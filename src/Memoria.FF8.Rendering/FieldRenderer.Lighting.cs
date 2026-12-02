@@ -157,6 +157,10 @@ public sealed partial class FieldRenderer
             {
                 imported = model.PosePresentationNormals(springBoneTransforms);
             }
+            else if (model.HasEditedRestRotations)
+            {
+                imported = model.PosePresentationNormals(model.ReadPresentationBoneTransforms(actor.AnimationId, actor.AnimationFrame, actor.FirstControlRotation, actor.RootTranslationZ, actor.AnimationBlend));
+            }
             else if (model.EditableOverride is { } edited)
             {
                 float phase = actor.AnimationBlend is { } blend ? float.Lerp(blend.PreviousFrame, blend.CurrentFrame, blend.Fraction) : actor.AnimationFrame;

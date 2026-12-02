@@ -57,7 +57,7 @@ public sealed class ModelModIntegrationTests
             File.WriteAllBytes(path, ModelExchange.ExportGlb(model));
         }
 
-        using GameResourceHost host = new(gameDirectory, root, watch: false, modsDirectory: modsDirectory);
+        using GameResourceHost host = new(gameDirectory, root, watch: false, modLocations: new(modsDirectory, [modsDirectory], modsDirectory, modsDirectory));
         string packageId = "Memoria/" + packageName;
         Assert.Contains(host.Mods.Catalog.Packages, item => item.Id == packageId && item.Status == ModEffectiveStatus.Active);
         foreach (string id in edits.Keys)
@@ -95,7 +95,8 @@ public sealed class ModelModIntegrationTests
         Assert.Null(originalWorld.EditableOverride);
 
         Assert.True(host.Mods.SetEnabled(packageId, false).Success);
-        Assert.True(host.Pump(true));
+        bool published = SpinWait.SpinUntil(() => host.Pump(true), TimeSpan.FromSeconds(5));
+        Assert.True(published, $"Pending: {host.Mods.IsReloadPending}. {string.Join(Environment.NewLine, host.Mods.Diagnostics)}");
         FieldModel restoredField = fields.LoadField(fieldId).Models[0];
         BattleModel restoredBattle = battle.LoadEnemy(0);
         FieldModel restoredWorld = world.GetFootModel(0);

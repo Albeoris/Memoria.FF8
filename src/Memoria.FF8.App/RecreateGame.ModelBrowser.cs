@@ -2,6 +2,7 @@ using Memoria.FF8.Assets;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Runtime;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Ui;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Input;
@@ -19,6 +20,7 @@ internal sealed partial class RecreateGame
     private ModelMods browserInstalledModelMods = ModelMods.Empty;
     private GpuTriangleRenderer? modelPreviewGpu;
     private EditableModel? modelPreview;
+    private FieldModelAuthorPreview? fieldModelAuthorPreview;
     private string? modelPreviewIdentity;
     private bool modelPreviewRendered;
     private bool previousModelBrowserMouse;
@@ -53,7 +55,7 @@ internal sealed partial class RecreateGame
         modelPreviewIdentity = null;
         try
         {
-            modelBrowserAssets ??= new GameAssets(options.GameDirectory);
+            modelBrowserAssets ??= new GameAssets(options.GameDirectory, resources: resourceHost.Resources);
             if (!modelCatalogComplete && modelCatalogReader is null)
             {
                 modelCatalogReader = modelBrowserAssets.EnumerateModelCatalog().GetEnumerator();
@@ -91,6 +93,8 @@ internal sealed partial class RecreateGame
         modelBrowser = null;
         uiCanvas?.SetBorrowedHostImage(ModelBrowserWorkspace.PreviewImageId, null);
         modelPreview = null;
+        fieldModelAuthorPreview = null;
+        browserImportSpring = null;
         modelPreviewIdentity = null;
         RestoreDebugToolMenu(modelBrowserMenuReturn);
         modelBrowserMenuReturn = null;
@@ -289,18 +293,23 @@ internal sealed partial class RecreateGame
         try
         {
             string identity = entry.Id + "\0" + variant.Id;
+            if (!modelBrowser.AssetsOpen && (browserImport is not null || browserAssemblyIdentity is not null))
+            {
+                modelPreviewIdentity = null;
+            }
             if (browserExportWork is null && modelPreviewIdentity != identity)
             {
                 modelPreviewIdentity = identity;
                 modelPreview = null;
                 modelPreview = ReadBrowserModel(entry, variant);
                 ResetBrowserAssets(entry, variant);
+                PrepareBrowserFieldPreview(entry, variant);
                 int jointCount = modelPreview.Bones.Count(bone => bone.IsJoint);
                 int meshCount = modelPreview.Meshes.Count;
                 int animationCount = modelPreview.Animations.Count;
                 modelBrowser.SetMessage(() => FormatAuthored("model-browser.preview.summary", "{0} bones · {1} meshes · {2} animations", jointCount, meshCount, animationCount));
             }
-            if (modelPreview is null)
+            if (modelPreview is null && browserImport is null)
             {
                 return;
             }
@@ -314,7 +323,29 @@ internal sealed partial class RecreateGame
             {
                 UpdateBrowserAssemblyPreview();
             }
-            ModelPreviewRenderer.Render(modelPreviewGpu, modelPreview, Math.Max(1, (int)rectangle.Width), Math.Max(1, (int)rectangle.Height), modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, modelBrowser.AssetsOpen && modelPreview.Animations.Count == 0 ? -1 : 0, !modelBrowser.AssetsOpen);
+            int width = Math.Max(1, (int)rectangle.Width);
+            int height = Math.Max(1, (int)rectangle.Height);
+            if (fieldModelAuthorPreview is { } preview && (!modelBrowser.AssetsOpen || browserImport is not null))
+            {
+                if (modelBrowser.FieldActionCount == 0)
+                {
+                    PrepareBrowserFieldPreview(entry, variant);
+                    preview = fieldModelAuthorPreview ?? preview;
+                }
+                int slot = modelBrowser.FieldActionSlot;
+                int frames = preview.Model.Animations[slot].Frames.Count;
+                modelBrowser.SetClipTiming((frames - 1) / preview.FramesPerSecond, 1f / preview.FramesPerSecond);
+                ActorVisual actor = preview.Sample(slot, modelBrowser.PlaybackSeconds * preview.FramesPerSecond, modelBrowser.Loop, modelBrowser.FieldPreviewSpringsEnabled, modelBrowser.PlaybackRevision, modelBrowser.PlaybackElapsed);
+                _ = ModelPreviewRenderer.RenderFieldActor(modelPreviewGpu, preview.Model, modelBrowser.Camera, actor, preview.Bounds, width, height);
+            }
+            else if (modelPreview is { } editable)
+            {
+                ModelPreviewRenderer.Render(modelPreviewGpu, editable, width, height, modelBrowser.Camera, modelBrowser.AssetsOpen ? modelBrowser.PlaybackSeconds : (float)time.TotalSeconds, modelBrowser.AssetsOpen && editable.Animations.Count == 0 ? -1 : 0, !modelBrowser.AssetsOpen);
+            }
+            else
+            {
+                return;
+            }
             modelPreviewRendered = true;
         }
         catch (Exception exception) when (IsModelBrowserError(exception))
@@ -322,6 +353,55 @@ internal sealed partial class RecreateGame
             modelPreviewGpu?.Abort();
             modelBrowser.SetMessage(exception.Message);
         }
+    }
+
+    private void PrepareBrowserFieldPreview(ModelBrowserEntry entry, ModelBrowserVariant variant)
+    {
+        fieldModelAuthorPreview = null;
+        modelBrowser!.SetFieldPreview(0, false);
+        if (!entry.Id.StartsWith("field/", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        FieldModel original = ReadBrowserImportFieldModel(entry.Id);
+        ModelMods providers = BrowserModelProviders(variant.Id);
+        FieldModel model = variant.Id switch
+        {
+            "original" => original,
+            "resolved" => resourceHost!.Apply(entry.Id, original),
+            _ => ModelMods.ApplyResolvedFieldModel(original, modelPreview!, providers.Variants.Any(component => component.ModelId == entry.Id && component.PackageId == variant.Id && component.Bank == "embedded" && component.ClipSlot is null))
+        };
+        SetBrowserFieldPreview(model, entry.Id, slot =>
+        {
+            string? provider = providers.ClipProvider(entry.Id, "embedded", slot, variant.Id is "original" or "resolved" ? null : variant.Id);
+            return DescribeBrowserFieldClip(model, provider);
+        });
+    }
+
+    private string DescribeBrowserFieldClip(FieldModel model, string? provider)
+    {
+        if (provider == ModelMods.DraftPackageId)
+        {
+            return LocalizeAuthored("model.preview.draft-clip", "Selected import");
+        }
+        if (provider is not null)
+        {
+            return provider;
+        }
+        return model.EditableOverride?.ImportTarget?.FieldRestRotation == ModelImportTarget.LocalRotationDelta
+            ? LocalizeAuthored("model.preview.stock-local-motion", "Stock ? joint-local motion")
+            : LocalizeAuthored("model.preview.stock-clip", "Stock");
+    }
+
+    private void SetBrowserFieldPreview(FieldModel model, string target, Func<int, string> clipSource, int slot = 0)
+    {
+        if (model.Faces.Count == 0 || model.Animations.Count == 0 || model.Animations.Any(clip => clip.Frames.Count == 0))
+        {
+            return;
+        }
+        fieldModelAuthorPreview = new(model);
+        modelBrowser!.SetFieldPreview(model.Animations.Count, model.SpringBones.Count != 0, action => FormatAuthored("model.preview.field-action", "{0} / embedded / {1} ? {2}", target, action, clipSource(action)), slot);
     }
 
     private void DrawModelBrowserUi(Rectangle bounds)

@@ -11,7 +11,7 @@ internal sealed partial class ModelBrowserWorkspace
         UiGrid body = Columns([1.05f, 1.45f, 0.96f]);
         UiStack rows = Stack();
         UiGrid tabs = Grid([1, 1]);
-        tabs.Children.Add(Button("model-assets-objects", Text("inspector.ui.modelbrowserelement.assets.drawassets.objects", "Objects"), () => controller.SetAssetTab(false), value: !controller.ClipsTab ? "›" : ""));
+        tabs.Children.Add(Button("model-assets-objects", controller.ImportSelection ? controller.SystemText("model.import.geometry-springs", "Geometry & springs") : Text("inspector.ui.modelbrowserelement.assets.drawassets.objects", "Objects"), () => controller.SetAssetTab(false), value: !controller.ClipsTab ? "›" : ""));
         tabs.Children.Add(Button("model-assets-clips", Text("inspector.ui.modelbrowserelement.assets.drawassets.clips", "Clips"), () => controller.SetAssetTab(true), value: controller.ClipsTab ? "›" : "", column: 1));
         rows.Children.Add(tabs);
         rows.Children.Add(Button("model-asset-search", Text("inspector.ui.modelbrowserelement.assets.drawassets.search.assets", "Search assets (* / ?)"), () => controller.SetSearchFocused(!controller.SearchFocused), value: controller.AssetSearch));
@@ -24,7 +24,7 @@ internal sealed partial class ModelBrowserWorkspace
             int target = index;
             ModelBrowserAssetRow row = assets[index];
             UiGrid asset = Grid([8, 1]);
-            UiElement item = Button($"model-asset-{index}", row.DisplayName, () => controller.SelectAssetRow(target, true), enabled: row.Supported);
+            UiElement item = Button($"model-asset-{index}", row.DisplayName, () => controller.SelectAssetRow(target, true));
             asset.Children.Add(item);
             asset.Children.Add(Button($"model-asset-mark-{index}", controller.SelectedAssets.Contains(row.Id) ? "✓" : "□", () => controller.ToggleAsset(row.Id), enabled: row.Supported, column: 1));
             rows.Children.Add(asset);
@@ -57,6 +57,28 @@ internal sealed partial class ModelBrowserWorkspace
         UiStack controls = Stack();
         controls.Children.Add(Label(controller.SelectionSummary, 17));
         AddScope(controls);
+        AddPlaybackControls(controls);
+        AddCameraControls(controls);
+        AddContext(controls);
+        commandsScroll = Scroll(controls, offset => commandOffset = offset);
+        body.Children.Add(Panel(commandsScroll, column: 2));
+        return body;
+    }
+
+    private void AddPlaybackControls(UiStack controls)
+    {
+        if (controller.FieldActionCount > 0)
+        {
+            controls.Children.Add(Label(controller.FieldActionDescription, 16));
+            UiGrid actions = Grid([1, 1]);
+            actions.Children.Add(Button("model-action-previous", Text("model.preview.previous-action", "Previous action"), () => controller.StepFieldAction(-1), enabled: controller.FieldActionCount > 1));
+            actions.Children.Add(Button("model-action-next", Text("model.preview.next-action", "Next action"), () => controller.StepFieldAction(1), enabled: controller.FieldActionCount > 1, column: 1));
+            controls.Children.Add(actions);
+            if (controller.FieldPreviewHasSprings)
+            {
+                controls.Children.Add(Button("model-preview-springs", controller.FieldPreviewSpringsEnabled ? Text("model.preview.springs-on", "Spring Bones: on") : Text("model.preview.springs-off", "Spring Bones: off"), controller.ToggleFieldPreviewSprings));
+            }
+        }
         if (controller.ClipDuration > 0)
         {
             controls.Children.Add(new PlaybackPosition(controller) { Id = "model-clip-time", Height = Math.Max(20, 32 * controller.TextScale) });
@@ -66,11 +88,6 @@ internal sealed partial class ModelBrowserWorkspace
         controls.Children.Add(Button("model-frame-forward", Text("model.playback.next-frame", "frame >"), () => controller.StepFrame(1)));
         controls.Children.Add(Button("model-toggle-loop", controller.Loop ? Text("inspector.ui.modelbrowserelement.assets.drawassets.loop.on", "Loop: on") : Text("inspector.ui.modelbrowserelement.assets.drawassets.loop.off", "Loop: off"), controller.ToggleLoop));
         controls.Children.Add(Button("model-cycle-speed", Text("debug.models.clip-speed", "Playback speed"), controller.CyclePlaybackSpeed, value: controller.FormatSystemText("model.playback.speed", "{0:0.##}x", controller.PlaybackSpeed)));
-        AddCameraControls(controls);
-        AddContext(controls);
-        commandsScroll = Scroll(controls, offset => commandOffset = offset);
-        body.Children.Add(Panel(commandsScroll, column: 2));
-        return body;
     }
 
     private sealed class PlaybackPosition(ModelBrowserController controller) : UiElement

@@ -292,6 +292,10 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
             AddScope(controls);
             controls.Children.Add(Button("model-previous", Text("inspector.ui.modelbrowserelement.drawviewer.prev", "Prev"), () => controller.StepModel(-1)));
             controls.Children.Add(Button("model-next", Text("inspector.ui.modelbrowserelement.drawviewer.next", "Next"), () => controller.StepModel(1)));
+            if (controller.FieldActionCount > 0)
+            {
+                AddPlaybackControls(controls);
+            }
             AddCameraControls(controls);
         }
         AddContext(controls);
@@ -366,7 +370,7 @@ internal sealed partial class ModelBrowserWorkspace(ModelBrowserController contr
         return string.Join("|", controller.Mode, controller.PreviewExpanded, controller.AssetsOpen, controller.SelectedIndex, controller.CommandIndex,
             controller.CurrentVariant?.DisplayName, controller.Entries.Count, entries, controller.Search, controller.SearchFocused,
             controller.ClipsTab, controller.AssetSearch, controller.AssetIndex, controller.ActiveClip, controller.Playing, controller.Loop,
-            controller.PlaybackSpeed, controller.ClipDuration, controller.PreviewFocused, controller.ImportSelection, controller.AssetsOpen ? controller.SelectionSummary : null,
+            controller.PlaybackSpeed, controller.ClipDuration, controller.FieldActionSlot, controller.FieldActionCount, controller.FieldActionDescription, controller.FieldPreviewHasSprings, controller.FieldPreviewSpringsEnabled, controller.PreviewFocused, controller.ImportSelection, controller.AssetsOpen ? controller.SelectionSummary : null,
             controller.DiscoveryStatus, controller.Message, controller.ScopeDescription, controller.Hints, controller.TextScale, assets);
     }
 

@@ -5,6 +5,8 @@ namespace Memoria.FF8.GameUi;
 public sealed record ModelBrowserAssetRow(string Id, string Name, string Group, bool IsClip, bool Supported = true, string Detail = "", bool DefaultSelected = true)
 {
     public string? RigId { get; init; }
+    public bool RequiresExplicitSelection { get; init; }
+    public bool IsSpring { get; init; }
     public Func<string>? ReadName { get; init; }
     public Func<string>? ReadGroup { get; init; }
     public Func<string>? ReadDetail { get; init; }
@@ -40,6 +42,14 @@ public sealed partial class ModelBrowserController
     public float PlaybackSpeed { get; private set; } = 1;
     public float PlaybackSeconds { get; private set; }
     public float ClipDuration { get; private set; }
+    public int PlaybackRevision { get; private set; }
+    public float PlaybackElapsed { get; private set; }
+    public int FieldActionSlot { get; private set; }
+    public int FieldActionCount { get; private set; }
+    public bool FieldPreviewHasSprings { get; private set; }
+    public bool FieldPreviewSpringsEnabled { get; private set; } = true;
+    private Func<int, string>? describeFieldAction;
+    public string FieldActionDescription => describeFieldAction?.Invoke(FieldActionSlot) ?? "";
     public float ClipFrameSeconds { get; private set; } = 1f / 30;
     public IReadOnlyList<ModelBrowserAssetRow> Assets => assets;
     public IReadOnlySet<string> SelectedAssets => selectedAssets;
@@ -52,7 +62,9 @@ public sealed partial class ModelBrowserController
             return selectedAssets.Count(id => !visible.Contains(id));
         }
     }
-    public string SelectionSummary => FormatSystemText("model.selection.summary", "{0} objects · {1} groups · {2} components · {3} rigs · {4} discovered · {5} hidden", assets.Count(row => !row.IsClip && selectedAssets.Contains(row.Id)), assets.Where(row => row.IsClip && selectedAssets.Contains(row.Id)).Select(row => row.Group).Distinct().Count(), assets.Count(row => row.IsClip && selectedAssets.Contains(row.Id)), assets.Where(row => selectedAssets.Contains(row.Id)).Select(row => row.RigId).Where(rig => rig is not null).Distinct().Count(), assets.Count, HiddenSelectedCount);
+    public string SelectionSummary => ImportSelection
+        ? FormatSystemText("model.import.selected-count", "{0} geometry ? {1} clips ? {2} Spring Bones", assets.Count(row => !row.IsClip && !row.IsSpring && selectedAssets.Contains(row.Id)), assets.Count(row => row.IsClip && selectedAssets.Contains(row.Id)), assets.Count(row => row.IsSpring && selectedAssets.Contains(row.Id)))
+        : FormatSystemText("model.selection.summary", "{0} objects · {1} groups · {2} components · {3} rigs · {4} discovered · {5} hidden", assets.Count(row => !row.IsClip && selectedAssets.Contains(row.Id)), assets.Where(row => row.IsClip && selectedAssets.Contains(row.Id)).Select(row => row.Group).Distinct().Count(), assets.Count(row => row.IsClip && selectedAssets.Contains(row.Id)), assets.Where(row => selectedAssets.Contains(row.Id)).Select(row => row.RigId).Where(rig => rig is not null).Distinct().Count(), assets.Count, HiddenSelectedCount);
 
     public void ResetAssets()
     {
@@ -74,7 +86,7 @@ public sealed partial class ModelBrowserController
             return;
         }
         assets.Add(row);
-        if (row.Supported && row.DefaultSelected && !manuallySelectedAssets)
+        if (row.Supported && row.DefaultSelected && !row.RequiresExplicitSelection && !manuallySelectedAssets)
         {
             selectedAssets.Add(row.Id);
         }
@@ -155,7 +167,7 @@ public sealed partial class ModelBrowserController
 
     public int GroupSelection(string group)
     {
-        ModelBrowserAssetRow[] rows = assets.Where(row => row.Group == group && row.Supported && row.IsClip == ClipsTab).ToArray();
+        ModelBrowserAssetRow[] rows = assets.Where(row => row.Group == group && row.Supported && !row.RequiresExplicitSelection && row.IsClip == ClipsTab).ToArray();
         int count = rows.Count(row => selectedAssets.Contains(row.Id));
         return count == 0 ? 0 : count == rows.Length ? 2 : 1;
     }
@@ -164,7 +176,7 @@ public sealed partial class ModelBrowserController
     {
         bool select = GroupSelection(group) != 2;
         manuallySelectedAssets = true;
-        foreach (ModelBrowserAssetRow row in assets.Where(row => row.Group == group && row.Supported && row.IsClip == ClipsTab))
+        foreach (ModelBrowserAssetRow row in assets.Where(row => row.Group == group && row.Supported && !row.RequiresExplicitSelection && row.IsClip == ClipsTab))
         {
             if (select)
             {
@@ -187,7 +199,7 @@ public sealed partial class ModelBrowserController
         }
         foreach (ModelBrowserAssetRow row in visibleOnly ? VisibleAssets : assets)
         {
-            if (row.Supported)
+            if (row.Supported && !row.RequiresExplicitSelection)
             {
                 selectedAssets.Add(row.Id);
             }
@@ -231,17 +243,62 @@ public sealed partial class ModelBrowserController
         ClipDuration = Math.Max(0, duration);
         ClipFrameSeconds = float.IsFinite(frameSeconds) && frameSeconds > 0 ? frameSeconds : 1f / 30;
     }
-    public void Seek(float seconds) => PlaybackSeconds = Math.Clamp(seconds, 0, ClipDuration);
+    public void Seek(float seconds)
+    {
+        PlaybackSeconds = Math.Clamp(seconds, 0, ClipDuration);
+        PlaybackElapsed = 0;
+        PlaybackRevision++;
+    }
+
     public void StepFrame(int direction)
     {
         Playing = false;
-        Seek(PlaybackSeconds + direction * ClipFrameSeconds);
+        float frame = MathF.Round(PlaybackSeconds / ClipFrameSeconds);
+        float seconds = (frame + direction) * ClipFrameSeconds;
+        if (direction < 0)
+        {
+            Seek(seconds);
+        }
+        else
+        {
+            PlaybackSeconds = Math.Clamp(seconds, 0, ClipDuration);
+            PlaybackElapsed += ClipFrameSeconds;
+        }
     }
+    internal void SetFieldPreview(int actionCount, bool hasSprings, Func<int, string>? describeAction = null, int slot = 0)
+    {
+        FieldActionCount = actionCount;
+        FieldActionSlot = Math.Clamp(slot, 0, Math.Max(0, actionCount - 1));
+        FieldPreviewHasSprings = hasSprings;
+        describeFieldAction = describeAction;
+        Seek(0);
+    }
+
+    public void StepFieldAction(int direction)
+    {
+        if (FieldActionCount > 1)
+        {
+            FieldActionSlot = (FieldActionSlot + direction + FieldActionCount) % FieldActionCount;
+            Seek(0);
+        }
+    }
+
+    public void ToggleFieldPreviewSprings() => FieldPreviewSpringsEnabled = !FieldPreviewSpringsEnabled;
+
     public void AdvancePlayback(float seconds)
     {
-        if (Playing && ClipDuration > 0)
+        if (!Playing)
         {
-            float next = PlaybackSeconds + Math.Max(0, seconds) * PlaybackSpeed;
+            return;
+        }
+        float elapsed = Math.Max(0, seconds) * PlaybackSpeed;
+        if (FieldActionCount > 0)
+        {
+            PlaybackElapsed += elapsed;
+        }
+        if (ClipDuration > 0)
+        {
+            float next = PlaybackSeconds + elapsed;
             PlaybackSeconds = Loop ? next % (ClipDuration + ClipFrameSeconds) : Math.Min(next, ClipDuration);
         }
     }

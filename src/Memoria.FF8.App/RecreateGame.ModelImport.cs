@@ -6,6 +6,10 @@ namespace Memoria.FF8;
 
 internal sealed partial class RecreateGame
 {
+    private const string BrowserSpringComponent = "spring-bones";
+    private readonly Dictionary<string, string> browserImportRestRotation = new(StringComparer.Ordinal);
+    private FieldSpringBoneAsset? browserImportSpring;
+    private string? browserImportSpringTarget;
     private readonly Dictionary<string, EditableModel> browserImportOriginals = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Target, string Bank, bool RetainedMetadata), string> browserImportFingerprints = [];
     private readonly List<Func<string>> browserImportWarnings = [];
@@ -24,44 +28,45 @@ internal sealed partial class RecreateGame
                 throw new InvalidDataException("The GLB must be no larger than 256 MiB.");
             }
             byte[] bytes = File.ReadAllBytes(path);
-            if (ModelExchange.ReadFieldSpringBoneAsset(bytes) is { } springAsset)
+            FieldSpringBoneAsset? springAsset = null;
+            string? springError = null;
+            try
             {
-                string target = springAsset.Destination?.ModelId ?? entry.Id;
-                if (!target.StartsWith("field/", StringComparison.OrdinalIgnoreCase) || !ModelMods.IsModelId(target))
+                springAsset = ModelExchange.ReadFieldSpringBoneAsset(bytes);
+            }
+            catch (Exception exception) when (IsModelBrowserError(exception))
+            {
+                springError = exception.Message;
+            }
+            ModelAssetImportInventory inventory = new([], [], []);
+            string? modelError = null;
+            try
+            {
+                if (springAsset?.HasModelContent != false)
                 {
-                    throw new NotSupportedException("Select a field model to install Spring Bones.");
-                }
-                string description = springAsset.HasModelContent
-                    ? $"Install Spring Bones for {target}? Choose No to continue with mesh and clip import."
-                    : $"Install Spring Bones for {target}?";
-                if (await ModelBrowserDialogs.ConfirmAsync(Window.Handle, description, "Install Spring Bones", localizeText: LocalizeUiText))
-                {
-                    ModelCatalogEntry modelEntry = modelCatalog.GetValueOrDefault(target) ?? CatalogEntryForTarget(target);
-                    FieldModel original = modelBrowserAssets!.LoadCatalogFieldModel(modelEntry);
-                    _ = springAsset.Bind(resourceHost!.ModelMods.Apply(target, original));
-                    await InstallBrowserModelPlanAsync(ModelModInstaller.PlanSpringBones(target, springAsset));
-                    return;
-                }
-                if (!springAsset.HasModelContent)
-                {
-                    return;
+                    inventory = InspectBrowserModelImport(bytes);
+                    if (inventory.Objects.Count == 0)
+                    {
+                        ValidateSingleUnidentifiedModelMapping(bytes);
+                        if (await ModelBrowserDialogs.ConfirmAsync(Window.Handle, FormatAuthored("model.import.map-identity", "The GLB has no preserved logical model identity. Explicitly map its single model and clip slots to {0}?", entry.Id), LocalizeAuthored("model.import.map-target", "Map GLB target"), LocalizeAuthored("model.import.use-target-question", "Use this target?"), LocalizeUiText))
+                        {
+                            EditableModel original = ReadBrowserModel(entry, variant);
+                            ModelExchangeImportResult mapped = ModelExchange.ImportGlb(bytes, original, allowBoneCountChange: true);
+                            EditableModel model = mapped.Model;
+                            ModelAssetObject item = new(entry.Id, "mapped", "", entry.Id, model with { Animations = [] }, model.Meshes.Count != 0);
+                            ModelAssetClip[] clips = model.Animations.Select((animation, index) => new ModelAssetClip(ModelAssetDiscoveryBindings.ClipTarget(entry.Id, "embedded", index), entry.Id, entry.Id, "mapped/" + index, "mapped", "", animation, animation.Channels.Select(channel => channel.Times.Length).DefaultIfEmpty(1).Max(), 1f / original.NativeFramesPerSecond)).ToArray();
+                            inventory = new([item], clips, mapped.Warnings) { Edition = resourceHost!.Resources.Source.Edition.ToString() };
+                        }
+                        else if (springAsset is null && springError is null)
+                        {
+                            return;
+                        }
+                    }
                 }
             }
-            ModelAssetImportInventory inventory = InspectBrowserModelImport(bytes);
-            string edition = resourceHost!.Resources.Source.Edition.ToString();
-            if (inventory.Objects.Count == 0)
+            catch (Exception exception) when (IsModelBrowserError(exception))
             {
-                ValidateSingleUnidentifiedModelMapping(bytes);
-                if (!await ModelBrowserDialogs.ConfirmAsync(Window.Handle, FormatAuthored("model.import.map-identity", "The GLB has no preserved logical model identity. Explicitly map its single model and clip slots to {0}?", entry.Id), LocalizeAuthored("model.import.map-target", "Map GLB target"), LocalizeAuthored("model.import.use-target-question", "Use this target?"), LocalizeUiText))
-                {
-                    return;
-                }
-                EditableModel original = ReadBrowserModel(entry, variant);
-                ModelExchangeImportResult legacy = ModelExchange.ImportGlb(bytes, original);
-                EditableModel model = legacy.Model;
-                ModelAssetObject item = new(entry.Id, "mapped", "", entry.Id, model);
-                ModelAssetClip[] clips = model.Animations.Select((animation, index) => new ModelAssetClip(ModelAssetDiscoveryBindings.ClipTarget(entry.Id, "embedded", index), entry.Id, entry.Id, "mapped/" + index, "mapped", "", animation, animation.Channels.Select(channel => channel.Times.Length).DefaultIfEmpty(1).Max(), 1f / original.NativeFramesPerSecond)).ToArray();
-                inventory = new([item], clips, legacy.Warnings) { Edition = edition };
+                modelError = exception.Message;
             }
             browserAssetReader?.Dispose();
             browserAssetReader = null;
@@ -69,15 +74,49 @@ internal sealed partial class RecreateGame
             browserImportOriginals.Clear();
             browserImportFingerprints.Clear();
             browserImportWarnings.Clear();
+            browserImportRestRotation.Clear();
             browserImportWarnings.AddRange(inventory.Warnings.Select(warning => (Func<string>)(() => warning)));
             browserImport = inventory;
             modelPreviewIdentity = entry.Id + "\0" + variant.Id;
-            modelPreview = ReadBrowserModel(entry, variant);
+            try
+            {
+                modelPreview = ReadBrowserModel(entry, variant);
+            }
+            catch (Exception exception) when (IsModelBrowserError(exception))
+            {
+                modelPreview = null;
+            }
             browserAssemblyIdentity = null;
-            modelBrowser!.ResetAssets();
+            fieldModelAuthorPreview = null;
+            modelBrowser!.SetFieldPreview(0, false);
+            modelBrowser.ResetAssets();
+            modelBrowser.SetAssetTab(false);
+            browserImportSpring = springAsset;
+            string[] declaredTargets = inventory.Objects.Select(item => item.Target).Distinct(StringComparer.Ordinal).ToArray();
+            browserImportSpringTarget = springAsset?.Destination?.ModelId ?? (declaredTargets.Length == 1 ? declaredTargets[0] : entry.Id);
+            if (springAsset is { Destination: null } && declaredTargets.Length > 1)
+            {
+                springError = LocalizeAuthored("model.import.spring-ambiguous", "This assembly has several model targets. Export one rig or supply an exact spring destination.");
+            }
+            if (!inventory.Objects.Any(item => item.GeometrySelected))
+            {
+                AddUnavailableImportRow("missing-geometry", false, "model.import.geometry", "Geometry", modelError);
+            }
+            if (inventory.Clips.Count == 0)
+            {
+                AddUnavailableImportRow("missing-clips", true, "model.import.clips", "Clips", modelError);
+            }
             foreach (ModelAssetObject item in inventory.Objects.Where(item => item.GeometrySelected))
             {
                 AddImportRow("object:" + item.Target, item.Model.Name, item.AlternativeGroup ?? "Objects", false, item.Target, "embedded", item.Model, fingerprint: item.Fingerprint, readGroup: () => item.AlternativeGroup ?? LocalizeAuthored("model.group.objects", "Objects"));
+            }
+            if (springAsset is not null || springError is not null)
+            {
+                AddSpringImportRow(browserImportSpringTarget, springAsset, springError);
+            }
+            else if (entry.Id.StartsWith("field/", StringComparison.Ordinal))
+            {
+                AddUnavailableImportRow(BrowserSpringComponent, false, "model.import.spring-bones", "Spring Bones", null);
             }
             foreach (ModelAssetClip clip in inventory.Clips)
             {
@@ -89,7 +128,7 @@ internal sealed partial class RecreateGame
             {
                 modelBrowser.AddAsset(new("unmapped:" + warning, "Needs mapping", "Unresolved content", false, false, warning, false) { ReadName = () => LocalizeAuthored("model.import.needs-mapping", "Needs mapping"), ReadGroup = () => LocalizeAuthored("model.import.unresolved-content", "Unresolved content") });
             }
-            modelBrowser.SetDiscoveryStatus(() => LocalizeAuthored("model-browser.import.inventory", "Import inventory: actual surviving objects and channels"));
+            modelBrowser.SetDiscoveryStatus(() => LocalizeAuthored("model-browser.import.inventory", "Review geometry, clips, and Spring Bones before installing"));
             modelBrowser.OpenAssetPanel(CompleteBrowserImport, importing: true);
             modelBrowser.SetHints(() => LocalizeAuthored("model-browser.import.hints", "LMB / MMB: orbit / Shift-drag: pan / RMB: roll + zoom / Wheel: zoom\nTab: preview / list / Space: checkbox / Unchecked leaves unchanged / Back: cancel"));
         }
@@ -102,6 +141,55 @@ internal sealed partial class RecreateGame
             keyboard.SuppressHeldNameInput();
             modelBrowserDialogInputDrain = true;
         }
+    }
+
+    private void AddSpringImportRow(string target, FieldSpringBoneAsset? asset, string? error)
+    {
+        if (error is null)
+        {
+            try
+            {
+                if (!target.StartsWith("field/", StringComparison.OrdinalIgnoreCase) || !ModelMods.IsModelId(target))
+                {
+                    throw new NotSupportedException("Select an exact field model entry for Spring Bones.");
+                }
+                FieldModel original = ReadBrowserImportFieldModel(target);
+                if (asset!.Bind(resourceHost!.ModelMods.Apply(target, original)).Count == 0)
+                {
+                    throw new NotSupportedException("Add a spring chain with at least one simulated joint and a descendant endpoint.");
+                }
+            }
+            catch (Exception exception) when (IsModelBrowserError(exception))
+            {
+                error = exception.Message;
+            }
+        }
+        modelBrowser!.AddAsset(new(BrowserSpringComponent, "Spring Bones", "Spring Bones", false, error is null, error ?? "", error is null)
+        {
+            RigId = target,
+            IsSpring = true,
+            ReadName = () => LocalizeAuthored("model.import.spring-bones", "Spring Bones"),
+            ReadGroup = () => LocalizeAuthored("model.import.spring-bones", "Spring Bones"),
+            ReadDetail = () => error is null
+                ? FormatAuthored("model.import.spring-scope", "{0} ? This field entry only", target)
+                : FormatAuthored("model.import.unsupported", "Unsupported: {0} ? {1}", target, error)
+        });
+    }
+
+    private void AddUnavailableImportRow(string id, bool clip, string key, string name, string? error)
+    {
+        modelBrowser!.AddAsset(new(id, name, name, clip, false, error ?? "", false)
+        {
+            ReadName = () => LocalizeAuthored(key, name),
+            ReadGroup = () => LocalizeAuthored(key, name),
+            ReadDetail = () => error ?? LocalizeAuthored("model.import.component-absent", "This file has no mapped component of this type.")
+        });
+    }
+
+    private FieldModel ReadBrowserImportFieldModel(string target)
+    {
+        ModelCatalogEntry entry = modelCatalog.GetValueOrDefault(target) ?? CatalogEntryForTarget(target);
+        return modelBrowserAssets!.LoadCatalogFieldModel(entry);
     }
 
     internal static ModelAssetImportInventory InspectBrowserModelImport(ReadOnlySpan<byte> bytes)
@@ -140,16 +228,19 @@ internal sealed partial class RecreateGame
         string status = "Matched: " + target + (clip ? $" / {bank} / {slot}" : " / geometry");
         Func<string> readStatus = () => FormatAuthored("model.import.matched", "Matched: {0}{1}", target, clip ? $" / {bank} / {slot}" : LocalizeAuthored("model.import.geometry-suffix", " / geometry"));
         bool supported = true;
+        bool explicitGeometry = false;
+        bool dependentClip = false;
         try
         {
-            EditableModel original = ReadImportOriginal(target, bank);
+            EditableModel? stock = target.StartsWith("field/", StringComparison.Ordinal) ? ModelExchange.FromField(ReadBrowserImportFieldModel(target)) : null;
+            EditableModel original = !clip && stock is not null ? stock : ReadImportOriginal(target, bank);
             int before = original.Bones.Count(bone => bone.IsJoint);
             int after = imported.Bones.Count(bone => bone.IsJoint);
             if (before != after)
             {
                 browserImportWarnings.Add(() => FormatAuthored("model.import.joint-count-changed", "{0}: native joint count changed from {1} to {2}.", target, before, after));
             }
-            _ = ModelMods.Preview(original, new(target, imported, !clip, clip && animation is not null ? [new(bank, slot, animation)] : []));
+            _ = ModelMods.Preview(original, new(target, imported, !clip, clip && animation is not null ? [new(bank, slot, animation)] : []), stock);
             if (fingerprint.Length != 0 && !ReadImportSourceFingerprint(target, bank, original, fingerprint).Equals(fingerprint, StringComparison.OrdinalIgnoreCase))
             {
                 browserImportWarnings.Add(() => FormatAuthored("model.import.source-revision", "{0} / {1}: source revision differs from the exported provider; retained target content is resolved from the current mod stack.", target, bank));
@@ -168,10 +259,49 @@ internal sealed partial class RecreateGame
         catch (Exception exception) when (IsModelBrowserError(exception))
         {
             supported = false;
-            status = "Unsupported: " + target + " · " + exception.Message;
-            readStatus = () => FormatAuthored("model.import.unsupported", "Unsupported: {0} · {1}", target, exception.Message);
+            status = "Unsupported: " + target + " ? " + exception.Message;
+            readStatus = () => FormatAuthored("model.import.unsupported", "Unsupported: {0} ? {1}", target, exception.Message);
+            if (target.StartsWith("field/", StringComparison.Ordinal) && TryReviewEditedFieldRig(target, bank, imported, clip, slot, animation))
+            {
+                supported = true;
+                explicitGeometry = !clip;
+                dependentClip = clip;
+                readStatus = () => clip
+                    ? FormatAuthored("model.import.clip-edited-rig", "{0} / {1} / {2} ? Select the edited geometry to use this clip. {3}", target, bank, slot, exception.Message)
+                    : FormatAuthored("model.import.edited-rig-review", "{0} ? Select to keep these rest rotations and apply stock joint-local motion to slots without a replacement. {1}", target, exception.Message);
+            }
         }
-        modelBrowser!.AddAsset(new(id, name, group, clip, supported, status + " · Scope: all consumers of this exact target slot · Retained target rig is required", supported) { RigId = target, ReadGroup = readGroup, ReadDetail = () => FormatAuthored("model.import.target-scope", "{0} · Scope: all consumers of this exact target slot · Retained target rig is required", readStatus()) });
+        modelBrowser!.AddAsset(new(id, name, group, clip, supported, status, supported && !explicitGeometry && !dependentClip)
+        {
+            RigId = target,
+            ReadName = explicitGeometry ? () => FormatAuthored("model.import.edited-geometry", "{0} ? Edited rest rotations", name) : null,
+            ReadGroup = readGroup,
+            RequiresExplicitSelection = explicitGeometry || dependentClip,
+            ReadDetail = () => FormatAuthored("model.import.target-scope", "{0} ? Scope: all consumers of this exact target", readStatus())
+        });
+    }
+
+    private bool TryReviewEditedFieldRig(string target, string bank, EditableModel imported, bool clip, int slot, EditableAnimation? animation)
+    {
+        if (bank != "embedded" || browserImport?.Objects.SingleOrDefault(item => item.Target == target && item.GeometrySelected) is not { } geometry)
+        {
+            return false;
+        }
+        try
+        {
+            EditableModel stock = ModelExchange.FromField(ReadBrowserImportFieldModel(target));
+            ModelModClipReplacement[] clips = clip && animation is not null ? [new(bank, slot, animation) { AuthoredBones = imported.Bones }] : [];
+            _ = ModelMods.Preview(stock, new(target, geometry.Model, true, clips) { FieldRestRotation = ModelImportTarget.LocalRotationDelta });
+            if (!clip)
+            {
+                browserImportRestRotation[target] = ModelImportTarget.LocalRotationDelta;
+            }
+            return !clip || browserImportRestRotation.ContainsKey(target);
+        }
+        catch (Exception exception) when (IsModelBrowserError(exception))
+        {
+            return false;
+        }
     }
 
     private string ReadImportSourceFingerprint(string target, string bank, EditableModel original, string fingerprint)
@@ -277,29 +407,35 @@ internal sealed partial class RecreateGame
                 continue;
             }
             bool geometry = modelBrowser!.SelectedAssets.Contains("object:" + item.Target);
-            ModelAssetClip[] chosen = inventory.Clips.Where(clip => clip.ModelTarget == item.Target && (preview || modelBrowser.SelectedAssets.Contains(clip.Target)) && (!preview || activeGroup is null || clip.GroupId == activeGroup)).ToArray();
-            if (!preview && !geometry && chosen.Length == 0)
+            ModelAssetClip[] chosen = inventory.Clips.Where(clip => clip.ModelTarget == item.Target && (modelBrowser.SelectedAssets.Contains(clip.Target) || preview && modelBrowser.Assets.Any(row => row.Id == clip.Target && row.Supported)) && (!preview || activeGroup is null || clip.GroupId == activeGroup)).ToArray();
+            if (!geometry && chosen.Length == 0)
             {
                 continue;
             }
-            if (preview && !geometry && chosen.Length == 0 && !modelBrowser.Assets.Any(row => row.Supported && (row.Id == "object:" + item.Target || inventory.Clips.Any(clip => clip.ModelTarget == item.Target && clip.Target == row.Id))))
+            if (!preview)
             {
+                objects.Add(item with { GeometrySelected = geometry });
+                clips.AddRange(chosen);
                 continue;
             }
             EditableModel original = ReadImportOriginal(item.Target, "embedded");
-            EditableModel model = preview ? ModelMods.Preview(original, new(item.Target, item.Model, geometry, []) { PreserveNativeParts = PreservedImportParts(inventory.Objects, item) }) : item.Model;
-            objects.Add(item with { Model = model, GeometrySelected = preview ? model.Meshes.Count != 0 : geometry });
+            string? policy = geometry ? browserImportRestRotation.GetValueOrDefault(item.Target) : null;
+            if (policy is not null)
+            {
+                original = ModelExchange.FromField(ReadBrowserImportFieldModel(item.Target));
+            }
+            EditableModel model = geometry ? ModelMods.Preview(original, new(item.Target, item.Model, true, []) { FieldRestRotation = policy, PreserveNativeParts = PreservedImportParts(inventory.Objects, item) }) : original;
+            objects.Add(item with { Model = model, GeometrySelected = model.Meshes.Count != 0 });
             foreach (ModelAssetClip clip in chosen)
             {
-                if (!preview)
-                {
-                    clips.Add(clip);
-                    continue;
-                }
                 ParseClipAddress(clip.Target, out _, out string bank, out int slot);
                 EditableModel current = ReadImportOriginal(item.Target, bank);
                 bool selected = modelBrowser.SelectedAssets.Contains(clip.Target);
-                EditableModel aligned = selected ? ModelMods.Preview(current, new(item.Target, item.Model, false, [new(bank, slot, clip.Animation)])) : current;
+                EditableModel aligned = selected
+                    ? policy is not null
+                        ? ModelMods.Preview(original, new(item.Target, item.Model, true, [new(bank, slot, clip.Animation)]) { FieldRestRotation = policy })
+                        : ModelMods.Preview(current, new(item.Target, item.Model, false, [new(bank, slot, clip.Animation)]))
+                    : current;
                 clips.Add(clip with { Animation = aligned.Animations[slot], SecondsPerFrame = 1f / current.NativeFramesPerSecond, NativeFrameCount = (int)MathF.Round(aligned.Animations[slot].Duration * current.NativeFramesPerSecond) + 1 });
             }
         }
@@ -316,41 +452,18 @@ internal sealed partial class RecreateGame
         try
         {
             ModelAssetSelection selection = BrowserImportSelection(preview: false);
-            List<ModelModReplacement> replacements = [];
             List<string> warnings = [.. browserImportWarnings.Select(read => read())];
-            foreach (ModelAssetObject item in selection.Objects)
+            var (replacements, springs) = PrepareBrowserImport(selection, warnings);
+            if (replacements.Count == 0 && springs.Count == 0)
             {
-                ModelAssetClip[] clips = selection.Clips.Where(clip => clip.ModelTarget == item.Target).ToArray();
-                if (!item.GeometrySelected && clips.Length == 0)
-                {
-                    continue;
-                }
-                ModelModClipReplacement[] selectedClips = clips.Select(clip =>
-                {
-                    ParseClipAddress(clip.Target, out _, out string bank, out int slot);
-                    EditableModel original = ReadImportOriginal(item.Target, bank);
-                    if (MathF.Abs(original.Animations[slot].Duration - clip.Animation.Duration) > 0.0001f)
-                    {
-                        warnings.Add(FormatAuthored("model.import.duration-warning", "{0}: clip duration changed; game scripts may rely on native frame positions.", clip.Target));
-                    }
-                    return new ModelModClipReplacement(bank, slot, clip.Animation);
-                }).ToArray();
-                ModelModReplacement incoming = new(item.Target, item.Model, item.GeometrySelected, selectedClips) { PreserveNativeParts = PreservedImportParts(selection.Objects, item) };
-                EditableModel normalized = ModelMods.Preview(ReadImportOriginal(item.Target, "embedded"), incoming with { Clips = [] });
-                List<ModelModClipReplacement> normalizedClips = [];
-                foreach (string bank in selectedClips.Select(clip => clip.Bank).Distinct())
-                {
-                    ModelModClipReplacement[] components = selectedClips.Where(clip => clip.Bank == bank).ToArray();
-                    EditableModel aligned = ModelMods.Preview(ReadImportOriginal(item.Target, bank), incoming with { ReplaceGeometry = false, Clips = components });
-                    normalizedClips.AddRange(components.Select(clip => clip with { Animation = aligned.Animations[clip.Slot] }));
-                }
-                replacements.Add(new(item.Target, normalized, item.GeometrySelected, normalizedClips) { PreserveNativeParts = incoming.PreserveNativeParts });
+                throw new InvalidDataException(LocalizeAuthored("model.import.selection-required", "Select at least one available component."));
             }
-            if (replacements.Count == 0)
+            ModelModInstallPlan plan = ModelModInstaller.Plan(replacements, springs);
+            ModelMods candidate = resourceHost!.ModelMods.WithDraft(plan);
+            foreach (string target in replacements.Select(item => item.ModelId).Concat(springs.Select(item => item.ModelId)).Distinct(StringComparer.Ordinal).Where(target => target.StartsWith("field/", StringComparison.Ordinal)))
             {
-                throw new InvalidDataException(LocalizeAuthored("model.import.selection-required", "Select at least one matched object or clip component."));
+                _ = ResolveBrowserDraftField(target, candidate, springs);
             }
-            ModelModInstallPlan plan = ModelModInstaller.Plan(replacements);
             if (warnings.Count != 0 && !await ModelBrowserDialogs.ConfirmAsync(Window.Handle, string.Join("\n", warnings.Distinct()), localizeText: LocalizeUiText))
             {
                 return;
@@ -368,6 +481,93 @@ internal sealed partial class RecreateGame
         }
     }
 
+    private (IReadOnlyList<ModelModReplacement> Replacements, IReadOnlyList<ModelModSpringReplacement> Springs) PrepareBrowserImport(ModelAssetSelection selection, List<string> warnings)
+    {
+        List<ModelModReplacement> replacements = [];
+        foreach (ModelAssetObject item in selection.Objects)
+        {
+            ModelAssetClip[] clips = selection.Clips.Where(clip => clip.ModelTarget == item.Target).ToArray();
+            if (!item.GeometrySelected && clips.Length == 0)
+            {
+                continue;
+            }
+            ModelModClipReplacement[] selectedClips = clips.Select(clip =>
+            {
+                ParseClipAddress(clip.Target, out _, out string bank, out int slot);
+                EditableModel original = ReadImportOriginal(item.Target, bank);
+                if (MathF.Abs(original.Animations[slot].Duration - clip.Animation.Duration) > 0.0001f)
+                {
+                    warnings.Add(FormatAuthored("model.import.duration-warning", "{0}: clip duration changed; game scripts may rely on native frame positions.", clip.Target));
+                }
+                return new ModelModClipReplacement(bank, slot, clip.Animation);
+            }).ToArray();
+            string? policy = item.GeometrySelected ? browserImportRestRotation.GetValueOrDefault(item.Target) : null;
+            ModelModReplacement incoming = new(item.Target, item.Model, item.GeometrySelected, selectedClips) { FieldRestRotation = policy, PreserveNativeParts = PreservedImportParts(selection.Objects, item) };
+            EditableModel? stock = item.Target.StartsWith("field/", StringComparison.Ordinal) ? ModelExchange.FromField(ReadBrowserImportFieldModel(item.Target)) : null;
+            EditableModel originalGeometry = stock ?? ReadImportOriginal(item.Target, "embedded");
+            EditableModel normalized;
+            List<ModelModClipReplacement> normalizedClips = [];
+            if (policy is not null)
+            {
+                normalized = ModelMods.Preview(originalGeometry, incoming);
+                normalizedClips.AddRange(selectedClips.Select(clip => clip with { Animation = normalized.Animations[clip.Slot], AuthoredBones = originalGeometry.Bones }));
+            }
+            else
+            {
+                normalized = item.GeometrySelected ? ModelMods.Preview(originalGeometry, incoming with { Clips = [] }) : originalGeometry;
+                foreach (string bank in selectedClips.Select(clip => clip.Bank).Distinct())
+                {
+                    ModelModClipReplacement[] components = selectedClips.Where(clip => clip.Bank == bank).ToArray();
+                    EditableModel originalBank = ReadImportOriginal(item.Target, bank);
+                    EditableModel aligned = ModelMods.Preview(originalBank, incoming with { ReplaceGeometry = false, Clips = components }, stock);
+                    normalizedClips.AddRange(components.Select(clip => clip with { Animation = aligned.Animations[clip.Slot], AuthoredBones = stock?.Bones ?? originalBank.Bones }));
+                }
+            }
+            replacements.Add(new(item.Target, normalized, item.GeometrySelected, normalizedClips) { FieldRestRotation = policy, PreserveNativeParts = incoming.PreserveNativeParts });
+        }
+        List<ModelModSpringReplacement> springs = [];
+        if (modelBrowser!.SelectedAssets.Contains(BrowserSpringComponent))
+        {
+            string target = browserImportSpringTarget!;
+            springs.Add(new(target, browserImportSpring!));
+        }
+        return (replacements, springs);
+    }
+
+    private FieldModel ResolveBrowserDraftField(string target, ModelMods candidate, IReadOnlyList<ModelModSpringReplacement> springs)
+    {
+        FieldModel original = ReadBrowserImportFieldModel(target);
+        FieldModel selected = candidate.Apply(target, original);
+        FieldSpringBoneAsset? spring = springs.SingleOrDefault(item => item.ModelId == target)?.Asset;
+        return spring is null
+            ? resourceHost!.ApplySpringPreview(target, original, selected)
+            : selected with { SpringBones = spring.Bind(selected) };
+    }
+
+    private bool UpdateBrowserDraftFieldPreview()
+    {
+        string? activeClip = modelBrowser!.ActiveClip;
+        string? activeObject = modelBrowser.ActiveObject;
+        ModelAssetClip? clip = browserImport!.Clips.FirstOrDefault(item => item.Target == activeClip);
+        string? target = modelBrowser.ClipsTab ? clip?.ModelTarget : browserImport.Objects.FirstOrDefault(item => "object:" + item.Target == activeObject)?.Target;
+        target ??= browserImportSpringTarget;
+        if (target is null || !target.StartsWith("field/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        ModelAssetSelection selection = BrowserImportSelection(preview: false);
+        var (replacements, springs) = PrepareBrowserImport(new(selection.Objects.Where(item => item.Target == target).ToArray(), selection.Clips.Where(item => item.ModelTarget == target).ToArray()), []);
+        ModelMods candidate = resourceHost!.ModelMods.WithDraft(ModelModInstaller.Plan(replacements, springs));
+        FieldModel selected = ResolveBrowserDraftField(target, candidate, springs);
+        int slot = modelBrowser.FieldActionSlot;
+        if (modelBrowser.ClipsTab && clip?.ModelTarget == target)
+        {
+            ParseClipAddress(clip.Target, out _, out _, out slot);
+        }
+        SetBrowserFieldPreview(selected, target, action => DescribeBrowserFieldClip(selected, candidate.ClipProvider(target, "embedded", action)), slot);
+        return fieldModelAuthorPreview is not null;
+    }
+
     private async Task InstallBrowserModelPlanAsync(ModelModInstallPlan plan)
     {
         string root = Path.Combine(resourceHost!.Mods.PrimaryModsDirectory, "Memoria");
@@ -378,7 +578,7 @@ internal sealed partial class RecreateGame
         }
         IReadOnlyList<string> conflicts = plan.GetConflicts(root, destination);
         string package = Path.GetFileName(destination);
-        string review = FormatAuthored("model.import.write-summary", "Write {0} selected model and animation files to {1}.", plan.Files.Count, package);
+        string review = FormatAuthored("model.import.write-summary", "Write {0} selected component files to {1}.", plan.Files.Count, package);
         if (conflicts.Count != 0)
         {
             review += "\n" + FormatAuthored("model.import.overwrite-count", "{0} selected files will replace existing files in this package.", conflicts.Count);

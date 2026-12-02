@@ -22,7 +22,7 @@ In the viewer:
 | Confirm or Commands | Open the command menu. |
 | Cancel | Close commands, return to the catalog, then return to Debug Room. |
 
-On-screen hints follow the current keyboard/controller bindings. Preview animation loops independently of gameplay; opening the browser pauses game simulation.
+On-screen hints follow the current keyboard/controller bindings. Opening the browser pauses game simulation. In a field-model preview, **Previous action** and **Next action** select an existing embedded slot. The action label shows its exact field entry, bank, slot and clip provider. Play it, step by native frames, or scrub the timeline. **Spring Bones** toggles the simulation for comparison when the effective rig has springs. The **Resolved** variant uses the same active mesh, clip and springs as the field renderer. **Original** uses stock resources. A package variant shows that package's model and clip components before activation.
 
 To choose a starting variant, select it in the viewer and open **Commands → Set … as default**. The preference applies across models and game restarts. Cycling **Variant** only changes the preview. If the default package has no replacement for the selected model, the browser starts that model on **Resolved**. To restore the initial behavior, select **Original** and choose **Set Original as default**.
 
@@ -42,11 +42,13 @@ To create entirely new motion, author new keys in an exported slot's action or r
 
 ## Import as a mod
 
-**Import from Blender (as mod)** accepts a self-contained GLB up to 256 MiB from any folder. It inventories actual surviving geometry and animation channels before offering a destination. Matched targets can be checked independently; unchecked means leave unchanged. Missing metadata never recreates deleted content. A single-object GLB without preserved identities requires explicit confirmation of the selected catalog target. Unidentified multi-object or multi-rig files require restored identities before import; this workflow does not merge them into one replacement. Unresolved items remain disabled with an explanation. Source revision and duration changes produce warnings. Classic and Remastered exports can be imported into either edition; the importer validates the selected model rig and clip contracts instead of blocking by the source edition. Native joint-count changes are reported; impossible rig mappings and unsupported native deformations remain blocked. Canceling the selection or a dialog leaves model files unchanged.
+**Import from Blender (as mod)** accepts a self-contained binary GLB or VRM up to 256 MiB. The review shows geometry and springs on one tab and clips on the other. Each component has a separate checkbox, target and compatibility detail. Select a row to read why it is unavailable. The rig checks report the original FF8 joint IDs and the local transform or parent that failed. For example, you can select only Spring Bones when geometry is incompatible.
+
+A single model without a preserved identity requires explicit destination mapping. Multiple objects or rigs require preserved identities. Classic and Remastered files can cross editions when their target rig, slots and timing agree. Missing or unchecked components keep their current provider. The installer validates the selected components together and stages them as one write. Canceling the review or any dialog leaves the package files as they were.
 
 The package folder picker creates the default `Mods/Memoria` directory if needed and opens there. You can navigate freely and choose or create any package folder, including an external or nested folder. To use a package saved elsewhere, place it directly inside a discovered mod root such as `Mods/Memoria`. Existing replacements require overwrite confirmation. All dialogs use the current monitor's DPI context.
 
-Selected geometry and clip slots are normalized into independent native mod outputs with embedded destination metadata. These paths also preserve compatibility with older Memoria versions, for example:
+Geometry, clip slots and Spring Bones are written as independent payloads in the selected package. Unchanged-rig geometry and clip outputs retain version 1 destination metadata. Example addresses follow.
 
 ```text
 Mods/Memoria/<Package>/models/battle/<original-filename>.geometry.glb
@@ -54,6 +56,7 @@ Mods/Memoria/<Package>/models/battle/<original-filename>.clips/embedded/<slot>.g
 Mods/Memoria/<Package>/models/battle/<original-filename>.clips/<external-bank>/<slot>.glb
 Mods/Memoria/<Package>/models/field/<field-name>/<entry>.geometry.glb
 Mods/Memoria/<Package>/models/field/<field-name>/<entry>.clips/embedded/<slot>.glb
+Mods/Memoria/<Package>/models/field/<field-name>/<entry>.springs.glb
 ```
 
 Each mod is a package folder directly below `Mods/Memoria`, with `mod.ini` and its `models` directory **beside each other**. Do not place `mod.ini` inside `models`: that would make the discovered addresses `field/...` instead of `models/field/...` in older versions.
@@ -78,17 +81,33 @@ For an animation-only replacement of slot 3:
 
 When editing GLB JSON directly, store that JSON **as a string** in `asset.extras.memoria_import` or a node's `extras.memoria_import`. Exports write both copies for editor compatibility. If both survive, update both to the same destination or remove one; conflicting destinations are rejected. Preserve the rest of the GLB and its binary chunk. The linked `memoria_ff8` manifest follows the [linked GLB schema](../developers/model-linked-glb.md); use it for multiple objects or clips instead of attaching a single-model destination to an assembly.
 
-World targets use `models/world/<shape-id>` or `models/world/static/<shape-id>` with the same suffixes. Legacy full-model `<target>.glb` replacements remain supported. Geometry-only replacements retain the target rig and clips; per-slot replacements retain all other clips. Changing rigs, adding gameplay slots, cross-character retargeting and action/script export are outside this selection workflow. Battle stages can be exported, but stage replacement is blocked until its native stage geometry binding is supported.
+World targets use `models/world/<shape-id>` or `models/world/static/<shape-id>` with the same suffixes. Legacy full-model `<target>.glb` replacements remain supported. Geometry uses the stock rig by default. Per-slot replacements retain the other slots. The field-specific rest rotation policy below covers compatible rotation edits on the same rig. New gameplay slots, cross-character retargeting and action/script export are outside this selection workflow. Battle stages can be exported, but stage replacement is blocked until its native stage geometry binding is supported.
 
 Installation stages and validates all selected files, shows conflicts and rolls back touched files on failure. Unselected assets, unrelated files and package enable/priority settings are retained. Original game archives are never rewritten. A field occurrence's clip affects that exact entry, including every actor using that entry; it does not replace identical clips in other fields.
+
+## Edit field rest rotations
+
+Export the exact field occurrence and its native actions. Keep every joint's exported `FF8_bone_index` or unambiguous original name, its native parent, and its local rest translation and scale. The translation and scale distance tolerances are each `0.001`; equivalent quaternion signs are accepted and the rotation comparison uses `1 - abs(dot(q1, q2)) <= 0.00001`. Use a complete mesh and skin export with the intended inverse bind matrices. Apply transforms on intermediary exporter helpers before import. Adding joints, removing joints, changing hierarchy, and changing native attachments fall outside this contract.
+
+Geometry with changed rest rotations starts unchecked. Selecting it explicitly in the review keeps those rotations and enables **joint-local stock motion** for slots with no replacement. Give a replacement clip its exact native slot identity when authoring another motion. A supplied clip wins its slot and its absolute local keys play on the edited rig. Missing channels use the edited local rest values. Global package priority still resolves each slot independently.
+
+For a manually authored geometry payload, use this version 2 import destination on the geometry GLB.
+
+```json
+{"Version":2,"ModelId":"field/bghoke_2/1","Mode":"geometry","Bank":"embedded","ClipSlot":null,"FieldRestRotation":"local-delta"}
+```
+
+Set `FieldRestRotation` to `replacement-clips` when you intend to supply every existing embedded slot through the active mod stack. The engine rejects this policy if any required slot is missing. Both policies are stored in the geometry payload and revalidated when the package reloads. Supply separate clips with the version 1 per-slot format. A winning edited-rig policy requires separate components instead of a lower-priority legacy whole-model replacement. Full package resolution selects the active geometry and the winning clip sources before applying stock motion to uncovered slots. Test the same resolved action before and after reload.
+
+Native field exports write absolute local rotation samples. For System.Numerics row-vector matrices, the engine evaluates `Rsample * inverse(RstockRest) * ReditedRest`. The joint-local delta therefore precedes the edited rest orientation in a point transform. With Hamilton quaternion multiplication the order is `QeditedRest * inverse(QstockRest) * Qsample`. A neutral stock pose maps to the edited rest pose. An identity edit retains the stock motion. Root translations remain in the native track.
 
 ## Spring bones for field models
 
 A Memoria package can apply spring motion to a field rig using the [VRMC_springBone 1.0 glTF extension](https://github.com/vrm-c/vrm-specification/tree/master/specification/VRMC_springBone-1.0). The engine uses the configured joint chain, stiffness, drag, gravity, optional center and sphere or capsule colliders. Each actor has its own spring state. The field updates that state on committed callbacks and interpolates it at higher presentation rates.
 
-To install physics from Blender, select the destination field model in the model browser, choose **Import from Blender (as mod)** and open the GLB or VRM export. Accept **Install Spring Bones** to install the rig and extension. Memoria writes a spring-only GLB so the package can use the installed mesh, textures and clips. Import geometry and clips separately through the existing selection dialog. An existing field geometry GLB can also carry the extension directly when it identifies one field model.
+To import springs, select the exact destination field model, then choose **Import from Blender (as mod)** and open a binary VRM or GLB containing `VRMC_springBone` version 1.0. Select **Spring Bones** in the review. Select it on its own to leave the active mesh and actions in use, or select compatible geometry and clips in the same pass. The installer writes one spring-only GLB for that exact entry. An existing field geometry GLB can carry the extension directly when it identifies one exact field model. Keep one spring definition per selector in a package.
 
-In a package, `models/field/<field>/<entry>.springs.glb` applies the extension to one entry. Use `models/field/main_chr/<dNNN>.springs.glb` for all entries using that installed character model source. A binary VRM file can use the same paths with the `.springs.vrm` suffix. Both selectors use package priority, with an exact entry taking precedence within the same package. Preserve bone names or the exported `FF8_bone_index` properties so the importer can bind the chain to the selected rig. In VRM 1.0 the final joint is the endpoint of the last simulated segment.
+In a package, `models/field/<field>/<entry>.springs.glb` applies the extension to one entry. Use `models/field/main_chr/<dNNN>.springs.glb` for all entries using that installed character model source. A binary VRM file can use the same paths with the `.springs.vrm` suffix. Both selectors use package priority, with an exact entry taking precedence within the same package. Preserve bone names or the exported `FF8_bone_index` properties so the importer can bind the chain to the selected rig. In VRM 1.0 the final node is the endpoint of the last simulated segment. Place it below the last simulated joint in the scene hierarchy. For a coat, weight its vertices to the affected native joints and use the mesh preview to check that the cloth follows them. The animation of a spring joint only deforms vertices influenced by that joint or by affected descendants. Attach a sphere or capsule collider to a matched native bone or a uniformly scaled helper below it, and tune the size and position with the intended actions playing.
 
 **Rinoa Hair Physics** is an opt-in example for Classic and Remastered. To edit one of its spring-only GLBs, export the matching field model to Blender, import it and select its armature in Object Mode. In Blender's Python Console, add the product's `tools/blender` directory to the Python path and load the profile with the [spring-bone helper](../../tools/blender/spring_bones.py). The [VRM Add-on for Blender](https://extensions.blender.org/add-ons/vrm/) must be enabled.
 

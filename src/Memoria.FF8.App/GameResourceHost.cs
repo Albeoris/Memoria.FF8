@@ -111,6 +111,11 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         ModelPublication publication = modelPublication;
         return publication.Springs.Apply(modelId, original, publication.Models.Apply(modelId, original));
     }
+    internal FieldModel ApplySpringPreview(string modelId, FieldModel original, FieldModel selected)
+    {
+        return modelPublication.Springs.Apply(modelId, original, selected);
+    }
+
     public BattleModel Apply(string modelId, BattleModel original) => ModelMods.Apply(modelId, original);
     public BattleModel ApplyBattleBank(string modelId, string bank, BattleModel original) => ModelMods.ApplyBattleBank(modelId, bank, original);
     public IReadOnlyList<string> BattleBanks(string modelId) => ModelMods.BattleBanks(modelId);

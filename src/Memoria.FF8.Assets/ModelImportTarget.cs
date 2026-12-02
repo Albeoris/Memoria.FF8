@@ -3,15 +3,26 @@ namespace Memoria.FF8.Assets;
 /// <summary>Editable destination for a single-model GLB replacement.</summary>
 public sealed record ModelImportTarget(int Version, string ModelId, string Mode, string Bank = "embedded", int? ClipSlot = null)
 {
+    public const string LocalRotationDelta = "local-delta";
+    public const string RequireReplacementClips = "replacement-clips";
+
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? FieldRestRotation { get; init; }
+
     public void Validate()
     {
-        if (Version != 1)
+        if (Version is not (1 or 2))
         {
             throw new InvalidDataException($"Unsupported model import metadata version {Version}.");
         }
         if (!IsModelId(ModelId) || !IsBank(Bank))
         {
             throw new InvalidDataException("Model import metadata contains an unsupported model address or clip bank.");
+        }
+        if (Version == 2 && (Mode != "geometry" || !ModelId.StartsWith("field/", StringComparison.Ordinal) || FieldRestRotation is not (LocalRotationDelta or RequireReplacementClips)) ||
+            Version == 1 && FieldRestRotation is not null)
+        {
+            throw new InvalidDataException("Edited field rest rotations require version 2 geometry metadata with an explicit stock clip policy.");
         }
         if (Mode == "clip")
         {

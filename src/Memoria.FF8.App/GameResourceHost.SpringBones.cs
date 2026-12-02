@@ -8,7 +8,8 @@ internal sealed partial class GameResourceHost
 {
     private IReadOnlyList<ModDiagnostic> ValidateSpringBoneResources(FieldSpringBoneMods springMods, ModelMods modelMods, IReadOnlyList<EncodedResource> encodedResources)
     {
-        if (springMods.Definitions.Count == 0)
+        ModelModVariant[] editedRigs = modelMods.Variants.Where(variant => variant.FieldRestRotation is not null).DistinctBy(variant => variant.ModelId, StringComparer.OrdinalIgnoreCase).ToArray();
+        if (springMods.Definitions.Count == 0 && editedRigs.Length == 0)
         {
             return [];
         }
@@ -16,6 +17,19 @@ internal sealed partial class GameResourceHost
         candidate.Prepare(null, encodedResources: encodedResources).Commit();
         using GameAssets assets = new(gameDirectory, resources: candidate);
         List<ModDiagnostic> diagnostics = [];
+        foreach (ModelModVariant variant in editedRigs)
+        {
+            try
+            {
+                string[] target = variant.ModelId.Split('/');
+                ModelCatalogEntry entry = assets.GetFieldModelSource(target[1], int.Parse(target[2], System.Globalization.CultureInfo.InvariantCulture));
+                _ = modelMods.Apply(variant.ModelId, assets.LoadCatalogFieldModel(entry));
+            }
+            catch (Exception exception) when (IsSpringTargetError(exception))
+            {
+                diagnostics.Add(new("Memoria.InvalidEditedFieldRig", $"{variant.ModelId}: {exception.Message}", variant.PackageId, variant.RelativePath));
+            }
+        }
         foreach (FieldSpringBoneMod definition in springMods.Definitions)
         {
             try

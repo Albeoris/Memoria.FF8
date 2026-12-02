@@ -28,10 +28,23 @@ internal sealed partial class RecreateGame
         {
             return;
         }
-        string identity = browserAssetIdentity + "\0" + modelBrowser.ActiveObject + "\0" + modelBrowser.ActiveClip + "\0" + (browserImport is null ? "export" : string.Join("|", modelBrowser.SelectedAssets.Order()));
+        string identity = browserAssetIdentity + "\0" + modelBrowser.ActiveObject + "\0" + modelBrowser.ActiveClip + "\0" + modelBrowser.ClipsTab + "\0" + (browserImport is null ? "export" : string.Join("|", modelBrowser.SelectedAssets.Order()));
         if (browserAssemblyIdentity == identity)
         {
             return;
+        }
+        browserAssemblyIdentity = identity;
+        if (browserImport is not null)
+        {
+            fieldModelAuthorPreview = null;
+            if (UpdateBrowserDraftFieldPreview())
+            {
+                return;
+            }
+        }
+        else if (modelBrowser.FieldActionCount != 0)
+        {
+            modelBrowser.SetFieldPreview(0, false);
         }
         ModelAssetSelection selection = browserImport is null ? ReadBrowserPreviewSelection() : BrowserImportSelection(preview: true);
         if (selection.Objects.Count == 0 || !selection.Objects.Any(item => item.GeometrySelected))
@@ -39,7 +52,6 @@ internal sealed partial class RecreateGame
             return;
         }
         modelPreview = ModelAssetExchange.Compose(selection);
-        browserAssemblyIdentity = identity;
         float duration = modelPreview.Animations.Count == 0 ? 0 : modelPreview.Animations[0].Duration;
         modelBrowser.SetClipTiming(duration, selection.Clips.FirstOrDefault()?.SecondsPerFrame ?? 1f / ModelExchange.FramesPerSecond);
     }

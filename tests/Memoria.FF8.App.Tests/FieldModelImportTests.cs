@@ -1,0 +1,249 @@
+using System.Numerics;
+using Albeoris.Games.FF8.Imaging;
+using Memoria.FF8.Assets;
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Mods;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class FieldModelImportTests
+{
+    private const string Target = "field/sample/0";
+
+    [Fact]
+    public void AbsoluteNativeSamplesApplyJointLocalDeltaAndRetainControlAnchor()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.63f) * Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.44f);
+        EditableModel authored = stock with { Bones = [stock.Bones[0] with { Rotation = rotation }, stock.Bones[1], stock.Bones[2]] };
+
+        NotSupportedException strict = Assert.Throws<NotSupportedException>(() => ModelMods.Preview(stock, new(Target, authored, true, [])));
+        Assert.Contains("FF8 joint 0", strict.Message);
+        Assert.Contains("local rest rotation", strict.Message);
+
+        ModelModReplacement replacement = new(Target, authored, true, []) { FieldRestRotation = ModelImportTarget.LocalRotationDelta };
+        EditableModel preview = ModelMods.Preview(stock, replacement);
+        ModelModInstallPlan plan = ModelModInstaller.Plan([replacement]);
+        Assert.Equal(2, ModelExchange.ImportGlb(Assert.Single(plan.Files).Content).Model.ImportTarget!.Version);
+        FieldModel applied = ModelMods.Empty.WithDraft(plan).Apply(Target, native);
+        Matrix4x4 inverseRest = Matrix4x4.CreateFromQuaternion(Quaternion.Inverse(stock.Bones[0].Rotation));
+        Matrix4x4 editedRest = Matrix4x4.CreateFromQuaternion(rotation);
+        Matrix4x4 toGltf = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        Matrix4x4 toNative = Matrix4x4.Transpose(toGltf);
+
+        for (int frame = 0; frame < 2; frame++)
+        {
+            Matrix4x4 stockSample = native.ReadBoneTransforms(0, frame)[0];
+            Vector3 root = stockSample.Translation;
+            stockSample.Translation = Vector3.Zero;
+            Matrix4x4 expected = stockSample * toGltf * inverseRest * editedRest * toNative;
+            expected.Translation = root;
+            Near(expected, applied.ReadBoneTransforms(0, frame)[0]);
+            Near(expected, ModelMods.ApplyResolvedFieldModel(native, preview, true).ReadBoneTransforms(0, frame)[0]);
+
+            Matrix4x4 temptingWrongOrder = toGltf * inverseRest * editedRest * toNative * stockSample;
+            if (frame == 1)
+            {
+                Assert.True(Vector3.Distance(Vector3.TransformNormal(Vector3.UnitY, expected), Vector3.TransformNormal(Vector3.UnitY, temptingWrongOrder)) > 0.05f);
+            }
+            Assert.Equal(root, applied.Animations[0].Frames[frame].Translation);
+            Near(applied.ReadBoneTransforms(0, frame)[2].Translation, applied.GetFirstControlBoneAnchor(0, frame));
+        }
+        Near(toGltf * editedRest * toNative, applied.ReadBoneTransforms(0, 0)[0]);
+
+        FieldModel identity = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([replacement with { Model = stock }])).Apply(Target, native);
+        Near(native.ReadBoneTransforms(0, 1)[0], identity.ReadBoneTransforms(0, 1)[0]);
+    }
+
+    [Fact]
+    public void SuppliedSlotUsesAuthoredAbsoluteKeysAndSparseTracksUseEditedRest()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        Quaternion rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.7f);
+        EditableModel authored = stock with { Bones = [stock.Bones[0], stock.Bones[1] with { Rotation = rotation }, stock.Bones[2]] };
+        Quaternion key = Quaternion.CreateFromAxisAngle(Vector3.UnitY, -0.6f);
+        EditableAnimation clip = new("supplied", [new(0, "rotation", [0, 1f / 30], [Pack(key), Pack(key)])]);
+        ModelModReplacement replacement = new(Target, authored, true, [new("embedded", 1, clip)]) { FieldRestRotation = ModelImportTarget.LocalRotationDelta };
+        EditableModel result = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([replacement])).Resolve(Target, stock);
+        Assert.NotEqual(stock.Animations[0].Channels.Single(channel => channel.Bone == 1 && channel.Path == "rotation").Values[1], result.Animations[0].Channels.Single(channel => channel.Bone == 1 && channel.Path == "rotation").Values[1]);
+        Assert.Equal(Pack(key), Assert.Single(result.Animations[1].Channels).Values[1]);
+
+        FieldModel applied = ModelMods.ApplyResolvedFieldModel(native, result, true);
+        Matrix4x4[] globals = applied.ReadPresentationBoneTransforms(1, 1, null, 0, null);
+        Assert.True(Matrix4x4.Invert(globals[0], out Matrix4x4 parentInverse));
+        Matrix4x4 local = globals[1] * parentInverse;
+        Matrix4x4 toGltf = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        Matrix4x4 expected = toGltf * Matrix4x4.CreateFromQuaternion(rotation) * Matrix4x4.Transpose(toGltf);
+        Near(expected, local);
+        Assert.Throws<NotSupportedException>(() => ModelMods.Preview(stock, replacement with { FieldRestRotation = ModelImportTarget.RequireReplacementClips }));
+        Assert.Equal(2, ModelMods.Preview(stock, replacement with { FieldRestRotation = ModelImportTarget.RequireReplacementClips, Clips = [new("embedded", 0, clip), new("embedded", 1, clip)] }).Animations.Count);
+    }
+
+    [Fact]
+    public void ReloadResolvesEachClipSlotBeforeApplyingTheGeometryPolicy()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        EditableBone[] rig = [stock.Bones[0], stock.Bones[1] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.6f) }, stock.Bones[2]];
+        EditableModel authored = stock with { Bones = rig };
+        EditableAnimation Replace(float x)
+        {
+            return new("authored", [new(0, "translation", [0, 1f / 30], [new(x, 0, 0, 0), new(x, 0, 0, 0)])]);
+        }
+
+        ModelModInstallPlan geometry = ModelModInstaller.Plan([new(Target, authored, true, []) { FieldRestRotation = ModelImportTarget.RequireReplacementClips }]);
+        ModelModInstallPlan initialClips = ModelModInstaller.Plan([new(Target, stock, false, [new("embedded", 0, Replace(20)), new("embedded", 1, Replace(30))])]);
+        ModelModInstallPlan changedSlot = ModelModInstaller.Plan([new(Target, stock, false, [new("embedded", 1, Replace(40))])]);
+        Assert.True(ModelMods.TryPrepare(new(1, [], Files(geometry, "geometry").Concat(Files(initialClips, "initial"))), out ModelMods initial, out _));
+
+        FieldModel before = initial.Apply(Target, native);
+        Near(new(20, 0, 0), before.Animations[0].Frames[0].Translation);
+        Near(new(30, 0, 0), before.Animations[1].Frames[0].Translation);
+        Assert.True(ModelMods.TryPrepare(new(2, [], Files(changedSlot, "updated").Concat(Files(geometry, "geometry")).Concat(Files(initialClips, "initial"))), out ModelMods updated, out _));
+        FieldModel after = updated.Apply(Target, native);
+        Assert.Equal("initial", updated.ClipProvider(Target, "embedded", 0));
+        Assert.Equal("updated", updated.ClipProvider(Target, "embedded", 1));
+        Near(before.Animations[0].Frames[0].Translation, after.Animations[0].Frames[0].Translation);
+        Near(new(40, 0, 0), after.Animations[1].Frames[0].Translation);
+
+        Assert.True(ModelMods.TryPrepare(new(3, [], Files(changedSlot, "updated").Concat(Files(geometry, "geometry"))), out ModelMods missing, out _));
+        Assert.Throws<NotSupportedException>(() => missing.Apply(Target, native));
+        Near(new(30, 0, 0), initial.Apply(Target, native).Animations[1].Frames[0].Translation);
+
+        static IEnumerable<ModFile> Files(ModelModInstallPlan plan, string provider)
+        {
+            return plan.Files.Select(file => new ModFile(provider, ModFormat.Memoria, file.RelativePath, 0, () => file.Content));
+        }
+    }
+
+    [Theory]
+    [InlineData("translation")]
+    [InlineData("scale")]
+    [InlineData("parent")]
+    [InlineData("unique")]
+    public void OptInRejectsStructuralChanges(string reason)
+    {
+        EditableModel stock = ModelExchange.FromField(Native());
+        EditableBone[] bones = stock.Bones.ToArray();
+        bones[2] = reason switch
+        {
+            "translation" => bones[2] with { Translation = Vector3.UnitX },
+            "scale" => bones[2] with { Scale = Vector3.One * 2 },
+            "parent" => bones[2] with { Parent = 0 },
+            _ => bones[2] with { NativeIndex = bones[1].NativeIndex }
+        };
+        NotSupportedException failure = Assert.Throws<NotSupportedException>(() => ModelMods.Preview(stock, new(Target, stock with { Bones = bones }, true, []) { FieldRestRotation = ModelImportTarget.LocalRotationDelta }));
+        Assert.Contains("FF8 joint", failure.Message);
+        Assert.Contains(reason, failure.Message);
+    }
+
+    [Fact]
+    public void AuthorPreviewUsesTheNativeSpringSampleAndDeformsWeightedGeometry()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        EditableModel authored = stock with { Bones = [stock.Bones[0], stock.Bones[1] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.5f) }, stock.Bones[2]] };
+        FieldModel effective = ModelMods.Empty.WithDraft(ModelModInstaller.Plan([new(Target, authored, true, []) { FieldRestRotation = ModelImportTarget.LocalRotationDelta }])).Apply(Target, native);
+        FieldSpringBoneJoint spring = new(1, Vector3.UnitZ * 10, 0.1f, 0, Vector3.UnitX * 100);
+        effective = effective with { SpringBones = [spring] };
+        FieldModelAuthorPreview preview = new(effective);
+        var actor = preview.Sample(0, 1, false);
+        var simulated = Assert.IsType<Memoria.FF8.Rendering.FieldSpringBoneVisual>(actor.SpringBones);
+        Matrix4x4[] animated = effective.ReadPresentationBoneTransforms(0, 1, null, 0, actor.AnimationBlend);
+        FieldSpringBoneSimulation runtime = new(effective.GetSpringBoneParents(), [spring]);
+        var warmUp = preview.Sample(0, 0, false, springsEnabled: false);
+        runtime.Step(effective.ReadPresentationBoneTransforms(0, 0, null, 0, warmUp.AnimationBlend), actor.ModelToField(), 1f / 30);
+        runtime.Step(animated, actor.ModelToField(), 1f / 30);
+        Matrix4x4[] modified = simulated.Simulation.Pose(animated, actor.ModelToField(), simulated.Current, simulated.Current, 1);
+        Near(runtime.Pose(animated, actor.ModelToField())[1], modified[1]);
+        Assert.Contains(effective.PosePresentationBones(modified, null).Zip(effective.Pose(0, 1)), pair => Vector3.Distance(pair.First, pair.Second) > 0.01f);
+    }
+
+    [Fact]
+    public void InstallRejectsDuplicateSpringAddressesBeforeWritingGeometry()
+    {
+        EditableModel stock = ModelExchange.FromField(Native());
+        VrmSpringBones springs = new([], [], [new("chain", [new(1, 0, 1, 0, Vector3.UnitX, 0.1f), new(2, 0, 0, 0, Vector3.UnitX, 0)], [])]);
+        FieldSpringBoneAsset asset = new(stock.Bones, springs, null, false, false);
+        ModelModInstallPlan plan = ModelModInstaller.Plan([new(Target, stock, true, [])], [new(Target, asset)]);
+        using TemporaryModelPackage folder = new();
+        string destination = folder.Path;
+        ModelModOutput spring = Assert.Single(plan.Files, file => file.RelativePath.EndsWith(".springs.glb", StringComparison.Ordinal));
+        string otherPath = Path.Combine(destination, System.IO.Path.ChangeExtension(spring.RelativePath, ".vrm"));
+        Directory.CreateDirectory(System.IO.Path.GetDirectoryName(otherPath)!);
+        File.WriteAllBytes(otherPath, spring.Content);
+
+        InvalidDataException failure = Assert.Throws<InvalidDataException>(() => ModelModInstaller.Install(destination, destination, plan));
+        Assert.Contains("more than once", failure.Message);
+        Assert.Equal(spring.Content, File.ReadAllBytes(otherPath));
+        Assert.All(plan.Files, file => Assert.False(File.Exists(System.IO.Path.Combine(destination, file.RelativePath))));
+    }
+
+    [Fact]
+    public void AuthoredInverseBindsSurvivePackageReloadAndDriveTheEditedSkin()
+    {
+        FieldModel native = Native();
+        EditableModel stock = ModelExchange.FromField(native);
+        Matrix4x4 inverseBind = Matrix4x4.CreateTranslation(4, 5, 6);
+        EditableMesh mesh = stock.Meshes[0] with { InverseBindMatrices = new Dictionary<int, Matrix4x4> { [1] = inverseBind } };
+        EditableModel authored = stock with { Meshes = [mesh], Bones = [stock.Bones[0], stock.Bones[1] with { Rotation = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.6f) }, stock.Bones[2]] };
+        ModelModInstallPlan plan = ModelModInstaller.Plan([new(Target, authored, true, []) { FieldRestRotation = ModelImportTarget.LocalRotationDelta }]);
+        FieldModel applied = ModelMods.Empty.WithDraft(plan).Apply(Target, native);
+        Matrix4x4 stored = applied.EditableOverride!.Meshes[0].InverseBindMatrices![1];
+        Near(inverseBind, stored);
+
+        Matrix4x4 toGltf = Matrix4x4.CreateRotationX(-MathF.PI / 2);
+        Matrix4x4 nativeGlobal = applied.ReadPresentationBoneTransforms(0, 0, null, 0, null)[1];
+        Vector3 expected = Vector3.Transform(mesh.Vertices[0].Position, inverseBind * Matrix4x4.Transpose(toGltf));
+        expected = Vector3.Transform(expected, nativeGlobal);
+        Near(expected, applied.Pose(0, 0)[0]);
+    }
+
+    [Fact]
+    public void BulkSelectionCannotApproveARestRotationChange()
+    {
+        ModelBrowserController controller = new([], () => { }, (_, _) => { }, (_, _) => { });
+        controller.AddAsset(new("geometry", "Edited geometry", "Geometry", false) { RequiresExplicitSelection = true });
+        controller.AddAsset(new("spring", "Spring Bones", "Spring Bones", false));
+        controller.SelectAssets(visibleOnly: false);
+        controller.ToggleGroup("Geometry");
+        Assert.Equal("spring", Assert.Single(controller.SelectedAssets));
+        controller.ToggleAsset("geometry");
+        Assert.Contains("geometry", controller.SelectedAssets);
+    }
+
+    private static FieldModel Native()
+    {
+        ModelFace face = new([0, 1, 2], [Vector2.Zero, Vector2.Zero, Vector2.Zero], 0, false);
+        AnimationFrame neutral = new(Vector3.Zero, [Vector3.Zero, Vector3.Zero, Vector3.Zero]);
+        AnimationFrame moved = new(new(2, -3, 5), [new(0.35f, 0.5f, -0.4f), new(0.2f, -0.2f, 0.2f), Vector3.Zero]);
+        return new("sample", [new(-1, 0), new(0, 10), new(1, 8)], [new(new(3, 0, 0), 1), new(new(0, 3, 0), 1), new(new(0, 0, 8), 1)], [face], [new PixelImage(1, 1)], [new([neutral, moved]), new([neutral, moved])]) { ControlBones = new(2, -1, -1, 0) };
+    }
+
+    private sealed class TemporaryModelPackage : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory("field-model-import-").FullName;
+
+        public void Dispose()
+        {
+            Directory.Delete(Path, true);
+        }
+    }
+
+    private static Vector4 Pack(Quaternion value) => new(value.X, value.Y, value.Z, value.W);
+
+    private static void Near(Matrix4x4 expected, Matrix4x4 actual)
+    {
+        Near(expected.Translation, actual.Translation);
+        Near(Vector3.TransformNormal(Vector3.UnitX, expected), Vector3.TransformNormal(Vector3.UnitX, actual));
+        Near(Vector3.TransformNormal(Vector3.UnitY, expected), Vector3.TransformNormal(Vector3.UnitY, actual));
+        Near(Vector3.TransformNormal(Vector3.UnitZ, expected), Vector3.TransformNormal(Vector3.UnitZ, actual));
+    }
+
+    private static void Near(Vector3 expected, Vector3 actual)
+    {
+        Assert.True(Vector3.Distance(expected, actual) < 0.001f, $"Expected {expected}, got {actual}.");
+    }
+}

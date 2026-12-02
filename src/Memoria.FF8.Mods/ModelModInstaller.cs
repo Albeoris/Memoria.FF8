@@ -2,11 +2,16 @@ using Memoria.FF8.Assets;
 
 namespace Memoria.FF8.Mods;
 
-public sealed record ModelModClipReplacement(string Bank, int Slot, EditableAnimation Animation);
+public sealed record ModelModClipReplacement(string Bank, int Slot, EditableAnimation Animation)
+{
+    public IReadOnlyList<EditableBone>? AuthoredBones { get; init; }
+}
 public sealed record ModelModReplacement(string ModelId, EditableModel Model, bool ReplaceGeometry, IReadOnlyList<ModelModClipReplacement> Clips)
 {
+    public string? FieldRestRotation { get; init; }
     public IReadOnlyList<int> PreserveNativeParts { get; init; } = [];
 }
+public sealed record ModelModSpringReplacement(string ModelId, FieldSpringBoneAsset Asset);
 public sealed record ModelModOutput(string RelativePath, byte[] Content);
 public sealed record ModelModInstallPlan(IReadOnlyList<ModelModOutput> Files)
 {
@@ -18,15 +23,10 @@ public static class ModelModInstaller
 {
     public static ModelModInstallPlan PlanSpringBones(string modelId, FieldSpringBoneAsset asset)
     {
-        string path = $"models/{modelId.ToLowerInvariant()}.springs.glb";
-        if (!FieldSpringBoneMods.IsSpringDocumentPath(path))
-        {
-            throw new InvalidDataException("Spring bones require a field model target.");
-        }
-        return new([new(path, ModelExchange.ExportFieldSpringBoneAsset(asset))]);
+        return Plan([], [new(modelId, asset)]);
     }
 
-    public static ModelModInstallPlan Plan(IEnumerable<ModelModReplacement> replacements)
+    public static ModelModInstallPlan Plan(IEnumerable<ModelModReplacement> replacements, IEnumerable<ModelModSpringReplacement>? springs = null)
     {
         List<ModelModOutput> outputs = [];
         HashSet<string> addresses = new(StringComparer.OrdinalIgnoreCase);
@@ -37,6 +37,10 @@ public static class ModelModInstaller
             {
                 throw new InvalidDataException("The replacement has an unsupported logical model address.");
             }
+            if (replacement.FieldRestRotation is not null && !replacement.ReplaceGeometry)
+            {
+                throw new InvalidDataException("A field rest rotation policy belongs to a geometry replacement.");
+            }
             if (replacement.ReplaceGeometry)
             {
                 if (replacement.Model.Kind == "stage")
@@ -45,7 +49,9 @@ public static class ModelModInstaller
                 }
                 System.Text.Json.Nodes.JsonObject metadata = System.Text.Json.Nodes.JsonNode.Parse(replacement.Model.NativeMetadata.GetRawText()) as System.Text.Json.Nodes.JsonObject ?? new();
                 metadata["memoria_preserve_native_parts"] = System.Text.Json.JsonSerializer.SerializeToNode(replacement.PreserveNativeParts);
-                Add($"models/{id}.geometry.glb", replacement.Model with { Animations = [], NativeMetadata = System.Text.Json.JsonSerializer.SerializeToElement(metadata), ImportTarget = new(1, id, "geometry") });
+                ModelImportTarget target = new(replacement.FieldRestRotation is null ? 1 : 2, id, "geometry") { FieldRestRotation = replacement.FieldRestRotation };
+                target.Validate();
+                Add($"models/{id}.geometry.glb", replacement.Model with { Animations = [], NativeMetadata = System.Text.Json.JsonSerializer.SerializeToElement(metadata), ImportTarget = target });
             }
             foreach (ModelModClipReplacement clip in replacement.Clips)
             {
@@ -53,8 +59,26 @@ public static class ModelModInstaller
                 {
                     throw new InvalidDataException("The replacement has an unsupported clip bank or slot.");
                 }
-                Add($"models/{id}.clips/{clip.Bank.ToLowerInvariant()}/{clip.Slot}.glb", replacement.Model with { Meshes = [], Textures = [], Animations = [clip.Animation], ImportTarget = new(1, id, "clip", clip.Bank.ToLowerInvariant(), clip.Slot) });
+                Add($"models/{id}.clips/{clip.Bank.ToLowerInvariant()}/{clip.Slot}.glb", replacement.Model with { Bones = clip.AuthoredBones ?? replacement.Model.Bones, Meshes = [], Textures = [], Animations = [clip.Animation], ImportTarget = new(1, id, "clip", clip.Bank.ToLowerInvariant(), clip.Slot) });
             }
+        }
+        foreach (ModelModSpringReplacement spring in springs ?? [])
+        {
+            string target = spring.ModelId.ToLowerInvariant();
+            string path = $"models/{target}.springs.glb";
+            if (!FieldSpringBoneMods.IsSpringDocumentPath(path))
+            {
+                throw new InvalidDataException("Spring bones require a supported field model target.");
+            }
+            if (spring.Asset.Destination is { } source && !target.Equals(source.ModelId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException($"The spring component identifies {source.ModelId}, not {target}.");
+            }
+            if (!addresses.Add(path))
+            {
+                throw new InvalidDataException($"Multiple selected items replace the same target: {path}.");
+            }
+            outputs.Add(new(path, ModelExchange.ExportFieldSpringBoneAsset(spring.Asset)));
         }
         return new(Array.AsReadOnly(outputs.ToArray()));
 
@@ -93,18 +117,7 @@ public static class ModelModInstaller
         string stage = Path.Combine(root, ".model-stage-" + Guid.NewGuid().ToString("N"));
         try
         {
-            foreach (ModelModOutput file in plan.Files)
-            {
-                _ = OutputPath(root, file.RelativePath);
-                if (FieldSpringBoneMods.IsSpringDocumentPath(file.RelativePath))
-                {
-                    _ = ModelExchange.ReadFieldSpringBoneAsset(file.Content) ?? throw new InvalidDataException("The GLB has no VRMC_springBone extension.");
-                }
-                else
-                {
-                    _ = ModelExchange.ImportGlb(file.Content, allowBoneCountChange: true);
-                }
-            }
+            ValidateCandidatePackage(root, plan);
             CreateDirectories(stage, createdDirectories);
             for (int index = 0; index < plan.Files.Count; index++)
             {
@@ -150,6 +163,39 @@ public static class ModelModInstaller
                     Directory.Delete(directory);
                 }
             }
+        }
+    }
+
+    private static void ValidateCandidatePackage(string destination, ModelModInstallPlan plan)
+    {
+        const string packageId = "selected-package";
+        Dictionary<string, ModFile> files = new(StringComparer.OrdinalIgnoreCase);
+        foreach (ModelModOutput output in plan.Files)
+        {
+            _ = OutputPath(destination, output.RelativePath);
+            files.Add(output.RelativePath, new(packageId, ModFormat.Memoria, output.RelativePath, 0, () => output.Content));
+        }
+        if (Directory.Exists(destination))
+        {
+            EnumerationOptions options = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+            foreach (string path in Directory.EnumerateFiles(destination, "*", options))
+            {
+                string address = Path.GetRelativePath(destination, path).Replace(Path.DirectorySeparatorChar, '/');
+                if (files.ContainsKey(address) || address.StartsWith("scene3d/", StringComparison.OrdinalIgnoreCase) || !address.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) && !FieldSpringBoneMods.IsSpringDocumentPath(address))
+                {
+                    continue;
+                }
+                files.Add(address, new(packageId, ModFormat.Memoria, address, 0, () => File.ReadAllBytes(path)));
+            }
+        }
+        ModCatalogSnapshot catalog = new(0, [], files.Values);
+        if (!ModelMods.TryPrepare(catalog, out ModelMods models, out IReadOnlyList<ModDiagnostic> modelErrors))
+        {
+            throw new InvalidDataException(string.Join("\n", modelErrors.Where(error => error.Code == "Memoria.InvalidModel").Select(error => $"{error.RelativePath}: {error.Message}")));
+        }
+        if (!FieldSpringBoneMods.TryPrepare(catalog, out _, out IReadOnlyList<ModDiagnostic> springErrors, models.Variants))
+        {
+            throw new InvalidDataException(string.Join("\n", springErrors.Select(error => $"{error.RelativePath}: {error.Message}")));
         }
     }
 
