@@ -34,6 +34,22 @@ public sealed class AutoPlayGatewayPathTests
         Assert.Equal("1:gateway:0", GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, _ => true, (arrival, exit) => arrival.DestinationX == 90 && exit == "2:gateway:0"));
     }
 
+    [Fact]
+    public void SearchCanTakeAnAvailableLongerPathThroughAnAuthoredPassage()
+    {
+        Dictionary<int, IReadOnlyList<FieldGateway>> topology = new()
+        {
+            [1] = [Gateway(4, 0), Gateway(2, 0), Gateway(5, 0)],
+            [2] = [],
+            [3] = [Gateway(4, 0)],
+            [4] = [],
+            [5] = [Gateway(1, 0)]
+        };
+        bool Available(string id) => id != "1:gateway:0";
+        Assert.Null(GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, Available));
+        Assert.Equal("1:gateway:1", GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, Available, scriptPassages: [(2, 3)]));
+    }
+
     private static FieldGateway Gateway(ushort field, short arrivalX, int exitX = 0)
     {
         return new(new Vector3(exitX, 0, 0), new Vector3(exitX, 0, 0), arrivalX, 0, 0, field, 0, 0, 0);

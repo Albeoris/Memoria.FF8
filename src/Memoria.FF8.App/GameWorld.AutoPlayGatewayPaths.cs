@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
-    internal string? FindAutoPlayGatewayToward(int destination, int firstField, int lastField, Func<string, bool> available, Func<FieldGateway, string, bool> previouslyDiverted)
+    internal string? FindAutoPlayGatewayToward(int destination, int firstField, int lastField, Func<string, bool> available, Func<FieldGateway, string, bool> previouslyDiverted, IReadOnlyList<(int From, int To)> scriptPassages)
     {
         Dictionary<int, IReadOnlyList<FieldGateway>> topology = [];
         for (int field = firstField; field <= lastField; field++)
@@ -19,10 +19,10 @@ internal sealed partial class GameWorld
                 // This search only ranks intact gateway evidence. Actual field entry still validates its resources.
             }
         }
-        return SelectAutoPlayGatewayToward(Events.FieldId, destination, topology, available, previouslyDiverted);
+        return SelectAutoPlayGatewayToward(Events.FieldId, destination, topology, available, previouslyDiverted, scriptPassages);
     }
 
-    internal static string? SelectAutoPlayGatewayToward(int source, int destination, IReadOnlyDictionary<int, IReadOnlyList<FieldGateway>> topology, Func<string, bool> available, Func<FieldGateway, string, bool>? previouslyDiverted = null)
+    internal static string? SelectAutoPlayGatewayToward(int source, int destination, IReadOnlyDictionary<int, IReadOnlyList<FieldGateway>> topology, Func<string, bool> available, Func<FieldGateway, string, bool>? previouslyDiverted = null, IReadOnlyList<(int From, int To)>? scriptPassages = null)
     {
         if (source == destination || !topology.TryGetValue(source, out IReadOnlyList<FieldGateway>? current))
         {
@@ -32,23 +32,36 @@ internal sealed partial class GameWorld
         Queue<int> frontier = new([destination]);
         while (frontier.TryDequeue(out int reached))
         {
+            foreach ((int from, int to) in scriptPassages ?? [])
+            {
+                if (to == reached)
+                {
+                    AddPredecessor(from, reached);
+                }
+            }
             foreach ((int field, IReadOnlyList<FieldGateway> exits) in topology)
             {
-                if (!distances.ContainsKey(field) && exits.Any(exit => exit.Defined && exit.DestinationField == reached))
+                if (field != source && !distances.ContainsKey(field) && exits.Any(exit => exit.Defined && exit.DestinationField == reached))
                 {
-                    distances.Add(field, distances[reached] + 1);
-                    frontier.Enqueue(field);
+                    AddPredecessor(field, reached);
                 }
             }
         }
         return current.Select((gateway, index) => (Gateway: gateway, Id: $"{source}:gateway:{index}"))
-            .Where(item => item.Gateway.Defined && distances.TryGetValue(item.Gateway.DestinationField, out int steps) &&
-                (!distances.TryGetValue(source, out int fromSource) || steps < fromSource) && available(item.Id))
+            .Where(item => item.Gateway.Defined && distances.ContainsKey(item.Gateway.DestinationField) && available(item.Id))
             .OrderBy(item => distances[item.Gateway.DestinationField])
             .ThenBy(item => DestinationExitWasDiverted(item.Gateway))
             .ThenBy(item => DistanceToFollowingGateway(item.Gateway))
             .Select(item => item.Id)
             .FirstOrDefault();
+
+        void AddPredecessor(int field, int reached)
+        {
+            if (field != source && distances.TryAdd(field, distances[reached] + 1))
+            {
+                frontier.Enqueue(field);
+            }
+        }
 
         float DistanceToFollowingGateway(FieldGateway arrival)
         {
@@ -72,9 +85,10 @@ internal sealed partial class GameWorld
                 return false;
             }
             int currentDistance = distances[arrival.DestinationField];
-            return exits.Select((exit, index) => (exit, index))
+            string[] candidates = exits.Select((exit, index) => (exit, index))
                 .Where(item => item.exit.Defined && distances.TryGetValue(item.exit.DestinationField, out int steps) && steps < currentDistance)
-                .All(item => previouslyDiverted(arrival, $"{arrival.DestinationField}:gateway:{item.index}"));
+                .Select(item => $"{arrival.DestinationField}:gateway:{item.index}").ToArray();
+            return candidates.Length != 0 && candidates.All(exit => previouslyDiverted(arrival, exit));
         }
     }
 }
