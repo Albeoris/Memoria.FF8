@@ -1,0 +1,28 @@
+using System.Numerics;
+using Memoria.FF8.Assets;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class AutoPlayGatewayPathTests
+{
+    [Theory]
+    [InlineData(true, "1:gateway:2")]
+    [InlineData(false, "1:gateway:0")]
+    public void GatewaySearchUsesReachableNativeExitsAndFavorsTheNextPassage(bool bestAvailable, string expected)
+    {
+        Dictionary<int, IReadOnlyList<FieldGateway>> topology = new()
+        {
+            [1] = [Gateway(2, 0), Gateway(3, 0), Gateway(2, 90)],
+            [2] = [Gateway(4, 0, 100)],
+            [3] = [Gateway(1, 0)],
+            [4] = []
+        };
+        Assert.Equal(expected, GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, id => bestAvailable || id != "1:gateway:2"));
+        Assert.Null(GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, id => id == "1:gateway:1"));
+    }
+
+    private static FieldGateway Gateway(ushort field, short arrivalX, int exitX = 0)
+    {
+        return new(new Vector3(exitX, 0, 0), new Vector3(exitX, 0, 0), arrivalX, 0, 0, field, 0, 0, 0);
+    }
+}

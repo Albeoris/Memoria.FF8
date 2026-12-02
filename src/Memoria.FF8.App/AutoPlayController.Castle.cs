@@ -1,0 +1,68 @@
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8;
+
+internal sealed partial class AutoPlayController
+{
+    private const byte CastleArmoryKey = 4;
+    private const byte CastleArmoryDoor = 8;
+    private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
+
+    private ushort CastlePhysicalStatusPreference(GameWorld world)
+    {
+        return session.State.FieldId == 560 && WantsCastleResurrection(world, VisitKey()) && world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram
+            ? (ushort)(1 << (int)NativeStatusId.Blind) : (ushort)0;
+    }
+
+    private string? CastlePreparationPassage(GameWorld world, string visit, Func<string, bool> available)
+    {
+        if (!WantsCastleResurrection(world, visit))
+        {
+            return null;
+        }
+        bool needsPreparation = world.HasStrategicCastlePreparationStock();
+        NativeCommandSeal seals = session.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None;
+        const NativeCommandSeal earlySeals = NativeCommandSeal.Magic | NativeCommandSeal.Item;
+        if (world.Events.FieldId is >= 556 and <= 595 && (seals & earlySeals) == earlySeals &&
+            world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram && world.ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram)
+        {
+            string? armoryPassage = FindCastleArmoryPassage(world, needsPreparation, available);
+            if (armoryPassage is not null)
+            {
+                return armoryPassage;
+            }
+        }
+        return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
+            needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);
+    }
+
+    private static string? FindCastleArmoryPassage(GameWorld world, bool needsPreparation, Func<string, bool> available)
+    {
+        // NG-083: Use INF reachability for the authored key and guardian, and the original door interaction.
+        int field = world.Events.FieldId;
+        if (needsPreparation)
+        {
+            return world.FindAutoPlayGatewayToward(569, 556, 595, available);
+        }
+        int keys = world.Events.EventMemory.Read(373, 1).RequireExact();
+        if ((keys & CastleArmoryKey) == 0)
+        {
+            if (world.Events.EventMemory.Read(376, 1).Values is not [0])
+            {
+                return null;
+            }
+            return field == 561
+                ? (available("561:talk:7") ? "561:talk:7" : null)
+                : world.FindAutoPlayGatewayToward(561, 556, 595, available);
+        }
+        if (field == 560)
+        {
+            return available("560:talk:6") ? "560:talk:6" : null;
+        }
+        if (field == 568 && world.Events.EventMemory.Read(374, 1).Values is [int doors] && (doors & CastleArmoryDoor) == 0)
+        {
+            return new[] { "568:line-action:9", "568:line:9" }.FirstOrDefault(available);
+        }
+        return world.FindAutoPlayGatewayToward(560, 556, 595, available);
+    }
+}

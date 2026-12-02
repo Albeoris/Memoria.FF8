@@ -10,6 +10,25 @@ namespace Memoria.FF8.Tests;
 public sealed class StrategicAutoPlayPartyTests
 {
     [Fact]
+    public void AttackJunctionCanFavorALearnedAndStockedStatusWithoutReplacingStrength()
+    {
+        NativeCharacterVitals party = CreateParty(withStatusAttack: true).ToggleGuardianForceJunction(0, 0);
+        party.Records[0].MagicInventory[2] = new(3, 70);
+        byte[] kernel = CreateKernel();
+        const int silence = 228 + 60;
+        const int blind = 228 + 3 * 60;
+        kernel[silence + 0x24] = 100;
+        kernel[silence + 0x26] = 16;
+        kernel[blind + 0x24] = 100;
+        kernel[blind + 0x26] = 8;
+        NativeCharacterVitals baseline = NativeTutorialCatalog.AutoJunctionAttack(party, 0, kernel, reservedSpell: 50);
+        NativeCharacterVitals prepared = NativeTutorialCatalog.AutoJunctionAttack(party, 0, kernel, reservedSpell: 50, preferredStatusAttack: 8);
+        Assert.Equal(1, baseline.Records[0].Junction.MagicJunctions[10]);
+        Assert.Equal(3, prepared.Records[0].Junction.MagicJunctions[10]);
+        Assert.Equal(2, prepared.Records[0].Junction.MagicJunctions[1]);
+    }
+
+    [Fact]
     public void InstalledDreamPartyStartsAvailableStrengthJunctionLearningAndUsesTheResult()
     {
         string directory = TestResources.GameDirectory;
@@ -150,13 +169,13 @@ public sealed class StrategicAutoPlayPartyTests
         }
     }
 
-    private static NativeCharacterVitals CreateParty(bool withTechniqueCommands = false)
+    private static NativeCharacterVitals CreateParty(bool withTechniqueCommands = false, bool withStatusAttack = false)
     {
         NativeStatCurve curve = new(100, 0, 1, 10, 10);
         NativeStatModifier modifier = new(0, 0, 0);
         const ulong learnedLow = (1UL << 2) | (1UL << 10) | (1UL << 12) | (1UL << 20) | (1UL << 21) | (1UL << 22) | (1UL << 23);
         ulong techniques = withTechniqueCommands ? (1UL << 24) | (1UL << 25) : 0;
-        NativeGuardianForceLearnedBank learned = new(learnedLow | techniques, 1UL << (81 - 64));
+        NativeGuardianForceLearnedBank learned = new(learnedLow | techniques | (withStatusAttack ? 1UL << 11 : 0), 1UL << (81 - 64));
         return new NativeCharacterVitals
         {
             Version = 1,

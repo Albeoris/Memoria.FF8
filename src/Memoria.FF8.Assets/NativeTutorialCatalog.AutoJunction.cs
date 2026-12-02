@@ -13,12 +13,12 @@ public sealed partial class NativeTutorialCatalog
         return AutoJunction(party, row, priority, kernel, allowElementalJunctions: true, reservedSpell: 0);
     }
 
-    public static NativeCharacterVitals AutoJunctionAttack(NativeCharacterVitals party, int row, ReadOnlySpan<byte> kernel, int reservedSpell)
+    public static NativeCharacterVitals AutoJunctionAttack(NativeCharacterVitals party, int row, ReadOnlySpan<byte> kernel, int reservedSpell, ushort preferredStatusAttack = 0)
     {
-        return AutoJunction(party, row, priority: 0, kernel, allowElementalJunctions: false, reservedSpell);
+        return AutoJunction(party, row, priority: 0, kernel, allowElementalJunctions: false, reservedSpell, preferredStatusAttack);
     }
 
-    private static NativeCharacterVitals AutoJunction(NativeCharacterVitals party, int row, int priority, ReadOnlySpan<byte> kernel, bool allowElementalJunctions, int reservedSpell)
+    private static NativeCharacterVitals AutoJunction(NativeCharacterVitals party, int row, int priority, ReadOnlySpan<byte> kernel, bool allowElementalJunctions, int reservedSpell, ushort preferredStatusAttack = 0)
     {
         ArgumentNullException.ThrowIfNull(party);
         party.Validate();
@@ -62,6 +62,7 @@ public sealed partial class NativeTutorialCatalog
             {
                 int selected = -1;
                 int maximum = 0;
+                int maximumPreferred = 0;
                 for (int index = 0; index < inventory.Length; index++)
                 {
                     if (!remaining.Contains(index))
@@ -80,9 +81,11 @@ public sealed partial class NativeTutorialCatalog
                         _ => throw new InvalidDataException("Original Auto junction priority category is invalid.")
                     };
                     int score = coefficient * unchecked((sbyte)stock.Count);
-                    if (score > maximum)
+                    int preferred = category == 10 && preferredStatusAttack != 0 && (BinaryPrimitives.ReadUInt16LittleEndian(magic[0x26..]) & preferredStatusAttack) != 0 ? magic[0x24] * stock.Count : 0;
+                    if (preferred > maximumPreferred || preferred == maximumPreferred && score > maximum)
                     {
                         maximum = score;
+                        maximumPreferred = preferred;
                         selected = index;
                     }
                 }

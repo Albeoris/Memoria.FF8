@@ -55,6 +55,27 @@ internal sealed partial class GameWorld
 
     public AutoPlayWalkResult WalkAutoPlayApproach(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline = null, IReadOnlySet<int>? avoidedLines = null)
     {
+        bool restoreFast = AutoPlayFastMovement && Events.FieldId == 561 &&
+            Events.EventMemory.Read(376, 1).Values is [0] && Events.EventMemory.Read(373, 1).Values is [int keys] && (keys & 4) == 0 &&
+            ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram;
+        if (!restoreFast)
+        {
+            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines);
+        }
+        try
+        {
+            // NG-083: Walk on the bridge until the original key is picked up.
+            AutoPlayFastMovement = false;
+            return WalkAutoPlayApproachCore(target, onProgress, idleDeadline, avoidedLines);
+        }
+        finally
+        {
+            AutoPlayFastMovement = true;
+        }
+    }
+
+    private AutoPlayWalkResult WalkAutoPlayApproachCore(AutoPlayTarget target, Action onProgress, AutoPlayIdleDeadline? idleDeadline, IReadOnlySet<int>? avoidedLines)
+    {
         int field = Events.FieldId;
         if (field == 777 && target is { ObjectId: 11, Kind: AutoPlayTargetKind.Contact, RequiresConfirm: false } && Events.Variables.GetValueOrDefault(256) == 467 &&
             TryWalkMissileLauncherApproach(target, onProgress) is { } launcherApproach)

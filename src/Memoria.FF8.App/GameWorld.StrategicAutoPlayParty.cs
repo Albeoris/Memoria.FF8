@@ -11,6 +11,7 @@ internal sealed partial class GameWorld
     private byte[]? strategicAutoPlayJunctionKernel;
     private int strategicAutoPlayPreparedBattleCount = -1;
     private int strategicAutoPlayPreparedUses = -1;
+    private ushort strategicAutoPlayPreparedStatusAttack;
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
@@ -245,7 +246,7 @@ internal sealed partial class GameWorld
         return false;
     }
 
-    internal bool PrepareStrategicAutoPlayParty(bool seedScan, IReadOnlySet<int>? usedActions = null)
+    internal bool PrepareStrategicAutoPlayParty(bool seedScan, IReadOnlySet<int>? usedActions = null, ushort preferredStatusAttack = 0)
     {
         if (session.State.CharacterVitals is not { } vitals)
         {
@@ -253,14 +254,15 @@ internal sealed partial class GameWorld
         }
         int battleCount = session.State.AppliedBattleResultIds.Length;
         int uses = usedActions?.Count ?? 0;
-        if (!seedScan && ReferenceEquals(vitals, strategicAutoPlayPreparedVitals) && strategicAutoPlayPreparedBattleCount == battleCount && strategicAutoPlayPreparedUses == uses)
+        if (!seedScan && ReferenceEquals(vitals, strategicAutoPlayPreparedVitals) && strategicAutoPlayPreparedBattleCount == battleCount &&
+            strategicAutoPlayPreparedUses == uses && strategicAutoPlayPreparedStatusAttack == preferredStatusAttack)
         {
             return true;
         }
 
         strategicAutoPlayJunctionKernel ??= assets.ReadResource(new ResourceKey("main/kernel.bin"));
         NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount,
-            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), BattleResources.ReadPlayerNativeStatRules);
+            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), BattleResources.ReadPlayerNativeStatRules, preferredStatusAttack);
         if (!ReferenceEquals(vitals, prepared))
         {
             session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
@@ -268,6 +270,7 @@ internal sealed partial class GameWorld
         strategicAutoPlayPreparedVitals = session.State.CharacterVitals;
         strategicAutoPlayPreparedBattleCount = battleCount;
         strategicAutoPlayPreparedUses = uses;
+        strategicAutoPlayPreparedStatusAttack = preferredStatusAttack;
         return true;
     }
 }
@@ -281,7 +284,7 @@ internal static partial class StrategicAutoPlayParty
 
     internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0,
         Func<IReadOnlyList<BattleActionDefinition>>? readActions = null, Func<int, bool>? canEquip = null,
-        Func<NativeCharacterVitals, int, int?, BattleNativePlayerStatRules>? readRules = null)
+        Func<NativeCharacterVitals, int, int?, BattleNativePlayerStatRules>? readRules = null, ushort preferredStatusAttack = 0)
     {
         NativeCharacterVitals party = original;
         if (seedScan)
@@ -354,7 +357,7 @@ internal static partial class StrategicAutoPlayParty
         {
             int row = roster[index];
             party = EquipCommands(party, row, commands[index]);
-            party = NativeTutorialCatalog.AutoJunctionAttack(party, row, kernel, ScanSpell);
+            party = NativeTutorialCatalog.AutoJunctionAttack(party, row, kernel, ScanSpell, preferredStatusAttack);
             if (index < activeRows.Length && readRules is not null)
             {
                 party = EquipLearnedStatPassives(party, row, readRules(party, row, null));

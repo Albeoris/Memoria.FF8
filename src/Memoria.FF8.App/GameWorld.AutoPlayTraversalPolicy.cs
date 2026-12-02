@@ -9,6 +9,7 @@ internal static class AutoPlayTraversalPolicy
     internal const string MissileLauncherProgram = "89A2114D0D0CE9310CFE1ECE116B57C9DA2C8E608194D3D11CD73C179D5031AC";
     private const string CastleResurrectionPrisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
     internal const string SphinxMagicProgram = "A5A07941BB1E40AC849E8F3A1B121BF08202C014AE395DE0D04EB0F1516953A9";
+    internal const string CastleBridgeProgram = "54D1208457E90255DFC07DCC369078BE8BCDF87326DD714DB3AC36CC738330BA";
 
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {

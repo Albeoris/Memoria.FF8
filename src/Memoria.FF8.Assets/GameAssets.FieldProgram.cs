@@ -7,6 +7,7 @@ public sealed partial class GameAssets
 {
     private readonly Dictionary<int, string> fieldProgramHashes = [];
     private readonly Dictionary<int, string> fieldWalkmeshHashes = [];
+    private readonly Dictionary<int, FieldInformation> fieldInformation = [];
     private long fieldResourceHashGeneration = -1;
 
     public byte[] ReadFieldProgram(int fieldId)
@@ -25,15 +26,21 @@ public sealed partial class GameAssets
         return ReadFieldResourceHash(fieldId, ".id", fieldWalkmeshHashes);
     }
 
+    public FieldInformation ReadFieldInformation(int fieldId)
+    {
+        RefreshFieldResourceCache();
+        if (!fieldInformation.TryGetValue(fieldId, out FieldInformation? information))
+        {
+            string name = RequireFieldResourceName(fieldId);
+            information = FieldInformation.Read(Read($"field/{name}", name + ".inf"));
+            fieldInformation.Add(fieldId, information);
+        }
+        return information;
+    }
+
     private string ReadFieldResourceHash(int fieldId, string extension, Dictionary<int, string> hashes)
     {
-        long generation = resources.Generation;
-        if (fieldResourceHashGeneration != generation)
-        {
-            fieldProgramHashes.Clear();
-            fieldWalkmeshHashes.Clear();
-            fieldResourceHashGeneration = generation;
-        }
+        RefreshFieldResourceCache();
         if (overrides is null && hashes.TryGetValue(fieldId, out string? cached))
         {
             return cached;
@@ -54,6 +61,18 @@ public sealed partial class GameAssets
             hashes[fieldId] = hash;
         }
         return hash;
+    }
+
+    private void RefreshFieldResourceCache()
+    {
+        long generation = resources.Generation;
+        if (fieldResourceHashGeneration != generation)
+        {
+            fieldProgramHashes.Clear();
+            fieldWalkmeshHashes.Clear();
+            fieldInformation.Clear();
+            fieldResourceHashGeneration = generation;
+        }
     }
 
     private string RequireFieldResourceName(int fieldId)
