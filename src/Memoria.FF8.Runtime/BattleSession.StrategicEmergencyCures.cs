@@ -51,15 +51,22 @@ public sealed partial class BattleSession
             ResolveBattleTargets(request, sampleRandom: false).Any(target => RemovableEmergencyConditions(target, cure) != 0);
     }
 
-    private bool TryWithdrawFromStrategicPetrify(BattleCombatant[] available, BattleCombatant[] sources)
+    private bool TryWithdrawFromStrategicEmergency(BattleCombatant[] available, BattleCombatant[] sources, uint pendingCures, bool allowSoloPetrify, bool allowGroupEmergency)
     {
         bool withdraw = false;
-        if (!EscapeDisabled && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput &&
-            available is [BattleCombatant fighter] && CanParticipateInEscape(fighter) &&
-            (NativeBattleStatusBits(fighter) & GradualPetrify) != 0 && fighter.NativeStatusTimers[GradualPetrifyTimer] != -1111)
+        if (!EscapeDisabled && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput && available.Any(CanParticipateInEscape))
         {
-            BattleInput? cure = PlanStrategicEmergencyCure([fighter], sources, out uint pendingConditions);
-            withdraw = cure is null && (pendingConditions & GradualPetrify) == 0;
+            bool memberDisabling = allies.Any(actor => HasEmergencyStatus(actor) && !available.Contains(actor));
+            if (allowGroupEmergency && pendingCures == 0 && memberDisabling)
+            {
+                withdraw = true;
+            }
+            else if (allowSoloPetrify && available is [BattleCombatant fighter] && CanParticipateInEscape(fighter) &&
+                (NativeBattleStatusBits(fighter) & GradualPetrify) != 0 && fighter.NativeStatusTimers[GradualPetrifyTimer] != -1111)
+            {
+                BattleInput? cure = PlanStrategicEmergencyCure([fighter], sources, out uint pendingConditions, fighter);
+                withdraw = cure is null && (pendingConditions & GradualPetrify) == 0;
+            }
         }
         if (nativeEscape.Held != withdraw)
         {
@@ -68,10 +75,10 @@ public sealed partial class BattleSession
         return withdraw;
     }
 
-    private BattleInput? PlanStrategicEmergencyCure(BattleCombatant[] ready, BattleCombatant[] sources, out uint pendingConditions)
+    private BattleInput? PlanStrategicEmergencyCure(BattleCombatant[] ready, BattleCombatant[] sources, out uint pendingConditions, BattleCombatant? pendingRecipient = null)
     {
         pendingConditions = 0;
-        if (PendingSlotsDeal is not null || ready.Length == 0 || !allies.Any(HasEmergencyStatus))
+        if (PendingSlotsDeal is not null || !allies.Any(HasEmergencyStatus))
         {
             return null;
         }
@@ -109,10 +116,9 @@ public sealed partial class BattleSession
             CoverPending(command.Ability, command.ActionId, command.DrawCast, command.NativeAction, command.TargetRequest);
         }
 
-        if (ready is [BattleCombatant only])
-        {
-            pendingConditions = covered.GetValueOrDefault(only.Id);
-        }
+        pendingConditions = pendingRecipient is not null
+            ? covered.GetValueOrDefault(pendingRecipient.Id)
+            : covered.Values.Aggregate(0u, (conditions, recipient) => conditions | recipient);
         List<(BattleInput Input, double Score)> options = [];
         foreach (BattleCombatant actor in ready)
         {

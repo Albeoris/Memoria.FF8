@@ -164,6 +164,47 @@ public sealed class StrategicEmergencyCureTests
         }
     }
 
+    [Theory]
+    [InlineData(true, 0, 0, false, true)]
+    [InlineData(false, 0, 0, false, false)]
+    [InlineData(true, 0, 1, false, false)]
+    [InlineData(true, 0, 0, true, false)]
+    [InlineData(true, 1, 0, false, false)]
+    public void OptionalGroupWithdrawalUsesTheNativeEscapeGateAndCuresTakePriority(bool optional, int stock, ushort flags, bool allDisabled, bool escape)
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: stock, nativeFlags: flags);
+        SetStatus(Actor(battle, "target"), 4, 0);
+        SetStatus(Actor(battle, "other"), 0, 8);
+        if (allDisabled)
+        {
+            SetStatus(Actor(battle, "caster"), 0, 8);
+        }
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: optional);
+        Assert.Equal(escape, battle.Escape.Held);
+        if (stock > 0)
+        {
+            Assert.True(input.StrategicEmergencyCure);
+            battle.QueueAction(input);
+            battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: true);
+            Assert.False(battle.Escape.Held);
+        }
+    }
+
+    [Fact]
+    public void OptionalGroupEscapeReleasesItsHoldWhenAnEmergencyCureBecomesAvailable()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 1);
+        BattleCombatant caster = Actor(battle, "caster");
+        caster.Atb = 0;
+        SetStatus(Actor(battle, "target"), 4, 0);
+        SetStatus(Actor(battle, "other"), 0, 8);
+        Assert.Equal(BattleInputKind.Tick, battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: true).Kind);
+        Assert.True(battle.Escape.Held);
+        caster.Atb = BattleSession.AtbMaximum;
+        Assert.True(battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: true).StrategicEmergencyCure);
+        Assert.False(battle.Escape.Held);
+    }
+
     private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
