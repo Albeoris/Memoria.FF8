@@ -730,7 +730,8 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
+            bool keepsFinalLoadout = world.Events.FieldId is 583 or 573 && CanPrepareCastleFinalMagic(world);
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
@@ -762,8 +763,14 @@ internal sealed partial class AutoPlayController : IDisposable
             run.CastleWardLoadoutPrepared && KeepsCastleWardLoadout);
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
-        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
-                restoreCombatReadiness: maintainsCastleParty) || world.TryTransferStrategicRecoveryMagic()))
+        bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
+        if (preparesFinalMagic && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
+        {
+            ResetIdleDeadline();
+            return;
+        }
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
+                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;
@@ -2330,8 +2337,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && session.State.FieldId == 583 &&
             dialogue is { ObjectId: 9, ScriptId: 70, Operation: 647, MessageId: 9, FirstChoice: 2 } &&
-            getWorld().ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram && session.EventMemory.Read(334, 1).Values is [int released] &&
-            (released & (byte)(NativeCommandSeal.Draw | CastleFinalPreparationSeals)) == (byte)(NativeCommandSeal.Draw | CastleFinalPreparationSeals))
+            CanPrepareCastleFinalMagic(getWorld()))
         {
             // NG-083: The selected partial-seal prompt accepts the first native row.
             authoredSelection = 2;

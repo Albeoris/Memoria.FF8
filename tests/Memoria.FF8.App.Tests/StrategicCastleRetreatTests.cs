@@ -166,6 +166,12 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void FinaleApproachUsesTheGalleryWithoutReturningToThePrison()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.9", 572, null, 557);
+    }
+
+    [Fact]
     public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
@@ -326,7 +332,7 @@ public sealed class StrategicCastleRetreatTests
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 3) != 0);
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 6) != 0);
         }
-        if (trainingComplete is null)
+        if (trainingComplete is null && destination == 596)
         {
             for (int step = 0; step < 64 && session.State.FieldId == 596 && !saved.CastleWardLoadoutPrepared; step++)
             {

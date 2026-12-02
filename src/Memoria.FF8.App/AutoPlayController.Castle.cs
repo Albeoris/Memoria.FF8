@@ -51,6 +51,15 @@ internal sealed partial class AutoPlayController
     private bool KeepsCastleWardLoadout => run.CastleWardTrainingComplete && session.EventMemory.Read(334, 1).Values is [int released] &&
         (released & (byte)NativeCommandSeal.Magic) == 0;
 
+    private bool CanPrepareCastleFinalMagic(GameWorld world)
+    {
+        // NG-083: The matching partial-seal door accepts any original release mask with usable Magic and Draw.
+        const NativeCommandSeal spells = NativeCommandSeal.Magic | NativeCommandSeal.Draw;
+        return StrategicCombatEnabled && run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
+            world.Events.EventMemory.Read(334, 1).Values is [int released] && (released & (byte)spells) == (byte)spells &&
+            world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram;
+    }
+
     private bool TryPrepareCastleCellar(GameWorld world)
     {
         if (run.ArmoryPreparation != CastleArmoryPreparation.SeekingCellarPreparation || world.Events.FieldId != 596 || !world.Events.CanOpenFieldMenu ||
@@ -112,7 +121,7 @@ internal sealed partial class AutoPlayController
                 return CastleRecoveryExit(world, available);
             }
             NativeCommandSeal current = session.InputConfiguration?.CommandSeals ?? NativeCommandSeal.None;
-            if ((current & CastleFinalPreparationSeals) == 0)
+            if (CanPrepareCastleFinalMagic(world))
             {
                 return CastleFinalPassage(world, available);
             }
@@ -370,11 +379,11 @@ internal sealed partial class AutoPlayController
         {
             566 => new[] { "566:line:6", "566:line-action:8", "566:line:8" }.FirstOrDefault(available),
             583 => new[] { "583:line:9", "583:line-action:9" }.FirstOrDefault(available),
-            _ => CastleGatewayToward(world, 566, available)
+            _ => CastleGatewayToward(world, 566, available, avoidPrison: true)
         };
     }
 
-    private string? CastleGatewayToward(GameWorld world, int destination, Func<string, bool> available)
+    private string? CastleGatewayToward(GameWorld world, int destination, Func<string, bool> available, bool avoidPrison = false)
     {
         bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
             world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
@@ -384,7 +393,8 @@ internal sealed partial class AutoPlayController
                 item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
                 item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
                 .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
-            CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) => !waterwayClosed || source != 589 || gateway.DestinationField != 590);
+            CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) =>
+                (!waterwayClosed || source != 589 || gateway.DestinationField != 590) && (!avoidPrison || gateway.DestinationField != 572));
     }
 
     private static bool CastleChandelierCanFall(GameWorld world) =>

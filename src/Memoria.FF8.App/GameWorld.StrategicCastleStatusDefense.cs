@@ -5,6 +5,60 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
+    internal bool TryPrepareStrategicFinalMagic()
+    {
+        if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals || HasPendingBattle)
+        {
+            return false;
+        }
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        int[] reserves = Enumerable.Range(0, vitals.Records.Length)
+            .Where(row => !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)).ToArray();
+        const int hitPoints = 0;
+        const int magicPower = 3;
+        foreach (byte row in active)
+        {
+            foreach (int slot in new[] { hitPoints, magicPower })
+            {
+                if (vitals.JunctionMagicSlotAvailable(row, slot))
+                {
+                    continue;
+                }
+                foreach (int reserve in reserves)
+                {
+                    int guardian = vitals.Records[reserve].Junction.GuardianForceAssignments.FirstOrDefault(id =>
+                        (vitals.GuardianForces[id].Flags & 1) != 0 && vitals.GuardianForces[id].HasLearnedAbility(slot + 1), -1);
+                    if (guardian >= 0 && Apply(new(PlayerActionKind.ReassignGuardianForce, row, Text: FormattableString.Invariant($"{guardian}"), Quantity: reserve)).Accepted)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        foreach (byte row in active)
+        {
+            BattleNativePlayerStatRules rules = BattleResources.ReadPlayerNativeStatRules(vitals, row);
+            foreach (int slot in new[] { hitPoints, magicPower, 4, 2, 5 })
+            {
+                if (!vitals.JunctionMagicSlotAvailable(row, slot))
+                {
+                    continue;
+                }
+                int current = vitals.Records[row].Junction.MagicJunctions[slot];
+                int currentBonus = rules.MagicRecords[current][23 + slot] * vitals.GetMagicCount(row, current);
+                NativeMagicStock? strongest = vitals.GetMagicInventory(row)
+                    .Where(stock => stock.Count > 0 && stock.SpellId != StrategicAutoPlayParty.ScanSpell && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], stock.SpellId))
+                    .OrderByDescending(stock => rules.MagicRecords[stock.SpellId][23 + slot] * stock.Count).FirstOrDefault();
+                if (strongest is not null && rules.MagicRecords[strongest.SpellId][23 + slot] * strongest.Count > currentBonus &&
+                    Apply(new(PlayerActionKind.ReassignJunctionMagic, row, Text: FormattableString.Invariant($"{strongest.SpellId}"), Quantity: slot)).Accepted)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     internal bool TryPrepareStrategicSphinxAttack()
     {
         if (session.State.CharacterVitals is not { MagicSystem: { SharedMagicStock: false, Reservations.Length: 0 } } vitals ||
