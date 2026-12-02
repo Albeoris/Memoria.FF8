@@ -16,8 +16,13 @@ internal sealed partial class GameWorld
 
     internal bool TryApplyStrategicFieldRecovery()
     {
-        if (session.State.Scene != SceneKind.Field || !Events.CanOpenFieldMenu || HasPendingBattle ||
-            session.State.CharacterVitals is not { } vitals)
+        bool menuAvailable = session.State.Scene switch
+        {
+            SceneKind.Field => Events.CanOpenFieldMenu,
+            SceneKind.WorldMap => WorldScene is { CurrentDialogue: null, State.DrawPoint: null },
+            _ => false
+        };
+        if (!menuAvailable || HasPendingBattle || session.State.CharacterVitals is not { } vitals)
         {
             return false;
         }
@@ -194,7 +199,7 @@ internal sealed partial class GameWorld
 
         strategicAutoPlayJunctionKernel ??= assets.ReadResource(new ResourceKey("main/kernel.bin"));
         NativeCharacterVitals prepared = StrategicAutoPlayParty.Prepare(vitals, EffectiveBattleAllyCount, strategicAutoPlayJunctionKernel, seedScan, usedActions, battleCount,
-            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls));
+            () => BattleResources.ActionDefinitions, row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls), BattleResources.ReadPlayerNativeStatRules);
         if (!ReferenceEquals(vitals, prepared))
         {
             session.SetCharacterVitals(prepared, updateFieldCheckpoints: true);
@@ -214,7 +219,8 @@ internal static partial class StrategicAutoPlayParty
     private static readonly byte[] rotationCommands = [7, 23, 24, 25, 26, 27, 28, 29, 30, 32, 33, 38];
 
     internal static NativeCharacterVitals Prepare(NativeCharacterVitals original, int partyCapacity, byte[] kernel, bool seedScan, IReadOnlySet<int>? usedActions = null, int completedBattles = 0,
-        Func<IReadOnlyList<BattleActionDefinition>>? readActions = null, Func<int, bool>? canEquip = null)
+        Func<IReadOnlyList<BattleActionDefinition>>? readActions = null, Func<int, bool>? canEquip = null,
+        Func<NativeCharacterVitals, int, int?, BattleNativePlayerStatRules>? readRules = null)
     {
         NativeCharacterVitals party = original;
         if (seedScan)
@@ -257,6 +263,9 @@ internal static partial class StrategicAutoPlayParty
         {
             party = summoners.Party;
         }
+        (int Row, int Spell)? statusDefense = activeRows.Length >= 3 && readRules is not null && canEquip is not null
+            ? PrepareStatusDefenseCaster(ref party, activeRows, magicAbility, readRules, canEquip)
+            : null;
         for (int row = 0; row < party.Records.Length; row++)
         {
             byte[] junctions = party.Records[row].Junction.MagicJunctions;
@@ -285,6 +294,11 @@ internal static partial class StrategicAutoPlayParty
             int row = roster[index];
             party = EquipCommands(party, row, commands[index]);
             party = NativeTutorialCatalog.AutoJunctionAttack(party, row, kernel, ScanSpell);
+            if (statusDefense is { } defense && defense.Row == row && party.Records[row].Junction.MagicJunctions[15] != defense.Spell &&
+                MagicJunctionPolicy.CanAccess(party, row, defense.Spell))
+            {
+                party = MagicJunctionPolicy.Assign(party, row, 15, defense.Spell);
+            }
         }
         return party;
     }
