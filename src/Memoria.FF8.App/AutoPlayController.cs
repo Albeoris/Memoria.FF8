@@ -730,7 +730,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;

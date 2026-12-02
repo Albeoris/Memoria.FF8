@@ -144,12 +144,23 @@ public sealed class StrategicCastleRetreatTests
     [InlineData(false, 596)]
     public void RecoveredPartyUsesTheNativePathForItsCurrentObjective(bool trainingComplete, int destination)
     {
-        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.3");
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.3", 569, trainingComplete, destination);
+    }
+
+    [Fact]
+    public void CastleTrainingKeepsBothNativeLearningAssignments()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.4", 596, false, 598);
+    }
+
+    private static void PlayCastleRoute(string fixture, int source, bool trainingComplete, int destination)
+    {
+        string manifest = TestResources.FixturePath(fixture);
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
         string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
         AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
         GameState original = AutoPlayCheckpointStore.Load(snapshot);
-        Assert.Equal(569, original.FieldId);
+        Assert.Equal(source, original.FieldId);
         string directory = TestResources.GameDirectory;
         string output = TestResources.ArtifactFile("strategic-castle-guardian-route");
         string mods = Path.Combine(output, "mods");
@@ -187,6 +198,15 @@ public sealed class StrategicCastleRetreatTests
         }
         Assert.True(destination == session.State.FieldId, $"Expected field {destination}, got {session.State.FieldId}. {string.Join(" | ", saved.RecentActions.TakeLast(12))}");
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+        if (destination == 598)
+        {
+            NativeCharacterVitals vitals = session.State.CharacterVitals!;
+            Assert.Equal(16, vitals.GuardianForces[3].Learning);
+            Assert.Equal(13, vitals.GuardianForces[6].Learning);
+            byte[] activeRows = vitals.GetBattlePartyRows(3);
+            Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 3) != 0);
+            Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 6) != 0);
+        }
     }
     [Fact]
     public void NativeCastleExitPreservesTheNewSeal()
