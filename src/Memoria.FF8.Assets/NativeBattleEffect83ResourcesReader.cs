@@ -11,7 +11,11 @@ public static class NativeBattleEffect83ResourcesReader
 {
     public static NativeBattleEffect83Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim);
+    }
+
+    internal static NativeBattleEffect83Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag082.tim\0")
         {
             throw new InvalidDataException("Effect83 requires its original initializer texture name.");
@@ -79,7 +83,7 @@ public sealed partial class GameAssets
         {
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectInitializerAsset mainTim = new("mag082.tim", Read(magic, "mag082.tim").ToImmutableArray());
-            nativeEffect83Resources = NativeBattleEffect83ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources), mainTim);
+            nativeEffect83Resources = NativeBattleEffect83ResourcesReader.Read(ReadNativeMemory(), mainTim);
         }
         return nativeEffect83Resources;
     }
