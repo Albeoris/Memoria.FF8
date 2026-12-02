@@ -9,5 +9,6 @@ public enum MenuSound
     Error = 5,
     ItemUsed = 8,
     Recovery = 10,
-    StatusRecovery = 11
+    StatusRecovery = 11,
+    Junction = 17
 }

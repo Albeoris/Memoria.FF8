@@ -53,6 +53,7 @@ public sealed partial class MenuController
         PreviewGuardian(id);
         if (junctionPlan is not { HasChanges: true })
         {
+            SoundRequested?.Invoke(MenuSound.Error);
             return;
         }
         MenuGuardianForce? force = Data.GuardianForces.FirstOrDefault(value => value.Id == id);
@@ -84,7 +85,12 @@ public sealed partial class MenuController
         }
         else if (junctionPlan?.UnavailableReason is null)
         {
-            CancelJunctionEditor();
+            CloseJunctionEditor();
+            SoundRequested?.Invoke(MenuSound.Confirm);
+        }
+        else
+        {
+            SoundRequested?.Invoke(MenuSound.Error);
         }
     }
 

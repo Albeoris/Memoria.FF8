@@ -101,7 +101,7 @@ public sealed partial class MenuController
         }
         if (actor.AttackMode == mode)
         {
-            CancelJunctionEditor();
+            CloseJunctionEditor();
             return;
         }
         string previousMode = actor.AttackMode;
@@ -114,6 +114,6 @@ public sealed partial class MenuController
         junctionUndoLabel = J("attack-mode", "Attack mode");
         junctionVisited.Add(actor.Id);
         junctionUndo = null;
-        CancelJunctionEditor();
+        CloseJunctionEditor();
     }
 }

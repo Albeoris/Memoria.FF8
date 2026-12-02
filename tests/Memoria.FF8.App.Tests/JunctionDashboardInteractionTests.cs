@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Audio;
 using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
+using Memoria.FF8.Resources;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Ui;
 using SkiaSharp;
@@ -10,6 +12,68 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionDashboardInteractionTests
 {
+    [Theory]
+    [InlineData(GameDataEdition.Classic)]
+    [InlineData(GameDataEdition.Remastered)]
+    public void CommittedGuardianJunctionPlaysTheInstalledEffect(GameDataEdition edition)
+    {
+        string? directory = edition == GameDataEdition.Classic ? TestResources.GameDirectory : Environment.GetEnvironmentVariable("MEMORIA_FF8_REMASTERED_DIR");
+        Assert.SkipUnless(Directory.Exists(directory), "Set MEMORIA_FF8_REMASTERED_DIR to the installed Remastered resources.");
+        using Fixture fixture = new(gameDirectory: directory);
+        fixture.Vitals = fixture.Vitals.AcquireGuardianForce(1);
+        fixture.Refresh();
+
+        Assert.Equal(edition, fixture.Edition);
+        Assert.Equal(32u, new NativeMusicCatalog(directory!).MenuSound((int)MenuSound.Junction));
+
+        PcmMixer mixer = new();
+        using FieldAudioPresentation audio = new(directory!, "") { OutputFactory = () => new(mixer) };
+        List<MenuSound> cues = [];
+        fixture.Menu.SoundRequested += cues.Add;
+        fixture.Menu.SoundRequested += audio.PlayUiSound;
+
+        fixture.Preview("gf-portrait-gf-1");
+        Assert.Empty(cues);
+        Assert.Equal(0, audio.SoundVoiceCount);
+
+        fixture.Menu.Navigate(MenuInput.Confirm);
+        Assert.Equal(1, fixture.Actions);
+        Assert.Equal(MenuSound.Junction, Assert.Single(cues));
+        Assert.Contains("gf-1", fixture.Menu.Character!.GuardianForceIds);
+        Assert.Null(audio.Error);
+        Assert.Equal(1, audio.SoundVoiceCount);
+        short[] output = new short[44100 * 2];
+        mixer.Render(output);
+        Assert.Contains(output, sample => sample != 0);
+
+        cues.Clear();
+        UiView view = fixture.Menu.BuildView();
+        view.Resize(1280, 720);
+        UiRect guardian = Descendants(view.Root).Single(element => element.Id == "gf-portrait-gf-1").Bounds;
+        float x = guardian.X + guardian.Width / 2;
+        float y = guardian.Y + guardian.Height / 2;
+        view.Pointer(x, y, true);
+        view.Pointer(x, y, false);
+        Assert.Equal(2, fixture.Actions);
+        Assert.Equal(MenuSound.Junction, Assert.Single(cues));
+        Assert.DoesNotContain("gf-1", fixture.Menu.Character!.GuardianForceIds);
+    }
+
+    [Fact]
+    public void UnappliedJunctionPlaysTheErrorCue()
+    {
+        using Fixture fixture = new();
+        MenuController menu = new(() => fixture.Data, _ => { });
+        List<MenuSound> cues = [];
+        menu.SoundRequested += cues.Add;
+        menu.Open("junction-gf");
+        menu.SelectEntry("junction-dashboard", "gf-portrait-gf-0");
+        menu.Navigate(MenuInput.Confirm);
+
+        Assert.Equal(MenuSound.Error, Assert.Single(cues));
+        Assert.Contains("gf-0", menu.Character!.GuardianForceIds);
+    }
+
     [Theory]
     [InlineData(false, 1280, 720, 100)]
     [InlineData(true, 1280, 720, 100)]
@@ -102,10 +166,21 @@ public sealed class JunctionDashboardInteractionTests
     public void ClickingACandidateCommitsImmediatelyWithoutSearchOrConfirmationButtons()
     {
         using Fixture fixture = new();
+        List<MenuSound> cues = [];
+        fixture.Menu.SoundRequested += cues.Add;
         fixture.Hit("slot-Str");
+        Assert.Equal(MenuSound.Confirm, Assert.Single(cues));
+        fixture.Menu.Navigate(MenuInput.Down);
+        Assert.Equal(MenuSound.Move, cues[^1]);
+        fixture.Menu.Navigate(MenuInput.Cancel);
+        Assert.Equal(MenuSound.Cancel, cues[^1]);
+        Assert.Equal(0, fixture.Actions);
+        fixture.Hit("slot-Str");
+        cues.Clear();
         Assert.DoesNotContain(fixture.Menu.Entries, entry => entry.Id is "junction-search" or "junction-sort" or "apply-junction-preview" or "cancel-junction-preview");
         fixture.Hit("candidate-magic-0-2");
         Assert.Equal(1, fixture.Actions);
+        Assert.Equal(MenuSound.Junction, Assert.Single(cues));
         Assert.Equal(2, fixture.Vitals.Records[0].Junction.MagicJunctions[1]);
         fixture.Menu.Navigate(MenuInput.Alternate);
         Assert.Contains(fixture.Menu.Entries, entry => entry.Id == "optimize" && entry.Enabled);
@@ -605,7 +680,10 @@ public sealed class JunctionDashboardInteractionTests
         fixture.Refresh();
         string original = JsonSerializer.Serialize(fixture.Vitals);
         string selected = fixture.Menu.Character!.Id;
+        List<MenuSound> cues = [];
+        fixture.Menu.SoundRequested += cues.Add;
         fixture.Hit("gf-portrait-gf-0");
+        Assert.Empty(cues);
         Assert.Equal("junction-transfer-no", fixture.Menu.BuildView().FocusedElement?.Id);
         UiView view = fixture.Menu.BuildView();
         view.Resize(1280, 720);
@@ -619,6 +697,7 @@ public sealed class JunctionDashboardInteractionTests
         fixture.Menu.Navigate(MenuInput.PageRight);
         Assert.Equal(selected, fixture.Menu.Character!.Id);
         fixture.Hit("junction-transfer-no");
+        Assert.Equal(MenuSound.Cancel, Assert.Single(cues));
         Assert.Equal(original, JsonSerializer.Serialize(fixture.Vitals));
         Assert.DoesNotContain(fixture.Menu.Entries, entry => entry.Id is "junction-transfer-yes" or "junction-transfer-no");
     }
@@ -749,11 +828,15 @@ public sealed class JunctionDashboardInteractionTests
         using Fixture fixture = new();
         string original = JsonSerializer.Serialize(fixture.Vitals);
         fixture.Hit("command-0");
+        List<MenuSound> cues = [];
+        fixture.Menu.SoundRequested += cues.Add;
         fixture.Preview("candidate-20");
         Assert.Equal(original, JsonSerializer.Serialize(fixture.Vitals));
         Assert.Equal(0, fixture.Actions);
+        Assert.Empty(cues);
         fixture.Menu.Navigate(MenuInput.Confirm);
         Assert.Equal(1, fixture.Actions);
+        Assert.Equal(MenuSound.Junction, Assert.Single(cues));
         Assert.Equal(20, (byte)fixture.Vitals.Records[0].Junction.Commands);
         Assert.DoesNotContain(fixture.Menu.Entries, entry => entry.Id.StartsWith("candidate-", StringComparison.Ordinal));
     }
@@ -765,11 +848,15 @@ public sealed class JunctionDashboardInteractionTests
         fixture.Vitals = fixture.Vitals.ToggleGuardianForceJunction(0, 0).ToggleGuardianForceJunction(7, 0).SetJunctionMagic(7, 0, 1).SetJunctionAbility(7, 0, 21, true);
         fixture.Vitals.Records[7] = fixture.Vitals.Records[7] with { MemberFlags = 0 };
         fixture.Refresh();
+        List<MenuSound> cues = [];
+        fixture.Menu.SoundRequested += cues.Add;
         Assert.DoesNotContain(fixture.Data.Characters, actor => actor.Id == "character-7");
         fixture.Hit("gf-portrait-gf-0");
+        Assert.Empty(cues);
         Assert.Equal("junction-transfer-no", fixture.Menu.BuildView().FocusedElement?.Id);
         Assert.Equal(0, fixture.Actions);
         fixture.Hit("junction-transfer-yes");
+        Assert.Equal(MenuSound.Junction, Assert.Single(cues));
         Assert.Equal("gf-portrait-gf-0", fixture.Menu.BuildView().FocusedElement?.Id);
         Assert.DoesNotContain(fixture.Menu.Entries, entry => entry.Id.StartsWith("candidate-", StringComparison.Ordinal));
         Assert.Contains(0, fixture.Vitals.Records[0].Junction.GuardianForceAssignments);
@@ -937,15 +1024,15 @@ public sealed class JunctionDashboardInteractionTests
         private readonly GameAssets assets;
         private readonly GameplayPreferences preferences;
         public LiveMenuCatalog Catalog { get; }
+        public GameDataEdition Edition => assets.Resources.Source.Edition;
         public NativeCharacterVitals Vitals { get; set; }
         public MenuData Data { get; private set; }
         public MenuController Menu { get; }
         public int Actions { get; private set; }
 
-        public Fixture(bool shared = false, bool smart = false, string? extraSpellName = null)
+        public Fixture(bool shared = false, bool smart = false, string? extraSpellName = null, string? gameDirectory = null)
         {
-            Assert.SkipUnless(Directory.Exists(TestResources.GameDirectory), "Original menu/kernel resources must be explicitly configured.");
-            assets = new GameAssets(TestResources.GameDirectory);
+            assets = new GameAssets(gameDirectory ?? TestResources.GameDirectory);
             Catalog = LiveMenuCatalog.ReadInstalled(assets);
             int? extraSpell = extraSpellName is null ? null : Enumerable.Range(1, 56).Single(id => Catalog.MagicName(id) == extraSpellName);
             Vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0);

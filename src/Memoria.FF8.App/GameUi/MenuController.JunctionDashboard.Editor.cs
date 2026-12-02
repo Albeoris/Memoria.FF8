@@ -59,6 +59,7 @@ public sealed partial class MenuController
         }
         junctionFocus = "candidate-" + (candidate.Length > 0 ? candidate : JunctionCandidates().FirstOrDefault()?.Id);
         _view = null;
+        SoundRequested?.Invoke(junctionEditor.Length > 0 ? MenuSound.Confirm : MenuSound.Error);
     }
 
     private IReadOnlyList<JunctionCandidate> JunctionCandidates()
@@ -465,6 +466,7 @@ public sealed partial class MenuController
     {
         if (junctionPlan is not { HasChanges: true } plan || Data.JunctionPlanner is not { } planner)
         {
+            SoundRequested?.Invoke(MenuSound.Error);
             return;
         }
         if (!planner.IsCurrent(plan))
@@ -472,6 +474,7 @@ public sealed partial class MenuController
             junctionPlan = null;
             Message = J("stale", "The source changed. Select the proposal again to review its current effects.");
             _view = null;
+            SoundRequested?.Invoke(MenuSound.Error);
             return;
         }
         string operationLabel = JunctionOperationLabel();
@@ -479,6 +482,7 @@ public sealed partial class MenuController
         {
             Message = J("mutation-unavailable", "The current host does not support applying this junction proposal.");
             _view = null;
+            SoundRequested?.Invoke(MenuSound.Error);
             return;
         }
         try
@@ -492,6 +496,7 @@ public sealed partial class MenuController
                 junctionReview = false;
                 Message = J("apply-rejected", "The owner rejected the change or its source changed. Select it again to review.");
                 _view = null;
+                SoundRequested?.Invoke(MenuSound.Error);
                 return;
             }
             junctionUndo = refreshed.Reverse(plan);
@@ -514,8 +519,12 @@ public sealed partial class MenuController
             junctionPlan = null;
             junctionReview = false;
             Message = exception.Message;
+            _view = null;
+            SoundRequested?.Invoke(MenuSound.Error);
+            return;
         }
         _view = null;
+        SoundRequested?.Invoke(MenuSound.Junction);
     }
 
     private void UndoJunction()
@@ -554,6 +563,12 @@ public sealed partial class MenuController
 
     private void CancelJunctionEditor()
     {
+        CloseJunctionEditor();
+        SoundRequested?.Invoke(MenuSound.Cancel);
+    }
+
+    private void CloseJunctionEditor()
+    {
         junctionPlan = null;
         junctionTransferModal = false;
         junctionReview = false;
@@ -565,7 +580,10 @@ public sealed partial class MenuController
 
     private void PageJunctionCandidates(int delta)
     {
-        BuildView().MoveFocus(delta < 0 ? UiKey.Left : UiKey.Right, JunctionControlIsActive);
+        UiView view = BuildView();
+        UiElement? previous = view.FocusedElement;
+        view.MoveFocus(delta < 0 ? UiKey.Left : UiKey.Right, JunctionControlIsActive);
+        PlayJunctionMovement(view, previous);
     }
 
     private static bool IsJunctionStat(string slot) => slot is "HP" or "Str" or "Vit" or "Mag" or "Spr" or "Spd" or "Eva" or "Hit" or "Luck";
@@ -608,12 +626,13 @@ public sealed partial class MenuController
             return;
         }
         string focus = junctionEditor.Length > 0 ? junctionOrigin : junctionFocus;
-        CancelJunctionEditor();
+        CloseJunctionEditor();
         junctionFocus = focus;
         _characterId = next.Id;
         _magicId = "";
         _abilitySlot = Math.Clamp(_abilitySlot, 0, Math.Max(0, next.AbilitySlots - 1));
         _view = null;
+        SoundRequested?.Invoke(MenuSound.Move);
     }
 
     private string JunctionFocusedDescription()
@@ -746,20 +765,32 @@ public sealed partial class MenuController
         }
         if (input is MenuInput.Tab or MenuInput.ReverseTab or MenuInput.FocusLeft or MenuInput.FocusRight)
         {
+            UiElement? previous = view.FocusedElement;
             UiElement[] controls = FocusableDescendants(view.Root).Where(JunctionControlIsActive).Where(element => element.Enabled && element.Visible).ToArray();
             int index = Array.FindIndex(controls, element => element.Id == junctionFocus);
             int delta = input is MenuInput.ReverseTab or MenuInput.FocusLeft ? -1 : 1;
             if (controls.Length > 0)
             {
                 view.Focus(controls[Math.Clamp(index + delta, 0, controls.Length - 1)]);
+                PlayJunctionMovement(view, previous);
             }
             return true;
         }
         if (input is MenuInput.Up or MenuInput.Down or MenuInput.Left or MenuInput.Right)
         {
+            UiElement? previous = view.FocusedElement;
             MoveJunctionSpatialFocus(view, input);
+            PlayJunctionMovement(view, previous);
         }
         return true;
+    }
+
+    private void PlayJunctionMovement(UiView view, UiElement? previous)
+    {
+        if (view.FocusedElement != previous)
+        {
+            SoundRequested?.Invoke(MenuSound.Move);
+        }
     }
 
     private void MoveJunctionSpatialFocus(UiView view, MenuInput input)

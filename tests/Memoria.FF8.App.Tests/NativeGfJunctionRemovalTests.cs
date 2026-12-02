@@ -13,7 +13,7 @@ public sealed class NativeGfJunctionRemovalTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void LiveOffMenuRemovesTheSelectedCategoryWithoutHealingOrChangingStock(bool all, bool reserve)
+    public void JunctionRemovalKeepsHpAndStock(bool all, bool reserve)
     {
         using GameAssets assets = InstalledAssets();
         int owner = reserve ? 3 : 0;
@@ -28,12 +28,13 @@ public sealed class NativeGfJunctionRemovalTests
         string original = JsonSerializer.Serialize(vitals);
         NativeCharacterVitals source = vitals;
         List<PlayerAction> actions = [];
-        MenuController controller = new(() => LiveMenuData.Build(new GameState { Scene = SceneKind.Field, CharacterVitals = vitals }, catalog: catalog), action =>
+        void Apply(MenuAction action)
         {
             PlayerAction input = NativeJunctionMenuProjection.PlayerAction(action);
             actions.Add(input);
             vitals = NativeJunctionMenuInput.Apply(vitals, input);
-        });
+        }
+        MenuController controller = new(() => LiveMenuData.Build(new GameState { Scene = SceneKind.Field, CharacterVitals = vitals }, catalog: catalog), Apply);
         controller.Open();
         controller.Navigate(MenuInput.Confirm);
         int ownerIndex = controller.CharacterChoices.ToList().FindIndex(character => character.Id == $"character-{owner}");
@@ -46,11 +47,25 @@ public sealed class NativeGfJunctionRemovalTests
         controller.Navigate(MenuInput.Confirm);
         Assert.Equal("junction-dashboard", controller.ScreenId);
         Assert.Equal(!reserve, controller.Character!.InParty);
-        controller.Navigate(MenuInput.Alternate);
-        controller.Execute(new("junction-ui", all ? "remove-junctions" : "clear-magic"));
-        Assert.Empty(actions);
-        Assert.Equal(original, JsonSerializer.Serialize(vitals));
-        controller.Navigate(MenuInput.Confirm);
+        if (all)
+        {
+            MenuJunctionPlan plan = controller.Data.JunctionPlanner!.Plan(new("junction-off", TargetId: controller.Character.Id, Value: "All"));
+            Assert.True(plan.HasChanges);
+            Assert.Equal(original, JsonSerializer.Serialize(vitals));
+            Apply(plan.Action);
+        }
+        else
+        {
+            List<MenuSound> cues = [];
+            controller.SoundRequested += cues.Add;
+            controller.Navigate(MenuInput.Alternate);
+            controller.Execute(new("junction-ui", "clear-magic"));
+            Assert.Empty(actions);
+            Assert.Empty(cues);
+            Assert.Equal(original, JsonSerializer.Serialize(vitals));
+            controller.Navigate(MenuInput.Confirm);
+            Assert.Equal(MenuSound.Junction, Assert.Single(cues));
+        }
         PlayerAction applied = Assert.Single(actions);
         Assert.Equal(PlayerActionKind.ApplyJunctionEdit, applied.Kind);
         NativeJunctionEditPlan edit = JsonSerializer.Deserialize<NativeJunctionEditPlan>(applied.Text!)!;
