@@ -27,6 +27,7 @@ internal sealed partial class GameWorld
             return false;
         }
         byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        IEnumerable<int> casters = Enumerable.Range(0, vitals.Records.Length).OrderByDescending(caster => party.Contains((byte)caster));
         const ushort petrify = 1 << (int)NativeStatusId.Petrify;
         foreach (int row in party)
         {
@@ -35,10 +36,21 @@ internal sealed partial class GameWorld
             {
                 continue;
             }
-            IEnumerable<int> casters = Enumerable.Range(0, vitals.Records.Length).OrderByDescending(caster => party.Contains((byte)caster));
-            if (TryApplyStrategicFieldPetrifyItem(row, petrify, vitals) || TryCastStrategicFieldRecovery(vitals, casters, row, petrify))
+            if (TryApplyStrategicFieldCureItem(vitals, row, petrify) || TryCastStrategicFieldRecovery(vitals, casters, row, petrify))
             {
                 return true;
+            }
+        }
+        if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) != true)
+        {
+            foreach (int row in party)
+            {
+                NativeCharacterVital target = vitals.Records[row];
+                if (target.HitPoints.IsZero && (target.Status & 1) != 0 &&
+                    (TryApplyStrategicFieldCureItem(vitals, row) || TryCastStrategicFieldRecovery(vitals, casters, row, revive: true)))
+                {
+                    return true;
+                }
             }
         }
         foreach (int row in party)
@@ -73,16 +85,17 @@ internal sealed partial class GameWorld
             session.State.CharacterVitals?.Records[row].HitPoints.Minimum > hp;
     }
 
-    private bool TryApplyStrategicFieldPetrifyItem(int row, ushort petrify, NativeCharacterVitals vitals)
+    private bool TryApplyStrategicFieldCureItem(NativeCharacterVitals vitals, int row, ushort petrify = 0)
     {
         if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldItem, session.InputConfiguration) ||
-            !vitals.IsRosterMember(row) || session.State.Economy is not { } economy)
+            !vitals.IsMenuCharacterAvailable(row, session.State.WorldControls) || session.State.Economy is not { } economy)
         {
             return false;
         }
         IEnumerable<int> items = economy.Items.Where(stock => stock.Count > 0)
             .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
-            .Where(candidate => candidate.Item is { Type: 0 or 21, SupportsCharacterUse: true } item && (item.StatusMask & petrify) != 0)
+            .Where(candidate => candidate.Item is { SupportsCharacterUse: true } item &&
+                (petrify == 0 ? item.IsResurrectionItem : item.Type is 0 or 21 && (item.StatusMask & petrify) != 0))
             .OrderBy(candidate => candidate.Item!.Power)
             .Select(candidate => (int)candidate.ItemId);
         foreach (int id in items)
@@ -95,15 +108,16 @@ internal sealed partial class GameWorld
         return false;
     }
 
-    private bool TryCastStrategicFieldRecovery(NativeCharacterVitals vitals, IEnumerable<int> casters, int target, ushort status = 0)
+    private bool TryCastStrategicFieldRecovery(NativeCharacterVitals vitals, IEnumerable<int> casters, int target, ushort status = 0, bool revive = false)
     {
         if (NativeFieldMenuSeals.Blocks(PlayerActionKind.UseFieldMagic, session.InputConfiguration) ||
             !vitals.IsMenuCharacterAvailable(target, session.State.WorldControls))
         {
             return false;
         }
-        IEnumerable<BattleNativeAction> recovery = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, AttackType: 3 } &&
-            (status == 0 ? action.Power > 0 : (action.Statuses0 & status) != 0)).OrderBy(action => action.Power);
+        IEnumerable<BattleNativeAction> recovery = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56 } &&
+            (revive ? NativeCharacterVitals.IsFieldResurrectionMagic(action.AttackType) : action.AttackType == 3 && (status == 0 ? action.Power > 0 : (action.Statuses0 & status) != 0)))
+            .OrderBy(action => revive ? action.AttackType : action.Power);
         foreach (BattleNativeAction spell in recovery)
         {
             foreach (int selected in casters)
