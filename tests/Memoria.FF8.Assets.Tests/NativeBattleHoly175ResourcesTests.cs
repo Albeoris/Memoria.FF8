@@ -32,6 +32,10 @@ public sealed class NativeBattleHoly175ResourcesTests
         Assert.Equal(0x5D1AB0u, installed.Initializer);
         Assert.Equal(new NativeBattleEffectInitializerResource("mag174.tim", 0x2392CE0), installed.InitializerResource);
         Assert.Same(resources, installed.Holy175Resources);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0xD45188, 0xD24), resources.Animation.Data.ToArray());
+        Assert.Equal(memory.Read(0xD45EAC, 0xC420), resources.Tim.Data.ToArray());
+        Assert.Equal(memory.Read(0xD59250, 32), resources.CaptureDirectory.Data.ToArray());
         Assert.Equal(new uint[] { 4382, 15, 4156, 11, 4124, 11, 4382, 15 }, Enumerable.Range(0, 8).Select(index => BinaryPrimitives.ReadUInt32LittleEndian(resources.CaptureDirectory.Data.AsSpan().Slice(index * 4))).ToArray());
         Assert.Equal("FF8_EN:D592C0", resources.CaptureBlackPackets!.Identity);
         Assert.Equal(48, resources.CaptureBlackPackets.Data.Length);

@@ -8,7 +8,11 @@ public static class NativeBattleHoly175ResourcesReader
 {
     public static NativeBattleHoly175Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleHoly175Resources Read(IGameNativeMemorySource memory)
+    {
         uint[] spriteAddresses = [0xD522CC, 0xD52374, 0xD523E8, 0xD524C4];
         int[] spriteLengths = [0xA8, 0x74, 0xDC, 0x334];
         int[] spriteFrames = [6, 4, 8, 31];
@@ -43,5 +47,8 @@ public static class NativeBattleHoly175ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleHoly175Resources? nativeHoly175Resources;
-    public NativeBattleHoly175Resources ReadNativeHoly175Resources() => nativeHoly175Resources ??= NativeBattleHoly175ResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources));
+    public NativeBattleHoly175Resources ReadNativeHoly175Resources()
+    {
+        return nativeHoly175Resources ??= NativeBattleHoly175ResourcesReader.Read(ReadNativeMemory());
+    }
 }
