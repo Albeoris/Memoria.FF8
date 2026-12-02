@@ -280,6 +280,11 @@ public sealed class NativeAutomaticGuardianTests
         }
         Assert.True(PhoenixQueued(battle));
         Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.False(actor.IsAlive));
+        Assert.NotNull(battle.StrategicPhoenixProgress);
+        Assert.Equal(1, battle.StrategicPhoenixProgress.FullKnockouts);
+        Assert.Equal(1, battle.StrategicPhoenixProgress.Invocations);
+        Assert.Equal("Queued", battle.StrategicPhoenixProgress.Last.Decision);
+        Assert.False(battle.StrategicPhoenixProgress.Last.Recovered);
         BattleSession restored = NativeBattleTypedFixture.RestoreBattle(battle.CaptureForContinuation());
         for (int frame = 0; frame < 1200 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0 ||
             !battle.Events.Any(item => item.Kind == "EffectHealing" && item.ActorId == "party-0")); frame++)
@@ -295,6 +300,8 @@ public sealed class NativeAutomaticGuardianTests
         Assert.Equal(9999, battle.Combatants[1].NativeGrowth!.HitPointBonus);
         Assert.All(battle.Combatants[1].NativeGrowth!.StatBonuses, value => Assert.Equal(byte.MaxValue, value));
         Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor => Assert.True(actor.IsAlive));
+        Assert.Equal(1, battle.StrategicPhoenixProgress!.Rebirths);
+        Assert.True(battle.StrategicPhoenixProgress.Last.Recovered);
         Assert.Equal(battle.Events, restored.Events);
         Assert.True(battle.Combatants[0].NativeGrowth!.SameSources(restored.Combatants[0].NativeGrowth!));
         Assert.True(battle.Combatants[1].NativeGrowth!.SameSources(restored.Combatants[1].NativeGrowth!));
@@ -315,7 +322,7 @@ public sealed class NativeAutomaticGuardianTests
         BattleStrategicActionUse legacyPhoenix = new("party-0", BattleAbility.GuardianForce, 16);
         BattleStrategicActionUse ordinaryGuardian = new("party-0", BattleAbility.GuardianForce, 0);
         _ = battle.PlanStrategicAutoPlayInput(null);
-        for (int wipe = 1; wipe <= 3; wipe++)
+        for (int wipe = 1; wipe <= 4; wipe++)
         {
             if (wipe > 1)
             {
@@ -362,6 +369,7 @@ public sealed class NativeAutomaticGuardianTests
         }
         Assert.Equal(BattleOutcome.Defeat, battle.Outcome);
         Assert.False(PhoenixQueued(battle));
+        Assert.Null(battle.StrategicPhoenixProgress);
         Assert.Equal(hitPoints, member.CurrentHp);
         Assert.Equal(4, member.NativeStatus0 & 5);
         Assert.Equal(0, member.NativeGrowth!.HitPointBonus);

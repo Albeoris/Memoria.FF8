@@ -1,7 +1,51 @@
+using System.Collections.Immutable;
+
 namespace Memoria.FF8.Runtime;
+
+public sealed record BattleStrategicPhoenixWipe(long Frame, long? Callback, int PartySlots, int LegalDamageTargets, bool? EligibleEnemy, string? Decision, bool Recovered);
+
+public sealed record BattleStrategicPhoenixProgress(int? Encounter, int FullKnockouts, int Invocations, int Rebirths, BattleStrategicPhoenixWipe Last, ImmutableArray<BattleStrategicPhoenixWipe> Previous);
 
 public sealed partial class BattleSession
 {
+    public BattleStrategicPhoenixProgress? StrategicPhoenixProgress { get; private set; }
+    private bool strategicPhoenixWipeOpen;
+
+    private void ObserveStrategicPhoenixWipe()
+    {
+        if (!definition.StrategicPhoenixRecovery)
+        {
+            return;
+        }
+        bool fullKnockout = true;
+        int slots = 0;
+        foreach (BattleCombatant actor in allies)
+        {
+            if (actor.IsActive && actor.Slot.HasValue)
+            {
+                slots++;
+                fullKnockout &= actor.CurrentHp == 0 && (NativeSavedStatusBits(actor) & 1) != 0;
+            }
+        }
+        if (slots != 0 && fullKnockout)
+        {
+            if (!strategicPhoenixWipeOpen)
+            {
+                strategicPhoenixWipeOpen = true;
+                BattleStrategicPhoenixWipe wipe = new(Frame, NativeHostCallbacks, slots, ExpandedAutomaticGuardianTargets().Length, null, null, false);
+                BattleStrategicPhoenixProgress? history = StrategicPhoenixProgress;
+                ImmutableArray<BattleStrategicPhoenixWipe> previous = history is null ? [] : [.. history.Previous.TakeLast(3), history.Last];
+                StrategicPhoenixProgress = new(EncounterId, (history?.FullKnockouts ?? 0) + 1, history?.Invocations ?? 0, history?.Rebirths ?? 0, wipe, previous);
+            }
+        }
+        else if (strategicPhoenixWipeOpen && StrategicPhoenixProgress is { } progress)
+        {
+            strategicPhoenixWipeOpen = false;
+            bool recovered = allies.Any(actor => actor.IsActive && actor.Slot.HasValue && actor.CurrentHp > 0 && IsNativeBattleCapable(actor));
+            StrategicPhoenixProgress = progress with { Rebirths = progress.Rebirths + (recovered && progress.Last.Decision == "Queued" ? 1 : 0), Last = progress.Last with { Recovered = recovered } };
+        }
+    }
+
     private static bool IsExpandedAutomaticGuardian(BattleNativeAction? action, BattleNativePlayerReaction? reaction)
     {
         return reaction == BattleNativePlayerReaction.AutomaticGuardian && IsExpandedAutomaticGuardianAction(action);
@@ -39,15 +83,40 @@ public sealed partial class BattleSession
 
     private bool TryQueueStrategicPhoenixRecovery()
     {
-        if (!IsStrategicPartyWipe() || !ExpandedAutomaticGuardianTargets().Any(IsNativeBattleCapable))
+        if (!IsStrategicPartyWipe())
         {
+            RecordStrategicPhoenixDecision("IneligibleParty", false);
+            return false;
+        }
+        bool eligibleEnemy = ExpandedAutomaticGuardianTargets().Any(IsNativeBattleCapable);
+        if (!eligibleEnemy)
+        {
+            RecordStrategicPhoenixDecision("NoEligibleEnemy", false);
             return false;
         }
         if (!IsGuardianSummonOccupied)
         {
             QueueExpandedAutomaticGuardian(1, strategicPhoenix: true);
+            RecordStrategicPhoenixDecision("Queued", true);
+        }
+        else
+        {
+            RecordStrategicPhoenixDecision("SummonOccupied", true);
         }
         return true;
+    }
+
+    private void RecordStrategicPhoenixDecision(string decision, bool eligibleEnemy)
+    {
+        if (!strategicPhoenixWipeOpen || StrategicPhoenixProgress is not { } progress || progress.Last.Decision == decision && decision != "Queued")
+        {
+            return;
+        }
+        StrategicPhoenixProgress = progress with
+        {
+            Invocations = progress.Invocations + (decision == "Queued" ? 1 : 0),
+            Last = progress.Last with { Decision = decision, EligibleEnemy = decision == "IneligibleParty" ? null : eligibleEnemy }
+        };
     }
 
     private bool IsStrategicPartyWipe()

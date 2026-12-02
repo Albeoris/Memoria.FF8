@@ -19,6 +19,8 @@ internal sealed partial class AutoPlayController
     private (string Occurrence, string Path)? battleRecovery;
 
     internal string? CombatLossCheckpoint { get; private set; }
+    internal BattleStrategicPhoenixProgress? LastStrategicPhoenixRecovery { get; private set; }
+    internal NativeLastBattle? LastStrategicPhoenixBattleResult { get; private set; }
 
     internal bool WaitingToStopAfterBattle => stopAfterCurrentBattle;
     internal bool StopBeforeBattle { get; init; }
@@ -135,6 +137,7 @@ internal sealed partial class AutoPlayController
                 input = new(active.CanAdmitDebugOutcome ? BattleInputKind.InstantVictory : BattleInputKind.Tick);
             }
             var before = BattleProgress(active);
+            string? occurrenceId = session.State.PendingBattleEncounter?.OccurrenceId;
             bool renderTick = input.Kind == BattleInputKind.Tick && advanceBattlePresentation is not null;
             if (!renderTick)
             {
@@ -149,6 +152,11 @@ internal sealed partial class AutoPlayController
             }
             if (!ReferenceEquals(world.Battle, active))
             {
+                if (active.StrategicPhoenixProgress is { } phoenix)
+                {
+                    LastStrategicPhoenixRecovery = phoenix;
+                    LastStrategicPhoenixBattleResult = session.State.LastNativeBattle is { } result && result.OccurrenceId == occurrenceId ? result : null;
+                }
                 if (active.ReturnsAfterVictoryWithoutResults && StrategicCombatEnabled)
                 {
                     run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();

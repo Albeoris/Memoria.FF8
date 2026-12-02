@@ -966,6 +966,7 @@ public sealed partial class BattleSession
 
     private void CompleteBattleIfNeeded()
     {
+        ObserveStrategicPhoenixWipe();
         if (HasPendingExpandedTerminal || deferredExpandedTerminalOutcome is not null)
         {
             return;
