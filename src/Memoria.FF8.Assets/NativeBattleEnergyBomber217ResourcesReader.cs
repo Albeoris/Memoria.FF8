@@ -9,7 +9,11 @@ public static class NativeBattleEnergyBomber217ResourcesReader
 {
     public static NativeBattleEnergyBomber217Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEnergyBomber217Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(NativeBattleEnergyBomber217Profile.TextureNameAddress, 11)) != "mag216.tim\0")
         {
             throw new InvalidDataException("Energy Bomber requires its original initializer texture name.");
@@ -23,5 +27,8 @@ public static class NativeBattleEnergyBomber217ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEnergyBomber217Resources? nativeEnergyBomber217Resources;
-    public NativeBattleEnergyBomber217Resources ReadNativeEnergyBomber217Resources() => nativeEnergyBomber217Resources ??= NativeBattleEnergyBomber217ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEnergyBomber217Resources ReadNativeEnergyBomber217Resources()
+    {
+        return nativeEnergyBomber217Resources ??= NativeBattleEnergyBomber217ResourcesReader.Read(ReadNativeMemory());
+    }
 }
