@@ -402,6 +402,29 @@ public sealed class NativeAutomaticGuardianTests
     }
 
     [Fact]
+    public void StrategicPhoenixDoesNotAwardRevivalGrowthWhenTheNativeSealKeepsKo()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        using BattleAssets assets = new(game.GameDirectory);
+        BattleSession battle = CreateFatalBattle(game, assets, 0, 0, 2, includeKoAlly: true, strategicPhoenix: true, fieldRules: 0x40);
+        for (int frame = 0; frame < 1200 && battle.Outcome == BattleOutcome.Active; frame++)
+        {
+            battle.Tick();
+        }
+
+        Assert.Equal(BattleOutcome.Defeat, battle.Outcome);
+        Assert.Equal(1, battle.StrategicPhoenixProgress!.Invocations);
+        Assert.Equal(0, battle.StrategicPhoenixProgress.Rebirths);
+        Assert.True(battle.StrategicPhoenixProgress.Last.ResurrectionSealed);
+        Assert.All(battle.Combatants.Where(actor => actor.IsPlayer), actor =>
+        {
+            Assert.True(actor.CurrentHp > 0);
+            Assert.Equal(1, actor.NativeStatus0 & 1);
+        });
+        Assert.Equal(0, battle.Combatants.First(actor => actor.IsPlayer).NativeGrowth!.HitPointBonus);
+    }
+
+    [Fact]
     public void StrategicPhoenixDoesNotReviveAPetrifiedPartyWithPositiveHitPoints()
     {
         using GameAssets game = new(TestResources.GameDirectory);
@@ -421,7 +444,7 @@ public sealed class NativeAutomaticGuardianTests
         Assert.Equal(0, member.NativeGrowth!.HitPointBonus);
     }
 
-    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000, bool strategicPhoenix = false, byte lethalPower = 1, bool petrify = false)
+    private static BattleSession CreateFatalBattle(GameAssets game, BattleAssets assets, byte flags, int encounterId, byte randomIndex, bool includeKoAlly = false, int enemyHp = 10000, bool strategicPhoenix = false, byte lethalPower = 1, bool petrify = false, byte fieldRules = 0)
     {
         BattleNativeAction attack = assets.NativeActions.First(action => action.Command == 8) with { ActionId = 1000, AttackType = 27, Power = lethalPower, Hit = 0, HitCount = 1, AttackFlags = 0, Statuses0 = 0, Statuses1 = 0, Element = 0 };
         if (petrify)
@@ -446,6 +469,7 @@ public sealed class NativeAutomaticGuardianTests
         definition = definition with
         {
             StrategicPhoenixRecovery = strategicPhoenix,
+            NativeFieldBattleRules = fieldRules,
             GuardianForces = strategicPhoenix ? [] : definition.GuardianForces,
             NativeGlobalMessages = assets.ReadNativeGlobalBattleMessages(),
             NativeMessageSpeed = game.ReadNewGameInputConfiguration().BattleMessageSpeed,

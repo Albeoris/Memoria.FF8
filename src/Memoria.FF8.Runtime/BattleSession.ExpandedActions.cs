@@ -307,12 +307,12 @@ public sealed partial class BattleSession
             if (phoenixPinion || automaticPhoenix)
             {
                 phoenixRevival = ResolveExpandedPhoenixRevival(actor, resolved);
-                if (strategicPhoenix && !phoenixRevival.Value.Contacts.IsEmpty)
+                if (strategicPhoenix && HasNativePhoenixRevival(phoenixRevival.Value.Contacts))
                 {
                     AwardStrategicPhoenixGrowth();
                 }
             }
-            else if (command.NativePlayerReaction == BattleNativePlayerReaction.PhoenixRevival && !contacts.IsEmpty)
+            else if (command.NativePlayerReaction == BattleNativePlayerReaction.PhoenixRevival && HasNativePhoenixRevival(contacts))
             {
                 AwardStrategicPhoenixGrowth();
             }

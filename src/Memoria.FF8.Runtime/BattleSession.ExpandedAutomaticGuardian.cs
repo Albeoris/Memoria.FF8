@@ -2,7 +2,7 @@ using System.Collections.Immutable;
 
 namespace Memoria.FF8.Runtime;
 
-public sealed record BattleStrategicPhoenixWipe(long Frame, long? Callback, int PartySlots, int LegalDamageTargets, bool? EligibleEnemy, string? Decision, bool Recovered);
+public sealed record BattleStrategicPhoenixWipe(long Frame, long? Callback, int PartySlots, int LegalDamageTargets, bool? EligibleEnemy, bool ResurrectionSealed, string? Decision, bool Recovered);
 
 public sealed record BattleStrategicPhoenixProgress(int? Encounter, int FullKnockouts, int Invocations, int Rebirths, BattleStrategicPhoenixWipe Last, ImmutableArray<BattleStrategicPhoenixWipe> Previous);
 
@@ -32,7 +32,8 @@ public sealed partial class BattleSession
             if (!strategicPhoenixWipeOpen)
             {
                 strategicPhoenixWipeOpen = true;
-                BattleStrategicPhoenixWipe wipe = new(Frame, NativeHostCallbacks, slots, ExpandedAutomaticGuardianTargets().Length, null, null, false);
+                bool sealedRevival = (definition.NativeFieldBattleRules.GetValueOrDefault() & (byte)NativeCommandSeal.Resurrection) != 0;
+                BattleStrategicPhoenixWipe wipe = new(Frame, NativeHostCallbacks, slots, ExpandedAutomaticGuardianTargets().Length, null, sealedRevival, null, false);
                 BattleStrategicPhoenixProgress? history = StrategicPhoenixProgress;
                 ImmutableArray<BattleStrategicPhoenixWipe> previous = history is null ? [] : [.. history.Previous.TakeLast(3), history.Last];
                 StrategicPhoenixProgress = new(EncounterId, (history?.FullKnockouts ?? 0) + 1, history?.Invocations ?? 0, history?.Rebirths ?? 0, wipe, previous);
@@ -123,6 +124,11 @@ public sealed partial class BattleSession
     }
 
     private static bool IsQueuedStrategicPhoenixDecision(string? decision) => decision is "Queued" or "QueuedRevivalOnly";
+
+    private static bool HasNativePhoenixRevival(ImmutableArray<ExpandedBattleContact> contacts)
+    {
+        return contacts.Any(contact => contact.Contact.PresentedAmount > 0 && (contact.Contact.HitFlags & 5) == 1 && (contact.Contact.SavedStatuses4 & 1) == 0);
+    }
 
     private bool IsStrategicPartyWipe()
     {
