@@ -177,22 +177,46 @@ internal sealed partial class GameWorld
             }
             foreach (IGrouping<bool, BattleNativeAction> group in recovery.GroupBy(action => action.AttackType is 5 or 6).OrderByDescending(group => group.Key))
             {
-                if (group.Any(action => MagicJunctionPolicy.CanAccess(vitals, target, action.ActionId)))
+                BattleNativeAction[] known = group.Where(action => MagicJunctionPolicy.CanAccess(vitals, target, action.ActionId)).ToArray();
+                if (group.Key && known.Length != 0)
                 {
                     continue;
                 }
-                foreach (BattleNativeAction spell in group.OrderBy(action => action.Power))
+                int strongest = known.Select(action => (int)action.Power).DefaultIfEmpty(0).Max();
+                foreach (BattleNativeAction spell in group.Where(action => group.Key || action.Power > strongest).OrderBy(action => known.Length == 0 ? action.Power : -action.Power))
                 {
-                    if (vitals.GetMagicCapacity(target, spell.ActionId) != 0)
+                    int donor = reserves.FirstOrDefault(row => vitals.GetMagicCount(row, spell.ActionId) > 1 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], spell.ActionId), -1);
+                    if (donor < 0)
                     {
                         continue;
                     }
-                    int donor = reserves.FirstOrDefault(row => vitals.GetMagicCount(row, spell.ActionId) > 1 && !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[row], spell.ActionId), -1);
-                    if (donor >= 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell.ActionId}:{target}"))).Accepted)
+                    int capacity = vitals.GetMagicCapacity(target, spell.ActionId);
+                    if (capacity == 0 && Apply(new(PlayerActionKind.TransferMagic, 1, Text: FormattableString.Invariant($"{donor}:{spell.ActionId}:{target}"))).Accepted)
                     {
                         return session.State.CharacterVitals?.GetMagicCount(target, spell.ActionId) > 0;
                     }
+                    if (capacity == 2 && !group.Key && strongest > 0 && TryMakeStrategicRecoverySlot(vitals, target, active, reserves))
+                    {
+                        return true;
+                    }
                 }
+            }
+        }
+        return false;
+    }
+
+    private bool TryMakeStrategicRecoverySlot(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves)
+    {
+        HashSet<int> ordinaryDamage = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, AttackType: 1 or 2, Power: > 0, Statuses0: 0, Statuses1: 0 })
+            .Select(action => (int)action.ActionId).ToHashSet();
+        foreach (NativeMagicStock spare in vitals.GetMagicInventory(target).Where(stock => ordinaryDamage.Contains(stock.SpellId) &&
+            !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[target], stock.SpellId) &&
+            active.Any(row => row != target && vitals.GetMagicCount(row, stock.SpellId) > 0)).OrderBy(stock => stock.Count))
+        {
+            int reserve = reserves.FirstOrDefault(row => vitals.GetMagicCapacity(row, spare.SpellId) == 0 && vitals.GetMagicCount(row, spare.SpellId) + spare.Count <= 100, -1);
+            if (reserve >= 0 && Apply(new(PlayerActionKind.TransferMagic, spare.Count, Text: FormattableString.Invariant($"{target}:{spare.SpellId}:{reserve}"))).Accepted)
+            {
+                return session.State.CharacterVitals?.GetMagicCount(target, spare.SpellId) == 0;
             }
         }
         return false;
@@ -308,10 +332,44 @@ internal static partial class StrategicAutoPlayParty
             int row = roster[index];
             party = EquipCommands(party, row, commands[index]);
             party = NativeTutorialCatalog.AutoJunctionAttack(party, row, kernel, ScanSpell);
+            if (index < activeRows.Length && readRules is not null)
+            {
+                party = EquipLearnedStatPassives(party, row, readRules(party, row, null));
+            }
             if (statusDefense is { } defense && defense.Row == row && party.Records[row].Junction.MagicJunctions[15] != defense.Spell &&
                 MagicJunctionPolicy.CanAccess(party, row, defense.Spell))
             {
                 party = MagicJunctionPolicy.Assign(party, row, 15, defense.Spell);
+            }
+        }
+        return party;
+    }
+
+    private static NativeCharacterVitals EquipLearnedStatPassives(NativeCharacterVitals party, int row, BattleNativePlayerStatRules rules)
+    {
+        int slots = party.JunctionAbilitySlots(row);
+        IReadOnlySet<int> learned = party.JunctionLearnedAbilities(row);
+        uint equipped = party.Records[row].Junction.Abilities;
+        int[] priorities = [1, 0, 4, 2];
+        foreach (int selector in priorities)
+        {
+            int free = Enumerable.Range(0, slots).FirstOrDefault(slot => (byte)(equipped >> (8 * slot)) == 0, -1);
+            if (free < 0)
+            {
+                break;
+            }
+            if (Enumerable.Range(0, slots).Select(slot => (byte)(equipped >> (8 * slot)))
+                .Any(ability => ability >= 39 && ability - 39 < rules.PassiveRecords.Length && rules.PassiveRecords[ability - 39][5] == selector))
+            {
+                continue;
+            }
+            int best = learned.Where(ability => ability >= 39 && ability - 39 < rules.PassiveRecords.Length &&
+                rules.PassiveRecords[ability - 39][5] == selector && rules.PassiveRecords[ability - 39][6] > 0)
+                .OrderByDescending(ability => rules.PassiveRecords[ability - 39][6]).ThenBy(ability => ability).FirstOrDefault();
+            if (best != 0)
+            {
+                party = party.SetJunctionAbility(row, free, best, command: false);
+                equipped = party.Records[row].Junction.Abilities;
             }
         }
         return party;

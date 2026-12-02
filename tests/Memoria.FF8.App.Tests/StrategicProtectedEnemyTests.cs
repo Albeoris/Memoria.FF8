@@ -7,7 +7,7 @@ namespace Memoria.FF8.App.Tests;
 public sealed class StrategicProtectedEnemyTests
 {
     [Fact]
-    public void AuthoredDefeatActorSurvivesTheFormerLossBoundary()
+    public void AuthoredDefeatActorSurvivesOrdinaryStrategicCombat()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicProtectedEnemyTests.1");
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
@@ -55,13 +55,27 @@ public sealed class StrategicProtectedEnemyTests
         BattleCombatant adel = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 112 && actor.SceneSlot == 0);
         Assert.Equal(new byte[] { 24, 1, 57, 0 }, hostage.NativeAi!.Scripts[3].Take(4));
         CheckTargetSafety(battle, hostage, adel);
+        NativeCharacterVitals prepared = session.State.CharacterVitals!;
+        byte[] activeRows = prepared.GetBattlePartyRows(3);
+        Assert.All(activeRows, row => Assert.Equal(0, original.CharacterVitals!.GetMagicCount(row, 23)));
+        Assert.Equal(2, activeRows.Count(row => prepared.GetMagicCount(row, 23) == 1));
+        Assert.All(activeRows, row => Assert.Equal(0u, original.CharacterVitals!.Records[row].Junction.Abilities));
+        Assert.Equal(2, activeRows.Count(row => prepared.Records[row].Junction.Abilities != 0));
+        Assert.Equal(original.CharacterVitals!.Records.Sum(actor => actor.MagicInventory.Where(stock => stock.SpellId == 23).Sum(stock => stock.Count)),
+            prepared.Records.Sum(actor => actor.MagicInventory.Where(stock => stock.SpellId == 23).Sum(stock => stock.Count)));
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native preparation: {string.Join(", ", battle.Combatants.Where(actor => actor.IsPlayer).Select(actor => $"{actor.Id} strength {actor.Attack}, maximum HP {actor.MaximumHp}"))}.");
         HashSet<int> usedActions = saved.StrategicCombatActions!;
         HashSet<(string Actor, int Spell)> hostageCasts = [];
+        List<string> hostageCastAdmissions = [];
+        HashSet<int> limits = [];
         bool regen = false;
         bool shell = false;
         TimeSpan elapsed = PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value;
-        const int callbackHorizon = 6_500;
-        for (int step = 0; step < 12_000 && battle.NativeHostCallbacks.GetValueOrDefault() < callbackHorizon && battle.Outcome == BattleOutcome.Active; step++)
+        const int callbackHorizon = 30_000;
+        Queue<string> trend = new();
+        int lastHp = hostage.CurrentHp;
+        uint lastStatuses = hostage.NativeStatus1;
+        for (int step = 0; step < 50_000 && battle.NativeHostCallbacks.GetValueOrDefault() < callbackHorizon && battle.Outcome == BattleOutcome.Active; step++)
         {
             usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
             BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions);
@@ -71,12 +85,17 @@ public sealed class StrategicProtectedEnemyTests
                 {
                     Assert.True(battle.CanUseStrategicResource(input.ActorId!, input.Ability, input.ActionId));
                 }
+                if (input.Kind == BattleInputKind.Action && input.Ability == BattleAbility.LimitBreak)
+                {
+                    limits.Add(input.ActionId >> 16);
+                }
                 if (input.Kind == BattleInputKind.Action && input.TargetId == hostage.Id)
                 {
                     Assert.True(input.Ability is BattleAbility.Magic or BattleAbility.Item or BattleAbility.NativeCommand);
                     if (input.Ability == BattleAbility.Magic)
                     {
                         Assert.True(hostageCasts.Add((input.ActorId!, input.ActionId)));
+                        hostageCastAdmissions.Add($"{battle.NativeHostCallbacks}:{input.ActorId}/{input.ActionId}@{hostage.CurrentHp}");
                     }
                 }
                 world.ApplyBattleInput(input);
@@ -87,6 +106,19 @@ public sealed class StrategicProtectedEnemyTests
                 world.SynchronizeBattlePresentation();
                 regen |= (hostage.NativeStatus1 & 0x10) != 0;
                 shell |= (hostage.NativeStatus1 & 0x40) != 0;
+                if (hostage.CurrentHp != lastHp || lastStatuses != hostage.NativeStatus1)
+                {
+                    if (Math.Abs(hostage.CurrentHp - lastHp) > 400 || lastStatuses != hostage.NativeStatus1)
+                    {
+                        trend.Enqueue($"{battle.NativeHostCallbacks}: {lastHp}>{hostage.CurrentHp} {lastStatuses:X}>{hostage.NativeStatus1:X}, by {hostage.LastAttackerId}/{hostage.LastNativeAction?.Command}/{hostage.LastNativeAction?.ActionId}.");
+                        if (trend.Count > 10)
+                        {
+                            trend.Dequeue();
+                        }
+                    }
+                    lastHp = hostage.CurrentHp;
+                    lastStatuses = hostage.NativeStatus1;
+                }
             }
             catch
             {
@@ -96,13 +128,20 @@ public sealed class StrategicProtectedEnemyTests
             }
         }
 
-        string result = $"Callback {battle.NativeHostCallbacks}, frame {battle.Frame}, outcome {battle.Outcome}, Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}, chosen hostage spells {hostageCasts.Count}, Regen {regen}, Shell {shell}.";
+        string result = $"Callback {battle.NativeHostCallbacks}, frame {battle.Frame}, outcome {battle.Outcome}, Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}, chosen hostage spells {hostageCasts.Count}, Regen {regen}, Shell {shell}, Limit commands {string.Join(",", limits)}.";
         Xunit.TestContext.Current.TestOutputHelper?.WriteLine(result);
-        Assert.True(battle.NativeHostCallbacks >= callbackHorizon && battle.Outcome == BattleOutcome.Active && hostage.IsAlive, result);
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native hostage casts: {string.Join(", ", hostageCastAdmissions)}.");
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, trend));
+        Assert.True(battle.Outcome == BattleOutcome.Victory && battle.NativeResult == 4 && hostage.CurrentHp > 0, result);
         Assert.True(regen && shell, result);
         Assert.DoesNotContain(battle.Events, item => item.TargetId == hostage.Id && item.Amount > 0 && item.Ability != BattleAbility.EnemyAbility && item.Kind is "Damage" or "EffectDamage" &&
             battle.Combatants.Any(actor => actor.Id == item.ActorId && actor.IsPlayer));
-        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+        world.ApplyBattleInput(new(BattleInputKind.Return));
+        NativeLastBattle returned = Assert.IsType<NativeLastBattle>(session.State.LastNativeBattle);
+        Assert.Equal((ushort)796, returned.Formation);
+        Assert.Equal((byte)4, returned.Result);
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+        Assert.Equal(original.AppliedBattleResultIds.Length + 1, session.State.AppliedBattleResultIds.Length);
     }
 
     private static void CheckTargetSafety(BattleSession battle, BattleCombatant hostage, BattleCombatant adel)

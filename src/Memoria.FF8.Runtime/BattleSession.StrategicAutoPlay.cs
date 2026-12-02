@@ -204,7 +204,7 @@ public sealed partial class BattleSession
         }
         BattleCombatant? protectedEnemy = ReadStrategicProtectedEnemy();
         BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive && enemy != protectedEnemy).ToArray();
-        bool lethalPressure = IsStrategicStockUnderLethalPressure(livingEnemies);
+        bool lethalPressure = IsStrategicStockUnderLethalPressure(livingEnemies) || protectedEnemy is not null && protectedEnemy.CurrentHp * 2L < protectedEnemy.MaximumHp;
         if (!strategicAutoPlayPrioritizeSurvival && (lethalPressure || allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)) ||
             IsSoloFighterTakingHostileDamage()))
         {
@@ -268,7 +268,7 @@ public sealed partial class BattleSession
                 return new(BattleInputKind.ShotTrigger, ActorId: actorId);
             }
         }
-        DriveStrategicDuel();
+        DriveStrategicDuel(protectedEnemy);
         if (followScriptedWithdrawal && TryFollowStrategicWithdrawal(waitingToScan || waitingToDraw))
         {
             return new(BattleInputKind.Tick);
@@ -306,6 +306,14 @@ public sealed partial class BattleSession
         if (lethalPressure && PlanStrategicProtect(ready, livingEnemies) is { } protect)
         {
             return protect;
+        }
+        if (protectedEnemy is not null && PlanStrategicSurvivorShell(ready, livingEnemies, protectedEnemy) is { } shell)
+        {
+            return shell;
+        }
+        if (protectedEnemy is not null && PlanStrategicProtectedPartyHaste(ready, protectedEnemy) is { } haste)
+        {
+            return haste;
         }
 
         if (scan is not null)
@@ -409,7 +417,43 @@ public sealed partial class BattleSession
         return null;
     }
 
+    private BattleInput? PlanStrategicProtectedPartyHaste(BattleCombatant[] ready, BattleCombatant protectedEnemy)
+    {
+        const uint haste = 1u << ((int)NativeStatusId.Haste - 16);
+        BattleActionDefinition? spell = definition.ActionDefinitions.FirstOrDefault(action => action is { Available: true, Ability: BattleAbility.Magic,
+            Allies: true, NativeAction: { AttackType: 2, Power: 0, AppliedBattleStatuses: haste } } && SupportsExpandedAction(action));
+        if (spell?.NativeAction is not { } native)
+        {
+            return null;
+        }
+        foreach (BattleCombatant target in allies.Where(ally => ally.IsActive && ally.CanAct && (NativeBattleStatusBits(ally) & haste) == 0)
+            .OrderByDescending(ally => ally.NativeLimit is { Command: 5 or 11 }).ThenByDescending(ally => ally.CurrentHp))
+        {
+            if (HasPendingStrategicMitigation(target, haste) || NativeActionReflects(target, native) ||
+                NativeMagicContactBlocked(native, NativeSavedStatusBits(target), NativeBattleStatusBits(target)))
+            {
+                continue;
+            }
+            foreach (BattleCombatant actor in ready)
+            {
+                if (CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id) &&
+                    GetAvailableMagicCasts(actor.Id, spell.Id) > 0 && IsValidSelectedActionTarget(actor, spell, target) &&
+                    CanUseStrategicActionWithProtectedEnemy(actor, spell, target, protectedEnemy) &&
+                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Haste - 8, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.StatusAttack, null))
+                {
+                    return StrategicAction(actor, target, spell.Ability, spell.Id);
+                }
+            }
+        }
+        return null;
+    }
+
     private bool HasPendingStrategicProtect(BattleCombatant target)
+    {
+        return HasPendingStrategicMitigation(target, 0x20);
+    }
+
+    private bool HasPendingStrategicMitigation(BattleCombatant target, uint mask)
     {
         return ActiveAction is { } active && active.NativeDraw?.Failed != true && Covers(active.Ability, active.ActionId, active.DrawCast, active.NativeAction, active.TargetRequest) ||
             actions.Any(action => Covers(action.Ability, action.ActionId, action.DrawCast, action.NativeAction, action.TargetRequest));
@@ -418,8 +462,43 @@ public sealed partial class BattleSession
         {
             BattleAbility effective = ability == BattleAbility.Draw && drawCast ? BattleAbility.Magic : ability;
             action ??= definition.ActionDefinitions.FirstOrDefault(candidate => candidate.Ability == effective && candidate.Id == id)?.NativeAction;
-            return action is { UsesMagicDamageFormula: true } && (action.AppliedBattleStatuses & 0x20) != 0 && ResolveBattleTargets(request, sampleRandom: false).Contains(target);
+            return action is { UsesMagicDamageFormula: true } && (action.AppliedBattleStatuses & mask) != 0 && ResolveBattleTargets(request, sampleRandom: false).Contains(target);
         }
+    }
+
+    private BattleInput? PlanStrategicSurvivorShell(BattleCombatant[] ready, BattleCombatant[] enemies, BattleCombatant protectedEnemy)
+    {
+        const uint shell = 0x40;
+        if (allies.Any(ally => ally.IsActive && ally.IsAlive && (NativeBattleStatusBits(ally) & shell) != 0 && ally.CurrentHp * 2L >= ally.MaximumHp))
+        {
+            return null;
+        }
+        BattleActionDefinition? spell = definition.ActionDefinitions.FirstOrDefault(action => action is { Available: true, Ability: BattleAbility.Magic, Allies: true, NativeAction: { AttackType: 2, Power: 0, AppliedBattleStatuses: shell } } && SupportsExpandedAction(action));
+        if (spell?.NativeAction is not { } native)
+        {
+            return null;
+        }
+        foreach (BattleCombatant ally in allies.Where(ally => ally.IsActive && ally.IsAlive && (NativeBattleStatusBits(ally) & shell) == 0).OrderByDescending(ally => ally.CurrentHp))
+        {
+            // The retained physical class distinguishes magic from native weapon or item contacts.
+            if (ally.LastNativeAction?.AttackType != 1 || FindLatestStrategicHostileDamage(ally, enemies) is not { } damage ||
+                damage.ActorId != ally.LastAttackerId || ally.CurrentHp > 2L * damage.Amount || HasPendingStrategicMitigation(ally, shell) ||
+                NativeMagicContactBlocked(native, NativeSavedStatusBits(ally), NativeBattleStatusBits(ally)))
+            {
+                continue;
+            }
+            foreach (BattleCombatant actor in ready)
+            {
+                if (CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && CanUseStrategicResource(actor.Id, BattleAbility.Magic, spell.Id) &&
+                    GetAvailableMagicCasts(actor.Id, spell.Id) > 0 && IsValidSelectedActionTarget(actor, spell, ally) &&
+                    CanUseStrategicActionWithProtectedEnemy(actor, spell, ally, protectedEnemy) &&
+                    NativeStatusChanceSucceeds(ally, (int)NativeStatusId.Shell - 8, actor.Magic, EffectiveStat(ally, BattleStatId.Spirit), native.StatusAttack, null))
+                {
+                    return StrategicAction(actor, ally, spell.Ability, spell.Id);
+                }
+            }
+        }
+        return null;
     }
 
     private bool IsSoloFighterTakingHostileDamage()
@@ -688,7 +767,7 @@ public sealed partial class BattleSession
         foreach (BattleActionDefinition choice in GetNativePlayerActionChoices(actor.Id, limits: true).Where(choice => choice.Available))
         {
             if (!CanUseStrategicResource(actor.Id, choice.Ability, choice.Id) || choice.NativeAction is { } native && IsExpandedAngelWingLimit(native) ||
-                protectedEnemy is not null && limit.Command is 5 or 11 or 16)
+                protectedEnemy is not null && !CanUseStrategicLimitNearProtectedEnemy(actor, limit.Command))
             {
                 continue;
             }
@@ -723,6 +802,32 @@ public sealed partial class BattleSession
             }
         }
     }
+
+    private bool CanUseStrategicLimitNearProtectedEnemy(BattleCombatant actor, byte command)
+    {
+        switch (command)
+        {
+            case 5:
+                // Every native finisher the equipped weapon can select must retain the direct target.
+                for (ushort index = 0; index < 4; index++)
+                {
+                    if ((NativeRenzokukenFinisherMask(actor) & (1 << index)) != 0 && !IsStrategicSingleLimitTarget(FindInstalledNativeAction(249, index)))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            case 11:
+                return (RequireNativeDuelProgress().Options978!.Value & 2) == 0;
+            case 16:
+            case 19:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    private static bool IsStrategicSingleLimitTarget(BattleNativeAction action) => (action.TargetFlags.GetValueOrDefault() & 0x32) == 0x10;
 
     private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy)
     {
@@ -787,6 +892,12 @@ public sealed partial class BattleSession
             anchors = anchors.Append(protectedEnemy);
         }
         bool fresh = usedActions?.Contains(StrategicAutoPlayActionKey(action.Ability, action.Id)) != true;
+        bool reserveForProtected = protectedEnemy is not null && action.Ability == BattleAbility.Magic && native.AttackType == 3 &&
+            CanSelectEitherTargetSide(action) && !NativeActionReflects(protectedEnemy, native) &&
+            allies.Count(ally => ally.IsActive && ally.CanAct && !RequiresNativeCompelledCommand(ally)) >= 2 &&
+            !definition.ActionDefinitions.Any(other => other.Available && other.Ability == BattleAbility.Magic && other.NativeAction is { AttackType: 3 } alternative &&
+                alternative.Power > native.Power && CanSelectEitherTargetSide(other) && !NativeActionReflects(protectedEnemy, alternative) &&
+                GetAvailableMagicCasts(actor.Id, other.Id) > 0 && CanUseStrategicResource(actor.Id, other.Ability, other.Id));
         foreach (BattleCombatant target in anchors.Where(target => IsValidSelectedActionTarget(actor, action, target) &&
             CanUseStrategicActionWithProtectedEnemy(actor, action, target, protectedEnemy) &&
             (action.Ability is not (BattleAbility.NativeCommand or BattleAbility.LimitBreak) || IsExpandedPlayerActionTarget(actor, target, action))))
@@ -796,6 +907,10 @@ public sealed partial class BattleSession
                 if (recipient == protectedEnemy)
                 {
                     return ScoreStrategicProtectedRecovery(actor, recipient, action, native);
+                }
+                if (recipient.IsPlayer && reserveForProtected && recipient.CurrentHp * 5L > recipient.MaximumHp)
+                {
+                    return 0;
                 }
                 return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native, fresh);
             }
@@ -839,7 +954,9 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        return native.AttackType is 3 or 4 or 21 or 25 or 32 && target.CurrentHp * 4L < target.MaximumHp * 3L ||
+        bool loneCapable = allies.Count(ally => ally.IsActive && ally.CanAct && !RequiresNativeCompelledCommand(ally)) == 1;
+        return native.AttackType is 3 or 4 or 21 or 25 or 32 &&
+            (loneCapable ? target.CurrentHp * 10L < target.MaximumHp * 9L : target.CurrentHp * 4L < target.MaximumHp * 3L) ||
             StrategicProtectedRecoveryStatuses(target, native) != 0;
     }
 
@@ -860,7 +977,8 @@ public sealed partial class BattleSession
     {
         if (ForecastRecoveryMagic(actor, target, action) is { ExpectedDamage: > 0 } healing)
         {
-            return Math.Min(target.MaximumHp - target.CurrentHp, healing.ExpectedDamage) * 2;
+            double urgency = target.CurrentHp * 2L < target.MaximumHp ? 6 : 2;
+            return Math.Min(target.MaximumHp - target.CurrentHp, healing.ExpectedDamage) * urgency;
         }
         return BitOperations.PopCount(StrategicProtectedRecoveryStatuses(target, native)) * target.MaximumHp * 0.3;
     }
@@ -1078,7 +1196,7 @@ public sealed partial class BattleSession
     private static double StrategicDamageScore(BattleCombatant target, double damage, double killProbability) =>
         Math.Min(target.CurrentHp, damage) + target.MaximumHp * killProbability * 0.3;
 
-    private void DriveStrategicDuel()
+    private void DriveStrategicDuel(BattleCombatant? protectedEnemy)
     {
         foreach ((string actorId, BattleNativeDuelState duel) in nativeDuelProcesses.ToArray())
         {
@@ -1087,9 +1205,15 @@ public sealed partial class BattleSession
                 SubmitNativeDuelInput(0);
             }
             else if (duel is { Phase: BattleNativeDuelPhase.Ready, WidgetPhase: 3 or 4, PendingPulse: 0 } &&
-                (RequireNativeDuelProgress().Options978!.Value & 2) == 0 &&
-                GetNativeDuelChoices(actorId).Where(choice => choice.Learned && !choice.Buttons.IsDefaultOrEmpty).OrderBy(choice => choice.Finisher).ThenBy(choice => choice.Buttons.Length).FirstOrDefault() is { } choice)
+                (RequireNativeDuelProgress().Options978!.Value & 2) == 0)
             {
+                IReadOnlyList<BattleNativeDuelChoice> choices = GetNativeDuelChoices(actorId);
+                BattleNativeDuelChoice? choice = choices.Where(choice => choice.Learned && !choice.Buttons.IsDefaultOrEmpty && IsSafeChoice(choice))
+                    .OrderBy(choice => choice.Finisher).ThenBy(choice => choice.Buttons.Length).FirstOrDefault();
+                if (choice is null)
+                {
+                    continue;
+                }
                 int matched = choice.Buttons.Length - 1;
                 for (; matched > 0; matched--)
                 {
@@ -1104,7 +1228,17 @@ public sealed partial class BattleSession
                         break;
                     }
                 }
-                SubmitNativeDuelInput(choice.Buttons[matched]);
+                ushort pulse = choice.Buttons[matched];
+                byte cursor = (byte)((duel.InputCursor + 1) & 7);
+                BattleNativeDuelChoice? selected = protectedEnemy is null ? null : choices.FirstOrDefault(candidate =>
+                    NativeBattleDuelRules.Matches(candidate, duel.InputRing.SetItem(cursor, pulse), cursor, definition.Tuning.DuelManualLearnedMask));
+                if (selected is null || IsSafeChoice(selected))
+                {
+                    SubmitNativeDuelInput(pulse);
+                }
+
+                bool IsSafeChoice(BattleNativeDuelChoice candidate) => protectedEnemy is null || candidate.ActionId < 6 ||
+                    IsStrategicSingleLimitTarget(FindInstalledNativeAction(239, candidate.ActionId));
             }
         }
     }
