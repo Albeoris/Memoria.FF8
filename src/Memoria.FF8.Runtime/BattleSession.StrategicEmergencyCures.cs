@@ -56,7 +56,9 @@ public sealed partial class BattleSession
         bool withdraw = false;
         if (!EscapeDisabled && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput && HasEscapeParticipant)
         {
-            bool memberDisabling = allies.Any(actor => HasEmergencyStatus(actor) && !available.Contains(actor));
+            bool resurrectionSealed = (definition.NativeFieldBattleRules.GetValueOrDefault() & (byte)NativeCommandSeal.Resurrection) != 0;
+            bool memberDisabling = allies.Any(actor => actor.IsActive &&
+                (HasEmergencyStatus(actor) && !available.Contains(actor) || resurrectionSealed && (actor.CurrentHp == 0 || (NativeSavedStatusBits(actor) & 1) != 0)));
             if (allowGroupEmergency && pendingCures == 0 && memberDisabling)
             {
                 withdraw = true;

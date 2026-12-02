@@ -14,6 +14,23 @@ internal sealed partial class GameWorld
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
+    internal bool HasStrategicFieldRevivalStock()
+    {
+        if (session.State.CharacterVitals is not { } vitals)
+        {
+            return false;
+        }
+        bool needsRevival = vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Any(row => vitals.Records[row] is { HitPoints.IsZero: true } target && (target.Status & 1) != 0);
+        if (!needsRevival)
+        {
+            return false;
+        }
+        return BattleResources.NativeActions.Any(action => action is { Command: 2, KernelSection: 1, AttackType: 5 or 6, TargetFlags: byte flags } && (flags & 0x40) == 0 &&
+            Enumerable.Range(0, vitals.Records.Length).Any(row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls) &&
+                vitals.Records[row] is { HitPoints.IsPositive: true } caster && (caster.Status & 0x15) == 0 &&
+                MagicCastingService.Quote(vitals, row, action.ActionId, MagicCastContext.Field).Allowed));
+    }
+
     internal bool TryApplyStrategicFieldRecovery()
     {
         bool menuAvailable = session.State.Scene switch

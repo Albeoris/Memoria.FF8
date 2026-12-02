@@ -7,6 +7,7 @@ namespace Memoria.FF8;
 internal static class AutoPlayTraversalPolicy
 {
     internal const string MissileLauncherProgram = "89A2114D0D0CE9310CFE1ECE116B57C9DA2C8E608194D3D11CD73C179D5031AC";
+    private const string CastleResurrectionPrisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
 
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {
@@ -732,17 +733,19 @@ internal static class AutoPlayTraversalPolicy
         };
     }
 
-    internal static string? CastleResurrectionPassage(string visit, string prisonProgram, Func<string, bool> available)
+    internal static string? CastleResurrectionPassage(string visit, string prisonProgram, Func<string, bool> available, bool canReviveOutside = false)
     {
         // NG-083: The matching native prison victory releases Resurrection.
-        if (prisonProgram != "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F")
+        if (prisonProgram != CastleResurrectionPrisonProgram)
         {
             return null;
         }
         string[] routes = visit switch
         {
             "570:4050" => ["570:gateway:6", "570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4", "570:gateway:5"],
+            "569:4050" when canReviveOutside => ["569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12"],
             "569:4050" => ["569:gateway:0"],
+            "582:4050" when canReviveOutside => ["582:gateway:1"],
             "582:4050" => ["582:gateway:0"],
             "557:4050" => ["557:gateway:2"],
             "585:4050" => ["585:gateway:0"],
@@ -751,6 +754,21 @@ internal static class AutoPlayTraversalPolicy
             _ => []
         };
         return routes.FirstOrDefault(available);
+    }
+
+    internal static int? CastleResurrectionTransitChoice(string key, string prisonProgram, string transitProgram)
+    {
+        // NG-083: The switch prompt can interrupt walking before the gallery gateway.
+        if (prisonProgram != CastleResurrectionPrisonProgram)
+        {
+            return null;
+        }
+        return (key, transitProgram) switch
+        {
+            ("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9") => 3,
+            ("585:4050:7:47:265:3:1:3", "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477") => 3,
+            _ => null
+        };
     }
 
     internal static int? GalbadiaKeyRouteOrder(int keys, string eventId)

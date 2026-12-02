@@ -23,6 +23,28 @@ public sealed class AutoPlayProgressionOrderTests
     }
 
     [Theory]
+    [InlineData("582:4050", "582:gateway:1")]
+    [InlineData("569:4050", "569:line:11")]
+    public void CastleResurrectionPassageCanUseTheOriginalUnsealedPreparationExit(string visit, string exit)
+    {
+        const string prisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+        Assert.Null(AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, candidate => candidate == exit));
+        Assert.Equal(exit, AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, candidate => candidate == exit, canReviveOutside: true));
+    }
+
+    [Theory]
+    [InlineData("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", 3)]
+    [InlineData("582:4050:8:67:452:4:1:2", "5DFE85F8580EA9151EAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", null)]
+    [InlineData("585:4050:7:47:265:3:1:3", "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477", 3)]
+    [InlineData("585:4050:7:47:265:3:1:3", "different-program", null)]
+    public void CastleResurrectionTransitChoiceKeepsThePartyOnlyAtTheMatchingPrompt(string key, string program, int? expected)
+    {
+        const string prisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+        Assert.Equal(expected, AutoPlayTraversalPolicy.CastleResurrectionTransitChoice(key, prisonProgram, program));
+        Assert.Null(AutoPlayTraversalPolicy.CastleResurrectionTransitChoice(key, "different-prison-program", program));
+    }
+
+    [Theory]
     [InlineData("137:142", "137:line:15", 1)]
     [InlineData("137:141", "137:line:15", 0)]
     [InlineData("137:143", "137:line:15", 0)]

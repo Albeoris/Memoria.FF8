@@ -219,7 +219,22 @@ public sealed class StrategicEmergencyCureTests
         Assert.True(battle.Escape.Held);
     }
 
-    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0)
+    [Theory]
+    [InlineData(true, true, 0, true)]
+    [InlineData(false, true, 0, false)]
+    [InlineData(true, false, 0, false)]
+    [InlineData(true, true, 1, false)]
+    public void ASealedKnockoutSupportsWithdrawalOnlyFromAnEscapableOptionalBattle(bool optional, bool sealedResurrection, ushort nativeFlags, bool expected)
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 0, nativeFlags: nativeFlags, nativeRules: sealedResurrection ? (byte)NativeCommandSeal.Resurrection : (byte)0);
+        BattleCombatant target = Actor(battle, "target");
+        SetStatus(target, 1, 0);
+        Assert.True(target.CurrentHp > 0);
+        battle.PlanStrategicAutoPlayInput(null, allowGroupEmergencyWithdrawal: optional);
+        Assert.Equal(expected, battle.Escape.Held);
+    }
+
+    private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;
         byte command = ability == BattleAbility.Item ? (byte)4 : (byte)2;
@@ -242,6 +257,7 @@ public sealed class StrategicEmergencyCureTests
         {
             EncounterId = 142,
             NativeFlags = nativeFlags,
+            NativeFieldBattleRules = nativeRules,
             NativeScannedModels = new(NativeInputConfiguration.OriginalInitHash, [0, 0, 0, 0, 0]),
             NativeActions = [remedy, scan, potion],
             Items = ability == BattleAbility.Item ? [new(id, count), new(1, 1)] : [new(1, 1)],

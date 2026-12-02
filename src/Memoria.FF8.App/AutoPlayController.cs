@@ -1167,10 +1167,8 @@ internal sealed partial class AutoPlayController : IDisposable
             }
         }
         string? forwardPassage = run.ForwardOnlyDialogue && visit is "736:223" or "717:223" or "893:255" or "892:255" ? AutoPlayTraversalPolicy.ForwardStoryPassage(visit, world.ReadAutoPlayFieldProgramHash(world.Events.FieldId), ReadForwardTrainPhase(world), CanApproachAuthored) : null;
-        string? castlePassage = StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) &&
-            session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true &&
-            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 1) == 0
-            ? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), CanApproachAuthored) : null;
+        string? castlePassage = WantsCastleResurrection(world, visit)
+            ? AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), CanApproachAuthored, world.Events.FieldId is 569 or 582 && world.HasStrategicFieldRevivalStock()) : null;
         string? departure = openingPassage ?? forwardPassage ?? castlePassage ?? AutoPlayTraversalPolicy.GardenExamPassage(visit, world.Events.PlayerActor?.Y) ?? AutoPlayTraversalPolicy.BalambStationPassage(visit) ?? AutoPlayTraversalPolicy.OrphanageDeparturePassage(visit) ?? AutoPlayTraversalPolicy.TimberBroadcastPassage(visit, timberPhase) ?? AutoPlayTraversalPolicy.GalbadiaGardenPassage(visit, session.State.Economy is { Gil: >= 3000 }) ?? AutoPlayTraversalPolicy.CarawayTourPassage(visit) ?? AutoPlayTraversalPolicy.DelingRescuePassage(visit) ?? sewerPassage ?? prisonPassage;
         AutoPlayPlanStep? progressionPassage = StrategicStarterDeskPassage(visit, world) ?? AvailableProgressionPassage(visit, departure);
         AutoPlayAuthoredWalkRetry? authoredRetry = null;
@@ -2098,6 +2096,13 @@ internal sealed partial class AutoPlayController : IDisposable
         return passage is null ? null : new(visit, passage.Event, false);
     }
 
+    private bool WantsCastleResurrection(GameWorld world, string visit)
+    {
+        return StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) &&
+            session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true &&
+            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 1) == 0;
+    }
+
     private static int? ReadForwardTrainPhase(GameWorld world)
     {
         return world.Events.FieldId is 892 or 893 && world.Events.EventMemory.Read(528, 2).Values is [int phase] ? phase : null;
@@ -2269,6 +2274,11 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);
+        if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && WantsCastleResurrection(getWorld(), VisitKey()))
+        {
+            GameWorld world = getWorld();
+            authoredSelection ??= AutoPlayTraversalPolicy.CastleResurrectionTransitChoice(key, world.ReadAutoPlayFieldProgramHash(572), world.ReadAutoPlayFieldProgramHash(session.State.FieldId));
+        }
         if (run.ForwardOnlyDialogue && session.State.FieldId is 717 or 892)
         {
             GameWorld world = getWorld();
