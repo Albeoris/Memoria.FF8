@@ -7,9 +7,19 @@ public sealed class NativeBattleEffect290298303319ComponentSourceTests
     [Theory]
     [InlineData(290, 431, 126, 109, 28, 291, 14, 0)]
     [InlineData(298, 194, 52, 102, 45, 119, 14, 0)]
-    [InlineData(303, 363, 96, 11, 46, 258, 13, 4)]
     [InlineData(319, 372, 140, 38, 36, 279, 14, 0)]
     public void Installed_component_retains_original_rig_and_native_companion_activation(ushort effect, int formation, int stageId, int model, int bones, ushort action, byte sequence, byte targetIndex)
+    {
+        VerifyComponent(effect, formation, stageId, model, bones, action, sequence, targetIndex);
+    }
+
+    [Fact]
+    public void Installed_effect303_retires_and_activates_the_native_companion()
+    {
+        VerifyComponent(303, 363, 96, 11, 46, 258, 13, 4);
+    }
+
+    private static void VerifyComponent(ushort effect, int formation, int stageId, int model, int bones, ushort action, byte sequence, byte targetIndex)
     {
         string? game = Environment.GetEnvironmentVariable("MEMORIA_FF8_GAME_DIR");
         Assert.SkipUnless(game is not null, "Select installed original resources with MEMORIA_FF8_GAME_DIR.");

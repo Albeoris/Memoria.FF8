@@ -9,16 +9,22 @@ namespace Memoria.FF8.Assets;
 
 public static class NativeBattleEffect303ResourcesReader
 {
-    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => NativeBattleEffectFileDirectoryReader.Read(executable, new short[] { CompletionFileId });
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable) => ReadFileNames(new NativeExecutableMemory(executable));
+
+    internal static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory) => NativeBattleEffectFileDirectoryReader.Read(memory, new short[] { CompletionFileId });
 
     public static NativeBattleEffect303Resources Read(byte[] executable, NativeBattleEffectFileAsset completionFile)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), completionFile);
+    }
+
+    internal static NativeBattleEffect303Resources Read(IGameNativeMemorySource memory, NativeBattleEffectFileAsset completionFile)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag302.tim\0")
         {
             throw new InvalidDataException("Effect303 requires its selected initializer texture identity.");
         }
-        NativeBattleEffectFileAsset expected = ReadFileNames(executable).Single();
+        NativeBattleEffectFileAsset expected = ReadFileNames(memory).Single();
         if (completionFile is null || completionFile.FileId != expected.FileId || !string.Equals(completionFile.Name, expected.Name, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidDataException("Effect303 completion file disagrees with its executable directory.");
@@ -41,10 +47,10 @@ public sealed partial class GameAssets
     {
         if (nativeEffect303Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            NativeBattleEffectFileAsset file = NativeBattleEffect303ResourcesReader.ReadFileNames(executable).Single();
-            nativeEffect303Resources = NativeBattleEffect303ResourcesReader.Read(executable, file with { Data = Read(battle, file.Name).ToImmutableArray() });
+            NativeBattleEffectFileAsset file = NativeBattleEffect303ResourcesReader.ReadFileNames(memory).Single();
+            nativeEffect303Resources = NativeBattleEffect303ResourcesReader.Read(memory, file with { Data = Read(battle, file.Name).ToImmutableArray() });
         }
         return nativeEffect303Resources;
     }
