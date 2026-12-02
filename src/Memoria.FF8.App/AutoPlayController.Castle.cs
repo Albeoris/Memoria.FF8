@@ -184,6 +184,12 @@ internal sealed partial class AutoPlayController
             }
             run.CastleWardTraining = true;
         }
+        if (session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null } &&
+            CastleWardSkills.FirstOrDefault(skill => !vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) && vitals.GuardianForces[skill.Guardian].HitPoints == 0) is { Ability: > 0 } knockedOut &&
+            world.TryRecoverStrategicTrainingGuardian(knockedOut.Guardian))
+        {
+            return true;
+        }
         if (session.State.Scene != SceneKind.Field || field is not (596 or 598) || !world.Events.CanOpenFieldMenu)
         {
             return false;
@@ -220,6 +226,7 @@ internal sealed partial class AutoPlayController
     }
 
     private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
+    private static readonly IReadOnlySet<int> CastleWardGuardians = CastleWardSkills.Select(skill => skill.Guardian).ToHashSet();
 
     private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)
     {

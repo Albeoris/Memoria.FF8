@@ -191,7 +191,7 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -336,7 +336,7 @@ public sealed partial class BattleSession
             foreach (BattleCombatant actor in ready)
             {
                 // Ally-side support and exact physical targets cannot consume an unfinished enemy's opportunity.
-                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false, protectedEnemy);
+                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces);
                 if (protectedEnemy is null || !allyBusy)
                 {
                     AddStrategicAttackOptions(actor, covered, options);
@@ -351,7 +351,7 @@ public sealed partial class BattleSession
 
         foreach (BattleCombatant actor in ready)
         {
-            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false, protectedEnemy);
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false, protectedEnemy, protectGuardianForces);
             AddStrategicDrawCastOptions(actor, targets, usedActions, options, protectedEnemy);
             AddStrategicLimitOptions(actor, targets, usedActions, options, protectedEnemy);
         }
@@ -850,7 +850,7 @@ public sealed partial class BattleSession
 
     private static bool IsStrategicSingleLimitTarget(BattleNativeAction action) => (action.TargetFlags.GetValueOrDefault() & 0x32) == 0x10;
 
-    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy)
+    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy, IReadOnlySet<int>? protectGuardianForces = null)
     {
         List<BattleActionDefinition> choices = [];
         foreach (BattleActionDefinition action in definition.ActionDefinitions.Where(action => action.Available && action.Effect != BattleActionEffect.Scan))
@@ -859,7 +859,7 @@ public sealed partial class BattleSession
             {
                 BattleAbility.Magic => CanUseStrategicCommand(actor, BattleAbility.Magic, 2) && GetAvailableMagicCasts(actor.Id, action.Id) > 0,
                 BattleAbility.Item => CanUseStrategicCommand(actor, BattleAbility.Item, 4) && nativeItems.Any(stock => stock.ItemId == action.Id && stock.Count > 0) && !IsGuardianCommandBlocked(action.NativeAction),
-                BattleAbility.GuardianForce => !urgentOnly && actor.Abilities.Contains(BattleAbility.GuardianForce) && CanSelectExpandedGuardianForce(actor.Id, action.Id),
+                BattleAbility.GuardianForce => !urgentOnly && protectGuardianForces?.Contains(action.Id) != true && actor.Abilities.Contains(BattleAbility.GuardianForce) && CanSelectExpandedGuardianForce(actor.Id, action.Id),
                 _ => false
             };
             if (selectable && SupportsExpandedAction(action))

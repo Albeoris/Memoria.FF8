@@ -159,6 +159,35 @@ public sealed class StrategicCastleRetreatTests
         PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.5", 598, false, 42);
     }
 
+    [Fact]
+    public void CastleTrainingRecoversKnockedOutGuardianWithOwnedItem()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.6");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-castle-guardian-recovery");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods);
+        world.EnsureField();
+
+        const int Siren = 3;
+        const int GReturner = 39;
+        int stock = original.Economy!.Items.Single(item => item.ItemId == GReturner).Count;
+        Assert.Equal(0, original.CharacterVitals!.GuardianForces[Siren].HitPoints);
+        Assert.True(world.TryRecoverStrategicTrainingGuardian(Siren));
+        Assert.True(session.State.CharacterVitals!.GuardianForces[Siren].HitPoints > 0);
+        Assert.Equal(stock - 1, session.State.Economy!.Items.Single(item => item.ItemId == GReturner).Count);
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+        Assert.False(world.TryRecoverStrategicTrainingGuardian(Siren));
+    }
+
     private static void PlayCastleRoute(string fixture, int source, bool trainingComplete, int destination)
     {
         string manifest = TestResources.FixturePath(fixture);

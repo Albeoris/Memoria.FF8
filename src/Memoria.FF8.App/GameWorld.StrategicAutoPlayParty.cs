@@ -103,6 +103,22 @@ internal sealed partial class GameWorld
                 MagicCastingService.Quote(vitals, row, action.ActionId, MagicCastContext.Field).Allowed));
     }
 
+    internal bool TryRecoverStrategicTrainingGuardian(int guardian)
+    {
+        if (session.State.Scene != SceneKind.WorldMap || HasPendingBattle || session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) != false ||
+            session.State.Economy is not { } economy || session.State.CharacterVitals?.GuardianForces[guardian] is not { HitPoints: 0 })
+        {
+            return false;
+        }
+        var recovery = economy.Items.Where(stock => stock.Count > 0)
+            .Select(stock => (stock.ItemId, Item: FieldItemCatalog.FieldItem(stock.ItemId)))
+            .Where(item => item.Item is { SupportsGuardianForceUse: true, Type: 4 or 5 } || item.Item is { SupportsRestUse: true, TargetFlags: byte flags } && (flags & 4) != 0)
+            .OrderBy(item => item.Item!.SupportsRestUse)
+            .FirstOrDefault();
+        return recovery.Item is not null && Apply(new(PlayerActionKind.UseFieldItem, recovery.ItemId, Quantity: 16 + guardian)).Accepted &&
+            session.State.CharacterVitals?.GuardianForces[guardian].HitPoints > 0;
+    }
+
     internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50, bool restoreCombatReadiness = false)
     {
         bool menuAvailable = session.State.Scene switch
