@@ -26,6 +26,8 @@ internal sealed partial class AutoPlayRunState
     public bool CastleWardTraining { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTrainingComplete { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastleWardLoadoutPrepared { get; set; }
 }
 
 internal sealed partial class AutoPlayController
@@ -44,6 +46,8 @@ internal sealed partial class AutoPlayController
     private const NativeCommandSeal CastleFinalPreparationSeals = NativeCommandSeal.Magic | NativeCommandSeal.Resurrection;
     private bool KeepsCellarLoadout => run.ArmoryPreparation is CastleArmoryPreparation.SeekingCellarPreparation or CastleArmoryPreparation.CellarPrepared &&
         session.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 8) == 0;
+    private bool KeepsCastleWardLoadout => run.CastleWardTrainingComplete && session.EventMemory.Read(334, 1).Values is [int released] &&
+        (released & (byte)NativeCommandSeal.Magic) == 0;
 
     private bool TryPrepareCastleCellar(GameWorld world)
     {
@@ -162,7 +166,21 @@ internal sealed partial class AutoPlayController
         {
             run.CastleWardTraining = false;
         }
-        if (run.CastleWardTrainingComplete || session.State.CharacterVitals is not { } vitals || ReadStoryWord(session.State) != 4050)
+        if (run.CastleWardTrainingComplete)
+        {
+            if (run.CastleWardTraining || run.CastleWardLoadoutPrepared || !KeepsCastleWardLoadout || field != 596 ||
+                session.State.Scene != SceneKind.Field || !world.Events.CanOpenFieldMenu || session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
+            {
+                return false;
+            }
+            if (world.TryPrepareStrategicCastleStatusDefense())
+            {
+                return true;
+            }
+            run.CastleWardLoadoutPrepared = true;
+            return false;
+        }
+        if (session.State.CharacterVitals is not { } vitals || ReadStoryWord(session.State) != 4050)
         {
             return false;
         }

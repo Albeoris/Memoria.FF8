@@ -304,7 +304,7 @@ internal sealed partial class GameWorld
                     {
                         return session.State.CharacterVitals?.GetMagicCount(target, spell.ActionId) > 0;
                     }
-                    if (capacity == 2 && !group.Key && strongest > 0 && TryMakeStrategicRecoverySlot(vitals, target, active, reserves))
+                    if (capacity == 2 && !group.Key && strongest > 0 && TryMakeRoomForStrategicMagic(vitals, target, active, reserves))
                     {
                         return true;
                     }
@@ -314,7 +314,7 @@ internal sealed partial class GameWorld
         return false;
     }
 
-    private bool TryMakeStrategicRecoverySlot(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves)
+    private bool TryMakeRoomForStrategicMagic(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves)
     {
         HashSet<int> ordinaryDamage = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, AttackType: 1 or 2, Power: > 0, Statuses0: 0, Statuses1: 0 })
             .Select(action => (int)action.ActionId).ToHashSet();

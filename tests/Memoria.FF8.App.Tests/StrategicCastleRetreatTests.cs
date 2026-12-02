@@ -160,6 +160,12 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void CastleTrainingReturnsToAnAuthorizedMenuAndPreparesPetrifyDefense()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.7", 598, null, 596);
+    }
+
+    [Fact]
     public void CastleTrainingRecoversKnockedOutGuardianWithOwnedItem()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.6");
@@ -188,7 +194,7 @@ public sealed class StrategicCastleRetreatTests
         Assert.False(world.TryRecoverStrategicTrainingGuardian(Siren));
     }
 
-    private static void PlayCastleRoute(string fixture, int source, bool trainingComplete, int destination)
+    private static void PlayCastleRoute(string fixture, int source, bool? trainingComplete, int destination)
     {
         string manifest = TestResources.FixturePath(fixture);
         AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
@@ -221,7 +227,10 @@ public sealed class StrategicCastleRetreatTests
             running!.BindSession(session);
         }
         Type type = typeof(AutoPlayController);
-        saved.CastleWardTrainingComplete = trainingComplete;
+        if (trainingComplete is bool complete)
+        {
+            saved.CastleWardTrainingComplete = complete;
+        }
         type.GetField("run", privateInstance)!.SetValue(controller, saved);
         type.GetField("planner", privateInstance)!.SetValue(controller, new AutoPlayPlanner(saved.Coverage));
         type.GetField("runDirectory", privateInstance)!.SetValue(controller, output);
@@ -238,7 +247,7 @@ public sealed class StrategicCastleRetreatTests
             tick.Invoke(controller, [presentBattle, null]);
             saved.Steps++;
         }
-        if (!trainingComplete)
+        if (trainingComplete == false)
         {
             Assert.True(saved.CastleWardTraining);
         }
@@ -263,6 +272,22 @@ public sealed class StrategicCastleRetreatTests
             byte[] activeRows = vitals.GetBattlePartyRows(3);
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 3) != 0);
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 6) != 0);
+        }
+        if (trainingComplete is null)
+        {
+            for (int step = 0; step < 64 && session.State.FieldId == 596 && !saved.CastleWardLoadoutPrepared; step++)
+            {
+                tick.Invoke(controller, [presentBattle, null]);
+                saved.Steps++;
+            }
+            Assert.True(saved.CastleWardLoadoutPrepared);
+            NativeCharacterVitals vitals = session.State.CharacterVitals!;
+            Assert.Contains(vitals.GetBattlePartyRows(3), row =>
+            {
+                BattleNativePlayerStatRules rules = world.BattleResources.ReadPlayerNativeStatRules(vitals, row);
+                return rules.ProjectStatusResistances(vitals.GetMagicInventory(row))[(int)NativeStatusId.Petrify] == 200;
+            });
+            Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
         }
         world.Dispose();
     }

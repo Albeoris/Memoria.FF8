@@ -730,7 +730,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && run.CastleRecovery is not { ReturnedInside: false } &&
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
@@ -758,7 +758,8 @@ internal sealed partial class AutoPlayController : IDisposable
             ResetIdleDeadline();
             return;
         }
-        bool restoringCastleParty = world.Events.FieldId == 596 && run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true };
+        bool restoringCastleParty = world.Events.FieldId == 596 && (run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true } ||
+            run.CastleWardLoadoutPrepared && KeepsCastleWardLoadout);
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
