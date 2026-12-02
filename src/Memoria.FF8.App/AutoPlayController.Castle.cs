@@ -1,6 +1,20 @@
+using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8;
+
+internal enum CastleArmoryPreparation
+{
+    None,
+    ReturningToBridge,
+    Completed
+}
+
+internal sealed partial class AutoPlayRunState
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public CastleArmoryPreparation ArmoryPreparation { get; set; }
+}
 
 internal sealed partial class AutoPlayController
 {
@@ -41,18 +55,22 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: Use INF reachability for the authored key and guardian, and the original door interaction.
         int field = world.Events.FieldId;
+        int keys = world.Events.EventMemory.Read(373, 1).RequireExact();
+        bool hasArmoryKey = (keys & CastleArmoryKey) != 0;
+        run.ArmoryPreparation = AdvanceArmoryPreparation(run.ArmoryPreparation, field, world.Events.Scene.PreviousFieldWord84, hasArmoryKey, needsPreparation);
         bool chandelierFalls = world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
             world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
         if (field == 577 && chandelierFalls)
         {
             return targets.FirstOrDefault(target => target.DestinationField == 576 && available(target.CoverageId))?.CoverageId;
         }
-        if (needsPreparation)
+        if (run.ArmoryPreparation == CastleArmoryPreparation.ReturningToBridge)
         {
-            return GatewayToward(569);
+            return field == 569
+                ? new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available)
+                : GatewayToward(569);
         }
-        int keys = world.Events.EventMemory.Read(373, 1).RequireExact();
-        if ((keys & CastleArmoryKey) == 0)
+        if (!hasArmoryKey)
         {
             if (world.Events.EventMemory.Read(376, 1).Values is not [0])
             {
@@ -83,5 +101,15 @@ internal sealed partial class AutoPlayController
                     item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
                     .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2, chandelierFalls ? [(577, 576)] : []);
         }
+    }
+
+    internal static CastleArmoryPreparation AdvanceArmoryPreparation(CastleArmoryPreparation phase, int field, int? previousField, bool hasKey, bool needsPreparation)
+    {
+        if (phase == CastleArmoryPreparation.ReturningToBridge && field == 569 && previousField == 596)
+        {
+            return CastleArmoryPreparation.Completed;
+        }
+        return phase == CastleArmoryPreparation.None && hasKey && needsPreparation && field is 560 or 568
+            ? CastleArmoryPreparation.ReturningToBridge : phase;
     }
 }

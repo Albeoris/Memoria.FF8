@@ -50,6 +50,17 @@ public sealed class AutoPlayGatewayPathTests
         Assert.Equal("1:gateway:1", GameWorld.SelectAutoPlayGatewayToward(1, 4, topology, Available, scriptPassages: [(2, 3)]));
     }
 
+    [Fact]
+    public void ArmouryRecoveryIsDeferredUntilTheKeyAndRemainsCompletedAfterNativeReentry()
+    {
+        Assert.Equal(CastleArmoryPreparation.None, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 568, 585, hasKey: false, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.None, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 593, 595, hasKey: true, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.ReturningToBridge, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 568, 585, hasKey: true, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.ReturningToBridge, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.ReturningToBridge, 569, 582, hasKey: true, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.Completed, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.ReturningToBridge, 569, 596, hasKey: true, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.Completed, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.Completed, 560, 568, hasKey: true, needsPreparation: true));
+    }
+
     private static FieldGateway Gateway(ushort field, short arrivalX, int exitX = 0)
     {
         return new(new Vector3(exitX, 0, 0), new Vector3(exitX, 0, 0), arrivalX, 0, 0, field, 0, 0, 0);
