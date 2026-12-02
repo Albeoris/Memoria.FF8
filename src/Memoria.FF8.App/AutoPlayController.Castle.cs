@@ -22,6 +22,7 @@ internal sealed partial class AutoPlayController
     private const byte CastleArmoryDoor = 8;
     private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
     private const string CastleChandelierProgram = "B9BCEC69B451F161C42EDEAB38B89D34FE1ACCC270967D8D675891F72E410B12";
+    private const string CastleWaterwayProgram = "8C2D75150B17335615938780463B93A7E02FE0694F17D9B5A98C1173DD80D8E5";
 
     private ushort CastlePhysicalStatusPreference(GameWorld world)
     {
@@ -60,6 +61,8 @@ internal sealed partial class AutoPlayController
         run.ArmoryPreparation = AdvanceArmoryPreparation(run.ArmoryPreparation, field, world.Events.Scene.PreviousFieldWord84, hasArmoryKey, needsPreparation);
         bool chandelierFalls = world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
             world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
+        bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
+            world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
         if (field == 577 && chandelierFalls)
         {
             return targets.FirstOrDefault(target => target.DestinationField == 576 && available(target.CoverageId))?.CoverageId;
@@ -99,7 +102,8 @@ internal sealed partial class AutoPlayController
                     item.Source.Story == 4050 && item.Source.Target.CoverageId == exit &&
                     item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
                     item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
-                    .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2, chandelierFalls ? [(577, 576)] : []);
+                    .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
+                chandelierFalls ? [(577, 576)] : [], (source, gateway) => !waterwayClosed || source != 589 || gateway.DestinationField != 590);
         }
     }
 
@@ -109,7 +113,7 @@ internal sealed partial class AutoPlayController
         {
             return CastleArmoryPreparation.Completed;
         }
-        return phase == CastleArmoryPreparation.None && hasKey && needsPreparation && field is 560 or 568
+        return phase == CastleArmoryPreparation.None && hasKey && needsPreparation
             ? CastleArmoryPreparation.ReturningToBridge : phase;
     }
 }

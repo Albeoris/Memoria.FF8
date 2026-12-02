@@ -54,11 +54,27 @@ public sealed class AutoPlayGatewayPathTests
     public void ArmouryRecoveryIsDeferredUntilTheKeyAndRemainsCompletedAfterNativeReentry()
     {
         Assert.Equal(CastleArmoryPreparation.None, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 568, 585, hasKey: false, needsPreparation: true));
-        Assert.Equal(CastleArmoryPreparation.None, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 593, 595, hasKey: true, needsPreparation: true));
+        Assert.Equal(CastleArmoryPreparation.None, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 593, 595, hasKey: true, needsPreparation: false));
+        Assert.Equal(CastleArmoryPreparation.ReturningToBridge, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 593, 595, hasKey: true, needsPreparation: true));
         Assert.Equal(CastleArmoryPreparation.ReturningToBridge, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.None, 568, 585, hasKey: true, needsPreparation: true));
         Assert.Equal(CastleArmoryPreparation.ReturningToBridge, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.ReturningToBridge, 569, 582, hasKey: true, needsPreparation: true));
         Assert.Equal(CastleArmoryPreparation.Completed, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.ReturningToBridge, 569, 596, hasKey: true, needsPreparation: true));
         Assert.Equal(CastleArmoryPreparation.Completed, AutoPlayController.AdvanceArmoryPreparation(CastleArmoryPreparation.Completed, 560, 568, hasKey: true, needsPreparation: true));
+    }
+
+    [Fact]
+    public void GuardedRemoteExitDoesNotMakeAnUnreachableShortcutLookCloser()
+    {
+        Dictionary<int, IReadOnlyList<FieldGateway>> topology = new()
+        {
+            [1] = [Gateway(2, 0), Gateway(3, 0)],
+            [2] = [Gateway(5, 0)],
+            [3] = [Gateway(4, 0)],
+            [4] = [Gateway(5, 0)],
+            [5] = []
+        };
+        Assert.Equal("1:gateway:0", GameWorld.SelectAutoPlayGatewayToward(1, 5, topology, _ => true));
+        Assert.Equal("1:gateway:1", GameWorld.SelectAutoPlayGatewayToward(1, 5, topology, _ => true, routeAllows: (field, exit) => field != 2 || exit.DestinationField != 5));
     }
 
     private static FieldGateway Gateway(ushort field, short arrivalX, int exitX = 0)
