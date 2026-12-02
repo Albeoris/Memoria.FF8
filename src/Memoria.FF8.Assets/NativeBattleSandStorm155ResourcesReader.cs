@@ -10,7 +10,11 @@ public static class NativeBattleSandStorm155ResourcesReader
 {
     public static NativeBattleSandStorm155Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleSandStorm155Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag154.tim\0")
         {
             throw new InvalidDataException("Sand Storm requires its original initializer texture name.");
@@ -25,5 +29,5 @@ public static class NativeBattleSandStorm155ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleSandStorm155Resources? nativeSandStorm155Resources;
-    public NativeBattleSandStorm155Resources ReadNativeSandStorm155Resources() => nativeSandStorm155Resources ??= NativeBattleSandStorm155ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleSandStorm155Resources ReadNativeSandStorm155Resources() => nativeSandStorm155Resources ??= NativeBattleSandStorm155ResourcesReader.Read(ReadNativeMemory());
 }
