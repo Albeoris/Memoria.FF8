@@ -90,6 +90,11 @@ public sealed class NativeBattleEffect308ResourcesTests
         Assert.Equal("MA8DEF_0.TIM", resources.Files[360].Name);
         Assert.Equal("MA8DEF_1.TIM", resources.Files[361].Name);
         Assert.All(resources.Files.Values, file => Assert.Equal(33824, file.Data.Length));
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([308])[307];
+        Assert.Same(original, binding.Effect308Resources);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.All(resources.Files.Values, file => Assert.Equal(NativeBattleEffect308ResourcesReader.ReadFileName(memory, file.FileId), file.Name));
         NativeBattleCameraBank bank = new(resources.Camera.Data.AsSpan().Slice(CameraModelOffset).ToArray().ToImmutableArray());
         for (byte selector = 0; selector < 8; selector++)
         {

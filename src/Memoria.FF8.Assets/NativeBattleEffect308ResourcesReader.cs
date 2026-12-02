@@ -11,11 +11,15 @@ public static class NativeBattleEffect308ResourcesReader
 {
     public static string ReadFileName(byte[] executable, int fileId)
     {
+        return ReadFileName(new NativeExecutableMemory(executable), fileId);
+    }
+
+    public static string ReadFileName(IGameNativeMemorySource memory, int fileId)
+    {
         if (fileId is not 360 and not 361)
         {
             throw new NotSupportedException("Effect308 file selector has no admitted original input.");
         }
-        NativeExecutableMemory memory = new(executable);
         uint address = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + (uint)(fileId * 4), 4));
         byte[] bytes = memory.Read(address, 16);
         int end = bytes.AsSpan().IndexOf((byte)0);
@@ -24,14 +28,18 @@ public static class NativeBattleEffect308ResourcesReader
 
     public static NativeBattleEffect308Resources Read(byte[] executable, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), mainTim, files);
+    }
+
+    public static NativeBattleEffect308Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset mainTim, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != TextureName + "\0")
         {
             throw new InvalidDataException("Effect308 initializer texture name changed.");
         }
         foreach (NativeBattleEffectFileAsset file in files)
         {
-            if (file.Name != ReadFileName(executable, file.FileId))
+            if (file.Name != ReadFileName(memory, file.FileId))
             {
                 throw new InvalidDataException("Effect308 file input disagrees with its original directory.");
             }
@@ -75,15 +83,15 @@ public sealed partial class GameAssets
     {
         if (nativeEffect308Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive magic = OpenArchive("magic");
             using IFlArchive battle = OpenArchive("battle");
             ImmutableArray<NativeBattleEffectFileAsset> files = new[] { 360, 361 }.Select(fileId =>
             {
-                string name = NativeBattleEffect308ResourcesReader.ReadFileName(executable, fileId);
+                string name = NativeBattleEffect308ResourcesReader.ReadFileName(memory, fileId);
                 return new NativeBattleEffectFileAsset(checked((short)fileId), name, Read(battle, name).ToImmutableArray());
             }).ToImmutableArray();
-            nativeEffect308Resources = NativeBattleEffect308ResourcesReader.Read(executable, new(TextureName, Read(magic, TextureName).ToImmutableArray()), files);
+            nativeEffect308Resources = NativeBattleEffect308ResourcesReader.Read(memory, new(TextureName, Read(magic, TextureName).ToImmutableArray()), files);
         }
         return nativeEffect308Resources;
     }
