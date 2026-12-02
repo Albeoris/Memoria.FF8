@@ -62,6 +62,6 @@ public sealed class SteamLibraryFolder
     /// <summary>Gets the last corruption Unix timestamp, if recorded.</summary>
     public Int64? LastUpdateCorruptionUnixTime { get; }
 
-    /// <summary>Gets reported application sizes keyed by Steam application identifier.</summary>
+    /// <summary>Gets application sizes keyed by Steam application identifier, using zero when Steam's size is unreadable.</summary>
     public IReadOnlyDictionary<UInt32, UInt64> Applications { get; }
 }

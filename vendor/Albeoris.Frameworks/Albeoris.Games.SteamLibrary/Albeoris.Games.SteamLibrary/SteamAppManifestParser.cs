@@ -74,9 +74,16 @@ public static class SteamAppManifestParser
 
     private static Dictionary<String, SteamDepot> ReadInstalledDepots(KVDocument appState)
     {
-        return appState.EnumerateChildren("InstalledDepots").ToDictionary(
-            depot => depot.Name,
-            depot => new SteamDepot(depot.GetUInt64("manifest"), depot.GetUInt64("size")));
+        Dictionary<String, SteamDepot> depots = [];
+        foreach (KVObject depot in appState.EnumerateChildren("InstalledDepots"))
+        {
+            if (depot.Value.ValueType == KVValueType.Collection && depot.FindUInt64("manifest") is UInt64 manifestId && depot.FindUInt64("size") is UInt64 size)
+            {
+                depots.Add(depot.Name, new SteamDepot(manifestId, size));
+            }
+        }
+
+        return depots;
     }
 
     private static Dictionary<String, String> ReadStringSection(KVDocument appState, String sectionName)

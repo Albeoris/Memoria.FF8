@@ -24,16 +24,32 @@ internal static class ValveKeyValueExtensions
         self.FindValue(childName)?.ToString(FormatProvider).Replace(@"\\", @"\");
 
     public static UInt32 GetUInt32(this KVObject self, String childName) =>
-        self.GetValue(childName).ToUInt32(FormatProvider);
+        self.GetRequiredInteger<UInt32>(childName);
 
     public static UInt64 GetUInt64(this KVObject self, String childName) =>
-        self.GetValue(childName).ToUInt64(FormatProvider);
+        self.GetRequiredInteger<UInt64>(childName);
 
     public static UInt64? FindUInt64(this KVObject self, String childName) =>
-        self.FindValue(childName)?.ToUInt64(FormatProvider);
+        self.FindValue(childName).ReadInteger<UInt64>();
 
     public static Int64? FindInt64(this KVObject self, String childName) =>
-        self.FindValue(childName)?.ToInt64(FormatProvider);
+        self.FindValue(childName).ReadInteger<Int64>();
+
+    public static T? ReadInteger<T>(this KVValue? value) where T : struct, IParsable<T>
+    {
+        // KeyValues1 text can produce a string, a signed integer, an encoded UInt64, or a float.
+        if (value is not { ValueType: KVValueType.String or KVValueType.Int32 or KVValueType.UInt64 })
+        {
+            return null;
+        }
+
+        return T.TryParse(value.ToString(FormatProvider), FormatProvider, out T number) ? number : null;
+    }
+
+    private static T GetRequiredInteger<T>(this KVObject self, String childName) where T : struct, IParsable<T>
+    {
+        return self.GetValue(childName).ReadInteger<T>() ?? throw new InvalidDataException($"Valve KeyValues field '{childName}' in '{self.Name}' is not a valid {typeof(T).Name}.");
+    }
 
     public static KVValue? FindValue(this KVObject self, String childName)
     {

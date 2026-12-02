@@ -98,13 +98,15 @@ public sealed class Ff7InstallationDiscoveryTests : IDisposable
         Assert.Empty(reports);
     }
 
-    [Fact]
-    public void MalformedCurrentManifestDoesNotHideLegacyRelease()
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("4294967296")]
+    public void MalformedCurrentManifestDoesNotHideLegacyRelease(string appId)
     {
         string steam = Path.Combine(root, "Steam");
         string legacy = WriteManifest(steam, 39140, "Legacy FF7");
         WriteLibraries(steam, (steam, [3837340, 39140]));
-        File.WriteAllText(Path.Combine(steam, "steamapps", "appmanifest_3837340.acf"), "\"AppState\" { \"appid\" \"invalid\" }");
+        File.WriteAllText(Path.Combine(steam, "steamapps", "appmanifest_3837340.acf"), $$""" "AppState" { "appid" "{{appId}}" } """);
         List<string> reports = [];
 
         IReadOnlyList<GameInstallation> found = GameInstallationDiscovery.FindSteamInstallations([steam], reports.Add, TestContext.Current.CancellationToken, ff7: true);

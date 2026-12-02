@@ -42,9 +42,14 @@ public static class SteamLibraryFoldersParser
 
     private static SteamLibraryFolder ParseFolder(KVObject folder)
     {
-        Dictionary<UInt32, UInt64> applications = folder.EnumerateChildren("apps").ToDictionary(
-            app => UInt32.Parse(app.Name, NumberStyles.None, CultureInfo.InvariantCulture),
-            app => app.Value.ToUInt64(CultureInfo.InvariantCulture));
+        Dictionary<UInt32, UInt64> applications = [];
+        foreach (KVObject app in folder.EnumerateChildren("apps"))
+        {
+            if (UInt32.TryParse(app.Name, NumberStyles.None, CultureInfo.InvariantCulture, out UInt32 appId))
+            {
+                applications.Add(appId, app.Value.ReadInteger<UInt64>() ?? 0);
+            }
+        }
 
         return new SteamLibraryFolder(
             folder.GetString("path"),
