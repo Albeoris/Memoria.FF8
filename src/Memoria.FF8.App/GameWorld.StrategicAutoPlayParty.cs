@@ -17,10 +17,10 @@ internal sealed partial class GameWorld
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
-    internal bool HasStrategicCastlePartyKnockouts()
+    internal bool HasStrategicCastlePartyKnockouts(int minimum = 2)
     {
         return session.State.CharacterVitals is { } vitals && vitals.GetBattlePartyRows(EffectiveBattleAllyCount)
-            .Count(row => vitals.Records[row] is { HitPoints.IsZero: true } actor && (actor.Status & 1) != 0) >= 2;
+            .Count(row => vitals.Records[row] is { HitPoints.IsZero: true } actor && (actor.Status & 1) != 0) >= minimum;
     }
 
     internal bool HasStrategicCastlePartyReadinessDeficit()

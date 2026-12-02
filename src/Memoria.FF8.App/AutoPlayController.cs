@@ -772,13 +772,15 @@ internal sealed partial class AutoPlayController : IDisposable
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
         bool preparesFinalReserves = restoringCastleParty && (run.CastleRecovery is { ForFinalReserves: true } || WantsCastleGallery(world));
+        bool preparesGalleryGuardian = world.Events.FieldId is 557 or 582 && WantsCastleGallery(world) && CastleGalleryPuzzleComplete(world);
         if ((preparesFinalMagic || preparesFinalReserves) && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
         {
             ResetIdleDeadline();
             return;
         }
-        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
-                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic, includeFinalReserves: preparesFinalReserves || preparesFinalMagic) || world.TryTransferStrategicRecoveryMagic()))
+        if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic ? 96 : preparesGalleryGuardian ? 85 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
+                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic || preparesGalleryGuardian,
+                includeFinalReserves: preparesFinalReserves || preparesFinalMagic || preparesGalleryGuardian) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;

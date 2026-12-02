@@ -40,8 +40,13 @@ internal sealed partial class AutoPlayController
         {
             return $"{field}:line:{station.Object}";
         }
-        if (world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 16) != 0)
+        if (CastleGalleryPuzzleComplete(world))
         {
+            if (field != 582 && world.HasStrategicCastlePartyKnockouts(1) && world.Events.EventMemory.Read(370, 1).Values is [6] &&
+                world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram)
+            {
+                return CastleGatewayToward(world, 582, available);
+            }
             return field == 557 ? new[] { "557:push:6", "557:talk:6" }.FirstOrDefault(available) : CastleGatewayToward(world, 557, available);
         }
 
@@ -63,6 +68,9 @@ internal sealed partial class AutoPlayController
 
     private static int[] ReadCastleGalleryTitles(GameWorld world) =>
         Enumerable.Range(321, 12).Select(address => world.Events.EventMemory.Read(address, 1).RequireExact()).Where(id => id > 0).ToArray();
+
+    private static bool CastleGalleryPuzzleComplete(GameWorld world) =>
+        world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 16) != 0;
 
     internal static int? CastleGalleryTitleChoice(DialogueState dialogue, int[] titles)
     {
@@ -106,7 +114,7 @@ internal sealed partial class AutoPlayController
 
     private int? CastleGalleryPartySelection(GameWorld world, int station)
     {
-        if (!world.HasStrategicCastlePartyKnockouts() || world.Events.EventMemory.Read(370, 1).Values is not [int reservePosition] || reservePosition is < 1 or > 9 ||
+        if (world.Events.EventMemory.Read(370, 1).Values is not [int reservePosition] || reservePosition is < 1 or > 9 ||
             session.State.CharacterVitals is not { } vitals)
         {
             return null;
@@ -114,7 +122,11 @@ internal sealed partial class AutoPlayController
         if (reservePosition == station)
         {
             // NG-083: The shared station enters its own native DYING and party-selection branch.
-            return 2;
+            return world.HasStrategicCastlePartyKnockouts(1) ? 2 : null;
+        }
+        if (!world.HasStrategicCastlePartyKnockouts())
+        {
+            return null;
         }
         byte[] reserve = vitals.JunctionPartyBackup.Skip(3).ToArray();
         return reserve.Length == 3 && reserve.Distinct().Count() == 3 && reserve.All(row => row < 6 && vitals.IsRosterMember(row) &&
