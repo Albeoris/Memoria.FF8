@@ -234,6 +234,26 @@ public sealed class StrategicEmergencyCureTests
         Assert.Equal(expected, battle.Escape.Held);
     }
 
+    [Theory]
+    [InlineData(true, 0, true)]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 1, false)]
+    public void OptionalTransitWithdrawalUsesNormalButtonsAndNativeAdmission(bool optional, ushort nativeFlags, bool expected)
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 0, nativeFlags: nativeFlags);
+        battle.PlanStrategicAutoPlayInput(null, preferOptionalWithdrawal: optional);
+        Assert.Equal(expected, battle.Escape.Held);
+    }
+
+    [Fact]
+    public void OptionalTransitWithdrawalWaitsForAnAvailableEmergencyCure()
+    {
+        BattleSession battle = Create(BattleAbility.Magic, count: 1);
+        SetStatus(Actor(battle, "target"), 4, 0);
+        Assert.True(battle.PlanStrategicAutoPlayInput(null, preferOptionalWithdrawal: true).StrategicEmergencyCure);
+        Assert.False(battle.Escape.Held);
+    }
+
     private static BattleSession Create(BattleAbility ability, int count, bool spent = false, bool draw = false, bool otherItemUser = false, bool petrifyOnly = false, bool partywide = false, bool solo = false, ushort nativeFlags = 0, byte? nativeRules = null)
     {
         ushort id = ability == BattleAbility.Item ? (ushort)17 : (ushort)27;

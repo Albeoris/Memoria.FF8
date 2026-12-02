@@ -96,6 +96,8 @@ internal sealed partial class AutoPlayController
             world.Events.Scene.NativeRandomFieldBattle is { Result: null } fieldBattle && fieldBattle.Request == request &&
             session.State.PendingBattleEncounter is { ScriptedOwner: null };
         bool sealedOptionalFieldEncounter = optionalFieldEncounter && session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) == true;
+        bool avoidOptionalSealedCombat = sealedOptionalFieldEncounter && WantsCastleResurrection(world, VisitKey()) &&
+            world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram;
         bool optionalWorldEncounter = session.State.RandomEncounters?.Pending is { Scene: SceneKind.WorldMap } worldRequest &&
             session.State.PendingBattleEncounter is { SourceScene: SceneKind.WorldMap, ScriptedOwner: null } worldOccurrence &&
             world.Events.PendingMenuBattle is null && worldOccurrence.Formation == worldRequest.Formation && worldOccurrence.SourceFrame == worldRequest.Frame &&
@@ -115,7 +117,7 @@ internal sealed partial class AutoPlayController
             {
                 (run.StrategicCombatActions ??= []).UnionWith(active.StrategicAutoPlayCompletedUses);
             }
-            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter) : PlanBattleInput(active);
+            BattleInput input = StrategicCombatEnabled ? active.PlanStrategicAutoPlayInput(run.StrategicCombatActions, IsAuthoredWithdrawal(world.Events.PendingInteractiveBattle), allowSoloPetrifyWithdrawal: optionalFieldEncounter || optionalWorldEncounter, allowGroupEmergencyWithdrawal: optionalWorldEncounter || sealedOptionalFieldEncounter, preferOptionalWithdrawal: avoidOptionalSealedCombat) : PlanBattleInput(active);
             if (StrategicCombatEnabled && input.Kind == BattleInputKind.Return)
             {
                 run.StrategicCombatLastEncounter = active.ReadStrategicAutoPlayProgress();

@@ -191,7 +191,7 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -282,6 +282,11 @@ public sealed partial class BattleSession
                 PublishNativeEscapeButtons(0);
             }
             return emergency;
+        }
+        if (preferOptionalWithdrawal && pendingCures == 0 && !EscapeDisabled && HasEscapeParticipant && PendingSlotsDeal is null && !ExpandedTimedLimitOwnsInput)
+        {
+            PublishNativeEscapeButtons(3);
+            return new(BattleInputKind.Tick);
         }
         if (allowEmergencyWithdrawal && !followScriptedWithdrawal && TryWithdrawFromStrategicEmergency(available, targets, pendingCures, allowSoloPetrifyWithdrawal, allowGroupEmergencyWithdrawal))
         {

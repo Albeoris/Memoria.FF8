@@ -45,6 +45,21 @@ public sealed class AutoPlayProgressionOrderTests
     }
 
     [Theory]
+    [InlineData("572:4050", "572:gateway:1", "572:talk:8")]
+    [InlineData("568:4050", "568:gateway:0", "568:gateway:2")]
+    [InlineData("585:4050", "585:gateway:1", "585:gateway:0")]
+    [InlineData("557:4050", "557:gateway:0", "557:gateway:2")]
+    [InlineData("569:4050", "569:gateway:3", "569:gateway:0")]
+    [InlineData("570:4050", "570:push:6", "570:gateway:6")]
+    public void CastleUsesTheReachableMagicGuardianBeforeReturningToThePrison(string visit, string forMagic, string forResurrection)
+    {
+        const string prisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+        bool Available(string candidate) => candidate == forMagic || candidate == forResurrection;
+        Assert.Equal(forMagic, AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, Available, needsMagic: true));
+        Assert.Equal(forResurrection, AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, prisonProgram, Available));
+    }
+
+    [Theory]
     [InlineData("582:4050:8:67:452:4:1:3", "5DFE85F8580EA9151EFAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", 3)]
     [InlineData("582:4050:8:67:452:4:1:2", "5DFE85F8580EA9151EFAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9", null)]
     [InlineData("585:4050:7:47:265:3:1:3", "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477", 3)]

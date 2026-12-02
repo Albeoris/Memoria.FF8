@@ -8,6 +8,7 @@ internal static class AutoPlayTraversalPolicy
 {
     internal const string MissileLauncherProgram = "89A2114D0D0CE9310CFE1ECE116B57C9DA2C8E608194D3D11CD73C179D5031AC";
     private const string CastleResurrectionPrisonProgram = "A46C209F553F536247233074C9332EC9982F49A2F868846F45474F441EDF388F";
+    internal const string SphinxMagicProgram = "A5A07941BB1E40AC849E8F3A1B121BF08202C014AE395DE0D04EB0F1516953A9";
 
     public static int ProgressionEntryOrder(AutoPlayVisit visit, AutoPlayEvent item)
     {
@@ -733,7 +734,7 @@ internal static class AutoPlayTraversalPolicy
         };
     }
 
-    internal static string? CastleResurrectionPassage(string visit, string prisonProgram, Func<string, bool> available, bool canReviveOutside = false)
+    internal static string? CastleResurrectionPassage(string visit, string prisonProgram, Func<string, bool> available, bool canReviveOutside = false, bool needsMagic = false)
     {
         // NG-083: The matching native prison victory releases Resurrection.
         if (prisonProgram != CastleResurrectionPrisonProgram)
@@ -743,14 +744,20 @@ internal static class AutoPlayTraversalPolicy
         string[] routes = visit switch
         {
             "570:4050" when canReviveOutside => ["570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4"],
+            "570:4050" when needsMagic => ["570:push:6"],
             "570:4050" => ["570:gateway:6", "570:gateway:0", "570:gateway:1", "570:gateway:2", "570:gateway:3", "570:gateway:4", "570:gateway:5"],
             "569:4050" when canReviveOutside => ["569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12"],
+            "569:4050" when needsMagic => ["569:gateway:3", "569:gateway:1", "569:gateway:2"],
             "569:4050" => ["569:gateway:0"],
-            "582:4050" when canReviveOutside => ["582:gateway:1"],
+            "582:4050" when canReviveOutside || needsMagic => ["582:gateway:1"],
             "582:4050" => ["582:gateway:0"],
+            "557:4050" when canReviveOutside || needsMagic => ["557:gateway:0", "557:gateway:1"],
             "557:4050" => ["557:gateway:2"],
+            "585:4050" when canReviveOutside || needsMagic => ["585:gateway:1"],
             "585:4050" => ["585:gateway:0"],
+            "568:4050" when canReviveOutside || needsMagic => ["568:gateway:0"],
             "568:4050" => ["568:gateway:2"],
+            "572:4050" when canReviveOutside || needsMagic => ["572:gateway:1"],
             "572:4050" => ["572:talk:8", "572:push:8"],
             "596:4050" => ["596:line:8", "596:line:7", "596:line-action:8", "596:line-action:7"],
             "598:4050" => ["598:gateway:0", "598:gateway:1"],

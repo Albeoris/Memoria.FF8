@@ -14,24 +14,30 @@ internal sealed partial class GameWorld
     internal Func<bool>? ReadStrategicAutoPlayPartyEnabled { get; set; }
     internal bool StrategicAutoPlayPartyEnabled => ReadStrategicAutoPlayPartyEnabled?.Invoke() == true;
 
-    internal bool HasStrategicFieldRevivalStock()
+    internal bool HasStrategicCastlePreparationStock()
     {
         if (session.State.CharacterVitals is not { } vitals)
         {
             return false;
         }
-        bool needsRevival = vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Any(row => vitals.Records[row] is { HitPoints.IsZero: true } target && (target.Status & 1) != 0);
-        if (!needsRevival)
+        const ushort petrify = 1 << (int)NativeStatusId.Petrify;
+        byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        bool needsRevival = party.Any(row => vitals.Records[row] is { HitPoints.IsZero: true } target && (target.Status & 1) != 0);
+        bool needsPetrifyCure = party.Any(row => (vitals.Records[row].Status & petrify) != 0);
+        bool needsHealing = party.Any(row => vitals.Records[row] is { HitPoints.IsPositive: true } target && (target.Status & 0x45) == 0 &&
+            target.HitPoints.Minimum * 2 < vitals.GetMagicMaximumHitPoints(row));
+        if (!needsRevival && !needsPetrifyCure && !needsHealing)
         {
             return false;
         }
-        return BattleResources.NativeActions.Any(action => action is { Command: 2, KernelSection: 1, AttackType: 5 or 6, TargetFlags: byte flags } && (flags & 0x40) == 0 &&
+        return BattleResources.NativeActions.Any(action => action is { Command: 2, KernelSection: 1, ActionId: >= 1 and <= 56, TargetFlags: byte flags } && (flags & 0x40) == 0 &&
+            (needsRevival && NativeCharacterVitals.IsFieldResurrectionMagic(action.AttackType) || action.AttackType == 3 && (needsPetrifyCure && (action.Statuses0 & petrify) != 0 || needsHealing && action.Power > 0)) &&
             Enumerable.Range(0, vitals.Records.Length).Any(row => vitals.IsMenuCharacterAvailable(row, session.State.WorldControls) &&
                 vitals.Records[row] is { HitPoints.IsPositive: true } caster && (caster.Status & 0x15) == 0 &&
                 MagicCastingService.Quote(vitals, row, action.ActionId, MagicCastContext.Field).Allowed));
     }
 
-    internal bool TryApplyStrategicFieldRecovery()
+    internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50)
     {
         bool menuAvailable = session.State.Scene switch
         {
@@ -74,7 +80,7 @@ internal sealed partial class GameWorld
         {
             NativeCharacterVital target = vitals.Records[row];
             int hp = target.HitPoints.Minimum;
-            if (hp <= 0 || hp != target.HitPoints.Maximum || (target.Status & 0x45) != 0 || hp * 2 > vitals.GetMagicMaximumHitPoints(row))
+            if (hp <= 0 || hp != target.HitPoints.Maximum || (target.Status & 0x45) != 0 || hp * 100L > vitals.GetMagicMaximumHitPoints(row) * targetHealthPercent)
             {
                 continue;
             }
