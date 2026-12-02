@@ -780,7 +780,9 @@ public sealed partial class BattleSession
         IEnumerable<BattleCombatant> anchors = action.Allies && !urgentOnly && CanSelectEitherTargetSide(action) && native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32
             ? side.Concat(targets.Where(target => (NativeSavedStatusBits(target) & 0x40) != 0))
             : side;
-        if (urgentOnly && protectedEnemy is not null && CanStrategicallyHealProtectedEnemy(native, protectedEnemy) && CanSelectEitherTargetSide(action))
+        if (urgentOnly && protectedEnemy is not null && CanSupportStrategicProtectedEnemy(native, protectedEnemy) && CanSelectEitherTargetSide(action) &&
+            !actions.Any(command => command.TargetId == protectedEnemy.Id && GetActor(command.ActorId).IsPlayer) &&
+            (ActiveAction is not { } active || active.TargetId != protectedEnemy.Id || !GetActor(active.ActorId).IsPlayer))
         {
             anchors = anchors.Append(protectedEnemy);
         }
@@ -793,9 +795,7 @@ public sealed partial class BattleSession
             {
                 if (recipient == protectedEnemy)
                 {
-                    return ForecastRecoveryMagic(actor, recipient, action) is { ExpectedDamage: > 0 } healing
-                        ? Math.Min(recipient.MaximumHp - recipient.CurrentHp, healing.ExpectedDamage) * 2
-                        : 0;
+                    return ScoreStrategicProtectedRecovery(actor, recipient, action, native);
                 }
                 return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native, fresh);
             }
@@ -833,10 +833,36 @@ public sealed partial class BattleSession
             definition.AddedEnemySources?.ContainsKey(slot) != true);
     }
 
-    private static bool CanStrategicallyHealProtectedEnemy(BattleNativeAction native, BattleCombatant target)
+    private bool CanSupportStrategicProtectedEnemy(BattleNativeAction native, BattleCombatant target)
     {
-        return native.AttackType is 3 or 4 or 21 or 25 or 32 && target.CurrentHp * 4L < target.MaximumHp * 3L &&
-            (NativeSavedStatusBits(target) & 0x40) == 0 && !NativeActionReflects(target, native);
+        if ((NativeSavedStatusBits(target) & 0x40) != 0 || NativeActionReflects(target, native))
+        {
+            return false;
+        }
+        return native.AttackType is 3 or 4 or 21 or 25 or 32 && target.CurrentHp * 4L < target.MaximumHp * 3L ||
+            StrategicProtectedRecoveryStatuses(target, native) != 0;
+    }
+
+    private uint StrategicProtectedRecoveryStatuses(BattleCombatant target, BattleNativeAction native)
+    {
+        const uint defensiveStatuses = NativeRegenMask | 0x20 | 0x40;
+        if (native is not { AttackType: 2, Power: 0, Statuses0: 0 } || (native.AppliedBattleStatuses & ~defensiveStatuses) != 0 ||
+            target.LastAttackerId is not string source || !byId.TryGetValue(source, out BattleCombatant? attacker) || attacker.IsPlayer)
+        {
+            return 0;
+        }
+        uint mitigation = target.LastNativeAction?.AttackType switch { 0 => 0x20u, 1 => 0x40u, _ => 0 };
+        uint desired = mitigation | (target.CurrentHp < target.MaximumHp ? NativeRegenMask : 0);
+        return native.AppliedBattleStatuses & desired & ~NativeBattleStatusBits(target);
+    }
+
+    private double ScoreStrategicProtectedRecovery(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native)
+    {
+        if (ForecastRecoveryMagic(actor, target, action) is { ExpectedDamage: > 0 } healing)
+        {
+            return Math.Min(target.MaximumHp - target.CurrentHp, healing.ExpectedDamage) * 2;
+        }
+        return BitOperations.PopCount(StrategicProtectedRecoveryStatuses(target, native)) * target.MaximumHp * 0.3;
     }
 
     internal bool CanUseStrategicActionWithProtectedEnemy(BattleCombatant actor, BattleActionDefinition action, BattleCombatant target, BattleCombatant? protectedEnemy)
@@ -848,7 +874,7 @@ public sealed partial class BattleSession
         BattleCombatant[] recipients = ResolveBattleTargets(BuildActionTargetRequest(actor, target, action), sampleRandom: false);
         if (target == protectedEnemy)
         {
-            return action.NativeAction is { } healing && CanStrategicallyHealProtectedEnemy(healing, target) && recipients is [var recipient] && recipient == target;
+            return action.NativeAction is { } support && CanSupportStrategicProtectedEnemy(support, target) && recipients is [var recipient] && recipient == target;
         }
         return !recipients.Contains(protectedEnemy) &&
             (action.NativeAction is not { } native || !recipients.Any(recipient => recipient.IsPlayer && NativeActionReflects(recipient, native)));

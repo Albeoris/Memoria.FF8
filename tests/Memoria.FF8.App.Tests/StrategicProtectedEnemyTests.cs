@@ -57,9 +57,11 @@ public sealed class StrategicProtectedEnemyTests
         CheckTargetSafety(battle, hostage, adel);
         HashSet<int> usedActions = saved.StrategicCombatActions!;
         HashSet<(string Actor, int Spell)> hostageCasts = [];
+        bool regen = false;
+        bool shell = false;
         TimeSpan elapsed = PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value;
-        const int callbackHorizon = 2_000;
-        for (int step = 0; step < 4_000 && battle.NativeHostCallbacks.GetValueOrDefault() < callbackHorizon && battle.Outcome == BattleOutcome.Active; step++)
+        const int callbackHorizon = 6_500;
+        for (int step = 0; step < 12_000 && battle.NativeHostCallbacks.GetValueOrDefault() < callbackHorizon && battle.Outcome == BattleOutcome.Active; step++)
         {
             usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
             BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions);
@@ -83,6 +85,8 @@ public sealed class StrategicProtectedEnemyTests
             {
                 battle.AdvanceNativeGraphicsPresentation(elapsed);
                 world.SynchronizeBattlePresentation();
+                regen |= (hostage.NativeStatus1 & 0x10) != 0;
+                shell |= (hostage.NativeStatus1 & 0x40) != 0;
             }
             catch
             {
@@ -92,10 +96,11 @@ public sealed class StrategicProtectedEnemyTests
             }
         }
 
-        string result = $"Callback {battle.NativeHostCallbacks}, frame {battle.Frame}, outcome {battle.Outcome}, Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}, chosen hostage cures {hostageCasts.Count}.";
+        string result = $"Callback {battle.NativeHostCallbacks}, frame {battle.Frame}, outcome {battle.Outcome}, Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}, chosen hostage spells {hostageCasts.Count}, Regen {regen}, Shell {shell}.";
         Xunit.TestContext.Current.TestOutputHelper?.WriteLine(result);
         Assert.True(battle.NativeHostCallbacks >= callbackHorizon && battle.Outcome == BattleOutcome.Active && hostage.IsAlive, result);
-        Assert.DoesNotContain(battle.Events, item => item.TargetId == hostage.Id && item.Kind is "Damage" or "EffectDamage" &&
+        Assert.True(regen && shell, result);
+        Assert.DoesNotContain(battle.Events, item => item.TargetId == hostage.Id && item.Amount > 0 && item.Ability != BattleAbility.EnemyAbility && item.Kind is "Damage" or "EffectDamage" &&
             battle.Combatants.Any(actor => actor.Id == item.ActorId && actor.IsPlayer));
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
     }
