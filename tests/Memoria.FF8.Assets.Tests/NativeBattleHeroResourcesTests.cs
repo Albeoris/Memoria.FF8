@@ -6,6 +6,24 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleHeroResourcesTests
 {
     [Fact]
+    public void Effect309_binding_keeps_its_owned_ACTs_and_fan_in_selected_memory()
+    {
+        using GameAssets game = new(TestResources.GameDirectory);
+        NativeBattleHeroProfile profile = NativeBattleHeroProfile.ForEffect(309);
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([309])[308];
+        NativeBattleHeroResources hero = Assert.IsType<NativeBattleHeroResources>(binding.HeroResources);
+        Assert.Same(game.ReadNativeHeroResources(309), hero);
+        Assert.Equal(0x10244E4u, hero.Main.Address);
+        Assert.Equal(0x1024D6Cu, hero.Orbit.Address);
+        Assert.Equal(NativeBattleHeroProfile.TextureName, binding.InitializerAsset!.Name);
+        Assert.Equal(300188u, hero.Sound);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(profile.MainSource, 0x888), hero.Main.Data.ToArray());
+        Assert.Equal(memory.Read(profile.OrbitSource, 0x7BC), hero.Orbit.Data.ToArray());
+        Assert.Equal(memory.Read(profile.FanSource, 0x2B8), hero.Fan.ToArray());
+    }
+
+    [Fact]
     public void Selected_Holy_War_resources_keep_the_original_ACT_sources_fan_and_sound()
     {
         using GameAssets game = new(TestResources.GameDirectory);

@@ -123,9 +123,7 @@ public sealed partial class GameAssets
     {
         if (!nativeHeroResources.TryGetValue(effect, out NativeBattleHeroResources? result))
         {
-            result = effect == 310
-                ? NativeBattleHeroResourcesReader.Read(ReadNativeMemory(), effect)
-                : NativeBattleHeroResourcesReader.Read(GameDataResources.ReadNativeExecutable(this.resources), effect);
+            result = NativeBattleHeroResourcesReader.Read(ReadNativeMemory(), effect);
             result = result with
             {
                 SpriteRadius = NativeEffectPresentationPolicies.SpriteRadius(this.resources, effect),
