@@ -158,7 +158,7 @@ public static class NativeBattleRewardDistribution
         return new BattleLootOwners(nextEconomy, nextCards, granted.ToArray(), grantedCards.ToArray()) { Offers = offers.ToArray() };
     }
 
-    public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null, GuardianForceGrowthRule? guardianGrowth = null, bool suppressGuardianSharedExperience = false)
+    public static BattleExperienceAwards Experience(IReadOnlyList<BattleEnemyDefeat> defeats, NativeCharacterVitals vitals, IReadOnlyDictionary<int, BattleEnemyRewardDefinition> definitions, bool noExperience, IReadOnlyList<BattleEnemyRemainingExperience>? remainingEnemies = null, GameplayTuning? tuning = null, IReadOnlyList<byte>? battleRows = null, NewGamePlusRewardRules? newGamePlusRewards = null, GuardianForceGrowthRule? guardianGrowth = null, bool suppressGuardianSharedExperience = false, bool suppressCharacterExperience = false)
     {
         newGamePlusRewards?.Validate();
         tuning ??= new();
@@ -224,10 +224,15 @@ public static class NativeBattleRewardDistribution
         foreach (byte row in party)
         {
             NativeCharacterVital character = vitals.Records[row];
-            if ((character.Status & 5) == 0)
+            if (!suppressCharacterExperience && (character.Status & 5) == 0)
             {
-                int subtotal = checked(shared + personal.GetValueOrDefault(row));
-                characters[row] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
+                uint passive = (tuning.ExperienceBoostPassiveMask | tuning.ExperienceBlockPassiveMask) == 0 ? 0 : vitals.Definitions.EquippedStatusPassiveFlags(character.Junction.Abilities);
+                if ((passive & tuning.ExperienceBlockPassiveMask) == 0)
+                {
+                    int characterShare = (passive & tuning.ExperienceBoostPassiveMask) != 0 ? checked(shared * 2) : shared;
+                    int subtotal = checked(characterShare + personal.GetValueOrDefault(row));
+                    characters[row] = newGamePlusRewards is null ? unchecked((ushort)subtotal) : subtotal;
+                }
             }
             if ((character.Status & 1) != 0 && (character.Status & 4) != 0)
             {

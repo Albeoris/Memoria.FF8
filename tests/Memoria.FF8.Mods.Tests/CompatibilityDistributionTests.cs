@@ -331,6 +331,12 @@ public sealed class CompatibilityDistributionTests : IDisposable
         Assert.Equal(36, Rules(cold).AbilityPointCosts[73]);
         Assert.True(Directory.Exists(previous));
         Assert.False(Directory.Exists(proposed));
+
+        File.WriteAllBytes(catalog, IndexDocument(4));
+        cold.RequestRefresh();
+        Publish(cold);
+        Assert.Empty(Rules(cold).AbilityPointCosts);
+        Assert.False(Directory.Exists(previous));
     }
 
     [Fact]

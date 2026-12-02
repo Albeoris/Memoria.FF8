@@ -55,6 +55,7 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
     public GameplayTuning Tuning { get; init; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GuardianForceGrowthRule? GuardianForceGrowth { get; init; }
+    public bool SuppressCharacterExperience { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool SuppressGuardianSharedExperience { get; init; }
     public byte? NativeResult { get; init; }
@@ -99,6 +100,10 @@ public sealed partial record BattleResult([property: JsonRequired] BattleEncount
         }
         Encounter.Validate();
         GuardianForceGrowth?.Validate();
+        if (SuppressCharacterExperience && Tuning?.UseSavedExperienceSetting != true)
+        {
+            throw new InvalidDataException("Character experience suppression requires its admitted native settings rule.");
+        }
         if (SuppressGuardianSharedExperience && GuardianForceGrowth?.RespectSavedExperienceSetting != true)
         {
             throw new InvalidDataException("GF experience suppression requires its captured growth rule.");

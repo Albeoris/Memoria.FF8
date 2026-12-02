@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Reflection;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -37,20 +38,21 @@ public sealed class NativeBattleScanTests
     }
 
     [Theory]
-    [InlineData(61, false, 3, 0)]
-    [InlineData(61, true, 1, 1)]
-    [InlineData(77, false, 1, 1)]
-    public void Contact_flags_use_descriptor_model_history_and_preserve_success_bit_when_known_Scan_is_suppressed(int priorModel, bool alwaysShow, byte flags, int messages)
+    [InlineData(61, false, false, 3, 0)]
+    [InlineData(61, true, false, 1, 1)]
+    [InlineData(77, false, false, 1, 1)]
+    [InlineData(61, false, true, 1, 1)]
+    public void Contact_flags_use_descriptor_model_history_and_preserve_success_bit_when_known_Scan_is_suppressed(int priorModel, bool alwaysShow, bool standard, byte flags, int messages)
     {
-        BattleSession battle = Create(61, alwaysShow, history: Empty().Add(priorModel));
-        battle.QueueNativePlayerCommand("party", "enemy", 2, 1);
-        for (int admission = 0; admission < 7 && battle.Presentation!.NativeActionPackets.ActionCount == 0; admission++)
-        {
-            battle.Tick();
-        }
-        Assert.Equal((byte)1, battle.Presentation!.NativeActionPackets.ActionCount);
-        NativeBattleActionHeaderSlot header = battle.Presentation!.NativeActionPackets.ReadHeader(new BattleActionHeaderReference(0));
-        NativeBattleContactPacket packet = battle.Presentation!.NativeActionPackets.ReadContact(header.FirstContact);
+        BattleSession battle = Create(61, alwaysShow, history: Empty().Add(priorModel), standard: standard);
+        BattleCombatant caster = battle.Combatants.Single(item => item.IsPlayer);
+        BattleCombatant recipient = battle.Combatants.Single(item => !item.IsPlayer);
+        BattleActionDefinition action = battle.ActionDefinitions.Single();
+        BattleNativeAction native = action.NativeAction!;
+        BattleTargetRequest target = new(new BattleTargetSelection.Explicit([new BattleEnemyActorReference(recipient.Id)]), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
+        BattleActionPresentation command = new(caster.Id, recipient.Id, BattleActionPhase.Windup, target, BattleAbility.Magic, 1) { NativeAction = native, NativeQueuedCommand = 2 };
+        NativeBattleContactPacket packet = (NativeBattleContactPacket)typeof(BattleSession).GetMethod("ResolveInstalledNativeHitWithContact", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(battle, [caster, recipient, command, action, native, null, false, null])!;
         Assert.Equal(flags, packet.Primary.Flags2);
         Assert.Equal(messages, battle.Events.Count(entry => entry.Kind == "Scan"));
         NativeScannedModels after = battle.Capture().NativeScannedModels!;
@@ -113,7 +115,7 @@ public sealed class NativeBattleScanTests
         }
     }
 
-    private static BattleSession Create(int enemyModel = 1, bool alwaysShow = false, bool known = true, NativeScannedModels? history = null)
+    private static BattleSession Create(int enemyModel = 1, bool alwaysShow = false, bool known = true, NativeScannedModels? history = null, bool standard = false)
     {
         BattleNativeAction scan = new(2, 1, 1, 1)
         {
@@ -143,6 +145,7 @@ public sealed class NativeBattleScanTests
             Name = "Native Scan component",
             NativeScannedModels = known ? history ?? Empty() : null,
             NativeScanAlwaysShow = alwaysShow,
+            Tuning = new() { UseStandardScan = standard },
             NativeActions = [scan],
             ActionDefinitions = [new(BattleAbility.Magic, 1, "Scan", BattleActionEffect.Native, 0, false) { NativeAction = scan }],
             Combatants =

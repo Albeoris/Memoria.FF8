@@ -23,6 +23,7 @@ public sealed class MenuData
     public int PartyCapacity { get; set; } = 3;
     public BattlePartySelectionRestriction PartyRestriction { get; set; }
     public bool InvincibilityOncePerBattlePreferenceLocked { get; set; }
+    public bool ExperienceGainsPreferenceLocked { get; set; }
     public bool LimitOncePerTurnPreferenceLocked { get; set; }
     public bool SelphieCardSlotsPreferenceLocked { get; set; }
     public bool DrawOncePerSpellPreferenceLocked { get; set; }
@@ -90,6 +91,7 @@ public sealed class MenuCharacter
     public List<string> GuardianForceIds { get; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<string, string, IReadOnlyDictionary<string, int>>? JunctionPreview { get; set; }
+    public bool HideCurseInJunctionDefense { get; set; }
     public MenuJunctionEffects? JunctionEffects { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public Func<string, string, MenuJunctionEffects>? JunctionEffectsPreview { get; set; }

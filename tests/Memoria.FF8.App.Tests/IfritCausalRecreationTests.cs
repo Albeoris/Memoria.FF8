@@ -36,6 +36,10 @@ public sealed class IfritCausalRecreationTests
             return new PlayerAction(world.Tutorial is null ? PlayerActionKind.Cancel : PlayerActionKind.Confirm, Frames: 300);
         }
         DialogueState? dialogue = world.Events.CurrentDialogue;
+        if (dialogue is { CanConfirm: true } && !world.Events.CanReceiveDialogueInput(dialogue))
+        {
+            return new PlayerAction(PlayerActionKind.Wait);
+        }
         return session.IsMoviePlaying ? new PlayerAction(PlayerActionKind.SkipMovie) : dialogue?.IsNamePrompt == true ? new PlayerAction(PlayerActionKind.EnterName, Text: "Cecilia") : dialogue is { CanConfirm: true, FirstChoice: int first } ? new PlayerAction(PlayerActionKind.Choose, first) : dialogue is { CanConfirm: true } ? new PlayerAction(PlayerActionKind.Confirm) : new PlayerAction(PlayerActionKind.Wait);
     }
 
@@ -276,7 +280,7 @@ public sealed class IfritCausalRecreationTests
     {
         PlayerActionResult result = world.Apply(action);
         Assert.True(result.Accepted, $"Fresh causal input refused: {action}; {result.Trigger}.");
-        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { CanConfirm: false, IsNamePrompt: false })
+        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { IsNamePrompt: false } dialogue && (!dialogue.CanConfirm || !world.Events.CanReceiveDialogueInput(dialogue)))
         {
             long frame = world.Events.Frame;
             world.AdvanceAutoPlayInputFrame();

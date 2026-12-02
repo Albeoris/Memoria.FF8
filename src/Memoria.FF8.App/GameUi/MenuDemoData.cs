@@ -259,6 +259,7 @@ public static class MenuSettings
         new("Battle message", "Original battle message speed slider.", ["1", "2", "3", "4", "5"]),
         new("Field message", "Field dialogue text reveal speed. Confirm reveals the complete text before advancing.", ["1", "2", "3", "4", "5"]),
         new("Scan", "Original Scan display behavior.", ["Always", "Once"]),
+        new("Experience gains", "Allow character experience and shared Guardian Force experience. Personal Guardian Force kill credit remains available.", ["On", "Off"]),
         new("Camera movement", "Original battle camera movement.", ["On", "Off"]),
         new("Battle control", "Original battle control prompts.", ["On", "Off"]),
         new("Vibration", "Enable or disable controller vibration globally.", ["On", "Off"]),

@@ -37,6 +37,10 @@ public sealed partial class BattleHudController
         if (SelectedCommand == BattleAbility.Magic)
         {
             MagicCastQuote quote = session.QuoteMagic(SelectedActor!.Id, action.Id);
+            if (quote.FailsMagicRequirement)
+            {
+                return (SelectedActor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0).ToString();
+            }
             return session.UnlimitedMagic ? "∞" : session.InfiniteMagic ? $"{quote.Available}/{quote.Capacity}" : (SelectedActor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0).ToString();
         }
         int? itemId = action.NativeAction is { Command: 14 } shot ? shot.ActionId + 101 : SelectedCommand == BattleAbility.Item ? action.Id : null;

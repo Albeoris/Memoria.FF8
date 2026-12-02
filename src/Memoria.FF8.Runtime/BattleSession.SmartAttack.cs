@@ -118,7 +118,7 @@ public sealed partial class BattleSession
             int available = actor.Abilities.Contains(BattleAbility.Magic) && !IsPlayerCommandSealed(actor, 2) ? GetAvailableMagicCasts(actor.Id, action.Id, reservation) : 0;
             if (available > 0)
             {
-                int casts = NativeBattleMagicRepetition.PlayerCounts(NativeBattleStatusBits(actor), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0)[^1];
+                int casts = NativeBattleMagicRepetition.PlayerCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0)[^1];
                 candidates.Add(new(action, available, actor.MagicStocks.FirstOrDefault(stock => stock.Id == action.Id)?.Count ?? 0, casts, ForecastMagic(actor, target, action.NativeAction!, casts), CanApplyParameterStatus: CanSmartApplyParameterStatus(actor, target, action.NativeAction!)));
             }
         }
@@ -148,9 +148,9 @@ public sealed partial class BattleSession
         uint mask = action.Statuses1;
         uint statuses = NativeBattleStatusBits(target);
         ushort saved = NativeSavedStatusBits(target);
-        if (mask == 0 || (statuses & mask) != 0 || (saved & 5) != 0 || (statuses & 0x200800) != 0 ||
+        if (mask == 0 || (statuses & mask) != 0 || (saved & 5) != 0 || (statuses & (0x200000 | ActiveInvincibilityMask)) != 0 ||
             (action.Element & 8) != 0 && (statuses & 0x2000) != 0 ||
-            !StatusStatRules.TryGetStatusId(false, mask, out NativeStatusId status))
+            BlocksAuthoredStatus(statuses, mask, battle: true) || !StatusStatRules.TryGetStatusId(false, mask, out NativeStatusId status))
         {
             return false;
         }
@@ -243,7 +243,7 @@ public sealed partial class BattleSession
         bool gunblade = IsGunbladeAttack(actor, BattleAbility.Attack);
         return BattleActionForecaster.FromNativePhases(draw =>
         {
-            if (((native?.Statuses1 ?? 0) & 0x4000000) == 0 && ((saved & 4) != 0 || (statuses & 0x180800) != 0))
+            if (((native?.Statuses1 ?? 0) & 0x4000000) == 0 && ((saved & 4) != 0 || (statuses & (0x180000 | ActiveInvincibilityMask)) != 0))
             {
                 return 0;
             }

@@ -495,12 +495,11 @@ public sealed partial class MenuController
             }, size: 12), 0, direction ? 1 : 2);
         }
         Place(body, heading, 0);
-        int count = elemental ? 8 : 13;
         int rowCount = elemental ? 4 : 7;
         UiGrid rows = Grid(Enumerable.Repeat(1f, rowCount).ToArray(), [1, 1], elemental ? 2 : 0);
-        for (int index = 0; index < count; index++)
+        int position = 0;
+        foreach (int index in JunctionEffectIndices(elemental, attack))
         {
-            int position = index;
             MenuJunctionPercentage? value = current?.ElementAtOrDefault(index);
             MenuJunctionPercentage? preview = next?.ElementAtOrDefault(index);
             string[] elements = ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy"];
@@ -516,7 +515,7 @@ public sealed partial class MenuController
                 percentage += "%";
             }
             UiGrid readout = Grid([1], [1, 1.1f], 2);
-            readout.Id = prefix + "-readout-" + position;
+            readout.Id = prefix + "-readout-" + index;
             Place(readout, JunctionEffectLabel(elemental, index, label, elemental ? 15 : 14), 0);
             UiLabel number = JunctionLabel(percentage, elemental ? 16 : 15, value is null);
             if (value is not null && preview is not null && (attack ? value.Attack != preview.Attack : value.Defense != preview.Defense))
@@ -524,7 +523,8 @@ public sealed partial class MenuController
                 number.Color = (attack ? preview.Attack > value.Attack : preview.Defense > value.Defense) ? JunctionIncreaseColor : JunctionDecreaseColor;
             }
             Place(readout, number, 0, 1);
-            Place(rows, readout, index % rowCount, index / rowCount);
+            Place(rows, readout, position % rowCount, position / rowCount);
+            position++;
         }
         Place(body, rows, 1);
         return JunctionPanel(body);

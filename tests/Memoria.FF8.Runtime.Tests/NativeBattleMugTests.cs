@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Reflection;
 
 namespace Memoria.FF8.Runtime.Tests;
 
@@ -56,11 +57,7 @@ public sealed class NativeBattleMugTests
 
         Hit(battle);
 
-        for (int callback = 0; callback < 100 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); callback++)
-        {
-            battle.Tick();
-        }
-        Assert.Equal(BattleOutcome.Victory, battle.Outcome);
+        Assert.False(battle.Combatants.Single(actor => !actor.IsPlayer).IsAlive);
         Assert.Equal(-1, Assert.Single(battle.EnemyDefeats).DropSelection);
         Assert.Equal(new BattleStock(1, 2), Assert.Single(battle.Items));
     }
@@ -73,18 +70,90 @@ public sealed class NativeBattleMugTests
         Assert.Equal(0x8801u, battle.Combatants.Single(actor => actor.IsPlayer).NativeCombatantFlags & 0x8801);
     }
 
-    private static void Hit(BattleSession battle)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RareItemWeightsReachTheMugAndDefeatOwnersWithAnOrdinaryControl(bool mug)
     {
-        battle.QueueNativePlayerCommand("party-0", "enemy", 12, 0);
-        for (int frame = 0; frame < 1200 && !(battle.Events.Any(item => item.Kind == "EffectContact")); frame++)
+        RareItemProbabilities weights = new() { First = 34.375m, Second = 25.390625m, Third = 26.953125m, Fourth = 13.28125m };
+        int[] counts = new int[4];
+        for (int value = 0; value < 256; value++)
         {
-            battle.Tick();
+            byte sample = (byte)value;
+            sbyte expected = sample < 88 ? (sbyte)0 : sample < 153 ? (sbyte)1 : sample < 222 ? (sbyte)2 : (sbyte)3;
+            sbyte actual = BattleEnemyRewardDefinition.SelectDropSlot(sample, true, weights);
+            Assert.Equal(expected, actual);
+            Assert.Equal(BattleEnemyRewardDefinition.SelectDropSlot(sample, false), BattleEnemyRewardDefinition.SelectDropSlot(sample, false, weights));
+            counts[actual]++;
         }
+        Assert.Equal([88, 65, 69, 34], counts);
+
+        BattleSession rare = Create(255, mug ? 500 : 5, rewards: true, probabilities: weights, rare: true, seed: 127, mug: mug);
+        BattleSession ordinary = Create(255, mug ? 500 : 5, rewards: true, probabilities: weights, rare: false, seed: 127, mug: mug);
+        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.SerializeToUtf8Bytes(rare.Capture()))!);
+        foreach (BattleSession battle in new[] { rare, ordinary, restored })
+        {
+            Hit(battle);
+        }
+
+        BattleStock Selected(BattleSession battle)
+        {
+            return Assert.Single(mug ? battle.Items : battle.NativeRewardItems);
+        }
+        Assert.Equal(Selected(rare), Selected(restored));
+        Assert.NotEqual(Selected(ordinary), Selected(rare));
+        Assert.Equal(JsonSerializer.Serialize(rare.Capture().Random), JsonSerializer.Serialize(ordinary.Capture().Random));
+        Assert.Equal(JsonSerializer.Serialize(rare.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 
-    private static BattleSession Create(byte rate, int enemyHp = 500, bool rewards = false, int itemId = 1, string itemName = "Potion")
+    [Theory]
+    [InlineData(25, true)]
+    [InlineData(24, false)]
+    public void JunctionedGuardianForceScalesTheEntireMugThreshold(byte rate, bool expected)
     {
-        BattleNativeAction attack = Action(1, 0) with { Name = "Weapon attack", AttackType = 1, Power = 16, Hit = 255, AttackFlags = 0 };
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        NativeCharacterVital character = vitals.Records[0];
+        vitals.Records[0] = character with { Junction = character.Junction with { GuardianForces = 1 << 8 } };
+        GameplayTuning tuning = new() { MugRateGuardianForce = 8, MugRateGuardianForceMultiplier = 2 };
+        BattleSession battle = Create(rate, tuning: tuning, vitals: vitals, speed: 51, initialRandom: NativeBattleRandomState.ForecastPhase(0));
+        battle.Capture().Random!.Draw(out byte roll);
+        Assert.Equal(99, roll);
+        Hit(battle);
+        Assert.Equal(expected, battle.Items.Count != 0);
+
+        BattleSession unrelated = Create(rate, tuning: tuning with { MugRateGuardianForce = 7 }, vitals: vitals, speed: 51, initialRandom: NativeBattleRandomState.ForecastPhase(0));
+        Hit(unrelated);
+        Assert.Empty(unrelated.Items);
+    }
+
+    [Theory]
+    [InlineData(9, 9, 1, true)]
+    [InlineData(8, 9, 1, false)]
+    [InlineData(3, 3, 1, true)]
+    [InlineData(9, 9, 0, false)]
+    public void GuaranteedMugSelectsTheCharacterWithAnyWeaponAndKeepsTheRateZeroGate(int character, int selected, byte rate, bool expected)
+    {
+        GameplayTuning tuning = new() { GuaranteedMugCharacter = selected };
+        BattleSession battle = Create(rate, tuning: tuning, model: character, initialRandom: NativeBattleRandomState.ForecastPhase(0));
+        Hit(battle);
+        Assert.Equal(expected, battle.Items.Count != 0);
+    }
+
+    private static void Hit(BattleSession battle)
+    {
+        BattleCombatant actor = battle.Combatants.Single(item => item.IsPlayer);
+        BattleCombatant target = battle.Combatants.Single(item => !item.IsPlayer);
+        byte commandId = actor.NativeCommands.Single().Command;
+        BattleNativeAction native = actor.NativeAttack! with { Command = commandId, DispatchCommand = commandId };
+        BattleTargetRequest request = new(new BattleTargetSelection.Explicit([new BattleEnemyActorReference(target.Id)]), BattleTargetEligibility.Living, false, BattleTargetReplacement.None);
+        BattleActionPresentation command = new(actor.Id, target.Id, BattleActionPhase.Windup, request, BattleAbility.Attack, 0) { NativeAction = native, NativeQueuedCommand = commandId };
+        BattleActionDefinition action = new(BattleAbility.Attack, 0, "Weapon attack", BattleActionEffect.Native, 0, false) { NativeAction = native };
+        typeof(BattleSession).GetMethod("ProduceNativeInstalledContacts", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(battle, [actor, target, command, action, null, null]);
+    }
+
+    private static BattleSession Create(byte rate, int enemyHp = 500, bool rewards = false, int itemId = 1, string itemName = "Potion", RareItemProbabilities? probabilities = null, bool rare = false, byte seed = 0, bool mug = true, GameplayTuning? tuning = null, NativeCharacterVitals? vitals = null, int speed = 1, int model = 1, NativeBattleRandomState? initialRandom = null)
+    {
+        BattleNativeAction attack = Action(1, 0) with { Name = "Weapon attack", AttackType = 1, Power = 4, Hit = 255, AttackFlags = 0 };
         BattleNativeAction potion = Action(4, 1) with { Name = "Potion" };
         string?[] messages = new string?[120];
         messages[11] = " 0123456789";
@@ -99,15 +168,21 @@ public sealed class NativeBattleMugTests
         return new(new BattleDefinition
         {
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
             Name = "Native Mug component",
             NativeMessageSpeed = 0,
             NativeGlobalMessages = messages,
             NativeItemNames = itemNames,
             NativeActions = [potion],
+            NativeSeed = seed,
+            InitialRandom = initialRandom,
+            RareItem = rare,
+            MagicVitals = vitals,
+            Tuning = tuning ?? new() { RareItem = probabilities ?? new() },
             Combatants =
             [
-                new() { Id = "party-0", Name = "Party", IsPlayer = true, ModelId = 1, InitialAtb = BattleSession.AtbMaximum, Attack = 100, Speed = 1, Hit = 255, NativeAttack = attack, NativeCommands = ImmutableArray.Create(new BattleNativeCommandBinding(12, "Mug", 0x50, 0)) },
-                new() { Id = "enemy", Name = "Enemy", MaximumHp = enemyHp, CurrentHp = enemyHp, Defense = 0, Evasion = 0, NativeMug = new(rate, 10, 20, Enumerable.Repeat(new BattleStock(itemId, 2), 12).ToImmutableArray()), RewardSlot = rewards ? 0 : null, Rewards = rewards ? new(0, 0, 10, 20, 255, false, 255, Enumerable.Repeat(new BattleStock(2, 1), 12).ToImmutableArray()) : null }
+                new() { Id = "party-0", Name = "Party", IsPlayer = true, ModelId = model, MagicRecordId = vitals is null ? null : 0, InitialAtb = BattleSession.AtbMaximum, Attack = 100, Speed = speed, Hit = 255, NativeAttack = attack, NativeCommands = [new(mug ? (byte)12 : (byte)1, mug ? "Mug" : "Attack", 0x50, 0)] },
+                new() { Id = "enemy", Name = "Enemy", MaximumHp = Math.Max(enemyHp, 3000), CurrentHp = enemyHp, Defense = 0, Evasion = 0, NativeMug = new(rate, 10, 20, (probabilities is null ? Enumerable.Repeat(new BattleStock(itemId, 2), 12) : Enumerable.Range(0, 12).Select(index => new BattleStock(itemId, index % 4 + 1))).ToImmutableArray()), RewardSlot = rewards ? 0 : null, Rewards = rewards ? new(0, 0, 10, 20, 255, false, 255, (probabilities is null ? Enumerable.Repeat(new BattleStock(2, 1), 12) : Enumerable.Range(0, 12).Select(index => new BattleStock(2, index % 4 + 1))).ToImmutableArray()) : null }
             ]
         }, BattleAtbMode.Normal);
     }

@@ -103,7 +103,7 @@ public sealed partial class BattleSession
             }
             else
             {
-                damage = native.AttackType == 3 ? -NativeBattleDamage.Cure(actor.Magic, native.Power, draw()) : -native.Power * target.MaximumHp / 16;
+                damage = native.AttackType == 3 ? -CalculateNativeCure(actor, native.Power, draw()) : -native.Power * target.MaximumHp / 16;
             }
             if (native.AttackType is 3 or 21 && (statuses & 0x40) != 0)
             {

@@ -17,7 +17,7 @@ public sealed partial class BattleSession
         }
         if (native.ActionId == 4)
         {
-            int amount = recipient.MaximumHp / 20;
+            int amount = definition.StatusTimingPolicy?.RegenAmount?.Calculate(recipient) ?? recipient.MaximumHp / 20;
             bool zombie = (NativeSavedStatusBits(recipient) & 0x40) != 0;
             if (!zombie)
             {
@@ -38,6 +38,7 @@ public sealed partial class BattleSession
         int damage = native.ActionId == 2 ? (NextRandomByte() % 5 + 5) * recipient.MaximumHp / 100 : hpCostAmount ?? recipient.MaximumHp / 10;
         if (native.ActionId == 2)
         {
+            damage = definition.StatusTimingPolicy?.PoisonMitigation?.Apply(recipient, damage) ?? damage;
             damage = Math.Min(damage, definition.Tuning.MaximumDamage);
         }
         SetNativeContactDamage(damage);

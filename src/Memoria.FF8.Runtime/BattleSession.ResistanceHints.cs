@@ -147,6 +147,10 @@ public sealed partial class BattleSession
         for (ulong mask = profile.StatusMask; mask != 0; mask &= mask - 1)
         {
             NativeStatusId status = (NativeStatusId)BitOperations.TrailingZeroCount(mask);
+            if (BlocksAuthoredStatus(NativeBattleStatusBits(target), status))
+            {
+                continue;
+            }
             int? percent = StatusResistancePercent(target, status);
             if (status == NativeStatusId.Drain && (!primaryDamageGetsThrough || percent >= native.StatusAttack - 100))
             {

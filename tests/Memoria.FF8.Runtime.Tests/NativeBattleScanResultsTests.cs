@@ -41,6 +41,21 @@ public sealed class NativeBattleScanResultsTests
     }
 
     [Fact]
+    public void RevealedAffinityUsesItsOwnGateAndStillHidesHp()
+    {
+        ScanResultTestSource source = new();
+        source.Descriptor = ScanResultTestSource.Unknown(208).WriteDword(0x7C, 0x2000).WriteByte(0xBC, 15);
+        for (int element = 0; element < 8; element++)
+        {
+            source.Descriptor = source.Descriptor.WriteWord(0x44 + element * 2, element == 0 ? (ushort)600 : (ushort)800);
+        }
+        NativeBattleScanResultMemory result = NativeBattleScanResults.BuildB68390(NativeBattleScanResultMemory.FromColdProcess(), OriginalOwner(3), source.Services with { RevealAffinities = true });
+        Assert.Equal(2u, result.Count);
+        Assert.Equal("L 15 H ?/?", source.Page(result, 0));
+        Assert.Equal("a A       ", source.Page(result, 1));
+    }
+
+    [Fact]
     public void ScanFormatsTheCurrentCombatantLevelAboveTheNativeByteRange()
     {
         ScanResultTestSource source = new();

@@ -93,6 +93,10 @@ public sealed partial class MenuController
                 entries.Add(new MenuEntry(id, label, SystemText("ui.configentries.entry.help.player.controls.shared.across.saves.for.this.user", "Player controls shared across saves for this user."), id));
                 continue;
             }
+            if (id == "Experience gains" && !Data.SupportedActions.Contains("config:Experience gains"))
+            {
+                continue;
+            }
             MenuSetting setting = ResolveConfigSetting(MenuSettings.Definitions.Single(setting => setting.Id == id));
             if (!IsDemo && !Data.SupportedActions.Contains("config:" + setting.Id) && (Ff7Settings || !Data.SupportedActions.Contains("config")))
             {
@@ -108,6 +112,7 @@ public sealed partial class MenuController
             {
                 "Text layout" when ConfigValue("Text fonts") == "System" => SystemText("setting.text-layout.system", "System fonts always use Adaptive layout."),
                 "Chocobo World" => Data.ChocoboWorldUnavailableReason,
+                "Experience gains" when Data.ExperienceGainsPreferenceLocked => SystemText("setting.experience-gains.locked", "Experience gains can be changed between battles."),
                 "GF Transformations" when Data.GuardianFormsPreferenceLocked => newGame ? SystemText("ui.configentries.unavailablereason.gf.transformations.is.unavailable.until.the.battle.ends", "GF Transformations is unavailable until the battle ends.") : SystemText("ui.configentries.unavailablereason.gf.transformations.is.unavailable.until.the.active.or", "GF Transformations is unavailable until the active or pending battle ends."),
                 "Invincibility once per battle" when Data.InvincibilityOncePerBattlePreferenceLocked => SystemText("setting.invincibility-once-per-battle.locked", "Invincibility once per battle is unavailable until the active or pending battle ends."),
                 "Limit once per turn" when Data.LimitOncePerTurnPreferenceLocked => SystemText("ui.configentries.unavailablereason.limit.once.per.turn.is.unavailable.until.the", "Limit once per turn is unavailable until the active or pending battle ends."),

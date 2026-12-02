@@ -27,7 +27,7 @@ public sealed partial class BattleSession
         NativeScannedModels before = history!;
         int model = recipient.ModelId;
         bool known = before.Contains(model);
-        bool show = !known || (definition.NativeScanAlwaysShow ?? throw new NotSupportedException("Repeated native Scan requires the actual saved options DWORD1CFE73C bit100."));
+        bool show = definition.Tuning.UseStandardScan || definition.Tuning.UseSavedExperienceSetting || !known || (definition.NativeScanAlwaysShow ?? throw new NotSupportedException("Repeated native Scan requires the actual saved options DWORD1CFE73C bit100."));
         nativeScannedModels = before.Add(model);
         if (!show)
         {

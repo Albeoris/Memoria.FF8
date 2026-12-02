@@ -16,7 +16,17 @@ public sealed partial class BattleSession
             QueueNativeMugMessage(actor, recipient, NativeBattleGlobalText(18));
             return;
         }
-        if (NextRandomByte() > mug.Rate + actor.Speed / 2)
+        int roll = NextRandomByte();
+        int threshold = mug.Rate + actor.Speed / 2;
+        if (definition.Tuning.MugRateGuardianForce is int guardianForce && GuardianForceIsAssignedToActor(actor, guardianForce))
+        {
+            threshold = checked(threshold * definition.Tuning.MugRateGuardianForceMultiplier);
+        }
+        if (actor.IsPlayer && definition.Tuning.GuaranteedMugCharacter == NativeModelId(actor))
+        {
+            threshold = byte.MaxValue;
+        }
+        if (roll > threshold)
         {
             QueueNativeMugMessage(actor, recipient, NativeBattleGlobalText(17));
             return;

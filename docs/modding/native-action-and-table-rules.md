@@ -73,6 +73,7 @@ Place separate stage documents in `tables/damage-stages/`. Each uses `schemaVers
 | `ProtectScale` | The same operands for physical mitigation. |
 | `Vit0SpiritShift` | Right shift `0` through `8` on the target's Spirit input to the magic damage calculation while Vit 0 is active. |
 | `DarksideMultiplier` | Multiplier `1` through `4` on the original Darkside command routes. |
+| `GuardianCurePower` | Add `value` from 1 through 32 to nonzero ordinary Cure formula power while the caster has the specified `guardianForce` (0 through 15) assigned in an original party slot. Distinct Guardian Force IDs can contribute independently. |
 
 ## Weapon damage rules
 
@@ -96,6 +97,8 @@ Each document uses `schemaVersion: 1`.
 - `tables/triple-triad-definitions.json` supplies `cards` entries with `id` and some of `top`, `bottom`, `left`, `right` or `element`. Card IDs range from 0 to 109. Side ranks range from 1 to 10. The optional elemental name is `None`, `Fire`, `Ice`, `Thunder`, `Earth`, `Poison`, `Wind`, `Water` or `Holy`. The menu and match read the same selected definitions.
 - `tables/triple-triad-text.json` supplies `names` entries for any card ID and `descriptions` entries for card IDs 0 through 76. Each entry supplies `id` and `text`.
 - `tables/seed-salary.json` supplies `salaries` entries with `rank` and `gil`. Ranks range from 0 to 31. Salary amounts use multiples of ten Gil through 655,350.
+
+Active packages can edit different entries in the same table. A card side or element, card name, card description, Scan description, or salary rank uses the highest-priority package that edits that entry. Other edits remain active.
 
 For example, the following salary document changes the rank-four payment.
 

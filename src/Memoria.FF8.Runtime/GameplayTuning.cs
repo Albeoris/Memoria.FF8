@@ -17,6 +17,15 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public int MaximumDamage { get; init; } = 9999;
     public RareItemProbabilities RareItem { get; init; } = new();
     public bool UnrestrictedScanRotation { get; init; }
+    public bool UseStandardScan { get; init; }
+    public bool RevealScanAffinities { get; init; }
+    public bool UseExpandedEnemyTypes { get; init; }
+    public uint ExperienceBoostPassiveMask { get; init; }
+    public uint ExperienceBlockPassiveMask { get; init; }
+    public bool UseSavedExperienceSetting { get; init; }
+    public int? MugRateGuardianForce { get; init; }
+    public int MugRateGuardianForceMultiplier { get; init; } = 2;
+    public int? GuaranteedMugCharacter { get; init; }
 
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? UnrecognizedProperties { get; private set; }
@@ -43,7 +52,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter;
     }
 
     public override int GetHashCode()
@@ -58,6 +67,15 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(MaximumDamage);
         hash.Add(RareItem);
         hash.Add(UnrestrictedScanRotation);
+        hash.Add(UseStandardScan);
+        hash.Add(RevealScanAffinities);
+        hash.Add(UseExpandedEnemyTypes);
+        hash.Add(ExperienceBoostPassiveMask);
+        hash.Add(ExperienceBlockPassiveMask);
+        hash.Add(UseSavedExperienceSetting);
+        hash.Add(MugRateGuardianForce);
+        hash.Add(MugRateGuardianForceMultiplier);
+        hash.Add(GuaranteedMugCharacter);
         return hash.ToHashCode();
     }
 
@@ -67,7 +85,25 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         {
             throw new InvalidDataException("Gameplay rule values exceed their supported ranges.");
         }
+        if (!ValidPassiveMask(ExperienceBoostPassiveMask) || !ValidPassiveMask(ExperienceBlockPassiveMask) || (ExperienceBoostPassiveMask & ExperienceBlockPassiveMask) != 0)
+        {
+            throw new InvalidDataException("Character experience requires distinct native passive flags.");
+        }
+        if (MugRateGuardianForce is < 0 or >= 16 || MugRateGuardianForceMultiplier is < 1 or > 8 || GuaranteedMugCharacter is < 0 or > 10)
+        {
+            throw new InvalidDataException("Mug modifiers require a Guardian Force ID, a bounded multiplier and a supported character ID when specified.");
+        }
         RareItem.Validate();
+    }
+
+    private static bool ValidPassiveMask(uint mask)
+    {
+        return mask == 0 || System.Numerics.BitOperations.IsPow2(mask) && mask <= 0x800000;
+    }
+
+    public bool SuppressesCharacterExperience(uint? savedOptions)
+    {
+        return UseSavedExperienceSetting && unchecked((byte)((savedOptions ?? throw new InvalidDataException("Character experience requires the captured saved experience setting.")) >> 8)) == 1;
     }
 }
 

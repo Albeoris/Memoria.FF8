@@ -28,6 +28,10 @@ public static partial class BattleResultProjection
             {
                 throw new InvalidDataException("Battle result disagrees with its admitted formation.");
             }
+            if (result.SuppressCharacterExperience != admittedBattle.Tuning.SuppressesCharacterExperience(admittedBattle.NativeSavedOptions))
+            {
+                throw new InvalidDataException("The result experience rule differs from the admitted native settings.");
+            }
             if (admittedBattle.GuardianForceGrowth != result.GuardianForceGrowth ||
                 result.SuppressGuardianSharedExperience != (admittedBattle.GuardianForceGrowth?.SuppressesSharedExperience(admittedBattle.NativeSavedOptions) == true))
             {
@@ -185,7 +189,7 @@ public static partial class BattleResultProjection
         BattleLootOwners loot = new(economy with { Items = items }, ApplyNativeCardChange(result, sourceCards), [], []);
         if (result.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped && result.RewardPolicy == BattleRewardPolicy.NativeCombat)
         {
-            experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience);
+            experience = NativeBattleRewardDistribution.Experience(result.EnemyDefeats, vitals, currentEnemyRewards, noExperience, result.RemainingEnemyExperience, result.Tuning, party, newGamePlusRewards, result.GuardianForceGrowth, result.SuppressGuardianSharedExperience, result.SuppressCharacterExperience);
             vitals = vitals.AwardBattleExperience(experience.Characters, experience.GuardianForces, experienceDefinition, party);
             loot = NativeBattleRewardDistribution.Loot(result.EnemyDefeats, currentEnemyRewards, loot.Economy, loot.Cards, result.NativeRewardItems, itemOrderAliases);
             List<byte> grantedCards = [.. loot.CardsGranted];

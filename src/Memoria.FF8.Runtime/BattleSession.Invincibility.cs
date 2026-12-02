@@ -2,18 +2,19 @@ namespace Memoria.FF8.Runtime;
 
 public sealed partial class BattleSession
 {
-    private const uint InvincibilityStatus = 0x800;
+    private const uint InvincibilityStatus = BattleDoubleStatusRule.Alias;
+    private uint ActiveInvincibilityMask => UsesDoubleStatusAlias ? 0u : InvincibilityStatus;
 
     private bool LimitsInvincibility => definition.InvincibilityOncePerBattle || Difficulty == BattleDifficulty.Hardcore;
 
-    private bool RestrictsInvincibilityRecipients => LimitsInvincibility || allies.Any(target => BlocksAngelWingStatus(target, InvincibilityStatus, battle: true));
+    private bool RestrictsInvincibilityRecipients => !UsesDoubleStatusAlias && (LimitsInvincibility || allies.Any(target => BlocksAngelWingStatus(target, InvincibilityStatus, battle: true)));
 
     private bool HasUsedInvincibility(BattleCombatant target) => LimitsInvincibility && target.ReceivedInvincibility;
 
     public bool CanReceiveInvincibility(BattleCombatant target, BattleNativeAction action)
     {
         uint statuses = NativeBattleStatusBits(target);
-        return target is { IsPlayer: true, IsAlive: true, Untargetable: false, IsEjected: false } &&
+        return !UsesDoubleStatusAlias && target is { IsPlayer: true, IsAlive: true, Untargetable: false, IsEjected: false } &&
             (statuses & InvincibilityStatus) == 0 && !BlocksAngelWingStatus(target, InvincibilityStatus, battle: true) && !HasUsedInvincibility(target) &&
             !NativeMagicContactBlocked(action, NativeSavedStatusBits(target), statuses) && !NativeActionReflects(target, action);
     }
@@ -22,14 +23,16 @@ public sealed partial class BattleSession
 
     public static bool IsInvincibilityItem(BattleActionDefinition action) => action.Ability == BattleAbility.Item && GrantsInvincibility(action.NativeAction);
 
+    public bool TreatsAsInvincibilityItem(BattleActionDefinition action) => !UsesDoubleStatusAlias && IsInvincibilityItem(action);
+
     private BattleNativeAction? FindInvincibilityItem(BattleAbility ability, int actionId)
     {
-        return ability == BattleAbility.Item && GetActionDefinition(ability, actionId) is { } item && IsInvincibilityItem(item) ? item.NativeAction : null;
+        return ability == BattleAbility.Item && GetActionDefinition(ability, actionId) is { } item && TreatsAsInvincibilityItem(item) ? item.NativeAction : null;
     }
 
     public bool CanUseInvincibilityItem(BattleCombatant actor, BattleActionDefinition item, BattleCombatant selected)
     {
-        if (item.NativeAction is not { } native || !IsInvincibilityItem(item))
+        if (item.NativeAction is not { } native || !TreatsAsInvincibilityItem(item))
         {
             return false;
         }

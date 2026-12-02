@@ -63,4 +63,58 @@ public sealed class NativeGuardianForceGrowthTests
         Assert.Equal(0, suppressed.GuardianForceExperience[ordinaryGuardian]);
         Assert.Equal(basePoints * apMultiplier, suppressed.GuardianForceAbilityPoints[growthGuardian]);
     }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void CharacterExperienceSeparatesShareAndKillerCreditAndRestoresTheSavedSetting(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets assets = new(directory!);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals().AcquireGuardianForce(0).ToggleGuardianForceJunction(0, 0).RebuildParty().Rest();
+        const byte boostAbility = 65;
+        const byte blockAbility = 66;
+        const uint boostMask = 0x80;
+        const uint blockMask = 0x100;
+        NativeStatDefinitions definitions = vitals.Definitions with
+        {
+            CharacterStatusPassiveFlags = vitals.Definitions.CharacterStatusPassiveFlags.SetItem(boostAbility - 58, boostMask).SetItem(blockAbility - 58, blockMask)
+        };
+        vitals = vitals with { Definitions = definitions };
+        NativeCharacterVital member = vitals.Records[0];
+        GameplayTuning tuning = new() { ExperienceBoostPassiveMask = boostMask, ExperienceBlockPassiveMask = blockMask, UseSavedExperienceSetting = true };
+        uint option = assets.ReadNewGameInputConfiguration().Options | 0x34000000u;
+        NativeInputConfiguration input = assets.ReadNewGameInputConfiguration() with { Options = option };
+        NativeInputConfiguration disabled = JsonSerializer.Deserialize<NativeInputConfiguration>(JsonSerializer.SerializeToUtf8Bytes(input.WithExperienceDisabled(true)))!;
+        disabled.Validate();
+        Assert.True(disabled.ExperienceDisabled);
+        Assert.Equal(input.CommandSeals, disabled.CommandSeals);
+        Assert.Equal(input.Options, disabled.WithExperienceDisabled(false).Options);
+        Assert.False(tuning.SuppressesCharacterExperience(input.Options));
+        Assert.False(tuning.SuppressesCharacterExperience(input.Options | 0x200));
+        Assert.True(tuning.SuppressesCharacterExperience(disabled.Options));
+
+        byte level = NativeStatDefinitions.Level(member.Experience, definitions.Characters[member.CharacterId]);
+        BattleEnemyDefeat[] defeats = [new(0, level, BattleDefeatCredit.Character, 0, null, false, -1) { NativeCommand = 1 }];
+        Dictionary<int, BattleEnemyRewardDefinition> rewards = new()
+        {
+            [0] = new(10, 5, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray())
+        };
+        BattleExperienceAwards Award(uint abilities, bool noExperience = false, ushort status = 0)
+        {
+            vitals.Records[0] = member with { Junction = member.Junction with { Abilities = abilities }, Status = status };
+            return NativeBattleRewardDistribution.Experience(defeats, vitals, rewards, false, tuning: tuning, suppressCharacterExperience: noExperience);
+        }
+
+        Assert.Equal(60, Award(0).Characters[0]);
+        Assert.Equal(80, Award(boostAbility).Characters[0]);
+        Assert.False(Award(blockAbility).Characters.ContainsKey(0));
+        Assert.False(Award((uint)(boostAbility << 8) | blockAbility).Characters.ContainsKey(0));
+        Assert.False(Award(boostAbility, status: 4).Characters.ContainsKey(0));
+        BattleExperienceAwards off = Award(boostAbility, tuning.SuppressesCharacterExperience(disabled.Options));
+        Assert.False(off.Characters.ContainsKey(0));
+        Assert.Equal(Award(0).GuardianForces[0], off.GuardianForces[0]);
+    }
+
 }

@@ -49,4 +49,7 @@ internal static class LegacyStatusStatSnapshot
         return false;
     }
 }
-public sealed record NativeBattleStatusAllocation(ushort Saved, uint Battle, ImmutableArray<byte> Resistances);
+public sealed record NativeBattleStatusAllocation(ushort Saved, uint Battle, ImmutableArray<byte> Resistances)
+{
+    public byte? Information247 { get; init; }
+}

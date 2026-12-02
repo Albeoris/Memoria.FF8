@@ -20,7 +20,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, BattleFatigueRule? Fatigue, BattleAutoRegenRule? AutoRegen, bool? PreserveCurseWhenIncapacitated,
         BattleAtbTimingRule? Atb, BattleStatusDurationRule? StatusDuration, BattleSummonTimingRule? Summon, BattleWaitTimingRule? Wait, BattleAutoStatusRule[]? AutoStatuses,
-        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold);
+        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold, bool? HideCurseInJunctionDefense, BattleDoubleStatusRule? DoubleStatus, BattleStatusProtectionRule? StatusProtection, uint[]? SuppressLevelUpBonusFlags, BattleRegenAmountRule? RegenAmount, BattlePoisonMitigationRule? PoisonMitigation, BattleEnemyCounterStatusRule? EnemyCounterStatus, int? ReturnDamageDivisor, BattleEnemyFormationHpRule[]? EnemyFormationHp);
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out BattleStatusTimingMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
@@ -41,6 +41,15 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         BattleInitialAtbRule? initialAtb = null;
         BattleAutoBerserkRule? autoBerserk = null;
         bool? inclusiveLowHp = null;
+        bool? hideCurseInJunctionDefense = null;
+        BattleDoubleStatusRule? doubleStatus = null;
+        BattleStatusProtectionRule? statusProtection = null;
+        uint suppressedLevelUpBonuses = 0;
+        BattleRegenAmountRule? regenAmount = null;
+        BattlePoisonMitigationRule? poisonMitigation = null;
+        BattleEnemyCounterStatusRule? enemyCounterStatus = null;
+        int? returnDamageDivisor = null;
+        Dictionary<byte, BattleEnemyFormationHpRule> enemyFormationHp = [];
         Dictionary<uint, BattleAutoStatusRule> autoStatuses = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         HashSet<(string PackageId, string Rule)> declarations = [];
@@ -67,7 +76,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 }
                 byte[] source = file.ReadBytes();
                 Document? document = source.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(source, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null })
+                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null, HideCurseInJunctionDefense: null, DoubleStatus: null, StatusProtection: null, SuppressLevelUpBonusFlags: null or { Length: 0 }, RegenAmount: null, PoisonMitigation: null, EnemyCounterStatus: null, ReturnDamageDivisor: null, EnemyFormationHp: null or { Length: 0 } })
                 {
                     throw new InvalidDataException("Battle status timing requires bounded schema version 1 rule definitions.");
                 }
@@ -78,6 +87,15 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 document.Summon?.Validate();
                 document.InitialAtb?.Validate();
                 document.AutoBerserk?.Validate();
+                document.DoubleStatus?.Validate();
+                document.StatusProtection?.Validate();
+                document.RegenAmount?.Validate();
+                document.PoisonMitigation?.Validate();
+                document.EnemyCounterStatus?.Validate();
+                if (document.ReturnDamageDivisor is < 1 or > 16)
+                {
+                    throw new InvalidDataException("Return Damage requires a supported retained damage divisor.");
+                }
                 SelectRule(nameof(Document.Fatigue), document.Fatigue, ref fatigue);
                 SelectRule(nameof(Document.AutoRegen), document.AutoRegen, ref autoRegen);
                 SelectRule(nameof(Document.PreserveCurseWhenIncapacitated), document.PreserveCurseWhenIncapacitated, ref preserveCurse);
@@ -88,6 +106,43 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 SelectRule(nameof(Document.InitialAtb), document.InitialAtb, ref initialAtb);
                 SelectRule(nameof(Document.AutoBerserk), document.AutoBerserk, ref autoBerserk);
                 SelectRule(nameof(Document.InclusiveLowHitPointThreshold), document.InclusiveLowHitPointThreshold, ref inclusiveLowHp);
+                SelectRule(nameof(Document.HideCurseInJunctionDefense), document.HideCurseInJunctionDefense, ref hideCurseInJunctionDefense);
+                SelectRule(nameof(Document.DoubleStatus), document.DoubleStatus, ref doubleStatus);
+                SelectRule(nameof(Document.StatusProtection), document.StatusProtection, ref statusProtection);
+                SelectRule(nameof(Document.RegenAmount), document.RegenAmount, ref regenAmount);
+                SelectRule(nameof(Document.PoisonMitigation), document.PoisonMitigation, ref poisonMitigation);
+                SelectRule(nameof(Document.EnemyCounterStatus), document.EnemyCounterStatus, ref enemyCounterStatus);
+                SelectRule(nameof(Document.ReturnDamageDivisor), document.ReturnDamageDivisor, ref returnDamageDivisor);
+                if (document.EnemyFormationHp is { } formations)
+                {
+                    if (formations.Length > 32 || formations.Any(rule => rule is null))
+                    {
+                        throw new InvalidDataException("Enemy HP formation rules require at most 32 original first enemy model bytes.");
+                    }
+                    foreach (BattleEnemyFormationHpRule rule in formations)
+                    {
+                        rule.Validate();
+                        BattleEnemyFormationHpRule? selected = enemyFormationHp.GetValueOrDefault(rule.OriginalFirstModel);
+                        SelectRule($"{nameof(Document.EnemyFormationHp)}.{rule.OriginalFirstModel}", rule, ref selected);
+                        enemyFormationHp[rule.OriginalFirstModel] = selected!;
+                    }
+                }
+                if (document.SuppressLevelUpBonusFlags is { } bonusFlags)
+                {
+                    if (bonusFlags.Length > 5 || bonusFlags.Distinct().Count() != bonusFlags.Length || bonusFlags.Any(flag => !System.Numerics.BitOperations.IsPow2(flag)
+                        || (flag & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) == 0))
+                    {
+                        throw new InvalidDataException("Level-up bonus suppression requires distinct supported character ability flags.");
+                    }
+                    foreach (uint flag in bonusFlags)
+                    {
+                        if ((suppressedLevelUpBonuses & flag) == 0)
+                        {
+                            suppressedLevelUpBonuses |= flag;
+                            owners.Add(package.Id);
+                        }
+                    }
+                }
                 if (document.AutoStatuses is { } entries)
                 {
                     if (entries.Length > 24 || entries.Any(status => status is null))
@@ -127,8 +182,8 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         }
 
         ImmutableArray<BattleAutoStatusRule> permanent = autoStatuses.Values.ToImmutableArray();
-        BattleStatusTimingPolicy? policy = fatigue is null && autoRegen is null && preserveCurse is not true && atb is null && duration is null && summon is null && wait is null && permanent.IsEmpty && initialAtb is null && autoBerserk is null && inclusiveLowHp is not true
-            ? null : new(fatigue, autoRegen, preserveCurse is true, atb, duration, summon, wait, permanent, initialAtb, autoBerserk, inclusiveLowHp is true);
+        BattleStatusTimingPolicy? policy = fatigue is null && autoRegen is null && preserveCurse is not true && atb is null && duration is null && summon is null && wait is null && permanent.IsEmpty && initialAtb is null && autoBerserk is null && inclusiveLowHp is not true && hideCurseInJunctionDefense is not true && doubleStatus is null && statusProtection is null && suppressedLevelUpBonuses == 0 && regenAmount is null && poisonMitigation is null && enemyCounterStatus is null && returnDamageDivisor is null && enemyFormationHp.Count == 0
+            ? null : new(fatigue, autoRegen, preserveCurse is true, atb, duration, summon, wait, permanent, initialAtb, autoBerserk, inclusiveLowHp is true, hideCurseInJunctionDefense is true, doubleStatus, statusProtection, suppressedLevelUpBonuses, regenAmount, poisonMitigation, enemyCounterStatus, returnDamageDivisor, enemyFormationHp.Values.ToImmutableArray());
         result = errors.Count == 0 ? new(policy, owners) : new(null, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         diagnostics = errors.AsReadOnly();
         return errors.Count == 0;

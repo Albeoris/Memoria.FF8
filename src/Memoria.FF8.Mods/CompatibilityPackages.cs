@@ -261,6 +261,7 @@ internal static class CompatibilityPackages
             "77673c07a09e55940b286a0c002f7cc821f7c31bb0d73c35ebf4f99d2c221313" => ("magic-power.json", """{"schemaVersion":1,"stage":"MagicPowerShift","value":7}"""u8.ToArray()),
             "1eb5371a400e3ced2336be8cac15f626a8496f43a95a4b4711ec43972f5fa26f" => ("shell-scale.json", """{"schemaVersion":1,"stage":"ShellScale","value":2,"multiplier":3}"""u8.ToArray()),
             "29e1cbc1963f018ef79a4369423c5ab15c434e7ead2ff1e39abecbf3ed5e8f6e" => ("protect-scale.json", """{"schemaVersion":1,"stage":"ProtectScale","value":2,"multiplier":3}"""u8.ToArray()),
+            "fac850ce1388ab8325f282cbc1877610ca5e047ed623f98ec3a76df73022328b" => ("guardian-cure-power.json", """{"schemaVersion":1,"stage":"GuardianCurePower","value":10,"guardianForce":7}"""u8.ToArray()),
             _ => throw new InvalidDataException("The selected executable section has no reviewed battle damage stage mapping.")
         };
         return (NativeActionFormulaResources.DamageStagesDirectory + filename, bytes);

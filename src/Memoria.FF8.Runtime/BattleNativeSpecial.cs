@@ -23,14 +23,18 @@ public sealed record BattleNativeCharacterGrowth(ushort HitPointBonus, Immutable
 
     public bool SameSources(BattleNativeCharacterGrowth other) => Sources.EquivalentTo(other.Sources);
 
-    public BattleNativeCharacterGrowth Effective(bool levelBased, int level, uint abilities)
+    public const uint LevelUpAbilityBonusFlags = 0xF80;
+
+    public static uint LevelUpAbilityBonusFlag(int ability) => ability is >= 65 and <= 69 ? 0x80u << (ability - 65) : 0;
+
+    public BattleNativeCharacterGrowth Effective(bool levelBased, int level, uint abilities, uint suppressedLevelBonusFlags = 0)
     {
         if (!levelBased)
         {
             return BonusSources?.Total() ?? this;
         }
         BattleNativeCharacterGrowth permanent = Sources.Total(true);
-        bool Equipped(int id) => Enumerable.Range(0, 4).Any(slot => (byte)(abilities >> (8 * slot)) == id);
+        bool Equipped(int id) => (suppressedLevelBonusFlags & LevelUpAbilityBonusFlag(id)) == 0 && Enumerable.Range(0, 4).Any(slot => (byte)(abilities >> (8 * slot)) == id);
         return new((ushort)Math.Min(9999, permanent.HitPointBonus + (Equipped(65) ? LevelBonus(65, level) : 0)), Enumerable.Range(0, 6).Select(index => (byte)Math.Min(255, permanent.StatBonuses[index] + (index < 4 && Equipped(66 + index) ? LevelBonus(66 + index, level) : 0))).ToImmutableArray());
     }
 

@@ -76,6 +76,7 @@ public sealed record BattleCombatantDefinition
 {
     public int? MagicRecordId { get; init; }
     public byte? Information246 { get; init; }
+    public byte? Information247 { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte? Information254 { get; init; }
     public BattleNativeEnemySpecial? NativeSpecial { get; init; }
@@ -262,6 +263,8 @@ public sealed record BattleDefinition
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public BattleStatusTimingPolicy? StatusTimingPolicy { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte? EnemyHpLinearCoefficient { get; init; }
     public int? NativePrimaryDamageLimit { get; init; }
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
@@ -525,6 +528,7 @@ public sealed partial class BattleCombatant
     private uint nativeCombatantFlags;
     private int currentHp;
     private BattleCombatantDefinition definition;
+    private readonly bool useExpandedEnemyTypes;
     private readonly IReadOnlyList<BattleNativeLimitFamilyDefinition>? nativeLimitFamilies;
     internal BattleCombatantDefinition SourceDefinition => definition;
     internal ushort NativeStatus0 { get; set; }
@@ -533,10 +537,11 @@ public sealed partial class BattleCombatant
     internal short[] NativeStatusTimers { get; } = Enumerable.Repeat((short)-1111, 14).ToArray();
     internal byte[] MutableNativeStatusResistances { get; private set; }
 
-    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels)
+    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels, bool useExpandedEnemyTypes)
     {
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
+        this.useExpandedEnemyTypes = useExpandedEnemyTypes && !definition.IsPlayer;
         nativeLimitFamilies = definition.NativeLimitFamilies is { } families ? Array.AsReadOnly(families) : null;
         ExpandedEnemyLevels = enemyLevels;
         NativePendingReaction = definition.InitialActive ? new(0, 0) : new(null, null);
@@ -554,7 +559,7 @@ public sealed partial class BattleCombatant
         Atb = CurrentHp == 0 ? 0 : definition.InitialAtb;
         NativeStatus0 = (ushort)((definition.NativeTemplate?.NativeStatusAllocation?.Saved ?? definition.NativeStatus0) | definition.NativeRetainedStatusBits);
         RefreshNativeHpStatusFlags();
-        NativeStatus1 = definition.NativeTemplate?.NativeStatusAllocation?.Battle ?? definition.NativeStatus1;
+        NativeStatus1 = ReadInitialBattleStatuses(definition.NativeTemplate?.NativeStatusAllocation);
         if (definition.NativeCharacterFlag100 == true)
         {
             nativeCombatantFlags |= 0x100;
@@ -691,13 +696,21 @@ public sealed partial class BattleCombatant
         NativeLevelReprojected = true;
     }
     internal NativeBattleEnemyTemplate? NativeTemplate => definition.NativeTemplate;
+    private byte? EnemyInformationFlags => definition.NativeTemplate?.NativeStatusAllocation?.Information247 ?? definition.Information247;
+    public NativeEnemyType EnemyTypes => useExpandedEnemyTypes && EnemyInformationFlags is byte flags ? NativeEnemyTypeProjection.Read(flags) : NativeEnemyType.None;
+
+    private uint ReadInitialBattleStatuses(NativeBattleStatusAllocation? allocation)
+    {
+        uint statuses = allocation?.Battle ?? definition.NativeStatus1;
+        return useExpandedEnemyTypes && EnemyInformationFlags is byte flags ? NativeEnemyTypeProjection.RemoveReassignedStartupStatuses(statuses, flags) : statuses;
+    }
 
     internal void ResetNativeStatusAllocation()
     {
         NativeBattleStatusAllocation? allocation = definition.NativeTemplate?.NativeStatusAllocation;
         MutableNativeStatusResistances = InitialNativeStatusResistances();
         NativeStatus0 = allocation?.Saved ?? (ushort)(definition.NativeStatus0 | definition.NativeRetainedStatusBits);
-        NativeStatus1 = allocation?.Battle ?? definition.NativeStatus1;
+        NativeStatus1 = ReadInitialBattleStatuses(allocation);
         Array.Fill(NativeStatusTimers, (short)-1111);
     }
     public int MaximumHp => GuardianFormVitals?.MaximumHitPoints ?? definition.MaximumHp;

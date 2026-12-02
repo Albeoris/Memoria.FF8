@@ -544,9 +544,17 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(new EncodedResource(GameAssets.FieldMagicRequirementKey, "field-magic-requirement-v1", catalog.Generation, "Native field spell Magic requirement", [1])).ToArray();
         }
-        if (gameplayPolicy.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
+        if (gameplayPolicy.StatusTimingPolicy is { } statusTiming)
         {
-            encodedResources = encodedResources.Append(new EncodedResource(GameAssets.InclusiveLowHitPointThresholdKey, "inclusive-low-hp-threshold-v1", catalog.Generation, "Native inclusive low HP threshold", [1])).ToArray();
+            byte statusDisplay = (byte)((statusTiming.InclusiveLowHitPointThreshold ? 1 : 0) | (statusTiming.HideCurseInJunctionDefense ? 2 : 0));
+            if (statusDisplay != 0)
+            {
+                encodedResources = encodedResources.Append(new EncodedResource(GameAssets.StatusDisplayPolicyKey, "status-display-policy-v1", catalog.Generation, "Native status display policy", [statusDisplay])).ToArray();
+            }
+            if (statusTiming.SuppressedLevelUpBonusFlags != 0)
+            {
+                encodedResources = encodedResources.Append(new EncodedResource(GameAssets.LevelUpBonusSuppressionKey, "level-up-bonus-suppression-v1", catalog.Generation, "Native level-up ability bonus policy", [(byte)(statusTiming.SuppressedLevelUpBonusFlags >> 7)])).ToArray();
+            }
         }
         usable.AddRange(gameplayPolicy.BattleDrawPackageIds);
         usable.AddRange(gameplayPolicy.BattleStatusTimingPackageIds);

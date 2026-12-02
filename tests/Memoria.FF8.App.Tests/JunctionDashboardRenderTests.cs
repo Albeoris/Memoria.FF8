@@ -7,6 +7,37 @@ namespace Memoria.FF8.App.Tests;
 public sealed class JunctionDashboardRenderTests
 {
     [Theory]
+    [InlineData(MenuPresentation.Classic, false)]
+    [InlineData(MenuPresentation.Classic, true)]
+    [InlineData(MenuPresentation.Vector, false)]
+    [InlineData(MenuPresentation.Vector, true)]
+    public void DefenseIconPolicyKeepsTheOriginalAttackAndResistanceValues(MenuPresentation presentation, bool hideCurse)
+    {
+        MenuData data = MaximumFixture();
+        MenuCharacter member = data.Characters[0];
+        member.HideCurseInJunctionDefense = hideCurse;
+        MenuJunctionPercentage original = member.JunctionEffects!.Statuses[10];
+        MenuController menu = new(() => data) { Presentation = presentation };
+        menu.Open("junction-dashboard");
+        menu.PrepareViewport(1280, 720);
+        UiView view = menu.BuildView();
+        UiButton attack = Assert.IsType<UiButton>(Assert.Single(Descendants(view.Root), element => element.Id == "status-attack"));
+        attack.Click!();
+        view = menu.BuildView();
+        Assert.Contains(Descendants(view.Root), element => element.Id == "status-readout-10");
+
+        UiButton defense = Assert.IsType<UiButton>(Assert.Single(Descendants(view.Root), element => element.Id == "status-defense"));
+        defense.Click!();
+        view = menu.BuildView();
+        view.Resize(1280, 720);
+        UiElement[] descendants = Descendants(view.Root).ToArray();
+        Assert.Equal(hideCurse ? 12 : 13, descendants.Count(element => element.Id?.StartsWith("status-readout-", StringComparison.Ordinal) == true));
+        Assert.Equal(!hideCurse, descendants.Any(element => element.Id == "status-icon-10"));
+        Assert.Equal(284, Assert.IsType<UiImage>(Assert.Single(descendants, element => element.Id == "status-icon-12")).Source?.Id);
+        Assert.Equal(original, member.JunctionEffects.Statuses[10]);
+    }
+
+    [Theory]
     [InlineData(1280, 720, MenuPresentation.Classic, false)]
     [InlineData(1280, 720, MenuPresentation.Classic, true)]
     [InlineData(1280, 720, MenuPresentation.Vector, false)]

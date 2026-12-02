@@ -197,6 +197,7 @@ public static class LiveMenuData
                         HpDisplay = native.HitPoints.Minimum == native.HitPoints.Maximum ? native.HitPoints.Minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) : $"{native.HitPoints.Minimum}..{native.HitPoints.Maximum}",
                         MaximumHp = vitals.GetMagicMaximumHitPoints(row),
                         InclusiveLowHitPointThreshold = vitals.Definitions.InclusiveLowHitPointThreshold,
+                        HideCurseInJunctionDefense = vitals.Definitions.HideCurseInJunctionDefense,
                         Experience = native.Experience <= int.MaxValue ? (int)native.Experience : null,
                         Weapon = catalog?.WeaponName(weapon) ?? Format("fallback.weapon.name", "Weapon {0}", weapon)
                     };
@@ -239,7 +240,7 @@ public static class LiveMenuData
                     character.AbilitySlots = vitals.JunctionAbilitySlots(row);
                     foreach (int ability in vitals.JunctionLearnedAbilities(row).Order())
                     {
-                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability), Description = catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses, character.Level) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
+                        MenuAbilityChoice choice = new(ability.ToString(System.Globalization.CultureInfo.InvariantCulture), NativeAbilityMenuMetadata.CommandName(ability, catalog?.AbilityName(ability) ?? Format("fallback.ability.name", "Ability {0}", ability), supportsSummon, Text), true) { Icon = NativeAbilityMenuMetadata.Icon(ability), Description = catalog?.ReadBonusAbilityDescription(ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(ability)) == 0, character.Level) ?? Text("projection.ability.description-unavailable", "Ability description unavailable.") };
                         if (ability is >= 1 and <= 17)
                         {
                             character.AvailableMagicJunctionAbilities.Add(choice);
@@ -388,7 +389,7 @@ public static class LiveMenuData
                     {
                         guardianForce.Abilities.Add(AbilityName(entry.Ability, "Learned ability {0}", "fallback.learned-ability.name"));
                     }
-                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses, ownerLevel) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
+                    guardianForce.LearningChoices.Add(new MenuAbilityChoice(entry.Ability.ToString(System.Globalization.CultureInfo.InvariantCulture), AbilityName(entry.Ability, "Ability {0}", "fallback.ability.name"), entry.Learned, entry.Progress, entry.RequiredPoints) { Icon = NativeAbilityMenuMetadata.Icon(entry.Ability), Description = catalog?.ReadBonusAbilityDescription(entry.Ability, state.GameplayPreferences.Tuning.LevelBasedStatBonuses && (vitals.Definitions.SuppressedLevelUpBonusFlags & BattleNativeCharacterGrowth.LevelUpAbilityBonusFlag(entry.Ability)) == 0, ownerLevel) ?? Text("projection.ability.description-unavailable", "Ability description unavailable."), IsPassive = NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability), PassiveEnabled = entry.Learned && NativeCharacterVitals.IsGuardianForcePassiveAbility(entry.Ability) && vitals.GuardianForcePassiveAbilityEnabled(id, entry.Ability), PassiveAvailable = entry.Learned && native.HitPoints > 0 });
                     if (entry.Ability == native.Learning && !entry.Learned)
                     {
                         guardianForce.AbilityPoints = entry.Progress;

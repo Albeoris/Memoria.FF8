@@ -28,6 +28,14 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
     [JsonIgnore]
     public NativeCommandSeal CommandSeals => (NativeCommandSeal)CommandRestrictions;
 
+    [JsonIgnore]
+    public bool ExperienceDisabled => unchecked((byte)(Options >> 8)) == 1;
+
+    public NativeInputConfiguration WithExperienceDisabled(bool disabled)
+    {
+        return this with { Options = (Options & 0xFFFF00FFu) | (disabled ? 0x100u : 0u) };
+    }
+
     public byte? BattleMessageSpeed { get; init; }
     public byte? NativeBattleSpeedByte { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -37,9 +45,9 @@ public sealed record NativeInputConfiguration([property: JsonRequired] string In
 
     public void Validate()
     {
-        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FFFFFF) != 0x00020001 || ButtonMap.IsDefault || ButtonMap.Length != 12 || !ButtonMap.SequenceEqual(Enumerable.Range(1, 12).Select(value => (byte)value)))
+        if (!NativeInitialData.IsFingerprint(InitOutSha256) || (Options & 0x00FF00FF) != 0x00020001 || unchecked((byte)(Options >> 8)) > 1 || ButtonMap.IsDefault || ButtonMap.Length != 12 || !ButtonMap.SequenceEqual(Enumerable.Range(1, 12).Select(value => (byte)value)))
         {
-            throw new InvalidDataException("Native input options require the supported56DA10 template producer; a changed options-menu mapping has no implemented producer; the high BYTE is owned by native command sealing.");
+            throw new InvalidDataException("Native options require the supported template mapping, a supported Scan or experience setting, and the original command seals.");
         }
     }
 

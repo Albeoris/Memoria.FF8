@@ -29,6 +29,10 @@ internal sealed class InstalledBattlePresentation
         {
             rules = rules with { SavedStatusMap = rules.SavedStatusMap.SetItem(7, rules.SavedStatusMap[5]) };
         }
+        if (definition.StatusTimingPolicy?.DoubleStatus is not null)
+        {
+            rules = rules with { BattleStatusMap = rules.BattleStatusMap.SetItem(11, -1) };
+        }
     }
 
     internal static BattleSession Attach(BattleSession owner, GameAssets game, BattleAssets assets, BattleEncounter? encounter = null)

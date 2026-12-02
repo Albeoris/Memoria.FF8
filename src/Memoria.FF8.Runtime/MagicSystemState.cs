@@ -15,7 +15,10 @@ public sealed record MagicStockMutation(int BankId, int SpellId, int Requested, 
     public IReadOnlyList<int> AffectedRecords { get; init; } = Array.Empty<int>();
     public IReadOnlyList<MagicJunctionChange> RemovedJunctions { get; init; } = Array.Empty<MagicJunctionChange>();
 }
-public sealed record MagicCastQuote(int Available, int Capacity, bool Allowed, string? Reason = null);
+public sealed record MagicCastQuote(int Available, int Capacity, bool Allowed, string? Reason = null)
+{
+    public bool FailsMagicRequirement { get; init; }
+}
 
 /// <summary>Save-owned magic rules and histories. Physical bank identities remain stable across actor changes.</summary>
 public sealed record MagicSystemState

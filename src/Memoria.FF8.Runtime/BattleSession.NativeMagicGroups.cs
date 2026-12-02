@@ -68,14 +68,14 @@ public sealed partial class BattleSession
     {
         BattleCombatant actor = GetActor(actorId);
         int stock = GetAvailableMagicCasts(actorId, spellId);
-        return NativeBattleMagicRepetition.NativeCounts(NativeBattleStatusBits(actor), stock);
+        return NativeBattleMagicRepetition.NativeCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), stock);
     }
 
     public IReadOnlyList<int> GetPlayerMagicCastCounts(string actorId, int spellId)
     {
         BattleCombatant actor = GetActor(actorId);
         int available = GetAvailableMagicCasts(actorId, spellId);
-        return NativeBattleMagicRepetition.PlayerCounts(NativeBattleStatusBits(actor), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
+        return NativeBattleMagicRepetition.PlayerCounts(ProjectDoubleStatus(NativeBattleStatusBits(actor)), available, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
     }
 
     private ImmutableArray<BattleMagicCastInvocation> PreparePlayerMagicTargets(BattleCombatant actor, BattleActionDefinition action, string firstTarget, IReadOnlyList<string>? targets)

@@ -64,6 +64,12 @@ public sealed partial class BattleSession
         }
     }
 
+    private bool BlocksNativeEnemyCounter(BattleCombatant actor)
+    {
+        uint blocked = definition.StatusTimingPolicy?.EnemyCounterStatus?.BlockedBattleStatuses ?? 9;
+        return (NativeSavedStatusBits(actor) & 5) != 0 || actor.IsBerserk || (NativeBattleStatusBits(actor) & blocked) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0;
+    }
+
     private void InterpretNativeAi(BattleCombatant actor, int callback)
     {
         if (TryRunEncounterPolicy(actor, callback))
@@ -76,7 +82,7 @@ public sealed partial class BattleSession
             return;
         }
         //4877F0 admits enemy stage2 using saved lowBYTE25, battle lowBYTE9 and actor flag4000.
-        if (!actor.IsActive || callback == 2 && ((NativeSavedStatusBits(actor) & 5) != 0 || actor.IsBerserk || (NativeBattleStatusBits(actor) & 9) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0))
+        if (!actor.IsActive || callback == 2 && BlocksNativeEnemyCounter(actor))
         {
             ObserveDiagnosticCounterAi(actor, callback, BattleDiagnosticCounterCallbackPhase.AiRejected);
             return;

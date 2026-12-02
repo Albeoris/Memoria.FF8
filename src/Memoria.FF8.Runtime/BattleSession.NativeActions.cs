@@ -211,7 +211,7 @@ public sealed partial class BattleSession
         }
         bool bypass = native.IgnoresImmunity;
         bool physical = native.UsesPhysicalDamageFormula;
-        bool replacesInvincibility = actor == recipient && (statuses & InvincibilityStatus) != 0 &&
+        bool replacesInvincibility = !UsesDoubleStatusAlias && actor == recipient && (statuses & InvincibilityStatus) != 0 &&
             definition.AngelWingPolicy is { } policy && (policy.BlockedBattleStatusMask & InvincibilityStatus) != 0 && IsExpandedAngelWingLimit(native);
         uint contactStatuses = replacesInvincibility ? statuses & ~InvincibilityStatus : statuses;
         bool offensiveContactBlocked = NativeOffensiveContactBlocked(native, saved, contactStatuses);
@@ -369,7 +369,7 @@ public sealed partial class BattleSession
                     }
                     break;
                 case 3:
-                    damage = -NativeBattleDamage.Cure(actor.Magic, native.Power, NextRandomByte());
+                    damage = -CalculateNativeCure(actor, native.Power, NextRandomByte());
                     break;
                 case 4:
                 case 25:
@@ -604,6 +604,15 @@ public sealed partial class BattleSession
         return (action.Power + (rule?.AddPower ?? 0), rule?.StatusChance ?? action.StatusAttack);
     }
 
+    private int CalculateNativeCure(BattleCombatant actor, int power, int randomByte)
+    {
+        if (power != 0 && definition.NativeDamageStages?.GuardianCurePower is { } rules)
+        {
+            power += rules.Where(rule => GuardianForceIsAssignedToActor(actor, rule.GuardianForce)).Sum(rule => rule.AddPower);
+        }
+        return NativeBattleDamage.Cure(actor.Magic, power, randomByte);
+    }
+
     private int NativeMagicDamageSpirit(BattleCombatant target, ushort saved, uint statuses)
     {
         if (definition.NativeDamageStages?.Vit0SpiritShift is int shift && (statuses & NativeBattleParameterRules.DefenseReductionStatus) != 0)
@@ -642,22 +651,22 @@ public sealed partial class BattleSession
 
     private static bool HasNativeFloat(uint battleStatuses) => (battleStatuses & 0x2000) != 0;
 
-    private static bool NativeMagicContactBlocked(BattleNativeAction native, ushort saved, uint statuses)
+    private bool NativeMagicContactBlocked(BattleNativeAction native, ushort saved, uint statuses)
     {
-        return !native.IgnoresImmunity && ((saved & 5) != 0 || (statuses & 0x200800) != 0 || native.HasEarthElement && HasNativeFloat(statuses));
+        return !native.IgnoresImmunity && ((saved & 5) != 0 || (statuses & (0x200000 | ActiveInvincibilityMask)) != 0 || native.HasEarthElement && HasNativeFloat(statuses));
     }
 
-    private static bool NativeOffensiveContactBlocked(BattleNativeAction native, ushort saved, uint statuses)
+    private bool NativeOffensiveContactBlocked(BattleNativeAction native, ushort saved, uint statuses)
     {
         if (native.UsesPhysicalDamageFormula)
         {
-            return !native.IgnoresImmunity && ((saved & 4) != 0 || (statuses & 0x180800) != 0);
+            return !native.IgnoresImmunity && ((saved & 4) != 0 || (statuses & (0x180000 | ActiveInvincibilityMask)) != 0);
         }
         if (native.UsesMagicDamageFormula)
         {
             return NativeMagicContactBlocked(native, saved, statuses);
         }
-        return native.UsesFixedDamageFormula && ((saved & 4) != 0 || (statuses & 0x800) != 0);
+        return native.UsesFixedDamageFormula && ((saved & 4) != 0 || (statuses & ActiveInvincibilityMask) != 0);
     }
 
     private static bool BlocksPercentageDamage(BattleCombatant target) => (target.NativeCombatantFlags & 0x10000) != 0;

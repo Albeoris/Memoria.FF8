@@ -20,7 +20,7 @@ public static class NativeActionFormulaResources
     private static readonly ResourceKey MagicBasePower = new("tables/native-weapon-damage/magic-base-power");
     private static readonly ResourceKey TriggerPower = new("tables/native-weapon-damage/trigger-power");
 
-    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale }
+    private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -33,7 +33,7 @@ public static class NativeActionFormulaResources
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] Entry[] Formulas);
     private sealed record Entry([property: JsonRequired] byte AttackType, [property: JsonRequired] BattleActionDamageFormula Damage, [property: JsonRequired] BattleActionStatusOperation Statuses);
     private sealed record DamageLimitDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] int Maximum);
-    private sealed record DamageStageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] DamageStage Stage, [property: JsonRequired] int Value, int? Multiplier);
+    private sealed record DamageStageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] DamageStage Stage, [property: JsonRequired] int Value, int? Multiplier, int? GuardianForce);
     private sealed record WeaponDamageDocument([property: JsonRequired] int SchemaVersion, [property: JsonRequired] NativeBattleWeaponDamageRules Rules);
 
     public static ResourceKey ValidateWeaponDamage(byte[] bytes) => ReadWeaponDamage(bytes, authored: true) switch
@@ -74,33 +74,44 @@ public static class NativeActionFormulaResources
         return rules;
     }
 
-    public static ResourceKey ValidateDamageStage(byte[] bytes) => DamageStageKey(ReadDamageStage(bytes).Stage);
+    public static ResourceKey ValidateDamageStage(byte[] bytes)
+    {
+        DamageStageDocument selected = ReadDamageStage(bytes);
+        return DamageStageKey(selected.Stage, selected.GuardianForce);
+    }
 
     internal static NativeBattleDamageStages? ReadDamageStages(ResourceService resources)
     {
-        DamageStageDocument? Read(DamageStage stage) => resources.ReadOptionalEncoded(DamageStageKey(stage)) is { } bytes ? ReadDamageStage(bytes, stage) : null;
+        DamageStageDocument? Read(DamageStage stage, int? guardianForce = null) => resources.ReadOptionalEncoded(DamageStageKey(stage, guardianForce)) is { } bytes ? ReadDamageStage(bytes, stage, guardianForce) : null;
 
         int? magic = Read(DamageStage.MagicPowerShift)?.Value;
         DamageStageDocument? shell = Read(DamageStage.ShellScale);
         int? spirit = Read(DamageStage.Vit0SpiritShift)?.Value;
         int? darkside = Read(DamageStage.DarksideMultiplier)?.Value;
         DamageStageDocument? protect = Read(DamageStage.ProtectScale);
-        return magic is null && shell is null && spirit is null && darkside is null && protect is null
-            ? null : new(magic, ToScale(shell), spirit, darkside, ToScale(protect));
+        BattleGuardianCurePower[] guardianCurePower = Enumerable.Range(0, 16).Select(gf => Read(DamageStage.GuardianCurePower, gf)).OfType<DamageStageDocument>().Select(stage => new BattleGuardianCurePower(stage.GuardianForce!.Value, stage.Value)).ToArray();
+        return magic is null && shell is null && spirit is null && darkside is null && protect is null && guardianCurePower.Length == 0
+            ? null : new(magic, ToScale(shell), spirit, darkside, ToScale(protect)) { GuardianCurePower = guardianCurePower.Length == 0 ? null : guardianCurePower };
 
         static BattleDamageShiftScale? ToScale(DamageStageDocument? stage) => stage is null ? null : new(stage.Value, stage.Multiplier!.Value);
     }
 
-    private static ResourceKey DamageStageKey(DamageStage stage) => new($"tables/native-damage-stage/{stage.ToString().ToLowerInvariant()}");
+    private static ResourceKey DamageStageKey(DamageStage stage, int? guardianForce = null)
+    {
+        string path = $"tables/native-damage-stage/{stage.ToString().ToLowerInvariant()}";
+        return new(guardianForce is int gf ? $"{path}/{gf}" : path);
+    }
 
-    private static DamageStageDocument ReadDamageStage(byte[] bytes, DamageStage? expected = null)
+    private static DamageStageDocument ReadDamageStage(byte[] bytes, DamageStage? expected = null, int? expectedGuardianForce = null)
     {
         DamageStageDocument? document = JsonSerializer.Deserialize<DamageStageDocument>(bytes, Json);
-        if (document is not { SchemaVersion: 1 } || expected.HasValue && document.Stage != expected || document is not
-            ({ Stage: DamageStage.MagicPowerShift, Value: 7 or 8, Multiplier: null } or
-             { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 1, Multiplier: 1 } or { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 2, Multiplier: 1 or 2 or 3 } or
-             { Stage: DamageStage.Vit0SpiritShift, Value: >= 0 and <= 8, Multiplier: null } or
-             { Stage: DamageStage.DarksideMultiplier, Value: >= 1 and <= 4, Multiplier: null }))
+        if (document is not { SchemaVersion: 1 } || expected.HasValue && (document.Stage != expected || document.GuardianForce != expectedGuardianForce) || document is not
+            ({ Stage: DamageStage.MagicPowerShift, Value: 7 or 8, Multiplier: null, GuardianForce: null } or
+             { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 1, Multiplier: 1, GuardianForce: null } or
+             { Stage: DamageStage.ShellScale or DamageStage.ProtectScale, Value: 2, Multiplier: 1 or 2 or 3, GuardianForce: null } or
+             { Stage: DamageStage.Vit0SpiritShift, Value: >= 0 and <= 8, Multiplier: null, GuardianForce: null } or
+             { Stage: DamageStage.DarksideMultiplier, Value: >= 1 and <= 4, Multiplier: null, GuardianForce: null } or
+             { Stage: DamageStage.GuardianCurePower, Value: >= 1 and <= 32, Multiplier: null, GuardianForce: >= 0 and <= 15 }))
         {
             throw new InvalidDataException("A damage stage document must select a supported native stage and valid integer operands.");
         }

@@ -4,9 +4,12 @@ namespace Memoria.FF8.Runtime;
 
 public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamageShiftScale? ShellScale, int? Vit0SpiritShift, int? DarksideMultiplier, BattleDamageShiftScale? ProtectScale = null)
 {
+    public BattleGuardianCurePower[]? GuardianCurePower { get; init; }
+
     public void Validate()
     {
-        if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4)
+        if (MagicPowerShift is not (null or 7 or 8) || !IsSupportedMitigation(ShellScale) || !IsSupportedMitigation(ProtectScale) || Vit0SpiritShift is < 0 or > 8 || DarksideMultiplier is < 1 or > 4 ||
+            GuardianCurePower is { } cure && (cure.Length is < 1 or > 16 || cure.Any(rule => rule is null || rule.GuardianForce is < 0 or > 15 || rule.AddPower is < 1 or > 32) || cure.Select(rule => rule.GuardianForce).Distinct().Count() != cure.Length))
         {
             throw new InvalidDataException("The selected battle damage stages contain unsupported integer operands.");
         }
@@ -17,6 +20,8 @@ public sealed record NativeBattleDamageStages(int? MagicPowerShift, BattleDamage
         return scale is null or { Shift: 1, Multiplier: 1 } or { Shift: 2, Multiplier: 1 or 2 or 3 };
     }
 }
+
+public sealed record BattleGuardianCurePower([property: JsonRequired] int GuardianForce, [property: JsonRequired] int AddPower);
 
 public sealed record BattleDamageShiftScale(int Shift, int Multiplier)
 {

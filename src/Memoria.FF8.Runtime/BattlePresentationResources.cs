@@ -22,6 +22,8 @@ public sealed class BattlePresentationResources
         EncounterId = source.EncounterId;
         StageId = source.StageId;
         UnrestrictedScanRotation = source.Tuning.UnrestrictedScanRotation;
+        RevealScanAffinities = source.Tuning.RevealScanAffinities;
+        UseExpandedEnemyTypes = source.Tuning.UseExpandedEnemyTypes;
         EncounterElevation = source.EncounterMod?.Camera?.ElevationDegrees;
         GuardianFormsEnabled = source.GuardianFormsEnabled;
         NativeGraphics = graphics;
@@ -82,6 +84,8 @@ public sealed class BattlePresentationResources
     internal double? EncounterElevation { get; }
     internal bool GuardianFormsEnabled { get; }
     internal bool UnrestrictedScanRotation { get; }
+    internal bool RevealScanAffinities { get; }
+    internal bool UseExpandedEnemyTypes { get; }
     internal int? StageId { get; }
     internal NativeBattleGraphicsDefinition? NativeGraphics { get; }
     internal ImmutableArray<NativeBattleModuleResource> NativeModuleResources { get; }

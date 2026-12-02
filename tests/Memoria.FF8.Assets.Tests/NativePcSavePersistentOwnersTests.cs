@@ -18,6 +18,20 @@ public sealed partial class NativePcSaveConverterTests
         Assert.Equal(new byte[] { 0xA1, 0xB2, 0xC3 }, exported.Block.AsSpan(457, 3).ToArray());
     }
 
+    [Fact]
+    public void Original_save_preserves_the_native_experience_option_and_command_seals()
+    {
+        NativeInputConfiguration input = new(NativeInputConfiguration.OriginalInitHash, 0x5C020001, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        GameState defaults = Defaults() with { InputConfiguration = input };
+        GameState source = defaults with { InputConfiguration = input.WithExperienceDisabled(true) };
+        GameState restored = NativePcSaveConverter.Import(NativePcSaveConverter.Export(source), defaults, _ => "fixture", "en");
+        NativeInputConfiguration configuration = Assert.IsType<NativeInputConfiguration>(restored.InputConfiguration);
+        configuration.Validate();
+        Assert.True(configuration.ExperienceDisabled);
+        Assert.Equal(input.CommandSeals, configuration.CommandSeals);
+        Assert.Equal(input.Options, configuration.WithExperienceDisabled(false).Options);
+    }
+
     [Theory]
     [InlineData(0, 100)]
     [InlineData(19, 100)]

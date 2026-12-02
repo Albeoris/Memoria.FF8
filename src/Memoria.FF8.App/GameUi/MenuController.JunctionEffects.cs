@@ -53,6 +53,7 @@ public sealed partial class MenuController
         IReadOnlyList<MenuJunctionPercentage>? values = elemental ? current?.Elements : current?.Statuses;
         IReadOnlyList<MenuJunctionPercentage>? projected = elemental ? preview?.Elements : preview?.Statuses;
         string[] names = elemental ? ["Fire", "Ice", "Thunder", "Earth", "Poison", "Wind", "Water", "Holy"] : ["Death", "Poison", "Petrify", "Darkness", "Silence", "Berserk", "Zombie", "Sleep", "Slow", "Stop", "Curse", "Confuse", "Drain"];
+        int[] visibleEffects = JunctionEffectIndices(elemental, choosingSpell && _junctionSlot == "ST-Atk").ToArray();
         int rowCount = (names.Length + 1) / 2;
         var percentages = Grid([0.65f, rowCount], [1], 4);
         Place(percentages, Label(elemental ? SystemText("ui.buildeffectjunction.label.attack.defense.100.defense.absorb", "Attack / Defense    >100% defense: absorb") : SystemText("ui.buildeffectjunction.label.attack.defense.current.preview", "Attack / Defense    Current → Preview"), 16), 0);
@@ -62,11 +63,12 @@ public sealed partial class MenuController
             var rows = Grid(Enumerable.Repeat(1f, rowCount).ToArray(), [1], 0);
             for (int rowIndex = 0; rowIndex < rowCount; rowIndex++)
             {
-                int index = column * rowCount + rowIndex;
-                if (index >= names.Length)
+                int position = column * rowCount + rowIndex;
+                if (position >= visibleEffects.Length)
                 {
                     break;
                 }
+                int index = visibleEffects[position];
                 string name = values?.ElementAtOrDefault(index)?.Name ?? names[index];
                 MenuJunctionPercentage? value = values?.ElementAtOrDefault(index);
                 MenuJunctionPercentage? next = projected?.ElementAtOrDefault(index);

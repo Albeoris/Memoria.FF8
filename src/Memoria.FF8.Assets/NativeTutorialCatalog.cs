@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Security.Cryptography;
+using Albeoris.Games.FF8.MngrpBin;
+using Albeoris.Games.FF8.MngrpBin.Abstractions;
 using Albeoris.Games.FF8.TextEncoding;
 using Memoria.FF8.Runtime;
 
@@ -99,7 +101,10 @@ public sealed partial class NativeTutorialCatalog
             throw new InvalidDataException("Native tutorials require the complete original menu directory and initialization template.");
         }
         byte[] descriptors = memory.Read(0xB88360, 9 * 12);
-        ImmutableArray<NativeTutorialText> titles = ReadGroupedTexts(Resource(2), 13, language);
+        const int localizedMenuSlot = 2;
+        MngrpStringTableGroupSection localizedMenu = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(menuContent, menuHeader, NativeTextEncoding.Create(language), localizedMenuSlot);
+        ImmutableArray<byte> textGroup = Resource(localizedMenuSlot);
+        ImmutableArray<NativeTutorialText> titles = ReadGroupedTexts(localizedMenu, textGroup, 13);
         ImmutableArray<NativeTutorialDefinition>.Builder tutorials = ImmutableArray.CreateBuilder<NativeTutorialDefinition>(9);
         for (int id = 0; id < 9; id++)
         {
@@ -119,7 +124,7 @@ public sealed partial class NativeTutorialCatalog
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(menuHeader);
         hash.AppendData(menuContent);
-        return new NativeTutorialCatalog(memory.SourceHash, Convert.ToHexString(hash.GetHashAndReset()), tutorials.MoveToImmutable(), ReadGroupedTexts(Resource(2), 7, language), ReadGroupedTexts(Resource(2), 4, language), initial.ToArray(), kernel.ToArray(), language);
+        return new NativeTutorialCatalog(memory.SourceHash, Convert.ToHexString(hash.GetHashAndReset()), tutorials.MoveToImmutable(), ReadGroupedTexts(localizedMenu, textGroup, 7), ReadGroupedTexts(localizedMenu, textGroup, 4), initial.ToArray(), kernel.ToArray(), language);
 
         ImmutableArray<byte> Resource(int slot)
         {
@@ -131,6 +136,24 @@ public sealed partial class NativeTutorialCatalog
             }
             return ImmutableArray.CreateRange(menuContent.AsSpan(checked((int)rawOffset - 1), checked((int)size)).ToArray());
         }
+    }
+
+    private static ImmutableArray<NativeTutorialText> ReadGroupedTexts(MngrpStringTableGroupSection group, ImmutableArray<byte> original, int index)
+    {
+        MngrpStringTable table = group.Tables.ElementAtOrDefault(index) ?? throw new InvalidDataException("Native menu text group lacks its requested table.");
+        int offset = BinaryPrimitives.ReadUInt16LittleEndian(original.AsSpan(2 + index * 2, 2));
+        ImmutableArray<NativeTutorialText>.Builder result = ImmutableArray.CreateBuilder<NativeTutorialText>(table.Entries.Count);
+        for (int ordinal = 0; ordinal < table.Entries.Count; ordinal++)
+        {
+            if (table.Entries[ordinal].Text is not { EncodedValue: { } encoded } text)
+            {
+                result.Add(new(ordinal, 0, "", []));
+                continue;
+            }
+            ushort reference = BinaryPrimitives.ReadUInt16LittleEndian(original.AsSpan(offset + 2 + ordinal * 2, 2));
+            result.Add(new(ordinal, reference, text.Value, ImmutableArray.Create(encoded.Span)));
+        }
+        return result.MoveToImmutable();
     }
 
     internal static ImmutableArray<NativeTutorialText> ReadGroupedTexts(ImmutableArray<byte> bytes, int table, string language)

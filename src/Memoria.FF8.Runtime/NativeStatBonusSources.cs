@@ -72,6 +72,6 @@ public sealed partial record NativeCharacterVitals
     public BattleNativeCharacterGrowth EffectiveGrowth(NativeCharacterVital character)
     {
         int level = CharacterLevel(character);
-        return character.Growth.Effective(LevelBasedStatBonuses, level, character.Junction.Abilities);
+        return character.Growth.Effective(LevelBasedStatBonuses, level, character.Junction.Abilities, Definitions.SuppressedLevelUpBonusFlags);
     }
 }

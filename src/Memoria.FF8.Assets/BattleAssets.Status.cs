@@ -55,7 +55,7 @@ public sealed partial class BattleAssets
         {
             resistance[6] = 255;
         }
-        return new(saved, battle, resistance.ToImmutableArray());
+        return new(saved, battle, resistance.ToImmutableArray()) { Information247 = flags };
     }
 
     public NativeBattleStatusAllocation ReadPlayerNativeStatusData(NativeCharacterVitals vitals, int row)

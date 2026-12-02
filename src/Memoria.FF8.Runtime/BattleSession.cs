@@ -183,14 +183,14 @@ public sealed partial class BattleSession
     private BattleCombatant CreateCombatant(BattleCombatantDefinition source)
     {
         ExpandedEnemyLevelProfile? enemyLevels = source.IsPlayer ? null : definition.ExpandedEnemyLevels?.GetValueOrDefault(source.ModelId);
-        BattleCombatant actor = new(source, enemyLevels);
+        BattleCombatant actor = new(source, enemyLevels, definition.Tuning.UseExpandedEnemyTypes);
         actor.RecognizesAutoBerserk = definition.StatusTimingPolicy?.AutoBerserk is not null;
         if (definition.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
         {
             actor.InclusiveLowHitPointThreshold = true;
             actor.RefreshNativeHpStatusFlags();
         }
-        actor.ReceivedInvincibility = actor.IsPlayer && (NativeBattleStatusBits(actor) & InvincibilityStatus) != 0;
+        actor.ReceivedInvincibility = actor.IsPlayer && (NativeBattleStatusBits(actor) & ActiveInvincibilityMask) != 0;
         InitializeNativeAtb(actor);
         return actor;
     }
@@ -1359,7 +1359,7 @@ public sealed partial class BattleSession
                 throw new InvalidDataException("Saved turn Limit result has invalid character ownership or crisis level.");
             }
             actor.LimitTurnCrisis = saved.LimitTurnCrisis;
-            actor.ReceivedInvincibility = saved.ReceivedInvincibility || actor.IsPlayer && (NativeBattleStatusBits(actor) & InvincibilityStatus) != 0;
+            actor.ReceivedInvincibility = saved.ReceivedInvincibility || actor.IsPlayer && (NativeBattleStatusBits(actor) & ActiveInvincibilityMask) != 0;
             ValidateStocks(saved.MagicStocks, 32);
         }
         ValidateRestoredRoster(snapshot);

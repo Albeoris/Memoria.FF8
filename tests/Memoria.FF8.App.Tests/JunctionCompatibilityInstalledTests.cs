@@ -144,6 +144,34 @@ public sealed class JunctionCompatibilityInstalledTests
         {
             Assert.Equal(64u, host.GameplayPolicy.DrawPolicy?.StockPreservingPassiveMask);
         }
+        GameplayTuning tuning = host.GameplayPolicy.Apply(new GameplayTuning());
+        if (fixture.ActiveFeatures.Contains("rare-item-slots"))
+        {
+            Assert.Equal(new RareItemProbabilities { First = 34.375m, Second = 25.390625m, Third = 26.953125m, Fourth = 13.28125m }, tuning.RareItem);
+        }
+        if (fixture.ActiveFeatures.Contains("standard-scan"))
+        {
+            Assert.True(tuning.UseStandardScan);
+        }
+        if (fixture.ActiveFeatures.Contains("scan-affinity-pages"))
+        {
+            Assert.True(tuning.RevealScanAffinities);
+        }
+        if (fixture.ActiveFeatures.Contains("character-experience"))
+        {
+            Assert.True(tuning.UseSavedExperienceSetting);
+            Assert.Equal((128u, 256u), (tuning.ExperienceBoostPassiveMask, tuning.ExperienceBlockPassiveMask));
+            using GameAssets experienceAssets = new(gameDirectory!, resources: host.Resources);
+            NativeBattleExperienceDefinition experience = experienceAssets.ReadNativeBattleExperienceDefinition();
+            Assert.Equal((128u, 256u), (experience.CharacterAbilityFlags[65 - 58], experience.CharacterAbilityFlags[66 - 58]));
+            Assert.Equal(0x0F80u, experienceAssets.ReadNewGameCharacterVitals().Definitions.SuppressedLevelUpBonusFlags);
+        }
+        if (fixture.ActiveFeatures.Contains("mug-guardian-and-character"))
+        {
+            Assert.Equal(8, tuning.MugRateGuardianForce);
+            Assert.Equal(2, tuning.MugRateGuardianForceMultiplier);
+            Assert.Equal(9, tuning.GuaranteedMugCharacter);
+        }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);

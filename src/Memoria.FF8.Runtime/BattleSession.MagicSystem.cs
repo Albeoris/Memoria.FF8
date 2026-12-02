@@ -100,7 +100,7 @@ public sealed partial class BattleSession
         if (quote.Allowed && actor.IsPlayer && actor.Magic > 0 && definition.DrawPolicy?.RequireBattleMagicForSpell == true
             && definition.ActionDefinitions.FirstOrDefault(action => action.Ability == BattleAbility.Magic && action.Id == spellId) is { } spell && actor.Magic < spell.DrawResist)
         {
-            return quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement." };
+            return quote with { Available = 0, Allowed = false, Reason = "The caster's Magic is below this spell's requirement.", FailsMagicRequirement = true };
         }
         return quote;
     }

@@ -4,6 +4,24 @@ public sealed partial class BattleSession
 {
     private const uint NativeRegenMask = 0x10;
     private const uint NativeCurseMask = 0x200;
+    private bool UsesDoubleStatusAlias => definition.StatusTimingPolicy?.DoubleStatus is not null;
+
+    private uint ProjectDoubleStatus(uint statuses)
+    {
+        return UsesDoubleStatusAlias ? BattleDoubleStatusRule.Project(statuses) : statuses;
+    }
+
+    private bool BlocksAuthoredStatus(uint current, uint incoming, bool battle)
+    {
+        return definition.StatusTimingPolicy?.StatusProtection?.Blocks(current, incoming, battle) == true;
+    }
+
+    private bool BlocksAuthoredStatus(uint current, NativeStatusId incoming)
+    {
+        int bit = (int)incoming;
+        return BlocksAuthoredStatus(current, 1u << (bit < 16 ? bit : bit - 16), bit >= 16);
+    }
+
     private const int NativeRegenTimer = 4;
     private const int NativeCurseTimer = 9;
 
@@ -28,6 +46,11 @@ public sealed partial class BattleSession
         {
             actor.NativeStatus0 |= BattleCombatant.AutoBerserkMarker;
         }
+        if (definition.StatusTimingPolicy?.DoubleStatus?.AppliesAutomatically(actor) == true)
+        {
+            actor.NativeStatus1 |= BattleDoubleStatusRule.Alias;
+            actor.NativeStatusTimers[11] = -1111;
+        }
     }
 
     private void ApplyActionFatigue(BattleCombatant actor, BattleActionPresentation command, BattleNativeAction action, bool physical)
@@ -38,14 +61,19 @@ public sealed partial class BattleSession
         {
             return;
         }
-        bool assigned = rule.AssignedGuardianForce is int gf && actor.MagicRecordId is int row
-            && magicVitals is not null && (magicVitals.Records[row].Junction.GuardianForces & (1 << gf)) != 0;
+        bool assigned = rule.AssignedGuardianForce is int gf && GuardianForceIsAssignedToActor(actor, gf);
         int scale = assigned ? rule.AssignedGuardianForceDurationScale!.Value : rule.DurationScale;
         byte speed = (definition.NativeStatusRules?.BattleSpeed ?? definition.NativeBattleSpeed)
             ?? throw new NotSupportedException("Fatigue requires the saved battle speed.");
         actor.NativeStatus1 |= NativeCurseMask;
         actor.NativeStatusTimers[NativeCurseTimer] = checked((short)(2 * (speed + 4) * scale));
         RefreshNativePresentationStatus(actor);
+    }
+
+    private bool GuardianForceIsAssignedToActor(BattleCombatant actor, int guardianForce)
+    {
+        return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < NativeBattleSlots.AllyCount && actor.MagicRecordId is int row && magicVitals is not null &&
+            (magicVitals.Records[row].Junction.GuardianForces & (1 << guardianForce)) != 0;
     }
 
     private uint ProtectTimedBattleStatuses(BattleCombatant actor, ushort savedMask, uint mask, bool preservePermanent)

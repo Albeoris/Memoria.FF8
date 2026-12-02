@@ -36,13 +36,13 @@ public sealed record BattleEnemyNativeStats(ImmutableArray<byte> HpCoefficients,
         return new(originalDat.AsSpan(information + 24, 4).ToArray().ToImmutableArray(), originalDat.AsSpan(information + 28, 24).ToArray().ToImmutableArray(), elements.MoveToImmutable());
     }
 
-    public BattleEnemyNativeProjection Project(int level)
+    public BattleEnemyNativeProjection Project(int level, byte? hpLinearCoefficient = null)
     {
         if (level is < 0 or > GameplayLevelRules.HighestLevel || HpCoefficients.IsDefault || HpCoefficients.Length != 4 || StatCoefficients.IsDefault || StatCoefficients.Length != 24 || ElementDefenses.IsDefault || ElementDefenses.Length != 8)
         {
             throw new InvalidDataException("Native enemy projection requires its complete original coefficients and a supported level.");
         }
-        int maximumHp = level * (HpCoefficients[0] + 100 * HpCoefficients[2]) + 10 * (HpCoefficients[1] + 100 * HpCoefficients[3]) + level * level * HpCoefficients[0] / 20;
+        int maximumHp = level * (HpCoefficients[0] + 100 * (hpLinearCoefficient ?? HpCoefficients[2])) + 10 * (HpCoefficients[1] + 100 * HpCoefficients[3]) + level * level * HpCoefficients[0] / 20;
         int[] stats = new int[6];
         int[] baseStatistics = new int[6];
         for (int stat = 0; stat < stats.Length; stat++)

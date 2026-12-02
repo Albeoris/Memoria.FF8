@@ -133,13 +133,13 @@ public sealed partial class BattleSession
 
     private uint EncounterMulticastStatusBits(BattleCombatant actor)
     {
-        uint statuses = NativeBattleStatusBits(actor);
+        uint statuses = ProjectDoubleStatus(NativeBattleStatusBits(actor));
         if (definition.EncounterMod is { } mod && mod.Templates.TryGetValue(EncounterRoleOf(actor.Id), out EncounterCompiledTemplate? template) && ResolveEncounterRole(template.InheritFrom) is string sourceId)
         {
             BattleCombatant source = GetActor(sourceId);
             if (source.IsActive && source.IsAlive)
             {
-                statuses |= NativeBattleStatusBits(source) & 0x60000;
+                statuses |= ProjectDoubleStatus(NativeBattleStatusBits(source)) & 0x60000;
             }
         }
         return statuses;

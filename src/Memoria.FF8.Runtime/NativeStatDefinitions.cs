@@ -53,6 +53,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
     public bool RequireFieldMagicForSpell { get; init; }
     [JsonIgnore]
     public bool InclusiveLowHitPointThreshold { get; init; }
+    [JsonIgnore]
+    public bool HideCurseInJunctionDefense { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public uint SuppressedLevelUpBonusFlags { get; init; }
 
     public int ProjectJunctionQuantity(int quantity)
     {
@@ -79,6 +83,10 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
 
     public void Validate()
     {
+        if ((SuppressedLevelUpBonusFlags & ~BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) != 0)
+        {
+            throw new InvalidDataException("Level-up bonus suppression requires supported character ability flags.");
+        }
         if (JunctionFullStockAt is < 1 or > 100)
         {
             throw new InvalidDataException("A junction full-stock threshold must be between 1 and 100.");
@@ -149,7 +157,7 @@ public sealed record NativeStatDefinitions([property: JsonRequired] ImmutableArr
         int level = Level(character.Experience, curve, maximumLevel);
         byte spell = character.Junction.MagicJunctions[0];
         int quantity = spell == 0 ? 0 : character.MagicInventory.FirstOrDefault(stock => stock.SpellId == spell)?.Count ?? 0;
-        return CharacterMaximum(character.CharacterId, level, character.Growth.Effective(levelBasedStatBonuses, level, character.Junction.Abilities).HitPointBonus, spell, quantity, character.Junction.Abilities);
+        return CharacterMaximum(character.CharacterId, level, character.Growth.Effective(levelBasedStatBonuses, level, character.Junction.Abilities, SuppressedLevelUpBonusFlags).HitPointBonus, spell, quantity, character.Junction.Abilities);
     }
 
     public ushort CharacterMaximum(int characterId, int level, ushort hitPointBonus, byte spell, int quantity, uint abilities)

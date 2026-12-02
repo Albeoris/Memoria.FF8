@@ -301,17 +301,42 @@ public sealed class NativeBattleContactFlagTests
     {
         NativeBattleWeaponDamageRules rules = new(null, null, [new(new(0, 3), 251, 8, 9), new(new(0, 6), 251, 8, 12)]);
         BattleSession session = WeaponContactSession(character, weaponId, 0, rules);
-        BattleSnapshot snapshot = session.Capture();
-        BattleCombatantDefinition original = snapshot.Definition.Combatants[0];
-        BattleDefinition definition = snapshot.Definition with
+        BattleDefinition initial = session.Capture().Definition;
+        BattleCombatantDefinition original = initial.Combatants[0];
+        BattleNativePlayerStatRules statRules = original.NativePlayerStatRules! with { CharacterRecord = original.NativePlayerStatRules!.CharacterRecord.SetItem(33, rawPower) };
+        int hp = statRules.Project([], original.NativeGrowth!).MaximumHp;
+        BattleDefinition definition = initial with
         {
-            Combatants = [original with { NativeAttack = Action(10, 0) with { Power = rawPower }, NativePlayerStatRules = original.NativePlayerStatRules! with { CharacterRecord = original.NativePlayerStatRules!.CharacterRecord.SetItem(33, rawPower) } }, snapshot.Definition.Combatants[1]]
+            Combatants = [original with { NativeAttack = Action(10, 0) with { Power = rawPower }, NativePlayerStatRules = statRules, MaximumHp = hp, CurrentHp = hp, NativeStatusResistances = statRules.ProjectStatusResistances([]).ToArray() }, initial.Combatants[1]]
         };
-        BattleSession restored = BattleSession.Restore(snapshot with { Definition = definition, NativeActionScratch = snapshot.NativeActionScratch! with { Action = 1, FinisherPendingE03 = false } });
+        BattleSnapshot snapshot = new BattleSession(definition, BattleAtbMode.Normal).Capture();
+        BattleSession restored = BattleSession.Restore(snapshot with { NativeActionScratch = snapshot.NativeActionScratch! with { Action = 1, FinisherPendingE03 = false } });
         BattleCombatant actor = restored.Combatants[0];
         NativeBattleTriggerReceipt receipt = new(new BattlePartyActorModel(new(actor.Id)), 1, contacts, 20, 32);
         var (prepared, timing) = ((BattleNativeAction, short))typeof(BattleSession).GetMethod("PrepareNativeTriggerHit", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [actor, restored.Combatants[1], (byte)1, receipt])!;
         Assert.Equal((command, expected, (short)20), (prepared.Command, prepared.Power, timing));
+    }
+
+    [Theory]
+    [InlineData(true, true, 0, 10, 588)]
+    [InlineData(false, true, 0, 10, 241)]
+    [InlineData(true, false, 0, 10, 241)]
+    [InlineData(true, true, 3, 10, 241)]
+    [InlineData(true, true, 0, 0, 0)]
+    public void AssignedGuardianCurePowerChangesTheFormulaOperand(bool enabled, bool assigned, int actorSlot, int power, int healing)
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        vitals.Records[0] = vitals.Records[0] with { Junction = vitals.Records[0].Junction with { GuardianForces = assigned ? (ushort)0x80 : (ushort)0 } };
+        BattleSession session = new(new BattleDefinition
+        {
+            NativeDamageStages = enabled ? new(null, null, null, null) { GuardianCurePower = [new(7, 10)] } : null,
+            MagicVitals = vitals,
+            Combatants = [new() { Id = "actor", Name = "Actor", IsPlayer = true, MagicRecordId = 0, Magic = 36 }, new() { Id = "target", Name = "Target" }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        caster.BindRosterSlot(BattleRosterSlot.Ally(actorSlot));
+        int actual = (int)typeof(BattleSession).GetMethod("CalculateNativeCure", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [caster, power, 128])!;
+        Assert.Equal(healing, actual);
     }
 
     private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401)
@@ -322,7 +347,7 @@ public sealed class NativeBattleContactFlagTests
             NativeWeaponDamage = rules,
             Combatants =
             [
-                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Luck = 0, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, WeaponId = weapon, NativePlayerStatRules = Rules(0) with { CharacterId = character } },
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Luck = 0, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, WeaponId = weapon, NativePlayerStatRules = Rules(0) with { CharacterId = character }, NativeGrowth = new(0, [.. new byte[6]]) },
                 new() { Id = "target", Name = "Target", MaximumHp = Math.Max(800, targetHp), CurrentHp = targetHp, NativeStatus0 = targetStatus, NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() }
             ]
         }, BattleAtbMode.Normal);

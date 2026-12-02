@@ -24,7 +24,7 @@ public sealed record BattleNativePlayerStatRules(int CharacterId, int Level, Imm
     {
         Validate();
         growth.Validate();
-        growth = growth.Effective(LevelBasedStatBonuses, Level, Abilities);
+        growth = growth.Effective(LevelBasedStatBonuses, Level, Abilities, SavedDefinitions.SuppressedLevelUpBonusFlags);
         int Quantity(int spell) => JunctionQuantity(stocks, spell);
         int Percentage(int selector)
         {

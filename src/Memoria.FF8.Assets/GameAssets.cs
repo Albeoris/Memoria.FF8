@@ -87,10 +87,17 @@ public sealed partial class GameAssets : IDisposable
     }
     public static ResourceKey JunctionFullStockKey { get; } = new("gameplay/junction-full-stock");
     public static ResourceKey FieldMagicRequirementKey { get; } = new("gameplay/field-magic-requirement");
-    public static ResourceKey InclusiveLowHitPointThresholdKey { get; } = new("gameplay/inclusive-low-hp-threshold");
+    public static ResourceKey StatusDisplayPolicyKey { get; } = new("gameplay/status-display-policy");
+    public static ResourceKey LevelUpBonusSuppressionKey { get; } = new("gameplay/level-up-bonus-suppression");
 
     public NativeStatDefinitions SelectStatPolicies(NativeStatDefinitions definitions)
     {
+        byte statusDisplay = resources.ReadOptionalEncoded(StatusDisplayPolicyKey) switch
+        {
+            null => 0,
+            [<= 3] and var bytes => bytes[0],
+            _ => throw new InvalidDataException("The selected status display policy is invalid.")
+        };
         return definitions with
         {
             JunctionFullStockAt = ReadJunctionFullStockThreshold(),
@@ -100,11 +107,13 @@ public sealed partial class GameAssets : IDisposable
                 [1] => true,
                 _ => throw new InvalidDataException("The selected field Magic requirement is invalid.")
             },
-            InclusiveLowHitPointThreshold = resources.ReadOptionalEncoded(InclusiveLowHitPointThresholdKey) switch
+            InclusiveLowHitPointThreshold = (statusDisplay & 1) != 0,
+            HideCurseInJunctionDefense = (statusDisplay & 2) != 0,
+            SuppressedLevelUpBonusFlags = resources.ReadOptionalEncoded(LevelUpBonusSuppressionKey) switch
             {
-                null => false,
-                [1] => true,
-                _ => throw new InvalidDataException("The selected low HP threshold policy is invalid.")
+                null => 0u,
+                [<= 31] and var bytes => (uint)bytes[0] << 7,
+                _ => throw new InvalidDataException("The selected level-up ability bonus policy is invalid.")
             }
         };
     }

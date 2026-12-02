@@ -85,6 +85,108 @@ public sealed record BattleAutoBerserkRule([property: JsonRequired] uint Passive
     }
 }
 
+public sealed record BattleDoubleStatusRule(uint AutoPassiveMask = 0)
+{
+    internal const uint Alias = 0x800;
+    internal const uint Original = 0x20000;
+
+    public void Validate()
+    {
+        if (AutoPassiveMask != 0 && (!System.Numerics.BitOperations.IsPow2(AutoPassiveMask) || AutoPassiveMask > 0x800000u))
+        {
+            throw new InvalidDataException("Auto-Double requires one native equipped passive flag.");
+        }
+    }
+
+    internal bool AppliesAutomatically(BattleCombatant actor)
+    {
+        return actor.IsPlayer && ((actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0) & AutoPassiveMask) != 0;
+    }
+
+    internal static uint Project(uint statuses)
+    {
+        return (statuses & ~(Alias | Original)) | ((statuses & Alias) == 0 ? 0u : Original);
+    }
+}
+
+public sealed record BattleStatusProtectionRule([property: JsonRequired] uint OwnerBattleStatusMask, [property: JsonRequired] ushort SavedStatusMask, [property: JsonRequired] uint BattleStatusMask)
+{
+    public void Validate()
+    {
+        if (OwnerBattleStatusMask == 0 || (OwnerBattleStatusMask & ~0x08020000u) != 0 || (SavedStatusMask & ~0x7F) != 0
+            || (BattleStatusMask & ~0x0101D60Du) != 0 || SavedStatusMask == 0 && BattleStatusMask == 0)
+        {
+            throw new InvalidDataException("Status protection requires supported owner statuses and original negative status bits.");
+        }
+    }
+
+    internal bool Blocks(uint current, uint incoming, bool battle)
+    {
+        return (current & OwnerBattleStatusMask) != 0 && (incoming & (battle ? BattleStatusMask : SavedStatusMask)) != 0;
+    }
+}
+
+public sealed record BattleRegenAmountRule([property: JsonRequired] int GuardianForce, [property: JsonRequired] int Divisor)
+{
+    public void Validate()
+    {
+        if (GuardianForce is < 0 or > 15 || Divisor is < 1 or > 100)
+        {
+            throw new InvalidDataException("A Regen potency rule requires a supported Guardian Force and HP divisor.");
+        }
+    }
+
+    internal int Calculate(BattleCombatant recipient)
+    {
+        bool assigned = recipient.IsPlayer && recipient.NativeActorIndex < NativeBattleSlots.AllyCount && recipient.EquipmentIds.Contains(GuardianForce);
+        return recipient.MaximumHp / (assigned ? Divisor : 20);
+    }
+}
+
+public sealed record BattlePoisonMitigationRule([property: JsonRequired] int Divisor)
+{
+    public void Validate()
+    {
+        if (Divisor is < 1 or > 16)
+        {
+            throw new InvalidDataException("Enemy poison mitigation requires a supported integer divisor.");
+        }
+    }
+
+    internal int Apply(BattleCombatant recipient, int damage)
+    {
+        return !recipient.IsPlayer && (recipient.NativeCombatantFlags & 0x10000) != 0 ? damage / Divisor : damage;
+    }
+}
+
+public sealed record BattleEnemyCounterStatusRule([property: JsonRequired] uint BlockedBattleStatuses)
+{
+    public void Validate()
+    {
+        if ((BlockedBattleStatuses & ~0x10009u) != 0)
+        {
+            throw new InvalidDataException("Enemy counter rules can select Sleep, Stop and Eject as blocking statuses.");
+        }
+    }
+}
+
+public sealed record BattleEnemyFormationHpRule([property: JsonRequired] byte OriginalFirstModel, [property: JsonRequired] int SpecialEncounter,
+    [property: JsonRequired] byte SpecialCoefficient, [property: JsonRequired] byte OtherCoefficient)
+{
+    public void Validate()
+    {
+        if (OriginalFirstModel < 16 || SpecialEncounter is < 0 or >= 1024)
+        {
+            throw new InvalidDataException("Enemy formation HP rules require an original enemy model byte and formation ID.");
+        }
+    }
+
+    internal byte SelectCoefficient(int encounter)
+    {
+        return encounter == SpecialEncounter ? SpecialCoefficient : OtherCoefficient;
+    }
+}
+
 public sealed record BattleAtbTimingRule([property: JsonRequired] int GaugeSpeedBias, [property: JsonRequired] int ParticipantSpeedBias)
 {
     public void Validate()
@@ -182,11 +284,20 @@ public sealed record BattleInitialAtbRule([property: JsonRequired] int GuardianF
 public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null, BattleAutoRegenRule? AutoRegen = null, bool PreserveCurseWhenIncapacitated = false,
     BattleAtbTimingRule? Atb = null, BattleStatusDurationRule? StatusDuration = null, BattleSummonTimingRule? Summon = null, BattleWaitTimingRule? Wait = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleAutoStatusRule> AutoStatuses = default, BattleInitialAtbRule? InitialAtb = null,
-    BattleAutoBerserkRule? AutoBerserk = null, bool InclusiveLowHitPointThreshold = false)
+    BattleAutoBerserkRule? AutoBerserk = null, bool InclusiveLowHitPointThreshold = false, bool HideCurseInJunctionDefense = false, BattleDoubleStatusRule? DoubleStatus = null, BattleStatusProtectionRule? StatusProtection = null, uint SuppressedLevelUpBonusFlags = 0, BattleRegenAmountRule? RegenAmount = null, BattlePoisonMitigationRule? PoisonMitigation = null, BattleEnemyCounterStatusRule? EnemyCounterStatus = null, int? ReturnDamageDivisor = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleEnemyFormationHpRule> EnemyFormationHp = default)
 {
+    public byte? SelectEnemyFormationHpCoefficient(int encounter, int originalFirstModel)
+    {
+        if (EnemyFormationHp.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+        return EnemyFormationHp.FirstOrDefault(rule => rule.OriginalFirstModel == originalFirstModel)?.SelectCoefficient(encounter);
+    }
+
     public void Validate()
     {
-        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty && InitialAtb is null && AutoBerserk is null && !InclusiveLowHitPointThreshold)
+        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty && InitialAtb is null && AutoBerserk is null && !InclusiveLowHitPointThreshold && !HideCurseInJunctionDefense && DoubleStatus is null && StatusProtection is null && SuppressedLevelUpBonusFlags == 0 && RegenAmount is null && PoisonMitigation is null && EnemyCounterStatus is null && ReturnDamageDivisor is null && EnemyFormationHp.IsDefaultOrEmpty)
         {
             throw new InvalidDataException("A battle status timing policy requires at least one rule.");
         }
@@ -197,6 +308,30 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
         Summon?.Validate();
         InitialAtb?.Validate();
         AutoBerserk?.Validate();
+        DoubleStatus?.Validate();
+        StatusProtection?.Validate();
+        RegenAmount?.Validate();
+        PoisonMitigation?.Validate();
+        EnemyCounterStatus?.Validate();
+        if (ReturnDamageDivisor is < 1 or > 16)
+        {
+            throw new InvalidDataException("Return Damage requires a supported retained damage divisor.");
+        }
+        if ((SuppressedLevelUpBonusFlags & ~BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) != 0)
+        {
+            throw new InvalidDataException("Level-up bonus suppression requires supported character ability flags.");
+        }
+        if (!EnemyFormationHp.IsDefaultOrEmpty)
+        {
+            if (EnemyFormationHp.Length > 32 || EnemyFormationHp.Any(rule => rule is null) || EnemyFormationHp.Select(rule => rule.OriginalFirstModel).Distinct().Count() != EnemyFormationHp.Length)
+            {
+                throw new InvalidDataException("Enemy HP formation rules require distinct original first enemy model bytes.");
+            }
+            foreach (BattleEnemyFormationHpRule rule in EnemyFormationHp)
+            {
+                rule.Validate();
+            }
+        }
         if (!AutoStatuses.IsDefault)
         {
             if (AutoStatuses.Length > 24 || AutoStatuses.Any(rule => rule is null) || AutoStatuses.Select(rule => rule.PassiveMask).Distinct().Count() != AutoStatuses.Length)

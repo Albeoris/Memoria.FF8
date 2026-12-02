@@ -123,6 +123,8 @@ public sealed partial class BattlePresentationProcess
                     NativeBattleScanResultServices resultServices = new(nativeActionPackets.ModelAliases, ReadNativeScanDescriptor208, id => current.Effect.Binding.ScanTextResources!.ReadEncodedMiscText(id) ?? throw new NotSupportedException("Native Scan requires its actual reached miscellaneous text template."), actor => ReadNativeScanEnemyInformation(actor)[0xF7], ReadNativeScanExtra71)
                     {
                         ReadLevel = ReadNativeScanLevel,
+                        RevealAffinities = this.resources.RevealScanAffinities,
+                        UseExpandedEnemyTypes = this.resources.UseExpandedEnemyTypes,
                         ReserveByteRange = length =>
                         {
                             (allocationMemory, uint resource) = NativeBattlePresentationTaskStorage.ReserveByteRange(allocationMemory, current.Effect, nativeActionPackets.Roster, length);

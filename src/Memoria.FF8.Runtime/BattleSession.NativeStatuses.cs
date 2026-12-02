@@ -42,7 +42,7 @@ public sealed partial class BattleSession
             {
                 return;
             }
-            if (mask == InvincibilityStatus && value == 1 && actor.IsPlayer && (actor.NativeStatus1 & mask) == 0)
+            if (mask == ActiveInvincibilityMask && value == 1 && actor.IsPlayer && (actor.NativeStatus1 & mask) == 0)
             {
                 if (HasUsedInvincibility(actor))
                 {

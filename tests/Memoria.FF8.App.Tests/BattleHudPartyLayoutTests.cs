@@ -212,6 +212,44 @@ public sealed class BattleHudPartyLayoutTests
         }
     }
 
+    [Theory]
+    [InlineData(0, true, false)]
+    [InlineData(19, false, true)]
+    [InlineData(19, true, true)]
+    [InlineData(20, false, false)]
+    public void MagicRequirementKeepsThePhysicalStockVisibleAndMuted(int magic, bool unlimited, bool locked)
+    {
+        BattleActionDefinition spell = Spell(1) with { DrawResist = 20 };
+        BattleSession session = new(new BattleDefinition
+        {
+            DrawPolicy = new() { RequireBattleMagicForSpell = true },
+            Tuning = new() { UnlimitedMagic = unlimited },
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, Magic = magic, InitialAtb = BattleSession.AtbMaximum,
+                    Abilities = [BattleAbility.Magic], MagicStocks = [new(1, 23)] },
+                new() { Id = "enemy", Name = "Enemy" }
+            ],
+            ActionDefinitions = [spell]
+        }, BattleAtbMode.TurnBased);
+        BattleHudController hud = new(session, (_, _) => { }, () => { }, () => { }, readPresentationUi: BattleHudTestPresentation.Visible);
+        hud.Choose(0);
+        Assert.True(hud.ShowingMagicList);
+        Assert.Equal(spell, Assert.Single(hud.ActionChoices));
+        Assert.Equal(locked, session.QuoteMagic("party", spell.Id).FailsMagicRequirement);
+        Assert.Equal(!locked, session.QuoteMagic("party", spell.Id).Allowed);
+
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        BattleUiTests.TestCanvas canvas = new();
+        UiTheme theme = new();
+        view.Draw(canvas, theme);
+        var name = Assert.Single(canvas.TextDraws, draw => draw.Text == spell.Name);
+        var quantity = Assert.Single(canvas.TextDraws, draw => draw.Text == hud.ChoiceValue(spell) && draw.Bounds.Y == name.Bounds.Y);
+        Assert.Equal(!locked && unlimited ? "\u221e" : "23", quantity.Text);
+        Assert.Equal(locked ? theme.Muted : theme.Foreground, quantity.Color);
+    }
+
     [Fact]
     public void MagicOverlayKeepsPointerOwnershipOverTheParty()
     {

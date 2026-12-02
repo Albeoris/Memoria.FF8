@@ -27,6 +27,8 @@ public sealed record NativeBattleScanResultServices(NativeBattleModelAliases Ali
 {
     public Func<int, uint>? ReserveByteRange { get; init; }
     public Func<BattleModelOwner, int>? ReadLevel { get; init; }
+    public bool RevealAffinities { get; init; }
+    public bool UseExpandedEnemyTypes { get; init; }
 }
 
 public static class NativeBattleScanResults
@@ -82,7 +84,9 @@ public static class NativeBattleScanResults
         if (actor.Side == BattleSide.Enemies)
         {
             byte flags = services.ReadEnemyInfoFlags(actor);
-            if ((flags & 3) != 0)
+            bool originalCategory = (flags & 3) != 0;
+            int? label = services.UseExpandedEnemyTypes ? NativeEnemyTypeProjection.ScanLabel(flags, originalCategory) : null;
+            if (originalCategory || label.HasValue)
             {
                 List<ImmutableArray<byte>> slots = [];
                 if ((flags & 1) != 0)
@@ -93,7 +97,7 @@ public static class NativeBattleScanResults
                 {
                     slots.Add(services.ReadMiscText(0x63));
                 }
-                slots.Add(services.ReadMiscText(0x24));
+                slots.Add(services.ReadMiscText(label ?? 0x24));
                 while (slots.Count < 4)
                 {
                     slots.Add(ReadString(emptyAddress));
@@ -102,7 +106,7 @@ public static class NativeBattleScanResults
                 StorePage();
             }
         }
-        if (!hidden)
+        if (!hidden || services.RevealAffinities)
         {
             for (int group = 0; group < 5; group++)
             {

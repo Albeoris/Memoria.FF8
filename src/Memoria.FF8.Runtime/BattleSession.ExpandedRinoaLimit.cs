@@ -164,6 +164,6 @@ public sealed partial class BattleSession
     private bool BlocksAngelWingStatus(BattleCombatant target, uint incoming, bool battle)
     {
         return definition.AngelWingPolicy is { } policy && HasNativeAngelWing(target) &&
-            (incoming & (battle ? policy.BlockedBattleStatusMask : policy.BlockedSavedStatusMask)) != 0;
+            ((battle ? ProjectDoubleStatus(incoming) : incoming) & (battle ? policy.BlockedBattleStatusMask : policy.BlockedSavedStatusMask)) != 0;
     }
 }

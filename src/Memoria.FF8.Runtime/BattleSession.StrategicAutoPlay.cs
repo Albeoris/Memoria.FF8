@@ -823,7 +823,7 @@ public sealed partial class BattleSession
         {
             score += Math.Min(missingHp, recovery.ExpectedDamage) * (urgentOnly ? 1.5 : 0.8);
         }
-        if (BattleSession.IsInvincibilityItem(action))
+        if (TreatsAsInvincibilityItem(action))
         {
             return !urgentOnly && injured && CanUseInvincibilityItem(actor, action, target) ? target.MaximumHp * 0.45 : 0;
         }
@@ -926,7 +926,7 @@ public sealed partial class BattleSession
             }
             int damage = native.AttackType switch
             {
-                3 => NativeBattleDamage.Cure(actor.Magic, native.Power, 128),
+                3 => CalculateNativeCure(actor, native.Power, 128),
                 4 => 50 * native.Power,
                 5 or 6 => CalculateNativeMagicDamage(actor.Magic, NativeMagicDamageSpirit(target, saved, statuses), ResolveWeaponMagicPower(actor, native).Power, 128, false),
                 21 or 32 => target.MaximumHp * native.Power / 16,
@@ -985,7 +985,7 @@ public sealed partial class BattleSession
                 NativeStatusId.Poison or NativeStatusId.Blind or NativeStatusId.Silence or NativeStatusId.Sleep or NativeStatusId.Slow or NativeStatusId.Doom => 0.25,
                 _ => 0
             };
-            if (value > 0)
+            if (value > 0 && !BlocksAuthoredStatus(statuses, status))
             {
                 int index = (int)status < 16 ? (int)status : (int)status - 8;
                 if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.StatusAttack, null))

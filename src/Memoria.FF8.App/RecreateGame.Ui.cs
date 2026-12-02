@@ -238,6 +238,13 @@ internal sealed partial class RecreateGame
         data.SupportedActions.UnionWith(["config:Shared magic stock", "config:Infinite magic", "attack-mode"]);
         data.Settings["Invincibility once per battle"] = ReadCurrentUiPreferences().InvincibilityOncePerBattle ? "On" : "Off";
         data.SupportedActions.Add("config:Invincibility once per battle");
+        if (session.State.Scene != SceneKind.Title && session.InputConfiguration is { } experienceInput &&
+            resourceHost?.GameplayPolicy.Apply(session.State.GameplayPreferences.Tuning).UseSavedExperienceSetting == true)
+        {
+            data.Settings["Experience gains"] = experienceInput.ExperienceDisabled ? "Off" : "On";
+            data.ExperienceGainsPreferenceLocked = ActiveBattle is not null || session.HasActiveBattle || session.State.PendingBattleEncounter is not null;
+            data.SupportedActions.Add("config:Experience gains");
+        }
         data.Settings["Limit once per turn"] = ReadCurrentUiPreferences().LimitOncePerTurn ? "On" : "Off";
         data.SupportedActions.Add("config:Limit once per turn");
         data.Settings["Selphie card Slots"] = ReadCurrentUiPreferences().SelphieCardSlots ? "On" : "Off";
@@ -411,6 +418,18 @@ internal sealed partial class RecreateGame
             newGamePlusPreferences = ResolveNewGamePlusPreferences(newGamePlusDraft.Settings);
             newGamePlusDraft.ConvertMagic(newGamePlusPreferences);
             gameMenus!.InvalidateLiveData();
+            return;
+        }
+        if (action is { Kind: "config", SubjectId: "Experience gains" })
+        {
+            if (action.Value is not ("On" or "Off") || session.State.Scene == SceneKind.Title || ActiveBattle is not null || session.HasActiveBattle ||
+                session.State.PendingBattleEncounter is not null || session.InputConfiguration is not { } experienceInput ||
+                resourceHost?.GameplayPolicy.Apply(session.State.GameplayPreferences.Tuning).UseSavedExperienceSetting != true)
+            {
+                throw new InvalidOperationException("Experience gains require an active saved rule between battles.");
+            }
+            session.SetInputConfiguration(experienceInput.WithExperienceDisabled(action.Value == "Off"));
+            gameMenus?.InvalidateLiveData();
             return;
         }
         if (ApplyChocoboWorldMenuAction(action))

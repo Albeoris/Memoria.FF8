@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Memoria.FF8.Assets;
@@ -13,7 +14,7 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty);
     private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
@@ -145,8 +146,12 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             _ = assets.ReadNativeShopDefinitions();
             _ = assets.ReadNativeWeaponShopDefinitions();
             _ = assets.ReadNativeChocoboWorldTransferTable();
-            _ = assets.ReadNativeRefinementDefinitions();
+            NativeRefinementDefinitions refinements = assets.ReadNativeRefinementDefinitions();
             LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
+            if (fixture.CheckCardRefinement)
+            {
+                AssertSelectedCardRefinement(assets, refinements, menu, temporary);
+            }
             Assert.Equal(6, menu.MagicSortChoices().Count);
             Assert.Equal(Hash(host.Resources.Read(new("main/init.out"))), assets.ReadNewGameCharacterVitals().InitOutSha256);
             using BattleAssets battle = new(gameDirectory!, host.Resources);
@@ -158,7 +163,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             if (fixture.Companion is { } expected)
             {
                 Assert.Equal(expected.PrimaryDamageLimit, battle.NativePrimaryDamageLimit);
-                Assert.Equal(expected.DamageStages, battle.NativeDamageStages);
+                Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(expected.DamageStages), JsonSerializer.SerializeToElement(battle.NativeDamageStages)));
                 if (expected.ActionFormula is { } formula)
                 {
                     BattleNativeAction selectedAction = Assert.Single(battle.NativeActions, action => action.Command == formula.Command && action.ActionId == formula.Id);
@@ -168,9 +173,21 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             }
             using WorldAssets world = new(gameDirectory!, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("world/wmsetus.obj"))), world.AllocationProgramSha256);
+            if (fixture.WorldTerrainUvSegment is int segment)
+            {
+                AssertOriginalWorldTerrainCoordinates(host.Resources, world, segment);
+            }
             if (fixture.ReplayStoryBattle)
             {
                 ExpandedHostedEffect301Tests.AssertStoryInitialization(gameDirectory!, host.Resources, repeat: true);
+            }
+            if (fixture.FireCavernEntrance is not null)
+            {
+                AssertSelectedFireCavernEntrance(assets, baseGame, Path.GetFullPath(fixture.FireCavernEntrance, fixtureDirectory));
+            }
+            if (fixture.DormitoryBeforeParty is not null)
+            {
+                AssertSelectedGardenPartyReward(assets, Path.GetFullPath(fixture.DormitoryBeforeParty, fixtureDirectory), temporary);
             }
             if (fixture.Gameplay is { } gameplay)
             {
@@ -223,6 +240,88 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         Assert.Equal(new NativeBattleWeaponMagicPowerRule(new(2, 13), 6, Element: 8), Assert.Single(rules.MagicBasePower!, rule => rule.Equipped == new NativeBattleWeaponSelector(2, 13)));
         Assert.Equal(new NativeBattleWeaponMagicPowerRule(new(5, 27), 18, Command: 4, MinimumPower: 10, StatusChance: 254), Assert.Single(rules.MagicBasePower!, rule => rule.Equipped == new NativeBattleWeaponSelector(5, 27)));
         Assert.Equal(new byte[] { 9, 10, 11, 12 }, rules.TriggerPower!.Select(rule => rule.ResultPower));
+    }
+
+    private static void AssertSelectedCardRefinement(GameAssets assets, NativeRefinementDefinitions definitions, LiveMenuCatalog names, string temporary)
+    {
+        const int quistis = 103;
+        const int cardMod = 115;
+        Assert.Equal("Quistis", names.CardName(quistis));
+        int index = definitions.FindRecipeIndex(cardMod, quistis);
+        Assert.True(index >= 0);
+        NativeRefinementRecipe recipe = definitions.Recipe(cardMod, index);
+        Assert.Equal("Doc's Code", names.ItemName(recipe.Output)?.Replace('’', '\''));
+        Assert.Equal((1, 1), ((int)recipe.IngredientCount, (int)recipe.OutputCount));
+
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        vitals.GuardianForces[0] = vitals.GuardianForces[0] with { Flags = 1, LearnedBank = new(0, 1UL << (cardMod - 64)) };
+        NativeCardInventory cards = NativeCardInventory.CreateNewGame().Acquire(quistis, out int result);
+        Assert.Equal(0, result);
+        GameSession session = new(new GameState
+        {
+            Scene = SceneKind.Field, FieldId = 114, CharacterVitals = vitals, Economy = assets.ReadNewGameEconomy(), CardInventory = cards,
+            LimitProgress = assets.ReadNewGameLimitProgress(), ShotAvailability = assets.ReadNewGameShotAvailability(), SalaryPresentation = NativeSalaryPresentation.FromColdProcess(), WorldControls = NativeWorldControlState.CreateNewGame()
+        });
+        FieldAssets field = assets.LoadField(114);
+        EventEngine engine = CreateMenuEngine(session);
+        MenuController menu = new(() =>
+        {
+            MenuData data = LiveMenuData.Build(session.State, catalog: names);
+            NativeRefinementMenuProjection.Augment(data, session.State, definitions, names);
+            return data;
+        }, action => Assert.True(engine.Apply(NativeRefinementMenuProjection.PlayerAction(action)).Accepted));
+        int before = ItemStock(session);
+        menu.Open("ability-refine");
+        menu.Execute(new MenuAction("select-recipe", $"native-refine-{cardMod}-{index}"));
+        MenuAction refine = Assert.Single(menu.Entries, entry => entry is { Id: "1", Enabled: true }).Action!;
+        menu.Execute(refine);
+        Assert.Equal(0, session.CardInventory!.AvailableCount(quistis));
+        Assert.Equal(before + 1, ItemStock(session));
+
+        string save = Path.Combine(temporary, "card-refinement.json");
+        session.Save(save);
+        GameSession restored = new(GameSession.Load(save));
+        EventEngine afterRestore = CreateMenuEngine(restored);
+        Assert.Equal(0, definitions.MaximumBatches(restored.CharacterVitals!, restored.Economy!, restored.CardInventory, cardMod, index, 0));
+        Assert.Throws<InvalidOperationException>(() => afterRestore.Apply(NativeRefinementMenuProjection.PlayerAction(refine)));
+        Assert.Equal(0, restored.CardInventory!.AvailableCount(quistis));
+        Assert.Equal(before + 1, ItemStock(restored));
+
+        int ItemStock(GameSession owner) => owner.Economy!.Items.SingleOrDefault(stock => stock.ItemId == recipe.Output)?.Count ?? 0;
+
+        EventEngine CreateMenuEngine(GameSession owner)
+        {
+            EventEngine events = new(owner) { ResolveNativeRefinementDefinitions = () => definitions };
+            events.LoadField(field.Id, field.Jsm, field.Messages);
+            return events;
+        }
+    }
+
+    private void AssertOriginalWorldTerrainCoordinates(ResourceService resources, WorldAssets assets, int id)
+    {
+        using Stream terrain = resources.Get(new ResourceKey("world/wmx.obj")).OpenRead();
+        byte[] bytes = new byte[WorldAssets.SegmentBytes];
+        terrain.Seek((long)id * bytes.Length, SeekOrigin.Begin);
+        terrain.ReadExactly(bytes);
+        WorldSegment segment = assets.GetSegment(id);
+        int differentUvs = 0;
+        foreach (WorldTriangle triangle in segment.Triangles)
+        {
+            int block = checked((int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4 + triangle.NativeBlockIndex * 4)));
+            int start = block + 4 + triangle.NativePolygonIndex * 16 + 6;
+            Vector2 expectedA = ReadTexelCenter(start);
+            Vector2 expectedB = ReadTexelCenter(start + 2);
+            Vector2 expectedC = ReadTexelCenter(start + 4);
+            Assert.Equal((expectedA, expectedB, expectedC), (triangle.UvA, triangle.UvB, triangle.UvC));
+            if (expectedA != expectedB && expectedA != expectedC && expectedB != expectedC)
+            {
+                differentUvs++;
+            }
+        }
+        Assert.True(differentUvs > 0);
+        output.WriteLine($"World terrain {id} preserved the six packed UV bytes for {segment.Triangles.Count} polygons ({differentUvs} with three distinct UV corners), followed by texel-center sampling.");
+
+        Vector2 ReadTexelCenter(int offset) => (new Vector2(bytes[offset], bytes[offset + 1]) + new Vector2(0.5f)) / 256;
     }
 
     private void AssertGameplayConsumers(GameAssets assets, LiveMenuCatalog menu, WorldAssets worldAssets, BattleAssets battleAssets, GameplayFixture fixture, int difficulty, string fixtureDirectory, string temporary, GameplayTuningPolicy policy)
@@ -397,6 +496,93 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         PlayerAction next = new(PlayerActionKind.Wait);
         Assert.Equal(active.Apply(next), restored.Apply(next));
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(departing.State.World), JsonSerializer.SerializeToElement(resumed.State.World)));
+    }
+
+    private void AssertSelectedFireCavernEntrance(GameAssets assets, GameAssets original, string source)
+    {
+        const int beforeGuards = 136;
+        const int timerChoice = 129;
+        GameState checkpoint = AutoPlayCheckpointStore.Load(source, original.ReadNewGameLimitProgress);
+        Assert.Equal(beforeGuards, checkpoint.FieldId);
+        Assert.Equal(checkpoint.EventState!.Value.GetProperty("ProgramHash").GetString(), assets.ReadFieldProgramHash(beforeGuards));
+        GameSession session = new(NativeCharacterInitialization.RestoreMissingStatusPassiveFlags(checkpoint, original.ReadNewGameCharacterVitals()));
+        using GameWorld active = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false);
+        Assert.True(active.EnsureField());
+        Assert.Equal(checkpoint.EventState.Value.GetProperty("Frame").GetInt64(), active.Events.Frame);
+        IfritCausalRecreationTests.WalkGateway(active, session, timerChoice);
+        Assert.Equal(timerChoice, session.State.FieldId);
+        IfritCausalRecreationTests.WalkRoutedToInteraction(active, session, 9);
+        Assert.True(active.Apply(new(PlayerActionKind.Interact, 9)).Accepted);
+        for (int callback = 0; callback < 600 && active.Events.ExamTimer?.TimerMemoryActivated != true; callback++)
+        {
+            DialogueState? dialogue = active.Events.CurrentDialogue;
+            if (dialogue is not { CanConfirm: true } || !active.Events.CanReceiveDialogueInput(dialogue))
+            {
+                active.AdvanceAutoPlayInputFrame();
+                continue;
+            }
+            PlayerAction action = dialogue.FirstChoice is int first ? new(PlayerActionKind.Choose, first) : new(PlayerActionKind.Confirm);
+            Assert.True(active.Apply(action).Accepted);
+        }
+        Assert.Equal(assets.ReadFieldProgramHash(timerChoice), active.Events.Capture().GetProperty("ProgramHash").GetString());
+        Assert.Contains(active.Events.DialogueOutcomes, receipt => receipt is { FieldId: timerChoice, ObjectId: 11, ScriptId: 66, MessageId: 9, Choice: 0 });
+        Assert.Equal(1, session.State.Variables.GetValueOrDefault(554));
+        Assert.InRange(active.Events.ExamTimer!.RequireRemaining(), 598, 600);
+        output.WriteLine($"Selected Fire Cavern shortest timer armed at field {timerChoice}, frame {active.Events.Frame}, with {active.Events.ExamTimer.RequireRemaining()} seconds and reward eligibility byte {session.State.Variables[554]}.");
+    }
+
+    private void AssertSelectedGardenPartyReward(GameAssets assets, string source, string temporary)
+    {
+        const int dorm = 241;
+        const int party = 221;
+        const int agreement = 730;
+        const int commonReward = 175;
+        const int earlyReward = 125;
+        GameSession session = new(GameplaySaveSessionLoader.Load(source, assets.GameDirectory, sharedAssets: assets));
+        using GameWorld active = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false);
+        Assert.True(active.EnsureField());
+        Assert.Equal(dorm, session.State.FieldId);
+        Assert.Equal(0, session.State.Variables[agreement] & 1);
+        int commonBefore = ItemStock(commonReward);
+        int earlyBefore = ItemStock(earlyReward);
+        AutoPlayController controller = new(session, () => active, session.Restore, temporary);
+        controller.StartFromCurrentState();
+        HashSet<int> fields = [dorm];
+        HashSet<int> partyMessages = [];
+        bool spokeToSelphie = false;
+        for (int step = 0; step < 500 && controller.Error is null && ItemStock(commonReward) == commonBefore; step++)
+        {
+            DialogueState? dialogue = active.Events.CurrentDialogue;
+            if (session.State.FieldId == party && dialogue is not null)
+            {
+                partyMessages.Add(dialogue.MessageId);
+            }
+            if (session.State.FieldId == party && !spokeToSelphie && active.Events.NextTrigger.Kind == PlayerTriggerKind.Playable)
+            {
+                IfritCausalRecreationTests.WalkRoutedToInteraction(active, session, 2);
+                Assert.True(active.Apply(new(PlayerActionKind.Interact, 2)).Accepted);
+                spokeToSelphie = true;
+            }
+            else if (session.State.FieldId == party && dialogue is { MessageId: 15, FirstChoice: 0 } && dialogue.CanConfirm && active.Events.CanReceiveDialogueInput(dialogue))
+            {
+                Assert.True(active.Apply(new(PlayerActionKind.Choose, 0)).Accepted);
+            }
+            else
+            {
+                controller.Advance(1);
+            }
+            fields.Add(session.State.FieldId);
+        }
+        Assert.Null(controller.Error);
+        Assert.Contains(243, fields);
+        Assert.Equal(party, session.State.FieldId);
+        Assert.Equal(assets.ReadFieldProgramHash(party), active.Events.Capture().GetProperty("ProgramHash").GetString());
+        Assert.True((session.State.Variables[agreement] & 1) != 0, $"Festival agreement did not occur at {active.NextTrigger}. Observed party messages: {string.Join(", ", partyMessages)}.");
+        Assert.Equal(commonBefore + 1, ItemStock(commonReward));
+        Assert.Equal(earlyBefore, ItemStock(earlyReward));
+        output.WriteLine($"Selected SeeD party's late-join branch granted item {commonReward} once at field {party}, frame {active.Events.Frame}.");
+
+        int ItemStock(int item) => session.Economy!.Items.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0;
     }
 
     private static void AssertWholeTextureFallback(byte[] selected, byte[] published, byte[] installed)

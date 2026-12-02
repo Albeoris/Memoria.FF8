@@ -61,7 +61,17 @@ internal sealed partial class BattleHudElement
 
     private StatusBadge[] ReadStatusBadges(BattleStatusPresentation statuses)
     {
-        return StatusLabels.Where(status => ((status.Saved ? statuses.Saved : statuses.Battle) & status.Mask) != 0).Select(status => new StatusBadge(StatusName(status), status.Icon)).ToArray();
+        List<StatusBadge> badges = StatusLabels.Where(status => ((status.Saved ? statuses.Saved : statuses.Battle) & status.Mask) != 0)
+            .Select(status => new StatusBadge(StatusName(status), status.Icon)).ToList();
+        if ((statuses.ProtectionStatuses & 0x20000) != 0)
+        {
+            badges.Add(new(controller.SystemText("battle.status.antibody", "Antibody")));
+        }
+        if ((statuses.ProtectionStatuses & 0x08000000) != 0)
+        {
+            badges.Add(new(controller.SystemText("battle.status.resist", "Resist")));
+        }
+        return badges.ToArray();
     }
 
     private static float MeasureStatusWidth(IUiCanvas canvas, float scale, StatusBadge[] active, float textScale)

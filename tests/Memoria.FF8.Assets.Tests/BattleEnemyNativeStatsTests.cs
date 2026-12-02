@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Runtime;
 using Albeoris.Games.FF8.FlArchives;
 using Albeoris.Games.FF8.FlArchives.Abstractions;
 
@@ -8,6 +9,38 @@ namespace Memoria.FF8.Assets.Tests;
 
 public sealed class BattleEnemyNativeStatsTests
 {
+    [Theory]
+    [InlineData(0x39C, (byte)0x47, (byte)18)]
+    [InlineData(0x39B, (byte)0x47, (byte)0)]
+    [InlineData(0x3FF, (byte)0x44, (byte)17)]
+    [InlineData(0x3FE, (byte)0x44, (byte)6)]
+    [InlineData(0x3E7, (byte)0x84, (byte)9)]
+    [InlineData(0x3E6, (byte)0x84, (byte)0)]
+    [InlineData(0x39C, (byte)0x29, null)]
+    public void FormationHpUsesTheOriginalFirstModelEvenWhenItsSlotIsDormant(int encounter, byte first, byte? expected)
+    {
+        byte[] formation = new byte[128];
+        formation[7] = 0x40;
+        formation[56] = first;
+        formation[57] = 0x47;
+        BattleEncounter selected = BattleFormationReader.Read(encounter, formation);
+        Assert.Equal(1, Assert.Single(selected.Enemies).Slot);
+        BattleStatusTimingPolicy policy = new(EnemyFormationHp: [new(0x47, 0x39C, 18, 0), new(0x44, 0x3FF, 17, 6), new(0x84, 0x3E7, 9, 0)]);
+        policy.Validate();
+        byte? coefficient = policy.SelectEnemyFormationHpCoefficient(selected.Id, selected.Slots[0].NativeModelId);
+        Assert.Equal(expected, coefficient);
+
+        ImmutableArray<byte> stats = [.. Enumerable.Repeat(new byte[] { 1, 1, 1, 1 }, 6).SelectMany(row => row)];
+        BattleEnemyNativeStats enemy = new([1, 2, 3, 4], stats, [.. new short[8]]);
+        for (int level = 1; level <= 99; level += 49)
+        {
+            BattleEnemyNativeProjection stock = enemy.Project(level);
+            BattleEnemyNativeProjection changed = enemy.Project(level, coefficient);
+            Assert.Equal(stock.MaximumHp + 100 * level * ((expected ?? 3) - 3), changed.MaximumHp);
+            Assert.Equal(stock.BaseStatistics, changed.BaseStatistics);
+        }
+    }
+
     [Theory]
     [InlineData(110, 0, 0, 8)]
     [InlineData(110, 1, 0, 10)]

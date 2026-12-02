@@ -7,6 +7,12 @@ public sealed partial class MenuController
     private static readonly UiColor JunctionIncreaseColor = new(110, 220, 135);
     private static readonly UiColor JunctionDecreaseColor = new(245, 90, 90);
 
+    private IEnumerable<int> JunctionEffectIndices(bool elemental, bool attack)
+    {
+        bool hideCurse = !elemental && !attack && Character?.HideCurseInJunctionDefense == true;
+        return Enumerable.Range(0, elemental ? 8 : 13).Where(index => !hideCurse || index != 10);
+    }
+
     private UiElement JunctionEffectLabel(bool elemental, int index, string name, float size)
     {
         int count = elemental ? 8 : 13;

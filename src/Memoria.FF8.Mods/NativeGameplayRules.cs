@@ -25,7 +25,16 @@ public enum NativeGameplaySetting
     RareItemSecond,
     RareItemThird,
     RareItemFourth,
-    UnrestrictedScanRotation
+    UnrestrictedScanRotation,
+    UseStandardScan,
+    RevealScanAffinities,
+    UseExpandedEnemyTypes,
+    ExperienceBoostPassiveMask,
+    ExperienceBlockPassiveMask,
+    UseSavedExperienceSetting,
+    MugRateGuardianForce,
+    MugRateGuardianForceMultiplier,
+    GuaranteedMugCharacter
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -182,6 +191,15 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.UnlimitedMagic => tuning with { UnlimitedMagic = Boolean(value) },
             NativeGameplaySetting.MaximumDamage => tuning with { MaximumDamage = Integer(value) },
             NativeGameplaySetting.UnrestrictedScanRotation => tuning with { UnrestrictedScanRotation = Boolean(value) },
+            NativeGameplaySetting.UseStandardScan => tuning with { UseStandardScan = Boolean(value) },
+            NativeGameplaySetting.RevealScanAffinities => tuning with { RevealScanAffinities = Boolean(value) },
+            NativeGameplaySetting.UseExpandedEnemyTypes => tuning with { UseExpandedEnemyTypes = Boolean(value) },
+            NativeGameplaySetting.ExperienceBoostPassiveMask => tuning with { ExperienceBoostPassiveMask = checked((uint)Integer(value)) },
+            NativeGameplaySetting.ExperienceBlockPassiveMask => tuning with { ExperienceBlockPassiveMask = checked((uint)Integer(value)) },
+            NativeGameplaySetting.UseSavedExperienceSetting => tuning with { UseSavedExperienceSetting = Boolean(value) },
+            NativeGameplaySetting.MugRateGuardianForce => tuning with { MugRateGuardianForce = Integer(value) },
+            NativeGameplaySetting.MugRateGuardianForceMultiplier => tuning with { MugRateGuardianForceMultiplier = Integer(value) },
+            NativeGameplaySetting.GuaranteedMugCharacter => tuning with { GuaranteedMugCharacter = Integer(value) },
             NativeGameplaySetting.RareItemFirst => tuning with { RareItem = tuning.RareItem with { First = value } },
             NativeGameplaySetting.RareItemSecond => tuning with { RareItem = tuning.RareItem with { Second = value } },
             NativeGameplaySetting.RareItemThird => tuning with { RareItem = tuning.RareItem with { Third = value } },
