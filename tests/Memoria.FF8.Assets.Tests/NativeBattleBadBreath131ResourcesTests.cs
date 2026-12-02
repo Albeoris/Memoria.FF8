@@ -8,6 +8,22 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleBadBreath131ResourcesTests
 {
     [Fact]
+    public void Native_binding_uses_the_selected_effect_image_and_archive_initializer()
+    {
+        using GameAssets game = Open();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([131])[130];
+        NativeBattleBadBreath131Resources selected = Assert.IsType<NativeBattleBadBreath131Resources>(binding.BadBreath131Resources);
+        Assert.Same(game.ReadNativeBadBreath131Resources(), selected);
+        NativeBattleEffectInitializerAsset initializer = Assert.IsType<NativeBattleEffectInitializerAsset>(binding.InitializerAsset);
+        Assert.Equal("mag130-299.tim", initializer.Name);
+        Assert.NotEmpty(initializer.Data);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x121C7D4, 420), selected.Camera.Data.ToArray());
+        Assert.Equal(memory.Read(0x1219258, 5248), selected.MeshAInitial.ToArray());
+        Assert.Equal(memory.Read(0x121A6D8, 5248), selected.MeshBInitial.ToArray());
+    }
+
+    [Fact]
     public void Original_payloads_close_mesh_groups_ACT_sprite_camera_and_actual_lookup_table()
     {
         using GameAssets game = Open();
