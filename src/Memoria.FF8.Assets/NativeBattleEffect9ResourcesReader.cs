@@ -10,7 +10,11 @@ public static class NativeBattleEffect9ResourcesReader
 {
     public static NativeBattleEffect9Resources Read(byte[] executable, NativeBattleEffectInitializerAsset tim)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), tim);
+    }
+
+    public static NativeBattleEffect9Resources Read(IGameNativeMemorySource memory, NativeBattleEffectInitializerAsset tim)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1634F10, 11)) != "mag008.tim\0" || BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0x1634B7C, 4)) != NativeBattleEffect9State.ControlAddress)
         {
             throw new InvalidDataException("Effect9 requires its original initializer name and control pointer.");
@@ -30,10 +34,9 @@ public sealed partial class GameAssets
     {
         if (nativeEffect9Resources is null)
         {
-            byte[] executable = GameDataResources.ReadNativeExecutable(resources);
             using IFlArchive magic = OpenArchive("magic");
             NativeBattleEffectInitializerAsset tim = new("mag008.tim", Read(magic, "mag008.tim").ToImmutableArray());
-            nativeEffect9Resources = NativeBattleEffect9ResourcesReader.Read(executable, tim);
+            nativeEffect9Resources = NativeBattleEffect9ResourcesReader.Read(ReadNativeMemory(), tim);
         }
         return nativeEffect9Resources;
     }

@@ -13,8 +13,12 @@ public sealed class NativeBattleEffect9ResourcesTests
         Assert.SkipUnless(directory is not null && Directory.Exists(directory), "Select installed original resources with MEMORIA_FF8_GAME_DIR.");
         using GameAssets game = new(directory!);
         NativeBattleEffect9Resources resources = game.ReadNativeEffect9Resources();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([9])[8];
+        Assert.Same(resources, binding.Effect9Resources);
+        Assert.Equal("mag008.tim", binding.InitializerResource!.Name);
         ImmutableArray<byte> camera = resources.Camera.Data;
         Assert.Equal(0x244, camera.Length);
+        Assert.Equal(GameDataResources.ReadNativeMemory(game.Resources).Read(0x1634CB0, 0x244), camera.ToArray());
         Assert.Equal(new byte[] { 5, 21, 2 }, camera.AsSpan().Slice(8, 3).ToArray());
         NativeBattleCameraBank bank = new(camera.AsSpan().Slice(12).ToArray().ToImmutableArray());
         int?[] offsets = Enumerable.Range(0, 8).Select(selector => bank.TrackOffset((byte)selector)).ToArray();
