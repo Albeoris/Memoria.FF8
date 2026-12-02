@@ -29,6 +29,7 @@ internal sealed partial class WorldMapScene : IDisposable
     public Action<NativeSalaryEffects>? PublishSalaryEffects { get; set; }
     public Func<WorldState, WorldState, NativeGlobalSoundProcess?, NativeWorldMusicLoad?, Func<int, NativeWorldMusicResource>, PreparedChocoboDismountMusic?>? PrepareChocoboDismountMusic { get; set; }
     public Action<PreparedChocoboDismountMusic>? PublishChocoboDismountMusic { get; set; }
+    public Action<GlobalSoundRequest>? PublishFootstepSound { get; set; }
     public Action<WorldVehicleSoundFrame>? PublishVehicleSound { get; set; }
     public Func<WorldState, int, RandomEncounterSessionState?, (WorldState World, RandomEncounterSessionState? Encounters)>? ProcessRandomEncounters { get; set; }
     private int encounterMovementMagnitude;
@@ -437,6 +438,7 @@ internal sealed partial class WorldMapScene : IDisposable
         WorldState previousCallback = candidate;
         NativeWorldSalaryState salary = NativeWorldSalaryState.Begin(session.State);
         List<GlobalSoundRequest> salaryRequests = [];
+        List<GlobalSoundRequest> footstepSounds = [];
         List<WorldVehicleSoundFrame> vehicleSounds = [];
         List<PreparedChocoboDismountMusic> dismountMusic = [];
         WorldFieldSelection? fieldEntry = null;
@@ -700,6 +702,7 @@ internal sealed partial class WorldMapScene : IDisposable
                 }
                 if (fieldEntry is null)
                 {
+                    salary = PrepareFootstepSounds(candidate, salary, footstepSounds);
                     vehicleSounds.Add(WorldVehicleSoundFrame.FromWorld(candidate, graphicsSpeed));
                 }
                 if (fieldEntry is not null || salary.RandomEncounters?.Pending is not null || candidate.NativeTrainRuntime?.Primary.Pause == -1 || stationChoice || drawChoice || candidate.DrawPoint is { Phase: not NativeWorldDrawPointPhase.Acquiring } || candidate.EventUi?.Windows.Length > 0)
@@ -724,6 +727,7 @@ internal sealed partial class WorldMapScene : IDisposable
             {
                 PublishChocoboDismountMusic?.Invoke(music);
             }
+            PublishFootstepSounds(footstepSounds);
             PublishSalaryEffects?.Invoke(new NativeSalaryEffects(salary.Presentation, salary.SoundProcess, salaryRequests));
             LastDeparture = candidate;
             PlayerActionResult departed = new(true, new PlayerTrigger(PlayerTriggerKind.FieldTransition, fieldEntry.Entry.FieldId, candidate.Frame, null, null), advanced);
@@ -737,6 +741,7 @@ internal sealed partial class WorldMapScene : IDisposable
             {
                 PublishChocoboDismountMusic?.Invoke(music);
             }
+            PublishFootstepSounds(footstepSounds);
             foreach (WorldVehicleSoundFrame sound in vehicleSounds)
             {
                 PublishVehicleSound?.Invoke(sound);

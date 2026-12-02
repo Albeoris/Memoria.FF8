@@ -112,7 +112,7 @@ internal static class SnapshotDefaults
         if (saved["WorldProcess"] is JsonObject worldProcess && worldProcess["MainLoopCallbacks"] is JsonValue callbacks && callbacks.TryGetValue(out long count) && count > 0)
         {
             // A historical process has no cold-start proof for newly retained presentation globals.
-            foreach (string owner in new[] { "PreviousContactC76784", "WaterStepEdges2045C7C" })
+            foreach (string owner in new[] { "PreviousContactC76784", "WaterStepEdges2045C7C", nameof(NativeWorldProcess.FootstepSoundEdges) })
             {
                 if (!worldProcess.ContainsKey(owner))
                 {

@@ -9,6 +9,11 @@ public sealed partial class EventEngine
     /// <summary>Transient host output of executed commands and animation contacts; device state never participates in VM waits or saves.</summary>
     public event Action<object>? AudioCommandExecuted;
 
+    public void PublishWorldFootstepSound(GlobalSoundRequest request)
+    {
+        AudioCommandExecuted?.Invoke(request);
+    }
+
     private void StopDepartingFieldSounds()
     {
         //46B450 treats low24 FFFFFF as the field-ID sentinel; other masks select physical voices.

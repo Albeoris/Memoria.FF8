@@ -21,6 +21,8 @@ public sealed partial record NativeWorldSalaryState
         TextureAnimation = departure.WorldProcess?.TextureAnimation;
         ForcedAnimationC76628 = departure.WorldProcess?.ForcedAnimationC76628;
         WaterStepEdges2045C7C = departure.WorldProcess?.WaterStepEdges2045C7C;
+        // Historical snapshots restore presentation from the retained phase without replaying contacts.
+        FootstepSoundEdges = departure.WorldProcess?.FootstepSoundEdges ?? ReadFootstepSoundEdges(departure.World);
         MountWaterStepEdges = departure.WorldProcess?.MountWaterStepEdges ?? 0;
         CompanionWaterStepEdges = departure.WorldProcess?.CompanionWaterStepEdges ?? 0;
         PreviousContactC76784 = departure.WorldProcess?.PreviousContactC76784;
@@ -47,6 +49,7 @@ public sealed partial record NativeWorldSalaryState
     public NativeWorldTextureAnimationState? TextureAnimation { get; private init; }
     public int? ForcedAnimationC76628 { get; private init; }
     public byte? WaterStepEdges2045C7C { get; private init; }
+    private byte FootstepSoundEdges { get; init; }
     public byte MountWaterStepEdges { get; private init; }
     public byte CompanionWaterStepEdges { get; private init; }
     public int? PreviousContactC76784 { get; private init; }
@@ -82,6 +85,34 @@ public sealed partial record NativeWorldSalaryState
             throw new InvalidDataException("Native footprint edge flags are outside their two-bit owner.");
         }
         return this with { WaterStepEdges2045C7C = edges };
+    }
+
+    public NativeWorldSalaryState SampleFootstepSounds(WorldState world, out byte contacts)
+    {
+        contacts = 0;
+        if (!IsFootstepSoundAnimation(world))
+        {
+            return this;
+        }
+
+        byte edges = ReadFootstepSoundEdges(world);
+        contacts = (byte)(edges & ~FootstepSoundEdges);
+        return this with { FootstepSoundEdges = edges };
+    }
+
+    private static bool IsFootstepSoundAnimation(WorldState? world)
+    {
+        return world is { AnimationId: 1, NativeFootRuntime: { EntityType: var entityType } } && NativeWorldEntityTypes.IsOrdinaryFoot(entityType);
+    }
+
+    private static byte ReadFootstepSoundEdges(WorldState? world)
+    {
+        // 542620 updates slot 0 before slot 1 and leaves both latches alone outside animation 1.
+        if (!IsFootstepSoundAnimation(world))
+        {
+            return 0;
+        }
+        return (byte)(world!.AnimationCounter >= 272 ? 3 : world.AnimationCounter >= 112 ? 2 : 0);
     }
 
     public NativeWorldSalaryState WithChocoboWaterStepEdges(byte mount, byte companion)
@@ -167,7 +198,7 @@ public sealed partial record NativeWorldSalaryState
         NativeWorldProcess? process = candidate.WorldProcess;
         if (process is not null)
         {
-            process = process with { ForcedAnimationC76628 = ForcedAnimationC76628, TextureAnimation = TextureAnimation, WaterStepEdges2045C7C = WaterStepEdges2045C7C, MountWaterStepEdges = MountWaterStepEdges, CompanionWaterStepEdges = CompanionWaterStepEdges, PreviousContactC76784 = PreviousContactC76784, FuelMessageMovementCallbacks2045C78 = FuelMessageMovementCallbacks };
+            process = process with { ForcedAnimationC76628 = ForcedAnimationC76628, TextureAnimation = TextureAnimation, WaterStepEdges2045C7C = WaterStepEdges2045C7C, FootstepSoundEdges = FootstepSoundEdges, MountWaterStepEdges = MountWaterStepEdges, CompanionWaterStepEdges = CompanionWaterStepEdges, PreviousContactC76784 = PreviousContactC76784, FuelMessageMovementCallbacks2045C78 = FuelMessageMovementCallbacks };
         }
         if (InputHistory is not null)
         {

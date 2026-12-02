@@ -45,17 +45,6 @@ public static class WorldDrawPointReader
 
 public sealed partial class WorldAssets
 {
-    public (uint Id, uint Operation, uint Pan, uint Volume) ReadWorldDrawPointSound(bool acquire)
-    {
-        int slot = acquire ? 11 : 10;
-        ReadOnlySpan<byte> entry = NativeWorldMemory.Read(0xC75F18u + (uint)slot * 20, 18);
-        if (BinaryPrimitives.ReadUInt32LittleEndian(entry) != 0)
-        {
-            throw new InvalidDataException("World Draw sound requires a direct effect selector.");
-        }
-        return (BinaryPrimitives.ReadUInt16LittleEndian(entry[16..]), BinaryPrimitives.ReadUInt32LittleEndian(entry[4..]), BinaryPrimitives.ReadUInt32LittleEndian(entry[8..]), BinaryPrimitives.ReadUInt32LittleEndian(entry[12..]));
-    }
-
     public int FindNativeDrawPoint(NativeWorldGroundIdentity ground, byte storyByte266)
     {
         ground.Validate();

@@ -72,6 +72,7 @@ internal sealed partial class GameWorld
         scene.PublishSalaryEffects = Events.PublishSalaryEffects;
         scene.PrepareChocoboDismountMusic = Events.PrepareChocoboDismountMusic;
         scene.PublishChocoboDismountMusic = Events.PublishChocoboDismountMusic;
+        scene.PublishFootstepSound = Events.PublishWorldFootstepSound;
         scene.PublishVehicleSound = frame => WorldVehicleSound?.Invoke(frame);
         ConfigureWorldRandomEncounters(scene);
     }
