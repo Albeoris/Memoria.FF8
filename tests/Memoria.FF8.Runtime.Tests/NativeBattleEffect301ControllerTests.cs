@@ -11,11 +11,17 @@ public sealed class NativeBattleEffect301ControllerTests
     private const uint Arena = 0x20DFAB8;
 
     [Theory]
-    [InlineData(0u, SecondPacketOffset, 1u)]
-    [InlineData(1u, FirstPacketOffset, 0u)]
-    public void Root_first_visit_uses_second_buffer_without_touching_uninitialized_pools(uint side, int offset, uint next)
+    [InlineData(false, 0u, SecondPacketOffset, 1u)]
+    [InlineData(false, 1u, FirstPacketOffset, 0u)]
+    [InlineData(true, 0u, RemasteredSecondPacketOffset, 1u)]
+    [InlineData(true, 1u, RemasteredFirstPacketOffset, 0u)]
+    public void Root_first_visit_uses_second_buffer_without_touching_uninitialized_pools(bool remastered, uint side, int offset, uint next)
     {
         NativeBattleEffect301Frame frame = Frame(0, false);
+        if (remastered)
+        {
+            frame = frame with { Memory = frame.Memory with { Arena = NativeBattleEffectArena.ClearRemastered() } };
+        }
         frame = Write(frame, RootBank, Read(frame, RootBank).WriteDword(16, side));
         Harness harness = new();
         NativeBattleEffect301Step result = AdvanceRoot66D9F0(frame, RootBank, null!, harness.Inputs());

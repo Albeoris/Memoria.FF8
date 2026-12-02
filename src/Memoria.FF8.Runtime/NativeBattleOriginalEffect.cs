@@ -163,7 +163,8 @@ public static class NativeBattleOriginalEffects
             throw new NotSupportedException($"Native50AF20 effect{selected.Binding.Effect} initializer{selected.Binding.Initializer:X} requires its original resource-loading contract.");
         }
         bool remasteredArena = selected.Binding is { Effect: 185, Entry: 0x5C0D50, ShivaResources.RemasteredWorkspace: true } or
-            { Effect: 201, Entry: 0xB25780, CinematicResources.RemasteredIfritWorkspace: true };
+            { Effect: 201, Entry: 0xB25780, CinematicResources.RemasteredIfritWorkspace: true } or
+            { Effect: 301, Entry: 0x66D8E0, Effect301Resources.RemasteredWorkspace: true };
         memory = memory.BeginLoad(selected.SelectedIndex, remasteredArena);
         if (selected.Binding.Initializer == 0x6897F0)
         {

@@ -9,7 +9,10 @@ public static partial class NativeBattleEffect301Controller
         int age = Signed(Read(frame, address), 12);
         bool side = Read(frame, address).ReadDword(16) != 0;
         uint arena = frame.State.ReadDword(ArenaGlobal);
-        frame = frame with { State = frame.State.WriteDword(CursorGlobal, arena + (uint)(side ? FirstPacketOffset : SecondPacketOffset)) };
+        bool remastered = frame.Memory.Arena?.LogicalLength == NativeBattleEffectArena.RemasteredLength;
+        int first = remastered ? RemasteredFirstPacketOffset : FirstPacketOffset;
+        int second = remastered ? RemasteredSecondPacketOffset : SecondPacketOffset;
+        frame = frame with { State = frame.State.WriteDword(CursorGlobal, arena + (uint)(side ? first : second)) };
         frame = Write(frame, address, Read(frame, address).WriteDword(16, side ? 0u : 1u));
         BattleModelOwner caster = frame.State.ReadModel(CasterGlobal);
         frame = inputs.Execute(frame, new NativeBattleEffect301ModelFlags(caster, 1, 255, 12));
@@ -27,7 +30,7 @@ public static partial class NativeBattleEffect301Controller
                 throw new InvalidDataException("Effect301 requires its mandatory main task.");
             }
             frame = ClearDwords701200(frame, main + 12, 0x382);
-            frame = WriteBytes(frame, main + 0x4AC, NativeBattleEffectArena.Clear().Write(0, Enumerable.Repeat((byte)255, 2400).ToArray()), 2400);
+            frame = WriteBytes(frame, main + FaceMapOffset, NativeBattleEffectArena.Clear().Write(0, Enumerable.Repeat((byte)255, FaceMapLength).ToArray()), FaceMapLength);
             frame = inputs.Execute(frame, new NativeBattleEffect301VibrationStart4A29A0(VibrationAddress, 1, 128, main + 16));
             frame = NativeBattleEffect301Programme.Initialize(frame, main + 0x1C, ProgrammeAddress, 0x90, resources);
             NativeBattleEffect301PointStep anchor = inputs.Anchor571400(frame, caster, TaskView(Read(frame, main), 20, 8));

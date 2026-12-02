@@ -7,9 +7,14 @@ public static partial class NativeBattleEffectPacketArena
     /// <summary>Apply ordered native stores and links, including rejected attempts and nonsequential E1/draw packet insertion.</summary>
     public static NativeBattleEffectPacketWrite Append(NativeBattleEffectMemory memory, int cursor, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20 = 0, int? moduleDraw = null)
     {
+        return Append(memory, cursor, ordering, batch, flags20, moduleDraw, NativeBattleEffectArena.Length);
+    }
+
+    internal static NativeBattleEffectPacketWrite Append(NativeBattleEffectMemory memory, int cursor, NativeBattleLogicalOrdering ordering, NativeBattleGfGeometryBatch batch, ushort flags20, int? moduleDraw, int capacity)
+    {
         using NativeBattleEffectArenaWriter arena = new(memory.Arena ?? throw new NotSupportedException("Native effect packet attempts require their actual571870 arena bytes."));
         using NativeBattleLogicalOrdering.Builder links = new(ordering);
-        AppendAttempts(arena, links, cursor, batch, flags20, moduleDraw);
+        AppendAttempts(arena, links, cursor, batch, flags20, moduleDraw, capacity: capacity);
         return new(memory with { Arena = arena.Freeze() }, checked(cursor + batch.AllocationBytes), links.ToImmutable());
     }
 
@@ -41,7 +46,7 @@ public static partial class NativeBattleEffectPacketArena
             int address = checked(cursor + attempt.ByteOffsetRelative);
             if (address > capacity - attempt.PacketLength)
             {
-                throw new InvalidDataException("Native effect packet stores leave the original1MB arena.");
+                throw new InvalidDataException("Native effect packet stores leave their selected arena extent.");
             }
             for (int offset = 0; offset < attempt.PacketLength;)
             {

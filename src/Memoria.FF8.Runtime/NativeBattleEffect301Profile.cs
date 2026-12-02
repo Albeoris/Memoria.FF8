@@ -33,6 +33,12 @@ public static class NativeBattleEffect301Profile
     public const int MorphLength = 0x4D70;
     public const int FirstPacketOffset = 0x6204;
     public const int SecondPacketOffset = 0x16204;
+    internal const int RemasteredFirstPacketOffset = 0x440000;
+    internal const int RemasteredSecondPacketOffset = 0x450000;
+    internal const int RemasteredPacketBankLength = 0x10000;
+    internal const int FaceMapOffset = 0x4AC;
+    internal const int FaceMapLength = 2400;
+    internal const int RemasteredProjectedVertexLimit = 4096;
     public static readonly ImmutableArray<NativeBattleCureFamilyPool> Pools = [new(RootDescriptor, RootBank, RootBankLength, 1)];
     public static readonly ImmutableArray<NativeBattleCureFamilyPool> CommonPools = [new(MainDescriptor, 0, 0xE14, 1), new(MeshDescriptor, 0xE14, 0x1C, 32), new(SpriteDescriptor, 0x1194, 0x18, 32)];
     public static readonly ImmutableArray<(uint Address, int Length)> OwnedRanges = [(BaseAddress, 12), (CursorGlobal, 20), (ArenaGlobal, 4)];

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using static Memoria.FF8.Runtime.NativeBattleEffect301Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect301Lower;
+using static Memoria.FF8.Runtime.NativeBattleEffect301Profile;
 
 namespace Memoria.FF8.Runtime;
 
@@ -35,6 +36,8 @@ public static class NativeBattleEffect301BodyDrawing
         NativeBattleCameraProjection projection = inputs.ReadProjection(frame);
         ImmutableArray<NativeBattleGfGeometryAttempt>.Builder attempts = ImmutableArray.CreateBuilder<NativeBattleGfGeometryAttempt>();
         int allocated = 0;
+        int vertexLimit = resources.RemasteredWorkspace ? RemasteredProjectedVertexLimit : MorphLength / 16;
+        int faceLimit = resources.RemasteredWorkspace ? short.MaxValue : FaceMapLength;
         int objects = I32(0);
         for (int obj = 0; obj < Math.Max(objects, 0); obj++)
         {
@@ -61,7 +64,7 @@ public static class NativeBattleEffect301BodyDrawing
                 registers = LoadMatrix(registers, matrix);
                 int count = I16(cursor);
                 cursor = checked(cursor + 2);
-                if (count < 0)
+                if (count < 0 || count > vertexLimit - total)
                 {
                     throw new InvalidDataException("The body leaves its bounded current cache.");
                 }
@@ -135,7 +138,7 @@ public static class NativeBattleEffect301BodyDrawing
             cursor = checked((cursor + 3) & ~3);
             int triangles = U16(cursor);
             int quads = U16(cursor + 2);
-            if (U16(cursor + 4) != 0 || U16(cursor + 6) != 0 || triangles + quads > 2400)
+            if (U16(cursor + 4) != 0 || U16(cursor + 6) != 0 || triangles + quads > faceLimit)
             {
                 throw new NotSupportedException("The current body requires its selected triangle and quad formats.");
             }
@@ -190,7 +193,7 @@ public static class NativeBattleEffect301BodyDrawing
                         {
                             int x = rows.Sum(row => (int)Word301(row, 8)) / corners;
                             int z = rows.Sum(row => (int)Word301(row, 12)) / corners;
-                            frame = NativeBattleEffect301Records.Birth66E930(frame, x, z, identity);
+                            frame = NativeBattleEffect301Records.Birth66E930(frame, x, z, identity, resources.RemasteredWorkspace);
                         }
                         registers = registers with { Geometry = registers.Geometry with { Sxy = rows.Take(3).Select(row => (uint?)Dword301(row, 0)).ToImmutableArray() } };
                         registers = NativeBattleGeometry.Clip45EE10(registers);

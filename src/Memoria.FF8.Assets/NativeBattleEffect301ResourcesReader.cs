@@ -35,7 +35,10 @@ public static class NativeBattleEffect301ResourcesReader
         {
             fronts.Add(source.Address, source.Bytes);
         }
-        NativeBattleEffect301Resources result = new(mainTim, new("effect301-camera", fronts[CameraAddress]), programmes, geometry, meshes, sprites, new("effect301-vibration", fronts[0x103BBD8]), Bytes(NativeBattleEffect301State.ScriptPointerAddress, 4), fronts.ToImmutableDictionary());
+        NativeBattleEffect301Resources result = new(mainTim, new("effect301-camera", fronts[CameraAddress]), programmes, geometry, meshes, sprites, new("effect301-vibration", fronts[0x103BBD8]), Bytes(NativeBattleEffect301State.ScriptPointerAddress, 4), fronts.ToImmutableDictionary())
+        {
+            RemasteredWorkspace = memory.SourceHash == NativeFieldRuntimeProfile.RemasteredEnImageHash
+        };
         result.Validate();
         return result;
 

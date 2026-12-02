@@ -22,6 +22,7 @@ public sealed record NativeBattleEffect301Resources(NativeBattleEffectInitialize
     public const uint ScriptSourceAddress = 0x103BD00;
     public const int ScriptSourceLength = 4792;
     public bool RestartParticleScriptOnEntry { get; init; }
+    public bool RemasteredWorkspace { get; init; }
     public static readonly ImmutableArray<(uint Address, int Length)> StaticRanges = [(0x103DC98, 4), (ScriptSourceAddress, ScriptSourceLength)];
     [JsonIgnore]
     public NativeVibrationBank VibrationBank => new(Convert.ToHexString(SHA256.HashData(Vibration.Data.AsSpan())), [checked((int)Dword(Vibration.Data, 0)), checked((int)Dword(Vibration.Data, 4))], Vibration.Data);

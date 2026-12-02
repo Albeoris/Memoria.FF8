@@ -1,24 +1,21 @@
 using System.Collections.Immutable;
 using static Memoria.FF8.Runtime.NativeBattleEffect301Controller;
 using static Memoria.FF8.Runtime.NativeBattleEffect301Lower;
+using static Memoria.FF8.Runtime.NativeBattleEffect301Profile;
 
 namespace Memoria.FF8.Runtime;
 
 public static class NativeBattleEffect301Records
 {
-    public static NativeBattleEffect301Frame Birth66E930(NativeBattleEffect301Frame frame, int x, int z, int faceIndex)
+    public static NativeBattleEffect301Frame Birth66E930(NativeBattleEffect301Frame frame, int x, int z, int faceIndex, bool remasteredWorkspace = false)
     {
         uint main = Main301(frame);
-        if ((uint)faceIndex >= 2400)
-        {
-            throw new InvalidDataException("The body record requires its current face-map index.");
-        }
-        uint map = checked(main + 0x4AC + (uint)faceIndex);
+        uint map = FaceAddress(main, faceIndex, remasteredWorkspace);
         byte retained = ReadBytes(frame, map, 1).Read(0, 1)[0];
         uint address;
         if (retained != 0xFF)
         {
-            if (retained >= 128)
+            if (retained >= 128 && !remasteredWorkspace)
             {
                 throw new InvalidDataException("The retained body record index leaves its physical bank.");
             }
@@ -105,8 +102,19 @@ public static class NativeBattleEffect301Records
         frame = WriteBytes(frame, address + 6, PutWord301(NativeBattleEffectArena.Clear(), 0, life), 2);
         if (life == 0)
         {
-            frame = WriteBytes(frame, checked(Main301(frame) + 0x4AC + (uint)Word301(row, 4)), NativeBattleEffectArena.Clear().Write(0, [0xFF]), 1);
+            frame = WriteBytes(frame, FaceAddress(Main301(frame), Word301(row, 4), resources.RemasteredWorkspace), NativeBattleEffectArena.Clear().Write(0, [0xFF]), 1);
         }
         return frame;
+    }
+
+    private static uint FaceAddress(uint main, int faceIndex, bool remasteredWorkspace)
+    {
+        int faceLimit = remasteredWorkspace ? short.MaxValue : FaceMapLength;
+        if ((uint)faceIndex >= faceLimit)
+        {
+            throw new InvalidDataException("The body record requires its current face-map index.");
+        }
+        // The translated callbacks read the adjacent COMMON bytes for indices beyond the initialized map.
+        return checked(main + FaceMapOffset + (uint)faceIndex);
     }
 }

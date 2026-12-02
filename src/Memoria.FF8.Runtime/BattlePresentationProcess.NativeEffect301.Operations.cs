@@ -53,15 +53,28 @@ public sealed partial class BattlePresentationProcess
                 return DrawNativeEffect301Body(ref graphics, frame, body, resources, inputs);
             case NativeBattleEffect301DrawBatch draw when draw.CursorGlobal == CursorGlobal:
                 NativeBattlePrimitiveFrame primitive = graphics.PrimitiveFrame ?? throw new NotSupportedException("Effect301 requires its current ordering table.");
-                int cursor = NativeBattleWaterExecutionFields.ArenaOffset(frame.State.ReadDword(CursorGlobal), 0);
                 NativeBattleEffectArena arena = frame.Memory.Arena ?? throw new NotSupportedException("Effect301 requires its current packet arena.");
-                NativeBattleGfGeometryBatch resolved = NativeBattlePacketBatchWords.ResolveWithKnownness(NativeBattleEffect32Presentation.Depths(draw.Batch), cursor, NativeBattleEffectArena.Length, index =>
+                uint address = frame.State.ReadDword(CursorGlobal);
+                int cursor = resources.RemasteredWorkspace
+                    ? checked((int)(address - NativeBattleEffectNodeMemory.ArenaAddress))
+                    : NativeBattleWaterExecutionFields.ArenaOffset(address, 0);
+                int capacity = NativeBattleEffectArena.Length;
+                if (resources.RemasteredWorkspace)
+                {
+                    if (cursor < RemasteredFirstPacketOffset || cursor >= RemasteredSecondPacketOffset + RemasteredPacketBankLength)
+                    {
+                        throw new InvalidDataException("Effect301 requires its current Remastered packet bank.");
+                    }
+                    int bank = cursor < RemasteredSecondPacketOffset ? RemasteredFirstPacketOffset : RemasteredSecondPacketOffset;
+                    capacity = bank + RemasteredPacketBankLength;
+                }
+                NativeBattleGfGeometryBatch resolved = NativeBattlePacketBatchWords.ResolveWithKnownness(NativeBattleEffect32Presentation.Depths(draw.Batch), cursor, capacity, index =>
                 {
                     (byte[] bytes, bool[] known) = arena.ReadSnapshot(index, 1);
                     return (bytes[0], known[0]);
                 });
                 frame = frame with { Effect = frame.Effect with { PresentationPackets = NativeBattleEffectPresentationPackets.Record(frame.Effect.PresentationPackets, "20DFAB8", 0, cursor, resolved) } };
-                NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(frame.Memory, cursor, primitive.Pending, resolved, draw.Flags);
+                NativeBattleEffectPacketWrite written = NativeBattleEffectPacketArena.Append(frame.Memory, cursor, primitive.Pending, resolved, draw.Flags, null, capacity);
                 graphics = graphics with { PrimitiveFrame = primitive with { Pending = written.Ordering } };
                 return frame with { Memory = written.Memory, State = frame.State.WriteDword(CursorGlobal, checked(NativeBattleEffectNodeMemory.ArenaAddress + (uint)written.Cursor)) };
             default:

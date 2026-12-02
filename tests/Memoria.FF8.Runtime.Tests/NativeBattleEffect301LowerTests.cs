@@ -35,6 +35,25 @@ public sealed class NativeBattleEffect301LowerTests
     }
 
     [Fact]
+    public void Remastered_face_lookup_preserves_the_physical_overlap_with_projected_rows()
+    {
+        Fixture fixture = new();
+        const int face = 4651;
+        const byte retained = 129;
+        const uint alias = Fixture.Main + 0x4AC + face;
+        fixture.Frame = WriteBytes(fixture.Frame, alias, NativeBattleEffectArena.Clear().Write(0, [retained]), 1);
+        Assert.Throws<InvalidDataException>(() => NativeBattleEffect301Records.Birth66E930(fixture.Frame, 17, -23, face));
+
+        NativeBattleEffect301Frame result = NativeBattleEffect301Records.Birth66E930(fixture.Frame, 17, -23, face, remasteredWorkspace: true);
+
+        NativeBattleEffectArena row = ReadBytes(result, Fixture.Main + 0xAC + retained * 8, 8);
+        Assert.Equal(17, Word301(row, 0));
+        Assert.Equal(-23, Word301(row, 2));
+        Assert.Equal(12, Word301(row, 6));
+        Assert.Equal(retained, ReadBytes(result, alias, 1).Read(0, 1)[0]);
+    }
+
+    [Fact]
     public void Record_draw_loads_X_zero_Z_and_life_death_updates_only_map_BYTE()
     {
         Fixture fixture = new();
