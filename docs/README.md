@@ -29,6 +29,8 @@ Start with [installation and first launch](players/getting-started.md), then use
 | [Model browser and Blender](modding/model-mods.md) | F2 catalog, GLB exchange, skeleton warnings and model replacements. |
 | [File replacements](modding/file-replacements.md) | Junction packages and the movie AVI/CAM replacement boundary. |
 | [Status mods and Memoria settings](modding/behaviors.md) | Native status definitions, editable percentages and mod priority. |
+- [Native gameplay and startup rules](modding/gameplay-rules.md)
+- [Draw point definitions](modding/draw-points.md)
 | [Angel Wing rules](modding/angel-wing.md) | Status-conditioned spell sequences, targeting preferences and incoming status immunity. |
 | [GF ability payload](modding/gf-abilities.md) | Declarative gameplay patches, guards, ordering and producer dependencies. |
 | [GF form payload](modding/gf-forms.md) | Native model and action bindings, level progression, and form package compatibility. |

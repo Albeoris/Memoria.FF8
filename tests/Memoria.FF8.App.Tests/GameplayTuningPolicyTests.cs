@@ -7,49 +7,53 @@ namespace Memoria.FF8.App.Tests;
 public sealed class GameplayTuningPolicyTests
 {
     [Fact]
-    public void OnlyActiveJunctionPackagesApplyAndCatalogFirstPackageOwnsTheRule()
+    public void OnlyActiveNativePackagesApplyAndCatalogFirstPackageOwnsTheRule()
     {
-        ModPackage disabled = Package("disabled", ModEffectiveStatus.Disabled, new JunctionGameplayOverride(JunctionGameplaySetting.DrawBonus, 99));
-        ModPackage unrelated = Package("other format", ModEffectiveStatus.Active, new JunctionGameplayOverride(JunctionGameplaySetting.DrawBonus, 88)) with { Format = ModFormat.Memoria };
-        ModPackage first = Package("first", ModEffectiveStatus.Active, new JunctionGameplayOverride(JunctionGameplaySetting.DrawBonus, 3)) with { Priority = 20 };
-        ModPackage later = Package("later", ModEffectiveStatus.Active, new JunctionGameplayOverride(JunctionGameplaySetting.DrawBonus, 70), new JunctionGameplayOverride(JunctionGameplaySetting.ApMultiplier, 4)) with { Priority = 0 };
-        GameplayTuningPolicy policy = GameplayTuningPolicy.FromCatalog(new(1, [disabled, unrelated, first, later], []));
+        ModPackage disabled = NativeGameplayFixture.Package("disabled", ModEffectiveStatus.Disabled);
+        ModPackage unrelated = NativeGameplayFixture.Package("other-format", ModEffectiveStatus.Active) with { Format = ModFormat.Demaster };
+        ModPackage first = NativeGameplayFixture.Package("first", ModEffectiveStatus.Active) with { Priority = 20 };
+        ModPackage later = NativeGameplayFixture.Package("later", ModEffectiveStatus.Active);
+        ModFile disabledRules = NativeGameplayFixture.Rules(disabled, tuning: [new(NativeGameplaySetting.DrawBonus, 99)]);
+        ModFile unrelatedRules = NativeGameplayFixture.Rules(unrelated, tuning: [new(NativeGameplaySetting.DrawBonus, 88)]);
+        ModFile firstRules = NativeGameplayFixture.Rules(first, tuning: [new(NativeGameplaySetting.DrawBonus, 3)]);
+        ModFile laterRules = NativeGameplayFixture.Rules(later, tuning: [new(NativeGameplaySetting.DrawBonus, 70), new(NativeGameplaySetting.ApMultiplier, 4)]);
+        GameplayTuningPolicy policy = GameplayTuningPolicy.FromCatalog(new(1, [disabled, unrelated, first, later], [disabledRules, unrelatedRules, firstRules, laterRules]));
         GameplayTuning effective = policy.Apply(new());
         Assert.Equal(3, effective.DrawBonus);
         Assert.Equal(4, effective.ApMultiplier);
         Assert.Contains("first", policy.UnavailableReason(nameof(GameplayTuning.DrawBonus))!);
         Assert.Contains("later", policy.UnavailableReason(nameof(GameplayTuning.ApMultiplier))!);
         Assert.Null(policy.UnavailableReason(nameof(GameplayTuning.GuardianExperienceMultiplier)));
-        Assert.Equal(new GameplayTuning(), GameplayTuningPolicy.FromCatalog(new(1, [disabled, unrelated], [])).Apply(new()));
+        Assert.Equal(new GameplayTuning(), GameplayTuningPolicy.FromCatalog(new(1, [disabled, unrelated], [disabledRules, unrelatedRules])).Apply(new()));
     }
 
     [Theory]
-    [InlineData(JunctionGameplaySetting.DrawBonus, -1)]
-    [InlineData(JunctionGameplaySetting.DrawBonus, 101)]
-    [InlineData(JunctionGameplaySetting.MaximumDamage, 100001)]
-    [InlineData(JunctionGameplaySetting.ApMultiplier, 101)]
-    [InlineData(JunctionGameplaySetting.ExperienceMultiplier, -1)]
-    [InlineData(JunctionGameplaySetting.GuardianExperienceMultiplier, 101)]
-    [InlineData(JunctionGameplaySetting.UnlimitedMagic, 2)]
-    [InlineData(JunctionGameplaySetting.UnrestrictedScanRotation, -1)]
-    public void InvalidReviewedNumericValuesFailBeforeProducingAnEffectivePolicy(JunctionGameplaySetting setting, int value)
+    [InlineData(NativeGameplaySetting.DrawBonus, -1)]
+    [InlineData(NativeGameplaySetting.DrawBonus, 101)]
+    [InlineData(NativeGameplaySetting.MaximumDamage, 100001)]
+    [InlineData(NativeGameplaySetting.ApMultiplier, 101)]
+    [InlineData(NativeGameplaySetting.ExperienceMultiplier, -1)]
+    [InlineData(NativeGameplaySetting.GuardianExperienceMultiplier, 101)]
+    [InlineData(NativeGameplaySetting.UnlimitedMagic, 2)]
+    [InlineData(NativeGameplaySetting.UnrestrictedScanRotation, -1)]
+    public void InvalidReviewedNumericValuesFailBeforeProducingAnEffectivePolicy(NativeGameplaySetting setting, int value)
     {
-        Assert.Throws<InvalidDataException>(() => Policy(new JunctionGameplayOverride(setting, value)));
+        Assert.Throws<InvalidDataException>(() => Policy(new NativeGameplayOverride(setting, value)));
     }
 
     [Fact]
     public void FractionalIntegerRulesAndInvalidRareTotalsAreRejected()
     {
-        Assert.Throws<InvalidDataException>(() => Policy(new JunctionGameplayOverride(JunctionGameplaySetting.ApMultiplier, 1.5m)));
-        Assert.Throws<InvalidDataException>(() => Policy(new JunctionGameplayOverride(JunctionGameplaySetting.UnlimitedMagic, 0.5m)));
-        Assert.Throws<InvalidDataException>(() => Policy(new JunctionGameplayOverride(JunctionGameplaySetting.RareItemFirst, 25m)));
+        Assert.Throws<InvalidDataException>(() => Policy(new NativeGameplayOverride(NativeGameplaySetting.ApMultiplier, 1.5m)));
+        Assert.Throws<InvalidDataException>(() => Policy(new NativeGameplayOverride(NativeGameplaySetting.UnlimitedMagic, 0.5m)));
+        Assert.Throws<InvalidDataException>(() => Policy(new NativeGameplayOverride(NativeGameplaySetting.RareItemFirst, 25m)));
     }
 
     [Fact]
     public void EditingUnlockedFieldsPreservesThePersonalLockedBaselineWithoutMutatingSubmittedValues()
     {
         GameplayTuning previous = new() { DrawBonus = 7, ApMultiplier = 2, RareItem = new() { First = 25, Second = 25, Third = 25, Fourth = 25 } };
-        GameplayTuningPolicy policy = Policy(new JunctionGameplayOverride(JunctionGameplaySetting.DrawBonus, 100), new JunctionGameplayOverride(JunctionGameplaySetting.RareItemFirst, 50), new JunctionGameplayOverride(JunctionGameplaySetting.RareItemSecond, 50), new JunctionGameplayOverride(JunctionGameplaySetting.RareItemThird, 0), new JunctionGameplayOverride(JunctionGameplaySetting.RareItemFourth, 0));
+        GameplayTuningPolicy policy = Policy(new NativeGameplayOverride(NativeGameplaySetting.DrawBonus, 100), new NativeGameplayOverride(NativeGameplaySetting.RareItemFirst, 50), new NativeGameplayOverride(NativeGameplaySetting.RareItemSecond, 50), new NativeGameplayOverride(NativeGameplaySetting.RareItemThird, 0), new NativeGameplayOverride(NativeGameplaySetting.RareItemFourth, 0));
         GameplayTuning submitted = policy.Apply(previous) with { ApMultiplier = 6, MaximumDamage = 100000 };
         string submittedBefore = JsonSerializer.Serialize(submitted);
         GameplayTuning configured = policy.EditConfigured(previous, submitted);
@@ -69,7 +73,7 @@ public sealed class GameplayTuningPolicyTests
     public void CharacterExperienceOverrideLeavesGuardianExperienceAndPersonalChoicesIndependent()
     {
         GameplayTuning personal = new() { ExperienceMultiplier = 7, GuardianExperienceMultiplier = 3 };
-        GameplayTuningPolicy policy = Policy(new JunctionGameplayOverride(JunctionGameplaySetting.ExperienceMultiplier, 0));
+        GameplayTuningPolicy policy = Policy(new NativeGameplayOverride(NativeGameplaySetting.ExperienceMultiplier, 0));
         GameplayTuning effective = policy.Apply(personal);
         Assert.Equal(0, effective.ExperienceMultiplier);
         Assert.Equal(3, effective.GuardianExperienceMultiplier);
@@ -147,13 +151,9 @@ public sealed class GameplayTuningPolicyTests
         }
     }
 
-    private static GameplayTuningPolicy Policy(params JunctionGameplayOverride[] settings)
+    private static GameplayTuningPolicy Policy(params NativeGameplayOverride[] settings)
     {
-        return GameplayTuningPolicy.FromCatalog(new(1, [Package("rules", ModEffectiveStatus.Active, settings)], []));
-    }
-
-    private static ModPackage Package(string name, ModEffectiveStatus status, params JunctionGameplayOverride[] settings)
-    {
-        return new(name, name, ModFormat.Junction, true, true, status, string.Empty) { JunctionMetadata = new() { GameplayOverrides = settings } };
+        ModPackage package = NativeGameplayFixture.Package("rules", ModEffectiveStatus.Active);
+        return GameplayTuningPolicy.FromCatalog(new(1, [package], [NativeGameplayFixture.Rules(package, tuning: settings)]));
     }
 }

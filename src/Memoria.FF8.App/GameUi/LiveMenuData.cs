@@ -689,6 +689,7 @@ public sealed partial class LiveMenuCatalog
         byte[] ReadMenu(string name) => assets.ReadResource(new ResourceKey("menu/" + name));
         MngrpArchive textArchive = tables.Menu;
         string[] cardDescriptions = NativeRefinementGroupReader.ReadCardDescriptions(textArchive);
+        NativeTableResources.ApplyCardDescriptions(assets.Resources, cardDescriptions);
         TripleTriadCatalog tripleTriad = TripleTriadCatalog.Load(tables);
         byte[] fieldItems = ReadMenu("mitem.bin");
         if (fieldItems.Length % 4 != 0)
@@ -700,7 +701,7 @@ public sealed partial class LiveMenuCatalog
         catalog.resources = assets.Resources;
         catalog.fieldCastFlags = NativeMagicMenuTables.ReadFieldCastFlags(ReadMenu("mmagic.bin"));
         catalog.magicSortOrders = NativeMagicMenuTables.ReadSortOrders(ReadMenu("magsort.bin"));
-        catalog.magicSortText = textArchive.GetSection<MngrpStringTableGroupSection>(1).Tables[8];
+        catalog.magicSortText = NativeMagicMenuTables.ReadSortText(textArchive.GetSection<MngrpStringTableGroupSection>(1), catalog.magicSortOrders);
         catalog.angeloMoves = NativeAngeloTrainingDefinitionReader.Read(ReadMenu("pet_exp.bin"), ReadMenu("pet_exp.msg"), encoding);
         catalog.ReadLocations(ReadMenu("areames.dc1"), encoding, WorldMapLocations.Read(assets.Resources));
         catalog.solomonRing = assets.ReadNativeSolomonRingDefinition();

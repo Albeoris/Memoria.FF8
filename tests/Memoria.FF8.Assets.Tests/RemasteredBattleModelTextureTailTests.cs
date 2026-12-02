@@ -7,6 +7,35 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class RemasteredBattleModelTextureTailTests
 {
     [Fact]
+    public void AuthoredEnemyTextureWinsOverInstalledHdProjectionAtItsOwnOrdinal()
+    {
+        string directory = TestResources.GameDirectory;
+        Assert.SkipUnless(File.Exists(Path.Combine(directory, "main.zzz")), "Select an installed Remastered game.");
+        using RemasteredGameDataSource source = new(directory);
+        ResourceService installed = new(source);
+        const int modelId = 102;
+        ResourceKey key = new("battle/c0m102.dat");
+        byte[] selected = installed.Read(key);
+        using BattleAssets stockAssets = new(directory, installed);
+        BattleModel stock = stockAssets.LoadEnemy(modelId);
+        Assert.SkipUnless(stock.Textures[0].Width > stock.TextureRegions[0].CanvasWidth, "Select an installed source with the original high-resolution enemy texture.");
+        Assert.True(NativeBattleTextureSelection.TryReadTerminalTextureExtent(selected, out int start, out _));
+        int image = start + BinaryPrimitives.ReadInt32LittleEndian(selected.AsSpan(start + 4)) + 8;
+        image += BinaryPrimitives.ReadInt32LittleEndian(selected.AsSpan(image));
+        selected[image + 12] ^= 0x7F;
+        BattleModel expected = BattleResourceReader.ReadModel("c0m102.dat", selected);
+
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [new EncodedResource(key, "dat", 2, "authored", selected)]).Commit();
+        using BattleAssets assets = new(directory, resources);
+        BattleModel result = assets.LoadEnemy(modelId);
+        Assert.Equal(expected.Textures[0].Width, result.Textures[0].Width);
+        Assert.Equal(expected.Textures[0].Pixels, result.Textures[0].Pixels);
+        Assert.Equal(stock.Textures[1].Width, result.Textures[1].Width);
+        Assert.Equal(stock.Textures[1].Pixels, result.Textures[1].Pixels);
+    }
+
+    [Fact]
     public void Loose_formation_194_preserves_model_bytes_and_completes_only_the_matching_terminal_texture_pack()
     {
         string directory = TestResources.GameDirectory;

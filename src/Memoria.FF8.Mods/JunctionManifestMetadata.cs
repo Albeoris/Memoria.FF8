@@ -42,6 +42,7 @@ public sealed record JunctionManifestMetadata
     public IReadOnlyList<JunctionOptionValue> OptionValues { get; init; } = [];
     public IReadOnlyList<string> GameLanguages { get; init; } = [];
     public IReadOnlyList<JunctionGameplayOverride> GameplayOverrides { get; init; } = Array.Empty<JunctionGameplayOverride>();
+    internal IReadOnlyList<JunctionHextSection> ReviewedHextSections { get; init; } = [];
     public IReadOnlyList<JunctionBehavior> Behaviors { get; init; } = Array.Empty<JunctionBehavior>();
     public IReadOnlyList<JunctionSettingConstraint> SettingConstraints { get; init; } = Array.Empty<JunctionSettingConstraint>();
     public IReadOnlyList<Guid> RequiredMods { get; init; } = Array.Empty<Guid>();

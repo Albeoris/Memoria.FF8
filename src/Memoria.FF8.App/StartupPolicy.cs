@@ -8,10 +8,10 @@ internal sealed record StartupPolicy(bool SkipPublisherMovie = false, bool SkipS
 
     public static StartupPolicy FromCatalog(ModCatalogSnapshot catalog)
     {
-        HashSet<JunctionBehavior> behaviors = catalog.Packages
-            .Where(package => package.Format == ModFormat.Junction && package.Status == ModEffectiveStatus.Active)
-            .SelectMany(package => package.JunctionMetadata?.Behaviors ?? [])
-            .ToHashSet();
-        return new(behaviors.Contains(JunctionBehavior.SkipPublisherMovie), behaviors.Contains(JunctionBehavior.SkipSquareLogo), behaviors.Contains(JunctionBehavior.SkipCreditsPause), behaviors.Contains(JunctionBehavior.SkipCreditsImages));
+        if (!NativeGameplayRules.TryPrepare(catalog, out NativeGameplayRules rules, out IReadOnlyList<ModDiagnostic> diagnostics))
+        {
+            throw new InvalidDataException(string.Join(Environment.NewLine, diagnostics.Select(diagnostic => diagnostic.Message)));
+        }
+        return new(rules.Startup.Contains(NativeStartupRule.SkipPublisherMovie), rules.Startup.Contains(NativeStartupRule.SkipSquareLogo), rules.Startup.Contains(NativeStartupRule.SkipCreditsPause), rules.Startup.Contains(NativeStartupRule.SkipCreditsImages));
     }
 }

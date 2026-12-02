@@ -354,7 +354,7 @@ internal sealed partial class GameWorld : IDisposable
             {
                 throw new NotSupportedException("World restoration requires its executed native music-loader receipt; migrate this save explicitly.");
             }
-            worldScene = new WorldMapScene(session, assets.GameDirectory, resources, modelOverrides: modelOverrides, nativeSourceFieldName: Field?.Name)
+            worldScene = new WorldMapScene(session, assets.GameDirectory, assets.Resources, modelOverrides: modelOverrides, nativeSourceFieldName: Field?.Name)
             {
                 ReadBattlePartyCapacity = () => EffectiveBattleAllyCount
             };

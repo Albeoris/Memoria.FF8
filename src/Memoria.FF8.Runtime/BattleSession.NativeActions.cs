@@ -480,7 +480,7 @@ public sealed partial class BattleSession
         }
         if (command.DrawCast)
         {
-            damage = damage * (NextRandomByte() + 10) / 150;
+            damage = NativeBattleDrawRules.ScaleCast(damage, (byte)NextRandomByte(), definition.DrawPolicy?.Cast);
         }
         if (native.Command is 1 or 12 or 28 or 243 or 248 or 251 or 253 && (NativeSavedStatusBits(actor) & 0x20) != 0)
         {

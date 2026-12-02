@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "targetProfile": "ff8-classic-en-nv-reviewed",
+  "executableSha256": "064d466b5fe2ba901fd44abf19f37c0fd6a2db40aabd95c9e5959195b6589570",
+  "groupFormat": "hext-complete-section-group-v1",
+  "reviews": [
+    {
+      "sectionGroupSha256": "4f8ad7f91daa67c6f22c809092b048a73d79ad165c3fb1611895b68a1161658b",
+      "reviewedSourceSha256": "bd84fba9655540ed4cda283e9f1f9c6c483e013fd290f04393c5e13189162e49",
+      "behavior": "SkipPublisherMovie"
+    },
+    {
+      "sectionGroupSha256": "398ae25af952672f0785cce26272ef02601b3779ae319156feedc5a84b6bb855",
+      "reviewedSourceSha256": "672040b7877a32b96f1b58b13bc5fe5f0e13a9ef7c6ae7ac1564ff1932a5b009",
+      "behavior": "SkipSquareLogo"
+    },
+    {
+      "sectionGroupSha256": "78834d410fa43996585351fb51d9a6c8dd30a764f4eaf54587f436a1a7a11dd0",
+      "reviewedSourceSha256": "12e2fe18a160f948d5164d4a1a70927d7cc3ad958eb42c0bc06058a371750827",
+      "behavior": "SkipCreditsPause"
+    },
+    {
+      "sectionGroupSha256": "ca843c9b2904c92c9bdc849c28243905eae022b0e06c86d91e36f3d60c29c7b1",
+      "reviewedSourceSha256": "ac025cd3c009c6de6d32e2b1166984552e765bc27af626acdc12675fdf35c749",
+      "behavior": "SkipCreditsImages"
+    },
+    {
+      "sectionGroupSha256": "fd19a8b3f4c083fa5ff3e1c8bf0184f5e7feca67bce3f0507fd198e71b54044f",
+      "reviewedSourceSha256": "a3f7e939a12f47e8e081cd91685dff51b69a95346674a9269cc39aa9014cf7dc",
+      "behavior": "InstantManualSkip"
+    },
+    {
+      "sectionGroupSha256": "d2402ef351be6202f9eeac4bfda062edf18346c0bc645a6f203a9a2a0842b70c",
+      "reviewedSourceSha256": "5febc6b68104af43c71cfea1e4ffdecb32be386d098de16cf2d4287901f8a542",
+      "tuning": [
+        {
+          "setting": "UnrestrictedScanRotation",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "0b69637f2f98d73f68d4a11763ad5bdbaa3232afb90c3011c736de99635caf36",
+      "reviewedSourceSha256": "4ae6f4bff59ddec9d863c3f3c80e0c713083cc500b31517815bc8a8395b3ee1c",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "47fddad6dfb51c15b4f689608cbb4eb6b3b3eb009a6fd42d665284cd73f7da6b",
+      "reviewedSourceSha256": "7b392b63153209cf4eb43866409241a7f8da29577e6f597547d63978bccac196",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "ee925045794eab00e38144a86dda8cb1aee524b2867e96517b37a65dc0873bf6",
+      "reviewedSourceSha256": "b8a19fdb7a27fe8d7830eee9194302aee123c905823524d99f8f7de61fe67801",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "45ea524c034c4af061afeb75fae95c9a126faea954a8903b2fd9ef61e1050d14",
+      "reviewedSourceSha256": "69b542db62a24f792de1fb233ffb8cbacdbe82f561eda91c165a4458aa167375",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "d13a6970b65f77327ffc2a9cfa55a0aca992a1f622d45a66d41a8e2b0b7bf5d2",
+      "reviewedSourceSha256": "cf5d09b4ed568097fe4bc53b8d38b2abd979a147fb85fe87baeed24b81402494",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "7bb4fd5305cb1385352d4861dcbace2a6904fd8c3d7683e6b2531754294ca875",
+      "reviewedSourceSha256": "6cf13a6da31581cdd05bb6477f50b3308ad497f70dc5339970ddb4d3caf624a5",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "9f4fc8293cf63155f8e6947e5508e1bdf323c53428d16e196e9dac215ae8bdfd",
+      "reviewedSourceSha256": "4d2b44e846637a02542a70dff04f66cbb810e566515c3de6d8b4b8e23c2abd26",
+      "tuning": [
+        {
+          "setting": "RareItemFirst",
+          "value": 46.875
+        },
+        {
+          "setting": "RareItemSecond",
+          "value": 31.25
+        },
+        {
+          "setting": "RareItemThird",
+          "value": 11.71875
+        },
+        {
+          "setting": "RareItemFourth",
+          "value": 10.15625
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "a83124300aab2226cfd3707f01e802361cda66bbe5ff1ce590270e5230eeede3",
+      "reviewedSourceSha256": "23929f707190078b02431d92d4f5a82b323f88940a926f00edd1d501f5ceff4b",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "eb44d1e990e42e0b205194010522fa6779d48f584832f96f488410d86bfab395",
+      "reviewedSourceSha256": "f70590ac0315799d0b56da438ec2a689339861877bdb10521c8f2bfc4fda81a4",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "93e1040b524b2d9e08175126ce376c49fc729b2c7cf44ebc42ee767ed3ce0d0f",
+      "reviewedSourceSha256": "6d565374cc49e03145313b0ff91daa760d6970605fd79595c072bc0bd9f5cee4",
+      "denial": "This reviewed behavior was not approved for engine emulation."
+    },
+    {
+      "sectionGroupSha256": "693c401141917b2eb469703c9ce46d03f35cd68ce5f61abb3b319f0df860c833",
+      "reviewedSourceSha256": "5c73bae0d1f5e7479b354f86afe0faf993cec9c16107e9f773cdd605287052dd",
+      "denial": "The reviewed AP assignment has unresolved arithmetic and is not an approved gameplay rule."
+    },
+    {
+      "sectionGroupSha256": "913028e4488c0cb8252f6dbd646628f55b1b8efc60211a601136a9f1c3718077",
+      "reviewedSourceSha256": "04114651c4527d7c86d56c33e42ac2f247d34c24412dc1ea4254a8c4d3a62cfb",
+      "tuning": [
+        {
+          "setting": "ApMultiplier",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "61191117290775872d8e32fc9759a910eedc4c49a8560137ce0a17e566699279",
+      "reviewedSourceSha256": "d6f1a2ac603e3d6c0212e7404a571a66d759e7a85d585d850ec63cec1ac36abe",
+      "tuning": [
+        {
+          "setting": "ApMultiplier",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "f030668feaa5c403252059f9cb67cf7423a456c98e420ab8c4dec9502d82490b",
+      "reviewedSourceSha256": "37df230ef5eaeb29876aa3dd910eda621bbdd7138eef95b5b9feef0ec543f6ad",
+      "tuning": [
+        {
+          "setting": "ApMultiplier",
+          "value": 8
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "27f8e900226958052bed401067c241a42f68dae55d3716de4a1a13ca737a8381",
+      "reviewedSourceSha256": "be5eb0792f0fb229fc231d8dc38978ebe2fc79cd2d4253ab905d81eefb7d4221",
+      "tuning": [
+        {
+          "setting": "MaximumDamage",
+          "value": 65535
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "c16e6e500a8194250ffeb03b9afc94285ad04fcd8de1646bd0df08a21a65a141",
+      "reviewedSourceSha256": "4e9556db57270d0f0d3cfbad21a80fcafd258cf8df326c0600547030c3df4dc9",
+      "tuning": [
+        {
+          "setting": "DrawBonus",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "8834140d457e8a3583940b66773e030c2af635d415952c6b3aff9e0d71d48697",
+      "reviewedSourceSha256": "7d4722302fe67f9492aa402004dd99bca28ee4c04d804627bcc34306e88202f7",
+      "tuning": [
+        {
+          "setting": "DrawBonus",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "06013e357ba7ce8694dc031640aebe7d280976fc02a83250ea14aec441319bf2",
+      "reviewedSourceSha256": "f758412928297c413b32b23f4e4a4a466142261577569ac2df6c07d687e08d2d",
+      "tuning": [
+        {
+          "setting": "DrawBonus",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "0ecd2172ba9228b4b34651a8a83832f16f9637e17b620b229354a1e41661f5a6",
+      "reviewedSourceSha256": "1e15e923336b093412c9e4b96eabd9cdea11624a32137cde87690dcf6417fab6",
+      "tuning": [
+        {
+          "setting": "DrawBonus",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "0be900ef8d0bd2ec3c167580f32fd40e19174bc19e584fc82a90d3debf6ab38e",
+      "reviewedSourceSha256": "1388735540b8facf638fdb02298a62b34cd5622c8c707c94cd435a3202b7a4ce",
+      "tuning": [
+        {
+          "setting": "DrawBonus",
+          "value": 100
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "61d9cc89d8db40f06ecc5898223d596312c8013872c39f0974e8649608b8bb34",
+      "reviewedSourceSha256": "a59dab355e117451cdde231d980c32871637cfec3cd04cb62ee7d31d52e21edc",
+      "tuning": [
+        {
+          "setting": "UnlimitedMagic",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "575680a3d979a40d912d9fbf5ad649c98558918caa4cb52aeba4c90434c458ac",
+      "reviewedSourceSha256": "86169f41f49645f3c3c9ca0c0cefe17493d1a52c8b785403f171ffc3b7759801",
+      "behavior": "DreamJunctionCarry"
+    },
+    {
+      "sectionGroupSha256": "a7d21738e8f14cff37c9d67d041c4e2f30cdc7f14ceec0c0d5066d005b89bd41",
+      "reviewedSourceSha256": "25095ecb387dd4b987696f0d916a35d67ff5c7b26ff640e669919f8dcc718d03",
+      "behavior": "SaveAnywhere"
+    },
+    {
+      "sectionGroupSha256": "eb44d1e990e42e0b205194010522fa6779d48f584832f96f488410d86bfab395",
+      "reviewedSourceSha256": "288f33fa4eeb02356b582a8ade98eaf243c91eab7bf88b0d2a58b70ae3d6b302",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "29ac97c8b415ea19b27f027023effdd66f9d3e99ae92334ba4478fb69f4b18bf",
+      "reviewedSourceSha256": "3180e5b37ebd6c42b1c5796bc6c01a1cd63e3a259c1b23d23d27fca724603758",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 16
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "fb44d4b37f313cb5fc17d828bbe5080b4d192aa06a81f7df950d30ec474fdde5",
+      "reviewedSourceSha256": "893b6a35ae196e41249fe299b3c70028a05d64c6a91640276929f72f20ef7fd0",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "22f7ba2c4774c9bc4bc937252682cc869a9c60095a1adac3cda1cd0bbeaf9747",
+      "reviewedSourceSha256": "a738d02e02359fa3181ef41e9c0074069d2a719fb50ee29b89b572b531ac5c6a",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 4
+        }
+      ]
+    },
+    {
+      "sectionGroupSha256": "2daba20521f85806668324c03c1dbdfccedc40be5c7b4511fcada23655e2252f",
+      "reviewedSourceSha256": "a9545dda038e6e8defe85a34024639a15617ac7143876b5a3611abc420099854",
+      "tuning": [
+        {
+          "setting": "ExperienceMultiplier",
+          "value": 8
+        }
+      ]
+    }
+  ]
+}

@@ -95,6 +95,37 @@ public static class NativeBattleTextureSelection
         return width > 0 && height > 0 && imageLength == 12 + 2L * width * height && (long)image + imageLength == extent;
     }
 
+    internal static IReadOnlySet<int> FindChangedImages(byte[] selected, byte[] installed)
+    {
+        if (!TryReadTerminalTextureExtent(selected, out int start, out int extent) || selected.Length - start < extent ||
+            !TryReadTerminalTextureExtent(installed, out int installedStart, out int installedExtent) || installed.Length - installedStart < installedExtent)
+        {
+            // An unrecognized installed layout cannot establish equivalence with an authored image.
+            return Enumerable.Range(0, 16).ToHashSet();
+        }
+        ReadOnlySpan<byte> authoredPack = selected.AsSpan(start, extent);
+        ReadOnlySpan<byte> originalPack = installed.AsSpan(installedStart, installedExtent);
+        int authoredCount = BinaryPrimitives.ReadInt32LittleEndian(authoredPack);
+        int originalCount = BinaryPrimitives.ReadInt32LittleEndian(originalPack);
+        HashSet<int> changed = [];
+        for (int ordinal = 0; ordinal < authoredCount; ordinal++)
+        {
+            ReadOnlySpan<byte> image = ImageAt(authoredPack, ordinal);
+            if (ordinal >= originalCount || image.IsEmpty || !image.SequenceEqual(ImageAt(originalPack, ordinal)))
+            {
+                changed.Add(ordinal);
+            }
+        }
+        return changed;
+
+        static ReadOnlySpan<byte> ImageAt(ReadOnlySpan<byte> pack, int ordinal)
+        {
+            int offset = BinaryPrimitives.ReadInt32LittleEndian(pack[((ordinal + 1) * 4)..]);
+            int end = BinaryPrimitives.ReadInt32LittleEndian(pack[((ordinal + 2) * 4)..]);
+            return offset >= 0 && offset < end && end <= pack.Length ? pack[offset..end] : [];
+        }
+    }
+
     private static bool SameImageLayout(ReadOnlySpan<byte> selected, ReadOnlySpan<byte> original)
     {
         if (!selected[..8].SequenceEqual(original[..8]))

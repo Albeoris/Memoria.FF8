@@ -112,7 +112,7 @@ public sealed partial class BattleSession
             {
                 foreach (BattleCombatant source in combatants.Where(source => source.IsActive && source.IsAlive && !source.IsPlayer && !source.Untargetable && source.NativeDrawSlots.Any(slot => slot.Id == action.Id)))
                 {
-                    candidates.Add(new(action, 1, 0, 1, ForecastMagic(actor, target, action.NativeAction!, 1, source, action.DrawResist), source.Id, null, CanSmartApplyParameterStatus(actor, target, action.NativeAction!)));
+                    candidates.Add(new(action, 1, 0, 1, ForecastMagic(actor, target, action.NativeAction!, 1, source), source.Id, null, CanSmartApplyParameterStatus(actor, target, action.NativeAction!)));
                 }
             }
             int available = actor.Abilities.Contains(BattleAbility.Magic) && !IsPlayerCommandSealed(actor, 2) ? GetAvailableMagicCasts(actor.Id, action.Id, reservation) : 0;
@@ -169,7 +169,7 @@ public sealed partial class BattleSession
 
     private string SmartIndexIdentity(BattleCombatant actor) => actor.Slot?.ToString() ?? "";
 
-    private BattleDamageForecast ForecastMagic(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int casts, BattleCombatant? drawSource = null, int drawResist = 0)
+    private BattleDamageForecast ForecastMagic(BattleCombatant actor, BattleCombatant target, BattleNativeAction native, int casts, BattleCombatant? drawSource = null)
     {
         uint statuses = NativeBattleStatusBits(target);
         ushort saved = NativeSavedStatusBits(target);
@@ -196,8 +196,7 @@ public sealed partial class BattleSession
         {
             if (drawSource is not null)
             {
-                NativeBattleDrawSlot entry = drawSource.NativeDrawSlots.First(slot => slot.Id == native.ActionId);
-                int quantity = NativeDrawQuantity(actor, drawSource, drawResist, entry.Resistance, draw());
+                int quantity = PreviewDrawQuantity(actor, drawSource, native.ActionId, draw());
                 if (quantity == 0)
                 {
                     return 0;
@@ -226,7 +225,7 @@ public sealed partial class BattleSession
                 }
                 if (drawSource is not null)
                 {
-                    damage = damage * (draw() + 10) / 150;
+                    damage = NativeBattleDrawRules.ScaleCast(damage, draw(), definition.DrawPolicy?.Cast);
                 }
                 total += Math.Clamp(damage, (native.AttackFlags & 8) != 0 ? -60_000 : -9_999, NativePrimaryDamageLimit(native.AttackFlags));
             }

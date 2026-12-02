@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -17,7 +19,8 @@ public sealed record JunctionHextProtection(uint Address, uint Length);
 public sealed record JunctionHextContext(uint ImageBase, int AddressOrigin, IReadOnlyList<JunctionHextProtection> ProtectionRequests);
 public sealed record JunctionHextWrite(uint Rva, int Length, JunctionHextSource Source)
 {
-    internal byte? SingleByteValue { get; init; }
+    internal ImmutableArray<byte> Payload { get; init; }
+    internal byte? SingleByteValue => Length == 1 && !Payload.IsDefaultOrEmpty ? Payload[0] : null;
     public ulong EndRva => (ulong)Rva + (uint)Length;
 }
 
@@ -35,6 +38,8 @@ public static class JunctionHext
     private const int MaximumLineBytes = 64 * 1024;
     private const int MaximumLines = 32 * 1024;
     private const int MaximumExpandedBytes = 2 * 1024 * 1024;
+    private const int MaximumRetainedBytesPerWrite = 32 * 1024;
+    private const int MaximumRetainedBytesPerFile = 128 * 1024;
     private const int MaximumWrites = 4096;
     private const int MaximumProtections = 64;
 
@@ -61,6 +66,7 @@ public static class JunctionHext
         private int length;
         private int writeCount;
         private int expandedBytes;
+        private int retainedBytes;
 
         public JunctionHextDocument Read(Stream stream)
         {
@@ -260,7 +266,13 @@ public static class JunctionHext
             BinaryPrimitives.WriteUInt32LittleEndian(record[4..], (uint)payload.Length);
             section.WriteHash.AppendData(record);
             section.WriteHash.AppendData(payload);
-            section.Writes.Add(new(rva, payload.Length, new(path, lineNumber, lineNumber)) { SingleByteValue = payload.Length == 1 ? payload[0] : null });
+            ImmutableArray<byte> retained = default;
+            if (payload.Length <= MaximumRetainedBytesPerWrite && payload.Length <= MaximumRetainedBytesPerFile - retainedBytes)
+            {
+                retained = ImmutableCollectionsMarshal.AsImmutableArray(payload);
+                retainedBytes += payload.Length;
+            }
+            section.Writes.Add(new(rva, payload.Length, new(path, lineNumber, lineNumber)) { Payload = retained });
             section.OperationCount++;
         }
 

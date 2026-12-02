@@ -151,9 +151,10 @@ public sealed partial class BattleSession
             {
                 ExecutesPlayerCommand = strategicActionUses is not null &&
                     candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation => invocation.Command.ActorId == command.ActorId && invocation.Header.Command != 0),
-                ExecutedCostedAction = command.NativeAction is { } source && candidate.definition.PostActionHpCosts.Any(cost => cost.Command == (command.NativeQueuedCommand ?? source.Command) && cost.ActionId == source.ActionId)
-                    && candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>().Any(invocation =>
-                        invocation.Command.ActorId == command.ActorId && invocation.Command.NativeAction is { } invoked && invoked.Command == source.Command && invoked.ActionId == source.ActionId)
+                CostedAction = candidate.definition.PostActionHpCosts.IsEmpty ? null : candidate.expandedOperationCursor.Operations.OfType<ExpandedHostedInvocation>()
+                    .Where(invocation => invocation.Command.ActorId == command.ActorId && invocation.Command.Ability == command.Ability && invocation.Command.ActionId == command.ActionId)
+                    .Select(invocation => invocation.Command.NativeAction)
+                    .FirstOrDefault(invoked => invoked is not null && candidate.definition.PostActionHpCosts.Any(cost => cost.Command == invoked.Command && cost.ActionId == invoked.ActionId))
             };
             if (hostedEvent.ExecutesPlayerCommand)
             {

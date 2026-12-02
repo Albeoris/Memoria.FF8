@@ -1,0 +1,202 @@
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.Mods;
+
+public enum NativeStartupRule
+{
+    SkipPublisherMovie,
+    SkipSquareLogo,
+    SkipCreditsPause,
+    SkipCreditsImages
+}
+
+public enum NativeGameplaySetting
+{
+    DrawBonus,
+    ApMultiplier,
+    ExperienceMultiplier,
+    GuardianExperienceMultiplier,
+    UnlimitedMagic,
+    MaximumDamage,
+    RareItemFirst,
+    RareItemSecond,
+    RareItemThird,
+    RareItemFourth,
+    UnrestrictedScanRotation
+}
+
+public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
+
+/// <summary>Startup and tuning contributions from active native packages.</summary>
+public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup, IReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)> Tuning, IReadOnlySet<string> PackageIds)
+{
+    internal const string Contract = "native-gameplay-rules-v1";
+    public const string PayloadPath = "gameplay/rules.json";
+    internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
+    private const int MaximumBytes = 64 * 1024;
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false,
+        AllowDuplicateProperties = false,
+        Converters =
+        {
+            new JsonStringEnumConverter<NativeStartupRule>(allowIntegerValues: false),
+            new JsonStringEnumConverter<NativeGameplaySetting>(allowIntegerValues: false)
+        }
+    };
+
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning);
+
+    private static bool IsInput(ModFile file)
+    {
+        return file.Format == ModFormat.Memoria && (file.CompatibilityContract == Contract || file.CompatibilityContract is null && file.RelativePath.Equals(PayloadPath, StringComparison.OrdinalIgnoreCase));
+    }
+
+    internal static byte[] Encode(IReadOnlyList<NativeStartupRule> startup, IReadOnlyList<NativeGameplayOverride> tuning)
+    {
+        return JsonSerializer.SerializeToUtf8Bytes(new Document(1, startup, tuning), Json);
+    }
+
+    public static bool TryPrepare(ModCatalogSnapshot catalog, out NativeGameplayRules rules, out IReadOnlyList<ModDiagnostic> diagnostics)
+    {
+        if (catalog.PreparedNativeGameplayRules is { } prepared)
+        {
+            rules = prepared;
+            diagnostics = [];
+            return true;
+        }
+
+        HashSet<NativeStartupRule> startup = [];
+        HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<NativeGameplaySetting, (decimal Value, string Owner)> tuning = [];
+        List<ModDiagnostic> errors = [];
+        Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
+        foreach (var group in catalog.Files.Where(IsInput).Where(file => packages.ContainsKey(file.PackageId)).GroupBy(file => file.PackageId, StringComparer.OrdinalIgnoreCase))
+        {
+            ModPackage package = packages[group.Key];
+            HashSet<NativeStartupRule> startupLayer = [];
+            Dictionary<NativeGameplaySetting, decimal> tuningLayer = [];
+            foreach (ModFile file in group)
+            {
+                try
+                {
+                    if (package.Descriptor is null && file.CompatibilityDescriptor is null)
+                    {
+                        throw new InvalidDataException("Gameplay rules require a native mod descriptor.");
+                    }
+                    if (file.AbsolutePath is { } expected && ModResourcePath.GetAbsolutePath(package.ResourceRoot, NativeModDescriptor.FileName, file.RelativePath) != expected)
+                    {
+                        throw new InvalidDataException("Gameplay rules must be inside their mod directory.");
+                    }
+                    Document source = Read(file);
+                    startupLayer.UnionWith(source.Startup ?? []);
+                    foreach (NativeGameplayOverride rule in source.Tuning ?? [])
+                    {
+                        if (tuningLayer.TryGetValue(rule.Setting, out decimal previous) && previous != rule.Value)
+                        {
+                            throw new InvalidDataException($"Conflicting gameplay rule '{rule.Setting}' in '{package.Name}'.");
+                        }
+                        tuningLayer[rule.Setting] = rule.Value;
+                    }
+                }
+                catch (Exception exception) when (exception is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or OverflowException)
+                {
+                    errors.Add(new(InvalidDocument, exception.Message, file.PackageId, file.RelativePath));
+                }
+            }
+
+            try
+            {
+                // A probability table is one operation. Resolve its complete four-slot assignment together.
+                int probabilityFields = tuningLayer.Keys.Count(IsRareItemField);
+                if (probabilityFields is > 0 and < 4)
+                {
+                    throw new InvalidDataException("Rare Item rules require all four selection probabilities.");
+                }
+                GameplayTuning effective = new();
+                foreach ((NativeGameplaySetting setting, decimal value) in tuningLayer)
+                {
+                    effective = Apply(effective, setting, value);
+                }
+                effective.Validate();
+            }
+            catch (Exception exception) when (exception is InvalidDataException or OverflowException)
+            {
+                errors.Add(new(InvalidDocument, exception.Message, package.Id, group.First().RelativePath));
+            }
+            startup.UnionWith(startupLayer);
+            foreach ((NativeGameplaySetting setting, decimal value) in tuningLayer)
+            {
+                tuning.TryAdd(setting, (value, package.Name));
+            }
+            owners.Add(package.Id);
+        }
+        diagnostics = errors.AsReadOnly();
+        rules = new(startup, new ReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)>(tuning), owners);
+        return errors.Count == 0;
+    }
+
+    private static Document Read(ModFile file)
+    {
+        if (file.ContentStamp is { Length: > MaximumBytes })
+        {
+            throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
+        }
+        byte[] content = file.ReadBytes();
+        if (content.Length > MaximumBytes)
+        {
+            throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
+        }
+        Document? source = JsonSerializer.Deserialize<Document>(content, Json);
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0
+            || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
+            || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
+        {
+            throw new InvalidDataException("A gameplay rule document needs schema version 1 and distinct supported startup or tuning operations.");
+        }
+        return source;
+    }
+
+    public static string SettingField(NativeGameplaySetting setting)
+    {
+        return IsRareItemField(setting) ? nameof(GameplayTuning.RareItem) : setting.ToString();
+    }
+
+    private static bool IsRareItemField(NativeGameplaySetting setting)
+    {
+        return setting is NativeGameplaySetting.RareItemFirst or NativeGameplaySetting.RareItemSecond or NativeGameplaySetting.RareItemThird or NativeGameplaySetting.RareItemFourth;
+    }
+
+    public static GameplayTuning Apply(GameplayTuning tuning, NativeGameplaySetting setting, decimal value)
+    {
+        return setting switch
+        {
+            NativeGameplaySetting.DrawBonus => tuning with { DrawBonus = Integer(value) },
+            NativeGameplaySetting.ApMultiplier => tuning with { ApMultiplier = Integer(value) },
+            NativeGameplaySetting.ExperienceMultiplier => tuning with { ExperienceMultiplier = Integer(value) },
+            NativeGameplaySetting.GuardianExperienceMultiplier => tuning with { GuardianExperienceMultiplier = Integer(value) },
+            NativeGameplaySetting.UnlimitedMagic => tuning with { UnlimitedMagic = Boolean(value) },
+            NativeGameplaySetting.MaximumDamage => tuning with { MaximumDamage = Integer(value) },
+            NativeGameplaySetting.UnrestrictedScanRotation => tuning with { UnrestrictedScanRotation = Boolean(value) },
+            NativeGameplaySetting.RareItemFirst => tuning with { RareItem = tuning.RareItem with { First = value } },
+            NativeGameplaySetting.RareItemSecond => tuning with { RareItem = tuning.RareItem with { Second = value } },
+            NativeGameplaySetting.RareItemThird => tuning with { RareItem = tuning.RareItem with { Third = value } },
+            NativeGameplaySetting.RareItemFourth => tuning with { RareItem = tuning.RareItem with { Fourth = value } },
+            _ => throw new InvalidDataException($"Unsupported gameplay setting '{setting}'.")
+        };
+    }
+
+    private static int Integer(decimal value)
+    {
+        return value == decimal.Truncate(value) ? checked((int)value) : throw new InvalidDataException("An integer gameplay rule requires a whole number.");
+    }
+
+    private static bool Boolean(decimal value)
+    {
+        return value is 0 or 1 ? value == 1 : throw new InvalidDataException("A boolean gameplay rule requires zero or one.");
+    }
+}

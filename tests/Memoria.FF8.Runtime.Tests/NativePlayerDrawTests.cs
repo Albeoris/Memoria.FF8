@@ -580,6 +580,69 @@ public sealed class NativePlayerDrawTests
         Assert.Equal(2, Assert.Single(battle.Combatants[0].MagicStocks).Count);
     }
 
+    [Fact]
+    public void AuthoredQuantityUsesSelectedSpellResistanceAndSignedDivision()
+    {
+        BattleDrawQuantityRule rule = new(2, 5, 100, false, 6, 15);
+        Assert.Equal(0, NativeBattleDrawRules.Quantity(3, 70, 0, 100, 0, 0, rule));
+        Assert.Equal(5, NativeBattleDrawRules.Quantity(10, 10, 20, 13, 255, 0, rule));
+        Assert.Equal(11, NativeBattleDrawRules.Quantity(10, 10, 20, 13, 255, 0, rule, hasAssignedGuardianForce: true));
+        Assert.Equal(2, NativeBattleDrawRules.Quantity(10, 10, 20, 13, 0, 0));
+        Assert.Equal(0, NativeBattleDrawRules.Quantity(10, 10, 20, 13, 255, 0));
+        Assert.Equal(100, NativeBattleDrawRules.Quantity(100, 1, 255, 0, 0, 31, rule));
+    }
+
+    [Theory]
+    [InlineData(0, 100)]
+    [InlineData(98, 2)]
+    [InlineData(100, 0)]
+    public void PreparedHighQuantityContinuesAfterRollWithoutStockOrRandomReplay(int stock, int added)
+    {
+        BattleDefinition definition = Create(stock).Capture().Definition;
+        definition.Combatants[0] = definition.Combatants[0] with { Magic = 255, Level = 100 };
+        definition.Combatants[3] = definition.Combatants[3] with { Level = 1, NativeDrawSlots = [new(1, 255), new(2, 0), new(3, 0), new(65, 0)] };
+        BattleSession battle = CreateHosted(definition with { DrawPolicy = new(Quantity: new(2, 5, 100, false)) });
+        Assert.Equal(100, battle.PreviewDrawQuantity(battle.Combatants[0], battle.Combatants[3], 1, 0));
+        battle.QueueAction("party", "source", BattleAbility.Draw, 1);
+        StepDraw(battle);
+        BattleNativeDrawContext prepared = Assert.IsType<BattleNativeDrawContext>(battle.ActiveAction!.NativeDraw);
+        Assert.Equal(100, prepared.Quantity);
+        Assert.Equal(added, prepared.Added);
+        Assert.False(prepared.Failed);
+
+        BattleSession continued = battle.ForkForContinuation();
+        Assert.Equal(prepared, continued.ActiveAction!.NativeDraw);
+        Assert.Equal(battle.Capture().Random!.Indexes.ToArray(), continued.Capture().Random!.Indexes.ToArray());
+        Complete(battle);
+        Complete(continued);
+        Assert.Equal(100, continued.Combatants[0].MagicStocks.Single().Count);
+        Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(continued.Capture()));
+    }
+
+    [Fact]
+    public void FixedDrawCastPowerConsumesTheSameContactRandomRoll()
+    {
+        BattleDrawCastRule rule = new(0, 120, 150);
+        Assert.Equal(80, NativeBattleDrawRules.ScaleCast(101, 0, rule));
+        Assert.Equal(-80, NativeBattleDrawRules.ScaleCast(-101, 255, rule));
+
+        BattleDefinition definition = Create().Capture().Definition;
+        BattleSession original = CreateHosted(definition);
+        BattleSession fixedPower = CreateHosted(definition with { DrawPolicy = new(Cast: rule) });
+        foreach (BattleSession battle in new[] { original, fixedPower })
+        {
+            battle.QueueAction("party", "source", BattleAbility.Draw, 1, true, drawCastTargetId: "source2");
+            StepDraw(battle);
+            Assert.False(battle.ActiveAction!.NativeDraw!.Failed);
+            Assert.Equal(2, battle.Combatants[0].MagicStocks.Single().Count);
+        }
+        Assert.Equal(original.Capture().Random!.Indexes.ToArray(), fixedPower.Capture().Random!.Indexes.ToArray());
+        BattleSession restored = fixedPower.ForkForContinuation();
+        Complete(fixedPower);
+        Complete(restored);
+        Assert.Equal(JsonSerializer.Serialize(fixedPower.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
     private static BattleSession CreateWithSecondCaster()
     {
         BattleDefinition definition = Create().Capture().Definition;

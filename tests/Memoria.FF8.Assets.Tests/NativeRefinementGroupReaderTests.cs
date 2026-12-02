@@ -83,6 +83,23 @@ public sealed class NativeRefinementGroupReaderTests
     }
 
     [Fact]
+    public void EmptyInventoryIdentitiesDisableRecipeWithoutRemovingItsRow()
+    {
+        MngrpFilePair files = Groups();
+        int recordOffset = (int)BinaryPrimitives.ReadUInt32LittleEndian(files.Header.AsSpan(189 * 8)) - 1;
+        files.Content[recordOffset + 2 * 8 + 5] = 0;
+        files.Content[recordOffset + 2 * 8 + 7] = 0;
+        var encoding = FF8Encoding.CreateEuropean(FF8TextLanguage.EN);
+        var tables = NativeRefinementGroupReader.ReadTables(MngrpArchive.Read(files, encoding));
+        Assert.Null(tables[1][2]);
+        Assert.Equal(4, tables[1][3]!.Ingredient);
+        Assert.Equal(0, tables[4][0]!.Ingredient);
+
+        files.Content[recordOffset + 2 * 8 + 7] = 1;
+        Assert.Throws<InvalidDataException>(() => NativeRefinementGroupReader.ReadTables(MngrpArchive.Read(files, encoding)));
+    }
+
+    [Fact]
     public void SourceHashesCoverFullRecordAndCompanionTextBytes()
     {
         MngrpFilePair files = Groups();

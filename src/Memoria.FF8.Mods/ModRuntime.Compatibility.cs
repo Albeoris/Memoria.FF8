@@ -10,17 +10,21 @@ public sealed partial class ModRuntime
     internal const string CompatibilityBehavior = "compatibility";
     private const string CompatibilityPreferencePrefix = "compatibility.";
     private readonly string compatibilityCatalogDirectory;
+    private static readonly NativeModDescriptor LegacyGameplayDescriptor = NativeModDescriptor.Read("""{"id":"reviewed-junction-rules","kind":"compatibility","name":"Reviewed Junction behavior","package":"Compatibility","description":{"en":"Native rules for reviewed imported contributions."}}"""u8.ToArray());
     private long compatibilityProgressRevision;
     internal long CompatibilityProgressRevision => Interlocked.Read(ref compatibilityProgressRevision);
     private readonly Dictionary<string, string> compatibilityAcquisitionNotices = new(StringComparer.OrdinalIgnoreCase);
 
     private static bool IsPortableNativeGameplayPath(string path)
     {
-        return path.Equals("gameplay/post-action-hp-costs.json", StringComparison.OrdinalIgnoreCase)
+        return path.Equals(PostActionHpCostMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(NativeGameplayRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
+            || path.Equals(BattleDrawMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(CommandSelectionMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(AngelWingMods.PayloadPath, StringComparison.OrdinalIgnoreCase)
             || path.Equals(GuardianForceRules.PayloadPath, StringComparison.OrdinalIgnoreCase)
-            || DrawPointMods.IsPath(path);
+            || DrawPointMods.IsPath(path)
+            || NativeTableMods.IsPath(path);
     }
 
     private static ModPackage ApplyCompatibilityAssetWarnings(ModPackage package, IReadOnlyList<ModDiagnostic> diagnostics)
@@ -97,7 +101,8 @@ public sealed partial class ModRuntime
             List<CompatibilityFeatureState> states = [];
             IReadOnlyDictionary<string, bool> preferences = ModConfiguration.ReadBooleans(ConfigurationPath(package.RootDirectory, ModFormat.Junction), CompatibilityPreferencePrefix);
             List<CompatibilityRelease> installedReleases = [];
-            HashSet<JunctionHextSection> covered = new(ReferenceEqualityComparer.Instance);
+            HashSet<JunctionHextSection> covered = new(package.JunctionMetadata?.ReviewedHextSections ?? [], ReferenceEqualityComparer.Instance);
+            AddReviewedGameplayRules(package, files, identities);
             HashSet<string> featureIds = new(StringComparer.Ordinal);
             Dictionary<CompatibilityMount, (InstalledCompatibility Owner, byte[] Content)> mounts = [];
             List<string> failed = [];
@@ -121,7 +126,7 @@ public sealed partial class ModRuntime
                         {
                             foreach (CompatibilityDecode decoder in feature.Decode ?? [])
                             {
-                                (string path, byte[] content) = DrawPointMods.DecodeReviewed(matches[decoder.Section]);
+                                (string path, byte[] content) = CompatibilityPackages.DecodeReviewed(decoder.Contract, matches[decoder.Section]);
                                 decoded.Add((new(decoder.Contract, path), content));
                             }
                         }
@@ -183,7 +188,7 @@ public sealed partial class ModRuntime
             string? adapterVersion = installedReleases.Count > 0 ? string.Join(", ", installedReleases.Select(release => release.Id + " " + release.Latest.Version)) : null;
             bool partial = failed.Count > 0 || notices.Any(notice => notice.PackageId == package.Id && notice.Code == "Junction.DestinationResourceUnsupported")
                 || !package.JunctionHextDocuments.All(document => document.IsComplete)
-                || states.Any(feature => feature.UnavailableReason is not null) || installedReleases.Count == 0;
+                || states.Any(feature => feature.UnavailableReason is not null) || installedReleases.Count == 0 && covered.Count == 0;
             string? message = failed.Count > 0 ? failed[0] : partial
                 ? "Some imported patch sections have no available compatibility implementation."
                 : null;
@@ -221,6 +226,33 @@ public sealed partial class ModRuntime
                 });
             }
         }
+    }
+
+    private static void AddReviewedGameplayRules(ModPackage package, List<ModFile> files, List<string> identities)
+    {
+        if (package.Status != ModEffectiveStatus.Active || package.JunctionMetadata is not { } metadata)
+        {
+            return;
+        }
+        NativeStartupRule[] startup = metadata.Behaviors.Select(behavior => Enum.TryParse(behavior.ToString(), out NativeStartupRule rule) ? rule : (NativeStartupRule?)null)
+            .OfType<NativeStartupRule>().ToArray();
+        NativeGameplayOverride[] tuning = metadata.GameplayOverrides
+            .Select(rule => new NativeGameplayOverride(Enum.Parse<NativeGameplaySetting>(rule.Setting.ToString()), rule.Value)).ToArray();
+        if (startup.Length == 0 && tuning.Length == 0)
+        {
+            return;
+        }
+        byte[] content = NativeGameplayRules.Encode(startup, tuning);
+        const string path = "compatibility/reviewed-junction-rules/gameplay/rules.json";
+        string key = $"reviewed-junction-rules\0{package.Id}\0{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content))}";
+        identities.Add(key);
+        long revision = StableCompatibilityRevision(key);
+        files.Add(new ModFile(package.Id, ModFormat.Memoria, path, revision, () => content)
+        {
+            CompatibilityDescriptor = LegacyGameplayDescriptor,
+            CompatibilityContract = NativeGameplayRules.Contract,
+            ContentStamp = (content.Length, revision)
+        });
     }
 
     private static string DescribeCompatibilityConflict(JunctionHextConflict conflict)

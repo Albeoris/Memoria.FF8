@@ -13,6 +13,10 @@ public sealed partial class RemasteredGameDataSource
         {
             return null;
         }
+        if (context.EncodedSource is { } selected && NativeDataResourceFiles.Classify(selected.Key) == NativeDataResourceKind.Texture && !ReferenceEquals(selected, Find(selected.Key)))
+        {
+            return null;
+        }
         string? path = null;
         string owner = context.Key.Owner.Path;
         if (context.Key.Subresource == "atlas" && owner.StartsWith("menu/", StringComparison.Ordinal))

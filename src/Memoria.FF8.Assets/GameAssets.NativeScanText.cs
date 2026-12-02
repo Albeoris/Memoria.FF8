@@ -1,6 +1,5 @@
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources;
-using Albeoris.Games.FF8.FlArchives.Abstractions;
 
 namespace Memoria.FF8.Assets;
 
@@ -27,9 +26,12 @@ public sealed partial class GameAssets
         {
             return nativeScanTextResources;
         }
-        using IFlArchive main = OpenArchive("main");
-        byte[]? descriptions = resources.Source.Edition == GameDataEdition.Remastered ? resources.Read(new ResourceKey("text/enemy-scan")) : null;
-        NativeBattleScanTextResources selected = NativeBattleScanTextResourcesReader.Read(ReadNativeMemory(), Read(main, "kernel.bin"), descriptions, resources.FindText(StaticTextResource.BattleScans));
+        byte[]? descriptions = resources.ReadOptionalEncoded(NativeTableResources.ScanText);
+        if (descriptions is null && resources.Source.Edition == GameDataEdition.Remastered)
+        {
+            descriptions = resources.Read(NativeTableResources.ScanText);
+        }
+        NativeBattleScanTextResources selected = NativeBattleScanTextResourcesReader.Read(ReadNativeMemory(), resources.Read(new ResourceKey("main/kernel.bin")), descriptions, resources.FindText(StaticTextResource.BattleScans));
         nativeScanTextResources = selected;
         nativeScanTextGeneration = generation;
         return selected;

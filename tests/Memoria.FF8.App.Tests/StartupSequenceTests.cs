@@ -119,17 +119,16 @@ public sealed class StartupSequenceTests
     }
 
     [Fact]
-    public void Only_active_junction_packages_contribute_optional_policy()
+    public void OnlyActiveNativePackagesContributeOptionalStartupPolicy()
     {
-        JunctionManifestMetadata metadata = new() { Behaviors = [JunctionBehavior.SkipPublisherMovie, JunctionBehavior.SkipSquareLogo, JunctionBehavior.SkipCreditsPause, JunctionBehavior.SkipCreditsImages, JunctionBehavior.InstantManualSkip] };
-        ModPackage Package(ModEffectiveStatus status, ModFormat format = ModFormat.Junction) => new("policy", "Policy", format, true, true, status, "package") { JunctionMetadata = metadata };
         foreach (ModEffectiveStatus status in Enum.GetValues<ModEffectiveStatus>())
         {
-            StartupPolicy policy = StartupPolicy.FromCatalog(new(1, [Package(status)], []));
+            ModPackage package = NativeGameplayFixture.Package("policy", status);
+            ModFile rules = NativeGameplayFixture.Rules(package, startup: Enum.GetValues<NativeStartupRule>());
+            StartupPolicy policy = StartupPolicy.FromCatalog(new(1, [package], [rules]));
             Assert.Equal(status == ModEffectiveStatus.Active ? new(true, true, true, true) : StartupPolicy.Default, policy);
         }
-        Assert.Equal(StartupPolicy.Default, StartupPolicy.FromCatalog(new(2, [Package(ModEffectiveStatus.Active, ModFormat.Memoria)], [])));
-        ModPackage intrinsic = Package(ModEffectiveStatus.Active) with { JunctionMetadata = new() { Behaviors = [JunctionBehavior.InstantManualSkip] } };
+        ModPackage intrinsic = NativeGameplayFixture.Package("manual-skip", ModEffectiveStatus.Active) with { Format = ModFormat.Junction, JunctionMetadata = new() { Behaviors = [JunctionBehavior.InstantManualSkip] } };
         Assert.Equal(StartupPolicy.Default, StartupPolicy.FromCatalog(new(3, [intrinsic], [])));
     }
 

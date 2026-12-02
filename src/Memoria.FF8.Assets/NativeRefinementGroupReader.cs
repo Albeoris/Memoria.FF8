@@ -40,6 +40,12 @@ public static class NativeRefinementGroupReader
                 ushort outputCount = BinaryPrimitives.ReadUInt16LittleEndian(payload);
                 int ingredient = payload[3];
                 int output = payload[5];
+                // Item and spell refinements cannot select an empty inventory slot.
+                if (kind != 4 && ingredient == 0 && output == 0)
+                {
+                    recipes.Add(null);
+                    continue;
+                }
                 bool validIngredient = kind == 4 ? ingredient < 110 : ingredient > 0 && ingredient < (kind == 2 ? 57 : 199);
                 if (!validIngredient || output == 0 || output >= (kind is 0 or 2 ? 57 : 199) || outputCount == 0 || payload[4] == 0 || kind == 4 && (outputCount > 100 || payload[4] > 100))
                 {

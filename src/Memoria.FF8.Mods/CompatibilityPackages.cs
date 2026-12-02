@@ -48,12 +48,22 @@ internal static class CompatibilityPackages
     internal const string ManifestName = "compatibility.json";
     internal const long MaximumArtifactBytes = 16 * 1024 * 1024;
     internal const long MaximumUnpackedBytes = 32 * 1024 * 1024;
+    internal const string ScanTextContract = "native-scan-text-v1";
+    internal const string TripleTriadDefinitionsContract = "native-triple-triad-definitions-v1";
+    internal const string TripleTriadTextContract = "native-triple-triad-text-v1";
+    internal const string SeeDSalaryContract = "native-seed-salary-v1";
     internal const string PostActionHpCostContract = "native-post-action-hp-cost-v1";
     internal const string CommandSelectionContract = "native-command-selection-v1";
     internal const string AngelWingContract = "native-angel-wing-v1";
     internal const string GuardianForceContract = "native-gf-rules-v1";
     private static readonly HashSet<string> Capabilities = new(StringComparer.Ordinal)
     {
+        NativeGameplayRules.Contract,
+        BattleDrawMods.Contract,
+        ScanTextContract,
+        TripleTriadDefinitionsContract,
+        TripleTriadTextContract,
+        SeeDSalaryContract,
         PostActionHpCostContract,
         CommandSelectionContract,
         AngelWingContract,
@@ -168,7 +178,7 @@ internal static class CompatibilityPackages
                     || !mount.Path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || mount.Path is ManifestName or NativeModDescriptor.FileName || !available.Contains(mount.Path))
                     || mounts.Distinct().Count() != mounts.Count)
                 || feature.Decode is { } decoders && (decoders.Count > 8 || decoders.Any(decoder => decoder is null || !contracts.Contains(decoder.Contract)
-                    || decoder.Contract != DrawPointMods.Contract || !feature.RequiresAll.Contains(decoder.Section, StringComparer.Ordinal))
+                    || !IsDecoderContract(decoder.Contract) || !feature.RequiresAll.Contains(decoder.Section, StringComparer.Ordinal))
                     || decoders.Distinct().Count() != decoders.Count)
                 || feature.RequiresResources is { Count: > 64 } || feature.RequiresResources?.Any(resource => resource is null
                     || !IsLogicalPath(resource.Path) || !OfficialModCatalog.IsDigest(resource.Sha256)
@@ -194,6 +204,21 @@ internal static class CompatibilityPackages
             throw new InvalidDataException("The compatibility payload includes files outside its declared feature mounts.");
         }
         return manifest;
+    }
+
+    private static bool IsDecoderContract(string contract)
+    {
+        return contract is DrawPointMods.Contract or ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract;
+    }
+
+    internal static (string Path, byte[] Content) DecodeReviewed(string contract, JunctionHextSection source)
+    {
+        return contract switch
+        {
+            DrawPointMods.Contract => DrawPointMods.DecodeReviewed(source),
+            ScanTextContract or TripleTriadDefinitionsContract or TripleTriadTextContract or SeeDSalaryContract => NativeTableMods.DecodeReviewed(contract, source),
+            _ => throw new InvalidDataException($"Unsupported compatibility decoder '{contract}'.")
+        };
     }
 
     private static void ReadTranslations(IReadOnlyDictionary<string, string>? values, string name)

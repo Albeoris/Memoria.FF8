@@ -39,6 +39,19 @@ public sealed class NativeArtworkEncodedResourceTests
         Assert.Throws<ResourceReloadRequiredException>(() => resources.Prepare(null, encodedResources: []));
     }
 
+    [Fact]
+    public void CardFrontUsesAuthoredAtlasAtTheSelectedArchiveSlot()
+    {
+        string directory = TestResources.GameDirectory;
+        using IResourceSource source = GameDataSourceFactory.Open(directory);
+        ResourceKey key = new("menu/mc05.tex");
+        ResourceService resources = new(source);
+        resources.Prepare(null, encodedResources: [PaintedAtlas(key, Read(source, key))]).Commit();
+        PixelImage front = CardArtwork.Load(directory, resources).GetFront(55);
+        Assert.Equal(64, front.Width);
+        Assert.Contains(new Rgba32(0, 255, 0, 255), front.Pixels);
+    }
+
     private static EncodedResource PaintedAtlas(ResourceKey key, byte[] bytes)
     {
         TexFile texture = TexFile.Read(bytes);

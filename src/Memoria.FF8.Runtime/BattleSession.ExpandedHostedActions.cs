@@ -37,7 +37,7 @@ public sealed partial class BattleSession
         internal HostedDuelPoll? DuelPoll { get; init; }
         internal HostedRenzokukenOwner? Renzokuken { get; init; }
         internal bool ExecutesPlayerCommand { get; init; } = true;
-        internal bool ExecutedCostedAction { get; init; }
+        internal BattleNativeAction? CostedAction { get; init; }
     }
 
     internal sealed class ExpandedInvocationProgress(ExpandedHostedInvocation invocation, BattleModelRoster roster, NativeBattleEffectContactBridge<string>? bridge)

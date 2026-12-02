@@ -54,6 +54,7 @@ public sealed partial class BattleSession
         {
             this.definition.AngelWingPolicy?.Validate();
             this.definition.AngelWingWeaponPolicy?.Validate();
+            this.definition.DrawPolicy?.Validate();
             if (this.definition.AngelWingPolicy is not null && this.definition.AngelWingWeaponPolicy is not null ||
                 this.definition.CompelledCommandExclusions.IsDefault ||
                 this.definition.CompelledCommandExclusions.Any(rule => rule is null || !Enum.IsDefined(rule.Status) || !Enum.IsDefined(rule.Command)))

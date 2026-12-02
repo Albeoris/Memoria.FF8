@@ -1,6 +1,6 @@
-﻿# Draw point definitions
+# Draw point definitions
 
-A native gameplay package can replace individual entries in the shared field and world Draw point table. Place JSON documents under `draw-points/` alongside the package's [native descriptor](modjson.md).
+A native gameplay package can replace individual entries in the shared field and world Draw point table. Place JSON documents under `draw-points/` alongside the package's [native descriptor](behaviors.md#define-a-status-override).
 
 ```json
 {

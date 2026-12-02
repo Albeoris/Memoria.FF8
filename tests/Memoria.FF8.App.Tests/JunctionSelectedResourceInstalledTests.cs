@@ -2,15 +2,19 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Memoria.FF8.Assets;
+using Memoria.FF8.Events;
 using Memoria.FF8.GameUi;
 using Memoria.FF8.Mods;
 using Memoria.FF8.Resources;
+using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay);
+    private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, string? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus);
+    private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
     [Theory]
     [InlineData(1)]
@@ -49,8 +53,7 @@ public sealed class JunctionSelectedResourceInstalledTests
             string[] archiveOnly = host.Mods.Diagnostics.Where(item => item.Code == "Junction.ArchiveOnlyFieldModel" && item.PackageId == packageId).Select(item => ModCatalogSnapshot.NormalizePath(item.RelativePath!)).Distinct().Order().ToArray();
             string[] battleFallbacks = host.Mods.Diagnostics.Where(item => item.Code == "Junction.BattleTextureFallback" && item.PackageId == packageId).Select(item => ModCatalogSnapshot.NormalizePath(item.RelativePath!)).Distinct().Order().ToArray();
             string[] fieldFallbacks = host.Mods.Diagnostics.Where(item => item.Code == "Junction.FieldModelFallback" && item.PackageId == packageId).Select(item => ModCatalogSnapshot.NormalizePath(item.RelativePath!)).Distinct().Order().ToArray();
-            Assert.Equal(fixture.InvalidData.Order(), dataFailures);
-            Assert.Equal(fixture.InvalidFields.Order(), fieldFailures);
+            Assert.True(fixture.InvalidData.Order().SequenceEqual(dataFailures) && fixture.InvalidFields.Order().SequenceEqual(fieldFailures), string.Join(Environment.NewLine, host.Mods.Diagnostics.Where(item => item.Code is "Junction.InvalidEncodedResource" or "Junction.InvalidFieldResource").Distinct()));
             Assert.Equal(fixture.ArchiveOnlyFields.Order(), archiveOnly);
             Assert.Equal(fixture.BattleTextureFallbacks.Order(), battleFallbacks);
             Assert.Equal(fixture.FieldModelFallbacks.Keys.Order(), fieldFallbacks);
@@ -107,17 +110,164 @@ public sealed class JunctionSelectedResourceInstalledTests
             _ = assets.ReadNativeShopDefinitions();
             _ = assets.ReadNativeWeaponShopDefinitions();
             _ = assets.ReadNativeChocoboWorldTransferTable();
-            Assert.Equal(6, LiveMenuCatalog.ReadInstalled(assets).MagicSortChoices().Count);
+            _ = assets.ReadNativeRefinementDefinitions();
+            LiveMenuCatalog menu = LiveMenuCatalog.ReadInstalled(assets);
+            Assert.Equal(6, menu.MagicSortChoices().Count);
             Assert.Equal(Hash(host.Resources.Read(new("main/init.out"))), assets.ReadNewGameCharacterVitals().InitOutSha256);
             using BattleAssets battle = new(game.GameDirectory, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("battle/scene.out"))), battle.EncounterSourceHash);
             using WorldAssets world = new(game.GameDirectory, host.Resources);
             Assert.Equal(Hash(host.Resources.Read(new("world/wmsetus.obj"))), world.AllocationProgramSha256);
+            if (fixture.Gameplay is { } gameplay)
+            {
+                List<string> gameplayErrors = [];
+                if (difficulty == 2 && gameplay.WorldDeparture is { } departure)
+                {
+                    try
+                    {
+                        AssertSelectedWorldDeparture(assets, world, Path.GetFullPath(departure, Path.GetDirectoryName(configuration)!), temporary);
+                    }
+                    catch (Exception exception)
+                    {
+                        gameplayErrors.Add($"Selected world departure: {exception.Message}");
+                    }
+                }
+                try
+                {
+                    AssertGameplayConsumers(assets, menu, world, battle, gameplay, difficulty, temporary);
+                }
+                catch (Exception exception)
+                {
+                    gameplayErrors.Add(exception.Message);
+                }
+                Assert.True(gameplayErrors.Count == 0, string.Join(Environment.NewLine, gameplayErrors));
+            }
         }
         finally
         {
             Directory.Delete(temporary, true);
         }
+    }
+
+    private static void AssertGameplayConsumers(GameAssets assets, LiveMenuCatalog menu, WorldAssets worldAssets, BattleAssets battleAssets, GameplayFixture fixture, int difficulty, string temporary)
+    {
+        WorldEncounterFixture area = fixture.Area;
+        ushort[] formations = area.GroundTypes.SelectMany(ground => Assert.IsType<NativeWorldEncounterDefinition>(worldAssets.ReadRandomEncounterDefinition(area.X, area.RawZ, checked((byte)ground), 1)).Formations).Distinct().Order().ToArray();
+        Assert.Equal(area.Formations, formations);
+        Assert.Equal(fixture.WorldMessageHex, Convert.ToHexString(worldAssets.ReadWorldMessageBytes(fixture.WorldMessage)));
+        Assert.Equal(fixture.EnemyCounts[difficulty - 1], battleAssets.LoadEncounter(fixture.ChangedFormation).Enemies.Count);
+
+        GameSession session = GameWorld.CreateColdProcess(assets);
+        session.StartNewGame();
+        using GameWorld game = new(session, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets);
+        Assert.True(game.EnsureField());
+        FieldAssets field = Assert.IsType<FieldAssets>(game.Field);
+        NativeCharacterVitals vitals = Assert.IsType<NativeCharacterVitals>(session.State.CharacterVitals);
+        IReadOnlyList<byte> order = menu.MagicSortOrder(1);
+        byte row = vitals.GetBattlePartyRows(3).First(row => row != 255);
+        byte[] chosenSpells = order.Take(2).ToArray();
+        vitals = vitals.ChangeMagicStock(row, chosenSpells[1], 3, MagicOperationReason.DrawStock, out _).ChangeMagicStock(row, chosenSpells[0], 4, MagicOperationReason.DrawStock, out _);
+        vitals = vitals.RearrangeMagicStock(row, order);
+        Assert.Equal(chosenSpells, vitals.GetMagicInventory(row).Take(2).Select(stock => stock.SpellId));
+        session.SetCharacterVitals(vitals, updateFieldCheckpoints: true);
+        string save = Path.Combine(temporary, "field.json");
+        session.Save(save);
+        GameSession resumed = new(GameSession.Load(save));
+        using GameWorld resumedGame = new(resumed, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets);
+        Assert.True(resumedGame.EnsureField());
+        Assert.Equal(field.Id, resumedGame.Field!.Id);
+        Assert.Equal(vitals.GetMagicInventory(row), resumed.State.CharacterVitals!.GetMagicInventory(row));
+        Assert.Equal(game.Events.Frame, resumedGame.Events.Frame);
+
+        NativeBattleMusicEntryResources music = new NativeMusicCatalog(assets.GameDirectory).ReadBattleEntryResources();
+        List<string> failures = [];
+        Dictionary<int, int[]> corpus = fixture.BattleCorpus?.GetValueOrDefault(difficulty) ?? [];
+        HashSet<int> loaded = [];
+        HashSet<int> played = [];
+        int ready = 0;
+        int[] encounters = formations.Select(id => (int)id).Append(fixture.ChangedFormation).Concat(corpus.Keys).Distinct().ToArray();
+        foreach (int formation in encounters)
+        {
+            try
+            {
+                BattleDefinition definition = resumedGame.CreateEncounterBattle(formation);
+                NativeBattleMusicEntryPreparation entry = NativeBattleMusicEntry.Prepare52CE30(checked((ushort)formation), definition.NativeFlags, new(1, null, null, null, 0, null), 5, -1, NativeGlobalSoundProcess.FromBufferlessColdProcess(), music);
+                BattleSession battle = GameWorld.CreateLiveBattleSession(definition with { NativeMusicProcess = entry.MusicProcess, NativeGlobalSoundProcess = entry.SoundProcess }, new GameplayPreferences { AtbMode = BattleAtbMode.Normal }, assets, resumedGame.BattleResources);
+                for (int callback = 0; callback < 1200 && !battle.NativeEntryReady; callback++)
+                {
+                    battle.Tick();
+                }
+                Assert.True(battle.NativeEntryReady, "Native entry did not complete within 1,200 callbacks.");
+                ready++;
+                BattleCombatant[] enemies = battle.Combatants.Where(actor => !actor.IsPlayer && actor.IsActive && actor.NativeAi is not null).ToArray();
+                loaded.UnionWith(enemies.Select(enemy => enemy.ModelId));
+                int[] targets = corpus.TryGetValue(formation, out int[]? selected) ? selected : [enemies[0].ModelId];
+                foreach (int model in targets)
+                {
+                    try
+                    {
+                        BattleSession turn = targets.Length == 1 ? battle : battle.ForkForContinuation();
+                        BattleCombatant enemy = turn.Combatants.First(actor => !actor.IsPlayer && actor.IsActive && actor.NativeAi is not null && actor.ModelId == model);
+                        foreach (BattleCombatant other in turn.Combatants.Where(other => !other.IsPlayer))
+                        {
+                            other.Atb = other == enemy ? BattleSession.AtbMaximum : 0;
+                        }
+                        for (int callback = 0; callback < 600 && !HasEnemyTurn(turn, enemy.Id); callback++)
+                        {
+                            turn.Tick();
+                        }
+                        Assert.True(HasEnemyTurn(turn, enemy.Id), "No enemy turn began within 600 callbacks.");
+                        BattleSession continued = turn.ForkForContinuation();
+                        turn.Tick();
+                        continued.Tick();
+                        Assert.Equal(turn.EncounterId, continued.EncounterId);
+                        Assert.Equal(turn.NativeHostCallbacks, continued.NativeHostCallbacks);
+                        Assert.Equal(turn.Capture().NativeCrtRandom, continued.Capture().NativeCrtRandom);
+                        Assert.Equal(turn.QueuedActions, continued.QueuedActions);
+                        played.Add(model);
+                    }
+                    catch (Exception exception)
+                    {
+                        failures.Add($"Formation {formation}, enemy {model}: {exception.Message}");
+                    }
+                }
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"Formation {formation}: {exception.Message}");
+            }
+        }
+        Assert.True(failures.Count == 0, $"Profile {difficulty}. Native-ready {ready}/{encounters.Length}. Initialized enemies [{string.Join(", ", loaded.Order())}]. Executed turns [{string.Join(", ", played.Order())}].{Environment.NewLine}{string.Join(Environment.NewLine, failures)}");
+
+        static bool HasEnemyTurn(BattleSession battle, string enemy)
+        {
+            return battle.ActiveAction?.ExpandedAiCallback is { Stage: 1 } active && active.Actor.ActorId == enemy || battle.QueuedActions.Any(action => action.ExpandedAiCallback is { Stage: 1 } queued && queued.Actor.ActorId == enemy);
+        }
+    }
+
+    private static void AssertSelectedWorldDeparture(GameAssets assets, WorldAssets selectedWorld, string departure, string temporary)
+    {
+        GameSession departing = new(GameSession.Load(departure));
+        using GameWorld active = new(departing, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false);
+        Assert.True(active.EnsureField());
+        Assert.True(active.Apply(new(PlayerActionKind.Wait)).Accepted);
+        for (int callback = 0; callback < 16; callback++)
+        {
+            Assert.True(active.Apply(new(PlayerActionKind.Move, Vertical: 1)).Accepted);
+        }
+        Assert.True(active.Apply(new(PlayerActionKind.Wait)).Accepted);
+        Assert.Equal(SceneKind.WorldMap, departing.State.Scene);
+        Assert.Equal(selectedWorld.AllocationProgramSha256, active.WorldScene!.AllocationProgramSha256);
+
+        string save = Path.Combine(temporary, "world.json");
+        departing.Save(save);
+        GameSession resumed = new(GameSession.Load(save));
+        using GameWorld restored = new(resumed, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false);
+        Assert.True(restored.EnsureField());
+        Assert.Equal(selectedWorld.AllocationProgramSha256, restored.WorldScene!.AllocationProgramSha256);
+        PlayerAction next = new(PlayerActionKind.Wait);
+        Assert.Equal(active.Apply(next), restored.Apply(next));
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(departing.State.World), JsonSerializer.SerializeToElement(resumed.State.World)));
     }
 
     private static void AssertWholeTextureFallback(byte[] selected, byte[] published, byte[] installed)

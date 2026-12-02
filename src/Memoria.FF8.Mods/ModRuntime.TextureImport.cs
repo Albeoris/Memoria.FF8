@@ -152,6 +152,14 @@ public sealed partial class ModRuntime
                     return TextureImportApplyResult.Failed;
                 }
                 candidate.PreparedCommandSelectionMods = commandSelectionMods;
+                if (!PostActionHpCostMods.TryPrepare(candidate, out PostActionHpCostMods postActionHpCosts, out IReadOnlyList<ModDiagnostic> postActionHpCostErrors))
+                {
+                    diagnostics = Array.AsReadOnly(postActionHpCostErrors.Append(new ModDiagnostic("texture-import-failed", "Post-action HP cost preparation failed; destination and live generation remain unchanged.", candidatePackage.Id)).ToArray());
+                    active.Preparation?.Discard?.Invoke();
+                    explicitTextureImport = null;
+                    return TextureImportApplyResult.Failed;
+                }
+                candidate.PreparedPostActionHpCostMods = postActionHpCosts;
                 result = prepare(candidate);
                 active.Preparation = result;
             }
@@ -197,7 +205,8 @@ public sealed partial class ModRuntime
                 PreparedStatusMods = candidate.PreparedStatusMods,
                 PreparedGuardianForceRules = candidate.PreparedGuardianForceRules,
                 PreparedAngelWingMods = candidate.PreparedAngelWingMods,
-                PreparedCommandSelectionMods = candidate.PreparedCommandSelectionMods
+                PreparedCommandSelectionMods = candidate.PreparedCommandSelectionMods,
+                PreparedPostActionHpCostMods = candidate.PreparedPostActionHpCostMods
             };
             installedPackages = catalog.Packages;
             memoriaSettingsViews.Clear();

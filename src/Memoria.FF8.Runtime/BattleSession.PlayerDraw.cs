@@ -113,13 +113,11 @@ public sealed partial class BattleSession
     {
         BattleActionDefinition spell = FindAction(BattleAbility.Magic, selection);
         NativeBattleDrawSlot entry = source.NativeDrawSlots.First(slot => slot.Id == selection);
-        int quantity = NativeDrawQuantity(actor, source, spell.DrawResist, entry.Resistance, random);
+        BattleDrawQuantityRule? rule = definition.DrawPolicy?.Quantity;
+        bool assignedGuardianForce = rule?.AssignedGuardianForce is int gf && actor.MagicRecordId is int row
+            && actor.MagicOwner?.Invoke().Records[row].Junction.GuardianForceAssignments.Contains(gf) == true;
+        int quantity = NativeBattleDrawRules.Quantity(actor.Level, source.Level, actor.Magic, spell.DrawResist, entry.Resistance, random, rule, assignedGuardianForce);
         return quantity > 0 ? Math.Min(100, quantity + definition.Tuning.DrawBonus) : 0;
-    }
-
-    private static int NativeDrawQuantity(BattleCombatant actor, BattleCombatant source, int drawResist, int resistance, int random)
-    {
-        return NativeBattleDrawRules.Quantity(actor.Level, source.Level, actor.Magic, drawResist, resistance, random);
     }
 
     private static BattleNativeAction NativeStockDrawAction(BattleNativeDrawContext result)
@@ -210,7 +208,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Prepared Stock Draw requires its selected source on success and no contacts on failure.");
         }
-        if (result is not null && (result.Selection != selection || result.Quantity > Math.Min(100, 9 + definition.Tuning.DrawBonus) || result.Added > result.Quantity || cast && result.Added != 0 || selection >= 64 && (result.Quantity != 0 || result.Added != 0) || selection < 64 && result.Failed != (result.Quantity == 0)))
+        if (result is not null && (result.Selection != selection || result.Quantity > Math.Min(100, (definition.DrawPolicy?.MaximumQuantity ?? BattleDrawQuantityRule.Original.Maximum) + definition.Tuning.DrawBonus) || result.Added > result.Quantity || cast && result.Added != 0 || selection >= 64 && (result.Quantity != 0 || result.Added != 0) || selection < 64 && result.Failed != (result.Quantity == 0)))
         {
             throw new InvalidDataException("Saved Draw result contradicts its prepared quantity or acquisition.");
         }

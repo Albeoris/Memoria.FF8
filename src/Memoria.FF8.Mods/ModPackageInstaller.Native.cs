@@ -251,7 +251,10 @@ public sealed partial class ModPackageInstaller
             throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
         }
         if (!AngelWingMods.TryPrepare(catalog, out _, out diagnostics) || !CommandSelectionMods.TryPrepare(catalog, out _, out diagnostics)
-            || !DrawPointMods.TryPrepare(catalog, out _, out diagnostics))
+            || !DrawPointMods.TryPrepare(catalog, out _, out diagnostics)
+            || !PostActionHpCostMods.TryPrepare(catalog, out _, out diagnostics)
+            || !NativeGameplayRules.TryPrepare(catalog, out _, out diagnostics)
+            || !BattleDrawMods.TryPrepare(catalog, out _, out diagnostics))
         {
             throw new InvalidDataException($"{diagnostics[0].RelativePath}: {diagnostics[0].Message}");
         }

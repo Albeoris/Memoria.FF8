@@ -197,7 +197,8 @@ public sealed partial class GameAssets : IDisposable
         {
             throw UnsupportedRuntime("Salary lookup requires the authenticated original executable.");
         }
-        return resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Salary ?? ReadSalaryTable(NativeExecutableHash!, ReadNativeMemory().Read(0xB8E474, 64));
+        return resources.ReadOptionalEncoded(NativeTableResources.Salary) is { } selected ? ReadSalaryTable(NativeExecutableHash!, selected)
+            : resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Salary ?? ReadSalaryTable(NativeExecutableHash!, ReadNativeMemory().Read(0xB8E474, 64));
     }
 
     internal static NativeSalaryTable ReadSalaryTable(string sourceHash, ReadOnlySpan<byte> raw)

@@ -70,27 +70,23 @@ public sealed class TripleTriadCatalog
         ArgumentException.ThrowIfNullOrWhiteSpace(gameDirectory);
         using IResourceSource provider = GameDataSourceFactory.Open(gameDirectory);
         resources ??= new(provider);
-        return Load(NativeMenuTables.Read(resources), provider.Descriptor.Edition);
+        return Load(NativeMenuTables.Read(resources));
     }
 
     public static TripleTriadCatalog Load(NativeMenuTables tables)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        return Load(tables, tables.Resources.Source.Edition);
-    }
-
-    private static TripleTriadCatalog Load(NativeMenuTables tables, GameDataEdition edition)
-    {
         ResourceService resources = tables.Resources;
         IGameNativeMemorySource memory = resources.GetSource<IGameNativeMemorySource>() ?? throw new NotSupportedException("The resource source has no authenticated native card memory contract.");
-        byte[] names = edition == GameDataEdition.Remastered ? resources.Read(new ResourceKey("text/card-names")) : memory.Read(NameTableAddress, NativeNameTableLength);
+        byte[] names = NativeTableResources.ReadCardNames(resources);
         if (tables.Kernel.MenuAbilities.Count != 24)
         {
             throw new InvalidDataException("Native Card Mod requires its complete kernel menu ability records.");
         }
         var cardAbility = tables.Kernel.MenuAbilities[23];
         TripleTriadCatalog native = Read(memory, names, language: FF8TextLanguages.Parse(resources.Source.Language));
-        ImmutableArray<TripleTriadCard> selectedCards = resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Cards ?? native.Cards;
+        ImmutableArray<TripleTriadCard> selectedCards = resources.ReadOptionalEncoded(NativeTableResources.CardDefinitions) is { Length: CardCount * 8 } cardBytes ? ReadCards(cardBytes)
+            : resources.GetSource<IGameTableOverrideSource>()?.TableOverrides?.Cards ?? native.Cards;
         TripleTriadCatalog catalog = new(selectedCards, native.originalNames, native.TradePriorities, native.AiParameters, NativeRefinementGroupReader.ReadCardRefinements(tables.Menu, new NativeRefinementAbility(cardAbility.Name ?? "", cardAbility.Index, cardAbility.Start, cardAbility.End)));
         catalog.resources = resources;
         return catalog;

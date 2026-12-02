@@ -620,7 +620,7 @@ public sealed partial class BattleSession
                 }
                 foreach (BattleCombatant target in enemies.Where(target => IsValidSelectedActionTarget(actor, spell, target) && !NativeActionReflects(target, spell.NativeAction!)))
                 {
-                    BattleDamageForecast forecast = ForecastMagic(actor, target, spell.NativeAction!, 1, source, spell.DrawResist);
+                    BattleDamageForecast forecast = ForecastMagic(actor, target, spell.NativeAction!, 1, source);
                     double score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);
                     if (score > 0)
                     {

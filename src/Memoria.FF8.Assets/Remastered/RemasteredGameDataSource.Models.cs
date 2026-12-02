@@ -155,6 +155,10 @@ public sealed partial class RemasteredGameDataSource
     public TextureReplacement? Resolve(TextureBuildContext context)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (UseAuthoredBattleTexture(context))
+        {
+            return null;
+        }
         if (ResolveArtwork(context) is { } artwork)
         {
             return artwork;

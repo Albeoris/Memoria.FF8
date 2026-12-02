@@ -31,7 +31,7 @@ The replacement layer registers bounded native resource families:
 | Main data | `main/kernel.bin`, `main/init.out`, `main/namedic.bin` |
 | Battles | `battle/scene.out`, `battle/c0mNNN.dat` |
 | Menu groups | `menu/mngrp.bin`, `menu/mngrphd.bin` |
-| Menu tables | `m000.bin` through `m004.bin`, `shop.bin`, `price.bin`, `mwepon.bin/.msg`, `mthomas.bin`, `mitem.bin`, `cyocobo.bin`, `pet_exp.bin/.msg`, `mtmag.bin`, `mmag.bin`, under `menu/` |
+| Menu tables | `m000.bin` through `m004.bin`, `shop.bin`, `price.bin`, `mwepon.bin/.msg`, `mthomas.bin`, `mitem.bin`, `cyocobo.bin`, `pet_exp.bin/.msg`, `mtmag.bin`, `mmag.bin`, `magsort.bin`, `mmagic.bin`, under `menu/` |
 | Menu artwork metadata | `menu/icon.sp1`, `menu/face.sp2`, `menu/areames.dc1` |
 | World data | `world/wmsetXX.obj`, `music0.obj` through `music5.obj`, `rail.obj`, `texl.obj`, `wmx.obj`, `chara.one`, under `world/` |
 
@@ -42,6 +42,10 @@ Preparation validates all winning files against one candidate resource publicati
 Supported `init.out` copies contain the complete 2,804-byte saved header and an even-length inventory prefix, up to the complete 3,200-byte supported owner range. Every supplied item pair is retained; uncopied inventory remains in its independently cleared state. State reset outside that copy is not bound to the selected file's hash.
 
 The native refinement menu consumes embedded menu groups 188–192 and their companion text groups 196–200, within the selected kernel's recipe ranges. It uses the first matching ingredient record; an absent ingredient has no recipe. Separately published loose `m000.bin`–`m004.bin` tables do not override these embedded operations and receive an unused-consumer diagnostic.
+
+`magsort.bin` supplies the seven native Magic rearrangement rows. Each row has 64 bytes and the first zero ends its ordered spell list. A blank row contributes no automatic sort choice. `mmagic.bin` has 57 four-byte records indexed by spell ID. Bit 0 of the first byte controls selection for field casting. The selected kernel and current command seals determine whether the effect can execute.
+
+A truncated final enemy TIM can use the complete installed edition's texture at the same ordinal when its image and palette layout match. Memoria keeps the selected geometry, scripts, stats and earlier textures. If a replacement field model's animation tracks disagree with its skeleton, Memoria can restore the complete original slot when the physical ONE layout permits it. The owning package receives a diagnostic for each substituted member.
 
 Choose **Game resource language** in the launcher, or pass `--resource-language en|fr|de|es|it`, to select the resource language for the whole game. **Auto** uses the installed source's default. Resource selection is independent of the authenticated executable and storage profiles. A missing selected resource does not fall back to another language, and filenames are not silently renamed. Packages remain compatible when they include resources for other languages: those resources are published under their own identities and used only when requested. For language-specific world settings, a package diagnostic warns only when that package lacks a variant for the selected language; providing both the selected and other language variants produces no language warning. Authors must supply matching language variants or use a localization mechanism such as Memoria localization packages. Unknown native families remain unapplied with package diagnostics.
 

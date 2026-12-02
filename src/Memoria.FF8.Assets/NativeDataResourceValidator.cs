@@ -180,7 +180,8 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
                 ValidateInventoryMagazines();
                 break;
             case "menu/magsort.bin":
-                _ = NativeMagicMenuTables.ReadSortOrders(bytes);
+                MngrpStringTableGroupSection magic = (MngrpStringTableGroupSection)MngrpArchive.ReadSection(candidate.Read(new ResourceKey("menu/mngrp.bin")), candidate.Read(new ResourceKey("menu/mngrphd.bin")), NativeTextEncoding.Create(candidate.Source.Language), 1);
+                _ = NativeMagicMenuTables.ReadSortText(magic, NativeMagicMenuTables.ReadSortOrders(bytes));
                 break;
             case "menu/mmagic.bin":
                 _ = NativeMagicMenuTables.ReadFieldCastFlags(bytes);
@@ -269,6 +270,7 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         _ = NativeTutorialExamCatalog.Read(header, content, candidate.ResourceLanguage);
         _ = NativeRefinementGroupReader.ReadTables(archive);
         _ = NativeRefinementGroupReader.ReadCardDescriptions(archive);
+        _ = NativeMagicMenuTables.ReadSortText(archive.GetSection<MngrpStringTableGroupSection>(1), NativeMagicMenuTables.ReadSortOrders(candidate.Read(new ResourceKey("menu/magsort.bin"))));
         _ = archive.GetSection<MngrpStringTableSection>(87);
         _ = archive.GetSection<MngrpOpaqueSection>(7);
         ValidateInventoryMagazines(archive);
@@ -316,7 +318,8 @@ public sealed class NativeDataResourceValidator(ResourceService candidate) : IDi
         int[] sections = WorldAssetReader.ReadSections(bytes);
         _ = new WorldMapLocations(bytes);
         _ = WorldAssetReader.ReadSpawns(bytes, sections);
-        _ = WorldFieldEntryReader.Read(bytes.AsSpan(sections[7], sections[8] - sections[7]), candidate.Read(new ResourceKey("main/wm2field.tbl")));
+        WorldFieldEntryReader entries = WorldFieldEntryReader.Read(bytes.AsSpan(sections[7], sections[8] - sections[7]), candidate.Read(new ResourceKey("main/wm2field.tbl")));
+        _ = entries.ReadWorldEvents(bytes.AsSpan(sections[36], sections[37] - sections[36]));
         foreach (int pointer in WorldAssetReader.InnerPointers(bytes, sections[32]))
         {
             _ = WorldAssetReader.ReadSky(bytes, checked(sections[32] + pointer));

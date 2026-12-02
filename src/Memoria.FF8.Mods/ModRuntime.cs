@@ -219,6 +219,7 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 ModServiceView view = ModServiceView.Create(catalog, installedPackages, autoEnable, updating, notices, updateOutcome, changedPackageIds);
                 view = view with { Packages = Array.AsReadOnly(view.Packages.Select(package => package with
                 {
+                    Package = ApplyCompatibilityAssetWarnings(package.Package, notices),
                     CanToggle = package.CanToggle && RequiredPackageReason(package.Package.Id) is null,
                     CompatibilityAcquisition = compatibilityAcquisitionNotices.GetValueOrDefault(package.Package.Id)
                 }).ToArray()) };
@@ -532,9 +533,31 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     installedPackages = catalog.Packages;
                     HashSet<string> rejected = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.ReloadFailure).Select(package => package.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
                     rejected.ExceptWith(candidate.Packages.Where(package => package.Status == ModEffectiveStatus.ReloadFailure).Select(package => package.Id));
-                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(diagnostics.Where(diagnostic => diagnostic.Code is "subscriber-failed" or "resource-rejected")).Concat(catalog.Diagnostics.Where(diagnostic => diagnostic.Code is "Junction.FieldGroupConflict" or "Junction.DynamicFieldTextReference" or "Junction.MissingFieldColors" or "Memoria.FieldSceneViewConflict" || diagnostic.PackageId is { } id && rejected.Contains(id))).Distinct().ToArray());
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(diagnostics.Where(diagnostic => diagnostic.Code is "subscriber-failed" or "resource-rejected")).Concat(catalog.Diagnostics.Where(diagnostic => diagnostic.Code is "Junction.FieldGroupConflict" or "Junction.BattleTextureFallback" or "Junction.FieldModelFallback" or "Junction.DynamicFieldTextReference" or "Junction.MissingFieldColors" or "Memoria.FieldSceneViewConflict" || diagnostic.PackageId is { } id && rejected.Contains(id))).Distinct().ToArray());
                     updateOutcome = ModUpdateOutcome.Idle;
                     changedPackageIds.Clear();
+                    return false;
+                }
+                if (!BattleDrawMods.TryPrepare(candidate, out BattleDrawMods battleDrawMods, out IReadOnlyList<ModDiagnostic> battleDrawErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(battleDrawErrors), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(battleDrawErrors).Append(new ModDiagnostic("reload-failed", "Battle Draw preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
+                    return false;
+                }
+                if (!NativeGameplayRules.TryPrepare(candidate, out NativeGameplayRules nativeGameplayRules, out IReadOnlyList<ModDiagnostic> nativeGameplayErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(nativeGameplayErrors), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(nativeGameplayErrors).Append(new ModDiagnostic("reload-failed", "Native gameplay rule preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
                     return false;
                 }
                 if (!StatusMods.TryPrepare(candidate, out StatusMods statuses, out IReadOnlyList<ModDiagnostic> statusErrors))
@@ -581,6 +604,17 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
+                if (!PostActionHpCostMods.TryPrepare(candidate, out PostActionHpCostMods postActionHpCosts, out IReadOnlyList<ModDiagnostic> postActionHpCostErrors))
+                {
+                    if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(postActionHpCostErrors.Where(error => error.Code == PostActionHpCostMods.InvalidDocument).ToArray()), nextAutoEnable, identity))
+                    {
+                        return false;
+                    }
+                    diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(postActionHpCostErrors).Append(new ModDiagnostic("reload-failed", "Post-action HP cost preparation failed; the last committed generation remains active.")).ToArray());
+                    updateOutcome = ModUpdateOutcome.Failed;
+                    ScheduleRetry();
+                    return false;
+                }
                 if (!FieldLightingMods.TryPrepare(candidate, out FieldLightingMods candidateLighting, out IReadOnlyList<ModDiagnostic> lightingDiagnostics))
                 {
                     if (RetryWithoutRejectedPackages(candidate, ModPreparationResult.RejectPackagePayloads(lightingDiagnostics), nextAutoEnable, identity))
@@ -603,10 +637,13 @@ public sealed partial class ModRuntime : IModService, IDisposable
                     ScheduleRetry();
                     return false;
                 }
+                candidate.PreparedNativeGameplayRules = nativeGameplayRules;
+                candidate.PreparedBattleDrawMods = battleDrawMods;
                 candidate.PreparedStatusMods = statuses;
                 candidate.PreparedGuardianForceRules = guardianForceRules;
                 candidate.PreparedAngelWingMods = angelWingMods;
                 candidate.PreparedCommandSelectionMods = commandSelectionMods;
+                candidate.PreparedPostActionHpCostMods = postActionHpCosts;
                 ModPreparationResult result = prepare(candidate);
                 diagnostics = Array.AsReadOnly(candidate.Diagnostics.Concat(scenes3DDiagnostics).Concat(result.Diagnostics ?? []).ToArray());
                 if (result.Deferred)
@@ -636,7 +673,12 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 if (result.UsablePackageIds is not null)
                 {
                     HashSet<string> usable = new(result.UsablePackageIds.Concat(candidateLighting.PackageIds).Concat(candidateScenes3D.PackageIds).Concat(guardianForceRules.PackageIds).Concat(candidate.Files.Where(file => file.CompatibilityContract is not null).Select(file => file.PackageId)), StringComparer.OrdinalIgnoreCase);
+                    usable.UnionWith(nativeGameplayRules.PackageIds);
+                    usable.UnionWith(battleDrawMods.PackageIds);
+                    usable.UnionWith(candidate.Packages.Where(package => package.JunctionMetadata?.Behaviors.Any(behavior =>
+                        behavior is JunctionBehavior.InstantManualSkip or JunctionBehavior.SaveAnywhere or JunctionBehavior.DreamJunctionCarry) == true).Select(package => package.Id));
                     usable.UnionWith(commandSelectionMods.PackageIds);
+                    usable.UnionWith(postActionHpCosts.PackageIds);
                     if (angelWingMods.PackageId is { } angelWingPackageId)
                     {
                         usable.Add(angelWingPackageId);
@@ -647,10 +689,13 @@ public sealed partial class ModRuntime : IModService, IDisposable
                 {
                     Hardcore = candidate.Hardcore,
                     StatusPreferences = candidate.StatusPreferences,
+                    PreparedNativeGameplayRules = nativeGameplayRules,
+                    PreparedBattleDrawMods = battleDrawMods,
                     PreparedStatusMods = statuses,
                     PreparedGuardianForceRules = guardianForceRules,
                     PreparedAngelWingMods = angelWingMods,
-                    PreparedCommandSelectionMods = commandSelectionMods
+                    PreparedCommandSelectionMods = commandSelectionMods,
+                    PreparedPostActionHpCostMods = postActionHpCosts
                 };
                 autoEnable = nextAutoEnable;
                 installedPackages = candidate.Packages;

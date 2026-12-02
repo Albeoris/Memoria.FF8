@@ -34,6 +34,7 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
         Assert.Equal(new JunctionGameplayOverride(setting, value), Assert.Single(enabled.Manifest.GameplayOverrides));
         Assert.Empty(enabled.Files);
         Assert.Empty(enabled.Manifest.Behaviors);
+        AssertNativeRuntimeRules([new(Enum.Parse<NativeGameplaySetting>(setting.ToString()), value)]);
         Assert.Empty(JunctionModImporter.Open(root, new Dictionary<string, int> { ["option0"] = 0 }).Manifest.GameplayOverrides);
         bytes[0] ^= 1;
         File.WriteAllBytes(Path.Combine(root, "Selection0/hext/ff8/en_nv/neutral.hext"), bytes);
@@ -59,6 +60,7 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
         JunctionModPackage active = JunctionModImporter.Open(root);
         Assert.Empty(active.Manifest.GameplayOverrides);
         Assert.Contains(active.HextDiagnostics, diagnostic => diagnostic.Code == "junction-hext-denied");
+        AssertNativeRuntimeRules([]);
     }
 
     [Theory]
@@ -72,6 +74,7 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
         Assert.Empty(package.Manifest.Options);
         Assert.Empty(package.Files);
         Assert.Empty(package.Manifest.GameplayOverrides);
+        AssertNativeRuntimeRules([]);
     }
 
     [Fact]
@@ -79,11 +82,18 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
     {
         WritePackage([Payload("4D2B44E846637A02542A70DFF04F66CBB810E566515C3DE6D8B4B8E23C2ABD26")]);
         Assert.Equal(new decimal[] { 46.875m, 31.25m, 11.71875m, 10.15625m }, JunctionModImporter.Open(root).Manifest.GameplayOverrides.Select(rule => rule.Value));
+        AssertNativeRuntimeRules([
+            new(NativeGameplaySetting.RareItemFirst, 46.875m),
+            new(NativeGameplaySetting.RareItemSecond, 31.25m),
+            new(NativeGameplaySetting.RareItemThird, 11.71875m),
+            new(NativeGameplaySetting.RareItemFourth, 10.15625m)
+        ]);
         Directory.Delete(root, recursive: true);
         WritePackage([Payload("04114651C4527D7C86D56C33E42AC2F247D34C24412DC1EA4254A8C4D3A62CFB"), Payload("D6F1A2AC603E3D6C0212E7404A571A66D759E7A85D585D850EC63CEC1AC36ABE")]);
         JunctionModPackage conflicting = JunctionModImporter.Open(root);
         Assert.Empty(conflicting.Manifest.GameplayOverrides);
         Assert.NotEmpty(conflicting.HextAnalysis.Conflicts);
+        AssertNativeRuntimeRules([]);
     }
 
     [Fact]
@@ -121,6 +131,35 @@ public sealed class JunctionGameplayBehaviorTests : IDisposable
         Assert.Equal(ModEffectiveStatus.Active, Assert.Single(runtime.Catalog.Packages).Status);
         Assert.NotEmpty(runtime.Catalog.Files);
         Assert.DoesNotContain(runtime.Diagnostics, diagnostic => diagnostic.Code == "junction-import-failed");
+    }
+
+    private void AssertNativeRuntimeRules(IReadOnlyList<NativeGameplayOverride> selected)
+    {
+        string mods = Path.Combine(root, "RuntimeMods");
+        string package = Path.Combine(mods, "Junction", "neutral");
+        Directory.CreateDirectory(package);
+        File.Copy(Path.Combine(root, "mod.xml"), Path.Combine(package, "mod.xml"));
+        foreach (string source in Directory.EnumerateDirectories(root, "Selection*").SelectMany(folder => Directory.EnumerateFiles(folder, "*.hext", SearchOption.AllDirectories)))
+        {
+            string target = Path.Combine(package, Path.GetRelativePath(root, source));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(source, target);
+        }
+        using ModRuntime runtime = new(root, watch: false, modsDirectory: mods);
+        Publish();
+        Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules rules, out _));
+        Assert.Empty(rules.Startup);
+        Assert.Equal(selected, rules.Tuning.Select(item => new NativeGameplayOverride(item.Key, item.Value.Value)));
+        Assert.True(runtime.SetEnabled("Junction/neutral", false).Success);
+        Publish();
+        Assert.True(NativeGameplayRules.TryPrepare(runtime.Catalog, out NativeGameplayRules disabled, out _));
+        Assert.Empty(disabled.Tuning);
+
+        void Publish()
+        {
+            Assert.True(runtime.PreparePending(force: true), string.Join(Environment.NewLine, runtime.Diagnostics));
+            Assert.True(runtime.CommitPending());
+        }
     }
 
     private static string ArchivePath()

@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         bool continuesAngelWingTurn = !hostedEvent.Command.AngelWingCasts.IsEmpty && candidate.actions.Any(command => command.ActorId == actor.Id && !command.AngelWingCasts.IsEmpty);
         if (receipt.Callback == 0x47DE70 && !continuesAngelWingTurn)
         {
-            candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command, hostedEvent.ExecutedCostedAction);
+            candidate.PrepareExpandedHostedAftercare(actor, hostedEvent.Command, hostedEvent.CostedAction);
         }
 
         bool hasAftercare = candidate.expandedOperationCursor.Operations.Length != beforeAftercare;
@@ -132,17 +132,17 @@ public sealed partial class BattleSession
         PublishHostedGuardianFormAudio(form);
     }
 
-    private void PrepareExpandedHostedAftercare(BattleCombatant actor, BattleActionPresentation original, bool executedCostedAction)
+    private void PrepareExpandedHostedAftercare(BattleCombatant actor, BattleActionPresentation original, BattleNativeAction? costedAction)
     {
         byte? actionCommand = original.ExpandedAiCallback is not null ? nativeActionScratch.Command : original.NativeQueuedCommand ?? original.NativeAction?.Command;
         // A form can defeat its own GF by targeting itself. Its Darkside cost belongs to that GF's HP pool.
         if ((NativeSavedStatusBits(actor) & 1) == 0 && (!original.HasGuardianFormAction || actor.GuardianFormVitals is not null))
         {
-            PostActionHpCost? cost = actor.IsPlayer && executedCostedAction && original.NativeAction is { } native
-                ? definition.PostActionHpCosts.FirstOrDefault(cost => cost.Command == actionCommand && cost.ActionId == native.ActionId) : null;
+            PostActionHpCost? cost = actor.IsPlayer && costedAction is not null
+                ? definition.PostActionHpCosts.FirstOrDefault(cost => cost.Command == costedAction.Command && cost.ActionId == costedAction.ActionId) : null;
             if (cost is not null)
             {
-                StageExpandedHostedInternalContact(actor, 6, cost.Calculate(actor.MaximumHp), original.NativeAction!.Name);
+                StageExpandedHostedInternalContact(actor, 6, cost.Calculate(actor.MaximumHp), costedAction!.Name);
             }
             else if (actionCommand is 28 or 243)
             {

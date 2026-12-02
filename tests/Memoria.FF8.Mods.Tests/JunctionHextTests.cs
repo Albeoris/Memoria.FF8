@@ -29,7 +29,10 @@ public sealed class JunctionHextTests : IDisposable
         Assert.Equal(new JunctionHextProtection(0x600000, 0x1000), Assert.Single(first.Context.ProtectionRequests));
         Assert.Equal("2757d0065a6884c17293bde3df228a93b0ae04e25b7558b7949bf0efe4266163", first.WriteFingerprint);
         Assert.Null(first.DirectiveFingerprint);
-        Assert.Equal(new JunctionHextWrite(0x128, 16, new("vector.txt", 8, 8)), Assert.Single(first.Writes));
+        JunctionHextWrite write = Assert.Single(first.Writes);
+        Assert.Equal(0x128u, write.Rva);
+        Assert.Equal(16, write.Length);
+        Assert.Equal(new JunctionHextSource("vector.txt", 8, 8), write.Source);
         Assert.Equal(new uint[] { 0x141, 0x142 }, document.Sections[2].Writes.Select(write => write.Rva));
     }
 

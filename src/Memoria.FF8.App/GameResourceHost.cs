@@ -285,11 +285,6 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: subtitleDiagnostics);
         }
-        ModPackage[] behaviorPackages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active && (package.JunctionMetadata?.Behaviors.Count > 0 || package.JunctionMetadata?.GameplayOverrides.Count > 0)).ToArray();
-        if (behaviorPackages.Length > 0 && (source.Descriptor.Edition != GameDataEdition.Classic || !source.Descriptor.Language.Equals("en", StringComparison.OrdinalIgnoreCase)))
-        {
-            return new ModPreparationResult(false, Diagnostics: behaviorPackages.Select(package => new ModDiagnostic("junction-behavior-profile-unsupported", "Reviewed executable behavior requires the Classic English resource profile.", package.Id)).ToArray());
-        }
         StartupPolicy startupPolicy = StartupPolicy.FromCatalog(catalog);
         GameplayTuningPolicy gameplayPolicy = GameplayTuningPolicy.FromCatalog(catalog, statusMods);
         if (!JunctionEncodedResources.TryPrepare(catalog, out IReadOnlyList<EncodedResource> encodedResources, out IReadOnlyList<ModDiagnostic> encodedDiagnostics))
@@ -441,12 +436,20 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             return new ModPreparationResult(false, Diagnostics: guardianRuleDiagnostics);
         }
-        if (gameplayPolicy.AngelWingWeaponPolicy is { } weighted)
+        if (gameplayPolicy.AngelWingWeaponPolicy is not null || !gameplayPolicy.PostActionHpCosts.IsEmpty)
         {
             try
             {
                 using BattleAssets candidateBattle = new(gameDirectory, dataCandidate, modelMods);
-                weighted.ValidateBindings(candidateBattle.WeaponDefinitions.Select(weapon => weapon.Id), candidateBattle.NativeActions);
+                gameplayPolicy.AngelWingWeaponPolicy?.ValidateBindings(candidateBattle.WeaponDefinitions.Select(weapon => weapon.Id), candidateBattle.NativeActions);
+                foreach (PostActionHpCost cost in gameplayPolicy.PostActionHpCosts)
+                {
+                    if (!candidateBattle.NativeActions.Any(action => action.Command == cost.Command && action.ActionId == cost.ActionId))
+                    {
+                        var diagnostic = new ModDiagnostic("Memoria.InvalidPostActionHpCostBinding", $"The selected kernel does not define action {cost.Command}/{cost.ActionId}.");
+                        return new ModPreparationResult(false, Diagnostics: gameplayPolicy.PostActionHpCostPackageIds.Select(id => diagnostic with { PackageId = id }).ToArray());
+                    }
+                }
             }
             catch (Exception exception) when (exception is InvalidDataException or IOException or NotSupportedException)
             {
@@ -502,7 +505,6 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         usable.AddRange(sceneMods.Patches.Select(patch => patch.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(catalog.Files.Where(file => file.Format == ModFormat.Junction && !file.RelativePath.StartsWith("voice/", StringComparison.OrdinalIgnoreCase) && !(JunctionEncodedResources.Address(file.RelativePath) is ResourceKey key && JunctionEncodedResources.FieldGroup(key) is not null) && !JunctionEncodedResources.IsFieldMetadata(file.RelativePath) && !JunctionEncodedResources.IsUnusedFieldMember(file.RelativePath) && !JunctionEncodedResources.IsAncillaryFile(file.RelativePath)).Select(file => file.PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
         usable.AddRange(encodedResources.Select(resource => catalog.Files.First(file => $"{file.PackageId}:{file.RelativePath}" == resource.Content.Provenance).PackageId).Distinct(StringComparer.OrdinalIgnoreCase));
-        usable.AddRange(behaviorPackages.Select(package => package.Id));
         usable.AddRange(statusMods.PackageIds);
         int itemCount = catalog.Files.Any(ItemOverrideMods.IsItemDocument) ? dataCandidate.Read(new ResourceKey("menu/mitem.bin")).Length / 4 : 0;
         if (!ItemOverrideMods.TryPrepare(catalog, itemCount, out ItemOverrideMods itemOverrides, out IReadOnlyList<ModDiagnostic> itemDiagnostics))
@@ -519,6 +521,15 @@ internal sealed partial class GameResourceHost : IDisposable, IModelOverrideSour
         {
             encodedResources = encodedResources.Append(drawPointDefinitions).ToArray();
             usable.AddRange(drawPointMods.PackageIds);
+        }
+        if (!NativeTableMods.TryBuildResources(catalog, dataCandidate, out IReadOnlyList<EncodedResource> nativeTables, out IReadOnlyList<string> nativeTablePackages, out IReadOnlyList<ModDiagnostic> nativeTableDiagnostics))
+        {
+            return ModPreparationResult.RejectPackagePayloads(nativeTableDiagnostics);
+        }
+        if (nativeTables.Count > 0)
+        {
+            encodedResources = encodedResources.Concat(nativeTables).ToArray();
+            usable.AddRange(nativeTablePackages);
         }
         if (gameplayPolicy.ExtendedRosterEnabled)
         {

@@ -8,20 +8,24 @@ public sealed class JunctionStartupInstalledTests
     [Fact]
     public void ReviewedArchivePublishesIndependentStartupPolicyAndIntrinsicManualSkip()
     {
-        string archive = TestResources.FixturePath("junction-startup");
+        string source = TestResources.FixturePath("junction-startup");
+        string root = Directory.CreateTempSubdirectory("ff8-reviewed-startup-").FullName;
+        string mods = Path.Combine(root, "Mods");
+        string junction = Directory.CreateDirectory(Path.Combine(mods, "Junction")).FullName;
+        string archive = Path.Combine(junction, "startup.iroj");
+        File.Copy(source, archive);
         string settings = archive + ".ini";
-        byte[]? original = File.Exists(settings) ? File.ReadAllBytes(settings) : null;
-        string junction = Path.GetDirectoryName(archive)!;
-        Assert.Equal("Junction", Path.GetFileName(junction));
-        string mods = Directory.GetParent(junction)!.FullName;
         try
         {
             File.WriteAllText(settings, "enabled = 1\n");
-            using GameResourceHost host = new(TestResources.GameDirectory, watch: false, modsDirectory: mods);
+            using GameResourceHost host = new(TestResources.GameDirectory, applicationBaseDirectory: root, watch: false, modsDirectory: mods);
             ModPackage Package() => Assert.Single(host.Mods.Catalog.Packages, package => package.RootDirectory.Equals(archive, StringComparison.OrdinalIgnoreCase));
             Assert.Equal(ModEffectiveStatus.Active, Package().Status);
             Assert.Equal(new StartupPolicy(true, true, true, true), host.StartupPolicy);
-            Assert.DoesNotContain(host.Mods.Catalog.Files, file => file.PackageId == Package().Id);
+            ModFile derived = Assert.Single(host.Mods.Catalog.Files, file => file.PackageId == Package().Id);
+            Assert.EndsWith(NativeGameplayRules.PayloadPath, derived.RelativePath);
+            Assert.True(NativeGameplayRules.TryPrepare(host.Mods.Catalog, out NativeGameplayRules rules, out _));
+            Assert.Equal(Enum.GetValues<NativeStartupRule>(), rules.Startup.Order());
             StartupSequence first = new(true);
             first.Configure(host.StartupPolicy);
             Assert.False(first.Active);
@@ -56,14 +60,7 @@ public sealed class JunctionStartupInstalledTests
         }
         finally
         {
-            if (original is null)
-            {
-                File.Delete(settings);
-            }
-            else
-            {
-                File.WriteAllBytes(settings, original);
-            }
+            Directory.Delete(root, recursive: true);
         }
     }
 }

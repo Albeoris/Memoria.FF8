@@ -71,6 +71,12 @@ public sealed class JunctionReviewedBehaviorTests : IDisposable
                 Assert.Empty(inactive.Manifest.Behaviors);
                 Assert.Equal(0, inactive.Manifest.Options["option0"]);
             }
+            string sourceFile = Path.Combine(root, "Selection/hext/ff8/en_nv/neutral.hext");
+            string renamed = Path.Combine(root, "Selection/hext/ff8/en_nv/renamed.txt");
+            File.Move(sourceFile, renamed);
+            File.AppendAllText(renamed, "\n");
+            Assert.Equal(behavior, Assert.Single(JunctionModImporter.Open(root).Manifest.Behaviors));
+            File.Delete(renamed);
             byte[] mutation = bytes.ToArray();
             mutation[0] ^= 1;
             Write("Selection/hext/ff8/en_nv/neutral.hext", mutation);

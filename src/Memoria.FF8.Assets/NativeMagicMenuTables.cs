@@ -1,9 +1,24 @@
 using System.Collections.Immutable;
+using Albeoris.Games.FF8.MngrpBin.Abstractions;
 
 namespace Memoria.FF8.Assets;
 
 public static class NativeMagicMenuTables
 {
+    public static MngrpStringTable ReadSortText(MngrpStringTableGroupSection group, ImmutableArray<ImmutableArray<byte>> orders)
+    {
+        MngrpStringTable text = group.Tables.ElementAtOrDefault(8) ?? throw new InvalidDataException("Missing Magic rearrangement text.");
+        for (int row = 0; row < orders.Length; row++)
+        {
+            int ordinal = 30 + 2 * row;
+            if (!orders[row].IsEmpty && (ordinal + 1 >= text.Entries.Count || string.IsNullOrEmpty(text[ordinal]) || string.IsNullOrEmpty(text[ordinal + 1])))
+            {
+                throw new InvalidDataException($"Magic rearrangement row {row} has no selected label or description.");
+            }
+        }
+        return text;
+    }
+
     public static ImmutableArray<ImmutableArray<byte>> ReadSortOrders(ReadOnlySpan<byte> bytes)
     {
         const int rowSize = 64;

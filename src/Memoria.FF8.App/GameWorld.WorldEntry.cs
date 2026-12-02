@@ -19,7 +19,7 @@ internal sealed partial class GameWorld
         BeforeWorldEntry?.Invoke(request);
         GameState departure = session.State;
         preparedWorldEntry?.Dispose();
-        PreparedWorldEntry ticket = WorldEntryPreflight.Prepare(session.State, assets.GameDirectory, request.Transition, validateWorldPresentation, Field?.Name);
+        PreparedWorldEntry ticket = WorldEntryPreflight.Prepare(session.State, assets.GameDirectory, request.Transition, validateWorldPresentation, Field?.Name, assets.Resources, modelOverrides);
         Action publishMusic;
         try
         {
