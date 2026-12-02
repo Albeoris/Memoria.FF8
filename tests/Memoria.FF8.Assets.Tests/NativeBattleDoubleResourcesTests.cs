@@ -14,7 +14,7 @@ public sealed class NativeBattleDoubleResourcesTests
         BattleActionDefinition action = Assert.Single(assets.ActionDefinitions, action => action.Ability == BattleAbility.Magic && action.NativeAction?.MagicId == 4);
         Assert.Equal("Double", action.Name);
         Assert.Equal(33, action.Id);
-        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalog()[3];
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([4])[3];
         Assert.Equal(0x8D5080u, binding.Entry);
         Assert.Equal(0x8D5060u, binding.Initializer);
         NativeBattleEffectInitializerResource initializer = binding.InitializerResource ?? throw new InvalidDataException("Original Double initializer is missing.");
@@ -22,6 +22,9 @@ public sealed class NativeBattleDoubleResourcesTests
         Assert.Equal(0x276FB00u, initializer.GlobalAddress);
         NativeBattleDoubleResources resources = game.ReadNativeDoubleResources();
         Assert.Same(resources, game.ReadNativeDoubleResources());
+        Assert.Same(resources, binding.DoubleResources);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x1641188, 0x630), resources.Animation.Data.ToArray());
         Assert.Equal(300027u, resources.Sound);
         Assert.Equal(0x630, resources.Animation.Data.Length);
         Assert.Equal(new uint[] { 0x163E930, 0x163EA90, 0x163EB6C }, resources.Sprites.Select(sprite => sprite.Address));
