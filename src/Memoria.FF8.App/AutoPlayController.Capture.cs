@@ -52,10 +52,11 @@ internal sealed partial class AutoPlayController
         campaignStore = null;
     }
 
-    private void BeginCaptureSession(string defaultName, string? source = null, string? sourceJson = null)
+    private void BeginCaptureSession(string defaultName, string? source = null, string? sourceJson = null, string? standaloneSnapshot = null)
     {
         Dispose();
         campaignSource = null;
+        campaignSourceStep = 0;
         campaignSourceResults = [];
         string? shared = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_STORE");
         if (shared is null)
@@ -69,7 +70,21 @@ internal sealed partial class AutoPlayController
         AutoPlayCampaignStore store = AutoPlayCampaignStore.Open(shared, owned.Root, lineage);
         try
         {
-            if (source is not null && store.Contains(source))
+            string? pin = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_PIN");
+            if (standaloneSnapshot is not null && store.Contains(standaloneSnapshot))
+            {
+                string owner = store.RequireLocalName(pin ?? throw new IOException("A campaign snapshot requires its owning manifest pin."));
+                string ownerPath = Path.Combine(store.Directory, owner);
+                var (resolved, json) = AutoPlayCampaignStore.ReadManifest(ownerPath);
+                AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(json, JsonOptions) ?? throw new InvalidDataException("Empty snapshot owner manifest.");
+                string name = store.RequireLocalName(Path.GetFileName(standaloneSnapshot));
+                if (resolved != ownerPath || !CaptureDependencies(saved).Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("The owning manifest does not reference the selected campaign snapshot.");
+                }
+                campaignSource = store.RequireSource(ownerPath, json);
+            }
+            else if (source is not null && store.Contains(source))
             {
                 campaignSource = store.RequireSource(source, sourceJson ?? throw new InvalidDataException("The campaign source manifest is missing."));
             }
@@ -77,7 +92,6 @@ internal sealed partial class AutoPlayController
             {
                 throw new IOException("An existing campaign store must resume from one of its local manifests.");
             }
-            string? pin = Environment.GetEnvironmentVariable("MEMORIA_FF8_AUTOPLAY_CAMPAIGN_PIN");
             HashSet<string> manifests = new(StringComparer.OrdinalIgnoreCase);
             if (pin is not null)
             {

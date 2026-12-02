@@ -118,10 +118,10 @@ internal sealed partial class RecreateGame
             throw new ArgumentException("A formation selector requires a valid native ID and a stop-before-battle command.");
         }
         string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
-        GameState? initial = snapshot ? AutoPlayCheckpointStore.Load(Path.GetFullPath(request.Path ?? throw new ArgumentException("Starting from a snapshot requires a standalone save."))) : null;
-        if (initial is not null)
+        string? snapshotPath = snapshot ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Starting from a snapshot requires a standalone save.")) : null;
+        if (snapshotPath is not null)
         {
-            RestorePlayerState(initial);
+            RestorePlayerState(AutoPlayCheckpointStore.Load(snapshotPath));
         }
         string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
         autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
@@ -141,9 +141,9 @@ internal sealed partial class RecreateGame
         gameMenus!.Close();
         try
         {
-            if (initial is not null)
+            if (snapshotPath is not null)
             {
-                autoPlay.StartFromCurrentState();
+                autoPlay.StartFromCurrentState(snapshotPath);
             }
             else if (manifest is null)
             {

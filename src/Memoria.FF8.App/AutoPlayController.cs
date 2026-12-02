@@ -237,16 +237,16 @@ internal sealed partial class AutoPlayController : IDisposable
         StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."));
     }
 
-    public void StartFromCurrentState()
+    public void StartFromCurrentState(string? snapshotPath = null)
     {
         if (session.State.Scene == SceneKind.Title)
         {
             throw new InvalidOperationException("Automatic exploration from a standalone snapshot requires a live game.");
         }
-        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."), preserveStrategicStock: true);
+        StartRun(session.State, StatusText("starting-snapshot", "Starting from the loaded standalone snapshot; fresh exploration coverage."), preserveStrategicStock: true, snapshotPath);
     }
 
-    private void StartRun(GameState initial, string status, bool preserveStrategicStock = false)
+    private void StartRun(GameState initial, string status, bool preserveStrategicStock = false, string? snapshotPath = null)
     {
         RequireDurableAutoPlayState(initial);
         stopAfterCurrentBattle = false;
@@ -265,7 +265,11 @@ internal sealed partial class AutoPlayController : IDisposable
             initial = initial with { RandomEncounters = encounters };
         }
         planner = new(run.Coverage, (visit, item) => AutoPlayTraversalPolicy.PhaseOrder(visit.Region, item.Order), ProgressionEntryOrder);
-        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"));
+        BeginCaptureSession(time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fffffff"), standaloneSnapshot: snapshotPath);
+        if (campaignSource is not null && run.ForwardOnlyDialogue)
+        {
+            campaignSourceResults = initial.AppliedBattleResultIds.ToArray();
+        }
         latestBundleManifest = null;
         captureDirty = false;
         ResetCaptureRoots();
