@@ -153,6 +153,12 @@ public sealed class StrategicCastleRetreatTests
         PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.4", 596, false, 598);
     }
 
+    [Fact]
+    public void CastleTrainingUsesTheReachableWorldPortal()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.5", 598, false, 42);
+    }
+
     private static void PlayCastleRoute(string fixture, int source, bool trainingComplete, int destination)
     {
         string manifest = TestResources.FixturePath(fixture);
@@ -168,13 +174,23 @@ public sealed class StrategicCastleRetreatTests
         File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
         using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
         GameSession session = new(original);
-        using GameWorld world = new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        GameWorld CreateWorld() => new(session, directory, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
         {
             AutoPlayFastMovement = true
         };
+        GameWorld world = CreateWorld();
         world.EnsureField();
         const System.Reflection.BindingFlags privateInstance = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        using AutoPlayController controller = new(session, () => world, session.Restore, output) { StrategicCombat = true };
+        AutoPlayController? running = null;
+        using AutoPlayController controller = new(session, () => world, Restore, output) { StrategicCombat = true };
+        running = controller;
+        void Restore(GameState state)
+        {
+            world.Dispose();
+            session = new(state);
+            world = CreateWorld();
+            running!.BindSession(session);
+        }
         Type type = typeof(AutoPlayController);
         saved.CastleWardTrainingComplete = trainingComplete;
         type.GetField("run", privateInstance)!.SetValue(controller, saved);
@@ -187,7 +203,8 @@ public sealed class StrategicCastleRetreatTests
             world.SynchronizeBattlePresentation();
         }
         Action<BattleSession> presentBattle = PresentBattle;
-        for (int step = 0; step < 500 && session.State.FieldId != destination && session.State.NativeGameOver is null; step++)
+        bool ReachedDestination() => destination < 72 ? session.State is { Scene: SceneKind.WorldMap, WorldArrival.EntryIndex: short spawn } && spawn == destination : session.State.FieldId == destination;
+        for (int step = 0; step < 500 && !ReachedDestination() && session.State.NativeGameOver is null; step++)
         {
             tick.Invoke(controller, [presentBattle, null]);
             saved.Steps++;
@@ -196,8 +213,19 @@ public sealed class StrategicCastleRetreatTests
         {
             Assert.True(saved.CastleWardTraining);
         }
-        Assert.True(destination == session.State.FieldId, $"Expected field {destination}, got {session.State.FieldId}. {string.Join(" | ", saved.RecentActions.TakeLast(12))}");
+        Assert.True(ReachedDestination(), $"Expected destination {destination}, got {session.State.Scene} {session.State.FieldId}. {string.Join(" | ", saved.RecentActions.TakeLast(12))}");
         Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds.Take(original.AppliedBattleResultIds.Length));
+        if (destination < 72)
+        {
+            for (int step = 0; step < 20 && session.State.Scene == SceneKind.WorldMap; step++)
+            {
+                tick.Invoke(controller, [presentBattle, null]);
+                saved.Steps++;
+            }
+            Assert.Equal(SceneKind.WorldMap, session.State.Scene);
+            Assert.NotNull(session.State.World);
+            Assert.Contains(saved.RecentActions, entry => entry.Scene == "WorldMap" && entry.Action.Contains("\"Kind\":\"Move\"", StringComparison.Ordinal));
+        }
         if (destination == 598)
         {
             NativeCharacterVitals vitals = session.State.CharacterVitals!;
@@ -207,6 +235,7 @@ public sealed class StrategicCastleRetreatTests
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 3) != 0);
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 6) != 0);
         }
+        world.Dispose();
     }
     [Fact]
     public void NativeCastleExitPreservesTheNewSeal()

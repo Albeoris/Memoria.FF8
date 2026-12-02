@@ -81,13 +81,18 @@ internal sealed partial class AutoPlayController
                 569 => CastleRecoveryExit(world, available) ?? (available("569:gateway:5") ? "569:gateway:5" : null),
                 >= 556 and <= 595 => CastleRecoveryExit(world, available),
                 596 when available("596:gateway:0") => "596:gateway:0",
-                598 when available("598:gateway:3") => "598:gateway:3",
+                598 => CastleTrainingPortalPassage(world, available),
                 _ => null
             };
         }
-        if (run.CastleWardTraining && run.CastleWardTrainingComplete && field == 969)
+        if (run.CastleWardTraining && run.CastleWardTrainingComplete)
         {
-            return new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available);
+            return field switch
+            {
+                598 => new[] { "598:gateway:0", "598:gateway:1", "598:line:8", "598:line-action:8" }.FirstOrDefault(available),
+                969 => new[] { "969:gateway:0", "969:gateway:1" }.FirstOrDefault(available),
+                _ => null
+            };
         }
         if (StrategicCombatEnabled && visit.EndsWith(":4050", StringComparison.Ordinal) && field is >= 556 and <= 595 &&
             run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
@@ -153,7 +158,7 @@ internal sealed partial class AutoPlayController
     {
         int field = world.Events.FieldId;
         if (run.CastleWardTraining && run.CastleWardTrainingComplete && session.State.Scene == SceneKind.Field &&
-            field == 596 && world.Events.Scene.PreviousFieldWord84 == 969)
+            field == 596 && world.Events.Scene.PreviousFieldWord84 is 598 or 969)
         {
             run.CastleWardTraining = false;
         }
@@ -216,10 +221,23 @@ internal sealed partial class AutoPlayController
 
     private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
 
+    private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)
+    {
+        // NG-083: The desert platform is accessible only after the native return unlocks it.
+        string[] routes = CanUseDesertTrainingPortal(world.Events.EventMemory)
+            ? ["598:gateway:3", "598:line:16", "598:line-action:16"]
+            : ["598:gateway:4", "598:line:7", "598:line-action:7"];
+        return routes.FirstOrDefault(available) ??
+            new[] { "598:line:8", "598:line:11", "598:line:14", "598:line:17" }.FirstOrDefault(available);
+    }
+
+    private static bool CanUseDesertTrainingPortal(NativeEventMemory memory) =>
+        memory.Read(369, 1).Values is [int portals] && (portals & 16) != 0;
+
     private void FollowCastleWardTrainingWalk(WorldMapScene world, WorldState previous)
     {
         SaveLocationEntry();
-        PlayerActionResult movement = Apply(world.PlanAutoPlayEncounterTraining(run.CastleWardTrainingComplete));
+        PlayerActionResult movement = Apply(world.PlanAutoPlayEncounterTraining(run.CastleWardTrainingComplete, CanUseDesertTrainingPortal(session.State.EventMemory)));
         if (!movement.Accepted || movement.FramesAdvanced == 0)
         {
             throw new NotSupportedException($"The native training walk rejected ordinary movement: {movement.Detail}");
