@@ -9,7 +9,11 @@ public static class NativeBattleHypnotize133ResourcesReader
 {
     public static NativeBattleHypnotize133Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleHypnotize133Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1212B60, 11)) != "mag132.tim\0")
         {
             throw new InvalidDataException("Hypnotize requires its original initializer texture name.");
@@ -32,5 +36,8 @@ public static class NativeBattleHypnotize133ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleHypnotize133Resources? nativeHypnotize133Resources;
-    public NativeBattleHypnotize133Resources ReadNativeHypnotize133Resources() => nativeHypnotize133Resources ??= NativeBattleHypnotize133ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleHypnotize133Resources ReadNativeHypnotize133Resources()
+    {
+        return nativeHypnotize133Resources ??= NativeBattleHypnotize133ResourcesReader.Read(ReadNativeMemory());
+    }
 }
