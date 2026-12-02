@@ -99,6 +99,9 @@ public sealed class NativeBattleEffect210ResourceTests
         Assert.Equal(Initializer, binding.Initializer);
         Assert.True(binding.InitializerIsRet);
         Assert.Null(binding.InitializerResource);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+        Assert.All(NativeBattleEffect210ResourcesReader.ReadFileNames(memory), file => Assert.Equal(file.Name, resources.Files[file.FileId].Name));
     }
 
     private static uint Dword(ImmutableArray<byte> bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan().Slice(offset, 4));

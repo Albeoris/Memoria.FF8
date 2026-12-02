@@ -11,7 +11,11 @@ public static class NativeBattleEffect210ResourcesReader
 {
     public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return ReadFileNames(new NativeExecutableMemory(executable));
+    }
+
+    public static ImmutableArray<NativeBattleEffectFileAsset> ReadFileNames(IGameNativeMemorySource memory)
+    {
         return new[] { 704, 360, 361, 362 }.Select(id =>
         {
             uint pointer = BinaryPrimitives.ReadUInt32LittleEndian(memory.Read(0xB84CCC + checked((uint)id * 4), 4));
@@ -27,8 +31,12 @@ public static class NativeBattleEffect210ResourcesReader
 
     public static NativeBattleEffect210Resources Read(byte[] executable, ImmutableArray<NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
-        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    public static NativeBattleEffect210Resources Read(IGameNativeMemorySource memory, ImmutableArray<NativeBattleEffectFileAsset> files)
+    {
+        ImmutableArray<NativeBattleEffectFileAsset> names = ReadFileNames(memory);
         if (files.IsDefault || files.Length != names.Length || files.Where((file, index) => file.FileId != names[index].FileId || file.Name != names[index].Name).Any())
         {
             throw new InvalidDataException("Effect210 streamed inputs disagree with their original directory.");
@@ -68,10 +76,10 @@ public sealed partial class GameAssets
     {
         if (nativeEffect210Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
-            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect210ResourcesReader.ReadFileNames(executable).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
-            nativeEffect210Resources = NativeBattleEffect210ResourcesReader.Read(executable, files);
+            ImmutableArray<NativeBattleEffectFileAsset> files = NativeBattleEffect210ResourcesReader.ReadFileNames(memory).Select(file => file with { Data = Read(battle, file.Name).ToImmutableArray() }).ToImmutableArray();
+            nativeEffect210Resources = NativeBattleEffect210ResourcesReader.Read(memory, files);
         }
         return nativeEffect210Resources;
     }
