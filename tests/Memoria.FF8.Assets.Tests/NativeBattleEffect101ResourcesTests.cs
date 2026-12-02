@@ -12,6 +12,7 @@ public sealed class NativeBattleEffect101ResourcesTests
     {
         using GameAssets game = Open();
         NativeBattleEffect101Resources resources = game.ReadNativeEffect101Resources();
+        IGameNativeMemorySource selected = game.ReadNativeMemory();
         resources.Validate();
         Assert.Same(resources, game.ReadNativeEffect101Resources());
         Assert.Equal(0x1321BECu, resources.MainAct.Address);
@@ -19,6 +20,9 @@ public sealed class NativeBattleEffect101ResourcesTests
         Assert.Equal("FF8_EN:13248C0", resources.Camera.Identity);
         Assert.Equal(0x11C, resources.Camera.Data.Length);
         Assert.Equal(0x64218u, resources.Sound);
+        Assert.Equal(selected.Read(0x1321BEC, 0x2CD4), resources.MainAct.Data.ToArray());
+        Assert.Equal(selected.Read(0x13248C0, 0x11C), resources.Camera.Data.ToArray());
+        Assert.Equal(BinaryPrimitives.ReadUInt32LittleEndian(selected.Read(0x13249DC, 4)), resources.Sound);
         ReadOnlySpan<byte> bytes = resources.MainAct.Data.AsSpan();
         Assert.Equal(5, BinaryPrimitives.ReadInt32LittleEndian(bytes));
         int[] vertices = [114, 61, 25, 48, 25];

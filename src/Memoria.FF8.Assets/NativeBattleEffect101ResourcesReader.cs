@@ -9,7 +9,11 @@ public static class NativeBattleEffect101ResourcesReader
 {
     public static NativeBattleEffect101Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect101Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x13249E0, 11)) != "mag100.tim\0")
         {
             throw new InvalidDataException("Effect101 requires its original initializer texture name.");
@@ -23,5 +27,5 @@ public static class NativeBattleEffect101ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleEffect101Resources? nativeEffect101Resources;
-    public NativeBattleEffect101Resources ReadNativeEffect101Resources() => nativeEffect101Resources ??= NativeBattleEffect101ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleEffect101Resources ReadNativeEffect101Resources() => nativeEffect101Resources ??= NativeBattleEffect101ResourcesReader.Read(ReadNativeMemory());
 }
