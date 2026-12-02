@@ -11,7 +11,11 @@ public static class NativeBattleEffect209ResourcesReader
 {
     public static NativeBattleEffect209Resources Read(byte[] executable, IReadOnlyDictionary<int, NativeBattleEffectFileAsset> files)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable), files);
+    }
+
+    public static NativeBattleEffect209Resources Read(IGameNativeMemorySource memory, IReadOnlyDictionary<int, NativeBattleEffectFileAsset> files)
+    {
         Dictionary<uint, ImmutableArray<byte>> fronts = StaticRanges.ToDictionary(range => range.Address, range => Bytes(range.Address, range.Length));
         ImmutableDictionary<uint, NativeBattleStaticMeshResource> meshes = MeshAddresses.Select((address, index) => new NativeBattleStaticMeshResource(0, address, Bytes(address, MeshLengths[index]))).ToImmutableDictionary(source => source.Address);
         foreach (NativeBattleStaticMeshResource mesh in meshes.Values)
@@ -52,8 +56,7 @@ public sealed partial class GameAssets
     {
         if (nativeEffect209Resources is null)
         {
-            byte[] executable = ReadNativeExecutable();
-            NativeExecutableMemory memory = new(executable);
+            IGameNativeMemorySource memory = ReadNativeMemory();
             using IFlArchive battle = OpenArchive("battle");
             Dictionary<int, NativeBattleEffectFileAsset> files = new();
             for (int index = 0; index < 10; index++)
@@ -69,7 +72,7 @@ public sealed partial class GameAssets
                 string name = Encoding.ASCII.GetString(bytes.AsSpan(0, length));
                 files.Add(fileId, new(checked((short)fileId), name, Read(battle, name).ToImmutableArray()));
             }
-            nativeEffect209Resources = NativeBattleEffect209ResourcesReader.Read(executable, files) with
+            nativeEffect209Resources = NativeBattleEffect209ResourcesReader.Read(memory, files) with
             {
                 DecodeReloadStage = (fileId, bytes) => BattleResourceReader.ReadStage(fileId, bytes).NativeSource ?? throw new InvalidDataException("Effect209 stage reload requires its decoded current stage source.")
             };
