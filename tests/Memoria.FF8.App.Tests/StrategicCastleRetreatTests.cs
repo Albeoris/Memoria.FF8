@@ -172,6 +172,12 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void FinaleApproachLeavesTheChandelierForTheMainHall()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.10", 577, null, 571);
+    }
+
+    [Fact]
     public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");

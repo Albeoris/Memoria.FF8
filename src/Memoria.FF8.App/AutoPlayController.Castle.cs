@@ -379,11 +379,11 @@ internal sealed partial class AutoPlayController
         {
             566 => new[] { "566:line:6", "566:line-action:8", "566:line:8" }.FirstOrDefault(available),
             583 => new[] { "583:line:9", "583:line-action:9" }.FirstOrDefault(available),
-            _ => CastleGatewayToward(world, 566, available, avoidPrison: true)
+            _ => CastleGatewayToward(world, 566, available, finalApproach: true)
         };
     }
 
-    private string? CastleGatewayToward(GameWorld world, int destination, Func<string, bool> available, bool avoidPrison = false)
+    private string? CastleGatewayToward(GameWorld world, int destination, Func<string, bool> available, bool finalApproach = false)
     {
         bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
             world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
@@ -393,8 +393,8 @@ internal sealed partial class AutoPlayController
                 item.Source.PlayerPosition.Triangle == arrival.DestinationTriangle &&
                 item.Source.PlayerPosition.X == arrival.DestinationX && item.Source.PlayerPosition.Y == arrival.DestinationY)
                 .Select(item => item.Source.Target.Id).Distinct().Take(2).Count() >= 2,
-            CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) =>
-                (!waterwayClosed || source != 589 || gateway.DestinationField != 590) && (!avoidPrison || gateway.DestinationField != 572));
+            !finalApproach && CastleChandelierCanFall(world) ? [(577, 576)] : [], (source, gateway) =>
+                (!waterwayClosed || source != 589 || gateway.DestinationField != 590) && (!finalApproach || gateway.DestinationField != 572));
     }
 
     private static bool CastleChandelierCanFall(GameWorld world) =>
