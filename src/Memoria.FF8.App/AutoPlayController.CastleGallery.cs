@@ -29,7 +29,7 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: Use native painting contacts, then let the title script admit its guardian.
         int field = world.Events.FieldId;
-        if (field == 569 && session.State.FieldArrival is { FieldId: 569, Triangle: 142 or 204 } &&
+        if (field == 569 && world.Events.PlayerActor is { Z: -3 } &&
             world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && available("569:gateway:3"))
         {
             // NG-083: The lower landings reach the upper gallery approach through the adjoining room.
@@ -42,8 +42,7 @@ internal sealed partial class AutoPlayController
         }
         if (CastleGalleryPuzzleComplete(world))
         {
-            if (field != 582 && (world.HasStrategicCastlePartyKnockouts(1) || CastleGalleryShouldSwitchParties()) && world.Events.EventMemory.Read(370, 1).Values is [6] &&
-                world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram)
+            if (field != 582 && (world.HasStrategicCastlePartyKnockouts(1) || CastleGalleryShouldSwitchParties()) && CastleGalleryHasCoLocatedRecovery(world))
             {
                 return CastleGatewayToward(world, 582, available);
             }
@@ -71,6 +70,10 @@ internal sealed partial class AutoPlayController
 
     private static bool CastleGalleryPuzzleComplete(GameWorld world) =>
         world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 16) != 0;
+
+    private static bool CastleGalleryHasCoLocatedRecovery(GameWorld world) =>
+        CastleGalleryPuzzleComplete(world) && world.Events.EventMemory.Read(370, 1).Values is [6] &&
+        world.ReadAutoPlayFieldProgramHash(582) == CastleGallerySwitchProgram;
 
     private bool CastleGalleryShouldSwitchParties()
     {
