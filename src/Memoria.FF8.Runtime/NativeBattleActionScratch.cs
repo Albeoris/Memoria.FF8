@@ -31,12 +31,15 @@ public sealed record NativeBattleActionScratch
     public byte? EventActorB0F { get; init; }
     [JsonRequired]
     public byte? EventLane { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NativeBattleWeaponSetupMemory? WeaponSetupMemory { get; init; }
     public void Validate()
     {
         if (ActorIndex >= 7 || EventActorB0F >= 7 || EventLane >= 3)
         {
             throw new InvalidDataException("Native action scratch contradicts its physical actor, event lane or completion callback.");
         }
+        WeaponSetupMemory?.Validate();
     }
 }
 

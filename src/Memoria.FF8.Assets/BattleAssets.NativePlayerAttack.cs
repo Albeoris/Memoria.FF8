@@ -6,6 +6,12 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
+    public ImmutableDictionary<byte, byte> ReadWeaponSetupAttackTypes()
+    {
+        return (NativeWeaponDamage?.WeaponSetupPower ?? []).Select(rule => rule.AttackTypeFromWeapon).OfType<byte>().Distinct()
+            .ToImmutableDictionary(weapon => weapon, weapon => NativeKernelRecords.Single(record => record.Section == 4 && record.Index == weapon).Bytes[5]);
+    }
+
     public BattleNativePlayerStatRules ReadPlayerNativeStatRules(NativeCharacterVitals vitals, int row, int? weaponId = null)
     {
         return playerStats.ReadRules(vitals, row, weaponId);

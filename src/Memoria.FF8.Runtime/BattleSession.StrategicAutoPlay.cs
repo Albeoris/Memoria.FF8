@@ -959,6 +959,7 @@ public sealed partial class BattleSession
                 18 => NativeKamikazeDamage(actor),
                 26 or 33 => 0,
                 34 when !UsesSelectedOrdinaryPhysicalDispatch(native) => 0,
+                _ when native.UsesPhysicalDamageFormula && RedirectWeaponSetupAttackType(FindWeaponSetupPower(actor, native, native.Command)) => ReadRedirectedWeaponDamage(actor, target, native.Command, ReadNativePhysicalVitality(target, native, gunblade: true), NativePhysicalFormulaPower(actor, target, native), () => 128).Damage,
                 _ when native.UsesPhysicalDamageFormula => CalculateNativePhysicalDamage(actor, native, ReadNativePhysicalVitality(target, native), NativePhysicalFormulaPower(actor, target, native), 128),
                 _ => 0
             };

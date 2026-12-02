@@ -21,7 +21,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
     private sealed record WorldDepartureFixture(string Source, PlayerAction Action);
     private sealed record FireCavernApproachFixture(string Source, string? BeforeBattle, string? SelectedKernel = null);
-    private sealed record FireCavernRewardFixture(string Source, string? AfterReward);
+    private sealed record FireCavernRewardFixture(string Source, string? AfterReward, bool ResumeAfterReward = false);
     private sealed record FireCavernBattleFixture(string Source, string? AfterVictory, byte Seed = 1, string? RestoredColdPresentation = null, int[]? RecoveryItems = null, int[]? GuardianForces = null, bool CheckGunbladeContact = false, int? GunbladeDamage = null);
     private sealed record WorldEncounterFixture(int X, int RawZ, int[] GroundTypes, ushort[] Formations);
 
@@ -112,6 +112,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
                     Assert.Equal(equivalent, notice.IsReviewedEquivalent);
                     Assert.NotNull(notice.NoticeTranslations);
                 }
+                output.WriteLine($"{host.Resources.Source.Edition} profile {difficulty} published the exact {requested.RequiredFeatures.Length} enabled compatibility features and verified {requested.Notices?.Count ?? 0} expected notices.");
             }
             Assert.Equal(difficulty, package.JunctionMetadata?.Options["Difficulty"]);
             using GameAssets assets = new(gameDirectory!, resources: host.Resources);
@@ -896,6 +897,28 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         const int Reward = 89;
         string source = Path.GetFullPath(fixture.Source, fixtureDirectory);
         GameState checkpoint = GameSession.Load(source);
+        if (fixture.ResumeAfterReward)
+        {
+            Assert.Equal(129, checkpoint.FieldId);
+            Assert.Equal(30, checkpoint.Variables[256]);
+            Assert.InRange(checkpoint.Variables[732], 1, 600);
+            Assert.False(checkpoint.ExamTimer!.DisplayEnabled);
+            Assert.Equal(1, CountReward(checkpoint));
+            Assert.Single(checkpoint.AppliedBattleResultIds);
+            GameSession resumed = new(checkpoint);
+            using GameWorld restored = new(resumed, assets.GameDirectory, resources: assets.Resources, sharedAssets: assets, validateWorldPresentation: false, modelOverrides: host, readGameplayPolicy: () => host.GameplayPolicy);
+            Assert.True(restored.EnsureField());
+            Assert.Equal(assets.ReadFieldProgramHash(129), restored.Events.Capture().GetProperty("ProgramHash").GetString());
+            long initialFrame = restored.Events.Frame;
+            for (int input = 0; input < 90; input++)
+            {
+                AdvanceRewardInput(restored, resumed);
+            }
+            Assert.Equal(1, CountReward(resumed.State));
+            Assert.Equal(checkpoint.AppliedBattleResultIds, resumed.State.AppliedBattleResultIds);
+            output.WriteLine($"Restored the earned Fire Cavern reward in field 129 at frame {initialFrame} and continued through frame {restored.Events.Frame} with one item {Reward}.");
+            return;
+        }
         Assert.Equal(130, checkpoint.FieldId);
         Assert.Equal(1, checkpoint.Variables[554]);
         Assert.Single(checkpoint.AppliedBattleResultIds);

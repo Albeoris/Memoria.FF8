@@ -443,7 +443,7 @@ public sealed partial class BattleSession
             NativeMusicProcess = NativeMusicProcess,
             NativeActionMemory = nativeActionMemory,
             NativePresentationStatusMemory = nativePresentationStatusMemory,
-            NativeActionScratch = nativeActionScratch,
+            NativeActionScratch = CaptureWeaponSetupMemory(),
             NativeElementAttack = nativeElementAttack,
             ChocoboRewards = chocoboRewards,
             NativeCards = nativeCards?.DeepCopy(),
@@ -650,6 +650,10 @@ public sealed partial class BattleSession
     private void CompleteActionPresentation(BattleActionPresentation action, string message, bool completeActiveAction = true)
     {
         byId[action.ActorId].IsBusy = CompleteNativeDuelAction(action) || CompleteNativeShotAction(action) || QueuedActions.Any(command => command.ActorId == action.ActorId) || !completeActiveAction && ActiveAction?.ActorId == action.ActorId;
+        if (action.NativeAction is { Command: 7, AttackType: 19 } || action.NativeQueuedCommand == 7)
+        {
+            RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
+        }
         if (action.NativeDraw is { } draw)
         {
             PresentNativeDrawResult(GetActor(action.ActorId), GetActor(action.TargetId), draw, action.DrawCast);

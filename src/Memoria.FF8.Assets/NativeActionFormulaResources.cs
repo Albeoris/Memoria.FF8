@@ -25,6 +25,7 @@ public static class NativeActionFormulaResources
     private static readonly ResourceKey AttackRandomBonus = new("tables/native-weapon-damage/attack-random-bonus");
     private static readonly ResourceKey CoveredAttackScale = new("tables/native-weapon-damage/covered-attack-scale");
     private static readonly ResourceKey AttackStatus = new("tables/native-weapon-damage/attack-status");
+    private static readonly ResourceKey WeaponSetupPower = new("tables/native-weapon-damage/weapon-setup-power");
 
     private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower, GuardianElementAttack, CoverScale, AngelWingDamageMultiplier, StatusActionDamageMultiplier, GuardianActionPower, PhysicalAuraPowerPercent, SharedPhysicalAuraRandomBase, KamikazeMaxHpMultiplier, GunbladeSharedPhysical, LegacyGunbladeVitalityShift, LegacyGunbladeTimingBase }
 
@@ -52,6 +53,7 @@ public static class NativeActionFormulaResources
         { PhysicalElementAttack: not null } => PhysicalElementAttack,
         { AttackRandomBonus: not null } => AttackRandomBonus,
         { CoveredAttackScale: not null } => CoveredAttackScale,
+        { WeaponSetupPower: not null } => WeaponSetupPower,
         _ => AttackStatus
     };
 
@@ -63,7 +65,7 @@ public static class NativeActionFormulaResources
 
     internal static NativeBattleWeaponDamageRules? ReadWeaponDamage(ResourceService resources)
     {
-        ResourceKey[] keys = [PhysicalZombieMitigation, MagicBasePower, TriggerPower, PhysicalBasePower, PhysicalTriggerPower, PhysicalElementAttack, AttackRandomBonus, CoveredAttackScale, AttackStatus];
+        ResourceKey[] keys = [PhysicalZombieMitigation, MagicBasePower, TriggerPower, PhysicalBasePower, PhysicalTriggerPower, PhysicalElementAttack, AttackRandomBonus, CoveredAttackScale, AttackStatus, WeaponSetupPower];
         NativeBattleWeaponDamageRules[] selected = keys.Select(resources.ReadOptionalEncoded).OfType<byte[]>().Select(bytes => ReadWeaponDamage(bytes)).ToArray();
         return selected.Length == 0 ? null : NativeBattleWeaponDamageRules.Compose(selected);
     }
@@ -75,7 +77,7 @@ public static class NativeActionFormulaResources
         {
             throw new InvalidDataException("A weapon damage document must select one supported formula stage.");
         }
-        Array?[] stages = [rules.IgnorePhysicalZombieMitigation, rules.MagicBasePower, rules.TriggerPower, rules.PhysicalBasePower, rules.PhysicalTriggerPower, rules.PhysicalElementAttack, rules.AttackRandomBonus, rules.CoveredAttackScale, rules.AttackStatus];
+        Array?[] stages = [rules.IgnorePhysicalZombieMitigation, rules.MagicBasePower, rules.TriggerPower, rules.PhysicalBasePower, rules.PhysicalTriggerPower, rules.PhysicalElementAttack, rules.AttackRandomBonus, rules.CoveredAttackScale, rules.AttackStatus, rules.WeaponSetupPower];
         if (stages.Count(value => value is not null) != 1)
         {
             throw new InvalidDataException("A weapon damage document must select one supported formula stage.");

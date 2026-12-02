@@ -116,6 +116,7 @@ public sealed partial class BattleSession
                 int attackerHp = DevourAttackerHp(actor, recipient);
                 if (recipient.CurrentHp > attackerHp)
                 {
+                    RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
                     MarkNativeContactFlags(0, 4);
                     CommitNativeSpecialContact(actor, recipient, "Devour", 8, false);
                     Log("Miss", actor.Id, recipient.Id, 0, "Devour failed.");
@@ -126,6 +127,7 @@ public sealed partial class BattleSession
                 int roll = NextRandomByte();
                 if (threshold == 0 || threshold < roll)
                 {
+                    RecordWeaponSetupMemory(WeaponSetupMemory with { DevourPublication = 0 });
                     MarkNativeContactFlags(0, 4);
                     CommitNativeSpecialContact(actor, recipient, "Devour", 8, false);
                     Log("Miss", actor.Id, recipient.Id, 0, "Devour failed.");

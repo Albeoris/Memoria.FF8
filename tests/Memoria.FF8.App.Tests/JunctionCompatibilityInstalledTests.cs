@@ -38,6 +38,8 @@ public sealed class JunctionCompatibilityInstalledTests
             string damage = Directory.CreateDirectory(Path.Combine(tables, "damage-preparation")).FullName;
             File.WriteAllText(Path.Combine(damage, "local-percentage.json"), """{"schemaVersion":1,"stage":"enemy-resistance","attackType":8,"resistance":[{"savedStatus":256,"shift":2}]}""");
             File.WriteAllText(Path.Combine(damage, "local-healing-shell.json"), """{"schemaVersion":1,"stage":"curative-shell","ignoreCurativeShell":true}""");
+            string weaponDamage = Directory.CreateDirectory(Path.Combine(tables, "weapon-damage")).FullName;
+            File.WriteAllText(Path.Combine(weaponDamage, "local-low-hp.json"), """{"schemaVersion":1,"rules":{"weaponSetupPower":[{"equipped":{"character":2,"weapon":14},"criticalHpPower":17}]}}""");
             string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
             File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"equipmentStatBonuses":[{"characterId":2,"weaponId":14,"stat":"Spirit","amount":23}],"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
@@ -94,6 +96,9 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(68, damageRules.ApplyPercentageResistance(68, 7, 256, enemy: true));
             Assert.False(damageRules.BypassPercentageImmunity);
             Assert.True(damageRules.IgnoreCurativeShell);
+            NativeBattleWeaponSetupPowerRule localPower = Assert.Single(Assert.IsType<NativeBattleWeaponDamageRules>(battle.NativeWeaponDamage).WeaponSetupPower!);
+            Assert.Equal(new NativeBattleWeaponSelector(2, 14), localPower.Equipped);
+            Assert.Equal<byte?>(17, localPower.CriticalHpPower);
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -215,6 +220,15 @@ public sealed class JunctionCompatibilityInstalledTests
         {
             Assert.Equal(new NativeSharedExperienceRule(0x20000000, 4), tuning.SharedExperienceOnDefeat);
             AssertSharedEnemyExperience(host, battleAssets, gameDirectory!);
+        }
+        if (fixture.ActiveFeatures.Contains("weapon-conditional-physical-power"))
+        {
+            NativeBattleWeaponSetupPowerRule[] rules = Assert.IsType<NativeBattleWeaponDamageRules>(battleAssets.NativeWeaponDamage).WeaponSetupPower!;
+            Assert.Equal(3, rules.Length);
+            Assert.Contains(new NativeBattleWeaponSetupPowerRule(new(1, 8), null, 8, new(0x400, 8), null, null, null), rules);
+            Assert.Contains(new NativeBattleWeaponSetupPowerRule(new(1, 10), null, null, null, 20, 0, null), rules);
+            Assert.Contains(new NativeBattleWeaponSetupPowerRule(null, 8, null, null, null, null, new(10, 10)), rules);
+            Assert.Equal(10, battleAssets.ReadWeaponSetupAttackTypes()[0]);
         }
         if (fixture.ActiveFeatures.Contains("enemy-gravity-diablos-resistance"))
         {

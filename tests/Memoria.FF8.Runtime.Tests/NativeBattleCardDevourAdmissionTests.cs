@@ -47,9 +47,19 @@ public sealed class NativeBattleCardDevourAdmissionTests
         Assert.Equal(0, battle.Combatants[1].CurrentHp);
         Assert.Equal((byte)(amount == 0 ? 1 : 0), battle.Combatants[1].LastNativeHealing);
         Assert.Equal((ushort)effect, battle.Presentation!.NativeActionPackets.ReadHeader(new BattleActionHeaderReference(0)).Effect);
+        if (type == 19)
+        {
+            NativeBattleWeaponSetupMemory memory = Assert.IsType<NativeBattleWeaponSetupMemory>(battle.Capture().NativeActionScratch!.WeaponSetupMemory);
+            Assert.Equal((byte?)1, memory.DevourPublication);
+            Assert.Equal((byte?)0, memory.DevourEffect);
+        }
         BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
+        if (type == 19)
+        {
+            Assert.Equal((byte?)0, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.DevourPublication);
+        }
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
     }
 

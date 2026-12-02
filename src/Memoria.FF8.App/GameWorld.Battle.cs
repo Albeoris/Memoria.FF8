@@ -309,6 +309,7 @@ internal sealed partial class GameWorld
             NativeDamageStages = restoredDefinition is null ? BattleResources.NativeDamageStages : restoredDefinition.NativeDamageStages,
             NativeDamagePreparation = restoredDefinition is null ? BattleResources.NativeDamagePreparation : restoredDefinition.NativeDamagePreparation,
             NativeWeaponDamage = restoredDefinition is null ? BattleResources.NativeWeaponDamage : restoredDefinition.NativeWeaponDamage,
+            WeaponSetupAttackTypes = restoredDefinition?.WeaponSetupAttackTypes ?? BattleResources.ReadWeaponSetupAttackTypes(),
             ChocoboWorldMode = session.State.GameplayPreferences.ChocoboWorldMode,
             ChocoboRewards = session.State.ChocoboRewards,
             LimitOncePerTurn = session.State.GameplayPreferences.LimitOncePerTurn,

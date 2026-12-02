@@ -70,6 +70,7 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
     public NativeBattleWeaponRandomBonus[]? AttackRandomBonus { get; init; }
     public NativeBattleWeaponCoverScale[]? CoveredAttackScale { get; init; }
     public NativeBattleWeaponAttackStatusRule[]? AttackStatus { get; init; }
+    public NativeBattleWeaponSetupPowerRule[]? WeaponSetupPower { get; init; }
 
     public static NativeBattleWeaponDamageRules Compose(IReadOnlyList<NativeBattleWeaponDamageRules> contributions)
     {
@@ -80,6 +81,7 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
         NativeBattleWeaponRandomBonus[] bonuses = contributions.SelectMany(rules => rules.AttackRandomBonus ?? []).DistinctBy(rule => rule.Equipped).ToArray();
         NativeBattleWeaponCoverScale[] covers = contributions.SelectMany(rules => rules.CoveredAttackScale ?? []).DistinctBy(rule => rule.Equipped).ToArray();
         NativeBattleWeaponAttackStatusRule[] statuses = contributions.SelectMany(rules => rules.AttackStatus ?? []).DistinctBy(rule => rule.Equipped).ToArray();
+        NativeBattleWeaponSetupPowerRule[] setup = contributions.SelectMany(rules => rules.WeaponSetupPower ?? []).DistinctBy(rule => rule.Selector).ToArray();
         NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger)
         {
             PhysicalBasePower = SelectPhysical(rules => rules.PhysicalBasePower),
@@ -87,7 +89,8 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
             PhysicalElementAttack = element.Length == 0 ? null : element,
             AttackRandomBonus = bonuses.Length == 0 ? null : bonuses,
             CoveredAttackScale = covers.Length == 0 ? null : covers,
-            AttackStatus = statuses.Length == 0 ? null : statuses
+            AttackStatus = statuses.Length == 0 ? null : statuses,
+            WeaponSetupPower = setup.Length == 0 ? null : setup
         };
         result.Validate();
         return result;
@@ -108,7 +111,8 @@ public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]?
             PhysicalElementAttack is { } element && (element.Length is < 1 or > MaximumStageRules || element.Any(rule => rule is null || !rule.IsValid) || element.DistinctBy(rule => rule.Selector).Count() != element.Length) ||
             AttackRandomBonus is { } bonuses && (bonuses.Length is < 1 or > MaximumStageRules || bonuses.Any(rule => rule is null || !rule.IsValid) || bonuses.DistinctBy(rule => rule.Equipped).Count() != bonuses.Length) ||
             CoveredAttackScale is { } covers && (covers.Length is < 1 or > MaximumStageRules || covers.Any(rule => rule is null || !rule.IsValid) || covers.DistinctBy(rule => rule.Equipped).Count() != covers.Length) ||
-            AttackStatus is { } statuses && (statuses.Length is < 1 or > MaximumStageRules || statuses.Any(rule => rule is null || !rule.IsValid) || statuses.DistinctBy(rule => rule.Equipped).Count() != statuses.Length))
+            AttackStatus is { } statuses && (statuses.Length is < 1 or > MaximumStageRules || statuses.Any(rule => rule is null || !rule.IsValid) || statuses.DistinctBy(rule => rule.Equipped).Count() != statuses.Length) ||
+            WeaponSetupPower is { } setup && (setup.Length is < 1 or > MaximumStageRules || setup.Any(rule => rule is null || !rule.IsValid) || setup.DistinctBy(rule => rule.Selector).Count() != setup.Length))
         {
             throw new InvalidDataException("Weapon damage rules require valid nonduplicate equipment selectors and bounded formula operands.");
         }

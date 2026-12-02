@@ -195,6 +195,141 @@ public sealed class NativeBattleContactFlagTests
     }
 
     [Theory]
+    [InlineData(8, 10, true, true, 16)]
+    [InlineData(8, 8, false, true, 8)]
+    [InlineData(8, 8, true, false, 8)]
+    [InlineData(7, 8, true, true, 0)]
+    public void WeaponSetupPowerUsesTheSavedWeaponAndAddsBothConditions(byte savedWeapon, int displayWeapon, bool doom, bool lowHP, int addition)
+    {
+        NativeBattleRandomState random = NativeBattleRandomState.ForecastPhase(53);
+        BattleSession session = new(WeaponSetupDefinition(savedWeapon, displayWeapon, random, doom, lowHP), BattleAtbMode.Normal);
+        BattleNativeAction attack = Action(1, 0) with { Command = 1, KernelSection = 4, KernelIndex = displayWeapon, Power = 17 };
+        NativeBattleContactPacket contact = Resolve(session, attack);
+        _ = random.Draw(out _).Draw(out byte roll);
+        int expected = NativeBattleDamage.Physical(41, 47, 17 + addition, roll);
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(10000 - expected, session.Combatants[1].CurrentHp);
+    }
+
+    [Theory]
+    [InlineData((byte)0, (byte)0, false, 25, true)]
+    [InlineData((byte)0, (byte)0, true, 0, true)]
+    [InlineData((byte)0, (byte)0, true, 25, false)]
+    [InlineData((byte)1, (byte)0, true, 0, true)]
+    [InlineData((byte)1, (byte)0, true, 0, false)]
+    [InlineData((byte)3, (byte)0, true, 0, true)]
+    [InlineData((byte)7, (byte)0, true, 0, true)]
+    [InlineData((byte)1, (byte)1, true, 0, true)]
+    public void WeaponTypeRedirectRetainsSharedSelectorAndPriorLegacyTiming(byte ammo, byte step, bool shared, short legacyTiming, bool sameLevel)
+    {
+        NativeBattleRandomState random = NativeBattleRandomState.ForecastPhase(53);
+        BattleDefinition basis = WeaponSetupDefinition(10, 10, random, false, false);
+        NativeBattleRetainedMemory memory = basis.NativeRetainedMemory!;
+        NativeBattleWeaponSetupMemory weaponMemory = memory.ActionScratch.WeaponSetupMemory! with { ShotAmmo = ammo, ShotStep = step, LastGunbladeTiming = legacyTiming };
+        BattleDefinition definition = basis with
+        {
+            NativeRetainedMemory = memory with { ActionScratch = memory.ActionScratch with { WeaponSetupMemory = weaponMemory } },
+            NativeDamageStages = new(null, null, null, null) { GunbladeSharedPhysical = shared ? new(4, 410) : null, LegacyGunbladeTimingBase = 4 },
+            Combatants = [basis.Combatants[0], basis.Combatants[1] with { CurrentHp = 2000, Level = sameLevel ? 20 : 19 }]
+        };
+        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        BattleNativeAction attack = Action(1, 0) with { Command = 1, KernelSection = 4, KernelIndex = 10, Power = 17 };
+        session.Combatants[1].NativeRemainingHits = 0;
+        resumed.Combatants[1].NativeRemainingHits = 0;
+        NativeBattleContactPacket contact = Resolve(session, attack);
+        int power = sameLevel ? 37 : 17;
+        int expected;
+        if (!shared)
+        {
+            random = random.Draw(out byte legacyRoll);
+            expected = NativeGunbladeAttack.Damage(41, 47, power, legacyRoll, legacyTiming, 4, 240);
+        }
+        else
+        {
+            random = random.Draw(out _);
+            if (ammo == 0 && step == 0)
+            {
+                random = random.Draw(out byte physicalRoll);
+                expected = NativeBattleDamage.Physical(41, 47, power, physicalRoll);
+            }
+            else
+            {
+                expected = step != 0 || ammo == 7 ? 3 : ammo == 1 ? power * 2000 / 16 : 5000;
+            }
+        }
+        Assert.Equal(expected, contact.Primary.PresentedAmount);
+        Assert.Equal(contact, Resolve(resumed, attack));
+        Assert.Equal(random.Indexes.ToArray(), resumed.Capture().Random!.Indexes.ToArray());
+    }
+
+    private static BattleDefinition WeaponSetupDefinition(byte savedWeapon, int displayWeapon, NativeBattleRandomState random, bool doom, bool lowHP)
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        vitals.Records[1] = vitals.Records[1] with { Weapon = savedWeapon };
+        return new()
+        {
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            MagicVitals = vitals,
+            InitialRandom = random,
+            NativeWeaponDamage = new(null, null)
+            {
+                WeaponSetupPower =
+                [
+                    new(new(1, 8), null, 8, new(0x400, 8), null, null, null),
+                    new(new(1, 10), null, null, null, 20, 0, null)
+                ]
+            },
+            WeaponSetupAttackTypes = ImmutableDictionary<byte, byte>.Empty.Add(0, 10),
+            Combatants =
+            [
+                new() { Id = "actor", Name = "Actor", ModelId = 1, MagicRecordId = 1, IsPlayer = true, WeaponId = displayWeapon, Attack = 41, CurrentHp = lowHP ? 249 : 1000, MaximumHp = 1000, Level = 20, NativeStatus1 = doom ? 0x400u : 0 },
+                new() { Id = "target", Name = "Target", MaximumHp = 10000, CurrentHp = 10000, Defense = 47, Level = 20 }
+            ]
+        };
+    }
+
+    [Theory]
+    [InlineData((byte)0, null, false, 0)]
+    [InlineData((byte)2, null, false, 10)]
+    [InlineData((byte)6, null, false, 20)]
+    [InlineData((byte)2, 9, true, 10)]
+    [InlineData((byte)2, 11, true, 0)]
+    [InlineData((byte)2, 9, false, 0)]
+    public void PartyKnockoutPowerReadsOccupiedAndVacantPhysicalRows(byte vacantKnockouts, int? otherModel, bool otherKo, int bonus)
+    {
+        NativeBattleRandomState random = NativeBattleRandomState.ForecastPhase(53);
+        BattleDefinition basis = WeaponSetupDefinition(0, 0, random, false, false);
+        NativeBattleRetainedMemory memory = basis.NativeRetainedMemory!;
+        List<BattleCombatantDefinition> roster =
+        [
+            basis.Combatants[0] with { ModelId = 8, MagicRecordId = null },
+            basis.Combatants[1]
+        ];
+        if (otherModel is int model)
+        {
+            roster.Insert(1, new() { Id = "other", Name = "Other", ModelId = model, IsPlayer = true, CurrentHp = otherKo ? 0 : 100, NativeStatus0 = otherKo ? (ushort)1 : (ushort)0 });
+        }
+        BattleDefinition definition = basis with
+        {
+            NativeRetainedMemory = memory with { ActionScratch = memory.ActionScratch with { WeaponSetupMemory = memory.ActionScratch.WeaponSetupMemory! with { PartySlotKnockouts = vacantKnockouts } } },
+            MagicVitals = null,
+            Combatants = roster.ToArray(),
+            NativeWeaponDamage = new(null, null)
+            {
+                WeaponSetupPower = [new(null, 8, null, null, null, null, new(10, 10))]
+            }
+        };
+        BattleSession session = new(definition, BattleAtbMode.Normal);
+        BattleSession resumed = session.ForkForContinuation();
+        BattleNativeAction attack = Action(1, 0) with { Command = 1, KernelSection = 4, KernelIndex = 0, Power = 17 };
+        NativeBattleContactPacket contact = Resolve(session, attack);
+        _ = random.Draw(out _).Draw(out byte roll);
+        Assert.Equal(NativeBattleDamage.Physical(41, 47, 17 + bonus, roll), contact.Primary.PresentedAmount);
+        Assert.Equal(contact, Resolve(resumed, attack));
+    }
+
+    [Theory]
     [InlineData((byte)128, true, 47)]
     [InlineData((byte)240, true, 47)]
     [InlineData((byte)254, true, 0)]

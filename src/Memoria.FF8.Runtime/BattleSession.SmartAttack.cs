@@ -261,16 +261,19 @@ public sealed partial class BattleSession
                 return CompleteDamage(0);
             }
             NativeGunbladeSharedPhysical? shared = definition.NativeDamageStages?.GunbladeSharedPhysical;
-            bool rollsPhysicalHit = !gunblade || shared is not null;
+            bool redirected = native is not null && RedirectWeaponSetupAttackType(FindWeaponSetupPower(actor, native, native.Command));
+            bool rollsPhysicalHit = (!gunblade && !redirected) || shared is not null;
             int hit = native?.Hit ?? actor.Hit;
             if (rollsPhysicalHit && !NativeBattleDamage.PhysicalHits(hit, actor.Luck, target.Evasion, target.Luck, NativeSavedStatusBits(actor), statuses, (statuses & 9) != 0 || hit == 255 ? 0 : draw()))
             {
                 return CompleteDamage(0);
             }
             bool critical = rollsPhysicalHit && NativeBattleDamage.PhysicalCritical(native?.Critical ?? 0, actor.Luck, draw());
-            int vitality = ReadNativePhysicalVitality(target, native, gunblade);
+            int vitality = ReadNativePhysicalVitality(target, native, gunblade || redirected);
             int power = native is null ? actor.PhysicalPower : NativePhysicalFormulaPower(actor, target, native, gunblade ? (byte)253 : null);
-            int damage = gunblade ? CalculateNativeGunbladeDamage(actor, 253, vitality, power, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0) : CalculateNativePhysicalDamage(actor, native, vitality, power, draw());
+            int damage = redirected ? ReadRedirectedWeaponDamage(actor, target, native!.Command, vitality, power, () => draw()).Damage
+                : gunblade ? CalculateNativeGunbladeDamage(actor, 253, vitality, power, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0)
+                : CalculateNativePhysicalDamage(actor, native, vitality, power, draw());
             if ((statuses & 0x20) != 0)
             {
                 damage = definition.NativeDamageStages?.ProtectScale?.Apply(damage) ?? (damage >> 1);

@@ -175,6 +175,10 @@ public sealed partial class BattleSession
         {
             // The expanded host prepares and applies the contact at the same callback, after windup revalidation.
             BattleNativeSpecialContext special = PrepareNativeSpecialTarget(actor, recipients.Single(), native.AttackType);
+            if (native.Command == 7)
+            {
+                RecordWeaponSetupDevour(special);
+            }
             command = command with { NativeSpecial = special };
         }
         if (command.Ability == BattleAbility.GuardianForce && command.TargetRequest.Selection is BattleTargetSelection.RandomOnSide)
@@ -232,6 +236,7 @@ public sealed partial class BattleSession
         bool independentSupport = IsExpandedIndependentSupport(native, command.NativePlayerReaction);
         byte? eventLane = producingExpandedAiCallback ? nativeActionScratch.EventLane : actor.IsPlayer && !independentSupport && originalNative.Command != 246 ? (byte)2 : (byte)0;
         nativeActionScratch = nativeActionScratch with { DeferredEffectsE00 = hostedGuardian, EventLane = eventLane, Command = stockDraw is not null || native.Command is 0 or 248 or 253 ? native.Command : command.NativeQueuedCommand ?? native.Command, Action = native.ActionId };
+        RecordWeaponSetupShot(command, native);
         if (command.Ability == BattleAbility.GuardianForce)
         {
             nativeActionScratch = nativeActionScratch with { GuardianFormulaE1E = !hostedGuardian, GuardianBoostPercent = hostedGuardian ? (byte)0 : (byte)100 };

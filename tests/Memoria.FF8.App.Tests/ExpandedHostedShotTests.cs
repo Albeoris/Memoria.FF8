@@ -47,11 +47,16 @@ public sealed class ExpandedHostedShotTests
             Assert.True(battle.SelectDiagnosticLimit(IrvineId, request.Driver!.LimitSelection!).Accepted);
             world.ApplyBattleInput(command);
             TickUntil(() => battle.GetNativeShot(IrvineId)?.Phase == BattleNativeShotPhase.Ready, "Shot opening");
+            Assert.Equal((byte?)1, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotAmmo);
+            Assert.Equal((byte?)1, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotStep);
             Assert.True(battle.TriggerNativeShot(IrvineId));
             TickUntil(() => battle.GetNativeShot(IrvineId) is { Phase: BattleNativeShotPhase.Ready, RemainingAmmo: 2 }, "Fire Ammo readiness");
+            Assert.Equal((byte?)2, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotStep);
             Assert.Contains(battle.QueuedActions, pending => pending.ExpandedAiCallback is { Stage: 2 or 3 });
             battle.EndNativeShot(IrvineId);
             TickUntil(() => battle.GetNativeShot(IrvineId) is null && !process.HasActiveAction && process.PendingCompletion is null, "Shot close");
+            Assert.Equal((byte?)0, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotStep);
+            Assert.Equal((byte?)1, battle.Capture().NativeActionScratch!.WeaponSetupMemory!.ShotAmmo);
             Assert.Equal(new byte?[] { 14, 237, 238 }, shotDispatches.Select(dispatch => dispatch.NativeCommand).ToArray());
             Assert.True(battle.Combatants.Single(actor => actor.Id == IrvineId).IsAlive);
             Assert.Null(battle.GetNativeShot(IrvineId));

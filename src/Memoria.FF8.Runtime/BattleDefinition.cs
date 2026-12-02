@@ -271,6 +271,7 @@ public sealed record BattleDefinition
     public NativeBattleDamageStages? NativeDamageStages { get; init; }
     public NativeBattleDamagePreparation? NativeDamagePreparation { get; init; }
     public NativeBattleWeaponDamageRules? NativeWeaponDamage { get; init; }
+    public ImmutableDictionary<byte, byte> WeaponSetupAttackTypes { get; init; } = ImmutableDictionary<byte, byte>.Empty;
     public bool RareItem { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool StrategicPhoenixRecovery { get; init; }

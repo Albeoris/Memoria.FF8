@@ -196,6 +196,17 @@ public sealed partial class BattleSession
         {
             return;
         }
+        byte setupCommand = command.NativeQueuedCommand ?? native.Command;
+        NativeBattleWeaponSetupPowerRule? weaponSetup = FindWeaponSetupPower(actor, native, setupCommand);
+        bool redirectedWeaponSetup = RedirectWeaponSetupAttackType(weaponSetup);
+        if (redirectedWeaponSetup)
+        {
+            native = native with { AttackType = 10, Command = setupCommand };
+            if (definition.NativeDamageStages?.GunbladeSharedPhysical is null)
+            {
+                PrepareRedirectedLegacyWeaponPresentation();
+            }
+        }
         if (native.AttackType == 24)
         {
             MarkNativeContactFlags(1, 0);
@@ -321,6 +332,7 @@ public sealed partial class BattleSession
             {
                 7 => percent,
                 18 => NativeKamikazeDamage(actor),
+                10 when redirectedWeaponSetup => ResolveRedirectedWeaponDamage(actor, recipient, native, vitality, power),
                 34 when !UsesSelectedOrdinaryPhysicalDispatch(native) => recipient.IsPlayer ? preparedPower * recipient.NativeKillCount : 0,
                 10 or 34 or 36 when native.AttackType == 10 || UsesSelectedTriggerTiming(native) => CalculateNativeGunbladeDamage(actor, native.Command, vitality, power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
                 _ => CalculateNativePhysicalDamage(actor, native, vitality, power, NextRandomByte())
@@ -721,6 +733,10 @@ public sealed partial class BattleSession
     {
         int basePower = preparedPower ?? PrepareNativeFormulaOperands(actor, action).Power;
         byte command = previewCommand ?? action.Command;
+        if (FindWeaponSetupPower(actor, action, command) is { } setup)
+        {
+            basePower += ReadWeaponSetupPower(actor, target, setup);
+        }
         bool trigger = command is 243 or 248 or 251 or 253;
         NativeBattleWeaponPhysicalPowerRule[]? rules = trigger ? definition.NativeWeaponDamage?.PhysicalTriggerPower : definition.NativeWeaponDamage?.PhysicalBasePower;
         if (rules is null)

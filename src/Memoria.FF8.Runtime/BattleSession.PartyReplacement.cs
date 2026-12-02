@@ -29,6 +29,12 @@ public sealed partial class BattleSession
         actor.Atb = 0;
         actor.IsBusy = false;
         actor.NativeCombatantFlags = 0;
+        if (actor.NativeActorIndex is >= 0 and < 3)
+        {
+            NativeBattleWeaponSetupMemory memory = WeaponSetupMemory;
+            int bit = 1 << actor.NativeActorIndex.Value;
+            RecordWeaponSetupMemory(memory with { PartySlotKnockouts = checked((byte)(memory.PartySlotKnockouts | bit)), KnownPartySlots = checked((byte)(memory.KnownPartySlots | bit)) });
+        }
         actor.BindRosterSlot(null);
         NativeCharacterVital[] records = vitals.Records.ToArray();
         ushort hp = checked((ushort)actor.HumanHitPoints);
