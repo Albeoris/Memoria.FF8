@@ -388,7 +388,7 @@ public sealed class FieldColorInterpolationTests
     {
         byte[] pixels = [250, 1, 20, 73];
 
-        FieldColorComposite.Apply(pixels, new FieldFadeSample(mode, new Vector3(5.5f, 8.75f, 2.75f)));
+        SceneFadeComposite.Apply(pixels, new FieldFadeSample(mode, new Vector3(5.5f, 8.75f, 2.75f)));
 
         Assert.Equal(new byte[] { red, green, blue, 73 }, pixels);
     }
@@ -411,9 +411,9 @@ public sealed class FieldColorInterpolationTests
         byte[] actual = original.ToArray();
         PixelBounds clip = new(1, 0, 1, 2);
         NativeFadeDraw native = fraction == 0 ? first.Draw : last.Draw;
-        FieldColorComposite.Apply(expected, native, 2, clip);
+        SceneFadeComposite.Apply(expected, native, 2, clip);
 
-        FieldColorComposite.Apply(actual, FieldFadeSample.Interpolate(first, last, fraction), 2, clip);
+        SceneFadeComposite.Apply(actual, FieldFadeSample.Interpolate(first, last, fraction), 2, clip);
 
         Assert.Equal(expected, actual);
         Assert.Equal(original[..4], actual[..4]);

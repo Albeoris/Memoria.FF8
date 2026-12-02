@@ -45,6 +45,8 @@ internal sealed partial class WorldMapScene : IDisposable
         set => playerMovementSpeedPercent = PlayerMovementSpeed.ValidatePercent(value);
     }
 
+    internal byte BattleReturnFadeStrength => State.NativeFootRuntime?.Rule == NativeFootWorldRuntimeState.BattleReloadRule ? NativeWorldEntryControl.BattleReturnFadeStrength(State.Frame, assets.UsesRemasteredRuntime) : (byte)0;
+
     private static int ScalePlayerMovement(int movement, int percent) => PlayerMovementSpeed.Scale(movement, percent);
 
     public WorldMapScene(GameSession session, string gameDirectory, ResourceService? resources = null, NativeSavedWorldFootReturn? battleReload = null, IModelOverrideSource? modelOverrides = null, string? nativeSourceFieldName = null)
@@ -776,7 +778,17 @@ internal sealed partial class WorldMapScene : IDisposable
         uint mainLoopCounter = session.State.WorldProcess?.MainLoopCounter ?? throw new NotSupportedException("World presentation requires the executed native main-loop counter.");
         NativeWorldTextureAnimationState animation = session.State.WorldProcess?.TextureAnimation ?? throw new NotSupportedException("World presentation requires its retained texture animation clocks; migrate this save explicitly.");
         // Resource loading uploads base images before the first world animation callback.
-        frame = frame with { TextureAnimation = State.Frame == 0 ? null : animation, TerrainReplacementMask = State.ReplacementMask, MapDisplayMode = MapDisplayMode(State), MapProcessMode = State.EventUi?.ScriptMode ?? throw new NotSupportedException("World map presentation requires the current native process mode."), MapFrame = mainLoopCounter, NativeMainLoopCounter = mainLoopCounter, WorldDiscNumber = session.State.DiscProcess?.SavedDisc204 };
+        frame = frame with
+        {
+            TextureAnimation = State.Frame == 0 ? null : animation,
+            TerrainReplacementMask = State.ReplacementMask,
+            MapDisplayMode = MapDisplayMode(State),
+            MapProcessMode = State.EventUi?.ScriptMode ?? throw new NotSupportedException("World map presentation requires the current native process mode."),
+            MapFrame = mainLoopCounter,
+            NativeMainLoopCounter = mainLoopCounter,
+            WorldDiscNumber = session.State.DiscProcess?.SavedDisc204,
+            EntryFadeStrength = BattleReturnFadeStrength
+        };
         if (frame.MapDisplayMode == 3)
         {
             // Older saves can restore an already-open full map from its current world objects.

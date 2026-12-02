@@ -256,15 +256,21 @@ public sealed partial class WorldTerrainRenderer
         {
             DrawForest(forest, position, forestParticles, camera);
         }
+        FieldFadeSample? fade = presentation is { EntryFadeStrength: > 0 } ? new(NativeFadeDrawMode.Subtract, new Vector3(presentation.EntryFadeStrength)) : null;
         if (TriangleRenderer is not null)
         {
             DrawWorldMapOverlay(presentation);
+            SceneFadeComposite.Draw(TriangleRenderer, fade, Width, Height);
             TriangleRenderer.End();
             return [];
         }
         RasterizeStripes(Math.Clamp(Environment.ProcessorCount / 2, 1, Math.Min(8, Height)));
         DrawnTriangles += rasterTriangles.Count;
         DrawWorldMapOverlay(presentation);
+        if (fade is not null)
+        {
+            SceneFadeComposite.Apply(pixels, fade);
+        }
         return pixels;
     }
 

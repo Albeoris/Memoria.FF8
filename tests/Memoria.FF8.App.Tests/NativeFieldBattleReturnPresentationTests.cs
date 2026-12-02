@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using Memoria.FF8.Assets;
 using Memoria.FF8.Events;
 using Memoria.FF8.Runtime;
 
@@ -13,8 +14,10 @@ public sealed class NativeFieldBattleReturnPresentationTests
         string game = TestResources.GameDirectory;
         string source = TestResources.FixturePath("field-battle-return-entry");
         byte[] original = File.ReadAllBytes(source);
-        GameSession session = new(GameSession.Load(source));
-        using GameWorld world = new(session, game);
+        using GameAssets assets = new(game);
+        GameSession session = new(PlayerStateLoader.Load(source, game, sharedAssets: assets));
+        session.SetFullBattlePlaythrough(true);
+        using GameWorld world = new(session, game, sharedAssets: assets);
         world.EnsureField();
         Assert.Equal(SceneKind.Field, session.State.Scene);
         Assert.True(session.State.FullBattlePlaythrough);
@@ -64,10 +67,12 @@ public sealed class NativeFieldBattleReturnPresentationTests
         Assert.Equal(fieldFrame + 1, world.Events.Frame);
         Assert.False(world.Events.IsNativeModelDrawPending);
         AssertCurrentVisibleModelSamples(world);
+        Assert.Equal(new(NativeFadeDrawMode.Subtract, 238, 238, 238), world.Events.FieldFade!.Draw);
         JsonElement returned = world.Events.Capture();
         byte[] pixels = world.Render(TimeSpan.Zero).ToArray();
         Assert.NotEmpty(pixels);
         Assert.Equal(pixels, world.Render(TimeSpan.Zero));
+        Assert.Equal(pixels, world.Render(TimeSpan.Zero, fieldInterpolation: 0, smoothFieldAnimation: true));
         Assert.True(JsonElement.DeepEquals(returned, world.Events.Capture()), "Rendering must not execute the missing field callback.");
 
         string after = Path.Combine(output, "after-return.json");
@@ -83,6 +88,7 @@ public sealed class NativeFieldBattleReturnPresentationTests
         Assert.Equal(world.Apply(wait), restored.Apply(wait));
         Assert.Null(world.Events.LastFault);
         Assert.Null(restored.Events.LastFault);
+        Assert.Equal(new(NativeFadeDrawMode.Subtract, 222, 222, 222), restored.Events.FieldFade!.Draw);
         Assert.True(JsonElement.DeepEquals(world.Events.Capture(), restored.Events.Capture()));
         Assert.Equal(world.Render(TimeSpan.Zero), restored.Render(TimeSpan.Zero));
         Assert.Equal(original, File.ReadAllBytes(source));

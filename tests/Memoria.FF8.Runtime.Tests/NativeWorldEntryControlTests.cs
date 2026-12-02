@@ -4,6 +4,16 @@ namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeWorldEntryControlTests
 {
+    [Fact]
+    public void BattleReturnRevealsTheWorldUsingTheSelectedEditionsCallbackSamples()
+    {
+        int[] classic = [255, .. Enumerable.Range(1, 24).Reverse().Select(delay => delay * 8), 0, 0];
+        int[] remastered = [255, 255, 255, 255, 255, 255, 255, .. classic.Skip(2)];
+        Assert.Equal(classic, Enumerable.Range(0, classic.Length).Select(age => (int)NativeWorldEntryControl.BattleReturnFadeStrength(age, false)));
+        Assert.Equal(remastered, Enumerable.Range(0, remastered.Length).Select(age => (int)NativeWorldEntryControl.BattleReturnFadeStrength(age, true)));
+        Assert.Equal((byte)0, NativeWorldEntryControl.BattleReturnFadeStrength(long.MaxValue, true));
+    }
+
     [Theory]
     [InlineData(0, 24)]
     [InlineData(1, 23)]

@@ -650,6 +650,11 @@ internal sealed partial class RecreateGame
         BattleRenderTraceTiming? trace = performanceTrace.IsRecording ? performanceTrace.BattleRender : null;
         BattleSession active = ActiveBattle!;
         EnsureBattleHud(active);
+        if (active.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped)
+        {
+            InvalidateTexturePresentation();
+            return;
+        }
         PixelBounds size = ViewportLayout.WorldRenderTarget(bounds.Width, bounds.Height, options.WorldRenderLimit, false);
         if (battleGpu is null && (battleTexture?.Width != size.Width || battleTexture.Height != size.Height))
         {
@@ -758,6 +763,11 @@ internal sealed partial class RecreateGame
     {
         BattleSession active = ActiveBattle!;
         UiRect viewport = new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
+        if (active.Outcome is BattleOutcome.Victory or BattleOutcome.Escaped)
+        {
+            DrawBattleHud(bounds);
+            return;
+        }
         batch.Draw(battleGpu?.Target ?? battleTexture!, bounds, Color.White);
         NativeBattlePreparedPresentation? presentation = battleScene!.PresentedNativeFrame;
         bool slotsOwned = SlotsModalBlocksGameplay;
@@ -775,10 +785,8 @@ internal sealed partial class RecreateGame
         }
 
         battleScene.DrawEffects(active, uiCanvas!, viewport);
-        UiView view = battleHud!.BuildView();
-        view.Resize(bounds.Width, bounds.Height);
-        battleHud.TargetModelBounds = actorId => battleScene.GetActorBounds(actorId, viewport);
-        view.Draw(uiCanvas!, uiTheme);
+        battleHud!.TargetModelBounds = actorId => battleScene.GetActorBounds(actorId, viewport);
+        DrawBattleHud(bounds);
         if (!slotsOwned && presentation is { Scan: { } scan })
         {
             var resources = (resourceHost ?? throw new InvalidOperationException("Native scan text requires its resource source.")).Resources;
@@ -803,6 +811,13 @@ internal sealed partial class RecreateGame
             float textScale = uiPreferences.TextScale / 100f * uiPreferences.UiFontSize / 24f;
             TargetScanScreen.Draw(uiCanvas!, uiTheme, new(viewport), textScale, data, LocalizeUiText);
         }
+    }
+
+    private void DrawBattleHud(Rectangle bounds)
+    {
+        UiView view = battleHud!.BuildView();
+        view.Resize(bounds.Width, bounds.Height);
+        view.Draw(uiCanvas!, uiTheme);
     }
 
     private void DrawBattleDebugUi(Rectangle bounds)

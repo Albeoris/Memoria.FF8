@@ -1,5 +1,6 @@
 using System.Numerics;
 using Memoria.FF8.Events;
+using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
@@ -120,7 +121,7 @@ public sealed class WorldTests
     public void Rgb_addition_subtraction_and_movie_tail_completion_preserve_their_contracts()
     {
         byte[] rgba = [180, 20, 120, 255, 40, 80, 160, 255];
-        FieldColorComposite.Apply(rgba, new NativeFadeDraw(NativeFadeDrawMode.Subtract, 100, 10, 30));
+        SceneFadeComposite.Apply(rgba, new NativeFadeDraw(NativeFadeDrawMode.Subtract, 100, 10, 30));
         Assert.Equal(new byte[] { 80, 10, 90, 255, 0, 70, 130, 255 }, rgba);
         Assert.False(MoviePresentation.IsComplete(13.6, 13.667, true, true, false));
         Assert.False(MoviePresentation.IsComplete(13.667, 13.667, true, true, true));
@@ -144,7 +145,7 @@ public sealed class WorldTests
             expected[offset + 1] = mode == NativeFadeDrawMode.Black ? (byte)0 : (byte)Math.Clamp(expected[offset + 1] + sign * green, 0, 255);
             expected[offset + 2] = mode == NativeFadeDrawMode.Black ? (byte)0 : (byte)Math.Clamp(expected[offset + 2] + sign * blue, 0, 255);
         }
-        FieldColorComposite.Apply(pixels, new NativeFadeDraw(mode, red, green, blue));
+        SceneFadeComposite.Apply(pixels, new NativeFadeDraw(mode, red, green, blue));
         Assert.Equal(expected, pixels);
     }
 

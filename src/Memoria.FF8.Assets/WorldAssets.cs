@@ -103,6 +103,7 @@ public sealed partial class WorldAssets : IDisposable
     }
 
     public IReadOnlyList<WorldSpawn> Spawns { get; }
+    public bool UsesRemasteredRuntime => resources.GetSource<IGameRuntimeSource>()?.NativeRuntimeProfile?.ExecutableHash == NativeFieldRuntimeProfile.RemasteredEnImageHash;
     public IReadOnlyList<WorldSky> Skies { get; }
     public int LoadedSegmentCount
     {

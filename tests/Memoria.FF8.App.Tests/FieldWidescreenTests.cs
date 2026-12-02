@@ -170,7 +170,7 @@ public sealed partial class FieldWidescreenTests
         FieldRenderer software = new(field, 640, 240);
         byte[] expected = software.Render(new Dictionary<int, int>(), [actor, actor with { ObjectId = 1, X = 280 }], TimeSpan.Zero);
         NativeFadeDraw fade = new(NativeFadeDrawMode.Add, 10, 20, 30);
-        FieldColorComposite.Apply(expected, fade, 640, software.ContentBounds);
+        SceneFadeComposite.Apply(expected, fade, 640, software.ContentBounds);
         AssertPixel(expected, 640, 540, 120, new Rgba32(202, 84, 158, 255));
         AssertPixel(expected, 640, 600, 120, Black);
         using GpuTestDevice device = new();

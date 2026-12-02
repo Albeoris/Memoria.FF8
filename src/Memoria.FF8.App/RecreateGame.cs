@@ -1988,7 +1988,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
     private bool CanDrawFieldSurface()
     {
         // A newly loaded session or a terminal defeat can still have the outgoing texture.
-        return !playerLoadSurfacePending && (session.State.FieldLoadContext?.Origin != NativeFieldLoadOrigin.BattleDefeat ||
+        return !playerLoadSurfacePending && texturePresentedScene is SceneKind.Field or SceneKind.WorldMap && (session.State.FieldLoadContext?.Origin != NativeFieldLoadOrigin.BattleDefeat ||
             texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world));
     }
 

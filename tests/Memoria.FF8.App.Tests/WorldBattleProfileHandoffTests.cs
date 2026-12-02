@@ -27,17 +27,21 @@ public sealed class WorldBattleProfileHandoffTests
         source.ApplyBattleInput(new(BattleInputKind.ConfigurePlaythrough, FullCombat: true));
         source.ApplyBattleInput(new(BattleInputKind.ConfigureEncounters, RandomEncounters: true));
         EnterActualWorldEncounter(source, sourceSession);
-        GameState active = sourceSession.PrepareSnapshot();
-        Assert.Equal(sourceAssets.NativeRuntimeProfile!.ExecutableHash, active.NativeBattleMemory!.ModelCpuResources!.Cpu.EffectiveLayout.ExecutableHash);
+        BattleSession active = Assert.IsType<BattleSession>(source.Battle);
+        GameState suspended = BattleReturnContinuation.CaptureHost(sourceSession);
+        Assert.Equal(sourceAssets.NativeRuntimeProfile!.ExecutableHash, active.Presentation!.ModelCpuResources.Cpu.EffectiveLayout.ExecutableHash);
         using GameAssets targetAssets = new(targetDirectory);
-        GameSession controlSession = new(active);
+        GameSession controlSession = new(suspended);
         using GameWorld control = new(controlSession, sourceDirectory, sharedAssets: sourceAssets, validateWorldPresentation: false);
+        BattleReturnContinuation.Attach(control, controlSession, active.ForkForContinuation());
         control.EnsureField();
-        GameSession targetSession = new(active);
-        using GameWorld target = new(targetSession, targetDirectory, sharedAssets: targetAssets, validateWorldPresentation: false);
+        GameSession targetSession = new(suspended);
+        using GameWorld target = new(targetSession, targetDirectory, sharedAssets: targetAssets, validateWorldPresentation: false, legacyGameplayProjection: true);
         target.EnsureField();
+        BattleReturnContinuation.Attach(target, targetSession, active.ForkForContinuation());
         FinishActualBattle(control, controlSession);
         FinishActualBattle(target, targetSession);
+        Assert.Equal((byte)255, target.WorldScene!.BattleReturnFadeStrength);
         Assert.Equal(JsonSerializer.Serialize(control.WorldScene!.State), JsonSerializer.Serialize(target.WorldScene!.State));
         Assert.Equal(JsonSerializer.Serialize(controlSession.State.SavedWorld), JsonSerializer.Serialize(targetSession.State.SavedWorld));
         Assert.Equal(JsonSerializer.Serialize(controlSession.State.ExamTimer), JsonSerializer.Serialize(targetSession.State.ExamTimer));
@@ -59,14 +63,14 @@ public sealed class WorldBattleProfileHandoffTests
         cold.EnsureField();
         AssertCurrentCpu(coldSession, targetAssets);
         Assert.Equal(JsonSerializer.Serialize(target.WorldScene.State), JsonSerializer.Serialize(cold.WorldScene!.State));
+        Assert.Equal((byte)255, cold.WorldScene.BattleReturnFadeStrength);
+        Assert.Equal(target.Apply(new(PlayerActionKind.Wait)), cold.Apply(new(PlayerActionKind.Wait)));
+        Assert.Equal(reverse ? (byte)192 : (byte)255, cold.WorldScene.BattleReturnFadeStrength);
+        Assert.Equal(target.WorldScene.BattleReturnFadeStrength, cold.WorldScene.BattleReturnFadeStrength);
         EnterActualWorldEncounter(cold, coldSession);
         Assert.Equal(targetAssets.NativeRuntimeProfile!.ExecutableHash, cold.Battle!.Presentation!.ModelCpuResources.Cpu.EffectiveLayout.ExecutableHash);
-        GameSession nextColdSession = ColdDiskCopy(coldSession);
-        using (GameWorld nextCold = new(nextColdSession, targetDirectory, sharedAssets: targetAssets, validateWorldPresentation: false))
-        {
-            nextCold.EnsureField();
-            Assert.Equal(targetAssets.NativeRuntimeProfile.ExecutableHash, nextCold.Battle!.Presentation!.ModelCpuResources.Cpu.EffectiveLayout.ExecutableHash);
-        }
+        BattleSession nextBattle = cold.Battle.ForkForContinuation();
+        Assert.Equal(targetAssets.NativeRuntimeProfile.ExecutableHash, nextBattle.Presentation!.ModelCpuResources.Cpu.EffectiveLayout.ExecutableHash);
         FinishActualBattle(cold, coldSession);
         AssertCurrentCpu(coldSession, targetAssets);
         coldSession.RequestField(165, 0);

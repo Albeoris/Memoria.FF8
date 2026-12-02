@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Collections.Immutable;
 using System.Text.Json;
 using Albeoris.Games.FF8.Jsm;
 using Memoria.FF8.Assets;
@@ -42,30 +41,31 @@ public sealed class CrossEditionBattleReturnTests
         Assert.Null(source.Events.LastFault);
         Assert.Equal(resume, source.Events.ReadNativeDefeatReturnBranch4706B0().ResumePreviousScene);
         source.ApplyBattleInput(new(BattleInputKind.StartEncounter, NativeSeed: 0));
-        for (int callback = 0; callback < 600 && !source.Battle!.NativeEntryReady; callback++)
+        for (int callback = 0; callback < 600 && !source.Battle!.CanAdmitDebugOutcome; callback++)
         {
             source.ApplyBattleInput(new(BattleInputKind.Tick));
         }
-        Assert.True(source.Battle!.NativeEntryReady);
-        GameState pending = sourceSession.PrepareSnapshot();
-        BattleSnapshot entry = pending.Battle!;
-        BattleSnapshot defeated = (entry with
-        {
-            Combatants = entry.Combatants.Select(actor => entry.Definition.Combatants.Any(definition => definition.Id == actor.Id && definition.IsPlayer) ? actor with { CurrentHp = 0, NativeStatus = actor.NativeStatus! with { Saved = (ushort)(actor.NativeStatus.Saved | 1) } } : actor).ToArray()        }).WithFixturePresentation(facts => facts with { NativePartyPresentation = entry.ReadFixturePresentation().NativePartyPresentation! with { Rows = entry.ReadFixturePresentation().NativePartyPresentation!.Rows.Select(row => row is null ? null : row with { HitPoints = 0, DisplayedHitPointsQ12 = 0 }).ToImmutableArray() } });
-        pending = pending with { Battle = defeated };
+        BattleSession active = Assert.IsType<BattleSession>(source.Battle);
+        Assert.True(active.CanAdmitDebugOutcome);
+        GameState pending = BattleReturnContinuation.CaptureHost(sourceSession);
         GameSession physicalSession = new(pending);
         using GameWorld physicalSource = new(physicalSession, directory, sharedAssets: sourceAssets);
+        BattleReturnContinuation.Attach(physicalSource, physicalSession, active.ForkForContinuation());
         physicalSource.EnsureField();
         using GameAssets targetOriginal = new(targetDirectory!);
         using GameAssets targetAssets = new(targetDirectory!);
         SelectScript(targetAssets, targetOriginal.LoadField(165).Name, script);
         Assert.Equal(script, targetAssets.LoadField(165).Jsm);
         GameSession targetSession = new(pending);
-        using GameWorld target = new(targetSession, targetDirectory!, sharedAssets: targetAssets);
+        using GameWorld target = new(targetSession, targetDirectory!, sharedAssets: targetAssets, legacyGameplayProjection: true);
         target.EnsureField();
+        BattleSession targetBattle = active.ForkForContinuation();
+        BattleReturnContinuation.Attach(target, targetSession, targetBattle);
         GameState live = targetSession.State;
         Assert.Throws<InvalidOperationException>(() => targetSession.ReconstructCompletedBattleRuntime(live.PendingBattleEncounter!, targetAssets.ReadColdProcessNativeBattleMemory(), targetAssets.ReadNewGameCharacterVitals(), targetAssets.ReadNewGameShotAvailability()));
         Assert.Same(live, targetSession.State);
+        physicalSource.ApplyBattleInput(new(BattleInputKind.InstantDefeat));
+        target.ApplyBattleInput(new(BattleInputKind.InstantDefeat));
         for (int callback = 0; callback < 600 && (physicalSource.Battle is not null || target.Battle is not null); callback++)
         {
             if (physicalSource.Battle is not null)
@@ -89,7 +89,6 @@ public sealed class CrossEditionBattleReturnTests
         Assert.Equal(crt, projected.NativeBattleMemory.EffectMemory.HeroCrtStack);
         Assert.Equal(physical.GlobalSoundProcess!.MusicPlayback!.BattleFirstLoadB8B7D4, projected.GlobalSoundProcess!.MusicPlayback!.BattleFirstLoadB8B7D4);
         Assert.True(Same(physical.ExamTimer, projected.ExamTimer));
-        Assert.Equal(physical.CrtRandom, projected.CrtRandom);
         Assert.True(Same(physical.Economy, projected.Economy));
         Assert.True(Same(GameplaySaveCharacters.Capture(physical.CharacterVitals!), GameplaySaveCharacters.Capture(projected.CharacterVitals!)));
         Assert.Equal(physical.AppliedBattleResultIds, projected.AppliedBattleResultIds);
@@ -101,10 +100,18 @@ public sealed class CrossEditionBattleReturnTests
         if (resume)
         {
             Assert.Equal(pending.Economy!.Gil + 13, projected.Economy!.Gil);
+            Assert.Equal(new(NativeFadeDrawMode.Subtract, 238, 238, 238), projected.FieldFade!.Draw);
+            Assert.Equal(physical.FieldFade, projected.FieldFade);
+            // Kind 3 reseeds this actor's blink timers. The semantic handoff preserves
+            // the completed battle's RNG and reapplies the saved blink phase.
+            NativeCrtRandomState afterBattle = targetBattle.Capture().NativeCrtRandom!;
+            Assert.Equal(afterBattle, projected.CrtRandom);
+            Assert.Equal(afterBattle.Draw(out _).Draw(out _), physical.CrtRandom);
         }
         else
         {
             Assert.Equal(pending.Economy!.Gil, projected.Economy!.Gil);
+            Assert.Equal(physical.CrtRandom, projected.CrtRandom);
             Assert.Single(projected.AbandonedNativeBattles!);
         }
         GameSession coldSession = new(projected);
@@ -129,12 +136,13 @@ public sealed class CrossEditionBattleReturnTests
         Assert.True(source.Apply(new(PlayerActionKind.UseFieldItem, 168, Quantity: 0)).Accepted);
         Assert.NotNull(source.Events.PendingMenuBattle);
         source.ApplyBattleInput(new(BattleInputKind.StartEncounter, NativeSeed: 0));
-        GameState pending = sourceSession.PrepareSnapshot();
-        Assert.NotNull(pending.Battle);
+        GameState pending = BattleReturnContinuation.CaptureHost(sourceSession);
+        BattleSession continuation = Assert.IsType<BattleSession>(source.Battle).ForkForContinuation();
         using GameAssets targetAssets = new(targetDirectory!);
         GameSession targetSession = new(pending);
-        using GameWorld target = new(targetSession, targetDirectory!, sharedAssets: targetAssets);
+        using GameWorld target = new(targetSession, targetDirectory!, sharedAssets: targetAssets, legacyGameplayProjection: true);
         target.EnsureField();
+        BattleReturnContinuation.Attach(target, targetSession, continuation);
         BattleEncounterOccurrence occurrence = targetSession.State.PendingBattleEncounter!;
         ExpandedBattleInstalledEntry.CompleteDebugVictory(source);
         ExpandedBattleInstalledEntry.CompleteDebugVictory(target);
@@ -157,6 +165,7 @@ public sealed class CrossEditionBattleReturnTests
         Assert.Equal(source.Events.Frame, target.Events.Frame);
         GameState physical = sourceSession.PrepareSnapshot();
         GameState projected = targetSession.PrepareSnapshot();
+        Assert.Equal(physical.FieldFade, projected.FieldFade);
         Assert.True(Same(physical.ExamTimer, projected.ExamTimer));
         Assert.Equal(physical.CrtRandom, projected.CrtRandom);
         Assert.True(Same(physical.Economy, projected.Economy));

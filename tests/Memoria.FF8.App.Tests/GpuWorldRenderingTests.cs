@@ -3,6 +3,7 @@ using System.Reflection;
 using Albeoris.Games.FF8.Imaging;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
+using Memoria.FF8.Runtime;
 using Color = Microsoft.Xna.Framework.Color;
 
 namespace Memoria.FF8.App.Tests;
@@ -12,6 +13,37 @@ public sealed class GpuWorldRenderingTests
 {
     private static readonly Vector3 Position = new(24576, 658, -29406);
     private static readonly Dictionary<int, int> Replacements = new() { [274] = 827, [275] = 828 };
+
+    [Theory]
+    [InlineData(160, 112, 192)]
+    [InlineData(320, 180, 8)]
+    [InlineData(320, 180, 255)]
+    public void WorldEntryFadeSubtractsFromTerrainAndRadarAcrossTheViewport(int width, int height, byte strength)
+    {
+        using WorldAssets assets = new(TestResources.GameDirectory);
+        using GpuTestDevice device = new();
+        using GpuTriangleRenderer gpu = new(device.Device);
+        WorldTerrainRenderer renderer = new(assets, width, height);
+        WorldRenderFrame frame = new(Position, MathF.PI, 0, 0, WorldCamera.Foot(2048, 2048), assets.Skies[0]) { MapDisplayMode = 2 };
+        WorldRenderFrame faded = frame with { EntryFadeStrength = strength };
+        byte[] expected = renderer.Render(frame, Replacements).ToArray();
+        SceneFadeComposite.Apply(expected, new NativeFadeDraw(NativeFadeDrawMode.Subtract, strength, strength, strength));
+        Assert.Equal(expected, renderer.Render(faded, Replacements));
+
+        renderer.TriangleRenderer = gpu;
+        renderer.Render(frame, Replacements);
+        Color[] original = GpuTestDevice.Read(gpu.Target);
+        renderer.Render(faded, Replacements);
+        Color[] actual = GpuTestDevice.Read(gpu.Target);
+        for (int index = 0; index < actual.Length; index++)
+        {
+            Color before = original[index];
+            Color after = actual[index];
+            Assert.Equal(Math.Max(0, before.R - strength), after.R);
+            Assert.Equal(Math.Max(0, before.G - strength), after.G);
+            Assert.Equal(Math.Max(0, before.B - strength), after.B);
+        }
+    }
 
     [Fact]
     public void NativeSkyGpuTextureRetainsCpuRowColorsWithoutWritingSoftwarePixels()

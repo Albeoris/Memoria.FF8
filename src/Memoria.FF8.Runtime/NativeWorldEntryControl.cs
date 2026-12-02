@@ -3,6 +3,21 @@ namespace Memoria.FF8.Runtime;
 /// <summary>53F310 first-callback flag and53FAC0 pre-input203FD54 decrement, derived from actual local callback age.</summary>
 public static class NativeWorldEntryControl
 {
+    public static byte BattleReturnFadeStrength(long completedWorldCallbacks, bool remastered)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(completedWorldCallbacks);
+        const int remasteredBlackCallbacks = 6;
+        if (completedWorldCallbacks == 0 || remastered && completedWorldCallbacks <= remasteredBlackCallbacks)
+        {
+            return 255;
+        }
+
+        // Remastered holds the guest counter for the first five callbacks.
+        long guestCallbacks = completedWorldCallbacks - (remastered ? remasteredBlackCallbacks - 1 : 0);
+        int previousDelay = DelayAfterCallback(guestCallbacks - 1, 2);
+        return (byte)(previousDelay * 8);
+    }
+
     public static int DelayAfterCallback(long completedWorldCallbacks, byte nativeLoaderMode)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(completedWorldCallbacks);

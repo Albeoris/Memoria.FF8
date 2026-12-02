@@ -37,6 +37,9 @@ internal sealed partial class GameWorld
         GameSession verificationSession = new(restored);
         using GameWorld verification = new(verificationSession, assets.GameDirectory, resources: resources, sharedAssets: assets, readSceneMods: readSceneMods, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy, applyEncounterMods: applyEncounterMods);
         verification.EnsureField();
+        // The gameplay continuation stores a settled fade endpoint. A live return still
+        // owns the fade armed by the loader, before its first ordinary callback.
+        verificationSession.SetFieldFade(source.FieldFade ?? throw new InvalidDataException("Battle profile handoff lost its live field fade."));
         string image = assets.NativeRuntimeProfile?.ExecutableHash ?? throw new NotSupportedException("Battle profile handoff requires supported selected resources.");
         GameState staged = verificationSession.PrepareSnapshot();
         if (verification.Events.NativeRuntimeProfile?.ExecutableHash != image || staged.NativeBattleMemory?.ColdExecutableSha256 != image || staged.NativeBattleMemory.ModelCpuResources?.Cpu.EffectiveLayout.ExecutableHash != image)

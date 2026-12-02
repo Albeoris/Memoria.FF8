@@ -28,6 +28,7 @@ public sealed record WorldRenderFrame(Vector3 Position, float Heading, int Anima
         init => shadows = value is null ? null : Array.AsReadOnly(value.ToArray());
     }
     public byte MapDisplayMode { get; init; }
+    public byte EntryFadeStrength { get; init; }
     public byte MapProcessMode { get; init; }
     public uint? NativeMainLoopCounter { get; init; }
     public byte? WorldDiscNumber { get; init; }

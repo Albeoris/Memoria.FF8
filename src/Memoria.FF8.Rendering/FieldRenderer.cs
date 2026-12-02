@@ -273,7 +273,7 @@ public sealed partial class FieldRenderer
             }
             if (TriangleRenderer is not null)
             {
-                DrawGpuFade(presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)));
+                SceneFadeComposite.Draw(TriangleRenderer, presentationFade ?? (fade is null ? null : FieldFadeSample.FromNative(fade)), OutputWidth, OutputHeight, new Vector4(clipLeft, clipTop, clipRight, clipBottom));
                 TriangleRenderer.End();
             }
         }

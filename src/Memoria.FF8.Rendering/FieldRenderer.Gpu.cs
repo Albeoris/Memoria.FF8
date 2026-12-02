@@ -2,7 +2,6 @@ using System.Numerics;
 using Albeoris.Games.FF8.Imaging;
 using Albeoris.Games.FF8.Imaging.Map;
 using Memoria.FF8.Assets;
-using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Rendering;
 
@@ -89,22 +88,5 @@ public sealed partial class FieldRenderer
         TriangleVertex d = GpuVertex(tile.D, uvEnd, color);
         TriangleRenderer!.Draw(a, b, c, material);
         TriangleRenderer.Draw(b, d, c, material);
-    }
-
-    private void DrawGpuFade(FieldFadeSample? fade)
-    {
-        if (fade is null || fade.Mode == NativeFadeDrawMode.None)
-        {
-            return;
-        }
-        TriangleBlend blend = fade.Mode switch
-        {
-            NativeFadeDrawMode.Add => TriangleBlend.Add,
-            NativeFadeDrawMode.Subtract => TriangleBlend.Subtract,
-            _ => TriangleBlend.Replace
-        };
-        Vector4 color = fade.Mode == NativeFadeDrawMode.Black ? new Vector4(0, 0, 0, 1) : new Vector4(fade.Color / 255, 1);
-        TriangleMaterial material = new(null, blend, TriangleDepthComparison.Always, false) { ClipRectangle = new Vector4(clipLeft, clipTop, clipRight, clipBottom) };
-        GpuQuad(Vector2.Zero, new Vector2(OutputWidth, OutputHeight), 0, color, material, Vector2.One);
     }
 }

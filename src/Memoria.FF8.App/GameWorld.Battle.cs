@@ -316,7 +316,7 @@ internal sealed partial class GameWorld
                     ((definition.LimitProgress?.AngeloFlags ?? 0) & 0x0E) != 0 && combatants.Any(actor => actor is { IsPlayer: true, ModelId: 4, InitialActive: true })))
                 ? BattleResources.ReadNativeSupportRules() : null,
             NativeClockRules = BattleResources.ReadNativeClockRules(),
-            NativeRetainedMemory = session.CaptureNativeFieldMemory(),
+            NativeRetainedMemory = CaptureBattleEntryMemory(),
             NativeVibrationProcess = session.State.VibrationProcess,
             NativeGlobalSoundProcess = session.State.GlobalSoundProcess,
             NativeEntry = new(encounter.Flags, encounterAbilities),
@@ -349,6 +349,29 @@ internal sealed partial class GameWorld
             definition = definition with { EncounterId = null, Combatants = definition.Combatants.Select(actor => actor with { NativeAi = null, NativeTemplate = actor.NativeTemplate is { } template ? template with { NativeDrawTables = null } : null, NativeCombatantFlags = 1, NativeStatus0 = 0, NativeStatus1 = 0, InitialAtb = 0 }).ToArray() };
         }
         return definition;
+    }
+
+    private NativeBattleRetainedMemory? CaptureBattleEntryMemory()
+    {
+        NativeBattleRetainedMemory? memory = session.CaptureNativeFieldMemory();
+        if (memory is null || memory.Camera is { CurrentPose: not null, CapturedPose: not null })
+        {
+            return memory;
+        }
+
+        // Historical field saves could omit camera presentation needed by the first
+        // battle callback. Recover the absent poses from the selected executable.
+        NativeBattleCameraState cold = assets.ReadColdProcessNativeBattleMemory().Camera ?? throw new InvalidDataException("Selected resources do not supply the cold battle camera.");
+        NativeBattleCameraState camera = memory.Camera ?? cold;
+        if (camera.CurrentPose is null)
+        {
+            camera = camera with { CurrentPose = cold.CurrentPose, FocalLength = camera.FocalLength ?? cold.FocalLength, EyePaddingF6 = camera.EyePaddingF6 ?? cold.EyePaddingF6, TargetPaddingFE = camera.TargetPaddingFE ?? cold.TargetPaddingFE };
+        }
+        if (camera.CapturedPose is null)
+        {
+            camera = camera with { CapturedPose = cold.CapturedPose, CapturedEyePadding806 = camera.CapturedEyePadding806 ?? cold.CapturedEyePadding806, CapturedTargetPadding80E = camera.CapturedTargetPadding80E ?? cold.CapturedTargetPadding80E };
+        }
+        return memory with { Camera = camera };
     }
 
     private static void RequireInstalledEnemyAi(BattleDefinition? definition)

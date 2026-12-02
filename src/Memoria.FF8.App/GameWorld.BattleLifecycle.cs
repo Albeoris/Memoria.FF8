@@ -200,15 +200,14 @@ internal sealed partial class GameWorld
     {
         Field = field;
         renderer = new FieldRenderer(field, renderWidth, renderHeight);
+        ResetFieldPresentation();
     }
 
     private void CompleteBattleProfileHandoff(BattleSession active, BattleEncounterOccurrence occurrence, BattleResult result, IReadOnlyDictionary<int, int>? guardianForceLearning)
     {
-        GameSession sourceSession = new(session.PrepareSnapshot());
+        GameSession sourceSession = new(session.PrepareSnapshot() with { Battle = null });
         using GameWorld source = new(sourceSession, assets.GameDirectory, resources: resources, sharedAssets: assets, readSceneMods: readSceneMods, modelOverrides: modelOverrides, readGameplayPolicy: readGameplayPolicy, applyEncounterMods: applyEncounterMods, legacyGameplayProjection: true);
         source.EnsureField();
-        _ = sourceSession.CompleteLiveBattle();
-        source.battle = null;
         source.ApplyBattleResult(occurrence, result, guardianForceLearning, admittedDefinition: active.ReadDefinition());
         if (occurrence.ScriptedOwner is null && source.Events.PendingMenuBattle is null)
         {
@@ -216,6 +215,7 @@ internal sealed partial class GameWorld
             sourceSession.SetRandomEncounters(encounters with { Pending = null });
         }
         NativeBattleMusicReturnReceipt music = source.Events.CommitGameplayBattleFieldReturnTransport(active.NativeMusicProcess ?? throw new NotSupportedException("Gameplay battle return requires its live music transport."), active.EntryFlags, active.NativeResult!.Value, source.BattleMusicEntryResources);
+        sourceSession.ActivateNativeFieldMemory();
         int callbacks = checked((int)(ReadExecutedBattleCallbacks(active)));
         PreparedBattleProfileHandoff prepared = PrepareBattleProfileHandoff(source, callbacks, active.NativeResult.Value);
         BattleRewardSummary? rewards = source.LastBattleRewards;

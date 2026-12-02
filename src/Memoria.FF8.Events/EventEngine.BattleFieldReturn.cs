@@ -102,7 +102,7 @@ public sealed partial class EventEngine
         ushort persistent = Scene.NativeBattleFlagWrites is { Count: > 0 } writes ? writes[^1].PersistentFlags : throw new NotSupportedException("Native52B4F0(0) requires actual saved WORD182 before restoring active battle flags.");
         NativeFieldFadeState fade = services.FieldFade ?? throw new NotSupportedException("Native field return requires the retained physical and saved fade banks.");
         NativeVibrationProcessState vibration = services.VibrationProcess ?? throw new NotSupportedException("Native field return requires its actual controller queue.");
-        NativeFieldResumeTail tail = PrepareNativeFieldResumeTail(fade.ResumeKind6().SetMapFadeDisabled(false), vibration.MarkControllerPending(0), music.MusicProcess.Buffers);
+        NativeFieldResumeTail tail = PrepareNativeFieldResumeTail(fade.ResetPhysicalForLoader().ResumeKind6().SetMapFadeDisabled(false), vibration.MarkControllerPending(0), music.MusicProcess.Buffers);
         tail = tail with { Timer = tail.Timer with { SaveGlobalMask4 = (persistent & 4) != 0 } };
         NativeFieldActorAnimation[] animations = PrepareNativeFieldAnimations(Scene.NativeActorObjectIds.Where(objectId => (actors[objectId].NativePartyFlags ?? throw new NotSupportedException("Native52B9F0 animation restore requires actual actor DWORD352.")).AutoAnimation4).ToArray());
         return new()
