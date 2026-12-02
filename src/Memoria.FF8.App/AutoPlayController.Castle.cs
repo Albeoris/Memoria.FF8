@@ -42,11 +42,7 @@ internal sealed partial class AutoPlayController
         if (world.Events.FieldId is >= 556 and <= 595 && (seals & earlySeals) == earlySeals &&
             world.ReadAutoPlayFieldProgramHash(560) == CastleArmoryProgram && world.ReadAutoPlayFieldProgramHash(561) == AutoPlayTraversalPolicy.CastleBridgeProgram)
         {
-            string? armoryPassage = FindCastleArmoryPassage(world, needsPreparation, targets, available);
-            if (armoryPassage is not null)
-            {
-                return armoryPassage;
-            }
+            return FindCastleArmoryPassage(world, needsPreparation, targets, available);
         }
         return AutoPlayTraversalPolicy.CastleResurrectionPassage(visit, world.ReadAutoPlayFieldProgramHash(572), available, needsPreparation,
             needsMagic: seals.HasFlag(NativeCommandSeal.Magic) && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram);

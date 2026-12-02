@@ -59,6 +59,25 @@ public sealed class AutoPlayAuthoredWalkRetryTests
         Assert.Null(state.AuthoredWalkReinspections);
     }
 
+    [Fact]
+    public void ARecordedGatewayCanBeReinspectedOncePerLandingWithMatchingNativeDestination()
+    {
+        var (state, navigation, guard) = Create();
+        AutoPlayEventCoverage item = state.Coverage.Visits.Single().Events.Single();
+        AutoPlayTarget gateway = Reachable with { Id = "12:gateway:0:0", Kind = AutoPlayTargetKind.Gateway, DestinationField = 42 };
+        item.Event = item.Event with { Id = gateway.CoverageId, Variants = [gateway.Id] };
+        item.WalkingBlockContext = "old context";
+
+        Assert.Null(AutoPlayController.ReadObservedGatewayRetry(state, Visit, navigation, guard, 2, item, [gateway], _ => "condition"));
+        item.Routes.Add(new("42:3", "condition", false, null, gateway.Id));
+        AutoPlayAuthoredWalkRetry retry = Assert.IsType<AutoPlayAuthoredWalkRetry>(AutoPlayController.ReadObservedGatewayRetry(state, Visit, navigation, guard, 2, item, [gateway], _ => "condition"));
+        Assert.Equal(gateway, Assert.Single(retry.Approaches));
+        AutoPlayController.RememberAuthoredWalkRetry(state, retry);
+        Assert.Null(AutoPlayController.ReadObservedGatewayRetry(state, Visit, navigation, guard, 2, item, [gateway], _ => "condition"));
+        Assert.Null(AutoPlayController.ReadObservedGatewayRetry(state, Visit, navigation, guard, 3, item, [gateway with { DestinationField = 43 }], _ => "condition"));
+        Assert.Equal("legacy block", item.BlockedReason);
+    }
+
     private static (AutoPlayRunState State, string Navigation, AutoPlayVisitGuard Guard) Create()
     {
         AutoPlayRunState state = new();

@@ -1150,7 +1150,14 @@ internal sealed partial class AutoPlayController : IDisposable
         AutoPlayAuthoredWalkRetry? ReadAuthoredRetry(string eventId)
         {
             AutoPlayEventCoverage? item = run.Coverage.Visits.Single(coverage => coverage.Visit.Key == visit).Events.FirstOrDefault(item => item.Event.Id == eventId);
-            return item is null ? null : ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, target => world.ReadAutoPlayConditions(target.CoverageId, target.ObjectId).Fingerprint);
+            if (item is null)
+            {
+                return null;
+            }
+            string? ReadCondition(AutoPlayTarget target) => world.ReadAutoPlayConditions(target.CoverageId, target.ObjectId).Fingerprint;
+            AutoPlayAuthoredWalkRetry? retry = ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, ReadCondition);
+            return retry ?? (WantsCastleResurrection(world, visit) && world.Events.PlayerActor is { } player
+                ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, player.WalkmeshTriangle, item, targets, ReadCondition) : null);
         }
         bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
 
@@ -1399,7 +1406,8 @@ internal sealed partial class AutoPlayController : IDisposable
                 string checkpoint = BeforeVariant();
                 RecordRecentAction("Walk " + variant.Id);
                 AutoPlayWalkAttempt attempt = CaptureWalkAttempt(world, source, targets);
-                int? requiredGateway = castlePassage == variant.CoverageId && variant.Kind == AutoPlayTargetKind.Gateway ? int.Parse(variant.CoverageId.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture) : null;
+                int? requiredGateway = authoredRetry is null && castlePassage == variant.CoverageId && variant.Kind == AutoPlayTargetKind.Gateway
+                    ? int.Parse(variant.CoverageId.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture) : null;
                 AutoPlayWalkResult walk = world.WalkAutoPlayApproach(variant, ResetIdleDeadline, idleDeadline, avoidedLines, requiredGateway);
                 RecordRecentAction($"Approach {variant.Id}: {walk}; position={world.Events.Scene.NativePlayerPosition}");
                 bool canFaceDoor = !walk.Interrupted && variant.RequiresConfirm && world.Events.IsAutoPlayDoorActionNearby(variant.ObjectId);

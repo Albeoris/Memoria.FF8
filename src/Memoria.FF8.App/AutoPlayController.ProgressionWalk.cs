@@ -43,6 +43,26 @@ internal sealed partial class AutoPlayController
         return approaches.Length == 0 ? null : new(context, approaches);
     }
 
+    internal static AutoPlayAuthoredWalkRetry? ReadObservedGatewayRetry(AutoPlayRunState state, string visit, string navigation, AutoPlayVisitGuard? guard, int landingTriangle, AutoPlayEventCoverage item, IReadOnlyList<AutoPlayTarget> targets, Func<AutoPlayTarget, string?> readCondition)
+    {
+        if (guard is not { Version: AutoPlayVisitGuard.CurrentVersion } || !state.NavigationReceipts.TryGetValue(navigation, out AutoPlayNavigationReceipt? receipt) ||
+            receipt.Key(visit) != navigation || receipt.FieldId != guard.FieldId || receipt.ProgramHash != guard.ProgramHash ||
+            item is not { Available: true, Unavailable: false, Event.ConditionSignature: string condition } || !AutoPlayPlanner.IsSoftWalkingBlock(item) ||
+            state.AuthoredWalkReinspections?.Count >= MaximumAuthoredWalkReinspections)
+        {
+            return null;
+        }
+        string context = $"landing:{landingTriangle}:{WalkingBlockContext(navigation, item.Event.Id, condition, guard)}";
+        if (state.AuthoredWalkReinspections?.ContainsKey(context) == true)
+        {
+            return null;
+        }
+        AutoPlayTarget[] approaches = targets.Where(target => target is { Kind: AutoPlayTargetKind.Gateway, DestinationField: int destination } && target.CoverageId == item.Event.Id &&
+            item.Routes.Any(route => route.TargetId == target.Id && route.DestinationVisitKey.StartsWith($"{destination}:", StringComparison.Ordinal)) &&
+            !item.UnavailableVariants.Contains(target.Id) && receipt.ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle) && readCondition(target) == condition).ToArray();
+        return approaches.Length == 0 ? null : new(context, approaches);
+    }
+
     internal static void RememberAuthoredWalkRetry(AutoPlayRunState state, AutoPlayAuthoredWalkRetry retry)
     {
         (state.AuthoredWalkReinspections ??= new(StringComparer.Ordinal)).Add(retry.Context, retry.Approaches.Select(target => target.Id).Order(StringComparer.Ordinal).ToArray());
