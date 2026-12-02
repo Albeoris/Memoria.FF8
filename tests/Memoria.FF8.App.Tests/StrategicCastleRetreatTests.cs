@@ -22,6 +22,20 @@ public sealed class StrategicCastleRetreatTests
         Assert.Null(AutoPlayController.CastleGalleryTitleChoice(prompt, [4, 6, 8, 9]));
     }
 
+    [Theory]
+    [InlineData(557, 4)]
+    [InlineData(587, 5)]
+    [InlineData(617, 6)]
+    [InlineData(647, 7)]
+    public void CastleGalleryDeclinesNativePartialSealReadiness(int operation, int message)
+    {
+        DialogueState prompt = new(4, message, "", 0, 0, FirstChoice: 2, LastChoice: 3, ObjectId: 9, ScriptId: 70, Operation: operation);
+        Assert.Equal(3, AutoPlayController.CastleReadinessDecline(prompt));
+        Assert.Null(AutoPlayController.CastleReadinessDecline(prompt with { ScriptId = 71 }));
+        Assert.Null(AutoPlayController.CastleReadinessDecline(prompt with { Channel = 0 }));
+        Assert.Null(AutoPlayController.CastleReadinessDecline(prompt with { FirstChoice = 0 }));
+    }
+
     [Fact]
     public void NativeFinalAntechamberExitRecoversThePartyWithoutChangingSeals()
     {

@@ -69,9 +69,11 @@ internal sealed partial class AutoPlayController
         return world.Events.FieldId switch
         {
             579 => CastleGalleryTitleChoice(dialogue, ReadCastleGalleryTitles(world)),
-            583 when world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram &&
-                dialogue is { Channel: 4, ObjectId: 9, ScriptId: 70, Operation: 647, FirstChoice: 2, LastChoice: 3 } => 3,
+            583 when world.ReadAutoPlayFieldProgramHash(583) == CastleFinalDoorProgram => CastleReadinessDecline(dialogue),
             _ => null
         };
     }
+
+    internal static int? CastleReadinessDecline(DialogueState dialogue) =>
+        dialogue is { Channel: 4, ObjectId: 9, ScriptId: 70, Operation: 557 or 587 or 617 or 647, FirstChoice: 2, LastChoice: 3 } ? 3 : null;
 }

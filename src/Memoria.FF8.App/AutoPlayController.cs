@@ -237,7 +237,9 @@ internal sealed partial class AutoPlayController : IDisposable
         StartRun(cold.State, StatusText("starting", "Starting New Game; seed 1."));
     }
 
-    public void StartFromCurrentState(string? snapshotPath = null)
+    public void StartFromCurrentState() => StartFromCurrentState(null);
+
+    internal void StartFromCurrentState(string? snapshotPath)
     {
         if (session.State.Scene == SceneKind.Title)
         {
