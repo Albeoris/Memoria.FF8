@@ -10,7 +10,11 @@ public static class NativeBattleMegaSpark279ResourcesReader
 {
     public static NativeBattleMegaSpark279Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    internal static NativeBattleMegaSpark279Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag278.tim\0")
         {
             throw new InvalidDataException("Mega Spark requires its selected initializer texture identity.");
@@ -32,5 +36,5 @@ public static class NativeBattleMegaSpark279ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleMegaSpark279Resources? nativeMegaSpark279Resources;
-    public NativeBattleMegaSpark279Resources ReadNativeMegaSpark279Resources() => nativeMegaSpark279Resources ??= NativeBattleMegaSpark279ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleMegaSpark279Resources ReadNativeMegaSpark279Resources() => nativeMegaSpark279Resources ??= NativeBattleMegaSpark279ResourcesReader.Read(ReadNativeMemory());
 }
