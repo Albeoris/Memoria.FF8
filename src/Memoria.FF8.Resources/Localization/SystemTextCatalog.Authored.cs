@@ -684,6 +684,7 @@ public static partial class SystemTextCatalog
         defaults["save.open.memoriadestination"] = "MemoriaDestination";
         defaults["save.open.no.quick.saves"] = "No quick saves or autosaves.";
         defaults["save.operation.load"] = "Load";
+        defaults["save.operation.loading"] = "Loading game…";
         defaults["save.operation.quick-load"] = "Quick load";
         defaults["save.operation.quick-save"] = "Quick save";
         defaults["save.operation.save"] = "Save";

@@ -15,14 +15,14 @@ public sealed class PlayerSaveMenuTests : IDisposable
         PlayerSaveMenu menu = CreateMenu(out _);
         menu.Open(PlayerSaveMenuMode.Save);
         TaskCompletionSource review = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task pending = menu.UpdateAsync(Confirm(), _ => review.Task, _ => Assert.Fail("Unexpected load."));
+        Task pending = menu.UpdateAsync(Confirm(), _ => review.Task, _ => throw new InvalidOperationException("Unexpected load."));
         Assert.False(pending.IsCompleted);
         Assert.True(menu.IsOpen);
         Assert.Empty(sounds);
         review.SetResult();
         await pending;
         Assert.False(menu.IsOpen);
-        Assert.Equal(new[] { MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.SaveLoadComplete }, sounds);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public sealed class PlayerSaveMenuTests : IDisposable
         PlayerSaveMenu menu = CreateMenu(out _);
         menu.Open(PlayerSaveMenuMode.Save);
         TaskCompletionSource review = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task pending = menu.UpdateAsync(Confirm(), _ => review.Task, _ => Assert.Fail("Unexpected load."));
+        Task pending = menu.UpdateAsync(Confirm(), _ => review.Task, _ => throw new InvalidOperationException("Unexpected load."));
         review.SetCanceled(TestContext.Current.CancellationToken);
         await pending;
         Assert.True(menu.IsOpen);
@@ -100,12 +100,12 @@ public sealed class PlayerSaveMenuTests : IDisposable
         menu.Update(Confirm(), Save, _ => Assert.Fail("Unexpected load."));
         menu.Update(Confirm(), Save, _ => Assert.Fail("Unexpected load."));
         Assert.Equal(1, saves);
-        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.SaveLoadComplete }, sounds);
         Assert.False(menu.IsOpen);
     }
 
     [Fact]
-    public void RejectedAndFailedLoadsUseCancelAndSuccessfulLoadUsesConfirm()
+    public void RejectedFailedAndCompletedLoadsUseTheirOwnCues()
     {
         PlayerSaveMenu menu = CreateMenu(out PlayerSaveStore store);
         menu.Open(PlayerSaveMenuMode.Load);
@@ -117,27 +117,27 @@ public sealed class PlayerSaveMenuTests : IDisposable
         sounds.Clear();
         menu.Update(Confirm(), _ => Assert.Fail("Unexpected save."), _ => throw new InvalidDataException("Unavailable test save."));
         Assert.True(menu.IsOpen);
-        Assert.Equal(new[] { MenuSound.Cancel }, sounds);
+        Assert.Equal(new[] { MenuSound.Error }, sounds);
         int loaded = -1;
         menu.Update(Confirm(), _ => Assert.Fail("Unexpected save."), slot => loaded = slot);
         Assert.Equal(0, loaded);
         Assert.False(menu.IsOpen);
-        Assert.Equal(new[] { MenuSound.Cancel, MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.Error, MenuSound.SaveLoadComplete }, sounds);
     }
 
     [Fact]
-    public void QuickActionsUseConfirmationOnSuccessAndCancellationOnFailure()
+    public void QuickSaveUsesCompletionCueAndQuickLoadPickerUsesNavigationCues()
     {
         PlayerSaveMenu menu = CreateMenu(out _);
         menu.Open(PlayerSaveMenuMode.Save);
         menu.Update(new InputFrame(0, 0, false, false, false, true), slot => Assert.Equal(0, slot), _ => Assert.Fail("Unexpected load."));
-        Assert.Equal(new[] { MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.SaveLoadComplete }, sounds);
         menu.Update(new InputFrame(0, 0, false, false, false, false, QuickLoad: true), _ => Assert.Fail("Unexpected save."), _ => Assert.Fail("Quick load must open the picker."));
         Assert.True(menu.IsOpen);
         Assert.Equal(PlayerSaveMenuMode.QuickLoad, menu.Mode);
-        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.Confirm }, sounds);
+        Assert.Equal(new[] { MenuSound.SaveLoadComplete, MenuSound.Confirm }, sounds);
         menu.Update(Confirm(), _ => Assert.Fail("Unexpected save."), _ => Assert.Fail("Empty picker must not load."));
-        Assert.Equal(new[] { MenuSound.Confirm, MenuSound.Confirm, MenuSound.Cancel }, sounds);
+        Assert.Equal(new[] { MenuSound.SaveLoadComplete, MenuSound.Confirm, MenuSound.Cancel }, sounds);
 
     }
 

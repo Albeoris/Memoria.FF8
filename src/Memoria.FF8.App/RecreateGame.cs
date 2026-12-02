@@ -181,7 +181,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
         physicalInput.BeginFrame();
         WindowShortcut? shortcut = WindowHotkeys.Read(physicalInput, allowModeToggle: lightingEditor is null && lightingRebinding is null);
-        if (shortcut == WindowShortcut.Close)
+        if (shortcut == WindowShortcut.Close && !playerLoadTransition.Active)
         {
             if (ConfirmWindowClose())
             {
@@ -189,7 +189,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
             }
             return;
         }
-        if (windowCloseDecision is null && UpdatePerformanceTraceUi())
+        if (windowCloseDecision is null && !playerLoadTransition.Active && UpdatePerformanceTraceUi())
         {
             PollModalRecoveryControls();
             return;
@@ -216,6 +216,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         // Keep launcher handoff and recovery responsive during native pickers and exit confirmation.
         updateControls?.Poll();
         SynchronizePhysicalInputFocus();
+        if (UpdatePlayerLoadTransition(gameTime.ElapsedGameTime))
+        {
+            return;
+        }
         if (UpdateWindowCloseConfirmation())
         {
             PollModalRecoveryControls();
@@ -660,11 +664,16 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private GameWorld CreateWorld()
     {
-        resourceHost?.PrepareStartupGameplayDifficulty(session.State.GameplayPreferences.Difficulty);
-        var next = new GameWorld(session, options.GameDirectory, movieClock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput);
+        GameWorld next = AllocatePlayerWorld(session, movieClock);
         next.PrepareSavedBattleLoadouts();
         ConfigureWorldPresentation(next);
         return next;
+    }
+
+    private GameWorld AllocatePlayerWorld(GameSession owner, MovieClock clock)
+    {
+        resourceHost?.PrepareStartupGameplayDifficulty(owner.State.GameplayPreferences.Difficulty);
+        return new GameWorld(owner, options.GameDirectory, clock, resourceHost?.Resources, options.AudioEnabled, readSceneMods: () => resourceHost?.SceneMods ?? Memoria.FF8.Mods.FieldSceneMods.Empty, modelOverrides: resourceHost, readGameplayPolicy: () => resourceHost?.GameplayPolicy ?? GameplayTuningPolicy.Empty, applyEncounterMods: resourceHost is null ? null : resourceHost.ApplyEncounterMods, audioOutput: audioOutput);
     }
 
     private void ConfigureWorldPresentation(GameWorld next)
@@ -894,7 +903,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private void OnTextInput(object? sender, TextInputEventArgs args)
     {
-        if (!physicalInput.CanRead || TraceModalOpen || windowCloseDecision is not null)
+        if (!physicalInput.CanRead || playerLoadTransition.Active || TraceModalOpen || windowCloseDecision is not null)
         {
             return;
         }
@@ -1125,10 +1134,18 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 else
                 {
                     SavePlayerSlot(0);
+                    if (!InFf7)
+                    {
+                        fieldAudio?.PlayUiSound(GameUi.MenuSound.SaveLoadComplete);
+                    }
                 }
             }
             catch (Exception exception)
             {
+                if (!InFf7 && !input.QuickLoad)
+                {
+                    fieldAudio?.PlayUiSound(GameUi.MenuSound.Error);
+                }
                 ShowSaveNotice($"{(input.QuickLoad ? "Quick load" : "Quick save")} failed: {exception.Message}");
                 Console.Error.WriteLine(exception);
             }
@@ -1237,48 +1254,6 @@ internal sealed partial class RecreateGame : GamePresentationHost
         return crossover is null ? world.WriteGameplaySave(path, validateContinuation, savedAtUtc, fieldAudio?.CapturePlaybackPositions()) : WriteCombinedPlayerSave(path, validateContinuation, savedAtUtc);
     }
 
-    private void LoadPlayerSlot(int slot)
-    {
-        if (InFf7)
-        {
-            var saved = playerSaves.LoadFf7(slot);
-            if (saved.Ff8Payload is null && crossover is not null)
-            {
-                saved = saved with { Ff8Payload = crossover.Ff8Payload, Ff8PayloadFormat = crossover.Ff8PayloadFormat, Mappings = crossover.Mappings, CharacterNameOverrides = crossover.CharacterNameOverrides };
-            }
-            saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved);
-            Ff7Scene prepared = PrepareFf7Scene(saved);
-            StopAutoPlayForPlayerSession();
-            ff7Scene?.Dispose();
-            ff7Scene = prepared;
-            crossover = saved;
-            return;
-        }
-        using FileStream selectedSource = File.OpenRead(playerSaves.GetPath(slot));
-        Memoria.FF7.Runtime.CombinedSessionSave? savedCrossover = CrossoverSaveAdapter.ReadEnvelope(playerSaves.GetPath(slot));
-        if (savedCrossover?.ActiveGame == Memoria.FF7.Runtime.SessionGame.Ff7 && !CrossoverSaveAdapter.HasCompletedFf8(savedCrossover))
-        {
-            throw new InvalidOperationException("Switch to the FFVII world before loading FFVII saves.");
-        }
-        GameState state = playerSaves.Load(slot);
-        if (saveMenu.Mode == PlayerSaveMenuMode.CompletedSource && state.CompletedGame is null)
-        {
-            throw new InvalidDataException("The selected file is no longer a Completed Game save. Choose another source.");
-        }
-        if (state.CompletedGame is not null)
-        {
-            string revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(selectedSource));
-            OpenNewGamePlusSource(state, revision);
-            return;
-        }
-        ValidatePlayerState(state);
-        StopAutoPlayForPlayerSession();
-        RestorePlayerState(state);
-        RestoreCrossover(savedCrossover);
-        noticeWindow.Clear();
-    }
-
-
     private void ValidatePlayerState(GameState state)
     {
         // Validate the VM and asset continuation before replacing the running game.
@@ -1291,18 +1266,18 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
     }
 
+    private static void LogSessionState(GameState state)
+    {
+        Console.WriteLine($"scene={state.Scene} field={state.FieldId}:{state.FieldName} movie={state.MovieIndex}");
+    }
+
     private void RestorePlayerState(GameState state)
     {
         ReplacePlayerSession(new GameSession(ChocoboWorldSettings.Migrate(state, resourceHost!.Resources.Source.Edition)));
         promptNewGameChocoboClaim = session.State.GameplayPreferences.ChocoboWorldMode == ChocoboWorldMode.Memoria;
     }
 
-    private static void LogSessionState(GameState state)
-    {
-        Console.WriteLine($"scene={state.Scene} field={state.FieldId}:{state.FieldName} movie={state.MovieIndex}");
-    }
-
-    private void ReplacePlayerSession(GameSession replacement)
+    private void ReplacePlayerSession(GameSession replacement, MovieClock? preparedClock = null, GameWorld? preparedWorld = null)
     {
         EndStartup();
         ClearBattlePresentation();
@@ -1318,7 +1293,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         movieIndex = -1;
         fieldAudio?.StopAll();
         world?.Dispose();
-        world = null;
+        world = preparedWorld;
         movieClock.Dispose();
         session.StateChanged -= LogSessionState;
         session.CaptureAchievementOwner = null;
@@ -1330,7 +1305,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         {
             session.CaptureAchievementOwner = achievements.CaptureOwner;
         }
-        movieClock = new MovieClock(session, options.GameDirectory, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile);
+        movieClock = preparedClock ?? new MovieClock(session, options.GameDirectory, options.MediaToolsDirectory, resourceHost is null ? null : resourceHost.ResolveGameFile);
         autoPlay?.BindSession(session);
         gameplayClock = new();
         worldSimulationClock.Reset();
@@ -1352,6 +1327,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         uiMovieSuspended = false;
         resumeGameplayAudio = false;
         fieldGpuPresented = false;
+        playerLoadSurfacePending = preparedWorld is not null;
         worldPresentationDeferred = false;
         presentedDialogue = null;
         dialoguePages.Clear();
@@ -1367,6 +1343,10 @@ internal sealed partial class RecreateGame : GamePresentationHost
         if (gameMenus is not null)
         {
             InitializeSessionMenus();
+        }
+        if (world is not null)
+        {
+            ConfigureWorldPresentation(world);
         }
     }
 
@@ -1741,6 +1721,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         texturePresentedWorldOwner = world;
         texturePresentedWorld = world.WorldScene;
         texturePresentedBattle = null;
+        playerLoadSurfacePending = false;
         metrics.Render(renderMilliseconds, Stopwatch.GetElapsedTime(started).TotalMilliseconds);
     }
 
@@ -1902,7 +1883,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
                 }
             }
         }
-        else if (session.State.Scene == SceneKind.WorldMap || session.State.Scene == SceneKind.Field && world?.Field is not null && CanDrawFieldSurface())
+        else if (CanDrawFieldSurface() && (session.State.Scene == SceneKind.WorldMap || session.State.Scene == SceneKind.Field && world?.Field is not null))
         {
             if (lightingEditor is not null)
             {
@@ -1997,6 +1978,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         DrawFps(bounds);
         DrawGameConfirmation(bounds);
         DrawWindowCloseConfirmation(bounds);
+        DrawPlayerLoadFade(bounds);
         batch.End();
         CapturePresentedFrame(gameTime);
         base.Draw(gameTime);
@@ -2005,9 +1987,9 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     private bool CanDrawFieldSurface()
     {
-        // After terminal defeat, the field texture can still contain the pre-battle map.
-        return session.State.FieldLoadContext?.Origin != NativeFieldLoadOrigin.BattleDefeat ||
-            texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world);
+        // A newly loaded session or a terminal defeat can still have the outgoing texture.
+        return !playerLoadSurfacePending && (session.State.FieldLoadContext?.Origin != NativeFieldLoadOrigin.BattleDefeat ||
+            texturePresentedScene == SceneKind.Field && texturePresentedField == session.State.FieldId && ReferenceEquals(texturePresentedWorldOwner, world));
     }
 
     private void CapturePresentedFrame(GameTime gameTime)

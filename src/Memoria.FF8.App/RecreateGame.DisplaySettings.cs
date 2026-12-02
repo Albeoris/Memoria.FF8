@@ -60,7 +60,7 @@ internal sealed partial class RecreateGame
         {
             updated = true;
             UpdateGameFrame(new GameTime(presentationTiming.SimulationTotal, step, gameTime.IsRunningSlowly));
-            return battleEntryTransition is null && pendingCapture is null;
+            return battleEntryTransition is null && pendingCapture is null && !playerLoadTransition.Active;
         });
         if ((updated && !battlePresentationUpdated) || !CanAdvanceBattleRenderPhase)
         {

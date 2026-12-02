@@ -257,6 +257,8 @@ public sealed partial class BattleHudController
             {
                 itemAcknowledged = true;
                 itemTransitionSubticks = 0;
+                SoundRequested?.Invoke(MenuSound.ItemUsed);
+                return;
             }
             else if (count == 0 || resultItem + 1 < count)
             {

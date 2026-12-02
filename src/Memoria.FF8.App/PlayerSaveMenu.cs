@@ -282,12 +282,17 @@ internal sealed class PlayerSaveMenu
             save(slot);
             return Task.CompletedTask;
         }
+        Task Load(int slot)
+        {
+            load(slot);
+            return Task.CompletedTask;
+        }
         Task Transfer(int source, int destination)
         {
             transfer!(source, destination);
             return Task.CompletedTask;
         }
-        Task operation = UpdateAsync(input, Save, load, transfer is null ? null : Transfer);
+        Task operation = UpdateAsync(input, Save, Load, transfer is null ? null : Transfer);
         if (!operation.IsCompleted)
         {
             throw new InvalidOperationException("Asynchronous save operations require UpdateAsync.");
@@ -295,7 +300,7 @@ internal sealed class PlayerSaveMenu
         operation.GetAwaiter().GetResult();
     }
 
-    public async Task UpdateAsync(InputFrame input, Func<int, Task> save, Action<int> load, Func<int, int, Task>? transfer = null)
+    public async Task UpdateAsync(InputFrame input, Func<int, Task> save, Func<int, Task> load, Func<int, int, Task>? transfer = null)
     {
         if (!IsOpen)
         {
@@ -328,11 +333,11 @@ internal sealed class PlayerSaveMenu
                     RefreshEntries();
                     SetSelectedSlot(selected);
                 }
-                SoundRequested?.Invoke(MenuSound.Confirm);
+                SoundRequested?.Invoke(input.QuickLoad || IsFf7 ? MenuSound.Confirm : MenuSound.SaveLoadComplete);
             }
             catch (Exception exception)
             {
-                ReportFailure(() => input.QuickLoad ? SystemText("save.update.quick.load", "Quick load") : SystemText("save.update.quick.save", "Quick save"), exception);
+                ReportFailure(() => input.QuickLoad ? SystemText("save.update.quick.load", "Quick load") : SystemText("save.update.quick.save", "Quick save"), exception, input.QuickLoad || IsFf7 ? MenuSound.Cancel : MenuSound.Error);
             }
             return;
         }
@@ -389,7 +394,8 @@ internal sealed class PlayerSaveMenu
                 SoundRequested?.Invoke(MenuSound.Confirm);
                 return;
             }
-            if (IsTransferring)
+            bool transferring = IsTransferring;
+            if (transferring)
             {
                 int source = TransferSource!.Value;
                 if (transfer is null)
@@ -411,11 +417,11 @@ internal sealed class PlayerSaveMenu
                 }
                 else
                 {
-                    load(entry.Slot);
+                    await load(entry.Slot);
                 }
                 Close();
             }
-            SoundRequested?.Invoke(MenuSound.Confirm);
+            SoundRequested?.Invoke(transferring || IsFf7 ? MenuSound.Confirm : MenuSound.SaveLoadComplete);
         }
         catch (OperationCanceledException)
         {
@@ -425,8 +431,15 @@ internal sealed class PlayerSaveMenu
         }
         catch (Exception exception)
         {
-            ReportFailure(() => IsTransferring ? SystemText("save.update.copy", "Copy") : ModeLabel(), exception);
-            RefreshEntries();
+            ReportFailure(() => IsTransferring ? SystemText("save.update.copy", "Copy") : ModeLabel(), exception, IsTransferring || IsFf7 ? MenuSound.Cancel : MenuSound.Error);
+            try
+            {
+                RefreshEntries();
+            }
+            catch (Exception refreshError) when (refreshError is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine(refreshError);
+            }
         }
     }
 
@@ -542,12 +555,12 @@ internal sealed class PlayerSaveMenu
         _ => throw new InvalidOperationException("Unknown save operation.")
     };
 
-    private void ReportFailure(Func<string> readAction, Exception exception)
+    private void ReportFailure(Func<string> readAction, Exception exception, MenuSound cue = MenuSound.Cancel)
     {
         ConfirmOverwrite = false;
         SetSystemMessage(() => FormatSystemText("save.reportfailure.failed", "{0} failed: {1}", readAction(), exception.Message));
         Console.Error.WriteLine(exception);
-        SoundRequested?.Invoke(MenuSound.Cancel);
+        SoundRequested?.Invoke(cue);
     }
 
     private void RefreshEntries()

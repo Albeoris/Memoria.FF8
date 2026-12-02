@@ -264,11 +264,20 @@ internal sealed partial class RecreateGame
             bool? extendedRosterEnabled = saved.ActiveGame == SessionGame.Ff8 ? session.State.CharacterVitals?.ExtendedRosterEnabled : null;
             saved = CrossoverSaveAdapter.RemoveDisabledExtendedRosterBindings(saved, extendedRosterEnabled);
         }
-        if (saved?.ActiveGame != SessionGame.Ff7)
+        Ff7Scene? prepared = saved?.ActiveGame == SessionGame.Ff7 ? PrepareFf7Scene(saved) : null;
+        CommitCrossover(saved, prepared);
+    }
+
+    private void CommitCrossover(CombinedSessionSave? saved, Ff7Scene? prepared)
+    {
+        if (prepared is null)
         {
             gameMenus?.EnsureNativeTutorialMenus();
         }
-        Ff7Scene? prepared = saved?.ActiveGame == SessionGame.Ff7 ? PrepareFf7Scene(saved) : null;
+        else
+        {
+            prepared.ConfigureSharedControls(keyboard, gameplayClock, profile => profile.Save(new GlobalSettingsPaths(isolatedDirectory: options.SettingsDirectory).ControlsPreferencesPath));
+        }
         ff7Scene?.Dispose();
         ff7Scene = prepared;
         crossover = saved;
@@ -414,6 +423,7 @@ internal sealed partial class RecreateGame
         DrawFps(GraphicsDevice.Viewport.Bounds);
         DrawGameConfirmation(GraphicsDevice.Viewport.Bounds);
         DrawWindowCloseConfirmation(GraphicsDevice.Viewport.Bounds);
+        DrawPlayerLoadFade(GraphicsDevice.Viewport.Bounds);
         batch.End();
     }
 

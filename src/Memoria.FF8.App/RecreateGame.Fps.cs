@@ -35,6 +35,7 @@ internal sealed partial class RecreateGame
 
     protected override void OnFramePresented(long presentBegin, long presentEnd)
     {
+        playerLoadTransition.Presented();
         bool observePacing = ObservePresentTiming;
         DiagnosticHostFramePhases? phases = diagnosticHostPhaseTiming.Enabled ? diagnosticHostPhaseTiming.CompleteInterval() : null;
         using DiagnosticHostPhaseTiming.Scope postPresentTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.PostPresent);

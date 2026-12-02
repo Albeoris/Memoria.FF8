@@ -92,6 +92,34 @@ public sealed class BattleResultsSequenceTests
     }
 
     [Fact]
+    public void ItemAndCardResultPopupsPlayTheOriginalCueOncePerOffer()
+    {
+        BattleRewardSummary rewards = Summary() with { LootOffers = [new(false, 1, 2, true), new(true, 4, 1, false)] };
+        BattleHudController hud = new(Session(), (_, _) => { }, () => { }, () => { }, previewRewards: () => rewards);
+        List<MenuSound> sounds = [];
+        hud.SoundRequested += sounds.Add;
+        Confirm(hud);
+        Confirm(hud);
+        Assert.Equal(BattleResultPage.Items, hud.ResultPage);
+        Assert.DoesNotContain(MenuSound.ItemUsed, sounds);
+        sounds.Clear();
+
+        Confirm(hud);
+        Assert.True(hud.ItemAcknowledged);
+        hud.BuildView().Draw(new RecordingCanvas(), new UiTheme());
+        Assert.Equal(MenuSound.ItemUsed, Assert.Single(sounds));
+        hud.AdvancePresentation(TimeSpan.FromSeconds(0.6));
+        Assert.Equal(1, hud.ResultItemIndex);
+        Assert.False(hud.ItemAcknowledged);
+        Assert.Equal(MenuSound.ItemUsed, Assert.Single(sounds));
+
+        Confirm(hud);
+        hud.ConfirmResult();
+        hud.BuildView().Draw(new RecordingCanvas(), new UiTheme());
+        Assert.Equal(new[] { MenuSound.ItemUsed, MenuSound.ItemUsed }, sounds);
+    }
+
+    [Fact]
     public void ExplicitZeroNoticeSuppressesGuardianSummaryDespiteNonzeroAwards()
     {
         BattleRewardSummary rewards = Summary() with { AbilityPointsNotice = 0, GuardianForceAbilityPoints = new Dictionary<int, ushort> { [0] = 12 } };

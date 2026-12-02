@@ -138,6 +138,11 @@ internal sealed partial class RecreateGame
     protected override void Draw(GameTime gameTime)
     {
         using DiagnosticHostPhaseTiming.Scope drawTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Draw);
+        if (playerLoadTransition.ShowProgress)
+        {
+            DrawPlayerLoadFrame(gameTime);
+            return;
+        }
         if (TraceModalOpen)
         {
             DrawPerformanceTraceModal(gameTime);
@@ -153,6 +158,9 @@ internal sealed partial class RecreateGame
             }
             worldTransfer.Draw(batch, pixel, GraphicsDevice.Viewport.Bounds);
         }
-        DrawPerformanceTraceStatus();
+        if (!playerLoadTransition.Active)
+        {
+            DrawPerformanceTraceStatus();
+        }
     }
 }

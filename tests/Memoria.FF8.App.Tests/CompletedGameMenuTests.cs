@@ -60,10 +60,14 @@ public sealed class CompletedGameMenuTests : IDisposable
         {
             writes++;
             return Task.CompletedTask;
-        }, slot => selected = slot);
+        }, _ => throw new InvalidOperationException("Unexpected load."));
         Assert.Equal(0, writes);
         Assert.Equal(0, selected);
-        await menu.UpdateAsync(new InputFrame(0, 0, true, false, false, false), _ => Task.CompletedTask, slot => selected = slot);
+        await menu.UpdateAsync(new InputFrame(0, 0, true, false, false, false), _ => Task.CompletedTask, slot =>
+        {
+            selected = slot;
+            return Task.CompletedTask;
+        });
         Assert.Equal(2, selected);
         Assert.False(menu.IsOpen);
     }
@@ -130,8 +134,28 @@ public sealed class CompletedGameMenuTests : IDisposable
         byte[] sourceBytes = File.ReadAllBytes(store.GetPath(1));
         PlayerSaveMenu picker = GetHostField<PlayerSaveMenu>(game, "saveMenu");
         picker.Open(PlayerSaveMenuMode.CompletedSource);
-        Action<int> load = typeof(RecreateGame).GetMethod("LoadPlayerSlot", PrivateInstance)!.CreateDelegate<Action<int>>(game);
-        await picker.UpdateAsync(default(InputFrame) with { Confirm = true }, _ => Task.CompletedTask, load);
+        Func<int, Task> load = typeof(RecreateGame).GetMethod("LoadPlayerSlotAsync", PrivateInstance)!.CreateDelegate<Func<int, Task>>(game);
+        PlayerLoadTransition transition = GetHostField<PlayerLoadTransition>(game, "playerLoadTransition");
+        GameDialogContext context = GetHostField<GameDialogContext>(game, "dialogContext");
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        Task pending;
+        try
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            pending = picker.UpdateAsync(default(InputFrame) with { Confirm = true }, _ => Task.CompletedTask, load);
+            for (int frame = 0; frame < 60 && !pending.IsCompleted; frame++)
+            {
+                transition.Advance(TimeSpan.FromMilliseconds(50));
+                transition.Presented();
+                context.Drain();
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+        Assert.True(pending.IsCompleted);
+        await pending;
 
         Assert.False(picker.IsOpen, picker.Message);
         Assert.True(GetHostField<MenuController>(game, "gameMenus").IsNewGamePlusSetup);

@@ -10,5 +10,6 @@ public enum MenuSound
     ItemUsed = 8,
     Recovery = 10,
     StatusRecovery = 11,
-    Junction = 17
+    Junction = 17,
+    SaveLoadComplete = 19
 }

@@ -64,7 +64,7 @@ internal sealed partial class RecreateGame
 
     private async void UpdatePlayerSaveMenuAsync(InputFrame input)
     {
-        await saveMenu.UpdateAsync(input, SavePlayerSlotAsync, LoadPlayerSlot, TransferPlayerSaveAsync);
+        await saveMenu.UpdateAsync(input, SavePlayerSlotAsync, LoadPlayerSlotAsync, TransferPlayerSaveAsync);
     }
 
     private async Task SavePlayerSlotAsync(int slot)
