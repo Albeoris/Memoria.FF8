@@ -13,7 +13,7 @@ internal enum CastleArmoryPreparation
     CellarPrepared
 }
 
-internal sealed record CastleRecoveryVisit(byte ReleasedSeals, bool ReturnedInside, bool FromFinalAntechamber = false);
+internal sealed record CastleRecoveryVisit(byte ReleasedSeals, bool ReturnedInside, bool FromFinalAntechamber = false, bool ForFinalReserves = false);
 
 internal sealed partial class AutoPlayRunState
 {
@@ -42,6 +42,7 @@ internal sealed partial class AutoPlayController
     private const string CastleHatchProgram = "08C15AD31A9AF547E9D319D64CB9DA0CCB1A8510B03196B6A495625657304745";
     private const string CastleCellarProgram = "3762F6EAF60F20885AA582BC0B57CE6D45411A754A5F607057D7D6CC1302756D";
     private const string CastleFinalDoorProgram = "E47DC7E648A8E46A1ED75734F8361CB3A8CA9936007EEBC3F63C7B30D5321B52";
+    private const string CastleFinalBattleProgram = "4CFC0577213D1895F1FD2BBD7B08B68F86A7DAF98049CCC1D5D412384C1121E8";
     private const byte CastleChandelierFallen = 16;
     private const byte CastleCellarGuardianCleared = 8;
     private const byte CastleArmoryGuardianCleared = 32;
@@ -114,7 +115,8 @@ internal sealed partial class AutoPlayController
             world.Events.EventMemory.Read(334, 1).Values is [int mask] && (mask & (byte)NativeCommandSeal.Draw) != 0)
         {
             run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)mask), field, world.Events.Scene.PreviousFieldWord84,
-                needsRecovery: false, needsAntechamberRecovery: field == 583 && world.HasStrategicCastlePartyReadinessDeficit());
+                needsRecovery: false, needsAntechamberRecovery: field == 583 && world.HasStrategicCastlePartyReadinessDeficit(),
+                needsFinalReserves: field == 583 && CanPrepareCastleFinalMagic(world) && world.HasStrategicFinalReserveDeficit());
             if (run.CastleRecovery is { ReturnedInside: false })
             {
                 world.PrepareStrategicCastleRetreat();
@@ -401,11 +403,15 @@ internal sealed partial class AutoPlayController
         world.Events.EventMemory.Read(370, 1).Values is [int reservePosition] && reservePosition != 8 &&
         world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
 
-    internal static CastleRecoveryVisit? AdvanceCastleRecovery(CastleRecoveryVisit? previous, byte releasedSeals, int field, int? previousField, bool needsRecovery, bool needsAntechamberRecovery = false)
+    internal static CastleRecoveryVisit? AdvanceCastleRecovery(CastleRecoveryVisit? previous, byte releasedSeals, int field, int? previousField, bool needsRecovery, bool needsAntechamberRecovery = false, bool needsFinalReserves = false)
     {
         if (previous is { ReturnedInside: false })
         {
             return field == 569 && previousField == 596 ? previous with { ReturnedInside = true } : previous;
+        }
+        if (field == 583 && needsFinalReserves && (previous is not { ForFinalReserves: true } || previous.ReleasedSeals != releasedSeals))
+        {
+            return new(releasedSeals, false, FromFinalAntechamber: true, ForFinalReserves: true);
         }
         if (field == 583 && needsAntechamberRecovery && (previous is not { FromFinalAntechamber: true } || previous.ReleasedSeals != releasedSeals))
         {

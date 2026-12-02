@@ -354,6 +354,24 @@ public sealed class StrategicBattleResourceLimitsTests
         Assert.Equal(expectedSpell, input.ActionId);
     }
 
+    [Theory]
+    [InlineData(122, false, true)]
+    [InlineData(122, true, false)]
+    [InlineData(17, false, false)]
+    public void FinaleShellUsesAnUnspentCasterWhenGrieverIsPresent(int phaseModel, bool spent, bool expected)
+    {
+        BattleSession prepared = Prepare(scanKnown: true, defenseSpells: true, coveredEnemy: true, secondModel: phaseModel);
+        BattleSession battle = BattleSession.Restore(prepared.Capture() with
+        {
+            StrategicActionUses = spent ? [new("party-0", BattleAbility.Magic, 30), new("party-1", BattleAbility.Magic, 30)] : []
+        });
+        Bind(battle);
+
+        BattleInput input = battle.PlanStrategicAutoPlayInput(null, deferOrdinaryStock: true, preferFinaleSupport: true);
+
+        Assert.Equal(expected, input is { Ability: BattleAbility.Magic, ActionId: 30 });
+    }
+
     private static BattleSession Prepare(bool scanKnown = false, bool recoveryDraw = false, bool defenseSpells = false, bool pendingStock = false, bool coveredEnemy = false, bool secondDrawer = true, bool sharedGuardian = false, int secondModel = 17, bool secondStocksFire = false, bool solo = false, bool rescueSpells = false)
     {
         BattleNativeAction cast = NativeAction(2, 1, 1, 1, 2, 10, "Fire");
@@ -361,7 +379,7 @@ public sealed class StrategicBattleResourceLimitsTests
         BattleNativeAction attack = NativeAction(1, 0, 5, 0, 0, 20, "Attack");
         BattleNativeAction cura = NativeAction(2, 22, 1, 25, 3, 36, "Cura") with { TargetFlags = 0x10 };
         BattleNativeAction protect = NativeAction(2, 29, 1, 32, 2, 0, "Protect") with { TargetFlags = 0x10, Statuses1 = 0x20, StatusAttack = 255 };
-        BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40 };
+        BattleNativeAction shell = NativeAction(2, 30, 1, 33, 2, 0, "Shell") with { TargetFlags = 0x10, Statuses1 = 0x40, StatusAttack = 255 };
         BattleNativeAction life = NativeAction(2, 24, 1, 27, 5, 0, "Life") with { TargetFlags = 0x11, Statuses0 = 1 };
         BattleNativeAction esuna = NativeAction(2, 27, 1, 110, 3, 0, "Esuna") with { TargetFlags = 0x10, Statuses0 = 4 };
         List<BattleCombatantDefinition> combatants =

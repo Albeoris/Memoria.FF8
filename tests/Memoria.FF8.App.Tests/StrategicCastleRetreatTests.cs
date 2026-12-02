@@ -178,6 +178,12 @@ public sealed class StrategicCastleRetreatTests
     }
 
     [Fact]
+    public void FinalReserveRecoveryUsesNativeExteriorAndRevivesTheReserve()
+    {
+        PlayCastleRoute("App.Tests.StrategicCastleRetreatTests.11", 583, null, 596);
+    }
+
+    [Fact]
     public void PreparedCastlePartyDefeatsTheNativeSphinxGuardian()
     {
         string manifest = TestResources.FixturePath("App.Tests.StrategicCastleRetreatTests.8");
@@ -338,7 +344,20 @@ public sealed class StrategicCastleRetreatTests
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 3) != 0);
             Assert.Contains(activeRows, row => (vitals.Records[row].Junction.GuardianForces & 1 << 6) != 0);
         }
-        if (trainingComplete is null && destination == 596)
+        if (source == 583 && destination == 596)
+        {
+            Assert.True(saved.CastleRecovery is { ForFinalReserves: true, ReturnedInside: false });
+            for (int step = 0; step < 300 && session.State.FieldId == 596 && world.HasStrategicFinalReserveDeficit(); step++)
+            {
+                tick.Invoke(controller, [presentBattle, null]);
+                saved.Steps++;
+            }
+            Assert.Equal(596, session.State.FieldId);
+            Assert.False(world.HasStrategicFinalReserveDeficit());
+            Assert.All(session.State.CharacterVitals!.Records.Take(6), actor => Assert.True(actor.HitPoints.IsPositive && (actor.Status & 5) == 0));
+            Assert.Equal(10, session.EventMemory.Read(334, 1).RequireExact());
+        }
+        if (trainingComplete is null && source == 598 && destination == 596)
         {
             for (int step = 0; step < 64 && session.State.FieldId == 596 && !saved.CastleWardLoadoutPrepared; step++)
             {
@@ -445,5 +464,9 @@ public sealed class StrategicCastleRetreatTests
         CastleRecoveryVisit secondReturn = Assert.IsType<CastleRecoveryVisit>(AutoPlayController.AdvanceCastleRecovery(antechamber, 8, 569, 596, false));
         Assert.Equal(new CastleRecoveryVisit(8, true, true), secondReturn);
         Assert.Same(secondReturn, AutoPlayController.AdvanceCastleRecovery(secondReturn, 8, 583, 566, false, needsAntechamberRecovery: true));
+        CastleRecoveryVisit reserveTrip = Assert.IsType<CastleRecoveryVisit>(AutoPlayController.AdvanceCastleRecovery(secondReturn, 8, 583, 566, false, needsFinalReserves: true));
+        Assert.Equal(new CastleRecoveryVisit(8, false, FromFinalAntechamber: true, ForFinalReserves: true), reserveTrip);
+        CastleRecoveryVisit reservesReturned = Assert.IsType<CastleRecoveryVisit>(AutoPlayController.AdvanceCastleRecovery(reserveTrip, 8, 569, 596, false));
+        Assert.Same(reservesReturned, AutoPlayController.AdvanceCastleRecovery(reservesReturned, 8, 583, 566, false, needsFinalReserves: true));
     }
 }

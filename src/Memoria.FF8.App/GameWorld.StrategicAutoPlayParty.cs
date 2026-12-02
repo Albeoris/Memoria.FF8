@@ -119,7 +119,23 @@ internal sealed partial class GameWorld
             session.State.CharacterVitals?.GuardianForces[guardian].HitPoints > 0;
     }
 
-    internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50, bool restoreCombatReadiness = false)
+    private bool IsFinalReserve(NativeCharacterVitals vitals, int row, byte[] active)
+    {
+        return vitals.Records[row].CharacterId < 6 && !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls);
+    }
+
+    internal bool HasStrategicFinalReserveDeficit()
+    {
+        if (session.State.CharacterVitals is not { } vitals)
+        {
+            return false;
+        }
+        byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        return Enumerable.Range(0, vitals.Records.Length).Any(row => IsFinalReserve(vitals, row, active) &&
+            (!vitals.Records[row].HitPoints.IsPositive || (vitals.Records[row].Status & CastleCombatReadinessStatuses) != 0));
+    }
+
+    internal bool TryApplyStrategicFieldRecovery(int targetHealthPercent = 50, bool restoreCombatReadiness = false, bool includeFinalReserves = false)
     {
         bool menuAvailable = session.State.Scene switch
         {
@@ -132,11 +148,16 @@ internal sealed partial class GameWorld
             return false;
         }
         byte[] party = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
+        IEnumerable<int> targets = party.Select(row => (int)row);
+        if (includeFinalReserves)
+        {
+            targets = targets.Concat(Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, party)));
+        }
         IEnumerable<int> casters = Enumerable.Range(0, vitals.Records.Length).OrderByDescending(caster => party.Contains((byte)caster));
         const ushort petrify = 1 << (int)NativeStatusId.Petrify;
         const ushort recoverableReadinessStatuses = CastleCombatReadinessStatuses & ~(1 << (int)NativeStatusId.Ko);
         ushort statusMask = restoreCombatReadiness ? recoverableReadinessStatuses : petrify;
-        foreach (int row in party)
+        foreach (int row in targets)
         {
             NativeCharacterVital target = vitals.Records[row];
             ushort status = (ushort)(target.Status & statusMask);
@@ -152,7 +173,7 @@ internal sealed partial class GameWorld
         }
         if (session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Resurrection) != true)
         {
-            foreach (int row in party)
+            foreach (int row in targets)
             {
                 NativeCharacterVital target = vitals.Records[row];
                 if (target.HitPoints.IsZero && (target.Status & 1) != 0 &&
@@ -162,7 +183,7 @@ internal sealed partial class GameWorld
                 }
             }
         }
-        foreach (int row in party)
+        foreach (int row in targets)
         {
             NativeCharacterVital target = vitals.Records[row];
             int hp = target.HitPoints.Minimum;
@@ -170,7 +191,7 @@ internal sealed partial class GameWorld
             {
                 continue;
             }
-            if (TryApplyStrategicFieldHealingItem(row, hp) || TryCastStrategicFieldRecovery(vitals, party.Select(caster => (int)caster), row))
+            if (TryApplyStrategicFieldHealingItem(row, hp) || TryCastStrategicFieldRecovery(vitals, includeFinalReserves ? casters : party.Select(caster => (int)caster), row))
             {
                 return true;
             }

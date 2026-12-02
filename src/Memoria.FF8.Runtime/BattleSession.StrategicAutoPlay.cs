@@ -191,7 +191,7 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false, bool deferOrdinaryStock = false, IReadOnlySet<int>? protectGuardianForces = null, bool preferFinaleSupport = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -311,6 +311,10 @@ public sealed partial class BattleSession
         if (lethalPressure && PlanStrategicProtect(ready, livingEnemies) is { } protect)
         {
             return protect;
+        }
+        if (preferFinaleSupport && PlanStrategicFinaleSupport(ready, livingEnemies) is { } preparation)
+        {
+            return preparation;
         }
         if (protectedEnemy is not null && PlanStrategicSurvivorShell(ready, livingEnemies, protectedEnemy) is { } shell)
         {
@@ -467,6 +471,52 @@ public sealed partial class BattleSession
             }
         }
         return null;
+    }
+
+    private BattleInput? PlanStrategicFinaleSupport(BattleCombatant[] ready, BattleCombatant[] enemies)
+    {
+        BattleCombatant[] party = allies.Where(ally => ally.IsActive && ally.IsAlive && !ally.IsEjected).ToArray();
+        // NG-083: Griever's native party-wide spells can follow the original Ultimecia's transition.
+        if (enemies.Any(enemy => enemy.ModelId == 122 || enemy.ModelId == 121 && enemy.CurrentHp * 4L <= enemy.MaximumHp))
+        {
+            BattleInput? shell = PlanFinaleSpell(NativeStatusId.Shell, party.OrderBy(ally => ally.CurrentHp));
+            if (shell is not null)
+            {
+                return shell;
+            }
+        }
+        return PlanFinaleSpell(NativeStatusId.Haste, party.Where(ally => ally.CanAct && ally.CurrentHp * 2L > ally.MaximumHp).OrderByDescending(ally => ally.Magic)) ??
+            PlanFinaleSpell(NativeStatusId.Regen, party.Where(ally => (NativeSavedStatusBits(ally) & 0x40) == 0 && ally.CurrentHp * 5L < ally.MaximumHp * 4L)
+                .OrderByDescending(ally => ally.MaximumHp - ally.CurrentHp));
+
+        BattleInput? PlanFinaleSpell(NativeStatusId status, IEnumerable<BattleCombatant> recipients)
+        {
+            uint mask = 1u << ((int)status - 16);
+            BattleActionDefinition? spell = definition.ActionDefinitions.FirstOrDefault(action => action is { Available: true, Ability: BattleAbility.Magic, Allies: true, NativeAction: { AttackType: 2, Power: 0 } candidate } &&
+                candidate.AppliedBattleStatuses == mask && SupportsExpandedAction(action));
+            if (spell?.NativeAction is not { } native)
+            {
+                return null;
+            }
+            foreach (BattleCombatant ally in recipients)
+            {
+                if ((NativeBattleStatusBits(ally) & mask) != 0 || HasPendingStrategicMitigation(ally, mask) || NativeActionReflects(ally, native) ||
+                    NativeMagicContactBlocked(native, NativeSavedStatusBits(ally), NativeBattleStatusBits(ally)))
+                {
+                    continue;
+                }
+                foreach (BattleCombatant caster in ready)
+                {
+                    if (CanUseStrategicCommand(caster, BattleAbility.Magic, 2) && CanUseStrategicResource(caster.Id, BattleAbility.Magic, spell.Id) &&
+                        GetAvailableMagicCasts(caster.Id, spell.Id) > 0 && IsValidSelectedActionTarget(caster, spell, ally) &&
+                        NativeStatusChanceSucceeds(ally, (int)status - 8, caster.Magic, EffectiveStat(ally, BattleStatId.Spirit), native.StatusAttack, null))
+                    {
+                        return StrategicAction(caster, ally, spell.Ability, spell.Id);
+                    }
+                }
+            }
+            return null;
+        }
     }
 
     private bool HasPendingStrategicProtect(BattleCombatant target)

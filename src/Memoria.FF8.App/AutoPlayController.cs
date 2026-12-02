@@ -730,7 +730,8 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            bool keepsFinalLoadout = world.Events.FieldId is 583 or 573 && CanPrepareCastleFinalMagic(world);
+            bool keepsFinalLoadout = (world.Events.FieldId is 583 or 573 || world.Events.FieldId is >= 556 and <= 596 && run.CastleRecovery is { ForFinalReserves: true }) &&
+                CanPrepareCastleFinalMagic(world);
             if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && !run.CastleWardTraining && !KeepsCastleWardLoadout && !keepsFinalLoadout && run.CastleRecovery is not { ReturnedInside: false } &&
                 world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
@@ -764,13 +765,14 @@ internal sealed partial class AutoPlayController : IDisposable
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
-        if (preparesFinalMagic && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
+        bool preparesFinalReserves = restoringCastleParty && run.CastleRecovery is { ForFinalReserves: true };
+        if ((preparesFinalMagic || preparesFinalReserves) && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
         {
             ResetIdleDeadline();
             return;
         }
         if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(restoringCastleParty || preparesFinalMagic ? 96 : world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50,
-                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic) || world.TryTransferStrategicRecoveryMagic()))
+                restoreCombatReadiness: maintainsCastleParty || preparesFinalMagic, includeFinalReserves: preparesFinalReserves || preparesFinalMagic) || world.TryTransferStrategicRecoveryMagic()))
         {
             ResetIdleDeadline();
             return;

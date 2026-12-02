@@ -109,6 +109,11 @@ internal sealed partial class RecreateGame
         }
 
         bool resume = request.Name!.StartsWith("load", StringComparison.OrdinalIgnoreCase);
+        bool stopBeforeBattle = request.Name.EndsWith("-before-battle", StringComparison.OrdinalIgnoreCase);
+        if (request.Selection is int requestedFormation && (!stopBeforeBattle || requestedFormation is < 0 or > ushort.MaxValue))
+        {
+            throw new ArgumentException("A formation selector requires a valid native ID and a stop-before-battle command.");
+        }
         string? manifest = resume ? Path.GetFullPath(request.Path ?? throw new ArgumentException("Load requires a standalone autoplay manifest.")) : null;
         string output = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(options.SavePath))!, "autoplay");
         autoPlay = new AutoPlayController(session, () => world ??= CreateWorld(), RestorePlayerState, output, createColdProcess: () => resourceHost!.CreateColdSession(), fullBattlePlaythroughOverride: true)
@@ -120,7 +125,8 @@ internal sealed partial class RecreateGame
             RequestedStrategicBattleAtbMode = options.StrategicBattleAtbMode,
             RequestedStrategicBattleSpeedMultiplier = options.StrategicBattleSpeedMultiplier,
             RetainPreparationCheckpoints = options.StrategicCombat,
-            StopBeforeBattle = request.Name.EndsWith("-before-battle", StringComparison.OrdinalIgnoreCase)
+            StopBeforeBattle = stopBeforeBattle,
+            StopBeforeBattleFormation = request.Selection is int formation ? checked((ushort)formation) : null
         };
         renderedAutoPlay = true;
         EnterAchievementToolSession();

@@ -12,30 +12,43 @@ internal sealed partial class GameWorld
             return false;
         }
         byte[] active = vitals.GetBattlePartyRows(EffectiveBattleAllyCount);
-        int[] reserves = Enumerable.Range(0, vitals.Records.Length)
-            .Where(row => !active.Contains((byte)row) && vitals.IsMenuCharacterAvailable(row, session.State.WorldControls)).ToArray();
+        int[] roster = [.. active.Select(row => (int)row), .. Enumerable.Range(0, vitals.Records.Length).Where(row => IsFinalReserve(vitals, row, active))];
         const int hitPoints = 0;
         const int magicPower = 3;
-        foreach (byte row in active)
+        int magicCommand = 20 + vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(2);
+        int drawCommand = 20 + vitals.MenuDefinitions.CommandAbilityCommands.IndexOf(6);
+        if (magicCommand < 20 || drawCommand < 20)
         {
-            foreach (int slot in new[] { hitPoints, magicPower })
+            return false;
+        }
+        foreach (int row in roster)
+        {
+            if (!vitals.JunctionLearnedAbilities(row).Contains(magicCommand))
             {
-                if (vitals.JunctionMagicSlotAvailable(row, slot))
+                foreach (int donor in roster.Where(donor => donor != row))
                 {
-                    continue;
-                }
-                foreach (int reserve in reserves)
-                {
-                    int guardian = vitals.Records[reserve].Junction.GuardianForceAssignments.FirstOrDefault(id =>
-                        (vitals.GuardianForces[id].Flags & 1) != 0 && vitals.GuardianForces[id].HasLearnedAbility(slot + 1), -1);
-                    if (guardian >= 0 && Apply(new(PlayerActionKind.ReassignGuardianForce, row, Text: FormattableString.Invariant($"{guardian}"), Quantity: reserve)).Accepted)
+                    int[] assigned = vitals.Records[donor].Junction.GuardianForceAssignments.ToArray();
+                    int guardian = assigned.FirstOrDefault(id => vitals.GuardianForces[id].HasLearnedAbility(magicCommand) && assigned.Any(other => other != id &&
+                        vitals.GuardianForces[other].HasLearnedAbility(magicCommand) && vitals.GuardianForces[other].HasLearnedAbility(drawCommand)), -1);
+                    if (guardian >= 0 && Apply(new(PlayerActionKind.ReassignGuardianForce, row, Text: FormattableString.Invariant($"{guardian}"), Quantity: donor)).Accepted)
                     {
                         return true;
                     }
                 }
             }
+            uint commands = vitals.Records[row].Junction.Commands;
+            int free = Enumerable.Range(0, 3).FirstOrDefault(slot => (byte)(commands >> (slot * 8)) == 0, -1);
+            foreach (int command in new[] { magicCommand, drawCommand })
+            {
+                if (free >= 0 && vitals.JunctionLearnedAbilities(row).Contains(command) &&
+                    !Enumerable.Range(0, 3).Any(slot => (byte)(commands >> (slot * 8)) == command) &&
+                    Apply(new(PlayerActionKind.SetJunctionCommand, row, Text: FormattableString.Invariant($"{command}"), Quantity: free)).Accepted)
+                {
+                    return true;
+                }
+            }
         }
-        foreach (byte row in active)
+        foreach (int row in roster)
         {
             BattleNativePlayerStatRules rules = BattleResources.ReadPlayerNativeStatRules(vitals, row);
             foreach (int slot in new[] { hitPoints, magicPower, 4, 2, 5 })
