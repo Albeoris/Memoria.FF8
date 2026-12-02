@@ -9,7 +9,11 @@ public static class NativeBattleEffect60ResourcesReader
 {
     public static NativeBattleEffect60Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleEffect60Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(0x1597830, 11)) != "mag059.tim\0")
         {
             throw new InvalidDataException("Effect60 requires its original initializer texture name.");
@@ -236,6 +240,6 @@ public sealed partial class GameAssets
 
     public NativeBattleEffect60Resources ReadNativeEffect60Resources()
     {
-        return nativeEffect60Resources ??= NativeBattleEffect60ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+        return nativeEffect60Resources ??= NativeBattleEffect60ResourcesReader.Read(ReadNativeMemory());
     }
 }

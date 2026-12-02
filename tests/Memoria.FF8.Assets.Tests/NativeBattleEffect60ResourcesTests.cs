@@ -51,7 +51,11 @@ public sealed class NativeBattleEffect60ResourcesTests
         Assert.Equal(0x7EB090u, binding.Entry);
         Assert.Equal("mag059.tim", binding.InitializerAsset!.Name);
         Assert.Equal(166432, binding.InitializerAsset.Data.Length);
-        Assert.NotNull(binding.Effect60Resources);
+        Assert.Same(resources, binding.Effect60Resources);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(0x159750C, 788), resources.Animation.Data.ToArray());
+        Assert.Equal(memory.Read(resources.PrimaryNodes.ResourceAddress, resources.PrimaryNodes.Data.Length), resources.PrimaryNodes.Data.ToArray());
+        Assert.Equal(memory.Read(resources.SecondaryNodes.ResourceAddress, resources.SecondaryNodes.Data.Length), resources.SecondaryNodes.Data.ToArray());
     }
 
     private static void CheckAct(NativeBattleGfAnimationSource source, uint address, int workspaceBytes, int duration)
