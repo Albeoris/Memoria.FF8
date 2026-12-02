@@ -1154,6 +1154,7 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
 
+        ReinspectGatewayFromCastleEntrance(world, visit, navigation, targets);
         string? sewerPassage = sewerRoute < 0 ? null : AutoPlayTraversalPolicy.DelingSewerPassage(visit, sewerRoute, CanApproachAuthored);
         string? prisonPassage = AutoPlayTraversalPolicy.PrisonReunionPassage(visit, CanApproachAuthored);
         string? openingPassage = null;

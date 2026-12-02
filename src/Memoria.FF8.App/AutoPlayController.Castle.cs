@@ -7,6 +7,41 @@ internal sealed partial class AutoPlayController
     private const byte CastleArmoryKey = 4;
     private const byte CastleArmoryDoor = 8;
     private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
+    private const string CastleMainHallProgram = "11D722F5F007D7122731232E4A60FF723CB270DA17DD3F72CE0036A0CC4FDDA0";
+
+    private void ReinspectGatewayFromCastleEntrance(GameWorld world, string visit, string navigation, IReadOnlyList<AutoPlayTarget> targets)
+    {
+        const string exit = "569:gateway:5";
+        if (visit != "569:4050" || !WantsCastleResurrection(world, visit) || world.Events.Scene.PreviousFieldWord84 != 596 ||
+            world.Events.PlayerActor is not { Z: <= 0 } player || world.ReadAutoPlayFieldProgramHash(569) != CastleMainHallProgram ||
+            !run.NavigationReceipts.TryGetValue(navigation, out AutoPlayNavigationReceipt? receipt) ||
+            world.Events.EventMemory.Read(373, 1).Values is not [int keys] || (keys & CastleArmoryKey) != 0 ||
+            run.AuthoredWalkReinspections?.Count >= MaximumAuthoredWalkReinspections)
+        {
+            return;
+        }
+        AutoPlayEventCoverage? item = run.Coverage.Visits.Single(coverage => coverage.Visit.Key == visit).Events.FirstOrDefault(entry => entry.Event.Id == exit);
+        if (item is not { Available: true, Unavailable: false } || !AutoPlayPlanner.IsSoftWalkingBlock(item))
+        {
+            return;
+        }
+        string context = $"entrance:{navigation}:{player.WalkmeshTriangle}:{item.Event.ConditionSignature}";
+        if (run.AuthoredWalkReinspections?.ContainsKey(context) == true)
+        {
+            return;
+        }
+        AutoPlayTarget[] approaches = targets.Where(target => target.CoverageId == exit && receipt.ReachableTriangles.Contains(target.ApproachTriangle ?? target.Triangle) &&
+            !item.UnavailableVariants.Contains(target.Id) && !item.PolicyDeferredVariants.Contains(target.Id)).ToArray();
+        if (approaches.Length == 0)
+        {
+            return;
+        }
+        RememberAuthoredWalkRetry(run, new(context, approaches));
+        item.BlockedReason = null;
+        item.BlockKind = null;
+        item.WalkingSearchRevision = null;
+        item.WalkingBlockContext = null;
+    }
 
     private ushort CastlePhysicalStatusPreference(GameWorld world)
     {
@@ -51,9 +86,17 @@ internal sealed partial class AutoPlayController
             {
                 return null;
             }
-            return field == 561
-                ? (available("561:talk:7") ? "561:talk:7" : null)
-                : GatewayToward(561);
+            if (field == 561)
+            {
+                return available("561:talk:7") ? "561:talk:7" : null;
+            }
+            string? towardKey = GatewayToward(561);
+            if (towardKey is null && field == 569 && world.Events.PlayerActor is { Z: > 0 } && world.ReadAutoPlayFieldProgramHash(569) == CastleMainHallProgram)
+            {
+                // NG-083: The native bridge re-entry places the leader below the staircase gateways.
+                return new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available);
+            }
+            return towardKey;
         }
         if (field == 560)
         {
