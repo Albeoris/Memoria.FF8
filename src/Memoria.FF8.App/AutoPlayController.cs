@@ -1188,10 +1188,11 @@ internal sealed partial class AutoPlayController : IDisposable
             string? ReadCondition(AutoPlayTarget target) => world.ReadAutoPlayConditions(target.CoverageId, target.ObjectId).Fingerprint;
             AutoPlayAuthoredWalkRetry? retry = ReadAuthoredWalkRetry(run, visit, navigation, currentVisitGuard, item, targets, skippedWalkVariant, ReadCondition);
             int? castleContactDestination = run.CastleWardTraining && world.Events.Scene.PreviousFieldWord84 == 571 && eventId is "569:line:11" or "569:line-action:11" ? 596 : null;
-            return retry ?? (item.Event.Id.Contains(":gateway:", StringComparison.Ordinal)
+            int? savedLanding = session.State.FieldArrival is { Triangle: >= 0 } arrival && arrival.FieldId == world.Events.FieldId ? arrival.Triangle : null;
+            return retry ?? (AutoPlayPlanner.IsSoftWalkingBlock(item) && item.Event.Id.Contains(":gateway:", StringComparison.Ordinal)
                 ? ReadGatewayLandingRetry(run, visit, navigation, currentVisitGuard, world.ReadAutoPlayGatewayLanding(), item, targets, ReadCondition) : null) ??
                 (WantsCastleResurrection(world, visit) && world.Events.PlayerActor is { } player
-                ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, player.WalkmeshTriangle, item, targets, ReadCondition, castleContactDestination) : null);
+                ? ReadObservedGatewayRetry(run, visit, navigation, currentVisitGuard, savedLanding ?? player.WalkmeshTriangle, item, targets, ReadCondition, castleContactDestination) : null);
         }
         bool CanApproachAuthored(string eventId) => CanApproach(eventId) || ReadAuthoredRetry(eventId) is not null;
 

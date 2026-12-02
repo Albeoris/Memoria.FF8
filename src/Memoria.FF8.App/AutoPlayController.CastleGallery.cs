@@ -9,6 +9,7 @@ internal sealed partial class AutoPlayController
     private const string CastleGalleryStairProgram = "CC24578C4EB2208C05E68B4F7DFFE7BC081609448FFF48193DE4D318409E78A4";
     private const string CastleGalleryUpperProgram = "B56C382119039FF78DDC024F3FAE0B8D3C0CEF7B709CE57E001F1ECCD9330982";
     private const string CastleGalleryTitleProgram = "2F4D66160156F40D5A5B0FAB81A0BCD70D29F5B92C9DD6061F1EA959C0D427C3";
+    private const string CastleGalleryHallProgram = "11D722F5F007D7122731232E4A60FF723CB270DA17DD3F72CE0036A0CC4FDDA0";
     private const string CastleGallerySwitchProgram = "5DFE85F8580EA9151EFAAF7F93E7BBD708C6661981E19CBD8911ACB4F159CAA9";
     private const string CastleArmorySwitchProgram = "BBA4A4FAF63B028D62BF6FF143EB1A49D20FC5C729AD51606C676D4ED11F0477";
 
@@ -28,6 +29,12 @@ internal sealed partial class AutoPlayController
     {
         // NG-083: Use native painting contacts, then let the title script admit its guardian.
         int field = world.Events.FieldId;
+        if (field == 569 && session.State.FieldArrival is { FieldId: 569, Triangle: 142 or 204 } &&
+            world.ReadAutoPlayFieldProgramHash(569) == CastleGalleryHallProgram && available("569:gateway:3"))
+        {
+            // NG-083: The lower landings reach the upper gallery approach through the adjoining room.
+            return "569:gateway:3";
+        }
         if (CastleGalleryPartyStation(world) is { } station && CastleGalleryPartySelection(world, station.Position) is not null &&
             available($"{field}:line:{station.Object}"))
         {
