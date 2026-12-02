@@ -146,12 +146,16 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             {
                 continue;
             }
-
             Assert.Equal(target.Id, battle.Capture().NativeTimedAction!.Command.TargetId);
             BattleNativeRenzokukenResource resource = Assert.Single(game.ReadNativeRenzokukenResources(), candidate => candidate.MagicId == process.MagicId);
             int contacts = resource.Timeline.InputThresholds.Length;
-            CompleteExpandedRenzokuken(world, battle, casterId, target.Id, process.MagicId, contacts);
+            bool stopAtFinisher = effect == 337 && finisher is null && process.FinisherActionId is not null;
+            CompleteExpandedRenzokuken(world, battle, casterId, target.Id, process.MagicId, contacts, stopAtFinisher);
             Assert.True(target.CurrentHp < initialHp);
+            if (stopAtFinisher)
+            {
+                return ("logical", $"Formation {formation}, seed {seed}, {target.Id}, original Renzokuken effect {effect}, {contacts} contacts before the native finisher.");
+            }
             Assert.False(caster.IsBusy);
             Assert.Null(battle.GetNativeRenzokuken(casterId));
             Assert.Null(battle.Capture().NativeTimedAction);
@@ -201,7 +205,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         return false;
     }
 
-    private static void CompleteExpandedRenzokuken(GameWorld world, BattleSession battle, string casterId, string targetId, ushort magic, int expectedContacts)
+    private static void CompleteExpandedRenzokuken(GameWorld world, BattleSession battle, string casterId, string targetId, ushort magic, int expectedContacts, bool stopAtFinisher)
     {
         BattlePresentationProcess process = Assert.IsType<BattlePresentationProcess>(battle.Presentation);
         BattleActionPresentation action = Assert.IsType<BattleActionPresentation>(battle.ActiveAction);
@@ -212,6 +216,7 @@ public sealed partial class ExpandedBattleEffectMatrixTests
         long observedCallback = process.Graphics.Callback;
         List<NativeBattlePresentationContactReceived> contacts = [];
         List<NativeBattlePresentationCompletionRequested> completions = [];
+        List<NativeBattleRenzokukenFinisherReached> handoffs = [];
         for (int frame = 0; frame < 1200 && (battle.GetNativeRenzokuken(casterId) is not null || battle.ActiveAction is not null || process.ActiveActionToken is not null); frame++)
         {
             if (battle.NativeRenzokukenTriggerWindowOpen)
@@ -233,11 +238,21 @@ public sealed partial class ExpandedBattleEffectMatrixTests
                     {
                         completions.Add(completion);
                     }
+                    else if (receipt is NativeBattleRenzokukenFinisherReached handoff && handoff.Owner == caster)
+                    {
+                        handoffs.Add(handoff);
+                    }
                 }
             }
             if (battle.GetNativeRenzokuken(casterId) is { } current)
             {
                 Assert.Same(action, battle.ActiveAction);
+                if (stopAtFinisher && process.ActiveActionToken != token)
+                {
+                    Assert.True(process.IsActionComplete(token));
+                    Assert.NotNull(process.ActiveActionToken);
+                    break;
+                }
                 Assert.Equal(token, process.ActiveActionToken);
                 Assert.Equal(magic, current.MagicId);
                 if (process.TriggerWidget is { SourceMagicId: ushort widgetMagic } widget)
@@ -261,6 +276,14 @@ public sealed partial class ExpandedBattleEffectMatrixTests
             Assert.Equal(target, contact.Packet.Primary.Recipient);
             Assert.NotNull(contact.Packet.Occurrence);
         });
+        if (stopAtFinisher)
+        {
+            NativeBattleRenzokukenFinisherReached handoff = Assert.Single(handoffs);
+            Assert.Equal(magic, handoff.EventOwner.MagicId);
+            Assert.Equal(battle.GetNativeRenzokuken(casterId)?.FinisherActionId, handoff.EventOwner.Finisher);
+            Assert.Empty(completions);
+            return;
+        }
         Assert.Single(completions);
         Assert.Null(battle.GetNativeRenzokuken(casterId));
         Assert.Null(battle.ActiveAction);
