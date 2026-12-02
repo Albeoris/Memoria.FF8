@@ -10,7 +10,11 @@ public static class NativeBattleBreath157ResourcesReader
 {
     public static NativeBattleBreath157Resources Read(byte[] executable)
     {
-        NativeExecutableMemory memory = new(executable);
+        return Read(new NativeExecutableMemory(executable));
+    }
+
+    public static NativeBattleBreath157Resources Read(IGameNativeMemorySource memory)
+    {
         if (Encoding.ASCII.GetString(memory.Read(TextureNameAddress, 11)) != "mag156.tim\0")
         {
             throw new InvalidDataException("Breath requires its original initializer texture name.");
@@ -25,5 +29,8 @@ public static class NativeBattleBreath157ResourcesReader
 public sealed partial class GameAssets
 {
     private NativeBattleBreath157Resources? nativeBreath157Resources;
-    public NativeBattleBreath157Resources ReadNativeBreath157Resources() => nativeBreath157Resources ??= NativeBattleBreath157ResourcesReader.Read(GameDataResources.ReadNativeExecutable(resources));
+    public NativeBattleBreath157Resources ReadNativeBreath157Resources()
+    {
+        return nativeBreath157Resources ??= NativeBattleBreath157ResourcesReader.Read(ReadNativeMemory());
+    }
 }

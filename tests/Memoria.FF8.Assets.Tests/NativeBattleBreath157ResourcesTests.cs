@@ -9,6 +9,20 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class NativeBattleBreath157ResourcesTests
 {
     [Fact]
+    public void Native_binding_uses_selected_mesh_camera_and_mounted_initializer()
+    {
+        using GameAssets game = Open();
+        NativeBattleEffectBinding binding = game.ReadNativeEffectCatalogForEffects([157])[156];
+        NativeBattleBreath157Resources resources = Assert.IsType<NativeBattleBreath157Resources>(binding.Breath157Resources);
+        Assert.Same(game.ReadNativeBreath157Resources(), resources);
+        Assert.Equal("mag156.tim", binding.InitializerAsset!.Name);
+        Assert.NotEmpty(binding.InitializerAsset.Data);
+        IGameNativeMemorySource memory = GameDataResources.ReadNativeMemory(game.Resources);
+        Assert.Equal(memory.Read(MeshAAddress, resources.MeshA.Bytes.Length), resources.MeshA.Bytes.ToArray());
+        Assert.Equal(memory.Read(CameraAddress, CameraLength), resources.Camera.Data.ToArray());
+    }
+
+    [Fact]
     public void Original_five_meshes_keep_distinct_sources_groups_and_sprite_fronts()
     {
         using GameAssets game = Open();
