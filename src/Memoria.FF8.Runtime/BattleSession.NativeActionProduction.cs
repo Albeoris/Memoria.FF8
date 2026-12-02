@@ -112,7 +112,7 @@ public sealed partial class BattleSession
                         DecrementNativeRemainingHits(recipient);
                         firstReflector ??= recipient;
                         collectReflection?.Invoke(recipient);
-                        recipient.NativeCombatantFlags |= 0x4000;
+                        SetNativeReflectionReactionHold(recipient, held: true);
                         StoreNativeHealing(recipient, 1);
                         RecordNativeActionMemory(actor, recipient, command);
                         DispatchNativeActionCounter(recipient);

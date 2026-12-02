@@ -35,6 +35,7 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(tables, "menu-rules.json"), """{"schemaVersion":1,"seeDExamLevelDivisor":3,"seeDRankPointCap":3155,"weaponRemodelPriceMultiplier":21,"callShops":[{"id":12,"dreamWorld":false}]}""");
             string gameplay = Directory.CreateDirectory(Path.Combine(package, "gameplay")).FullName;
             File.WriteAllText(Path.Combine(gameplay, "gf-rules.json"), """{"schemaVersion":1,"growthBonus":{"abilityId":90,"sharedExperienceMultiplier":3,"abilityPointMultiplier":4}}""");
+            File.WriteAllText(Path.Combine(gameplay, "rules.json"), """{"schemaVersion":1,"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":13,"second":77,"third":133,"fourth":244}}]}}""");
             File.WriteAllText(Path.Combine(package, "mod.ini"), "[Mod]\nenabled=1\npriority=5\n");
             string additional = Path.Combine(mods, "Memoria", "additional-table-rules");
             string additionalTables = Directory.CreateDirectory(Path.Combine(additional, "tables")).FullName;
@@ -43,6 +44,8 @@ public sealed class JunctionCompatibilityInstalledTests
             File.WriteAllText(Path.Combine(additionalTables, "triple-triad-definitions.json"), """{"schemaVersion":1,"cards":[{"id":3,"top":2,"left":9},{"id":6,"bottom":10}]}""");
             File.WriteAllText(Path.Combine(additionalTables, "triple-triad-text.json"), """{"schemaVersion":1,"names":[{"id":4,"text":"Lower priority"},{"id":5,"text":"Second name"}],"descriptions":[{"id":18,"text":"Lower priority"},{"id":19,"text":"Second card"}]}""");
             File.WriteAllText(Path.Combine(additionalTables, "seed-salary.json"), """{"schemaVersion":1,"salaries":[{"rank":4,"gil":2720},{"rank":5,"gil":9320}]}""");
+            string additionalGameplay = Directory.CreateDirectory(Path.Combine(additional, "gameplay")).FullName;
+            File.WriteAllText(Path.Combine(additionalGameplay, "rules.json"), """{"schemaVersion":1,"slots":{"weaponBuckets":[{"weaponId":2,"thresholds":{"first":2,"second":3,"third":4,"fourth":5}},{"weaponId":3,"thresholds":{"first":3,"second":7,"third":11,"fourth":17}}],"levelOverrides":[{"weaponId":2,"belowLevel":17,"levelIndex":6}]}}""");
             ModDirectories locations = new(mods, [], mods, mods);
             using GameResourceHost host = new(gameDirectory!, applicationBaseDirectory: fixture.FullName, watch: false, modLocations: locations, compatibilityCatalogDirectory: Path.Combine(fixture.FullName, "empty-cache"));
             Assert.True(host.Mods.Catalog.Packages.Any(item => item.Id == "Memoria/independent-table-rules" && item.Status == ModEffectiveStatus.Active), string.Join(Environment.NewLine, host.Mods.Diagnostics));
@@ -68,6 +71,9 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal((10, 9, TripleTriadElement.Wind), (card.Top, card.Left, card.Element));
             Assert.Equal(10, menu.CardDefinition(6)!.Bottom);
             Assert.Equal(new GuardianForceGrowthRule(90, 3, 4), host.GuardianRules.GrowthBonus);
+            NativeSlotsPolicy slots = Assert.IsType<NativeSlotsPolicy>(host.GameplayPolicy.Apply(new()).Slots);
+            Assert.Equal([new NativeSlotsWeaponBuckets(2, new(13, 77, 133, 244)), new NativeSlotsWeaponBuckets(3, new(3, 7, 11, 17))], slots.WeaponBuckets.ToArray());
+            Assert.Equal(new NativeSlotsLevelOverride(2, 17, 6), Assert.Single(slots.LevelOverrides));
             VerifyMenuRules(assets, host.GameplayPolicy.MenuRules, new(3, 3155, 21, [12]));
         }
         finally
@@ -173,6 +179,45 @@ public sealed class JunctionCompatibilityInstalledTests
             Assert.Equal(9, tuning.GuaranteedMugCharacter);
         }
         using BattleAssets battleAssets = new(gameDirectory!, host.Resources);
+        if (fixture.ActiveFeatures.Contains("scan-enemy-types"))
+        {
+            Assert.True(tuning.UseExpandedEnemyTypes);
+            (int Model, byte Flags, NativeEnemyType Type)[] expectedTypes =
+            [
+                (1, 0x80, NativeEnemyType.Mechanical), (9, 0x20, NativeEnemyType.Beast), (11, 0x10, NativeEnemyType.Demon),
+                (24, 0x08, NativeEnemyType.Dragon), (64, 0x40, NativeEnemyType.Humanoid)
+            ];
+            BattleCombatantDefinition[] enemies = expectedTypes.Select(expected =>
+            {
+                NativeBattleStatusAllocation status = battleAssets.ReadEnemyNativeStatusData(expected.Model);
+                Assert.Equal(expected.Flags, status.Information247);
+                return new BattleCombatantDefinition { Id = $"model-{expected.Model}", Name = "Enemy", ModelId = expected.Model, NativeStatus0 = status.Saved, NativeStatus1 = status.Battle, Information247 = status.Information247 };
+            }).ToArray();
+            BattleSession typed = new(new BattleDefinition { Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, .. enemies], Tuning = tuning }, BattleAtbMode.Normal);
+            Assert.Equal(expectedTypes.Select(expected => expected.Type), typed.Combatants.Where(actor => !actor.IsPlayer).Select(actor => actor.EnemyTypes));
+            Assert.All(typed.Combatants.Where(actor => !actor.IsPlayer), actor => Assert.Equal(0u, actor.NativeStatus1 & 0xE0u));
+        }
+        if (fixture.ActiveFeatures.Contains("stopped-target-renzokuken"))
+        {
+            Assert.True(tuning.UseRegularRenzokukenAgainstStoppedTargets);
+        }
+        if (fixture.ActiveFeatures.Contains("shared-experience-hp-fraction"))
+        {
+            Assert.Equal(25000, tuning.SharedExperienceScaleLimit);
+        }
+        if (fixture.ActiveFeatures.Contains("slots-weapon-buckets"))
+        {
+            NativeSlotsPolicy slots = Assert.IsType<NativeSlotsPolicy>(tuning.Slots);
+            Assert.Equal(new NativeSlotsBucketThresholds(19, 137, 175, 239), slots.DefaultThresholds);
+            Assert.Equal([24, 25, 26], slots.WeaponBuckets.Select(rule => rule.WeaponId).ToArray());
+            Assert.Equal(new NativeSlotsLevelOverride(27, 10, 10), Assert.Single(slots.LevelOverrides));
+        }
+        if (fixture.ActiveFeatures.Contains("duel-ehrgeiz-timer"))
+        {
+            Assert.Equal(10, tuning.DuelTimerWeapon);
+            Assert.Equal(12, tuning.DuelTimerRawBonus);
+            Assert.Equal((ushort)0x3B0, tuning.DuelManualLearnedMask);
+        }
         weighted.ValidateBindings(battleAssets.WeaponDefinitions.Select(weapon => weapon.Id), battleAssets.NativeActions);
         AngelWingSingleDrawUsingSelectedKernel(weighted, battleAssets);
         if (fixture.DrawPoint is { } drawPoint)

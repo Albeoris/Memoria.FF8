@@ -69,6 +69,12 @@ public sealed partial class BattleSession
             return;
     }
 
+    private short DuelInitialTimer(BattleCombatant actor, byte crisis)
+    {
+        int bonus = definition.Tuning.DuelTimerWeapon is int weapon && actor.WeaponId == weapon ? definition.Tuning.DuelTimerRawBonus : 0;
+        return NativeBattleDuelRules.Timer(actor.NativeLimit!, crisis, bonus);
+    }
+
     private BattleNativeAction NativeDuelControl(BattleCombatant actor, byte crisis)
     {
         BattleNativeLimitDefinition rules = actor.NativeLimit ?? throw new InvalidDataException("Native Duel requires Zell's kernel command owner.");
@@ -135,7 +141,7 @@ public sealed partial class BattleSession
         {
             throw new InvalidDataException("Saved automatic Duel lacks its actual4A7080 battle UI random owner.");
         }
-        if (Outcome != BattleOutcome.Active || !actor.IsAlive && !(hosted && state.Phase == BattleNativeDuelPhase.Finisher) || actor.NativeLimit is not { Command: 11 } rules || crisis == 0 || state.InitialTimer != NativeBattleDuelRules.Timer(rules, crisis) || state.InitialTimer == 0 || (state.RemainingTimer <= 0 && !(state.Selection1D28DEF is not null && state.Phase == BattleNativeDuelPhase.Finisher)) || state.RemainingTimer > state.InitialTimer || !Enum.IsDefined(state.Phase) || state.InputRing.IsDefault || state.InputRing.Length != 8 || state.InputCursor >= 8 || state.AutomaticCountdown > 120 || state.WidgetPhase is not (0 or 1 or 2 or 3 or 4 or 9 or 11 or 12 or 13) || state.PublicationLatch > 4 || state.WidgetRevealQ12 > 4096)
+        if (Outcome != BattleOutcome.Active || !actor.IsAlive && !(hosted && state.Phase == BattleNativeDuelPhase.Finisher) || actor.NativeLimit is not { Command: 11 } rules || crisis == 0 || state.InitialTimer != DuelInitialTimer(actor, crisis) || state.InitialTimer == 0 || (state.RemainingTimer <= 0 && !(state.Selection1D28DEF is not null && state.Phase == BattleNativeDuelPhase.Finisher)) || state.RemainingTimer > state.InitialTimer || !Enum.IsDefined(state.Phase) || state.InputRing.IsDefault || state.InputRing.Length != 8 || state.InputCursor >= 8 || state.AutomaticCountdown > 120 || state.WidgetPhase is not (0 or 1 or 2 or 3 or 4 or 9 or 11 or 12 or 13) || state.PublicationLatch > 4 || state.WidgetRevealQ12 > 4096)
         {
             throw new InvalidDataException("Saved Duel process contradicts its native character, timer or raw input ring.");
         }

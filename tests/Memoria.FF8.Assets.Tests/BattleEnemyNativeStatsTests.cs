@@ -10,6 +10,27 @@ namespace Memoria.FF8.Assets.Tests;
 public sealed class BattleEnemyNativeStatsTests
 {
     [Theory]
+    [InlineData(2, 4)]
+    [InlineData(11, 28)]
+    public void VitZeroResistanceReadsTheAdditionalDatByteOnlyWhenSelected(int sections, int infoPointer)
+    {
+        const int information = 44;
+        byte[] dat = new byte[information + 380];
+        BinaryPrimitives.WriteInt32LittleEndian(dat, sections);
+        BinaryPrimitives.WriteInt32LittleEndian(dat.AsSpan(infoPointer), information);
+        dat[information + 378] = 77;
+        dat[information + 379] = 201;
+        NativeBattleStatusAllocation stock = BattleAssets.DecodeEnemyNativeStatusData(dat);
+        NativeBattleStatusAllocation selected = BattleAssets.DecodeEnemyNativeStatusData(dat, readVitZeroResistance: true);
+        Assert.Equal(77, stock.Resistances[24]);
+        Assert.Equal(77, selected.Resistances[24]);
+        Assert.Equal(100, stock.Resistances[32]);
+        Assert.Equal(201, selected.Resistances[32]);
+        _ = BattleAssets.DecodeEnemyNativeStatusData(dat.AsSpan(0, dat.Length - 1));
+        Assert.Throws<InvalidDataException>(() => BattleAssets.DecodeEnemyNativeStatusData(dat.AsSpan(0, dat.Length - 1), readVitZeroResistance: true));
+    }
+
+    [Theory]
     [InlineData(0x39C, (byte)0x47, (byte)18)]
     [InlineData(0x39B, (byte)0x47, (byte)0)]
     [InlineData(0x3FF, (byte)0x44, (byte)17)]

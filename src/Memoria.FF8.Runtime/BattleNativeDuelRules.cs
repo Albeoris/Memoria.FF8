@@ -27,7 +27,7 @@ public static class NativeBattleDuelRules
         };
     }
 
-    public static BattleNativeDuelState AdvanceWidget(BattleNativeDuelState state, bool frame33, ushort rawPulse, bool automatic, IReadOnlyList<BattleNativeDuelChoice> choices, Func<ushort> nextUiRandom)
+    public static BattleNativeDuelState AdvanceWidget(BattleNativeDuelState state, bool frame33, ushort rawPulse, bool automatic, IReadOnlyList<BattleNativeDuelChoice> choices, Func<ushort> nextUiRandom, ushort manualLearnedMask = 0)
     {
         if (state.WidgetClosed || state.Phase == BattleNativeDuelPhase.Opening)
         {
@@ -89,7 +89,7 @@ public static class NativeBattleDuelRules
             byte cursor = (byte)((state.InputCursor + 1) & 7);
             state = state with { InputCursor = cursor, InputRing = state.InputRing.SetItem(cursor, rawPulse) };
         }
-        BattleNativeDuelChoice? match = choices.FirstOrDefault(choice => Matches(choice, state.InputRing, state.InputCursor));
+        BattleNativeDuelChoice? match = choices.FirstOrDefault(choice => Matches(choice, state.InputRing, state.InputCursor, manualLearnedMask));
         return match is null ? state : Select(state, match);
     }
 
@@ -136,10 +136,10 @@ public static class NativeBattleDuelRules
         return rules.DuelTimersAndStarts[2 * (crisis - 1) + 1];
     }
 
-    public static short Timer(BattleNativeLimitDefinition rules, byte crisis)
+    public static short Timer(BattleNativeLimitDefinition rules, byte crisis, int bonus = 0)
     {
         _ = InitialMoveSet(rules, crisis);
-        return (short)(4 * rules.DuelTimersAndStarts[2 * (crisis - 1)]);
+        return checked((short)(4 * (rules.DuelTimersAndStarts[2 * (crisis - 1)] + bonus)));
     }
 
     public static byte ActionId(BattleNativeLimitDefinition rules, byte moveSet)
@@ -177,8 +177,8 @@ public static class NativeBattleDuelRules
         return result.ToImmutableArray();
     }
 
-    /// <summary>4AF840 compares the entire raw pulse suffix; manual matching intentionally does not test the learned flag.</summary>
-    public static bool Matches(BattleNativeDuelChoice choice, ImmutableArray<ushort> ring, byte cursor)
+    /// <summary>Compares the raw pulse suffix, including a selected rule for unlearned techniques.</summary>
+    public static bool Matches(BattleNativeDuelChoice choice, ImmutableArray<ushort> ring, byte cursor, ushort manualLearnedMask = 0)
     {
         if (ring.IsDefault || ring.Length != 8 || cursor >= 8 || choice.Buttons.IsDefaultOrEmpty || choice.Buttons.Length > 5)
         {
@@ -186,7 +186,8 @@ public static class NativeBattleDuelRules
         }
         for (int index = choice.Buttons.Length - 1; index >= 0; index--)
         {
-            if (ring[cursor] != choice.Buttons[index])
+            ushort expected = index == 0 && !choice.Learned && (manualLearnedMask & (1 << choice.ActionId)) != 0 ? (ushort)0xFF : choice.Buttons[index];
+            if (ring[cursor] != expected)
             {
                 return false;
             }

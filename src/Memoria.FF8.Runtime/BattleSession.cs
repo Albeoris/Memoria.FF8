@@ -185,6 +185,7 @@ public sealed partial class BattleSession
         ExpandedEnemyLevelProfile? enemyLevels = source.IsPlayer ? null : definition.ExpandedEnemyLevels?.GetValueOrDefault(source.ModelId);
         BattleCombatant actor = new(source, enemyLevels, definition.Tuning.UseExpandedEnemyTypes);
         actor.RecognizesAutoBerserk = definition.StatusTimingPolicy?.AutoBerserk is not null;
+        actor.ClearBattleExitSavedStatuses = definition.StatusTimingPolicy?.ClearBattleExitSavedStatuses ?? 0;
         if (definition.StatusTimingPolicy?.InclusiveLowHitPointThreshold == true)
         {
             actor.InclusiveLowHitPointThreshold = true;

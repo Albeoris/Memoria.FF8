@@ -1,11 +1,37 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Text.Json;
+using static Memoria.FF8.Runtime.Tests.NativeBattleLogicalHostFixture;
 
 namespace Memoria.FF8.Runtime.Tests;
 
 public sealed class NativeBattleCardDevourAdmissionTests
 {
+    [Theory]
+    [InlineData((byte)17, 0x40000000u, true)]
+    [InlineData((byte)17, 0x80000000u, false)]
+    [InlineData((byte)19, 0x80000000u, true)]
+    [InlineData((byte)19, 0x40000000u, false)]
+    public void SeparateEnemyImmunityBitsRejectOnlyTheMatchingCommandBeforeItsRoll(byte type, uint battleStatus, bool blocked)
+    {
+        BattleStatusTimingPolicy policy = new(CardImmunityMask: 0x40000000, DevourImmunityMask: 0x80000000);
+        BattleSession battle = Create(type, statusTimingPolicy: policy, enemyBattleStatuses: battleStatus);
+        NativeBattleRandomState before = battle.Capture().Random!;
+        Use(battle, type);
+        NativeBattleActionHeaderSlot header = battle.Presentation!.NativeActionPackets.ReadHeader(new BattleActionHeaderReference(0));
+        Assert.Equal(blocked ? 0 : 1, header.ReadContactCount());
+        if (blocked)
+        {
+            Assert.Equal(1, battle.Combatants[1].CurrentHp);
+            Assert.Equal((ushort)(type == 17 ? 50 : 112), header.Data!.Argument);
+            DetachedExpandedAiFixture.AssertSameRandom(before, battle.Capture().Random);
+        }
+        else
+        {
+            Assert.Equal(0, battle.Combatants[1].CurrentHp);
+        }
+    }
+
     [Theory]
     [InlineData(17, 0, 182)]
     [InlineData(19, 10, 62)]
@@ -21,7 +47,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
         Assert.Equal(0, battle.Combatants[1].CurrentHp);
         Assert.Equal((byte)(amount == 0 ? 1 : 0), battle.Combatants[1].LastNativeHealing);
         Assert.Equal((ushort)effect, battle.Presentation!.NativeActionPackets.ReadHeader(new BattleActionHeaderReference(0)).Effect);
-        BattleSession restored = BattleSession.Restore(battle.Capture());
+        BattleSession restored = battle.ForkForContinuation();
         Complete(battle);
         Complete(restored);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
@@ -70,7 +96,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
         target.NativeRemainingHits = 1;
         typeof(BattleSession).GetField("nativeActionScratch", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(battle, new NativeBattleActionScratch { ActorIndex = 0, Command = 7, Action = 9, EventActorB0F = 0, EventLane = 2, DeferredEffectsE00 = false });
         NativeBattleRandomState before = battle.Capture().Random!;
-        NativeBattleContactPacket packet = (NativeBattleContactPacket)resolve.Invoke(battle, [actor, target, command, action, native, null, false])!;
+        NativeBattleContactPacket packet = (NativeBattleContactPacket)resolve.Invoke(battle, [actor, target, command, action, native, null, false, null])!;
         Assert.Equal((ushort)4, packet.Primary.Amount6);
         Assert.Equal(4, packet.Primary.HitFlags & 4);
         Assert.Equal(0x08, packet.Primary.HitFlags & 0x08);
@@ -199,19 +225,23 @@ public sealed class NativeBattleCardDevourAdmissionTests
     private static void Use(BattleSession battle, byte type)
     {
         battle.QueueNativePlayerCommand("party-0", "enemy", type == 17 ? (byte)29 : (byte)7, type == 17 ? (ushort)10 : (ushort)9);
-        battle.Tick();
+        for (int frame = 0; frame < 20 && battle.Presentation!.NativeActionPackets.ActionCount == 0; frame++)
+        {
+            StepHosted(battle);
+        }
+        Assert.Equal((byte)1, battle.Presentation!.NativeActionPackets.ActionCount);
     }
 
     private static void Complete(BattleSession battle)
     {
         for (int frame = 0; frame < 40 && (battle.ActiveAction is not null || battle.QueuedActions.Count != 0); frame++)
         {
-            battle.Tick();
+            StepHosted(battle);
         }
     }
 
 
-    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0)
+    private static BattleSession Create(byte type, int actorHp = 1000, int targetHp = 1, NativeCardInventory? cards = null, BattleNativeEnemySpecial? special = null, ushort saved = 0, uint enemyFlags = 0, BattleStatusTimingPolicy? statusTimingPolicy = null, uint enemyBattleStatuses = 0)
     {
         byte command = type == 17 ? (byte)29 : (byte)7;
         ushort id = type == 17 ? (ushort)10 : (ushort)9;
@@ -227,14 +257,15 @@ public sealed class NativeBattleCardDevourAdmissionTests
         BattleCombatantDefinition[] combatants =
         [
             new() { Id = "party-0", Name = "Squall", IsPlayer = true, MaximumHp = 1000, CurrentHp = actorHp, Speed = 1, InitialAtb = BattleSession.AtbMaximum, NativeCommands = [new(command, "Special", 0x50, (byte)id)] },
-            new() { Id = "enemy", Name = "Enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = targetHp, Speed = 1, NativeStatus0 = saved, NativeCombatantFlags = enemyFlags, NativeAi = ai, NativeSpecial = special ?? new(4, 4, [0, 0, 0], 10) }
+            new() { Id = "enemy", Name = "Enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = targetHp, Speed = 1, NativeStatus0 = saved, NativeStatus1 = enemyBattleStatuses, NativeCombatantFlags = enemyFlags, NativeAi = ai, NativeSpecial = special ?? new(4, 4, [0, 0, 0], 10) }
         ];
         if ((saved & 4) != 0)
         {
             combatants = [.. combatants, new() { Id = "enemy-active", Name = "Active enemy", ModelId = 22, MaximumHp = 1000, CurrentHp = 1000, Speed = 1, NativeAi = ai }];
         }
-        BattleSession battle = new(new()
+        BattleSession battle = CreateHosted(new()
         {
+            StatusTimingPolicy = statusTimingPolicy,
             NativeCommandSequences = NativeBattleCommandSequenceFixture.Values,
             NativeActions = [action],
             NativeCards = cards ?? NativeCardInventory.CreateNewGame(),
@@ -252,7 +283,7 @@ public sealed class NativeBattleCardDevourAdmissionTests
                 Assert.NotNull(queued.ExpandedAiCallback);
                 Assert.Equal(0, queued.ExpandedAiCallback.Stage);
             });
-            battle.Tick();
+            StepHosted(battle);
             Assert.Equal(BattleOutcome.Active, battle.Outcome);
         }
         Assert.Empty(battle.QueuedActions);

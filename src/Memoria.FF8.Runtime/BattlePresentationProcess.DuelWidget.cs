@@ -1,6 +1,6 @@
 namespace Memoria.FF8.Runtime;
 
-internal sealed record NativeBattleDuelWidgetFacts(string ActorId, BattleNativeDuelState State, bool Automatic, IReadOnlyList<BattleNativeDuelChoice> Choices);
+internal sealed record NativeBattleDuelWidgetFacts(string ActorId, BattleNativeDuelState State, bool Automatic, IReadOnlyList<BattleNativeDuelChoice> Choices, ushort ManualLearnedMask);
 internal sealed record NativeBattleDuelWidgetUpdated(NativeBattleDuelWidgetFacts Facts, BattleNativeDuelState State);
 
 public sealed partial class BattlePresentationProcess
@@ -17,7 +17,7 @@ public sealed partial class BattlePresentationProcess
         }
         NativeBattleUiServices ui = graphics.UiServices!;
         bool frame33 = ui.Frame33 ?? throw new InvalidOperationException("Duel window6 requires its current publication byte.");
-        BattleNativeDuelState next = NativeBattleDuelRules.AdvanceWidget(facts.State with { PendingPulse = 0 }, frame33, facts.State.PendingPulse, facts.Automatic, facts.Choices, DrawDuelUiRandom);
+        BattleNativeDuelState next = NativeBattleDuelRules.AdvanceWidget(facts.State with { PendingPulse = 0 }, frame33, facts.State.PendingPulse, facts.Automatic, facts.Choices, DrawDuelUiRandom, facts.ManualLearnedMask);
         if (next.WidgetClosed && !facts.State.WidgetClosed)
         {
             NativeGraphics = SetNativeDuelWindow(graphics, false);

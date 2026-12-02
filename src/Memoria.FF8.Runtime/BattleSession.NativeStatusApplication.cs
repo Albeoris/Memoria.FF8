@@ -56,7 +56,7 @@ public sealed partial class BattleSession
         {
             speed ^= before & 0xE;
         }
-        if (crisis != (before & 0x300))
+        if (crisis != (before & 0x300) && (physical || definition.StatusTimingPolicy?.AllowMagicalAuraAndCurseTogether != true))
         {
             crisis ^= before & 0x300;
         }

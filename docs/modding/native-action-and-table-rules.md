@@ -82,8 +82,10 @@ Place formula rules in `tables/weapon-damage/`. A document uses `schemaVersion: 
 - `ignorePhysicalZombieMitigation` takes `character` and `weapon` selectors. Matching equipment skips the native physical damage reduction against a target with Zombie.
 - `magicBasePower` applies to the ordinary magic formula, including revival cast against a Zombie. Each rule supplies an `equipped` selector and `addPower`. Conditions can select `command`, `exceptCommand`, an exact `element` mask, a nonzero mask with `requiresElement`, and inclusive `minimumPower` and `maximumPower` on the original power. An optional `statusChance` changes the chance byte for that hit.
 - `triggerPower` applies during gunblade contact preparation. Each rule supplies an `equipped` selector, a native trigger `command`, its original `basePower`, and the `resultPower`. Accepted commands are 243, 248, 251 and 253.
+- `physicalBasePower` adds `addPower` to the ordinary physical formula. A rule can check `command`, the original `contactClass`, `targetEnemyType` and `requiredTargetBattleStatus`. Supported enemy types are `Demon`, `Beast`, `Dragon`, `Mechanical` and `Humanoid`. The original weapon or Shot row provides the class byte.
+- `physicalTriggerPower` adds power to the gunblade damage stage after any trigger power replacement. Select one supported trigger `command`. Target type and status conditions use the same schema as the ordinary physical stage.
 
-Character selectors use native character IDs 0 through 10. Weapon selectors use native weapon IDs 0 through 255. Each document can contain up to 32 distinct rules. Disjoint selectors from different packages remain available. On a hit where more than one rule matches, package precedence applies first, followed by entry order within the document.
+Character selectors use native character IDs 0 through 10. Weapon selectors use native weapon IDs 0 through 255. An explicit `weapon: null` matches any equipped weapon on the selected character, including a guest's fixed loadout. Each document can contain up to 32 distinct rules. Disjoint selectors from different packages remain available. On a hit where more than one rule matches, package precedence applies first, followed by entry order within the document.
 
 ## Native particle scripts
 

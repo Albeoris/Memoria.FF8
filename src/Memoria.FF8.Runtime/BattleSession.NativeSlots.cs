@@ -25,15 +25,15 @@ public sealed partial class BattleSession
         {
             throw new NotSupportedException("Native Slots roll requires its actual contiguous kernel26/27 tables.");
         }
-        BattleNativeSlotsRoll roll = GenerateNativeSlotsRoll(rules, actor.Level, crisis);
+        BattleNativeSlotsRoll roll = GenerateNativeSlotsRoll(rules, actor, crisis);
         nativeSlotsRolls[actorId] = roll;
         return roll;
     }
 
-    private BattleNativeSlotsRoll GenerateNativeSlotsRoll(BattleNativeLimitDefinition rules, int level, byte crisis)
+    private BattleNativeSlotsRoll GenerateNativeSlotsRoll(BattleNativeLimitDefinition rules, BattleCombatant actor, byte crisis)
     {
         NativeBattleRandomState next = random.Draw(out byte levelRoll).Draw(out byte bucketRoll).Draw(out byte spellRoll).Draw(out byte repeatRoll);
-        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, level, crisis, levelRoll, bucketRoll, spellRoll, repeatRoll);
+        BattleNativeSlotsRoll roll = NativeBattleSlotsRules.Roll(rules, actor.Level, crisis, levelRoll, bucketRoll, spellRoll, repeatRoll, definition.Tuning.Slots, actor.WeaponId);
         _ = FindInstalledNativeAction(16, roll.MagicId);
         random = next;
         return roll;

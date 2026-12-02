@@ -183,7 +183,7 @@ public static class NativeBattleRewardDistribution
             {
                 continue;
             }
-            shared = Accumulate(shared, ScaledExperience(definition.SharedExperience, defeat.Level, averageLevel), newGamePlusRewards);
+            shared = Accumulate(shared, ScaledExperience(definition.SharedExperience, defeat.Level, averageLevel, tuning.SharedExperienceScaleLimit), newGamePlusRewards);
             if (defeat.KillerRow is byte killerRow && !party.Contains(killerRow))
             {
                 throw new InvalidDataException("Enemy defeat credit belongs to a character outside the actual battle party.");
@@ -216,7 +216,21 @@ public static class NativeBattleRewardDistribution
             }
             int scaled = 5 * basis * enemy.Level / averageLevel - basis;
             int lostHp = enemy.MaximumHp - enemy.CurrentHp;
-            int partial = enemy.Level > GameplayLevelRules.DefaultMaximumLevel ? (int)((long)lostHp * scaled / enemy.MaximumHp) : unchecked(lostHp * scaled) / enemy.MaximumHp;
+            int partial;
+            if (tuning.SharedExperienceScaleLimit is int limit)
+            {
+                scaled = Math.Min(scaled, limit);
+                partial = scaled;
+                if (enemy.CurrentHp != 0)
+                {
+                    int product = unchecked(lostHp * scaled);
+                    partial = (product < 0 ? int.MaxValue : product) / enemy.MaximumHp;
+                }
+            }
+            else
+            {
+                partial = enemy.Level > GameplayLevelRules.DefaultMaximumLevel ? (int)((long)lostHp * scaled / enemy.MaximumHp) : unchecked(lostHp * scaled) / enemy.MaximumHp;
+            }
             ushort amount = LimitExperience(partial, enemy.Level);
             shared = Accumulate(shared, amount, newGamePlusRewards);
         }
@@ -265,14 +279,14 @@ public static class NativeBattleRewardDistribution
         return awards.ToDictionary(pair => pair.Key, pair => newGamePlusRewards?.ScaleExperience(pair.Value) ?? checked((ushort)Math.Min(ushort.MaxValue, (long)pair.Value * multiplier)));
     }
 
-    private static ushort ScaledExperience(ushort basis, int enemyLevel, int recipientLevel)
+    private static ushort ScaledExperience(ushort basis, int enemyLevel, int recipientLevel, int? limit = null)
     {
         if (basis == 0)
         {
             return 0;
         }
         int value = 5 * basis * enemyLevel / recipientLevel - basis;
-        return LimitExperience(value, enemyLevel);
+        return LimitExperience(limit is int cap ? Math.Min(value, cap) : value, enemyLevel);
     }
 
     private static ushort LimitExperience(int amount, int enemyLevel)

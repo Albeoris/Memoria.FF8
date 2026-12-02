@@ -117,7 +117,7 @@ public sealed partial class BattleSession
         }
         BattleCombatant source = candidate.GetActor(actor.Id);
         BattleCombatant recipient = candidate.GetActor(target.Id);
-        (ushort magic, byte? finisher) = candidate.SelectNativeRenzokukenResource(source, recipient, selection.CrisisLevel);
+        (ushort magic, byte? finisher, ushort? originalMagic) = candidate.SelectNativeRenzokukenResource(source, recipient, selection.CrisisLevel);
         if (RequirePresentationModelOwner(process.PlannedModelRoster, actor) is not BattlePartyModelOwner caster)
         {
             throw new InvalidDataException("Hosted Renzokuken requires its canonical party model.");
@@ -138,7 +138,7 @@ public sealed partial class BattleSession
         candidate.nativeTimedAction = new(mirror, 0);
         candidate.nativeActionCommitDepth = 1;
         candidate.nativeAffinityAction = null;
-        candidate.nativeRenzokukenProcesses.Add(source.Id, new(magic, targets, finisher, new()));
+        candidate.nativeRenzokukenProcesses.Add(source.Id, new(magic, targets, finisher, new()) { OriginalTargetMagicId = originalMagic });
         candidate.nativeActionScratch = candidate.nativeActionScratch with
         {
             EventLane = 1,

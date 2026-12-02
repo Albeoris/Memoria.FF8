@@ -20,7 +20,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, BattleFatigueRule? Fatigue, BattleAutoRegenRule? AutoRegen, bool? PreserveCurseWhenIncapacitated,
         BattleAtbTimingRule? Atb, BattleStatusDurationRule? StatusDuration, BattleSummonTimingRule? Summon, BattleWaitTimingRule? Wait, BattleAutoStatusRule[]? AutoStatuses,
-        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold, bool? HideCurseInJunctionDefense, BattleDoubleStatusRule? DoubleStatus, BattleStatusProtectionRule? StatusProtection, uint[]? SuppressLevelUpBonusFlags, BattleRegenAmountRule? RegenAmount, BattlePoisonMitigationRule? PoisonMitigation, BattleEnemyCounterStatusRule? EnemyCounterStatus, int? ReturnDamageDivisor, BattleEnemyFormationHpRule[]? EnemyFormationHp);
+        BattleInitialAtbRule? InitialAtb, BattleAutoBerserkRule? AutoBerserk, bool? InclusiveLowHitPointThreshold, bool? HideCurseInJunctionDefense, BattleDoubleStatusRule? DoubleStatus, BattleStatusProtectionRule? StatusProtection, uint[]? SuppressLevelUpBonusFlags, BattleRegenAmountRule? RegenAmount, BattlePoisonMitigationRule? PoisonMitigation, BattleEnemyCounterStatusRule? EnemyCounterStatus, int? ReturnDamageDivisor, BattleEnemyFormationHpRule[]? EnemyFormationHp, bool? AllowMagicalAuraAndCurseTogether, int[]? AutoPotionHighMissingHpItems, bool? ReadEnemyVitZeroResistance, uint? CardImmunityMask, uint? DevourImmunityMask, ushort? ClearBattleExitSavedStatuses, BattleGuardianStatusChanceRule? GuardianStatusChance);
 
     public static bool TryPrepare(ModCatalogSnapshot catalog, out BattleStatusTimingMods result, out IReadOnlyList<ModDiagnostic> diagnostics)
     {
@@ -47,8 +47,16 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
         uint suppressedLevelUpBonuses = 0;
         BattleRegenAmountRule? regenAmount = null;
         BattlePoisonMitigationRule? poisonMitigation = null;
-        BattleEnemyCounterStatusRule? enemyCounterStatus = null;
+        uint? counterBattleStatuses = null;
+        ushort? counterSavedStatuses = null;
         int? returnDamageDivisor = null;
+        bool? allowMagicalAuraAndCurseTogether = null;
+        int[]? autoPotionHighMissingHpItems = null;
+        bool? readEnemyVitZeroResistance = null;
+        uint? cardImmunityMask = null;
+        uint? devourImmunityMask = null;
+        ushort? clearBattleExitSavedStatuses = null;
+        BattleGuardianStatusChanceRule? guardianStatusChance = null;
         Dictionary<byte, BattleEnemyFormationHpRule> enemyFormationHp = [];
         Dictionary<uint, BattleAutoStatusRule> autoStatuses = [];
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
@@ -76,7 +84,7 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 }
                 byte[] source = file.ReadBytes();
                 Document? document = source.Length <= MaximumSize ? JsonSerializer.Deserialize<Document>(source, Json) : null;
-                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null, HideCurseInJunctionDefense: null, DoubleStatus: null, StatusProtection: null, SuppressLevelUpBonusFlags: null or { Length: 0 }, RegenAmount: null, PoisonMitigation: null, EnemyCounterStatus: null, ReturnDamageDivisor: null, EnemyFormationHp: null or { Length: 0 } })
+                if (document is not { SchemaVersion: 1 } || document is { Fatigue: null, AutoRegen: null, PreserveCurseWhenIncapacitated: null, Atb: null, StatusDuration: null, Summon: null, Wait: null, AutoStatuses: null or { Length: 0 }, InitialAtb: null, AutoBerserk: null, InclusiveLowHitPointThreshold: null, HideCurseInJunctionDefense: null, DoubleStatus: null, StatusProtection: null, SuppressLevelUpBonusFlags: null or { Length: 0 }, RegenAmount: null, PoisonMitigation: null, EnemyCounterStatus: null, ReturnDamageDivisor: null, EnemyFormationHp: null or { Length: 0 }, AllowMagicalAuraAndCurseTogether: null, AutoPotionHighMissingHpItems: null or { Length: 0 }, ReadEnemyVitZeroResistance: null, CardImmunityMask: null, DevourImmunityMask: null, ClearBattleExitSavedStatuses: null, GuardianStatusChance: null })
                 {
                     throw new InvalidDataException("Battle status timing requires bounded schema version 1 rule definitions.");
                 }
@@ -92,6 +100,16 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 document.RegenAmount?.Validate();
                 document.PoisonMitigation?.Validate();
                 document.EnemyCounterStatus?.Validate();
+                document.GuardianStatusChance?.Validate();
+                if ((document.ClearBattleExitSavedStatuses.GetValueOrDefault() & ~0x1C80) != 0)
+                {
+                    throw new InvalidDataException("Battle exit status cleanup requires supported temporary marker bits.");
+                }
+                if (document.CardImmunityMask is uint cardMask && !System.Numerics.BitOperations.IsPow2(cardMask)
+                    || document.DevourImmunityMask is uint devourMask && !System.Numerics.BitOperations.IsPow2(devourMask))
+                {
+                    throw new InvalidDataException("Card and Devour immunity rules require a single battle status bit each.");
+                }
                 if (document.ReturnDamageDivisor is < 1 or > 16)
                 {
                     throw new InvalidDataException("Return Damage requires a supported retained damage divisor.");
@@ -111,8 +129,24 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
                 SelectRule(nameof(Document.StatusProtection), document.StatusProtection, ref statusProtection);
                 SelectRule(nameof(Document.RegenAmount), document.RegenAmount, ref regenAmount);
                 SelectRule(nameof(Document.PoisonMitigation), document.PoisonMitigation, ref poisonMitigation);
-                SelectRule(nameof(Document.EnemyCounterStatus), document.EnemyCounterStatus, ref enemyCounterStatus);
+                if (document.EnemyCounterStatus is { } counter)
+                {
+                    SelectRule(nameof(counter.BlockedBattleStatuses), counter.BlockedBattleStatuses, ref counterBattleStatuses);
+                    SelectRule(nameof(counter.BlockedSavedStatuses), counter.BlockedSavedStatuses, ref counterSavedStatuses);
+                }
+                SelectRule(nameof(Document.AllowMagicalAuraAndCurseTogether), document.AllowMagicalAuraAndCurseTogether, ref allowMagicalAuraAndCurseTogether);
                 SelectRule(nameof(Document.ReturnDamageDivisor), document.ReturnDamageDivisor, ref returnDamageDivisor);
+                if (document.AutoPotionHighMissingHpItems is { } autoPotionItems && (autoPotionItems.Length is < 1 or > 6
+                    || autoPotionItems.Any(item => item is not (1 or 2 or 3 or 4 or 5 or 9)) || autoPotionItems.Distinct().Count() != autoPotionItems.Length))
+                {
+                    throw new InvalidDataException("Auto-Potion requires distinct supported recovery item IDs.");
+                }
+                SelectRule(nameof(Document.AutoPotionHighMissingHpItems), document.AutoPotionHighMissingHpItems, ref autoPotionHighMissingHpItems);
+                SelectRule(nameof(Document.ReadEnemyVitZeroResistance), document.ReadEnemyVitZeroResistance, ref readEnemyVitZeroResistance);
+                SelectRule(nameof(Document.CardImmunityMask), document.CardImmunityMask, ref cardImmunityMask);
+                SelectRule(nameof(Document.DevourImmunityMask), document.DevourImmunityMask, ref devourImmunityMask);
+                SelectRule(nameof(Document.ClearBattleExitSavedStatuses), document.ClearBattleExitSavedStatuses, ref clearBattleExitSavedStatuses);
+                SelectRule(nameof(Document.GuardianStatusChance), document.GuardianStatusChance, ref guardianStatusChance);
                 if (document.EnemyFormationHp is { } formations)
                 {
                     if (formations.Length > 32 || formations.Any(rule => rule is null))
@@ -181,9 +215,24 @@ public sealed record BattleStatusTimingMods(BattleStatusTimingPolicy? Policy, IR
             }
         }
 
+        BattleEnemyCounterStatusRule? enemyCounterStatus = counterBattleStatuses.HasValue || counterSavedStatuses.HasValue ? new(counterBattleStatuses, counterSavedStatuses) : null;
         ImmutableArray<BattleAutoStatusRule> permanent = autoStatuses.Values.ToImmutableArray();
-        BattleStatusTimingPolicy? policy = fatigue is null && autoRegen is null && preserveCurse is not true && atb is null && duration is null && summon is null && wait is null && permanent.IsEmpty && initialAtb is null && autoBerserk is null && inclusiveLowHp is not true && hideCurseInJunctionDefense is not true && doubleStatus is null && statusProtection is null && suppressedLevelUpBonuses == 0 && regenAmount is null && poisonMitigation is null && enemyCounterStatus is null && returnDamageDivisor is null && enemyFormationHp.Count == 0
-            ? null : new(fatigue, autoRegen, preserveCurse is true, atb, duration, summon, wait, permanent, initialAtb, autoBerserk, inclusiveLowHp is true, hideCurseInJunctionDefense is true, doubleStatus, statusProtection, suppressedLevelUpBonuses, regenAmount, poisonMitigation, enemyCounterStatus, returnDamageDivisor, enemyFormationHp.Values.ToImmutableArray());
+        bool hasRules = fatigue is not null || autoRegen is not null || preserveCurse is true || atb is not null || duration is not null || summon is not null || wait is not null
+            || !permanent.IsEmpty || initialAtb is not null || autoBerserk is not null || inclusiveLowHp is true || hideCurseInJunctionDefense is true || doubleStatus is not null
+            || statusProtection is not null || suppressedLevelUpBonuses != 0 || regenAmount is not null || poisonMitigation is not null || enemyCounterStatus is not null
+            || returnDamageDivisor is not null || enemyFormationHp.Count != 0 || allowMagicalAuraAndCurseTogether is true || autoPotionHighMissingHpItems is not null
+            || readEnemyVitZeroResistance is true || cardImmunityMask is not null || devourImmunityMask is not null || clearBattleExitSavedStatuses.GetValueOrDefault() != 0
+            || guardianStatusChance is not null;
+        BattleStatusTimingPolicy? policy = hasRules ? new(
+            Fatigue: fatigue, AutoRegen: autoRegen, PreserveCurseWhenIncapacitated: preserveCurse is true,
+            Atb: atb, StatusDuration: duration, Summon: summon, Wait: wait, AutoStatuses: permanent, InitialAtb: initialAtb,
+            AutoBerserk: autoBerserk, InclusiveLowHitPointThreshold: inclusiveLowHp is true, HideCurseInJunctionDefense: hideCurseInJunctionDefense is true,
+            DoubleStatus: doubleStatus, StatusProtection: statusProtection, SuppressedLevelUpBonusFlags: suppressedLevelUpBonuses,
+            RegenAmount: regenAmount, PoisonMitigation: poisonMitigation, EnemyCounterStatus: enemyCounterStatus, ReturnDamageDivisor: returnDamageDivisor,
+            EnemyFormationHp: enemyFormationHp.Values.ToImmutableArray(), AllowMagicalAuraAndCurseTogether: allowMagicalAuraAndCurseTogether is true,
+            AutoPotionHighMissingHpItems: autoPotionHighMissingHpItems is null ? default : [.. autoPotionHighMissingHpItems], ReadEnemyVitZeroResistance: readEnemyVitZeroResistance is true,
+            CardImmunityMask: cardImmunityMask, DevourImmunityMask: devourImmunityMask, ClearBattleExitSavedStatuses: clearBattleExitSavedStatuses.GetValueOrDefault(), GuardianStatusChance: guardianStatusChance)
+            : null;
         result = errors.Count == 0 ? new(policy, owners) : new(null, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         diagnostics = errors.AsReadOnly();
         return errors.Count == 0;

@@ -22,6 +22,14 @@ The supported automatic startup rules are `SkipPublisherMovie`, `SkipSquareLogo`
 | `UnlimitedMagic`, `UnrestrictedScanRotation` | 0 or 1 |
 | `MaximumDamage` | Whole units 0–100,000. The default 9,999 preserves each action's native cap |
 | `RareItemFirst`, `RareItemSecond`, `RareItemThird`, `RareItemFourth` | Percentages with a combined total of 100. Declare all four together |
+| `UseStandardScan` | Set to 1 to display the standard Scan result for previously scanned targets. |
+| `RevealScanAffinities` | Set to 1 to display elemental affinities for targets with concealed HP. |
+| `UseExpandedEnemyTypes` | Set to 1 to interpret the selected enemy classification flags and use corresponding kernel Scan labels. The original startup status producers for these repurposed flags are disabled. Provide matching enemy and text data. |
+| `UseRegularRenzokukenAgainstStoppedTargets` | Set to 1 to use the standard equivalents of the four special target sequences when Stop is active at selection. |
+| `ExperienceBoostPassiveMask`, `ExperienceBlockPassiveMask` | Distinct single bits in the native 24-bit character passive mask. The boost doubles the shared character EXP portion. The block suppresses the recipient's character EXP. Zero disables its rule. |
+| `UseSavedExperienceSetting` | Set to 1 to expose the native saved experience control between battles. Disabling experience omits character EXP. Pair it with a GF growth rule that respects the saved setting to withhold shared GF EXP. The standard Scan view remains available. |
+| `SharedExperienceScaleLimit` | An integer 1?60,000 caps the scaled shared EXP before the HP fraction. A negative signed 32-bit HP product becomes the maximum signed 32-bit value before division. |
+| `MugRateGuardianForce`, `MugRateGuardianForceMultiplier`, `GuaranteedMugCharacter` | GF ID 0?15, total-threshold multiplier 1?8 and character ID 0?10. An assigned GF scales steal rate plus half Speed. The selected character passes the attempt threshold against eligible targets. |
 
 The first active package in catalog precedence owns each field. A complete Rare Item table has one owner. These effective values are layered over the player's independent gameplay settings and release those settings when the owning rule is disabled. Save-owned stock, rewards and progress retain their existing formats.
 
@@ -71,3 +79,10 @@ Use `gameplay/status-timing.json` with `schemaVersion` 1. Each rule has an indep
 | `suppressLevelUpBonusFlags` | Independent entries `128`, `256`, `512`, `1024` or `2048` suppress new HP, Strength, Vitality, Magic or Spirit ability bonuses respectively. Previously recorded gains are preserved. |
 | `regenAmount` | `guardianForce` (0–15) selects the original party recipient's equipped GF. The tick uses maximum HP divided by `divisor` (1–100) for that recipient, including when Zombie turns it into damage. |
 | `poisonMitigation` | `divisor` (1–16) divides the rolled Poison damage before the primary damage limit when the enemy recipient carries the native percentage-damage immunity flag. |
+| `enemyCounterStatus` | `blockedSavedStatuses` and `blockedBattleStatuses` independently replace the normal enemy callback's saved and battle masks. KO and the upstream dispatch checks still apply. |
+| `returnDamageDivisor` | Divide the existing retained unsigned damage counter by an integer 1–16 upon consuming and clearing it. |
+| `enemyFormationHp` | Each row declares `originalFirstModel`, `specialEncounter`, `specialCoefficient` and `otherCoefficient`. The raw first model byte selects a row for the encounter, even when that slot is dormant. The selected linear coefficient applies to every enemy reached in that original formation. |
+| `allowMagicalAuraAndCurseTogether` | Include both statuses when they are present after magical status application. Physical contact keeps its own exclusivity rule. |
+| `autoPotionHighMissingHpItems` | List 1–6 distinct native recovery item IDs from 1, 2, 3, 4, 5 and 9 in high-deficit preference order. The ordinary low-deficit path and applicable thresholds remain in use. |
+| `readEnemyVitZeroResistance` | Read Vit 0 resistance from the selected enemy DAT's additional resistance byte. |
+| `cardImmunityMask`, `devourImmunityMask` | Select one raw battle status bit each. The corresponding enemy target refuses Card or Devour during command preparation. |

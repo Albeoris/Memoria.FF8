@@ -137,7 +137,7 @@ public sealed partial class BattleSession
         }
         if (native.Command == 241 && native.ActionId is 65530 or 65532)
         {
-            recipient.NativeCombatantFlags &= ~0x4000u;
+            SetNativeReflectionReactionHold(recipient, held: false);
             MarkNativeContactFlags(1, 0);
             FinalizeNativeContactPresentation();
             ApplyDamage(actor, recipient, 0, action.Name, publishDamage: false);
@@ -177,7 +177,7 @@ public sealed partial class BattleSession
         }
         if (native.UsesMagicDamageFormula || native.AttackType is 3 or 5 or 6 or 21)
         {
-            recipient.NativeCombatantFlags &= ~0x4000u;
+            SetNativeReflectionReactionHold(recipient, held: false);
         }
         if (TryResolveNativeReturnDamage(actor, recipient, command, native))
         {
@@ -231,7 +231,7 @@ public sealed partial class BattleSession
             MarkNativeContactFlags(0, 1);
         }
         int damage;
-        byte statusChance = native.StatusAttack;
+        byte statusChance = ResolveNativeStatusChance(actor, native);
         bool applyStatuses = true;
         if (native.AttackType is 5 or 6)
         {
@@ -300,6 +300,7 @@ public sealed partial class BattleSession
                 MarkNativeContactFlags(0, 2);
             }
             int vitality = native.AttackType == 36 ? 0 : EffectiveStat(recipient, BattleStatId.Vitality);
+            int power = NativePhysicalFormulaPower(actor, recipient, native);
             if (native.AttackType == 7 && BlocksPercentageDamage(recipient))
             {
                 MarkNativeContactFlags(0, 4);
@@ -309,8 +310,8 @@ public sealed partial class BattleSession
                 7 => BlocksPercentageDamage(recipient) ? 0 : (int)((long)native.Power * recipient.CurrentHp / 16),
                 18 => 5 * actor.MaximumHp,
                 34 => recipient.IsPlayer ? native.Power * recipient.NativeKillCount : 0,
-                10 => NativeGunbladeAttack.Damage(EffectiveStat(actor, BattleStatId.Strength), vitality, native.Power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
-                _ => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, native.Power, NextRandomByte())
+                10 => NativeGunbladeAttack.Damage(EffectiveStat(actor, BattleStatId.Strength), vitality, power, NextRandomByte(), ResolveGunbladeTiming(actor, recipient, command)),
+                _ => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), vitality, power, NextRandomByte())
             };
             if (nativeContactWorking is { } physicalContact)
             {
@@ -598,10 +599,30 @@ public sealed partial class BattleSession
         return (targetSavedStatus & 0x40) != 0 && definition.NativeWeaponDamage?.IgnorePhysicalZombieMitigation?.Any(rule => rule.Matches(actor)) != true;
     }
 
+    private int NativePhysicalFormulaPower(BattleCombatant actor, BattleCombatant target, BattleNativeAction action, byte? previewCommand = null)
+    {
+        byte command = previewCommand ?? action.Command;
+        bool trigger = command is 243 or 248 or 251 or 253;
+        NativeBattleWeaponPhysicalPowerRule[]? rules = trigger ? definition.NativeWeaponDamage?.PhysicalTriggerPower : definition.NativeWeaponDamage?.PhysicalBasePower;
+        if (rules is null)
+        {
+            return action.Power;
+        }
+        byte contactClass = trigger ? (byte)0 : action.KernelSection switch
+        {
+            4 => action.Critical.GetValueOrDefault(),
+            21 => action.ElementPercent.GetValueOrDefault(),
+            _ => (byte)0
+        };
+        uint statuses = NativeBattleStatusBits(target);
+        NativeBattleWeaponPhysicalPowerRule? rule = rules.FirstOrDefault(candidate => candidate.Matches(actor, target, command, contactClass, statuses));
+        return action.Power + (rule?.AddPower ?? 0);
+    }
+
     private (int Power, byte StatusChance) ResolveWeaponMagicPower(BattleCombatant actor, BattleNativeAction action)
     {
         NativeBattleWeaponMagicPowerRule? rule = definition.NativeWeaponDamage?.MagicBasePower?.FirstOrDefault(candidate => candidate.Matches(actor, action));
-        return (action.Power + (rule?.AddPower ?? 0), rule?.StatusChance ?? action.StatusAttack);
+        return (action.Power + (rule?.AddPower ?? 0), rule?.StatusChance ?? ResolveNativeStatusChance(actor, action));
     }
 
     private int CalculateNativeCure(BattleCombatant actor, int power, int randomByte)

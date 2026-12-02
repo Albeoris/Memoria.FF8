@@ -65,7 +65,7 @@ public sealed partial class BattleSession
             ImmutableArray<BattleNativeSlotsRoll>.Builder candidates = ImmutableArray.CreateBuilder<BattleNativeSlotsRoll>(2 * crisis + 1);
             for (int index = 0; index < candidates.Capacity; index++)
             {
-                BattleNativeSlotsRoll roll = GenerateNativeSlotsRoll(rules, actor.Level, crisis);
+                BattleNativeSlotsRoll roll = GenerateNativeSlotsRoll(rules, actor, crisis);
                 BattleNativeAction action = FindInstalledNativeAction(16, roll.MagicId);
                 ValidateNativeActionContract(action);
                 if (roll.Repetitions is < 1 or > NativeBattleSlotsRules.MaxQueuedRepetitions || action.TargetFlags is null || (action.TargetFlags.Value & 0x30) == 0x30)

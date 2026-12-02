@@ -31,25 +31,43 @@ public sealed record BattleDamageShiftScale(int Shift, int Multiplier)
 public sealed record NativeBattleWeaponDamageRules(NativeBattleWeaponSelector[]? IgnorePhysicalZombieMitigation, NativeBattleWeaponMagicPowerRule[]? MagicBasePower, NativeBattleWeaponTriggerPowerRule[]? TriggerPower = null)
 {
     private const int MaximumStageRules = 1024;
+    public NativeBattleWeaponPhysicalPowerRule[]? PhysicalBasePower { get; init; }
+    public NativeBattleWeaponPhysicalPowerRule[]? PhysicalTriggerPower { get; init; }
 
     public static NativeBattleWeaponDamageRules Compose(IReadOnlyList<NativeBattleWeaponDamageRules> contributions)
     {
         NativeBattleWeaponSelector[] bypass = contributions.SelectMany(rules => rules.IgnorePhysicalZombieMitigation ?? []).Distinct().ToArray();
         NativeBattleWeaponMagicPowerRule[] power = contributions.SelectMany(rules => rules.MagicBasePower ?? []).DistinctBy(rule => rule.Selector).ToArray();
         NativeBattleWeaponTriggerPowerRule[] trigger = contributions.SelectMany(rules => rules.TriggerPower ?? []).DistinctBy(rule => rule.Selector).ToArray();
-        NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger);
+        NativeBattleWeaponDamageRules result = new(bypass.Length == 0 ? null : bypass, power.Length == 0 ? null : power, trigger.Length == 0 ? null : trigger)
+        {
+            PhysicalBasePower = SelectPhysical(rules => rules.PhysicalBasePower),
+            PhysicalTriggerPower = SelectPhysical(rules => rules.PhysicalTriggerPower)
+        };
         result.Validate();
         return result;
+
+        NativeBattleWeaponPhysicalPowerRule[]? SelectPhysical(Func<NativeBattleWeaponDamageRules, NativeBattleWeaponPhysicalPowerRule[]?> select)
+        {
+            NativeBattleWeaponPhysicalPowerRule[] rules = contributions.SelectMany(item => select(item) ?? []).DistinctBy(rule => rule.Selector).ToArray();
+            return rules.Length == 0 ? null : rules;
+        }
     }
 
     public void Validate()
     {
         if (IgnorePhysicalZombieMitigation is { } bypass && (bypass.Length is < 1 or > MaximumStageRules || bypass.Any(entry => entry is null || !entry.IsValid) || bypass.Distinct().Count() != bypass.Length) ||
             MagicBasePower is { } power && (power.Length is < 1 or > MaximumStageRules || power.Any(entry => entry is null || !entry.IsValid) || power.DistinctBy(entry => entry.Selector).Count() != power.Length) ||
-            TriggerPower is { } trigger && (trigger.Length is < 1 or > MaximumStageRules || trigger.Any(entry => entry is null || !entry.IsValid) || trigger.DistinctBy(entry => entry.Selector).Count() != trigger.Length))
+            TriggerPower is { } trigger && (trigger.Length is < 1 or > MaximumStageRules || trigger.Any(entry => entry is null || !entry.IsValid) || trigger.DistinctBy(entry => entry.Selector).Count() != trigger.Length) ||
+            InvalidPhysical(PhysicalBasePower, trigger: false) || InvalidPhysical(PhysicalTriggerPower, trigger: true))
         {
             throw new InvalidDataException("Weapon damage rules require valid nonduplicate equipment selectors and bounded formula operands.");
         }
+    }
+
+    private static bool InvalidPhysical(NativeBattleWeaponPhysicalPowerRule[]? entries, bool trigger)
+    {
+        return entries is not null && (entries.Length is < 1 or > MaximumStageRules || entries.Any(entry => entry is null || !entry.IsValid || trigger && (entry.ContactClass is not null || entry.Command is not (243 or 248 or 251 or 253))) || entries.DistinctBy(entry => entry.Selector).Count() != entries.Length);
     }
 }
 
@@ -61,11 +79,24 @@ public sealed record NativeBattleWeaponTriggerPowerRule([property: JsonRequired]
     internal bool Matches(BattleCombatant actor, byte command, byte power) => command == Command && power == BasePower && Equipped.Matches(actor);
 }
 
-public sealed record NativeBattleWeaponSelector([property: JsonRequired] int Character, [property: JsonRequired] int Weapon)
+public sealed record NativeBattleWeaponSelector([property: JsonRequired] int Character, [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] int? Weapon)
 {
-    internal bool IsValid => Character is >= 0 and <= 10 && Weapon is >= 0 and <= byte.MaxValue;
+    internal bool IsValid => Character is >= 0 and <= 10 && Weapon is null or >= 0 and <= byte.MaxValue;
 
-    internal bool Matches(BattleCombatant actor) => actor.IsPlayer && actor.NativePlayerStatRules?.CharacterId == Character && actor.WeaponId == Weapon;
+    internal bool Matches(BattleCombatant actor) => actor.IsPlayer && actor.NativePlayerStatRules?.CharacterId == Character && (Weapon is null || actor.WeaponId == Weapon);
+}
+
+public sealed record NativeBattleWeaponPhysicalPowerRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] int AddPower, byte? Command = null, byte? ContactClass = null, NativeEnemyType? TargetEnemyType = null, uint? RequiredTargetBattleStatus = null)
+{
+    internal bool IsValid => Equipped is { IsValid: true } && AddPower is >= 1 and <= 255 && (TargetEnemyType is null or NativeEnemyType.Demon or NativeEnemyType.Beast or NativeEnemyType.Dragon or NativeEnemyType.Mechanical or NativeEnemyType.Humanoid) && RequiredTargetBattleStatus is null or > 0;
+    internal (NativeBattleWeaponSelector Equipped, byte? Command, byte? ContactClass, NativeEnemyType? TargetEnemyType, uint? RequiredTargetBattleStatus) Selector => (Equipped, Command, ContactClass, TargetEnemyType, RequiredTargetBattleStatus);
+
+    internal bool Matches(BattleCombatant actor, BattleCombatant target, byte command, byte contactClass, uint targetStatuses)
+    {
+        return Equipped.Matches(actor) && (Command is null || Command == command) && (ContactClass is null || ContactClass == contactClass) &&
+            (TargetEnemyType is not { } targetType || (target.EnemyTypes & targetType) != 0) &&
+            (RequiredTargetBattleStatus is not uint status || (targetStatuses & status) == status);
+    }
 }
 
 public sealed record NativeBattleWeaponMagicPowerRule([property: JsonRequired] NativeBattleWeaponSelector Equipped, [property: JsonRequired] int AddPower, byte? Command = null, byte? ExceptCommand = null, byte? Element = null, bool RequiresElement = false, byte? MinimumPower = null, byte? MaximumPower = null, byte? StatusChance = null)

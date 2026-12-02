@@ -82,6 +82,52 @@ public sealed class NativeBattleScanResultsTests
         }
     }
 
+    [Theory]
+    [InlineData(0x10, "D   ")]
+    [InlineData(0x20, "E   ")]
+    [InlineData(0x28, "F   ")]
+    [InlineData(0x80, "G   ")]
+    [InlineData(0x40, "H   ")]
+    [InlineData(0xF8, "D   ")]
+    [InlineData(0xFB, "A B H ")]
+    public void SelectedEnemyTypesUseFirstStandaloneMatchAndLastSuffixMatch(byte flags, string expected)
+    {
+        ScanResultTestSource source = new() { InfoFlags = flags };
+        NativeBattleScanResultMemory result = NativeBattleScanResults.BuildB68390(NativeBattleScanResultMemory.FromColdProcess(), OriginalOwner(3), source.Services with { UseExpandedEnemyTypes = true });
+        Assert.Equal(2u, result.Count);
+        Assert.Equal(expected, source.Page(result, 1));
+    }
+
+    [Fact]
+    public void EnemyTypesReplaceOnlyTheirInnateStartupStatusesAndPreserveUntypedActorsAfterRestore()
+    {
+        BattleDefinition definition = new()
+        {
+            Combatants =
+            [
+                new() { Id = "party", Name = "Party", IsPlayer = true, NativeStatus1 = 0xE0 },
+                new() { Id = "typed", Name = "Typed enemy", NativeStatus1 = 0x20E0, Information247 = 0xE0 },
+                new() { Id = "untyped", Name = "Untyped enemy", NativeStatus1 = 0xE0 }
+            ],
+            Tuning = new() { UseExpandedEnemyTypes = true }
+        };
+        BattleSession current = new(definition, BattleAtbMode.Normal);
+        BattleSession restored = BattleSession.Restore(JsonSerializer.Deserialize<BattleSnapshot>(JsonSerializer.SerializeToUtf8Bytes(current.Capture()))!);
+        foreach (BattleSession battle in new[] { current, restored })
+        {
+            BattleCombatant typed = battle.Combatants.Single(actor => actor.Id == "typed");
+            Assert.Equal(NativeEnemyType.Beast | NativeEnemyType.Mechanical | NativeEnemyType.Humanoid, typed.EnemyTypes);
+            Assert.Equal(0x2000u, typed.NativeStatus1 & 0x20E0u);
+            Assert.All(battle.Combatants.Where(actor => actor.Id != "typed"), actor =>
+            {
+                Assert.Equal(NativeEnemyType.None, actor.EnemyTypes);
+                Assert.Equal(0xE0u, actor.NativeStatus1 & 0xE0u);
+            });
+        }
+        BattleSession original = new(definition with { Tuning = new() }, BattleAtbMode.Normal);
+        Assert.Equal(0x20E0u, original.Combatants.Single(actor => actor.Id == "typed").NativeStatus1 & 0x20E0u);
+    }
+
     [Fact]
     public void Affinity_boundaries_exclude_exact_800_and_keep_native_group_and_element_order()
     {
@@ -228,6 +274,11 @@ internal sealed class ScanResultTestSource
             0x72 => 'A',
             0x63 => 'B',
             0x24 => 'C',
+            0x59 => 'D',
+            0x58 => 'E',
+            0x5F => 'F',
+            0x7C => 'G',
+            0x7B => 'H',
             >= 0x25 and <= 0x29 => (char)('a' + id - 0x25),
             >= 0x65 and <= 0x6C => (char)('A' + id - 0x65),
             _ => throw new NotSupportedException("Missing required kernel text.")

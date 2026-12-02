@@ -7,14 +7,14 @@ namespace Memoria.FF8.Assets;
 
 public sealed partial class BattleAssets
 {
-    private readonly Dictionary<(int Model, int MaximumLevel, byte? HpLinearCoefficient), NativeBattleEnemyTemplate> enemyTemplates = [];
-    public NativeBattleEnemyTemplate ReadEnemyTemplate(int modelId, byte sceneLevel, int maximumLevel = GameplayLevelRules.DefaultMaximumLevel, byte? hpLinearCoefficient = null)
+    private readonly Dictionary<(int Model, int MaximumLevel, byte? HpLinearCoefficient, bool ReadVitZeroResistance), NativeBattleEnemyTemplate> enemyTemplates = [];
+    public NativeBattleEnemyTemplate ReadEnemyTemplate(int modelId, byte sceneLevel, int maximumLevel = GameplayLevelRules.DefaultMaximumLevel, byte? hpLinearCoefficient = null, bool readVitZeroResistance = false)
     {
         if (maximumLevel is < 1 or > GameplayLevelRules.HighestLevel)
         {
             throw new ArgumentOutOfRangeException(nameof(maximumLevel));
         }
-        if (enemyTemplates.TryGetValue((modelId, maximumLevel, hpLinearCoefficient), out NativeBattleEnemyTemplate? cached))
+        if (enemyTemplates.TryGetValue((modelId, maximumLevel, hpLinearCoefficient, readVitZeroResistance), out NativeBattleEnemyTemplate? cached))
         {
             return cached with { SceneLevel = sceneLevel };
         }
@@ -31,8 +31,8 @@ public sealed partial class BattleAssets
             int band = EnemyLevelBand(bytes, information, level);
             levels[level] = new(projection.MaximumHp, projection.Strength, projection.Vitality, projection.Magic, projection.Spirit, projection.Speed, projection.ElementDefenses.Select(value => (int)value).ToArray(), spells[band], guardianForces[band], band) { Evasion = projection.Evasion, BaseStatistics = projection.BaseStatistics.ToArray() };
         }
-        NativeBattleEnemyTemplate template = new(sceneLevel, levels) { NativeDrawTables = drawTables, Information246 = ReadEnemyNativeInformation246(modelId), Information254 = ReadEnemyNativeEntryFlags(modelId), NativeMug = ReadEnemyNativeMugData(modelId), NativeSpecial = ReadNativeEnemySpecial(modelId), NativeCombatantFlags = ReadEnemyNativeCombatantFlags(modelId), NativeStatusAllocation = ReadEnemyNativeStatusData(modelId) };
-        enemyTemplates.Add((modelId, maximumLevel, hpLinearCoefficient), template);
+        NativeBattleEnemyTemplate template = new(sceneLevel, levels) { NativeDrawTables = drawTables, Information246 = ReadEnemyNativeInformation246(modelId), Information254 = ReadEnemyNativeEntryFlags(modelId), NativeMug = ReadEnemyNativeMugData(modelId), NativeSpecial = ReadNativeEnemySpecial(modelId), NativeCombatantFlags = ReadEnemyNativeCombatantFlags(modelId), NativeStatusAllocation = DecodeEnemyNativeStatusData(bytes, readVitZeroResistance) };
+        enemyTemplates.Add((modelId, maximumLevel, hpLinearCoefficient, readVitZeroResistance), template);
         return template;
     }
 

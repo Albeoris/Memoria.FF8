@@ -284,6 +284,22 @@ internal static class CompatibilityPackages
                   {"equipped":{"character":0,"weapon":6},"command":251,"basePower":8,"resultPower":12}
                 ]}}
                 """u8.ToArray()),
+            "ce3e38f0a45b25594457bf1bb7f02678cb972155fa4360102dd1ce8cddd90cf3" => ("physical-trigger-power.json", """
+                {"schemaVersion":1,"rules":{"physicalTriggerPower":[
+                  {"equipped":{"character":0,"weapon":4},"command":253,"targetEnemyType":"Beast","addPower":12},
+                  {"equipped":{"character":0,"weapon":4},"command":243,"targetEnemyType":"Beast","addPower":12}
+                ]}}
+                """u8.ToArray()),
+            "1d6627d483c041b61f2fd362467e2a57eebee0152f03a3552b9cdfeb2ccaf691" => ("physical-base-power.json", """
+                {"schemaVersion":1,"rules":{"physicalBasePower":[
+                  {"equipped":{"character":3,"weapon":17},"contactClass":1,"targetEnemyType":"Dragon","addPower":56},
+                  {"equipped":{"character":3,"weapon":16},"contactClass":1,"targetEnemyType":"Humanoid","addPower":24},
+                  {"equipped":{"character":10,"weapon":null},"contactClass":1,"targetEnemyType":"Dragon","addPower":36},
+                  {"equipped":{"character":1,"weapon":9},"contactClass":1,"targetEnemyType":"Demon","addPower":16},
+                  {"equipped":{"character":2,"weapon":12},"contactClass":32,"requiredTargetBattleStatus":8192,"addPower":18},
+                  {"equipped":{"character":5,"weapon":26},"contactClass":1,"targetEnemyType":"Mechanical","addPower":56}
+                ]}}
+                """u8.ToArray()),
             "ab9262f2622b100ee701b1eaccacf1e2aa60cb0bd64c1fdad48536f4582dd191" => ("magic-base-power.json", """
                 {"schemaVersion":1,"rules":{"magicBasePower":[
                   {"equipped":{"character":3,"weapon":18},"exceptCommand":15,"requiresElement":true,"addPower":8},

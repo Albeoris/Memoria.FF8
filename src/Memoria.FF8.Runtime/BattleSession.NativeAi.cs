@@ -66,8 +66,11 @@ public sealed partial class BattleSession
 
     private bool BlocksNativeEnemyCounter(BattleCombatant actor)
     {
-        uint blocked = definition.StatusTimingPolicy?.EnemyCounterStatus?.BlockedBattleStatuses ?? 9;
-        return (NativeSavedStatusBits(actor) & 5) != 0 || actor.IsBerserk || (NativeBattleStatusBits(actor) & blocked) != 0 || (actor.NativeCombatantFlags & 0x4000) != 0;
+        BattleEnemyCounterStatusRule? counter = definition.StatusTimingPolicy?.EnemyCounterStatus;
+        uint battleMask = counter?.BlockedBattleStatuses ?? 9;
+        ushort savedMask = counter?.BlockedSavedStatuses ?? 0x25;
+        ushort saved = actor.ProjectBerserkForControl(NativeSavedStatusBits(actor));
+        return (saved & (savedMask | 1)) != 0 || (NativeBattleStatusBits(actor) & battleMask) != 0 || !definition.Tuning.UseExpandedEnemyTypes && (actor.NativeCombatantFlags & 0x4000) != 0;
     }
 
     private void InterpretNativeAi(BattleCombatant actor, int callback)

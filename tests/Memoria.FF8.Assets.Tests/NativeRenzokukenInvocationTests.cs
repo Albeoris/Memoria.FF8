@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Reflection;
 using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.Assets.Tests;
@@ -247,6 +248,66 @@ public sealed class NativeRenzokukenInvocationTests
         Assert.Single(battle.Events, entry => entry.Kind == "Defeated" && entry.TargetId == "enemy");
         Assert.Null(battle.Capture().NativeTimedAction);
         Assert.Equal(JsonSerializer.Serialize(battle.Capture()), JsonSerializer.Serialize(restored.Capture()));
+    }
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void StoppedTargetUsesTheAdmittedStandardVariantWithNoExtraRoll(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets game = new(directory!);
+        ImmutableArray<BattleNativeRenzokukenResource> resources = game.ReadNativeRenzokukenResources();
+        NativeBattleRandomState random = Enumerable.Range(0, 256).Select(seed => NativeBattleRandomState.Initialize((byte)seed))
+            .First(candidate =>
+            {
+                candidate.Draw(out _).Draw(out byte roll);
+                return !NativeBattleRenzokukenRules.HasFinisher(1, roll);
+            });
+        MethodInfo select = typeof(BattleSession).GetMethod("SelectNativeRenzokukenResource", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo validate = typeof(BattleSession).GetMethod("MatchesRenzokukenSelection", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        foreach ((ushort unique, ushort standard) in new (ushort, ushort)[] { (159, 160), (343, 141), (161, 259), (341, 332) })
+        {
+            BattleSession Create(bool stop, bool enabled)
+            {
+                return new(new BattleDefinition
+                {
+                    InitialRandom = random,
+                    NativeRenzokukenResources = resources,
+                    Tuning = new() { UseRegularRenzokukenAgainstStoppedTargets = enabled },
+                    Combatants =
+                    [
+                        new() { Id = "party", Name = "Attacker", IsPlayer = true },
+                        new() { Id = "target", Name = "Target", NativeStatus1 = stop ? 8u : 0u, NativeRenzokukenMagicIds = [unique, unique, unique, unique, unique, unique, unique] }
+                    ]
+                }, BattleAtbMode.Normal);
+            }
+
+            (ushort Magic, byte? Finisher, ushort? Sample) Consume(BattleSession battle)
+            {
+                return ((ushort, byte?, ushort?))select.Invoke(battle, [battle.Combatants[0], battle.Combatants[1], (byte)1])!;
+            }
+
+            BattleSession stopped = Create(stop: true, enabled: true);
+            BattleSession moving = Create(stop: false, enabled: true);
+            BattleSession stock = Create(stop: true, enabled: false);
+            var (magic, finisher, sample) = Consume(stopped);
+            Assert.Equal(standard, magic);
+            Assert.Null(finisher);
+            Assert.Equal(unique, sample);
+            Assert.Equal((unique, null, null), Consume(moving));
+            Assert.Equal((unique, null, null), Consume(stock));
+            Assert.Equal(JsonSerializer.Serialize(stock.Capture().Random), JsonSerializer.Serialize(stopped.Capture().Random));
+
+            BattleTargetRequest target = new(new BattleTargetSelection.Explicit([new BattleEnemyActorReference("target")]), BattleTargetEligibility.SavedStatus, false, BattleTargetReplacement.None);
+            BattleNativeRenzokukenState state = new(magic, target, null, new()) { OriginalTargetMagicId = sample };
+            BattleNativeRenzokukenState restored = NativeBattleStorageSnapshots.Restore(NativeBattleStorageSnapshots.Capture(state));
+            Assert.Equal(unique, JsonSerializer.SerializeToElement(restored).GetProperty(nameof(BattleNativeRenzokukenState.OriginalTargetMagicId)).GetUInt16());
+            Assert.True((bool)validate.Invoke(moving, [moving.Combatants[1], (byte)1, restored])!);
+            Assert.False((bool)validate.Invoke(stock, [stock.Combatants[1], (byte)1, restored])!);
+            Assert.False((bool)validate.Invoke(moving, [moving.Combatants[1], (byte)1, restored with { OriginalTargetMagicId = null }])!);
+        }
     }
 
     private static int FirstHit(BattleSession battle)

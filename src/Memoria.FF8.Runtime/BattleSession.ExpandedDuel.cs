@@ -25,7 +25,7 @@ public sealed partial class BattleSession
         {
             throw new NotSupportedException("Automatic Duel requires its actual4A7080 battle UI random owner.");
         }
-        if (NativeBattleDuelRules.Timer(actor.NativeLimit!, crisis) <= 0)
+        if (DuelInitialTimer(actor, crisis) <= 0)
         {
             throw new InvalidDataException("Native Duel timer cannot be zero.");
         }

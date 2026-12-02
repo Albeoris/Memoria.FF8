@@ -59,12 +59,19 @@ public sealed partial class BattleSession
         {
             return;
         }
-        int[] choices = missing <= 1000 ? [1] : [3, 1, 2, 4, 5, 9];
-        int item = choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0));
+        int item = SelectNativeAutoPotionItem(missing);
         if (item != 0)
         {
             QueueNativePlayerReaction(actor, BattleNativePlayerReaction.AutoPotion, 4, checked((ushort)item), SelectBattleTarget(actor));
         }
+    }
+
+    private int SelectNativeAutoPotionItem(int missing)
+    {
+        IReadOnlyList<int> choices = missing <= 1000 ? [1]
+            : definition.StatusTimingPolicy?.AutoPotionHighMissingHpItems is { IsDefaultOrEmpty: false } configured ? configured
+            : [3, 1, 2, 4, 5, 9];
+        return choices.FirstOrDefault(id => nativeItems.Any(stock => stock.ItemId == id && stock.Count != 0));
     }
 
     private void QueueNativePlayerReaction(BattleCombatant actor, BattleNativePlayerReaction reaction, byte command, ushort id, BattleTargetRequest request)

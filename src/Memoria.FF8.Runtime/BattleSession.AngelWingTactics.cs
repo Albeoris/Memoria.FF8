@@ -368,8 +368,9 @@ public sealed partial class BattleSession
         }
         int bit = (int)status;
         int resistanceIndex = bit < 16 ? bit : bit - 8;
-        return (native.StatusAttack == 255 || target.NativeStatusResistances.Count == 40) &&
-            NativeStatusChanceSucceeds(target, resistanceIndex, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.StatusAttack, null);
+        byte chance = ResolveWeaponMagicPower(actor, native).StatusChance;
+        return (chance == 255 || target.NativeStatusResistances.Count == 40) &&
+            NativeStatusChanceSucceeds(target, resistanceIndex, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), chance, null);
     }
 
     private static AngelWingElement AngelWingElementMask(AngelWingPolicy policy) => policy.Elements.Aggregate((AngelWingElement)0, (mask, element) => mask | element);

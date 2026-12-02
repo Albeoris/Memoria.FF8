@@ -35,6 +35,11 @@ public sealed partial class BattleSession
             return new(null, null, null, true);
         }
         BattleNativeEnemySpecial data = target.NativeSpecial ?? throw new NotSupportedException("Card and Devour require their target's original DAT special-action records.");
+        uint? immunity = attackType == 17 ? definition.StatusTimingPolicy?.CardImmunityMask : definition.StatusTimingPolicy?.DevourImmunityMask;
+        if (!target.IsPlayer && immunity is uint mask && (NativeBattleStatusBits(target) & mask) != 0)
+        {
+            return new(null, null, null, true);
+        }
         if (attackType == 17)
         {
             NativeCardInventory inventory = nativeCards ?? throw new NotSupportedException("Card requires its current saved card inventory, including acquisition bits and capacity.");

@@ -20,12 +20,18 @@ public sealed record GameplayTuning : IJsonOnDeserialized
     public bool UseStandardScan { get; init; }
     public bool RevealScanAffinities { get; init; }
     public bool UseExpandedEnemyTypes { get; init; }
+    public bool UseRegularRenzokukenAgainstStoppedTargets { get; init; }
+    public int? SharedExperienceScaleLimit { get; init; }
     public uint ExperienceBoostPassiveMask { get; init; }
     public uint ExperienceBlockPassiveMask { get; init; }
     public bool UseSavedExperienceSetting { get; init; }
     public int? MugRateGuardianForce { get; init; }
     public int MugRateGuardianForceMultiplier { get; init; } = 2;
     public int? GuaranteedMugCharacter { get; init; }
+    public int? DuelTimerWeapon { get; init; }
+    public int DuelTimerRawBonus { get; init; }
+    public ushort DuelManualLearnedMask { get; init; }
+    public NativeSlotsPolicy? Slots { get; init; }
 
     [JsonInclude, JsonExtensionData]
     internal Dictionary<string, JsonElement>? UnrecognizedProperties { get; private set; }
@@ -52,7 +58,7 @@ public sealed record GameplayTuning : IJsonOnDeserialized
 
     public bool Equals(GameplayTuning? other)
     {
-        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter;
+        return other is not null && DrawBonus == other.DrawBonus && ApMultiplier == other.ApMultiplier && ExperienceMultiplier == other.ExperienceMultiplier && GuardianExperienceMultiplier == other.GuardianExperienceMultiplier && UnlimitedMagic == other.UnlimitedMagic && LevelBasedStatBonuses == other.LevelBasedStatBonuses && MaximumDamage == other.MaximumDamage && RareItem == other.RareItem && UnrestrictedScanRotation == other.UnrestrictedScanRotation && UseStandardScan == other.UseStandardScan && RevealScanAffinities == other.RevealScanAffinities && UseExpandedEnemyTypes == other.UseExpandedEnemyTypes && UseRegularRenzokukenAgainstStoppedTargets == other.UseRegularRenzokukenAgainstStoppedTargets && SharedExperienceScaleLimit == other.SharedExperienceScaleLimit && ExperienceBoostPassiveMask == other.ExperienceBoostPassiveMask && ExperienceBlockPassiveMask == other.ExperienceBlockPassiveMask && UseSavedExperienceSetting == other.UseSavedExperienceSetting && MugRateGuardianForce == other.MugRateGuardianForce && MugRateGuardianForceMultiplier == other.MugRateGuardianForceMultiplier && GuaranteedMugCharacter == other.GuaranteedMugCharacter && DuelTimerWeapon == other.DuelTimerWeapon && DuelTimerRawBonus == other.DuelTimerRawBonus && DuelManualLearnedMask == other.DuelManualLearnedMask && Slots == other.Slots;
     }
 
     public override int GetHashCode()
@@ -70,12 +76,18 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         hash.Add(UseStandardScan);
         hash.Add(RevealScanAffinities);
         hash.Add(UseExpandedEnemyTypes);
+        hash.Add(UseRegularRenzokukenAgainstStoppedTargets);
+        hash.Add(SharedExperienceScaleLimit);
         hash.Add(ExperienceBoostPassiveMask);
         hash.Add(ExperienceBlockPassiveMask);
         hash.Add(UseSavedExperienceSetting);
         hash.Add(MugRateGuardianForce);
         hash.Add(MugRateGuardianForceMultiplier);
         hash.Add(GuaranteedMugCharacter);
+        hash.Add(DuelTimerWeapon);
+        hash.Add(DuelTimerRawBonus);
+        hash.Add(DuelManualLearnedMask);
+        hash.Add(Slots);
         return hash.ToHashCode();
     }
 
@@ -85,6 +97,10 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         {
             throw new InvalidDataException("Gameplay rule values exceed their supported ranges.");
         }
+        if (SharedExperienceScaleLimit is < 1 or > 60000)
+        {
+            throw new InvalidDataException("A shared experience scale limit ranges from 1 to 60000.");
+        }
         if (!ValidPassiveMask(ExperienceBoostPassiveMask) || !ValidPassiveMask(ExperienceBlockPassiveMask) || (ExperienceBoostPassiveMask & ExperienceBlockPassiveMask) != 0)
         {
             throw new InvalidDataException("Character experience requires distinct native passive flags.");
@@ -93,7 +109,12 @@ public sealed record GameplayTuning : IJsonOnDeserialized
         {
             throw new InvalidDataException("Mug modifiers require a Guardian Force ID, a bounded multiplier and a supported character ID when specified.");
         }
+        if (DuelTimerWeapon is < 0 or > byte.MaxValue || DuelTimerRawBonus is < 0 or > 63 || (DuelManualLearnedMask & ~0x3FF) != 0)
+        {
+            throw new InvalidDataException("Duel rules require a weapon ID, a bounded timer bonus and supported technique flags.");
+        }
         RareItem.Validate();
+        Slots?.Validate();
     }
 
     private static bool ValidPassiveMask(uint mask)

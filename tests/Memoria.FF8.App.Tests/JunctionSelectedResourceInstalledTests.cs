@@ -14,7 +14,7 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper output)
 {
-    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty);
+    private sealed record ArchiveFixture(string Archive, int SelectedCount, int FieldMetadataCount, int UnmatchedFieldCount, string[] InvalidData, string[] InvalidFields, string[] ArchiveOnlyFields, string[] BattleTextureFallbacks, Dictionary<string, int> FieldModelFallbacks, GameplayFixture? Gameplay, CompatibilityFixture? Companion, bool ReplayStoryBattle, bool CheckAuthoredWeaponComposition, string? FireCavernEntrance, bool CheckCardRefinement, int? WorldTerrainUvSegment, string? DormitoryBeforeParty, string? FireCavernAfterTimer);
     private sealed record CompatibilityFixture(string Mods, string Catalog, string[] RequiredFeatures, ActionFormulaFixture? ActionFormula, int? PrimaryDamageLimit, NativeBattleDamageStages? DamageStages);
     private sealed record ActionFormulaFixture(byte Command, ushort Id, byte AttackType, BattleActionFormula Formula);
     private sealed record GameplayFixture(WorldEncounterFixture Area, int ChangedFormation, int[] EnemyCounts, int WorldMessage, string WorldMessageHex, WorldDepartureFixture? WorldDeparture, Dictionary<int, Dictionary<int, int[]>>? BattleCorpus, Dictionary<int, string>? StoryBattleSources, Dictionary<int, string>? EntryOnlyReasons);
@@ -183,7 +183,8 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
             }
             if (fixture.FireCavernEntrance is not null)
             {
-                AssertSelectedFireCavernEntrance(assets, baseGame, Path.GetFullPath(fixture.FireCavernEntrance, fixtureDirectory));
+                string? afterTimer = fixture.FireCavernAfterTimer is null ? null : Path.GetFullPath(fixture.FireCavernAfterTimer, fixtureDirectory);
+                AssertSelectedFireCavernEntrance(assets, baseGame, Path.GetFullPath(fixture.FireCavernEntrance, fixtureDirectory), afterTimer);
             }
             if (fixture.DormitoryBeforeParty is not null)
             {
@@ -498,7 +499,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(departing.State.World), JsonSerializer.SerializeToElement(resumed.State.World)));
     }
 
-    private void AssertSelectedFireCavernEntrance(GameAssets assets, GameAssets original, string source)
+    private void AssertSelectedFireCavernEntrance(GameAssets assets, GameAssets original, string source, string? afterTimer)
     {
         const int beforeGuards = 136;
         const int timerChoice = 129;
@@ -511,24 +512,34 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         Assert.Equal(checkpoint.EventState.Value.GetProperty("Frame").GetInt64(), active.Events.Frame);
         IfritCausalRecreationTests.WalkGateway(active, session, timerChoice);
         Assert.Equal(timerChoice, session.State.FieldId);
-        IfritCausalRecreationTests.WalkRoutedToInteraction(active, session, 9);
-        Assert.True(active.Apply(new(PlayerActionKind.Interact, 9)).Accepted);
+        IfritCausalRecreationTests.WalkDirectToInteraction(active, session, 10);
+        Assert.True(active.Apply(new(PlayerActionKind.Interact, 10)).Accepted);
         for (int callback = 0; callback < 600 && active.Events.ExamTimer?.TimerMemoryActivated != true; callback++)
         {
-            DialogueState? dialogue = active.Events.CurrentDialogue;
-            if (dialogue is not { CanConfirm: true } || !active.Events.CanReceiveDialogueInput(dialogue))
+            if (active.Events.CurrentDialogue is { MessageId: 4 or 9, ObjectId: 11, ScriptId: 66 } dialogue)
             {
-                active.AdvanceAutoPlayInputFrame();
-                continue;
+                SelectWhenReady(active, dialogue, 0);
             }
-            PlayerAction action = dialogue.FirstChoice is int first ? new(PlayerActionKind.Choose, first) : new(PlayerActionKind.Confirm);
-            Assert.True(active.Apply(action).Accepted);
+            else
+            {
+                AdvanceStoryPrompt(active);
+            }
         }
         Assert.Equal(assets.ReadFieldProgramHash(timerChoice), active.Events.Capture().GetProperty("ProgramHash").GetString());
-        Assert.Contains(active.Events.DialogueOutcomes, receipt => receipt is { FieldId: timerChoice, ObjectId: 11, ScriptId: 66, MessageId: 9, Choice: 0 });
+        Assert.True(active.Events.DialogueOutcomes.Any(receipt => receipt is { FieldId: timerChoice, ObjectId: 11, ScriptId: 66, MessageId: 9, Choice: 0 }),
+            $"The shortest choice did not complete at {active.NextTrigger}. Current dialogue: {active.Events.CurrentDialogue}. Choices: {string.Join(", ", active.Events.DialogueOutcomes.Where(receipt => receipt.FieldId == timerChoice).Select(receipt => $"{receipt.MessageId}/{receipt.Choice}"))}.");
         Assert.Equal(1, session.State.Variables.GetValueOrDefault(554));
         Assert.InRange(active.Events.ExamTimer!.RequireRemaining(), 598, 600);
         output.WriteLine($"Selected Fire Cavern shortest timer armed at field {timerChoice}, frame {active.Events.Frame}, with {active.Events.ExamTimer.RequireRemaining()} seconds and reward eligibility byte {session.State.Variables[554]}.");
+        if (afterTimer is not null)
+        {
+            Assert.NotEqual(Path.GetFullPath(source), afterTimer);
+            session.Save(afterTimer, compact: true);
+            GameState restored = GameSession.Load(afterTimer);
+            Assert.Equal(session.State.Variables[554], restored.Variables[554]);
+            Assert.Equal(active.Events.ExamTimer.RequireRemaining(), restored.ExamTimer!.RequireRemaining());
+            Assert.Equal(active.Events.Frame, restored.EventState!.Value.GetProperty("Frame").GetInt64());
+        }
     }
 
     private void AssertSelectedGardenPartyReward(GameAssets assets, string source, string temporary)
@@ -550,7 +561,7 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         HashSet<int> fields = [dorm];
         HashSet<int> partyMessages = [];
         bool spokeToSelphie = false;
-        for (int step = 0; step < 500 && controller.Error is null && ItemStock(commonReward) == commonBefore; step++)
+        for (int step = 0; step < 650 && controller.Error is null && (session.State.Variables[agreement] & 1) == 0; step++)
         {
             DialogueState? dialogue = active.Events.CurrentDialogue;
             if (session.State.FieldId == party && dialogue is not null)
@@ -563,9 +574,9 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
                 Assert.True(active.Apply(new(PlayerActionKind.Interact, 2)).Accepted);
                 spokeToSelphie = true;
             }
-            else if (session.State.FieldId == party && dialogue is { MessageId: 15, FirstChoice: 0 } && dialogue.CanConfirm && active.Events.CanReceiveDialogueInput(dialogue))
+            else if (session.State.FieldId == party && dialogue is { MessageId: 15, FirstChoice: not null })
             {
-                Assert.True(active.Apply(new(PlayerActionKind.Choose, 0)).Accepted);
+                SelectWhenReady(active, dialogue, 0);
             }
             else
             {
@@ -577,12 +588,40 @@ public sealed class JunctionSelectedResourceInstalledTests(ITestOutputHelper out
         Assert.Contains(243, fields);
         Assert.Equal(party, session.State.FieldId);
         Assert.Equal(assets.ReadFieldProgramHash(party), active.Events.Capture().GetProperty("ProgramHash").GetString());
-        Assert.True((session.State.Variables[agreement] & 1) != 0, $"Festival agreement did not occur at {active.NextTrigger}. Observed party messages: {string.Join(", ", partyMessages)}.");
-        Assert.Equal(commonBefore + 1, ItemStock(commonReward));
+        Assert.True((session.State.Variables[agreement] & 1) != 0, $"Festival agreement did not occur at {active.NextTrigger}. Current dialogue: {active.Events.CurrentDialogue}. Observed party messages: {string.Join(", ", partyMessages)}.");
+        for (int callback = 0; callback < 360 && ItemStock(commonReward) == commonBefore; callback++)
+        {
+            AdvanceStoryPrompt(active);
+        }
+        Assert.True(ItemStock(commonReward) == commonBefore + 1, $"The Festival item was not granted at {active.NextTrigger}.");
         Assert.Equal(earlyBefore, ItemStock(earlyReward));
         output.WriteLine($"Selected SeeD party's late-join branch granted item {commonReward} once at field {party}, frame {active.Events.Frame}.");
 
         int ItemStock(int item) => session.Economy!.Items.SingleOrDefault(stock => stock.ItemId == item)?.Count ?? 0;
+    }
+
+    private static void SelectWhenReady(GameWorld active, DialogueState dialogue, int selection)
+    {
+        if (dialogue.CanConfirm && active.Events.CanReceiveDialogueInput(dialogue))
+        {
+            Assert.True(active.Apply(new(PlayerActionKind.Choose, selection)).Accepted);
+        }
+        else
+        {
+            active.AdvanceAutoPlayInputFrame();
+        }
+    }
+
+    private static void AdvanceStoryPrompt(GameWorld active)
+    {
+        if (active.Events.CurrentDialogue is { FirstChoice: null, CanConfirm: true } dialogue && active.Events.CanReceiveDialogueInput(dialogue))
+        {
+            Assert.True(active.Apply(new(PlayerActionKind.Confirm)).Accepted);
+        }
+        else
+        {
+            active.AdvanceAutoPlayInputFrame();
+        }
     }
 
     private static void AssertWholeTextureFallback(byte[] selected, byte[] published, byte[] installed)

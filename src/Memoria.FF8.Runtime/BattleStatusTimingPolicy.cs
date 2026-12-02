@@ -159,13 +159,14 @@ public sealed record BattlePoisonMitigationRule([property: JsonRequired] int Div
     }
 }
 
-public sealed record BattleEnemyCounterStatusRule([property: JsonRequired] uint BlockedBattleStatuses)
+public sealed record BattleEnemyCounterStatusRule(uint? BlockedBattleStatuses = null, ushort? BlockedSavedStatuses = null)
 {
     public void Validate()
     {
-        if ((BlockedBattleStatuses & ~0x10009u) != 0)
+        if (BlockedBattleStatuses is null && BlockedSavedStatuses is null || (BlockedBattleStatuses.GetValueOrDefault() & ~0x10009u) != 0
+            || (BlockedSavedStatuses.GetValueOrDefault() & ~0x27) != 0)
         {
-            throw new InvalidDataException("Enemy counter rules can select Sleep, Stop and Eject as blocking statuses.");
+            throw new InvalidDataException("Enemy counter rules require supported saved or battle status gates.");
         }
     }
 }
@@ -184,6 +185,31 @@ public sealed record BattleEnemyFormationHpRule([property: JsonRequired] byte Or
     internal byte SelectCoefficient(int encounter)
     {
         return encounter == SpecialEncounter ? SpecialCoefficient : OtherCoefficient;
+    }
+}
+
+public sealed record BattleGuardianStatusChanceRule([property: JsonRequired] int GuardianForce, [property: JsonRequired] byte MinimumChance,
+    [property: JsonRequired] byte MaximumChance, [property: JsonRequired] byte AddChance)
+{
+    public void Validate()
+    {
+        if (GuardianForce is < 0 or > 15 || MinimumChance > MaximumChance || AddChance == 0 || MaximumChance + AddChance > 255)
+        {
+            throw new InvalidDataException("A Guardian Force status chance rule requires a bounded chance range and addition.");
+        }
+    }
+
+    internal byte Apply(BattleNativeAction action)
+    {
+        uint excluded = action.KernelSection switch
+        {
+            4 when action.Command is 1 or 12 or 243 or 248 or 251 or 253 => 0x8000,
+            1 or 19 or 21 => 0x8000,
+            7 => 0x80,
+            _ => 0
+        };
+        return excluded != 0 && (action.Statuses1 & excluded) == 0 && action.StatusAttack >= MinimumChance && action.StatusAttack <= MaximumChance
+            ? checked((byte)(action.StatusAttack + AddChance)) : action.StatusAttack;
     }
 }
 
@@ -284,7 +310,7 @@ public sealed record BattleInitialAtbRule([property: JsonRequired] int GuardianF
 public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null, BattleAutoRegenRule? AutoRegen = null, bool PreserveCurseWhenIncapacitated = false,
     BattleAtbTimingRule? Atb = null, BattleStatusDurationRule? StatusDuration = null, BattleSummonTimingRule? Summon = null, BattleWaitTimingRule? Wait = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleAutoStatusRule> AutoStatuses = default, BattleInitialAtbRule? InitialAtb = null,
-    BattleAutoBerserkRule? AutoBerserk = null, bool InclusiveLowHitPointThreshold = false, bool HideCurseInJunctionDefense = false, BattleDoubleStatusRule? DoubleStatus = null, BattleStatusProtectionRule? StatusProtection = null, uint SuppressedLevelUpBonusFlags = 0, BattleRegenAmountRule? RegenAmount = null, BattlePoisonMitigationRule? PoisonMitigation = null, BattleEnemyCounterStatusRule? EnemyCounterStatus = null, int? ReturnDamageDivisor = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleEnemyFormationHpRule> EnemyFormationHp = default)
+    BattleAutoBerserkRule? AutoBerserk = null, bool InclusiveLowHitPointThreshold = false, bool HideCurseInJunctionDefense = false, BattleDoubleStatusRule? DoubleStatus = null, BattleStatusProtectionRule? StatusProtection = null, uint SuppressedLevelUpBonusFlags = 0, BattleRegenAmountRule? RegenAmount = null, BattlePoisonMitigationRule? PoisonMitigation = null, BattleEnemyCounterStatusRule? EnemyCounterStatus = null, int? ReturnDamageDivisor = null, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<BattleEnemyFormationHpRule> EnemyFormationHp = default, bool AllowMagicalAuraAndCurseTogether = false, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] ImmutableArray<int> AutoPotionHighMissingHpItems = default, bool ReadEnemyVitZeroResistance = false, uint? CardImmunityMask = null, uint? DevourImmunityMask = null, ushort ClearBattleExitSavedStatuses = 0, BattleGuardianStatusChanceRule? GuardianStatusChance = null)
 {
     public byte? SelectEnemyFormationHpCoefficient(int encounter, int originalFirstModel)
     {
@@ -297,7 +323,7 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
 
     public void Validate()
     {
-        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty && InitialAtb is null && AutoBerserk is null && !InclusiveLowHitPointThreshold && !HideCurseInJunctionDefense && DoubleStatus is null && StatusProtection is null && SuppressedLevelUpBonusFlags == 0 && RegenAmount is null && PoisonMitigation is null && EnemyCounterStatus is null && ReturnDamageDivisor is null && EnemyFormationHp.IsDefaultOrEmpty)
+        if (Fatigue is null && AutoRegen is null && !PreserveCurseWhenIncapacitated && Atb is null && StatusDuration is null && Summon is null && Wait is null && AutoStatuses.IsDefaultOrEmpty && InitialAtb is null && AutoBerserk is null && !InclusiveLowHitPointThreshold && !HideCurseInJunctionDefense && DoubleStatus is null && StatusProtection is null && SuppressedLevelUpBonusFlags == 0 && RegenAmount is null && PoisonMitigation is null && EnemyCounterStatus is null && ReturnDamageDivisor is null && EnemyFormationHp.IsDefaultOrEmpty && !AllowMagicalAuraAndCurseTogether && AutoPotionHighMissingHpItems.IsDefaultOrEmpty && !ReadEnemyVitZeroResistance && CardImmunityMask is null && DevourImmunityMask is null && ClearBattleExitSavedStatuses == 0 && GuardianStatusChance is null)
         {
             throw new InvalidDataException("A battle status timing policy requires at least one rule.");
         }
@@ -313,6 +339,16 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
         RegenAmount?.Validate();
         PoisonMitigation?.Validate();
         EnemyCounterStatus?.Validate();
+        GuardianStatusChance?.Validate();
+        if ((ClearBattleExitSavedStatuses & ~0x1C80) != 0)
+        {
+            throw new InvalidDataException("Battle exit status cleanup requires supported temporary marker bits.");
+        }
+        if (CardImmunityMask is uint cardMask && !System.Numerics.BitOperations.IsPow2(cardMask)
+            || DevourImmunityMask is uint devourMask && !System.Numerics.BitOperations.IsPow2(devourMask))
+        {
+            throw new InvalidDataException("Card and Devour immunity rules require a single battle status bit each.");
+        }
         if (ReturnDamageDivisor is < 1 or > 16)
         {
             throw new InvalidDataException("Return Damage requires a supported retained damage divisor.");
@@ -320,6 +356,11 @@ public sealed record BattleStatusTimingPolicy(BattleFatigueRule? Fatigue = null,
         if ((SuppressedLevelUpBonusFlags & ~BattleNativeCharacterGrowth.LevelUpAbilityBonusFlags) != 0)
         {
             throw new InvalidDataException("Level-up bonus suppression requires supported character ability flags.");
+        }
+        if (!AutoPotionHighMissingHpItems.IsDefaultOrEmpty && (AutoPotionHighMissingHpItems.Length > 6
+            || AutoPotionHighMissingHpItems.Any(item => item is not (1 or 2 or 3 or 4 or 5 or 9)) || AutoPotionHighMissingHpItems.Distinct().Count() != AutoPotionHighMissingHpItems.Length))
+        {
+            throw new InvalidDataException("Auto-Potion requires distinct supported recovery item IDs.");
         }
         if (!EnemyFormationHp.IsDefaultOrEmpty)
         {

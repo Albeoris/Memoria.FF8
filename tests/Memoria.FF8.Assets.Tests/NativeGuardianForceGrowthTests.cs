@@ -117,4 +117,37 @@ public sealed class NativeGuardianForceGrowthTests
         Assert.Equal(Award(0).GuardianForces[0], off.GuardianForces[0]);
     }
 
+
+    [Theory]
+    [InlineData("MEMORIA_FF8_GAME_DIR")]
+    [InlineData("MEMORIA_FF8_REMASTERED_GAME_DIR")]
+    public void SharedExperienceClampsTheScaleBeforeHpFractionAndUsesTheSignedFallback(string installationVariable)
+    {
+        string? directory = Environment.GetEnvironmentVariable(installationVariable);
+        Assert.SkipUnless(Directory.Exists(directory), "Configure the corresponding installed game.");
+        using GameAssets assets = new(directory!);
+        NativeCharacterVitals vitals = assets.ReadNewGameCharacterVitals();
+        int partyLevel = vitals.CharacterLevel(vitals.Records[0]);
+        Assert.InRange(partyLevel, 6, 12);
+        GameplayTuning tuning = new() { SharedExperienceScaleLimit = 25000 };
+        Dictionary<int, BattleEnemyRewardDefinition> rewards = new()
+        {
+            [0] = new(0, 10000, 20, 30, 255, false, 0, Enumerable.Repeat(new BattleStock(0, 0), 12).ToImmutableArray())
+        };
+        BattleEnemyDefeat[] defeated = [new(0, 100, BattleDefeatCredit.Unattributed, null, null, false, -1) { NativeCommand = 1 }];
+        Assert.Equal(25000, NativeBattleRewardDistribution.Experience(defeated, vitals, rewards, false, tuning: tuning).Characters[0]);
+
+        int Sample(int level, int maximum, int current, GameplayTuning? rules)
+        {
+            BattleEnemyRemainingExperience[] escaped = [new(0, level, maximum, current, null)];
+            return NativeBattleRewardDistribution.Experience([], vitals, rewards, false, escaped, rules).Characters[0];
+        }
+
+        Assert.Equal(21474, Sample(100, 100000, 10000, tuning));
+        Assert.Equal(12500, Sample(100, 100000, 50000, tuning));
+        Assert.Equal(21474, Sample(1, 100001, 50000, tuning));
+        Assert.Equal(1, Sample(1, 100001, 50000, null));
+        Assert.Equal(25000, Sample(100, 100000, 0, tuning));
+    }
+
 }

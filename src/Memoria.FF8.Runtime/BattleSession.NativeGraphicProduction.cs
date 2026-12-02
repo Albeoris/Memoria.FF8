@@ -40,7 +40,7 @@ public sealed partial class BattleSession
 
     private NativeBattleContactPacket PrepareNativeEntranceContact(BattleCombatant target, BattleModelOwner targetOwner, byte sequence)
     {
-        target.NativeCombatantFlags &= ~0x4000u;
+        SetNativeReflectionReactionHold(target, held: false);
         StoreNativeHealing(target, 1);
         StoreNativeAttackClass(target, 3);
         RefreshNativePresentationStatus(target);
@@ -61,7 +61,7 @@ public sealed partial class BattleSession
         {
             return false;
         }
-        recipient.NativeCombatantFlags &= ~0x4000u;
+        SetNativeReflectionReactionHold(recipient, held: false);
         MarkNativeContactFlags(1, 0);
         FinalizeNativeContactPresentation();
         ApplyDamage(actor, recipient, 0, "Native graphical effect", publishDamage: false);

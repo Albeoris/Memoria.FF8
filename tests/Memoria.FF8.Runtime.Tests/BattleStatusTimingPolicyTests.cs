@@ -225,6 +225,68 @@ public sealed class BattleStatusTimingPolicyTests
     }
 
     [Theory]
+    [InlineData(false, 2, 0x300u, 0x100u)]
+    [InlineData(true, 2, 0x300u, 0x300u)]
+    [InlineData(true, 1, 0x300u, 0x100u)]
+    public void MagicalAuraKeepsCurseOnlyUnderTheSelectedRule(bool enabled, int type, uint combined, uint expected)
+    {
+        BattleNativeAction action = new(2, 1, 1, 1)
+        {
+            Name = "Aura", MagicId = 0, AttackType = (byte)type, Power = 0, HitCount = 1, TargetFlags = 0x54, AttackFlags = 1, DamagePresentation = 0,
+            Element = 0, ElementPercent = null, StatusAttack = 255, Statuses0 = 0, Statuses1 = 0x100, Hit = 255, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(AllowMagicalAuraAndCurseTogether: true) : null,
+            NativeStatusRules = new(1, [.. new byte[14]]),
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true },
+                new() { Id = "enemy", Name = "Enemy", NativeStatus1 = 0x200 }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        BattleCombatant recipient = session.Combatants[1];
+        DetachedExpandedAiFixture.InvokeBattle(session, "ApplyNativeActionStatuses", caster, recipient, action, false);
+        Assert.Equal(expected, recipient.NativeStatus1 & combined);
+    }
+
+    [Theory]
+    [InlineData(false, 1001, 2, 2)]
+    [InlineData(true, 1001, 2, 0)]
+    [InlineData(true, 1001, 3, 3)]
+    [InlineData(true, 1000, 3, 0)]
+    [InlineData(true, 1000, 1, 1)]
+    public void AutoPotionUsesTheSelectedHighDeficitPriority(bool enabled, int missing, int available, int expected)
+    {
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(AutoPotionHighMissingHpItems: [3, 1]) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Items = [new(available, 1)],
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        Assert.Equal(expected, Assert.IsType<int>(DetachedExpandedAiFixture.InvokeBattle(session, "SelectNativeAutoPotionItem", missing)));
+        Assert.Equal(1, Assert.Single(session.Items).Count);
+    }
+
+    [Theory]
+    [InlineData(false, (ushort)2, false)]
+    [InlineData(false, (ushort)4, true)]
+    [InlineData(true, (ushort)1, true)]
+    [InlineData(true, (ushort)2, true)]
+    [InlineData(true, (ushort)4, false)]
+    [InlineData(true, (ushort)0x20, false)]
+    public void EnemyCounterSavedStatusSwitchRetainsTheDispatchKoGateAndBlocksPoison(bool enabled, ushort saved, bool blocked)
+    {
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(EnemyCounterStatus: new(BlockedSavedStatuses: 2)) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy", NativeStatus0 = saved }]
+        }, BattleAtbMode.Normal);
+        Assert.Equal(blocked, Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(session, "BlocksNativeEnemyCounter", session.Combatants[1])));
+    }
+
+    [Theory]
     [InlineData(true, 1u, 0, 0u, false)]
     [InlineData(true, 8u, 0, 0u, false)]
     [InlineData(true, 0x10000u, 0, 0u, true)]
@@ -277,6 +339,83 @@ public sealed class BattleStatusTimingPolicyTests
         BattleActionPresentation command = new(recipient.Id, recipient.Id, BattleActionPhase.Recovery, BattleTargetRequest.None, BattleAbility.EnemyAbility, id) { NativeQueuedCommand = 0, NativeAction = native };
         BattleActionDefinition action = new(command.Ability, id, native.Name!, BattleActionEffect.Native, 0, true) { NativeAction = native };
         _ = DetachedExpandedAiFixture.InvokeBattle(session, "ResolveInstalledNativeHitWithContact", recipient, recipient, command, action, native, null, false, null);
+    }
+
+    [Theory]
+    [InlineData(true, (ushort)2)]
+    [InlineData(false, (ushort)0x1C82)]
+    public void BattleExitClearsOnlySelectedTemporarySavedFlagsWithoutAlteringBattleSnapshot(bool enabled, ushort persistent)
+    {
+        const ushort raw = 0x1CA2;
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = enabled ? new(ClearBattleExitSavedStatuses: 0x1C80) : null,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, NativeStatus0 = raw }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant caster = session.Combatants[0];
+        Assert.Equal(raw, caster.NativeStatus0);
+        Assert.Equal(persistent, caster.PersistentStatus);
+        BattleCombatant restored = DetachedExpandedAiFixture.Restore(session.Capture()).Combatants[0];
+        Assert.Equal(raw, restored.NativeStatus0);
+        Assert.Equal(persistent, restored.PersistentStatus);
+    }
+
+    [Theory]
+    [InlineData(true, 4, (byte)1, (byte)101, 0u, (byte)116)]
+    [InlineData(true, 1, (byte)2, (byte)238, 0u, (byte)253)]
+    [InlineData(true, 19, (byte)15, (byte)150, 0x8000u, (byte)150)]
+    [InlineData(true, 21, (byte)237, (byte)110, 0u, (byte)125)]
+    [InlineData(true, 7, (byte)4, (byte)130, 0x80u, (byte)130)]
+    [InlineData(true, 7, (byte)4, (byte)130, 0x8000u, (byte)145)]
+    [InlineData(true, 1, (byte)2, (byte)100, 0u, (byte)100)]
+    [InlineData(true, 1, (byte)2, (byte)239, 0u, (byte)239)]
+    [InlineData(true, 3, (byte)8, (byte)120, 0u, (byte)120)]
+    [InlineData(false, 1, (byte)2, (byte)120, 0u, (byte)120)]
+    public void GuardianStatusBonusUsesTheSelectedRecordFlagsChanceAndAssignedActor(bool assigned, int section, byte command, byte chance, uint statuses, byte expected)
+    {
+        NativeCharacterVitals vitals = MagicSystemFixture.Create();
+        if (assigned)
+        {
+            NativeCharacterVital character = vitals.Records[0];
+            vitals.Records[0] = character with { Junction = character.Junction with { GuardianForces = 1 << 9 } };
+        }
+        BattleSession session = new(new()
+        {
+            StatusTimingPolicy = new(GuardianStatusChance: new(9, 101, 238, 15)),
+            MagicVitals = vitals,
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true, MagicRecordId = 0 }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleNativeAction action = new(command, 1, section, 1)
+        {
+            MagicId = 0, AttackType = 2, Power = 1, HitCount = 1, TargetFlags = 0x54, AttackFlags = 0x80, DamagePresentation = 0,
+            Element = 0, ElementPercent = 0, StatusAttack = chance, Statuses0 = 0, Statuses1 = statuses, Hit = 255, Critical = null, PowerModifier = null, LevelModifier = null, RawRecord = [], SupplementalRecord = []
+        };
+        NativeBattleRandomState? before = session.Capture().Random;
+        Assert.Equal(expected, Assert.IsType<byte>(DetachedExpandedAiFixture.InvokeBattle(session, "ResolveNativeStatusChance", session.Combatants[0], action)));
+        DetachedExpandedAiFixture.AssertSameRandom(before, session.Capture().Random);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReassignedReflectionGuardNoLongerBlocksTheEnemyCounterOrOverwritesTheBit(bool expandedTypes)
+    {
+        BattleSession session = new(new()
+        {
+            Tuning = new() { UseExpandedEnemyTypes = expandedTypes },
+            NativeRetainedMemory = NativeBattleRetainedMemory.FromColdProcess(),
+            Combatants = [new() { Id = "party", Name = "Party", IsPlayer = true }, new() { Id = "enemy", Name = "Enemy" }]
+        }, BattleAtbMode.Normal);
+        BattleCombatant enemy = session.Combatants[1];
+        DetachedExpandedAiFixture.InvokeBattle(session, "SetNativeReflectionReactionHold", enemy, true);
+        Assert.Equal(!expandedTypes, (enemy.NativeCombatantFlags & 0x4000) != 0);
+
+        enemy.NativeCombatantFlags |= 0x4000;
+        Assert.Equal(!expandedTypes, Assert.IsType<bool>(DetachedExpandedAiFixture.InvokeBattle(session, "BlocksNativeEnemyCounter", enemy)));
+        DetachedExpandedAiFixture.InvokeBattle(session, "SetNativeReflectionReactionHold", enemy, false);
+        Assert.Equal(expandedTypes, (enemy.NativeCombatantFlags & 0x4000) != 0);
     }
 
     [Fact]

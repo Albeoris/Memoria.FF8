@@ -339,7 +339,52 @@ public sealed class NativeBattleContactFlagTests
         Assert.Equal(healing, actual);
     }
 
-    private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401)
+    [Theory]
+    [InlineData(3, 17, 4, 1, 0x08, 0, 56)]
+    [InlineData(3, 17, 4, 2, 0x08, 0, 0)]
+    [InlineData(3, 17, 4, 1, 0x20, 0, 0)]
+    [InlineData(10, 30, 4, 1, 0x08, 0, 36)]
+    [InlineData(10, 30, 4, 1, 0x20, 0, 0)]
+    [InlineData(2, 12, 21, 32, 0, 0x2000, 18)]
+    [InlineData(2, 12, 21, 32, 0, 0, 0)]
+    [InlineData(2, 12, 4, 1, 0, 0x2000, 0)]
+    public void PhysicalWeaponPowerUsesTheActualTargetClassOrFloatAndTheNativeActionClass(int character, int weapon, int section, byte contactClass, byte targetType, uint targetStatuses, int addition)
+    {
+        NativeBattleWeaponDamageRules rules = new(null, null)
+        {
+            PhysicalBasePower =
+            [
+                new(new(3, 17), 56, ContactClass: 1, TargetEnemyType: NativeEnemyType.Dragon),
+                new(new(10, null), 36, ContactClass: 1, TargetEnemyType: NativeEnemyType.Dragon),
+                new(new(2, 12), 18, ContactClass: 32, RequiredTargetBattleStatus: 0x2000)
+            ]
+        };
+        BattleNativeAction action = Action(1, 0) with { Command = section == 21 ? (byte)237 : (byte)1, KernelSection = section, Critical = section == 4 ? contactClass : (byte)0, ElementPercent = section == 21 ? contactClass : (byte)0, Power = 12 };
+        BattleSession selected = WeaponContactSession(character, weapon, 0, rules, targetHp: 10_000, targetInfo: targetType, targetStatuses: targetStatuses);
+        BattleSession equivalent = WeaponContactSession(character, weapon, 0, null, targetHp: 10_000, targetInfo: targetType, targetStatuses: targetStatuses);
+        Assert.Equal(Resolve(equivalent, action with { Power = (byte)(action.Power + addition) }), Resolve(selected, action));
+        Assert.Equal(equivalent.Capture().Random!.Indexes.ToArray(), selected.Capture().Random!.Indexes.ToArray());
+    }
+
+    [Theory]
+    [InlineData(253, 0x20, true, 24)]
+    [InlineData(243, 0x20, true, 24)]
+    [InlineData(251, 0x20, true, 12)]
+    [InlineData(253, 0x08, true, 12)]
+    [InlineData(253, 0x20, false, 12)]
+    public void BeastPowerAppliesOnlyToTheSelectedOrdinaryTriggerRoutes(byte command, byte targetType, bool enabled, int expected)
+    {
+        NativeBattleWeaponDamageRules? rules = enabled ? new(null, null)
+        {
+            PhysicalTriggerPower = [new(new(0, 4), 12, Command: 253, TargetEnemyType: NativeEnemyType.Beast), new(new(0, 4), 12, Command: 243, TargetEnemyType: NativeEnemyType.Beast)]
+        } : null;
+        BattleSession session = WeaponContactSession(0, 4, 0, rules, targetHp: 10_000, targetInfo: targetType);
+        BattleNativeAction native = Action(10, 0) with { Command = command, Power = 12 };
+        int power = (int)typeof(BattleSession).GetMethod("NativePhysicalFormulaPower", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [session.Combatants[0], session.Combatants[1], native, null])!;
+        Assert.Equal(expected, power);
+    }
+
+    private static BattleSession WeaponContactSession(int character, int weapon, ushort targetStatus, NativeBattleWeaponDamageRules? rules, int targetHp = 401, byte? targetInfo = null, uint targetStatuses = 0)
     {
         return new(new BattleDefinition
         {
@@ -347,8 +392,8 @@ public sealed class NativeBattleContactFlagTests
             NativeWeaponDamage = rules,
             Combatants =
             [
-                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Luck = 0, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, WeaponId = weapon, NativePlayerStatRules = Rules(0) with { CharacterId = character }, NativeGrowth = new(0, [.. new byte[6]]) },
-                new() { Id = "target", Name = "Target", MaximumHp = Math.Max(800, targetHp), CurrentHp = targetHp, NativeStatus0 = targetStatus, NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() }
+                new() { Id = "actor", Name = "Actor", IsPlayer = true, ModelId = 1, Luck = 0, Attack = 30, Magic = 36, MaximumHp = 1000, CurrentHp = 1000, WeaponId = weapon, NativePlayerStatRules = Rules(0) with { CharacterId = character }, NativeGrowth = new(0, [.. new byte[6]]) },
+                new() { Id = "target", Name = "Target", MaximumHp = Math.Max(800, targetHp), CurrentHp = targetHp, Information247 = targetInfo, NativeStatus0 = targetStatus, NativeStatus1 = targetStatuses, NativeStatusResistances = Enumerable.Repeat((byte)100, 40).ToArray() }
             ]
         }, BattleAtbMode.Normal);
     }

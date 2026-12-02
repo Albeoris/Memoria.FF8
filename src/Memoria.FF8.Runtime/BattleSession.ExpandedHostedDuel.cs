@@ -82,7 +82,7 @@ public sealed partial class BattleSession
         BattleCombatant source = candidate.GetActor(actor.Id);
         BattleNativeLimitDefinition rules = source.NativeLimit!;
         byte moveSet = NativeBattleDuelRules.InitialMoveSet(rules, invocation.CrisisLevel);
-        short timer = NativeBattleDuelRules.Timer(rules, invocation.CrisisLevel);
+        short timer = candidate.DuelInitialTimer(source, invocation.CrisisLevel);
         candidate.nativeDuelProcesses.Add(source.Id, new(moveSet, command.TargetRequest, timer, timer, BattleNativeDuelPhase.Opening)
         {
             Selection1D28DEF = 254,

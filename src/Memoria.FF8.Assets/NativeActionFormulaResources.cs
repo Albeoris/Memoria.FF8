@@ -19,6 +19,8 @@ public static class NativeActionFormulaResources
     private static readonly ResourceKey PhysicalZombieMitigation = new("tables/native-weapon-damage/physical-zombie-mitigation");
     private static readonly ResourceKey MagicBasePower = new("tables/native-weapon-damage/magic-base-power");
     private static readonly ResourceKey TriggerPower = new("tables/native-weapon-damage/trigger-power");
+    private static readonly ResourceKey PhysicalBasePower = new("tables/native-weapon-damage/physical-base-power");
+    private static readonly ResourceKey PhysicalTriggerPower = new("tables/native-weapon-damage/physical-trigger-power");
 
     private enum DamageStage { MagicPowerShift, ShellScale, Vit0SpiritShift, DarksideMultiplier, ProtectScale, GuardianCurePower }
 
@@ -27,7 +29,7 @@ public static class NativeActionFormulaResources
         PropertyNameCaseInsensitive = false,
         AllowDuplicateProperties = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        Converters = { new JsonStringEnumConverter<BattleActionDamageFormula>(allowIntegerValues: false), new JsonStringEnumConverter<BattleActionStatusOperation>(allowIntegerValues: false), new JsonStringEnumConverter<DamageStage>(allowIntegerValues: false) }
+        Converters = { new JsonStringEnumConverter<BattleActionDamageFormula>(allowIntegerValues: false), new JsonStringEnumConverter<BattleActionStatusOperation>(allowIntegerValues: false), new JsonStringEnumConverter<DamageStage>(allowIntegerValues: false), new JsonStringEnumConverter<NativeEnemyType>(allowIntegerValues: false) }
     };
 
     private sealed record Document([property: JsonRequired] int SchemaVersion, [property: JsonRequired] Entry[] Formulas);
@@ -40,7 +42,9 @@ public static class NativeActionFormulaResources
     {
         { IgnorePhysicalZombieMitigation: not null } => PhysicalZombieMitigation,
         { MagicBasePower: not null } => MagicBasePower,
-        _ => TriggerPower
+        { TriggerPower: not null } => TriggerPower,
+        { PhysicalBasePower: not null } => PhysicalBasePower,
+        _ => PhysicalTriggerPower
     };
 
     public static byte[] ComposeWeaponDamage(IReadOnlyList<byte[]> contributions)
@@ -51,23 +55,25 @@ public static class NativeActionFormulaResources
 
     internal static NativeBattleWeaponDamageRules? ReadWeaponDamage(ResourceService resources)
     {
-        NativeBattleWeaponDamageRules? Read(ResourceKey key) => resources.ReadOptionalEncoded(key) is { } bytes ? ReadWeaponDamage(bytes) : null;
-
-        NativeBattleWeaponSelector[]? bypass = Read(PhysicalZombieMitigation)?.IgnorePhysicalZombieMitigation;
-        NativeBattleWeaponMagicPowerRule[]? power = Read(MagicBasePower)?.MagicBasePower;
-        NativeBattleWeaponTriggerPowerRule[]? trigger = Read(TriggerPower)?.TriggerPower;
-        return bypass is null && power is null && trigger is null ? null : new(bypass, power, trigger);
+        ResourceKey[] keys = [PhysicalZombieMitigation, MagicBasePower, TriggerPower, PhysicalBasePower, PhysicalTriggerPower];
+        NativeBattleWeaponDamageRules[] selected = keys.Select(resources.ReadOptionalEncoded).OfType<byte[]>().Select(bytes => ReadWeaponDamage(bytes)).ToArray();
+        return selected.Length == 0 ? null : NativeBattleWeaponDamageRules.Compose(selected);
     }
 
     private static NativeBattleWeaponDamageRules ReadWeaponDamage(byte[] bytes, bool authored = false)
     {
         WeaponDamageDocument? document = JsonSerializer.Deserialize<WeaponDamageDocument>(bytes, Json);
-        if (document is not { SchemaVersion: 1, Rules: { } rules } || new object?[] { rules.IgnorePhysicalZombieMitigation, rules.MagicBasePower, rules.TriggerPower }.Count(value => value is not null) != 1)
+        if (document is not { SchemaVersion: 1, Rules: { } rules })
+        {
+            throw new InvalidDataException("A weapon damage document must select one supported formula stage.");
+        }
+        Array?[] stages = [rules.IgnorePhysicalZombieMitigation, rules.MagicBasePower, rules.TriggerPower, rules.PhysicalBasePower, rules.PhysicalTriggerPower];
+        if (stages.Count(value => value is not null) != 1)
         {
             throw new InvalidDataException("A weapon damage document must select one supported formula stage.");
         }
         rules.Validate();
-        if (authored && (rules.IgnorePhysicalZombieMitigation?.Length > 32 || rules.MagicBasePower?.Length > 32 || rules.TriggerPower?.Length > 32))
+        if (authored && stages.Any(stage => stage?.Length > 32))
         {
             throw new InvalidDataException("A weapon damage document permits up to 32 selectors.");
         }

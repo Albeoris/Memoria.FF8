@@ -1,4 +1,4 @@
-using System.Collections.Immutable;
+﻿using System.Collections.Immutable;
 using System.Text.Json.Serialization;
 
 namespace Memoria.FF8.Runtime;
@@ -537,7 +537,7 @@ public sealed partial class BattleCombatant
     internal short[] NativeStatusTimers { get; } = Enumerable.Repeat((short)-1111, 14).ToArray();
     internal byte[] MutableNativeStatusResistances { get; private set; }
 
-    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels, bool useExpandedEnemyTypes)
+    internal BattleCombatant(BattleCombatantDefinition definition, ExpandedEnemyLevelProfile? enemyLevels, bool useExpandedEnemyTypes = false)
     {
         MutableGuardianForceCompatibility = definition.GuardianForceCompatibility?.ToArray();
         this.definition = definition;
@@ -697,7 +697,7 @@ public sealed partial class BattleCombatant
     }
     internal NativeBattleEnemyTemplate? NativeTemplate => definition.NativeTemplate;
     private byte? EnemyInformationFlags => definition.NativeTemplate?.NativeStatusAllocation?.Information247 ?? definition.Information247;
-    public NativeEnemyType EnemyTypes => useExpandedEnemyTypes && EnemyInformationFlags is byte flags ? NativeEnemyTypeProjection.Read(flags) : NativeEnemyType.None;
+    public NativeEnemyType EnemyTypes => !IsPlayer && EnemyInformationFlags is byte flags ? NativeEnemyTypeProjection.Read(flags) : NativeEnemyType.None;
 
     private uint ReadInitialBattleStatuses(NativeBattleStatusAllocation? allocation)
     {
@@ -791,7 +791,8 @@ public sealed partial class BattleCombatant
     public bool? NativeCharacterFlag100 => definition.NativeCharacterFlag100;
     public ushort NativeRetainedStatusBits => definition.NativeRetainedStatusBits;
     //4868C0/486C70 clear Berserk, then copy the complete native WORD to the saved character record.
-    public ushort PersistentStatus => (ushort)(NativeStatus0 & ~(RecognizesAutoBerserk ? 0x20 | AutoBerserkMarker : 0x20));
+    public ushort PersistentStatus => (ushort)(NativeStatus0 & ~(ClearBattleExitSavedStatuses | 0x20 | (RecognizesAutoBerserk ? AutoBerserkMarker : 0)));
+    internal ushort ClearBattleExitSavedStatuses { get; set; }
 
     internal const ushort AutoBerserkMarker = 0x80;
     internal bool RecognizesAutoBerserk { get; set; }

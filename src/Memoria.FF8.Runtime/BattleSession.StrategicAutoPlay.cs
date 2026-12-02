@@ -957,7 +957,7 @@ public sealed partial class BattleSession
                 33 when definition.NativeElapsedCounter is uint elapsed => unchecked((int)(native.Power * (elapsed / 1000))),
                 35 => 1,
                 7 or 8 or 20 or 26 or 33 or 34 => 0,
-                _ when native.UsesPhysicalDamageFormula => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), native.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality), native.Power, 128),
+                _ when native.UsesPhysicalDamageFormula => NativeBattleDamage.Physical(EffectiveStat(actor, BattleStatId.Strength), native.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality), NativePhysicalFormulaPower(actor, target, native), 128),
                 _ => 0
             };
             if (native.UsesMagicDamageFormula)
@@ -988,7 +988,7 @@ public sealed partial class BattleSession
             if (value > 0 && !BlocksAuthoredStatus(statuses, status))
             {
                 int index = (int)status < 16 ? (int)status : (int)status - 8;
-                if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), native.StatusAttack, null))
+                if (NativeStatusChanceSucceeds(target, index, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), ResolveWeaponMagicPower(actor, native).StatusChance, null))
                 {
                     score += target.CurrentHp * value;
                 }

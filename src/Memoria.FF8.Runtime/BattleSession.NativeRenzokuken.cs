@@ -5,6 +5,7 @@ public sealed record BattleNativeRenzokukenState(ushort MagicId, BattleTargetReq
 {
     public int PoseFrames { get; init; }
     public bool PendingTrigger { get; init; }
+    public ushort? OriginalTargetMagicId { get; init; }
 }
 
 public sealed partial class BattleSession
@@ -56,8 +57,15 @@ public sealed partial class BattleSession
         {
             throw new NotSupportedException("Renzokuken requires the selected target's original information+336 resource selectors.");
         }
-        _ = RenzokukenResource(target.NativeRenzokukenMagicIds[crisis + 1]);
-        _ = RenzokukenResource(target.NativeRenzokukenMagicIds[crisis + 2]);
+        for (int candidate = crisis + 1; candidate <= crisis + 2; candidate++)
+        {
+            ushort magicId = target.NativeRenzokukenMagicIds[candidate];
+            _ = RenzokukenResource(magicId);
+            if (definition.Tuning.UseRegularRenzokukenAgainstStoppedTargets)
+            {
+                _ = RenzokukenResource(RegularRenzokukenMagicId(magicId));
+            }
+        }
             if (!IsExpandedRenzokukenTarget(target) || HasQueuedExpandedTimedLimit)
             {
                 throw new InvalidOperationException("Renzokuken requires one available enemy and no queued timed Limit.");
@@ -77,13 +85,14 @@ public sealed partial class BattleSession
             return;
     }
 
-    private (ushort Magic, byte? Finisher) SelectNativeRenzokukenResource(BattleCombatant actor, BattleCombatant target, byte crisis)
+    private (ushort Magic, byte? Finisher, ushort? OriginalMagic) SelectNativeRenzokukenResource(BattleCombatant actor, BattleCombatant target, byte crisis)
     {
         if (target.NativeRenzokukenMagicIds.Length != 7)
         {
             throw new NotSupportedException("Retargeted Renzokuken requires its actual target resource selectors.");
         }
-        ushort magicId = target.NativeRenzokukenMagicIds[crisis + NextRandomByte() % 2 + 1];
+        ushort sampled = target.NativeRenzokukenMagicIds[crisis + NextRandomByte() % 2 + 1];
+        ushort magicId = definition.Tuning.UseRegularRenzokukenAgainstStoppedTargets && (NativeBattleStatusBits(target) & 8) != 0 ? RegularRenzokukenMagicId(sampled) : sampled;
         _ = RenzokukenResource(magicId);
         byte? finisher = null;
         if (NativeBattleRenzokukenRules.HasFinisher(crisis, checked((byte)NextRandomByte())) && NativeRenzokukenFinisherMask(actor) != 0)
@@ -91,7 +100,33 @@ public sealed partial class BattleSession
             finisher = NativeBattleRenzokukenRules.Finisher(NativeRenzokukenFinisherMask(actor), checked((byte)(NextRandomByte() % 4)));
             _ = FindInstalledNativeAction(249, finisher.Value);
         }
-        return (magicId, finisher);
+        return (magicId, finisher, magicId != sampled ? sampled : null);
+    }
+
+    private static ushort RegularRenzokukenMagicId(ushort magicId)
+    {
+        return magicId switch
+        {
+            159 => 160,
+            343 => 141,
+            161 => 259,
+            341 => 332,
+            _ => magicId
+        };
+    }
+
+    private bool MatchesRenzokukenSelection(BattleCombatant target, byte crisis, BattleNativeRenzokukenState process)
+    {
+        if (target.NativeRenzokukenMagicIds.Length != 7 || crisis is < 1 or > 4)
+        {
+            return false;
+        }
+        ushort source = process.OriginalTargetMagicId ?? process.MagicId;
+        if (source != target.NativeRenzokukenMagicIds[crisis + 1] && source != target.NativeRenzokukenMagicIds[crisis + 2])
+        {
+            return false;
+        }
+        return process.OriginalTargetMagicId is null || definition.Tuning.UseRegularRenzokukenAgainstStoppedTargets && source != process.MagicId && RegularRenzokukenMagicId(source) == process.MagicId;
     }
 
     public bool TriggerNativeRenzokuken()
@@ -141,7 +176,7 @@ public sealed partial class BattleSession
         NativeBattleTimedAction timed = nativeTimedAction ?? throw new InvalidDataException("Saved Renzokuken process lacks its durable command transaction.");
         bool hosted = OwnsHostedRenzokukenRestore(hostedEvent, actorId);
         if ((ActiveAction is not null && !hosted || timed.Command.NativeRenzokuken is not { } invocation || GetActor(timed.Command.TargetId) is not { IsPlayer: false } target || !target.IsActive && !hosted ||
-            target.NativeRenzokukenMagicIds.Length != 7 || process.MagicId != target.NativeRenzokukenMagicIds[invocation.CrisisLevel + 1] && process.MagicId != target.NativeRenzokukenMagicIds[invocation.CrisisLevel + 2] ||
+            !MatchesRenzokukenSelection(target, invocation.CrisisLevel, process) ||
             process.FinisherActionId is byte finisher && (NativeRenzokukenFinisherMask(GetActor(actorId)) & (1 << finisher)) == 0))
         {
             throw new InvalidDataException("Saved expanded Renzokuken disagrees with its installed target selectors or equipped finishers.");

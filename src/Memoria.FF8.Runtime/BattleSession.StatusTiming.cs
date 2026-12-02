@@ -70,6 +70,20 @@ public sealed partial class BattleSession
         RefreshNativePresentationStatus(actor);
     }
 
+    private byte ResolveNativeStatusChance(BattleCombatant actor, BattleNativeAction action)
+    {
+        return definition.StatusTimingPolicy?.GuardianStatusChance is { } rule && GuardianForceIsAssignedToActor(actor, rule.GuardianForce)
+            ? rule.Apply(action) : action.StatusAttack;
+    }
+
+    private void SetNativeReflectionReactionHold(BattleCombatant actor, bool held)
+    {
+        if (!definition.Tuning.UseExpandedEnemyTypes)
+        {
+            actor.NativeCombatantFlags = held ? actor.NativeCombatantFlags | 0x4000u : actor.NativeCombatantFlags & ~0x4000u;
+        }
+    }
+
     private bool GuardianForceIsAssignedToActor(BattleCombatant actor, int guardianForce)
     {
         return actor.IsPlayer && actor.NativeActorIndex is >= 0 and < NativeBattleSlots.AllyCount && actor.MagicRecordId is int row && magicVitals is not null &&

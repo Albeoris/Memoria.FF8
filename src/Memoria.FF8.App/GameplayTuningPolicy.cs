@@ -9,6 +9,8 @@ internal sealed class GameplayTuningPolicy
 {
     internal const string LevelBasedStatBonusesPackageId = "Memoria/Level-Based Stat Bonuses";
     private bool hardcoreStatBonuses;
+    private NativeSlotsPolicy? slots;
+    private string? slotsOwner;
     internal const string ExtendedRosterPackageId = "Memoria/Extended FFVIII Roster";
     private IReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)> settings = new Dictionary<NativeGameplaySetting, (decimal Value, string Owner)>();
     public static GameplayTuningPolicy Empty { get; } = new();
@@ -84,13 +86,15 @@ internal sealed class GameplayTuningPolicy
             throw new InvalidDataException(string.Join(Environment.NewLine, gameplayRuleDiagnostics.Select(diagnostic => diagnostic.Message)));
         }
         policy.settings = rules.Tuning;
+        policy.slots = rules.Slots;
+        policy.slotsOwner = rules.SlotsOwnerName;
         policy.Apply(new GameplayTuning()).Validate();
         return policy;
     }
 
     public GameplayTuning Apply(GameplayTuning configured)
     {
-        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled };
+        GameplayTuning result = configured with { LevelBasedStatBonuses = LevelBasedStatBonusesEnabled, Slots = slots ?? configured.Slots };
         foreach (var (setting, entry) in settings)
         {
             result = NativeGameplayRules.Apply(result, setting, entry.Value);
@@ -101,6 +105,10 @@ internal sealed class GameplayTuningPolicy
 
     public string? UnavailableReason(string field)
     {
+        if (field == nameof(GameplayTuning.Slots) && slotsOwner is not null)
+        {
+            return $"Controlled by {slotsOwner}. Change its mod option to release this rule.";
+        }
         if (field == nameof(GameplayTuning.LevelBasedStatBonuses) && LevelBasedStatBonusesEnabled)
         {
             return hardcoreStatBonuses ? ModRuntime.HardcoreStatBonusesLockReason : "Controlled by Level-Based Stat Bonuses. Disable the mod to release this rule.";
@@ -137,6 +145,8 @@ internal sealed class GameplayTuningPolicy
         return configured;
     }
 
-    private IEnumerable<string> ControlledFields => settings.Keys.Select(NativeGameplayRules.SettingField).Concat(LevelBasedStatBonusesEnabled ? [nameof(GameplayTuning.LevelBasedStatBonuses)] : []).Distinct();
+    private IEnumerable<string> ControlledFields => settings.Keys.Select(NativeGameplayRules.SettingField)
+        .Concat(LevelBasedStatBonusesEnabled ? [nameof(GameplayTuning.LevelBasedStatBonuses)] : [])
+        .Concat(slots is null ? [] : [nameof(GameplayTuning.Slots)]).Distinct();
 
 }

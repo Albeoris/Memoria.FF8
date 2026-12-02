@@ -156,7 +156,7 @@ public sealed partial class BattleSession
         }
         bool reducesStat = definition.StatusStatModifiers.Any(modifier => modifier.Status == status &&
             EffectiveStat(target, modifier.Stat, saved, statuses | mask) < EffectiveStat(target, modifier.Stat, saved, statuses));
-        return reducesStat && NativeStatusChanceSucceeds(target, (int)status - 8, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), action.StatusAttack, null);
+        return reducesStat && NativeStatusChanceSucceeds(target, (int)status - 8, actor.Magic, EffectiveStat(target, BattleStatId.Spirit), ResolveWeaponMagicPower(actor, action).StatusChance, null);
     }
 
     private string SmartRevision(BattleCombatant actor, BattleCombatant target)
@@ -178,6 +178,7 @@ public sealed partial class BattleSession
         bool canApplyPoison = !removesStatuses && native.Statuses0 == SavedPoisonMask;
         uint statusMask = removesStatuses ? 0 : native.Statuses1;
         int resistanceIndex = StatusStatRules.TryGetStatusId(false, statusMask, out NativeStatusId status) ? (int)status - 8 : -1;
+        byte statusChance = ResolveWeaponMagicPower(actor, native).StatusChance;
         int[] powers = new int[casts];
         List<NativeMagicStock> stocks = actor.MagicStocks.Select(stock => new NativeMagicStock((byte)stock.Id, (byte)stock.Count)).ToList();
         int castsForFirstUse = NativeBattleMagicRepetition.AffordableCasts(casts, 1, actor.NativePlayerStatRules?.NativeStatusPassiveFlags ?? 0);
@@ -216,12 +217,12 @@ public sealed partial class BattleSession
                 int damageSpirit = NativeMagicDamageSpirit(target, currentSavedStatuses, currentStatuses);
                 int damage = ForecastMagicHit(actor, target, native, powers[cast], damageSpirit, currentStatuses, draw());
                 if (canApplyPoison && (currentSavedStatuses & SavedPoisonMask) == 0 &&
-                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, native.StatusAttack, draw))
+                    NativeStatusChanceSucceeds(target, (int)NativeStatusId.Poison, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(currentStatuses, SavedPoisonMask, battle: false))
                 {
                     currentSavedStatuses |= SavedPoisonMask;
                 }
                 if (resistanceIndex >= 0 && (currentStatuses & statusMask) == 0 &&
-                    NativeStatusChanceSucceeds(target, resistanceIndex, powers[cast], spirit, native.StatusAttack, draw))
+                    NativeStatusChanceSucceeds(target, resistanceIndex, powers[cast], spirit, statusChance, draw) && !BlocksAuthoredStatus(currentStatuses, statusMask, battle: true))
                 {
                     currentStatuses |= statusMask;
                 }
@@ -255,7 +256,8 @@ public sealed partial class BattleSession
             bool critical = !gunblade && NativeBattleDamage.PhysicalCritical(native?.Critical ?? 0, actor.Luck, draw());
             int strength = EffectiveStat(actor, BattleStatId.Strength);
             int vitality = native?.AttackType == 36 ? 0 : EffectiveStat(target, BattleStatId.Vitality);
-            int damage = gunblade ? NativeGunbladeAttack.Damage(strength, vitality, native?.Power ?? actor.PhysicalPower, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0) : NativeBattleDamage.Physical(strength, vitality, native?.Power ?? actor.PhysicalPower, draw());
+            int power = native is null ? actor.PhysicalPower : NativePhysicalFormulaPower(actor, target, native, gunblade ? (byte)253 : null);
+            int damage = gunblade ? NativeGunbladeAttack.Damage(strength, vitality, power, draw(), HasStatus(actor, BattleStatusKind.Blind) ? (short)1 : GunbladeMode == BattleGunbladeMode.Automatic ? (short)25 : (short)0) : NativeBattleDamage.Physical(strength, vitality, power, draw());
             if ((statuses & 0x20) != 0)
             {
                 damage = definition.NativeDamageStages?.ProtectScale?.Apply(damage) ?? (damage >> 1);

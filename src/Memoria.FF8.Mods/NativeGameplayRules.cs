@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Immutable;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Memoria.FF8.Runtime;
@@ -29,12 +30,17 @@ public enum NativeGameplaySetting
     UseStandardScan,
     RevealScanAffinities,
     UseExpandedEnemyTypes,
+    UseRegularRenzokukenAgainstStoppedTargets,
+    SharedExperienceScaleLimit,
     ExperienceBoostPassiveMask,
     ExperienceBlockPassiveMask,
     UseSavedExperienceSetting,
     MugRateGuardianForce,
     MugRateGuardianForceMultiplier,
-    GuaranteedMugCharacter
+    GuaranteedMugCharacter,
+    DuelTimerWeapon,
+    DuelTimerRawBonus,
+    DuelManualLearnedMask
 }
 
 public sealed record NativeGameplayOverride([property: JsonRequired] NativeGameplaySetting Setting, [property: JsonRequired] decimal Value);
@@ -42,6 +48,9 @@ public sealed record NativeGameplayOverride([property: JsonRequired] NativeGamep
 /// <summary>Startup and tuning contributions from active native packages.</summary>
 public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup, IReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)> Tuning, IReadOnlySet<string> PackageIds)
 {
+    public NativeSlotsPolicy? Slots { get; init; }
+    public string? SlotsOwnerName { get; init; }
+
     internal const string Contract = "native-gameplay-rules-v1";
     public const string PayloadPath = "gameplay/rules.json";
     internal const string InvalidDocument = "Memoria.InvalidGameplayRules";
@@ -58,7 +67,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         }
     };
 
-    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning);
+    private sealed record Document([property: JsonRequired] int SchemaVersion, IReadOnlyList<NativeStartupRule>? Startup, IReadOnlyList<NativeGameplayOverride>? Tuning, NativeSlotsPolicy? Slots = null);
 
     private static bool IsInput(ModFile file)
     {
@@ -83,6 +92,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
         HashSet<string> owners = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<NativeGameplaySetting, (decimal Value, string Owner)> tuning = [];
         List<ModDiagnostic> errors = [];
+        List<(string Owner, NativeSlotsPolicy Policy)> slots = [];
         Dictionary<string, ModPackage> packages = catalog.Packages.Where(package => package.Status == ModEffectiveStatus.Active).ToDictionary(package => package.Id, StringComparer.OrdinalIgnoreCase);
         foreach (var group in catalog.Files.Where(IsInput).Where(file => packages.ContainsKey(file.PackageId)).GroupBy(file => file.PackageId, StringComparer.OrdinalIgnoreCase))
         {
@@ -102,6 +112,11 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
                         throw new InvalidDataException("Gameplay rules must be inside their mod directory.");
                     }
                     Document source = Read(file);
+                    if (source.Slots is { } slotsLayer)
+                    {
+                        slotsLayer.Validate();
+                        slots.Add((package.Name, slotsLayer));
+                    }
                     startupLayer.UnionWith(source.Startup ?? []);
                     foreach (NativeGameplayOverride rule in source.Tuning ?? [])
                     {
@@ -145,7 +160,16 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             owners.Add(package.Id);
         }
         diagnostics = errors.AsReadOnly();
-        rules = new(startup, new ReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)>(tuning), owners);
+        rules = new(startup, new ReadOnlyDictionary<NativeGameplaySetting, (decimal Value, string Owner)>(tuning), owners)
+        {
+            Slots = slots.Count == 0 ? null : new NativeSlotsPolicy
+            {
+                DefaultThresholds = slots.Select(layer => layer.Policy.DefaultThresholds).FirstOrDefault(thresholds => thresholds is not null),
+                WeaponBuckets = slots.SelectMany(layer => layer.Policy.WeaponBuckets).DistinctBy(rule => rule.WeaponId).OrderBy(rule => rule.WeaponId).ToImmutableArray(),
+                LevelOverrides = slots.SelectMany(layer => layer.Policy.LevelOverrides).DistinctBy(rule => rule.WeaponId).OrderBy(rule => rule.WeaponId).ToImmutableArray()
+            },
+            SlotsOwnerName = slots.Count == 0 ? null : slots[0].Owner
+        };
         return errors.Count == 0;
     }
 
@@ -161,7 +185,7 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             throw new InvalidDataException("A gameplay rule document exceeds its size limit.");
         }
         Document? source = JsonSerializer.Deserialize<Document>(content, Json);
-        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0
+        if (source is not { SchemaVersion: 1 } || (source.Startup?.Count ?? 0) + (source.Tuning?.Count ?? 0) == 0 && source.Slots is null
             || source.Startup is { } startup && (startup.Distinct().Count() != startup.Count)
             || source.Tuning is { } changes && (changes.Any(rule => rule is null) || changes.Select(rule => rule.Setting).Distinct().Count() != changes.Count))
         {
@@ -194,12 +218,17 @@ public sealed record NativeGameplayRules(IReadOnlySet<NativeStartupRule> Startup
             NativeGameplaySetting.UseStandardScan => tuning with { UseStandardScan = Boolean(value) },
             NativeGameplaySetting.RevealScanAffinities => tuning with { RevealScanAffinities = Boolean(value) },
             NativeGameplaySetting.UseExpandedEnemyTypes => tuning with { UseExpandedEnemyTypes = Boolean(value) },
+            NativeGameplaySetting.UseRegularRenzokukenAgainstStoppedTargets => tuning with { UseRegularRenzokukenAgainstStoppedTargets = Boolean(value) },
+            NativeGameplaySetting.SharedExperienceScaleLimit => tuning with { SharedExperienceScaleLimit = Integer(value) },
             NativeGameplaySetting.ExperienceBoostPassiveMask => tuning with { ExperienceBoostPassiveMask = checked((uint)Integer(value)) },
             NativeGameplaySetting.ExperienceBlockPassiveMask => tuning with { ExperienceBlockPassiveMask = checked((uint)Integer(value)) },
             NativeGameplaySetting.UseSavedExperienceSetting => tuning with { UseSavedExperienceSetting = Boolean(value) },
             NativeGameplaySetting.MugRateGuardianForce => tuning with { MugRateGuardianForce = Integer(value) },
             NativeGameplaySetting.MugRateGuardianForceMultiplier => tuning with { MugRateGuardianForceMultiplier = Integer(value) },
             NativeGameplaySetting.GuaranteedMugCharacter => tuning with { GuaranteedMugCharacter = Integer(value) },
+            NativeGameplaySetting.DuelTimerWeapon => tuning with { DuelTimerWeapon = Integer(value) },
+            NativeGameplaySetting.DuelTimerRawBonus => tuning with { DuelTimerRawBonus = Integer(value) },
+            NativeGameplaySetting.DuelManualLearnedMask => tuning with { DuelManualLearnedMask = checked((ushort)Integer(value)) },
             NativeGameplaySetting.RareItemFirst => tuning with { RareItem = tuning.RareItem with { First = value } },
             NativeGameplaySetting.RareItemSecond => tuning with { RareItem = tuning.RareItem with { Second = value } },
             NativeGameplaySetting.RareItemThird => tuning with { RareItem = tuning.RareItem with { Third = value } },

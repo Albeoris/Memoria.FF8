@@ -11,15 +11,15 @@ public static class NativeBattleSlotsRules
     internal const int MaxQueuedRepetitions = 3;
 
     /// <summary>Native48CBB0 consumes exactly four48F020 bytes, including the final repetition draw.</summary>
-    public static BattleNativeSlotsRoll Roll(BattleNativeLimitDefinition rules, int level, byte crisis, byte levelRoll, byte bucketRoll, byte spellRoll, byte repeatRoll)
+    public static BattleNativeSlotsRoll Roll(BattleNativeLimitDefinition rules, int level, byte crisis, byte levelRoll, byte bucketRoll, byte spellRoll, byte repeatRoll, NativeSlotsPolicy? policy = null, int? weaponId = null)
     {
         if (level is < 1 or > GameplayLevelRules.HighestLevel || crisis is < 1 or > 4 || rules.SlotsSelectionBytes.IsDefaultOrEmpty || rules.SlotsSpellBytes.IsDefaultOrEmpty)
         {
             throw new InvalidDataException("Native Slots requires the actual level, crisis and contiguous kernel26/27 bytes.");
         }
-        int bucket = bucketRoll < 39 ? 0 : bucketRoll < 159 ? 1 : bucketRoll < 209 ? 2 : bucketRoll < 249 ? 3 : 4;
-        // The original selection tables end at the native level limit.
-        int selectionOffset = 12 * bucket + levelRoll % 5 + Math.Min(level, GameplayLevelRules.DefaultMaximumLevel) / 10 + crisis - 1;
+        int bucket = (policy?.Thresholds(weaponId) ?? NativeSlotsBucketThresholds.Original).Select(bucketRoll);
+        int levelIndex = policy?.LevelIndex(level, weaponId) ?? Math.Min(level, GameplayLevelRules.DefaultMaximumLevel) / 10;
+        int selectionOffset = 12 * bucket + levelRoll % 5 + levelIndex + crisis - 1;
         if (selectionOffset >= rules.SlotsSelectionBytes.Length)
         {
             throw new InvalidDataException("Native Slots selection lies outside the preserved contiguous kernel tables.");
