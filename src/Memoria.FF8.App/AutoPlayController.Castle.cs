@@ -113,7 +113,9 @@ internal sealed partial class AutoPlayController
         if (WantsCastleGallery(world) && world.Events.EventMemory.Read(334, 1).Values is [int gallerySeals])
         {
             run.CastleRecovery = AdvanceCastleRecovery(run.CastleRecovery, checked((byte)gallerySeals), field, world.Events.Scene.PreviousFieldWord84,
-                needsRecovery: false, needsFinalReserves: field == 583 && world.HasStrategicFinalReserveDeficit());
+                needsRecovery: world.HasStrategicCastlePartyKnockouts(),
+                needsAntechamberRecovery: field == 583 && world.HasStrategicCastlePartyReadinessDeficit(),
+                needsFinalReserves: field == 583 && world.HasStrategicFinalReserveDeficit());
             if (run.CastleRecovery is { ReturnedInside: false })
             {
                 if (field != 596)

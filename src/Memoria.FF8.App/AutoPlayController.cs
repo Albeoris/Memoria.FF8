@@ -767,11 +767,11 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         bool restoringCastleParty = world.Events.FieldId == 596 && (run.CastleRecovery is { ReturnedInside: false, FromFinalAntechamber: true } ||
-            run.CastleWardLoadoutPrepared && KeepsCastleWardLoadout);
+            run.CastleWardLoadoutPrepared && KeepsCastleWardLoadout || run.CastleRecovery is { ReturnedInside: false } && WantsCastleGallery(world));
         bool maintainsCastleParty = restoringCastleParty || world.Events.FieldId is >= 556 and <= 595 && run.CastleRecovery is { FromFinalAntechamber: true } &&
             session.InputConfiguration?.CommandSeals.HasFlag(NativeCommandSeal.Magic) == false;
         bool preparesFinalMagic = world.Events.FieldId == 583 && CanPrepareCastleFinalMagic(world);
-        bool preparesFinalReserves = restoringCastleParty && run.CastleRecovery is { ForFinalReserves: true };
+        bool preparesFinalReserves = restoringCastleParty && (run.CastleRecovery is { ForFinalReserves: true } || WantsCastleGallery(world));
         if ((preparesFinalMagic || preparesFinalReserves) && world.Events.CanOpenFieldMenu && world.TryPrepareStrategicFinalMagic())
         {
             ResetIdleDeadline();
