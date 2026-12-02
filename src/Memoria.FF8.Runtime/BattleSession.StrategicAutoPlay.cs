@@ -191,7 +191,7 @@ public sealed partial class BattleSession
             (!guardianForceCasts.TryGetValue(actorId, out BattleGuardianForceCast? cast) || StrategicUse(actorId, cast.Command.Ability, cast.Command.ActionId, cast.Command.DrawCast, cast.Command.NativePlayerReaction) != use);
     }
 
-    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false)
+    public BattleInput PlanStrategicAutoPlayInput(IReadOnlySet<int>? usedActions, bool followScriptedWithdrawal = false, bool allowSoloPetrifyWithdrawal = false, bool allowGroupEmergencyWithdrawal = false, bool preferOptionalWithdrawal = false, bool preferElementalSequence = false)
     {
         strategicActionUses ??= ImmutableHashSet<BattleStrategicActionUse>.Empty;
         if (CanReturnToField)
@@ -355,7 +355,23 @@ public sealed partial class BattleSession
             AddStrategicDrawCastOptions(actor, targets, usedActions, options, protectedEnemy);
             AddStrategicLimitOptions(actor, targets, usedActions, options, protectedEnemy);
         }
-        return BestStrategicOption(options) ?? WaitForStrategicTurn();
+        BattleInput selected = BestStrategicOption(options) ?? WaitForStrategicTurn();
+        if (!preferElementalSequence || selected is not { Kind: BattleInputKind.Action, Ability: BattleAbility.Attack } || targets is not [BattleCombatant target])
+        {
+            return selected;
+        }
+        if (actions.Count != 0 || ActiveAction is not null)
+        {
+            return new(BattleInputKind.Tick);
+        }
+        BattleCombatant[] exploiting = available.Where(actor => actor.ElementAttack != 0 &&
+            target.ElementDefenseAt(System.Numerics.BitOperations.TrailingZeroCount((uint)actor.ElementAttack)) < 800 &&
+            CanUseStrategicCommand(actor, BattleAbility.Attack, PhysicalCommand(actor))).ToArray();
+        if (exploiting.Where(actor => actor.IsReady).OrderByDescending(actor => actor.Attack * actor.ElementAttackPercent).FirstOrDefault() is { } attacker)
+        {
+            return selected with { ActorId = attacker.Id };
+        }
+        return exploiting.Length > 0 && CanAdvanceTurnBasedTime ? new(BattleInputKind.AdvanceTurn) : selected;
     }
 
     internal bool TryFollowStrategicWithdrawal(bool gatheringPending)

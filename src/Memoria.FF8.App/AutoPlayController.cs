@@ -730,7 +730,7 @@ internal sealed partial class AutoPlayController : IDisposable
             }
             world.EnsureField();
             RetainClassroomPreparationCheckpoint(world);
-            if (StrategicCombatEnabled && !stopAfterCurrentBattle && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
+            if (StrategicCombatEnabled && !stopAfterCurrentBattle && !KeepsCellarLoadout && world.Battle is null && session.State.Scene != SceneKind.Title && world.PrepareStrategicAutoPlayParty(!run.StrategicScanSeeded, run.StrategicCombatActions, CastlePhysicalStatusPreference(world)))
             {
                 run.StrategicScanSeeded = true;
             }
@@ -745,6 +745,11 @@ internal sealed partial class AutoPlayController : IDisposable
         }
         if (stopAfterCurrentBattle)
         {
+            return;
+        }
+        if (StrategicCombatEnabled && TryPrepareCastleCellar(world))
+        {
+            ResetIdleDeadline();
             return;
         }
         if (StrategicCombatEnabled && (world.TryApplyStrategicFieldRecovery(world.Events.FieldId == 596 && WantsCastleResurrection(world, VisitKey()) ? 90 : 50) || world.TryTransferStrategicRecoveryMagic()))
@@ -2287,6 +2292,13 @@ internal sealed partial class AutoPlayController : IDisposable
             return;
         }
         int? authoredSelection = AutoPlayTraversalPolicy.ProgressionDialogueSelection(key);
+        if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared && session.State.FieldId == 576 &&
+            dialogue is { ObjectId: 8, ScriptId: 88, Operation: 963, MessageId: 7, FirstChoice: 2 } &&
+            getWorld().ReadAutoPlayFieldProgramHash(576) == CastleHatchProgram && session.EventMemory.Read(373, 1).Values is [int castleKeys] && (castleKeys & 16) != 0)
+        {
+            // NG-083: The native broken hatch's affirmative result opens the cellar.
+            authoredSelection = 2;
+        }
         if (session.State.FieldId is 582 or 585 && run.ActiveTravelRoute is null && WantsCastleResurrection(getWorld(), VisitKey()))
         {
             GameWorld world = getWorld();

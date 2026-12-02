@@ -7,7 +7,9 @@ internal enum CastleArmoryPreparation
 {
     None,
     ReturningToBridge,
-    Completed
+    Completed,
+    SeekingCellarPreparation,
+    CellarPrepared
 }
 
 internal sealed partial class AutoPlayRunState
@@ -23,6 +25,30 @@ internal sealed partial class AutoPlayController
     private const string CastleArmoryProgram = "39392FBA7BB53248E6918B4741846196750C0E8D87AE8E9382BAB2FC3A43BF3E";
     private const string CastleChandelierProgram = "B9BCEC69B451F161C42EDEAB38B89D34FE1ACCC270967D8D675891F72E410B12";
     private const string CastleWaterwayProgram = "8C2D75150B17335615938780463B93A7E02FE0694F17D9B5A98C1173DD80D8E5";
+    private const string CastleHatchProgram = "08C15AD31A9AF547E9D319D64CB9DA0CCB1A8510B03196B6A495625657304745";
+    private const string CastleCellarProgram = "3762F6EAF60F20885AA582BC0B57CE6D45411A754A5F607057D7D6CC1302756D";
+    private bool KeepsCellarLoadout => run.ArmoryPreparation is CastleArmoryPreparation.SeekingCellarPreparation or CastleArmoryPreparation.CellarPrepared &&
+        session.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & 8) == 0;
+
+    private bool TryPrepareCastleCellar(GameWorld world)
+    {
+        if (run.ArmoryPreparation != CastleArmoryPreparation.SeekingCellarPreparation || world.Events.FieldId != 596 || !world.Events.CanOpenFieldMenu ||
+            session.InputConfiguration?.CommandSeals != NativeCommandSeal.None)
+        {
+            return false;
+        }
+        if (!world.TryPrepareStrategicCellarLoadout())
+        {
+            run.ArmoryPreparation = CastleArmoryPreparation.CellarPrepared;
+        }
+        return true;
+    }
+
+    private bool UseCellarElementalTactics(GameWorld world)
+    {
+        return run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
+            world.Events.PendingInteractiveBattle is { FieldId: 592, ObjectId: 6, ScriptId: 27, Operation: 124, Encounter: 377, ProgramHash: CastleCellarProgram };
+    }
 
     private ushort CastlePhysicalStatusPreference(GameWorld world)
     {
@@ -59,15 +85,35 @@ internal sealed partial class AutoPlayController
             world.ReadAutoPlayFieldProgramHash(577) == CastleChandelierProgram;
         bool waterwayClosed = world.Events.EventMemory.Read(377, 1).Values is not [15] &&
             world.ReadAutoPlayFieldProgramHash(589) == CastleWaterwayProgram;
+        if (field == 560 && run.ArmoryPreparation == CastleArmoryPreparation.Completed && (keys & 20) == 20 &&
+            session.InputConfiguration?.CommandRestrictions == byte.MaxValue &&
+            world.Events.EventMemory.Read(374, 1).Values is [int doorsOpen] && (doorsOpen & CastleArmoryDoor) != 0 &&
+            world.Events.EventMemory.Read(372, 1).Values is [int guardians] && (guardians & (8 | 32)) == 0 &&
+            world.CanPrepareStrategicCellarLoadout() && world.ReadAutoPlayFieldProgramHash(576) == CastleHatchProgram &&
+            world.ReadAutoPlayFieldProgramHash(592) == CastleCellarProgram)
+        {
+            // NG-083: The opened hatch permits another guardian while weapon-only combat needs better junctions.
+            run.ArmoryPreparation = CastleArmoryPreparation.SeekingCellarPreparation;
+        }
         if (field == 577 && chandelierFalls)
         {
             return targets.FirstOrDefault(target => target.DestinationField == 576 && available(target.CoverageId))?.CoverageId;
         }
-        if (run.ArmoryPreparation == CastleArmoryPreparation.ReturningToBridge)
+        if (run.ArmoryPreparation is CastleArmoryPreparation.ReturningToBridge or CastleArmoryPreparation.SeekingCellarPreparation)
         {
             return field == 569
                 ? new[] { "569:line:11", "569:line:12", "569:line-action:11", "569:line-action:12" }.FirstOrDefault(available)
                 : GatewayToward(569);
+        }
+        if (run.ArmoryPreparation == CastleArmoryPreparation.CellarPrepared &&
+            world.Events.EventMemory.Read(372, 1).Values is [int cleared] && (cleared & 8) == 0)
+        {
+            return field switch
+            {
+                576 => new[] { "576:line-action:8", "576:line:8" }.FirstOrDefault(available),
+                592 => available("592:push:6") ? "592:push:6" : null,
+                _ => GatewayToward(576)
+            };
         }
         if (!hasArmoryKey)
         {
