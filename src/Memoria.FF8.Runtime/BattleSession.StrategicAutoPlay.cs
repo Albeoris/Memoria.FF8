@@ -202,7 +202,8 @@ public sealed partial class BattleSession
         {
             return new(BattleInputKind.Tick);
         }
-        BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive).ToArray();
+        BattleCombatant? protectedEnemy = ReadStrategicProtectedEnemy();
+        BattleCombatant[] livingEnemies = enemies.Where(enemy => enemy.IsActive && enemy.IsAlive && enemy != protectedEnemy).ToArray();
         bool lethalPressure = IsStrategicStockUnderLethalPressure(livingEnemies);
         if (!strategicAutoPlayPrioritizeSurvival && (lethalPressure || allies.Any(actor => actor.IsActive && ((NativeSavedStatusBits(actor) & 5) != 0 || (NativeBattleStatusBits(actor) & 0x11400) != 0)) ||
             IsSoloFighterTakingHostileDamage()))
@@ -274,7 +275,7 @@ public sealed partial class BattleSession
         }
 
         bool allowEmergencyWithdrawal = allowSoloPetrifyWithdrawal || allowGroupEmergencyWithdrawal;
-        if (PlanStrategicEmergencyCure(ready, targets, out uint pendingCures) is { } emergency)
+        if (PlanStrategicEmergencyCure(ready, targets, out uint pendingCures, protectedEnemy: protectedEnemy) is { } emergency)
         {
             if (allowEmergencyWithdrawal && nativeEscape.Held)
             {
@@ -295,8 +296,8 @@ public sealed partial class BattleSession
         List<(BattleInput Input, double Score)> options = [];
         foreach (BattleCombatant actor in ready)
         {
-            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true);
-            AddStrategicRecoveryDrawOptions(actor, targets, options);
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: true, protectedEnemy);
+            AddStrategicRecoveryDrawOptions(actor, targets, options, protectedEnemy);
         }
         if (BestStrategicOption(options) is { } urgent)
         {
@@ -322,8 +323,11 @@ public sealed partial class BattleSession
             foreach (BattleCombatant actor in ready)
             {
                 // Ally-side support and exact physical targets cannot consume an unfinished enemy's opportunity.
-                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false);
-                AddStrategicAttackOptions(actor, covered, options);
+                AddStrategicOptions(actor, [], usedActions, options, urgentOnly: false, protectedEnemy);
+                if (protectedEnemy is null || !allyBusy)
+                {
+                    AddStrategicAttackOptions(actor, covered, options);
+                }
             }
             return BestStrategicOption(options) ?? WaitForStrategicTurn();
         }
@@ -334,9 +338,9 @@ public sealed partial class BattleSession
 
         foreach (BattleCombatant actor in ready)
         {
-            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false);
-            AddStrategicDrawCastOptions(actor, targets, usedActions, options);
-            AddStrategicLimitOptions(actor, targets, usedActions, options);
+            AddStrategicOptions(actor, targets, usedActions, options, urgentOnly: false, protectedEnemy);
+            AddStrategicDrawCastOptions(actor, targets, usedActions, options, protectedEnemy);
+            AddStrategicLimitOptions(actor, targets, usedActions, options, protectedEnemy);
         }
         return BestStrategicOption(options) ?? WaitForStrategicTurn();
     }
@@ -600,7 +604,7 @@ public sealed partial class BattleSession
     private static BattleInput StrategicAction(BattleCombatant actor, BattleCombatant target, BattleAbility ability, int actionId = 0) =>
         new(BattleInputKind.Action, ActorId: actor.Id, TargetId: target.Id, Ability: ability, ActionId: actionId);
 
-    private void AddStrategicDrawCastOptions(BattleCombatant actor, BattleCombatant[] enemies, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options)
+    private void AddStrategicDrawCastOptions(BattleCombatant actor, BattleCombatant[] enemies, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, BattleCombatant? protectedEnemy)
     {
         if (!CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
         {
@@ -618,7 +622,8 @@ public sealed partial class BattleSession
                 {
                     continue;
                 }
-                foreach (BattleCombatant target in enemies.Where(target => IsValidSelectedActionTarget(actor, spell, target) && !NativeActionReflects(target, spell.NativeAction!)))
+                foreach (BattleCombatant target in enemies.Where(target => IsValidSelectedActionTarget(actor, spell, target) &&
+                    !NativeActionReflects(target, spell.NativeAction!) && CanUseStrategicActionWithProtectedEnemy(actor, spell, target, protectedEnemy)))
                 {
                     BattleDamageForecast forecast = ForecastMagic(actor, target, spell.NativeAction!, 1, source);
                     double score = StrategicDamageScore(target, forecast.ExpectedDamage, forecast.KillProbability);
@@ -632,7 +637,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private void AddStrategicRecoveryDrawOptions(BattleCombatant actor, BattleCombatant[] enemies, List<(BattleInput Input, double Score)> options)
+    private void AddStrategicRecoveryDrawOptions(BattleCombatant actor, BattleCombatant[] enemies, List<(BattleInput Input, double Score)> options, BattleCombatant? protectedEnemy)
     {
         if (!CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
         {
@@ -649,7 +654,7 @@ public sealed partial class BattleSession
             {
                 continue;
             }
-            foreach (BattleCombatant target in allies.Where(target => IsValidSelectedActionTarget(actor, spell, target)))
+            foreach (BattleCombatant target in allies.Where(target => IsValidSelectedActionTarget(actor, spell, target) && CanUseStrategicActionWithProtectedEnemy(actor, spell, target, protectedEnemy)))
             {
                 double score = ScoreStrategicSupport(actor, target, spell, spell.NativeAction!, urgentOnly: true);
                 if (score > 0)
@@ -661,7 +666,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private void AddStrategicLimitOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options)
+    private void AddStrategicLimitOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, BattleCombatant? protectedEnemy)
     {
         if (actor.NativeLimit is not { } limit || IsPlayerCommandSealed(actor, limit.Command) || !SupportsPlayerLimitSelection(actor.Id))
         {
@@ -682,7 +687,8 @@ public sealed partial class BattleSession
         }
         foreach (BattleActionDefinition choice in GetNativePlayerActionChoices(actor.Id, limits: true).Where(choice => choice.Available))
         {
-            if (!CanUseStrategicResource(actor.Id, choice.Ability, choice.Id) || choice.NativeAction is { } native && IsExpandedAngelWingLimit(native))
+            if (!CanUseStrategicResource(actor.Id, choice.Ability, choice.Id) || choice.NativeAction is { } native && IsExpandedAngelWingLimit(native) ||
+                protectedEnemy is not null && limit.Command is 5 or 11 or 16)
             {
                 continue;
             }
@@ -713,12 +719,12 @@ public sealed partial class BattleSession
             }
             else
             {
-                AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly: false);
+                AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly: false, protectedEnemy);
             }
         }
     }
 
-    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly)
+    private void AddStrategicOptions(BattleCombatant actor, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy)
     {
         List<BattleActionDefinition> choices = [];
         foreach (BattleActionDefinition action in definition.ActionDefinitions.Where(action => action.Available && action.Effect != BattleActionEffect.Scan))
@@ -738,7 +744,7 @@ public sealed partial class BattleSession
         choices.AddRange(GetNativePlayerActionChoices(actor.Id, limits: false));
         foreach (BattleActionDefinition choice in choices)
         {
-            AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly);
+            AddStrategicActionOptions(actor, choice, targets, usedActions, options, urgentOnly, protectedEnemy);
         }
         if (!urgentOnly)
         {
@@ -764,7 +770,7 @@ public sealed partial class BattleSession
         }
     }
 
-    private void AddStrategicActionOptions(BattleCombatant actor, BattleActionDefinition action, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly)
+    private void AddStrategicActionOptions(BattleCombatant actor, BattleActionDefinition action, BattleCombatant[] targets, IReadOnlySet<int>? usedActions, List<(BattleInput Input, double Score)> options, bool urgentOnly, BattleCombatant? protectedEnemy)
     {
         if (action.NativeAction is not { } native || !CanUseStrategicResource(actor.Id, action.Ability, action.Id))
         {
@@ -774,12 +780,23 @@ public sealed partial class BattleSession
         IEnumerable<BattleCombatant> anchors = action.Allies && !urgentOnly && CanSelectEitherTargetSide(action) && native.AttackType is 3 or 4 or 5 or 6 or 21 or 25 or 32
             ? side.Concat(targets.Where(target => (NativeSavedStatusBits(target) & 0x40) != 0))
             : side;
+        if (urgentOnly && protectedEnemy is not null && CanStrategicallyHealProtectedEnemy(native, protectedEnemy) && CanSelectEitherTargetSide(action))
+        {
+            anchors = anchors.Append(protectedEnemy);
+        }
         bool fresh = usedActions?.Contains(StrategicAutoPlayActionKey(action.Ability, action.Id)) != true;
         foreach (BattleCombatant target in anchors.Where(target => IsValidSelectedActionTarget(actor, action, target) &&
+            CanUseStrategicActionWithProtectedEnemy(actor, action, target, protectedEnemy) &&
             (action.Ability is not (BattleAbility.NativeCommand or BattleAbility.LimitBreak) || IsExpandedPlayerActionTarget(actor, target, action))))
         {
             double ScoreRecipient(BattleCombatant recipient)
             {
+                if (recipient == protectedEnemy)
+                {
+                    return ForecastRecoveryMagic(actor, recipient, action) is { ExpectedDamage: > 0 } healing
+                        ? Math.Min(recipient.MaximumHp - recipient.CurrentHp, healing.ExpectedDamage) * 2
+                        : 0;
+                }
                 return recipient.IsPlayer ? ScoreStrategicSupport(actor, recipient, action, native, urgentOnly, fresh) : urgentOnly ? 0 : ScoreStrategicOffense(actor, recipient, action, native, fresh);
             }
 
@@ -803,6 +820,38 @@ public sealed partial class BattleSession
             }
             options.Add((StrategicAction(actor, target, action.Ability, action.Id), score));
         }
+    }
+
+    private BattleCombatant? ReadStrategicProtectedEnemy()
+    {
+        // Death with an immediate scripted exit can end an active fight despite a living party.
+        if (!definition.UsesOriginalEnemySlots || definition.NativeFieldBattleMode is not ushort mode || (mode & 0x200) != 0)
+        {
+            return null;
+        }
+        return enemies.FirstOrDefault(enemy => enemy is { IsActive: true, IsAlive: true, SceneSlot: int slot, NativeAi.Scripts: [_, _, _, [24, _, 57, 0, ..], ..] } &&
+            definition.AddedEnemySources?.ContainsKey(slot) != true);
+    }
+
+    private static bool CanStrategicallyHealProtectedEnemy(BattleNativeAction native, BattleCombatant target)
+    {
+        return native.AttackType is 3 or 4 or 21 or 25 or 32 && target.CurrentHp * 4L < target.MaximumHp * 3L &&
+            (NativeSavedStatusBits(target) & 0x40) == 0 && !NativeActionReflects(target, native);
+    }
+
+    internal bool CanUseStrategicActionWithProtectedEnemy(BattleCombatant actor, BattleActionDefinition action, BattleCombatant target, BattleCombatant? protectedEnemy)
+    {
+        if (protectedEnemy is null)
+        {
+            return true;
+        }
+        BattleCombatant[] recipients = ResolveBattleTargets(BuildActionTargetRequest(actor, target, action), sampleRandom: false);
+        if (target == protectedEnemy)
+        {
+            return action.NativeAction is { } healing && CanStrategicallyHealProtectedEnemy(healing, target) && recipients is [var recipient] && recipient == target;
+        }
+        return !recipients.Contains(protectedEnemy) &&
+            (action.NativeAction is not { } native || !recipients.Any(recipient => recipient.IsPlayer && NativeActionReflects(recipient, native)));
     }
 
     private double ScoreStrategicSupport(BattleCombatant actor, BattleCombatant target, BattleActionDefinition action, BattleNativeAction native, bool urgentOnly, bool fresh = true)

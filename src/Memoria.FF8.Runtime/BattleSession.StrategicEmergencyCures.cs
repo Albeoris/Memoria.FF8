@@ -75,7 +75,7 @@ public sealed partial class BattleSession
         return withdraw;
     }
 
-    private BattleInput? PlanStrategicEmergencyCure(BattleCombatant[] ready, BattleCombatant[] sources, out uint pendingConditions, BattleCombatant? pendingRecipient = null)
+    private BattleInput? PlanStrategicEmergencyCure(BattleCombatant[] ready, BattleCombatant[] sources, out uint pendingConditions, BattleCombatant? pendingRecipient = null, BattleCombatant? protectedEnemy = null)
     {
         pendingConditions = 0;
         if (PendingSlotsDeal is not null || !allies.Any(HasEmergencyStatus))
@@ -133,19 +133,19 @@ public sealed partial class BattleSession
                 };
                 if (available)
                 {
-                    AddEmergencyCureOptions(actor, action, covered, options);
+                    AddEmergencyCureOptions(actor, action, covered, options, protectedEnemy);
                 }
                 if (action.Ability == BattleAbility.Magic && action.Id is >= 1 and <= 56 && nativeKnownMagic is not null && CanUseStrategicCommand(actor, BattleAbility.Draw, 6))
                 {
                     foreach (BattleCombatant source in sources.Where(source => source.NativeDrawSlots.Any(slot => slot.Id == action.Id) && PreviewDrawQuantity(actor, source, action.Id, 31) > 0))
                     {
-                        AddEmergencyCureOptions(actor, action, covered, options, source);
+                        AddEmergencyCureOptions(actor, action, covered, options, protectedEnemy, source);
                     }
                 }
             }
             foreach (BattleActionDefinition action in GetNativePlayerActionChoices(actor.Id, limits: false).Where(CanRemoveEmergencyStatus))
             {
-                AddEmergencyCureOptions(actor, action, covered, options);
+                AddEmergencyCureOptions(actor, action, covered, options, protectedEnemy);
             }
             // Slots single-recipient spells choose a random recipient. Only an already-owned single-cast whole-party roll can vouch for the affected ally.
             if (actor.NativeLimit?.Command == 16 && !IsPlayerCommandSealed(actor, 16) && GetNativeSlotsRoll(actor.Id) is { Repetitions: 1 })
@@ -153,7 +153,7 @@ public sealed partial class BattleSession
                 foreach (BattleActionDefinition action in GetNativePlayerActionChoices(actor.Id, limits: true).Where(action => action.Available &&
                     action.NativeAction?.TargetFlags is byte flags && (flags & 0x72) == 0 && CanRemoveEmergencyStatus(action)))
                 {
-                    AddEmergencyCureOptions(actor, action, covered, options);
+                    AddEmergencyCureOptions(actor, action, covered, options, protectedEnemy);
                 }
             }
         }
@@ -161,12 +161,12 @@ public sealed partial class BattleSession
     }
 
     private void AddEmergencyCureOptions(BattleCombatant actor, BattleActionDefinition action, Dictionary<string, uint> covered,
-        List<(BattleInput Input, double Score)> options, BattleCombatant? source = null)
+        List<(BattleInput Input, double Score)> options, BattleCombatant? protectedEnemy, BattleCombatant? source = null)
     {
         foreach (BattleCombatant anchor in allies.Where(target => HasEmergencyStatus(target) && IsValidSelectedActionTarget(actor, action, target)))
         {
             BattleTargetRequest request = BuildActionTargetRequest(actor, anchor, action);
-            if (request.Selection is BattleTargetSelection.RandomOnSide)
+            if (request.Selection is BattleTargetSelection.RandomOnSide || !CanUseStrategicActionWithProtectedEnemy(actor, action, anchor, protectedEnemy))
             {
                 continue;
             }

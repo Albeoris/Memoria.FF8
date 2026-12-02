@@ -1,0 +1,132 @@
+using System.Text.Json;
+using Memoria.FF8.Platform;
+using Memoria.FF8.Runtime;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class StrategicProtectedEnemyTests
+{
+    [Fact]
+    public void AuthoredDefeatActorSurvivesTheFormerLossBoundary()
+    {
+        string manifest = TestResources.FixturePath("App.Tests.StrategicProtectedEnemyTests.1");
+        AutoPlayRunState saved = JsonSerializer.Deserialize<AutoPlayRunState>(AutoPlayCampaignStore.ReadManifest(manifest).Json, AutoPlayController.JsonOptions)!;
+        string snapshot = Path.Combine(Path.GetDirectoryName(manifest)!, saved.Snapshot!);
+        AutoPlayCheckpointStore.VerifyBundleSnapshot(snapshot, saved.SnapshotIndexSha256);
+        GameState original = AutoPlayCheckpointStore.Load(snapshot);
+        Assert.Equal(349, original.FieldId);
+        Assert.Null(original.PendingBattleEncounter);
+        Assert.Null(original.Battle);
+
+        string directory = TestResources.GameDirectory;
+        string output = TestResources.ArtifactFile("strategic-protected-enemy");
+        string mods = Path.Combine(output, "mods");
+        Directory.CreateDirectory(mods);
+        File.WriteAllText(Path.Combine(mods, "DEMASTER_EXP.ini"), "enabled = 1" + Environment.NewLine);
+        using GameResourceHost resources = new(directory, applicationBaseDirectory: output, watch: false, resourceLanguage: "en", modLocations: new ModDirectories(mods, [mods], mods, mods));
+        GameSession session = new(original);
+        MovieClock clock = new(session, directory, Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), resources.ResolveGameFile);
+        using GameWorld world = new(session, directory, clock, resources: resources.Resources, modelOverrides: resources, readGameplayPolicy: () => resources.GameplayPolicy, applyEncounterMods: resources.ApplyEncounterMods)
+        {
+            AutoPlayFastMovement = true
+        };
+        using AutoPlayController controller = new(session, () => world, _ => throw new InvalidOperationException("The selected battle must continue from its live native request."), output, deadlineTime: new AutoPlayFullBattleTests.PausedInspectionClock())
+        {
+            StrategicCombat = true,
+            ForwardOnlyDialogue = true,
+            PlayMovies = true,
+            RequestedStrategicBattleAtbMode = saved.StrategicBattleAtbMode,
+            RequestedStrategicBattleSpeedMultiplier = saved.StrategicBattleSpeedMultiplier,
+            CaptureBudgetMiB = 64
+        };
+        controller.StartFromCurrentState();
+        controller.State.StrategicScanSeeded = saved.StrategicScanSeeded;
+        controller.State.StrategicCombatActions = saved.StrategicCombatActions;
+        controller.State.DialogueSelections = saved.DialogueSelections;
+        for (int step = 0; step < 3000 && world.Battle is null; step++)
+        {
+            controller.Advance(1, advanceMoviePresentation: (_, _) => clock.AdvanceFrames(3));
+            Assert.Null(controller.Error);
+        }
+
+        BattleSession battle = Assert.IsType<BattleSession>(world.Battle);
+        Assert.Equal(796, battle.EncounterId);
+        BattleCombatant hostage = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 113 && actor.SceneSlot == 1);
+        BattleCombatant adel = Assert.Single(battle.Combatants, actor => !actor.IsPlayer && actor.ModelId == 112 && actor.SceneSlot == 0);
+        Assert.Equal(new byte[] { 24, 1, 57, 0 }, hostage.NativeAi!.Scripts[3].Take(4));
+        CheckTargetSafety(battle, hostage, adel);
+        HashSet<int> usedActions = saved.StrategicCombatActions!;
+        HashSet<(string Actor, int Spell)> hostageCasts = [];
+        TimeSpan elapsed = PresentationTiming.SimulationStep * saved.StrategicBattleSpeedMultiplier!.Value;
+        const int callbackHorizon = 2_000;
+        for (int step = 0; step < 4_000 && battle.NativeHostCallbacks.GetValueOrDefault() < callbackHorizon && battle.Outcome == BattleOutcome.Active; step++)
+        {
+            usedActions.UnionWith(battle.StrategicAutoPlayCompletedUses);
+            BattleInput input = battle.PlanStrategicAutoPlayInput(usedActions);
+            if (input.Kind != BattleInputKind.Tick)
+            {
+                if (input.Kind == BattleInputKind.Action && !input.StrategicEmergencyCure && input.Ability is BattleAbility.Magic or BattleAbility.Item or BattleAbility.GuardianForce)
+                {
+                    Assert.True(battle.CanUseStrategicResource(input.ActorId!, input.Ability, input.ActionId));
+                }
+                if (input.Kind == BattleInputKind.Action && input.TargetId == hostage.Id)
+                {
+                    Assert.True(input.Ability is BattleAbility.Magic or BattleAbility.Item or BattleAbility.NativeCommand);
+                    if (input.Ability == BattleAbility.Magic)
+                    {
+                        Assert.True(hostageCasts.Add((input.ActorId!, input.ActionId)));
+                    }
+                }
+                world.ApplyBattleInput(input);
+            }
+            try
+            {
+                battle.AdvanceNativeGraphicsPresentation(elapsed);
+                world.SynchronizeBattlePresentation();
+            }
+            catch
+            {
+                BattleNativeAction? action = battle.ActiveAction?.NativeAction;
+                Xunit.TestContext.Current.TestOutputHelper?.WriteLine($"Native callback {battle.NativeHostCallbacks}, frame {battle.Frame}, command/action/effect {action?.Command}/{action?.ActionId}/{action?.MagicId}; Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}.");
+                throw;
+            }
+        }
+
+        string result = $"Callback {battle.NativeHostCallbacks}, frame {battle.Frame}, outcome {battle.Outcome}, Adel {adel.CurrentHp}, hostage {hostage.CurrentHp}, chosen hostage cures {hostageCasts.Count}.";
+        Xunit.TestContext.Current.TestOutputHelper?.WriteLine(result);
+        Assert.True(battle.NativeHostCallbacks >= callbackHorizon && battle.Outcome == BattleOutcome.Active && hostage.IsAlive, result);
+        Assert.DoesNotContain(battle.Events, item => item.TargetId == hostage.Id && item.Kind is "Damage" or "EffectDamage" &&
+            battle.Combatants.Any(actor => actor.Id == item.ActorId && actor.IsPlayer));
+        Assert.Equal(original.AppliedBattleResultIds, session.State.AppliedBattleResultIds);
+    }
+
+    private static void CheckTargetSafety(BattleSession battle, BattleCombatant hostage, BattleCombatant adel)
+    {
+        BattleCombatant caster = battle.Combatants.First(actor => actor.IsPlayer);
+        BattleCombatant ally = battle.Combatants.First(actor => actor.IsPlayer && actor != caster);
+        BattleActionDefinition single = battle.ReadDefinition().ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == 1);
+        BattleActionDefinition group = single with { AllTargets = true, NativeAction = single.NativeAction! with { TargetFlags = 0x40 } };
+        Assert.False(battle.CanUseStrategicActionWithProtectedEnemy(caster, single, hostage, hostage));
+        Assert.False(battle.CanUseStrategicActionWithProtectedEnemy(caster, group, adel, hostage));
+        Assert.True(battle.CanUseStrategicActionWithProtectedEnemy(caster, single, adel, hostage));
+
+        BattleActionDefinition cure = battle.ReadDefinition().ActionDefinitions.Single(action => action.Ability == BattleAbility.Magic && action.Id == 22);
+        int originalHp = hostage.CurrentHp;
+        uint originalStatus = ally.NativeStatus1;
+        try
+        {
+            // These forecasts do not submit an action or advance the real encounter.
+            hostage.CurrentHp = hostage.MaximumHp / 2;
+            Assert.True(BattleSession.IsValidSelectedActionTarget(caster, cure, hostage));
+            Assert.True(battle.CanUseStrategicActionWithProtectedEnemy(caster, cure, hostage, hostage));
+            Assert.True(battle.CanUseStrategicActionWithProtectedEnemy(caster, cure, ally, hostage));
+            ally.NativeStatus1 |= 0x80;
+            Assert.False(battle.CanUseStrategicActionWithProtectedEnemy(caster, cure, ally, hostage));
+        }
+        finally
+        {
+            hostage.CurrentHp = originalHp;
+            ally.NativeStatus1 = originalStatus;
+        }
+    }
+}
