@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Text.Json;
 using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
@@ -7,6 +8,39 @@ namespace Memoria.FF8.App.Tests;
 
 public sealed class Ff7AutoPlayFieldRecoveryTests
 {
+    [Fact]
+    public void YoungCloudCanUseHisOwnLifeMateriaWhileKnockedOutInTheField()
+    {
+        string? directory = Environment.GetEnvironmentVariable("MEMORIA_FF7_GAME_DIR");
+        Assert.SkipUnless(directory is not null, "Select the original FFVII installation.");
+        Ff7Installation installation = Ff7Installation.Discover(directory);
+        using Ff7Session original = Ff7Session.NewGame(installation);
+        Ff7SessionSave saved = original.Capture();
+        int[] party = [9, 255, 255];
+        byte[] variables = saved.Vm.PersistentVariables.ToArray();
+        variables[0x109] = 9;
+        variables[0x10A] = 255;
+        variables[0x10B] = 255;
+        Ff7CharacterState young = saved.Progress.Characters.Single(character => character.Id == 6);
+        byte[] record = young.NativeRecord.ToArray();
+        record.AsSpan(64, 64).Fill(byte.MaxValue);
+        BinaryPrimitives.WriteUInt32LittleEndian(record.AsSpan(64), 55);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(44), 0);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(48), 100);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(56), 400);
+        BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(58), 100);
+        Ff7Progress progress = saved.Progress with { Party = party, Inventory = [], Characters = saved.Progress.Characters.Select(character => character.Id == young.Id ? young with { HitPoints = 0, MagicPoints = 100, NativeRecord = record } : character).ToArray() };
+        using Ff7Session session = Ff7Session.Restore(installation, saved with { Progress = progress, Vm = saved.Vm with { PersistentVariables = variables }, Process = saved.Process with { MenuDisabled = false, PlayerLocked = false } });
+        Assert.True(session.CanUsePlayerMenu, $"Field menu unavailable on {saved.FieldName} with command {session.Host.Process.GlobalCommand}.");
+        Assert.Contains(session.ReadFieldMagic(9), spell => spell.AttackId == 7);
+        Assert.True(session.CanCastFieldMagic(9, 7, 9));
+        Assert.True(Ff7Scene.TryApplyAutoPlayFieldRecovery(session));
+        Ff7CharacterState healed = Ff7NativeCharacterIdentity.ActiveRecord(session.Progress, 9)!;
+        Assert.Equal(BinaryPrimitives.ReadUInt16LittleEndian(record.AsSpan(56)) / 4, healed.HitPoints);
+        Assert.Equal(66, healed.MagicPoints);
+        Assert.Equal(saved.Progress.Characters.Single(character => character.Id == 0).HitPoints, session.Progress.Characters.Single(character => character.Id == 0).HitPoints);
+    }
+
     [Fact]
     public void OriginalExhaustedPartyUsesNativePhsWhenRevivalIsUnavailable()
     {
