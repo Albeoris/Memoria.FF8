@@ -51,7 +51,7 @@ internal sealed record CrossoverNativeMagicPresentationState(CrossoverNativeCast
     public ImmutableArray<NativeBattleModuleDraw> Draws { get; init; } = [];
     public bool ContinueBackground { get; init; }
     public bool ReinvokePending { get; init; }
-    public bool Complete => !(Cast.Complete && Effect?.GuardianCameraBusy == true) && !ContinueBackground && Cast.Complete && (Cast.RetainsProcess || Auxiliary.Head is null && Modules.Head is null) && EffectComplete;
+    public bool Complete => !ContinueBackground && Cast.Complete && Effect?.GuardianCameraBusy != true && (Cast.RetainsProcess || Auxiliary.Head is null && Modules.Head is null) && EffectComplete;
     public bool EffectComplete => !ReinvokePending && (Cast.Phase >= 7 || Effect is { Invoked: true } effect && (Cast.RetainsProcess || Cast.ImmediateInvocation ? effect.ServiceComplete : effect.Complete));
     [JsonIgnore]
     public NativeBattleLogicalOrdering? Ordering => Effect?.Graphics.PrimitiveFrame?.Pending;
@@ -421,7 +421,7 @@ internal sealed class CrossoverNativeMagicPresentation(GameAssets game, NativeBa
             }
         }, resource);
         effect?.PublishSource(sourceOwner, cast.Model);
-        if (cast.GuardianInvocation && cast.Complete && effect is { Invoked: true, Complete: true })
+        if (cast.GuardianInvocation && cast.Complete && effect is { Invoked: true, Complete: true, GuardianCameraBusy: false })
         {
             CollectNativeStep(effect.CompleteInvocation(), false);
         }

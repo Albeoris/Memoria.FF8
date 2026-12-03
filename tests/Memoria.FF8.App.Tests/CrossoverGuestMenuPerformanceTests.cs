@@ -53,9 +53,10 @@ public sealed class CrossoverGuestMenuPerformanceTests
         CombinedSessionSave saved = Assert.IsType<CombinedSessionSave>(CrossoverSaveAdapter.ReadEnvelope(source));
         string directory = TestResources.ArtifactFile($"guest-menu-{fps}-{ability}");
         Directory.CreateDirectory(directory);
+        string? modsDirectory = expectedGuest is not null ? Directory.CreateDirectory(Path.Combine(directory, "mods")).FullName : null;
         const int width = 3440, height = 1440;
         new UiPreferences { WindowWidth = width, WindowHeight = height, FieldFps = fps, BattleFps = fps, VSync = false }.Save(new GlobalSettingsPaths(isolatedDirectory: directory).UiPreferencesPath);
-        LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, Ff7GameDirectory = ff7, MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), SettingsDirectory = directory, SavePath = Path.Combine(directory, "unused"), ControlDirectory = Path.Combine(directory, "control"), ControlExclusive = true, Width = width, Height = height, ResolutionSpecified = true, MuteAudio = true, ExitAfterSeconds = 90 };
+        LaunchOptions options = new() { GameDirectory = TestResources.GameDirectory, Ff7GameDirectory = ff7, MediaToolsDirectory = Environment.GetEnvironmentVariable("MEMORIA_FF8_MEDIA_TOOLS"), ModsDirectory = modsDirectory, SettingsDirectory = directory, SavePath = Path.Combine(directory, "unused"), ControlDirectory = Path.Combine(directory, "control"), ControlExclusive = true, Width = width, Height = height, ResolutionSpecified = true, MuteAudio = true, ExitAfterSeconds = 90 };
         MouseState mouse = default;
         HostPhysicalInput input = new(true, () => true, () => default, () => default, () => mouse);
         using RecreateGame game = new(options, GameSession.CreateColdProcess(), initialCrossover: saved, inputSource: input);
@@ -78,6 +79,7 @@ public sealed class CrossoverGuestMenuPerformanceTests
         long lastNativeAdvance = 0;
         double longestNativeHold = 0;
         int interpolatedGuardianFrames = 0;
+        int? previousReadyPlayer = null;
 
         game.PresentedFrameObserver = (_, end, pacer, phases) =>
         {
@@ -112,7 +114,10 @@ public sealed class CrossoverGuestMenuPerformanceTests
             presents.Add((stage, Stopwatch.GetElapsedTime(previous, end).TotalMilliseconds, phases?.Update ?? 0, phases?.Draw ?? 0, gen2 - previousGen2));
             previousGen2 = gen2;
             previous = end;
-            Assert.True(Stopwatch.GetElapsedTime(stageStart, end) < TimeSpan.FromSeconds(45), $"Timed out waiting for {stage}.");
+            if (Stopwatch.GetElapsedTime(stageStart, end) >= TimeSpan.FromSeconds(45))
+            {
+                throw new TimeoutException($"Timed out waiting for {stage} at battle tick {session.Battle?.Tick}, ready slot {session.Battle?.ReadyPlayer}. Pointer rows: {string.Join(", ", scene.BattlePointerRows.Select(row => $"{row.Owner}/{row.Category?.Name}/{row.Argument}/{row.Target?.Slot}"))}.");
+            }
             if (session.Battle is not { } battle)
             {
                 return;
@@ -142,12 +147,21 @@ public sealed class CrossoverGuestMenuPerformanceTests
                     next = Stage.Menu;
                     break;
                 case Stage.Menu:
+                    if (expectedGuest is not null && previousReadyPlayer != battle.ReadyPlayer)
+                    {
+                        previousReadyPlayer = battle.ReadyPlayer;
+                        TestContext.Current.TestOutputHelper!.WriteLine($"Ready slot {previousReadyPlayer} at host tick {battle.Tick}; guest slots {string.Join(",", battle.GuestVitalsBindings.Select(binding => binding.HostSlot))}.");
+                    }
                     if (expectedGuest is int expected && battle.ReadyPlayer is int other && other != expected)
                     {
-                        Ff7BattleCommandOption? defend = battle.Commands(other).SingleOrDefault(option => option.Command == Ff7BattleCommand.Defend && option.ValidTargets != 0 && option.UnsupportedReason is null);
-                        if (defend is not null)
+                        IReadOnlyList<Ff7BattleCommandOption> optionsForTeammate = battle.Commands(other);
+                        Ff7BattleCommandOption? teammateCommand = optionsForTeammate.FirstOrDefault(option => option.Command == Ff7BattleCommand.Defend && option.ValidTargets != 0 && option.UnsupportedReason is null)
+                            ?? optionsForTeammate.FirstOrDefault(option => option.Command == Ff7BattleCommand.Attack && (option.ValidTargets & 0x3F0) != 0 && option.UnsupportedReason is null);
+                        if (teammateCommand is not null)
                         {
-                            Assert.True(battle.Submit(other, defend.Command, defend.Argument, defend.ValidTargets));
+                            int candidates = teammateCommand.Command == Ff7BattleCommand.Attack ? teammateCommand.ValidTargets & 0x3F0 : teammateCommand.ValidTargets;
+                            ushort targetMask = (ushort)(candidates & -candidates);
+                            Assert.True(battle.Submit(other, teammateCommand.Command, teammateCommand.Argument, targetMask));
                         }
                         break;
                     }

@@ -65,6 +65,7 @@ public sealed partial class Ff7BattleRenderer
     private PcTexture[]? shockwaveTextures;
     private PcPolygonModel? ice;
     private readonly Dictionary<string, ActorModel> actors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ArenaResourceCache? resourceCache;
     private readonly Ff7ModelTextureCache modelTextures = new();
     private readonly PcTexture[] arenaTextures;
 
@@ -76,10 +77,10 @@ public sealed partial class Ff7BattleRenderer
     public static Ff7BattleRenderer ForArena(ArenaResourceCache stages, int locationId, LgpArchive? magicArchive = null, PcTexture? cureTexture = null, PcTexture? grenadeTexture = null, Ff7BattleShadowResources? shadow = null)
     {
         ArgumentNullException.ThrowIfNull(stages);
-        return new(stages.Archive, stages.Get(locationId), magicArchive, cureTexture, grenadeTexture, shadow);
+        return new(stages.Archive, stages.Get(locationId), magicArchive, cureTexture, grenadeTexture, shadow, stages);
     }
 
-    private Ff7BattleRenderer(LgpArchive archive, Ff7BattleArenaResources arena, LgpArchive? magicArchive, PcTexture? cureTexture, PcTexture? grenadeTexture, Ff7BattleShadowResources? shadow)
+    private Ff7BattleRenderer(LgpArchive archive, Ff7BattleArenaResources arena, LgpArchive? magicArchive, PcTexture? cureTexture, PcTexture? grenadeTexture, Ff7BattleShadowResources? shadow, ArenaResourceCache? resourceCache = null)
     {
         this.archive = archive;
         this.magicArchive = magicArchive;
@@ -87,15 +88,21 @@ public sealed partial class Ff7BattleRenderer
         this.grenadeTexture = grenadeTexture;
         this.shadow = shadow;
         this.arena = arena;
+        this.resourceCache = resourceCache;
         arenaTextures = arena.Textures.Select(entry => entry.Texture).ToArray();
     }
 
-    /// <summary>Retains the recent original arena inputs of a selected battle archive, without render state.</summary>
+    /// <summary>Retains recent original arena and actor inputs for a selected battle archive.</summary>
     public sealed class ArenaResourceCache(LgpArchive archive)
     {
         private const long MaximumEncodedBytesPerArena = 1024 * 1024;
         private const long MaximumEstimatedBytesPerArena = 2 * 1024 * 1024;
+        private const long MaximumEncodedActorBytes = 3 * 1024 * 1024;
+        private const int ActorCapacity = 12;
         private readonly object gate = new();
+        private readonly Dictionary<string, ActorModelResources> actorResources = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> actorOrder = [];
+        private long encodedActorBytes;
         private Ff7BattleArenaResources? latest;
         private Ff7BattleArenaResources? previous;
         internal LgpArchive Archive { get; } = archive ?? throw new ArgumentNullException(nameof(archive));
@@ -121,6 +128,33 @@ public sealed partial class Ff7BattleRenderer
                     latest = arena;
                 }
                 return arena;
+            }
+        }
+
+        internal ActorModelResources GetActor(string prefix)
+        {
+            lock (gate)
+            {
+                ObjectDisposedException.ThrowIf(Archive.IsDisposed, Archive);
+                if (actorResources.TryGetValue(prefix, out ActorModelResources? existing))
+                {
+                    return existing;
+                }
+                ActorModelResources loaded = LoadActorResources(Archive, prefix);
+                if (loaded.EncodedBytes > MaximumEncodedActorBytes)
+                {
+                    return loaded;
+                }
+                while (actorOrder.Count >= ActorCapacity || encodedActorBytes + loaded.EncodedBytes > MaximumEncodedActorBytes)
+                {
+                    string oldest = actorOrder.Dequeue();
+                    encodedActorBytes -= actorResources[oldest].EncodedBytes;
+                    actorResources.Remove(oldest);
+                }
+                actorResources.Add(prefix, loaded);
+                actorOrder.Enqueue(prefix);
+                encodedActorBytes += loaded.EncodedBytes;
+                return loaded;
             }
         }
 
@@ -613,8 +647,17 @@ public sealed partial class Ff7BattleRenderer
         {
             return existing;
         }
-        byte[] header = Read(archive, prefix + "aa");
-        BattleModelData data = BattleModelData.Read(header, Read(archive, prefix + "da"));
+        ActorModelResources resources = resourceCache?.GetActor(prefix) ?? LoadActorResources(archive, prefix);
+        ActorModel actor = new(resources.Data, resources.Parts, resources.Textures);
+        actors.Add(prefix, actor);
+        return actor;
+    }
+
+    private static ActorModelResources LoadActorResources(LgpArchive archive, string prefix)
+    {
+        long encodedBytes = 0;
+        byte[] header = ReadPart("aa");
+        BattleModelData data = BattleModelData.Read(header, ReadPart("da"));
         int textureCount = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(24));
         if (textureCount is < 0 or > 10)
         {
@@ -623,20 +666,27 @@ public sealed partial class Ff7BattleRenderer
         PcTexture[] textures = new PcTexture[textureCount];
         for (int index = 0; index < textures.Length; index++)
         {
-            textures[index] = PcTexture.Read(Read(archive, prefix + EncodeLetters(2 + index)));
+            textures[index] = PcTexture.Read(ReadPart(EncodeLetters(2 + index)));
         }
         PcPolygonModel?[] parts = new PcPolygonModel?[data.Bones.Count];
         for (int index = 0; index < parts.Length; index++)
         {
             if (data.Bones[index].HasModel)
             {
-                parts[index] = PcPolygonModel.Read(Read(archive, prefix + EncodeLetters(12 + index)));
+                parts[index] = PcPolygonModel.Read(ReadPart(EncodeLetters(12 + index)));
             }
         }
-        ActorModel actor = new(data, parts, textures);
-        actors.Add(prefix, actor);
-        return actor;
+        return new(data, parts, textures, encodedBytes);
+
+        byte[] ReadPart(string suffix)
+        {
+            byte[] bytes = Read(archive, prefix + suffix);
+            encodedBytes += bytes.Length;
+            return bytes;
+        }
     }
+
+    internal sealed record ActorModelResources(BattleModelData Data, PcPolygonModel?[] Parts, PcTexture[] Textures, long EncodedBytes);
 
     private static BattleClipFrame Frame(IReadOnlyList<BattleClipFrame> clip, int frame)
     {

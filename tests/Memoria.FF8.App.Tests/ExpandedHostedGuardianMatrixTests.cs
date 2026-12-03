@@ -59,7 +59,7 @@ public sealed class ExpandedHostedGuardianMatrixTests
 
     private static void RunInstalledGuardian(GameWorld world, GameSession session, int guardianId, string identity)
     {
-        ExpandedBattleInstalledEntry.Prepare(world, session, current => ExpandedBattleGuardianTests.PrepareParty(current, learnedBoost: false, guardianId: guardianId));
+        ExpandedBattleInstalledEntry.Prepare(world, session, current => ExpandedBattleGuardianTests.PrepareParty(current, learnedBoost: false, guardianId: guardianId), additionalEnemies: 3);
         int initialResults = session.State.AppliedBattleResultIds.Length;
         uint initialVictories = session.State.BattleStatistics!.Victories;
         BattleSession battle = ExpandedBattleInstalledEntry.Start(world);
@@ -71,7 +71,7 @@ public sealed class ExpandedHostedGuardianMatrixTests
         Assert.Equal(64 + guardianId, native.ActionId);
         Assert.False(action.NativeGuardianBoostAvailable);
         Assert.Equal(4, battle.Combatants.Count(actor => actor.IsPlayer));
-        Assert.Equal(5, battle.Combatants.Count(actor => !actor.IsPlayer));
+        Assert.Equal(5, battle.Combatants.Count(actor => !actor.IsPlayer && actor.IsActive));
         BattleCombatant caster = battle.Combatants.Single(actor => actor.Id == CasterId);
         BattleModelOwner casterOwner = battle.ReadPresentationModelOwner(CasterId);
         Assert.False(process.ActionPackets.ModelAliases.TryEncodeExact(casterOwner, out _));
@@ -146,7 +146,7 @@ public sealed class ExpandedHostedGuardianMatrixTests
         Assert.Null(battle.NativeGuardianBoost);
         Assert.Empty(battle.GuardianForceCasts);
 
-        if (battle.Outcome != BattleOutcome.Active || !battle.Combatants.Any(actor => !actor.IsPlayer && actor.IsAlive && !actor.IsEjected))
+        if (battle.Outcome != BattleOutcome.Active || !battle.Combatants.Any(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive && !actor.IsEjected))
         {
             VerifyTerminalReturn(world, session, battle, process, occurrence, initialResults, initialVictories);
         }
@@ -188,7 +188,7 @@ public sealed class ExpandedHostedGuardianMatrixTests
 
     private static void VerifyNextAttack(GameWorld world, BattleSession battle, BattlePresentationProcess process, BattleCombatant caster)
     {
-        BattleCombatant target = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsAlive && !actor.Untargetable && !actor.IsEjected);
+        BattleCombatant target = battle.Combatants.First(actor => !actor.IsPlayer && actor.IsActive && actor.IsAlive && !actor.Untargetable && !actor.IsEjected);
         caster.Atb = BattleSession.AtbMaximum;
         int start = battle.Events.Count;
         world.ApplyBattleInput(new(BattleInputKind.Attack, ActorId: caster.Id, TargetId: target.Id));

@@ -116,7 +116,7 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
         {
             Assert.True(guardianArenaHidden && guardianArenaRevealed, "Quezacotl must hide the FF7 arena in its first stage window and reveal it in its second.");
         }
-        ifritMeteor?.Verify();
+        ifritMeteor?.Verify(output);
         fixture.FollowWithFire();
         capture.Reset();
         Assert.Equal(0, capture.RetainedImages);
@@ -259,12 +259,17 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
     {
         private const ushort FallingMeteorId = 5000;
         private const uint ArenaAddress = 0x20DFAB8;
+        private const uint ProgramAddress = 0x2798A68;
         private int? fallingSlot;
+        private int? meshSlot;
+        private uint? meshShape;
         private bool retired;
-        private bool startedFalling;
-        private int visualCallbacks;
+        private int approachCallbacks;
+        private int descentCallbacks;
         private int cameraChanges;
         private long previousCallback = -1;
+        private (int Y, int Z)? previousPosition;
+        private (int Y, int Z) previousVelocity;
         private NativeBattleCameraProjection? previousProjection;
 
         public void Observe(Ff7BattleSession host, CrossoverGuestHostActions provider)
@@ -277,49 +282,80 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
                 return;
             }
             previousCallback = effect.Graphics.Callback;
+            uint program = ReadDword(ProgramAddress);
             uint bank = ReadDword(ReadDword(0x27973EC) + 0x90);
             int? meteorSlot = null;
+            int? geometrySlot = null;
             Span<byte> id = stackalloc byte[2];
             Span<bool> known = stackalloc bool[2];
             foreach (byte entry in core.Read(0x2797454, 128).TakeWhile(entry => entry != 255))
             {
                 int slot = entry & 127;
-                arena.ReadWithKnownness(SlotOffset(slot) + 0x12, id, known);
-                if (known[0] && known[1] && BinaryPrimitives.ReadUInt16LittleEndian(id) == FallingMeteorId)
+                uint pc = unchecked((uint)arena.ReadInt32(SlotOffset(slot))) - program;
+                // The meteor mesh is the controller's granddaughter. It resolves the ancestor
+                // matrix via selector FFFE and retains the same shape through the two shots.
+                if (pc is 0x1058 or 0x105E or 0x1066)
                 {
-                    Assert.Null(meteorSlot);
-                    meteorSlot = slot;
+                    Assert.Equal(FallingMeteorId, arena.ReadUInt16(SlotOffset(slot) + 0x16));
+                    Assert.Equal((ushort)0xFFFE, arena.ReadUInt16(SlotOffset(slot) + 0x9C));
+                    Assert.Null(geometrySlot);
+                    geometrySlot = slot;
                 }
+                if (pc is not (0xFF4 or 0xFFA or 0x1002))
+                {
+                    continue;
+                }
+                arena.ReadWithKnownness(SlotOffset(slot) + 0x12, id, known);
+                Assert.True(known[0] && known[1]);
+                Assert.Equal(FallingMeteorId, BinaryPrimitives.ReadUInt16LittleEndian(id));
+                Assert.Null(meteorSlot);
+                meteorSlot = slot;
             }
-            if (meteorSlot is not int index)
+            if (meteorSlot is not int released)
             {
                 retired |= fallingSlot is not null;
                 return;
             }
-            Assert.False(retired, "Ifrit's falling meteor must not respawn after retirement.");
-            fallingSlot ??= index;
-            Assert.Equal(fallingSlot.Value, index);
-            int velocityY = arena.ReadInt32(SlotOffset(index) + 0x6C) >> 16;
-            int velocityZ = arena.ReadInt32(SlotOffset(index) + 0x70) >> 16;
-            if ((velocityY, velocityZ) is (1536, -768) or (2048, -1024))
+            Assert.False(retired, "Ifrit's falling controller must not respawn after retirement.");
+            Assert.True(NativeBattleIfritContinuation.HasReachedFinale(core));
+            fallingSlot ??= released;
+            Assert.Equal(fallingSlot.Value, released);
+            // The authored 1C11 operands control translation lanes 3–5.
+            int positionY = arena.ReadInt32(SlotOffset(released) + 0x60) >> 16;
+            int positionZ = arena.ReadInt32(SlotOffset(released) + 0x64) >> 16;
+            int velocityY = arena.ReadInt32(SlotOffset(released) + 0x78) >> 16;
+            int velocityZ = arena.ReadInt32(SlotOffset(released) + 0x7C) >> 16;
+            if (previousPosition is { } position)
             {
-                Assert.True(NativeBattleIfritContinuation.HasReachedFinale(core));
-                startedFalling = true;
+                Assert.Equal((position.Y + previousVelocity.Y, position.Z + previousVelocity.Z), (positionY, positionZ));
             }
-            if (!startedFalling || provider.EffectVisual?.Ordering is not { } ordering)
+            previousPosition = (positionY, positionZ);
+            previousVelocity = (velocityY, velocityZ);
+            if ((velocityY, velocityZ) == (1536, -768))
             {
-                return;
+                Assert.Equal(0, descentCallbacks);
+                approachCallbacks++;
             }
+            else
+            {
+                Assert.Equal((2048, -1024), (velocityY, velocityZ));
+                descentCallbacks++;
+            }
+
+            int index = Assert.IsType<int>(geometrySlot);
+            meshSlot ??= index;
+            Assert.Equal(meshSlot.Value, index);
+            uint shape = unchecked((uint)arena.ReadInt32(SlotOffset(index) + 0xD8));
+            Assert.NotEqual(0u, shape);
+            meshShape ??= shape;
+            Assert.Equal(meshShape.Value, shape);
+            NativeBattleLogicalOrdering ordering = Assert.IsType<NativeBattleLogicalOrdering>(provider.EffectVisual?.Ordering);
             NativeBattleLogicalPacket[] faces = ordering.Packets
                 .Where(packet => packet.Pilot.Identity is { Effect: 201 } identity && identity.Bank == bank && identity.Slot == index).ToArray();
-            if (faces.Length == 0)
-            {
-                return;
-            }
+            Assert.NotEmpty(faces);
             Assert.Equal(faces.Length, faces.Select(face => face.Pilot.Identity).Distinct().Count());
             HashSet<NativeBattlePrimitiveReference> faceReferences = faces.Select(face => NativeBattlePrimitiveProcess.NormalizeCommonReference(face.Reference)).ToHashSet();
             Assert.Equal(faces.Length, ordering.Proxies.Count(proxy => faceReferences.Contains(NativeBattlePrimitiveProcess.NormalizeCommonReference(proxy.Packet))));
-            visualCallbacks++;
             NativeBattleCameraProjection projection = Assert.IsType<NativeBattleCameraProjection>(presentation.RenderProjection);
             SceneCameraPlacement camera = host.GuestRenderCameraOutput;
             Assert.Equal(projection.FocalLength, camera.FocalLength);
@@ -341,11 +377,13 @@ public sealed class CrossoverAllGuardianRenderingTests(ITestOutputHelper output)
             int SlotOffset(int slot) => checked((int)(bank - ArenaAddress) + 0x100 * slot);
         }
 
-        public void Verify()
+        public void Verify(ITestOutputHelper output)
         {
-            Assert.True(startedFalling, "Ifrit must release its authored falling meteor after entering the finale.");
-            Assert.True(visualCallbacks > 1, "The single falling meteor must emit geometry across successive callbacks.");
+            Assert.True(retired, "The falling controller must retire at impact.");
+            Assert.Equal(9, approachCallbacks);
+            Assert.Equal(16, descentCallbacks);
             Assert.True(cameraChanges > 0, "The host must advance the camera projection during Ifrit's meteor shot.");
+            output.WriteLine($"Ifrit controller slot {fallingSlot}, mesh slot {meshSlot}; {approachCallbacks} approach and {descentCallbacks} descent geometry callbacks, {cameraChanges} camera changes.");
         }
     }
 

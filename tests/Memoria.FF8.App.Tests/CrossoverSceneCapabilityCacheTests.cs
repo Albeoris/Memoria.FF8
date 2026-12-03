@@ -7,7 +7,6 @@ using Memoria.FF7.Resources;
 using Memoria.FF7.Runtime;
 using Memoria.FF8.Assets;
 using Memoria.FF8.Rendering;
-using Memoria.FF8.Runtime;
 
 namespace Memoria.FF8.App.Tests;
 
@@ -83,8 +82,9 @@ public sealed class CrossoverSceneCapabilityCacheTests(ITestOutputHelper output)
         var materialized = cache.ReadEffectCatalog(originalSource, 201);
         TimeSpan coldLoad = Stopwatch.GetElapsedTime(started);
         started = Stopwatch.GetTimestamp();
-        Assert.Equal(materialized, cache.ReadEffectCatalog(independentSource, 201));
+        var reused = cache.ReadEffectCatalog(independentSource, 201);
         TimeSpan reusedLoad = Stopwatch.GetElapsedTime(started);
+        Assert.True(materialized == reused);
         Assert.NotEmpty(materialized);
         Assert.Equal(first.Host.Formation.LocationId, changed.Host.Formation.LocationId);
         Assert.False(first.Host.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => actor.Identity)
@@ -96,6 +96,17 @@ public sealed class CrossoverSceneCapabilityCacheTests(ITestOutputHelper output)
         Ff7BattleRenderer firstArena = Ff7BattleRenderer.ForArena(stages, first.Host.Formation.LocationId);
         Ff7BattleRenderer secondArena = Ff7BattleRenderer.ForArena(stages, changed.Host.Formation.LocationId);
         Assert.Same(firstArena.CaptureArenaGeometry(), secondArena.CaptureArenaGeometry());
+
+        string commonActor = Assert.Single(first.Host.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => first.Host.ActorModelPrefix(actor.Actor.Slot))
+            .Intersect(changed.Host.Actors.Where(actor => actor.Actor.Slot >= 4).Select(actor => changed.Host.ActorModelPrefix(actor.Actor.Slot))));
+        started = Stopwatch.GetTimestamp();
+        Ff7BattleRenderer.ActorModelResources firstModel = stages.GetActor(commonActor);
+        TimeSpan coldActor = Stopwatch.GetElapsedTime(started);
+        started = Stopwatch.GetTimestamp();
+        Ff7BattleRenderer.ActorModelResources secondModel = stages.GetActor(commonActor);
+        TimeSpan reusedActor = Stopwatch.GetElapsedTime(started);
+        Assert.Same(firstModel, secondModel);
+        Assert.Equal(firstArena.GetClipFrameCount(commonActor, 0), secondArena.GetClipFrameCount(commonActor, 0));
 
         using CrossoverGuestCapabilityPreparation work = new(TestResources.GameDirectory);
         CrossoverGuestHostActions preparation = first.Providers[0];
@@ -111,7 +122,7 @@ public sealed class CrossoverSceneCapabilityCacheTests(ITestOutputHelper output)
         Assert.True(changed.Host.IsGuestTargetCapabilityPending(0, choice.Command, choice.Argument, 4));
         TimeSpan changedProbe = await PrepareMenuChoice(changed.Host, replacement, work, choice, 4);
         replacement.StopCapabilityPreparation();
-        output.WriteLine($"Ifrit catalog cold {coldLoad.TotalMilliseconds:F2} ms and shared lookup {reusedLoad.TotalMilliseconds:F2} ms; encounter 308 preview {firstProbe.TotalMilliseconds:F2} ms and encounter 312 geometry recheck {changedProbe.TotalMilliseconds:F2} ms.");
+        output.WriteLine($"Ifrit catalog cold {coldLoad.TotalMilliseconds:F2} ms and shared lookup {reusedLoad.TotalMilliseconds:F2} ms. Shared actor {commonActor} ({firstModel.EncodedBytes} archive bytes) cold {coldActor.TotalMilliseconds:F2} ms and shared lookup {reusedActor.TotalMilliseconds:F2} ms. Encounter 308 preview {firstProbe.TotalMilliseconds:F2} ms and encounter 312 geometry recheck {changedProbe.TotalMilliseconds:F2} ms.");
     }
 
     private static async Task<TimeSpan> PrepareMenuChoice(Ff7BattleSession host, CrossoverGuestHostActions provider, CrossoverGuestCapabilityPreparation work, CrossoverMenuChoice choice, int target)

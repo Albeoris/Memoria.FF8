@@ -24,8 +24,8 @@ internal sealed partial class Ff7Scene
     private CrossoverArenaSurfaceCapture? arenaSurfaceCapture;
     private Ff7BattleSession? presentedBattle;
     private readonly CrossoverGuardianMotionTimeline guardianMotion = new();
-    private SceneCameraPlacement? presentedGuardianCamera;
-    internal bool PresentedInterpolatedGuardian => presentedGuardianCamera is not null;
+    private (SceneCameraPlacement Camera, float Alpha)? presentedGuardianMotion;
+    internal bool PresentedInterpolatedGuardian => presentedGuardianMotion is { Alpha: > 0 and < 1 };
     private BattleMenuView? battleMenuView;
     private List<Ff7BattleActorState>? orderedBattleTargets;
     private BattleTargetRow[] battleTargetRows = [];
@@ -889,7 +889,7 @@ internal sealed partial class Ff7Scene
     {
         EnsureMixedBattle(battle);
         Ff7BattleRenderer renderer = BattleRenderer(battle);
-        presentedGuardianCamera = null;
+        presentedGuardianMotion = null;
         if (displayedEnemyScan is not null)
         {
             guardianMotion.Reset();
@@ -928,21 +928,21 @@ internal sealed partial class Ff7Scene
             if (guardianMotion.Sample(summon, guestEffects[0], replacedArena, tickRemainder) is { } sampled)
             {
                 guestEffects[0] = sampled.Visual;
-                presentedGuardianCamera = sampled.Camera;
+                presentedGuardianMotion = (sampled.Camera, sampled.Alpha);
             }
         }
         else
         {
             guardianMotion.Reset();
         }
-        renderer.Render(triangles, bounds.Width, bounds.Height, new(presentedGuardianCamera ?? battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
+        renderer.Render(triangles, bounds.Width, bounds.Height, new(presentedGuardianMotion?.Camera ?? battle.GuestRenderCameraOutput, visuals, battle.Action?.Fire, battle.Action?.Ice, battle.Action?.Bolt, Cure: battle.Action?.Cure, Braver: battle.Action?.Braver) { CaptureActorBounds = captureActorBounds, BeatRush = battle.Action?.BeatRushEffect, BigShot = battle.Action?.BigShot, Hitmarks = battle.Hitmarks, SecondaryEffects = battle.SecondaryEffects, PrimaryEffects = battle.PrimaryEffects, SummonModel = battle.Action?.Summon?.Model, SmokeShot = battle.Action?.SmokeShot, Smog = battle.Action?.Smog, Destroyed = battle.Action?.Destroyed, SearchScope = battle.Action?.SearchScope, Rockets = battle.Action?.Rockets, StageFade = battle.RenderStageFade, Guests = MixedBattleVisuals(battle), GuestEffectLayers = guestEffects, SuppressArenaPrimitives = replacedArena });
     }
 
     private void ResetBattlePresentation()
     {
         battleResultsExitTicks = 0;
         guardianMotion.Reset();
-        presentedGuardianCamera = null;
+        presentedGuardianMotion = null;
         battleRenderer = null;
         displayedEnemyScan = null;
         dismissedEnemyScan = null;

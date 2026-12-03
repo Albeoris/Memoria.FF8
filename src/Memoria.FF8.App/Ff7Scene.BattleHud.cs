@@ -563,7 +563,7 @@ internal sealed partial class Ff7Scene
         System.Numerics.Vector3 anchor = mixedCombat?.GuestAt(hit.Target)?.Visual is { } guest
             ? CrossoverFf8BattleActorRenderer.EffectAnchor(guest)
             : battle.GuestEffectTargetAnchor(hit.Target);
-        DrawBattleDamagePopup(canvas, theme.Foreground, scale, sceneBounds, presentedGuardianCamera ?? battle.GuestRenderCameraOutput, anchor, hit.Damage, battle.Tick - hit.Tick, hit.NativeResultMarker, hit.SuppressNumericPopup);
+        DrawBattleDamagePopup(canvas, theme.Foreground, scale, sceneBounds, presentedGuardianMotion?.Camera ?? battle.GuestRenderCameraOutput, anchor, hit.Damage, battle.Tick - hit.Tick, hit.NativeResultMarker, hit.SuppressNumericPopup);
     }
 
     internal static void DrawBattleDamagePopup(IUiCanvas canvas, UiColor foreground, float scale, Rectangle sceneBounds, SceneCameraPlacement camera, System.Numerics.Vector3 anchor, Ff7BattleDamageResult damage, long age, int? nativeResultMarker = null, bool suppressNumericPopup = false)
