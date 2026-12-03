@@ -11,6 +11,15 @@ public sealed record NativeBattleModelDatSource(byte ModelId, bool Linked, byte 
         return NativeBattleDatDirectory.Section(Bytes.AsSpan(), index);
     }
 
+    internal int PartyEntryAnimationSection => Linked ? 7 : ModelId == 7 ? 9 : 6;
+
+    internal ImmutableArray<byte> ReadPartyEntryAnimations()
+    {
+        int section = PartyEntryAnimationSection;
+        int start = Section(section);
+        return Bytes.Slice(start, Section(section + 1) - start);
+    }
+
     public NativeBattleEffectHeapAllocation TexturePack(uint callback)
     {
         int section = callback switch { 0x507120 => 10, 0x5077B0 => 5, 0x5079B0 => 8, 0x507BF0 => 6, 0x507E20 => 4, _ => throw new NotSupportedException("Native model loader lacks this callback's DAT layout.") };

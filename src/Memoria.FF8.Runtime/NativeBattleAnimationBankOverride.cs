@@ -15,6 +15,35 @@ public sealed partial record NativeBattleGraphicsResource
 {
     public ImmutableArray<NativeBattleAnimationBankOverride> AnimationBankOverrides { get; init; } = [];
 
+    public NativeBattleGraphicsResource BindPartyEntryAnimationBank()
+    {
+        ImmutableArray<NativeBattleModelDatSource> sources = ModelLoadSources ?? throw new InvalidDataException("Party entry requires its selected model files.");
+        ImmutableArray<byte> body = sources.Single(source => !source.Linked).ReadPartyEntryAnimations();
+        if (body.IsEmpty)
+        {
+            return this;
+        }
+        ImmutableArray<byte> linked = LinkedPoseSource is null ? [] : sources.Single(source => source.Linked).ReadPartyEntryAnimations();
+        return BindAnimationBytes(body, linked);
+    }
+
+    internal NativeBattleGraphicsResource BindAnimationBytes(ImmutableArray<byte> body, ImmutableArray<byte> linked)
+    {
+        NativeBattlePoseSource pose = (PoseSource ?? throw new InvalidDataException("A party animation bank requires its selected body skeleton.")) with { Animations = body };
+        NativeBattlePoseSource? weapon = LinkedPoseSource;
+        if (!linked.IsDefaultOrEmpty)
+        {
+            weapon = (weapon ?? throw new InvalidDataException("A paired party animation bank requires its selected weapon skeleton.")) with { Animations = linked };
+        }
+        return this with
+        {
+            PoseSource = pose,
+            AnimationFrames = NativeBattlePoseDecoder.ReadFrameCounts(pose.Animations.AsSpan()),
+            LinkedPoseSource = weapon,
+            LinkedAnimationFrames = weapon is null ? [] : NativeBattlePoseDecoder.ReadFrameCounts(weapon.Animations.AsSpan())
+        };
+    }
+
     public NativeBattleGraphicsResource ApplyAnimationBankOverrides(string? bank, uint? directory = null)
     {
         NativeBattlePoseSource? body = Replace(PoseSource, false);

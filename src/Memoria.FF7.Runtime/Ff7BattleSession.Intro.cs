@@ -9,11 +9,13 @@ public sealed record Ff7BattleIntroState(byte Callbacks = 0)
 
 public sealed partial class Ff7BattleSession
 {
+    private const byte PartyModelFirstCallback = 7;
+
     public bool IntroActive => state.Intro is { Complete: false };
 
     public bool IsActorPresentationReady(int slot)
     {
-        return state.Intro is not { } intro || intro.FormationSuccessor || intro.Callbacks >= (slot >= 4 ? 6 : 7);
+        return state.Intro is not { } intro || intro.FormationSuccessor || intro.Callbacks >= (slot >= 4 ? 6 : PartyModelFirstCallback);
     }
 
     private void AdvanceIntroPresentation()
@@ -24,10 +26,18 @@ public sealed partial class Ff7BattleSession
         AdvanceActorSizePresentation();
         FinishCameraPresentation();
         state = state with { Intro = intro with { Callbacks = checked((byte)(intro.Callbacks + 1)) } };
+        foreach (IFf7BattleGuestAttack? guest in guestAttacks)
+        {
+            if (guest is IFf7BattleGuestLifecycleMotion motion && IsActorPresentationReady(guest.ActorSlot))
+            {
+                bool firstVisibleFrame = !intro.FormationSuccessor && intro.Callbacks == PartyModelFirstCallback - 1;
+                motion.AdvanceEntry(Tick, Actor(guest.ActorSlot).Actor.Statuses, firstVisibleFrame);
+            }
+        }
     }
 
     private long IdlePresentationFrame(int slot)
     {
-        return state.Intro is null or { FormationSuccessor: true } ? PresentationTick : Math.Max(0, PresentationTick - (slot >= 4 ? 6 : 7));
+        return state.Intro is null or { FormationSuccessor: true } ? PresentationTick : Math.Max(0, PresentationTick - (slot >= 4 ? 6 : PartyModelFirstCallback));
     }
 }

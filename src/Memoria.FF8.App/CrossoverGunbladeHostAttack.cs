@@ -88,6 +88,9 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
     private readonly BattleModel? weapon;
     private readonly GameAssets game;
     private readonly NativeBattleGraphicsResource resource;
+    private readonly Lazy<NativeBattleGraphicsResource> entryResource;
+    private readonly Lazy<NativeBattleGraphicsResource>? victoryResource;
+    private readonly string? victoryBank;
     private readonly ImmutableArray<byte> sequences;
     private readonly uint publicationDuration;
     private readonly NativeBattleGraphicsRules graphicsRules;
@@ -120,9 +123,20 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         resource = assets.ReadNativeGraphicsResource(new() { IsPlayer = true, ModelId = kit.CharacterId, WeaponId = kit.Weapon });
         sequences = game.ReadNativeBattleCommandSequences();
         graphicsRules = game.ReadNativeBattleGraphicsRules();
+        entryResource = new(resource.BindPartyEntryAnimationBank);
+        byte style = resource.CombatStyleModelId ?? kit.CharacterId;
+        if (graphicsRules.VictoryModelSections?.FirstOrDefault(section => section.Model == style) is { } victory)
+        {
+            victoryBank = "victory-" + victory.Section;
+            victoryResource = new(() => NativeBattleVictoryResources.ReadAnimationBank(assets.ReadNativeBattleFile(766), resource, victory.Section));
+        }
         publicationDuration = NativeGunbladeAttack.HasTrigger(kit.CharacterId) ? graphicsRules.UiPublicationDuration ?? throw new NotSupportedException("The original guest trigger requires its executable UI publication period.") : 0;
         state = snapshot ?? new(roster.EncounterId, null, 0, 0, false, false, null, null, globalRandom, NativeBattleAuxiliaryState.Clear(), null, null, 0);
         state = state with { OriginGlobalRandom = state.OriginGlobalRandom ?? globalRandom, IdleTextures = state.IdleTextures is { } savedTextures ? NativeBattleEffectComponentStorage.Restore(savedTextures) : null };
+        if (snapshot?.Auxiliary.Head is not null)
+        {
+            state = state with { Auxiliary = state.Auxiliary with { Slots = state.Auxiliary.Slots.Select(task => (task.Flags & 1) != 0 && task.Kind == NativeBattleAuxiliaryKind.TextureAnimation5057D0 ? task with { ModelOwner = sourceOwner } : task).ToImmutableArray() } };
+        }
         if (state.EncounterId != roster.EncounterId || state.Invocation is { } active && (active.RequestId != roster.HostRequestId || active.FormationId != roster.HostFormationId || active.ActorSlot != ActorSlot || state.Presentation is null || state.Placement is null || state.HostTick < active.StartedAt))
         {
             throw new InvalidDataException("Saved guest Attack state contradicts its host encounter or pending native presentation.");
@@ -217,6 +231,21 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
 
     public void AdvanceIdle(long hostTick, uint statuses, long? reactionTick)
     {
+        AdvanceIdle(hostTick, statuses, reactionTick, beginEntry: false, victoryPlacement: null);
+    }
+
+    public void AdvanceEntry(long hostTick, uint statuses, bool firstVisibleFrame)
+    {
+        AdvanceIdle(hostTick, statuses, null, firstVisibleFrame, victoryPlacement: null);
+    }
+
+    public void AdvanceVictory(long hostTick, uint statuses, Ff7BattlePlacement placement)
+    {
+        AdvanceIdle(hostTick, statuses, null, beginEntry: false, victoryPlacement: placement);
+    }
+
+    private void AdvanceIdle(long hostTick, uint statuses, long? reactionTick, bool beginEntry, Ff7BattlePlacement? victoryPlacement)
+    {
         if (state.Presentation is not { } presentation || state.Invocation is not null)
         {
             return;
@@ -228,7 +257,45 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
         uint previousFlags = model.Flags8!.Value;
         uint flags = graphicsRules.Project(saved, transient);
         model = model with { Flags8 = flags };
-        if ((flags & 2) != 0)
+        CrossoverGunbladeHostPlacement? placement = state.Placement;
+        NativeBattleAuxiliaryState auxiliary = state.Auxiliary;
+        if (victoryPlacement is { } victory)
+        {
+            if ((flags & 0x1A) != 0)
+            {
+                return;
+            }
+            if (model.ActiveAnimationBank is null && model.Sequence != 18)
+            {
+                placement = new(Ff7BattlePosition.FromVector(victory.Position), victory.Yaw);
+                model = model with { Flags8 = flags & 0x400, Rotation14 = 0 };
+                if (victoryResource is not null)
+                {
+                    model = NativeBattleVictoryResources.UseAnimationBank(model) with { ActiveAnimationBank = victoryBank };
+                }
+                model = NativeBattleSequenceSelections.SelectResource505BC0(model, IdlePoseResource(model), victoryResource is null ? 18 : 1);
+                presentation = new(model, NativeBattleUiServices.Initialize(), null) { ReturnedToStanding = true };
+                clock = clock with { Callbacks = 1 };
+                auxiliary = NativeBattleAuxiliaryState.Clear();
+            }
+            else
+            {
+                model = model with { Flags8 = flags & 0x400 };
+            }
+        }
+        else if (beginEntry && (flags & 0x1A) == 0)
+        {
+            NativeBattleGraphicsResource entry = entryResource.Value;
+            byte standing = NativeBattleGraphicsModels.PlayerStandingSequence(flags);
+            model = NativeBattleSequenceSelections.SelectResource505BC0(model, entry, 8) with
+            {
+                UsesEntryAnimationBank = !ReferenceEquals(entry, resource),
+                Rotation14 = 0,
+                SequenceState = model.SequenceState!.InitializeControl5027D0(standing, standing)
+            };
+            clock = clock with { Callbacks = 1 };
+        }
+        else if ((flags & 2) != 0)
         {
             if (model.Sequence != 3)
             {
@@ -248,29 +315,58 @@ internal sealed partial class CrossoverGunbladeHostAttack : IFf7BattleGuestAttac
             model = NativeBattleGraphicsModels.SelectSequence(model, 4, overrideStatus: true);
         }
         NativeBattleEffectTextureState? textures = state.IdleTextures;
-        if (textures is null && model.Sequence is 3 or 4)
+        if (textures is null && (beginEntry || victoryPlacement is not null || model.Sequence is 3 or 4))
         {
             (model, textures) = NativeEffectActorTextures.Allocate(model, resource);
         }
         for (long callback = 0; callback < clock.Callbacks; callback++)
         {
-            model = NativeBattleSequenceMachine.Advance(sourceOwner, model, resource, new(0, 0) { ApplyTexture = CopyTexture }).Model;
+            if (auxiliary.Head is not null && (victoryPlacement is not null || model.UsesEntryAnimationBank))
+            {
+                auxiliary = auxiliary.Advance(new()
+                {
+                    ReadModel = _ => model,
+                    ApplyTexture = (_, selector, variant) => CopyTexture(selector, variant),
+                    RestoreTextureBlink = _ => model = model with { Flags0 = (ushort)(model.Flags0 | 0x400) }
+                }).State;
+            }
+            NativeBattleGraphicsResource pose = IdlePoseResource(model);
+            if (model.Kind5 == 1)
+            {
+                model = NativeBattleGraphicsModels.AdvanceAppearance(PresentModel(model), false, graphicsRules.SummonColors!);
+            }
+            model = NativeBattleSequenceMachine.Advance(sourceOwner, model, pose, new(0, 0)
+            {
+                OriginalResource = resource,
+                ApplyTexture = CopyTexture,
+                ScheduleTextureAnimation = (program, sequence) => auxiliary = auxiliary.AppendTextureAnimation(sourceOwner, sequence, program, sourceAliases),
+                SchedulePendingSequence = (current, sequence) => NativeBattleSequenceSelections.SelectResource505BC0(current, IdlePoseResource(current), sequence)
+            }).Model;
             model = model with { GeometryWorldMatrix = NativeBattlePoseMatrices.PublishGeometryWorldMatrix502AB0(model, resource.PoseSource!) };
         }
         if (textures is { Count: > 0 })
         {
             textures = textures.Drain505D20(NativeBattleEffectMemory.FromColdProcess().Arena).State;
         }
-        state = state with { HostTick = hostTick, Subticks = clock.Subticks, HalfSubtick = clock.HalfSubtick, ReactionTick = reactionTick, Presentation = presentation with { Model = model }, IdleTextures = textures, SourceSavedStatuses = saved };
+        state = state with { HostTick = hostTick, Subticks = clock.Subticks, HalfSubtick = clock.HalfSubtick, ReactionTick = reactionTick, Placement = placement, Presentation = presentation with { Model = model }, Auxiliary = auxiliary, IdleTextures = textures, SourceSavedStatuses = saved };
 
         void CopyTexture(byte selector, int variant)
         {
-            NativeBattleEffectTextureState atlas = textures ?? throw new InvalidOperationException("The guest reaction has no allocated source atlas.");
+            NativeBattleEffectTextureState atlas = textures ?? throw new InvalidOperationException("The guest pose has no allocated source atlas.");
             if (NativeBattleTextureMotion.Plan50C780(resource.TextureAnimations ?? throw new InvalidDataException("The source model has no original texture animation table."), model.TextureAllocationMask, selector, variant) is { } copy)
             {
                 textures = atlas.EnqueueCopy505EB0(copy.SourceX, copy.SourceY, copy.Width, copy.Height, copy.DestinationX, copy.DestinationY);
             }
         }
+    }
+
+    private NativeBattleGraphicsResource IdlePoseResource(NativeBattleGraphicsModel model)
+    {
+        if (model.UsesEntryAnimationBank)
+        {
+            return entryResource.Value;
+        }
+        return model.ActiveAnimationBank is null ? resource : victoryResource?.Value ?? throw new InvalidDataException("The guest victory pose has no selected animation bank.");
     }
 
     public void CancelAtTerminal()

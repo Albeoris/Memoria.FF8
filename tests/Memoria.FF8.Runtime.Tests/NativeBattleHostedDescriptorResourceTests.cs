@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Reflection;
 
 namespace Memoria.FF8.Runtime.Tests;
@@ -46,16 +47,20 @@ public sealed class NativeBattleHostedDescriptorResourceTests
     }
 
     [Fact]
-    public void Descriptor_native_hole_reads_external_bytes_in_a_hosted_roster()
+    public void Descriptor_reads_unbound_model_cells_from_retained_model_state()
     {
         BattleModelRoster roster = Roster();
         BattleSession session = Session(NativeBattleModelCpuResources.Unknown());
-        uint hole = NativeBattleGraphicsModelAddress.EncodeOriginalCell(NativeBattleModelSlot.Decode(1));
-        NativeBattleFileStaging staging = NativeBattleFileStaging.FromColdProcess().Write(hole, [0xB3]);
+        NativeBattleModelSlot unbound = NativeBattleModelSlot.Decode(1);
+        uint address = NativeBattleGraphicsModelAddress.EncodeOriginalCell(unbound);
+        NativeBattleFileStaging staging = NativeBattleFileStaging.FromColdProcess().Write(address, [0xB3]).Write(NativeBattleFileStaging.Address, [0x74]);
         typeof(BattlePresentationProcess).GetProperty(nameof(BattlePresentationProcess.NativeFileStaging))!.SetValue(session.Presentation!, staging);
         NativeBattleGraphicsState graphics = NativeBattleHostedTestFixture.Graphics(roster, Aliases(roster), _ => NativeBattleGraphicsModels.ClearUnloadedModel(null, null, null, null, null));
 
-        Assert.Equal((byte)0xB3, Read(session, graphics, hole));
+        NativeBattleModelBoundary boundary = graphics.NativeBindings.RestoreUnboundVisibility(ImmutableDictionary<NativeBattleModelSlot, NativeBattleGuardianModelVisibility>.Empty.Add(unbound, new(0xC, null)));
+        Assert.Null(boundary.FindOriginalOwner(unbound, graphics.ActorModels));
+        Assert.Equal((byte)0xC, Read(session, graphics with { NativeBindings = boundary }, address));
+        Assert.Equal((byte)0x74, Read(session, graphics, NativeBattleFileStaging.Address));
     }
 
     [Fact]

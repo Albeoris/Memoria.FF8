@@ -75,8 +75,7 @@ public sealed class CrossoverMultiGuestSceneTests
         Assert.Equal(3, scene.Capture().GetMixedCombatBindings().Count);
         session.Host.StartEncounter(new(session.Progress.NextEncounterRequestId, 0, 7, 0, new FieldBattleCommand(364)), 0);
         using RenderTarget2D target = device.CreateTarget(640, 480);
-        Draw();
-        Ff7BattleSession battle = Assert.IsType<Ff7BattleSession>(session.Battle);
+        Ff7BattleSession battle = CrossoverGuestLifecycleMotionTests.EnterBattleScene(scene, Draw);
         Assert.Equal(ids, battle.GuestVitalsBindings.OrderBy(binding => binding.HostSlot).Select(binding => binding.OriginCharacter));
         Assert.Equal(new uint[] { 110, 130, 150 }, battle.Actors.Where(actor => actor.Actor.Slot < 3).Select(actor => actor.Actor.HitPoints));
         CombinedSessionSave first = scene.Capture();
@@ -153,10 +152,21 @@ public sealed class CrossoverMultiGuestSceneTests
         Ff7BattleSnapshot terminal = battle.Capture();
         Assert.True(battle.Outcome == Ff7BattleOutcome.Victory, $"Battle {battle.Outcome} at tick {battle.Tick}, ready player {battle.ReadyPlayer}, action {battle.Action?.Command}, last hit {battle.LastHit}, reserved actor {battle.GuestDispatchPreparationSlot}, defeated presentation {string.Join(", ", battle.Actors.Where(actor => battle.HasActorDeathPresentation(actor.Actor.Slot)).Select(actor => actor.Actor.Slot))}, primary effects {terminal.PrimaryEffects?.HasCallbacks}, actor models {string.Join(", ", terminal.ActorModels.Select(model => $"{model.Slot}={model.Ready}/{model.Reaction}/{model.ReactionKnockedOut}/{model.Action}/{model.PendingSince}/{model.Pose}"))}, remaining HP {string.Join(", ", battle.Actors.Select(actor => $"{actor.Actor.Slot}={actor.Actor.HitPoints}"))}.");
         Assert.True(battle.ResultReady);
+        using JsonDocument terminalGuests = JsonDocument.Parse(scene.Capture().MixedBattlePayload!);
+        foreach (JsonElement guest in terminalGuests.RootElement.GetProperty("Guests").EnumerateArray())
+        {
+            NativeBattleGraphicsModel model = guest.GetProperty("Attack").GetProperty("Presentation").GetProperty("Model").Deserialize<NativeBattleGraphicsModel>()!;
+            Assert.NotEqual((byte)18, model.Sequence);
+            Assert.Null(model.ActiveAnimationBank);
+        }
         Assert.False(session.ConfirmBattleVictory());
         CombinedSessionSave? settled = null;
         scene.MixedCombatSettled += value => settled = value;
         scene.Update(new(TimeSpan.Zero, TimeSpan.Zero), new KeyboardState(Keys.Enter));
+        for (int frame = 0; frame < 60 && settled is null; frame++)
+        {
+            scene.Update(new(TimeSpan.FromSeconds((frame + 1) / 60d), TimeSpan.FromSeconds(1d / 60)), default);
+        }
         Assert.Null(scene.Error);
         CombinedSessionSave final = RoundTrip(Assert.IsType<CombinedSessionSave>(settled));
         Assert.Null(final.Ff7!.Battle);
@@ -178,6 +188,11 @@ public sealed class CrossoverMultiGuestSceneTests
 
         Ff7BattleCommandOption ReadyCure(int owner, int targetSlot)
         {
+            scene.Update(new GameTime(), default);
+            Draw();
+            var magic = Assert.Single(scene.BattlePointerRows, row => row.Owner == owner && row.Category == (Ff7BattleCommand.Magic, "Magic") && row.Argument is null && row.Target is null);
+            MouseState click = new((int)(magic.Bounds.X + magic.Bounds.Width / 2), (int)(magic.Bounds.Y + magic.Bounds.Height / 2), 0, ButtonState.Pressed, ButtonState.Released, ButtonState.Released, ButtonState.Released, ButtonState.Released);
+            scene.Update(new GameTime(), default, mouse: click);
             battle.PrioritizeGuestTargetCapability(owner, Ff7BattleCommand.Magic, 21, targetSlot);
             long battleTick = battle.Tick;
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -189,6 +204,8 @@ public sealed class CrossoverMultiGuestSceneTests
             }
             Assert.False(battle.IsGuestTargetCapabilityPending(owner, Ff7BattleCommand.Magic, 21, targetSlot), $"Guest {owner} Cure still awaits its native target {targetSlot} presentation.");
             Assert.Equal(battleTick, battle.Tick);
+            scene.Update(new GameTime(), new KeyboardState(Keys.Escape));
+            scene.Update(new GameTime(), default);
             return Assert.Single(battle.Commands(owner), option => option.Command == Ff7BattleCommand.Magic && option.Argument == 21);
         }
 

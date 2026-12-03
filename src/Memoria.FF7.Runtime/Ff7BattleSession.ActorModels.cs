@@ -530,7 +530,7 @@ public sealed partial class Ff7BattleSession
                 }
                 continue;
             }
-            if (state.Intro is { FormationSuccessor: false } intro && intro.Callbacks + 1 < (model.Slot >= 4 ? 6 : 7))
+            if (state.Intro is { FormationSuccessor: false } intro && intro.Callbacks + 1 < (model.Slot >= 4 ? 6 : PartyModelFirstCallback))
             {
                 continue;
             }

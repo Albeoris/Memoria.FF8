@@ -114,23 +114,16 @@ public sealed partial class BattlePresentationProcess
         {
             return cached;
         }
-        NativeBattlePoseSource pose = (original.PoseSource ?? throw new InvalidDataException("Party entry animation requires its loaded skeleton.")) with { Animations = body.Bytes };
-        NativeBattlePoseSource? linked = original.LinkedPoseSource;
-        if (linked is not null)
+        System.Collections.Immutable.ImmutableArray<byte> linked = [];
+        if (original.LinkedPoseSource is not null)
         {
             if (!cpu.OwnedAnimationSources.TryGetValue((owner, 24), out NativeBattleModelAnimationCopy? weapon) || weapon.Length == 0)
             {
                 throw new InvalidDataException("Party entry animation requires its loaded weapon animation section.");
             }
-            linked = linked with { Animations = weapon.Bytes };
+            linked = weapon.Bytes;
         }
-        NativeBattleGraphicsResource resource = original with
-        {
-            PoseSource = pose,
-            AnimationFrames = NativeBattlePoseDecoder.ReadFrameCounts(pose.Animations.AsSpan()),
-            LinkedPoseSource = linked,
-            LinkedAnimationFrames = linked is null ? [] : NativeBattlePoseDecoder.ReadFrameCounts(linked.Animations.AsSpan())
-        };
+        NativeBattleGraphicsResource resource = original.BindAnimationBytes(body.Bytes, linked);
         nativeEntryAnimationResources.Add(body, resource);
         return resource;
     }

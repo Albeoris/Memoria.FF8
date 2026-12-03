@@ -7,6 +7,33 @@ public sealed record NativeBattleVictoryResourceBinding(NativeBattleFileStaging 
 
 public static class NativeBattleVictoryResources
 {
+    public static NativeBattleGraphicsResource ReadAnimationBank(NativeBattleArchiveFile file, NativeBattleGraphicsResource original, int section)
+    {
+        int start = file.Section(section);
+        ReadOnlySpan<byte> bank = file.Bytes.AsSpan(start, file.Section(section + 1) - start);
+        int count = BinaryPrimitives.ReadInt32LittleEndian(bank);
+        if (count is not (2 or 3))
+        {
+            throw new InvalidDataException("A victory bank requires its original body-only or paired animation directory.");
+        }
+        int body = NativeBattleDatDirectory.Section(bank, 0);
+        int sequence = NativeBattleDatDirectory.Section(bank, 1);
+        int end = BinaryPrimitives.ReadInt32LittleEndian(bank[(4 + count * 4)..]);
+        int linked = count == 3 ? NativeBattleDatDirectory.Section(bank, 2) : end;
+        if (end < linked || end > bank.Length)
+        {
+            throw new InvalidDataException("The selected victory animation bank exceeds its resource extent.");
+        }
+        NativeBattleGraphicsResource resource = original.BindAnimationBytes(bank[body..sequence].ToArray().ToImmutableArray(), count == 3 && original.LinkedPoseSource is not null ? bank[linked..end].ToArray().ToImmutableArray() : []);
+        return (resource with { SequenceSection = bank[sequence..linked].ToArray().ToImmutableArray(), SequenceSectionAddress = null }).ApplyAnimationBankOverrides("victory-" + section);
+    }
+
+    public static NativeBattleGraphicsModel UseAnimationBank(NativeBattleGraphicsModel model)
+    {
+        NativeBattleSequenceState state = model.SequenceState ?? throw new InvalidDataException("A victory bank requires its current sequence header.");
+        return model with { Flags2 = (ushort)((model.Flags2 ?? throw new InvalidDataException("A victory bank requires the current model flags.")) | 8), SequenceState = state.WriteScriptWord(7, alternate: false, NativeBattleScriptValue.Scalar(state.Default2)) with { Default2 = 1 } };
+    }
+
     public static NativeBattleVictoryResourceBinding Bind5022C0(NativeBattleFileStaging staging, NativeBattleModelCpuResources cpu, NativeBattleGraphicsModel model, uint row, uint directory, bool? independentLinked = null)
     {
         (NativeBattleGraphicsModel modelResult, uint next) = Bind5022C0(staging.ReadDat(directory), cpu, model, row, directory, address => staging.ReadResourcePointer(address), (address, pointer) => staging = staging.WriteResourcePointer(address, pointer), independentLinked);
@@ -36,11 +63,8 @@ public static class NativeBattleVictoryResources
         NativeBattleSequenceState? state = model.SequenceState;
         if ((model.ModelId4 ?? throw new NotSupportedException("Native5022C0 requires its model BYTE4.")) < 16)
         {
-            if (state is null)
-            {
-                throw new NotSupportedException("Native5022C0 requires its existing resource-header owner.");
-            }
-            state = state.WriteScriptWord(7, alternate: false, NativeBattleScriptValue.Scalar(state.Default2)) with { Default2 = 1 };
+            model = UseAnimationBank(model);
+            state = model.SequenceState;
         }
         model = model with { Flags2 = (ushort)((model.Flags2 ?? throw new NotSupportedException("Native5022C0 requires model WORD2.")) | 8), ActiveResourceRow100 = null, ActiveStagedResourceRow100 = row, LinkedStagedResourceRow = linkedRow, SequenceState = state };
         return (model with { ActiveAnimationDirectory = directory, ActiveAnimationBank = null }, next);

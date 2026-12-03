@@ -424,7 +424,7 @@ public static class NativeBattleModelResourceCopies
                 body = Section(body, 24, 5);
                 body = Section(body, 40, 6);
             }
-            int animationSection = special ? 9 : 6;
+            int animationSection = source.PartyEntryAnimationSection;
             int start = source.Section(animationSection);
             int end = source.Section(animationSection + 1);
             animation = new(task.OriginalSlot is { } bodySlot ? bodySlot.Offset * 0x3020 + 0x20 : null, source.Bytes, start, end - start, 8);
@@ -447,8 +447,9 @@ public static class NativeBattleModelResourceCopies
             body = Section(body, 24, 3);
             body = Section(body, 40, 4) with { LinkedPhysicalIndex36 = task.OriginalSlot?.Offset };
             rows = rows.SetItem(row, linked).SetItem(bodyRow, body);
-            int start = source.Section(7);
-            int end = source.Section(8);
+            int animationSection = source.PartyEntryAnimationSection;
+            int start = source.Section(animationSection);
+            int end = source.Section(animationSection + 1);
             animation = new(task.OriginalSlot is { } linkedSlot ? linkedSlot.Offset * 0x3020 + 0x2020 : null, source.Bytes, start, end - start, 24);
             scratch = ReadScratchCandidate(source);
         }

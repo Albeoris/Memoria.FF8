@@ -60,6 +60,12 @@ public interface IFf7BattleGuestCamera
     SceneCameraPlacement? LeasedCamera => null;
 }
 
+public interface IFf7BattleGuestLifecycleMotion
+{
+    void AdvanceEntry(long hostTick, uint statuses, bool firstVisibleFrame);
+    void AdvanceVictory(long hostTick, uint statuses, Ff7BattlePlacement placement);
+}
+
 /// <summary>Explicit FFVIII-origin spell IDs and their origin-owned stock, independent of host spell records.</summary>
 public interface IFf7BattleGuestMagic
 {
@@ -416,6 +422,26 @@ public sealed partial class Ff7BattleSession
             statuses = (statuses & ~Ff7NativeBattleActionResolver.Death) | (presented ? Ff7NativeBattleActionResolver.Death : 0);
         }
         guest.AdvanceIdle(Tick, statuses, state.Reaction?.Slot == slot ? state.Reaction.Tick : null);
+    }
+
+    private void AdvanceGuestVictory()
+    {
+        if (Outcome != Ff7BattleOutcome.Victory || !CelebrateVictory)
+        {
+            return;
+        }
+        foreach (IFf7BattleGuestAttack? guest in guestAttacks)
+        {
+            if (guest is not IFf7BattleGuestLifecycleMotion motion)
+            {
+                continue;
+            }
+            Ff7BattleActorState actor = Actor(guest.ActorSlot);
+            if (IsAlive(actor))
+            {
+                motion.AdvanceVictory(Tick, actor.Actor.Statuses, VisualPlacement(guest.ActorSlot));
+            }
+        }
     }
 
     private void ApplyGuestHit(Ff7BattleQueuedCommand command, int targetSlot, Ff7BattleGuestPhysicalHit hit)

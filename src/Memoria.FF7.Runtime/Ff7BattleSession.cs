@@ -494,6 +494,7 @@ public sealed partial class Ff7BattleSession
                     {
                         AdvanceEconomyTerminalPass();
                     }
+                    AdvanceGuestVictory();
                     if (Outcome == Ff7BattleOutcome.Escaped)
                     {
                         AppendSounds(Ff7NativeBattleSound.Escape(state.Sounds ?? Ff7BattleSoundState.Empty));
@@ -623,6 +624,7 @@ public sealed partial class Ff7BattleSession
         else if (won || lost)
         {
             state = state with { Outcome = lost ? Ff7BattleOutcome.Defeat : Ff7BattleOutcome.Victory };
+            AdvanceGuestVictory();
         }
     }
 
