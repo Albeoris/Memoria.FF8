@@ -83,6 +83,8 @@ public static class GameplaySaveStateRestoration
             WeaponRecipes = recipes,
             ShotAvailability = shots,
             PocketStation = pocket,
+            ChocoboWorldJourney = collections.ChocoboWorldJourney,
+            ChocoboWorldAutoBattle = collections.ChocoboWorldAutoBattle,
             ChocoboRewards = collections.ChocoboRewards,
             KnownMagic = known,
             ScannedModels = scanned,
@@ -244,6 +246,7 @@ public static class GameplaySaveStateRestoration
         state.WeaponRecipes?.Validate();
         state.ShotAvailability?.Validate();
         state.PocketStation?.Validate();
+        state.ChocoboWorldJourney?.Validate();
         state.KnownMagic?.Validate();
         state.ScannedModels?.Validate();
         state.InputConfiguration?.Validate();

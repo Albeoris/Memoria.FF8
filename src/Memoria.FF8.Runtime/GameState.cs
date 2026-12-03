@@ -154,6 +154,8 @@ public sealed record GameState
     public NativeLimitProgress? LimitProgress { get; init; }
     public BattleLoadoutOverrides? BattleLoadouts { get; init; }
     public NativePocketStationState? PocketStation { get; init; }
+    public ChocoboWorldJourney? ChocoboWorldJourney { get; init; }
+    public bool ChocoboWorldAutoBattle { get; init; }
     public ChocoboRewardLedger ChocoboRewards { get; init; } = new();
     public NativeGlobalRandomState? GlobalRandom { get; init; }
     public NativeSavedBattleFlags? SavedBattleFlags { get; init; }

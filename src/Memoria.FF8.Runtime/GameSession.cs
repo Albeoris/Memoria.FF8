@@ -961,6 +961,7 @@ public sealed partial class GameSession : IEventServices
         }
         state.InputConfiguration?.Validate();
         state.PocketStation?.Validate();
+        state.ChocoboWorldJourney?.Validate();
         state.FieldButtonInput?.Validate();
         if (state.Economy is not null)
         {

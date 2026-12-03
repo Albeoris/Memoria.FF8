@@ -48,9 +48,16 @@ public static class ChocoboWorldTransfers
         return JsonElement.DeepEquals(Owners(left), Owners(right));
     }
 
-    private static JsonElement Owners(GameState state) => JsonSerializer.SerializeToElement(new { state.Economy, state.PocketStation, state.MenuRandom, state.ChocoboRewards, state.GameplayPreferences, state.PendingBattleEncounter, Battle = state.Battle is not null });
+    private static JsonElement Owners(GameState state) => JsonSerializer.SerializeToElement(new { state.Economy, state.PocketStation, state.ChocoboWorldJourney, state.ChocoboWorldAutoBattle, state.MenuRandom, state.ChocoboRewards, state.GameplayPreferences, state.PendingBattleEncounter, Battle = state.Battle is not null });
 
     public static ChocoboImportPreview Preview(GameState source, NativeChocoboWorldImport import, NativeChocoboWorldTransferTable table, bool reviewedAssociation = false)
+    {
+        return PreviewCore(source, import, table, reviewedAssociation, false);
+    }
+
+    internal static ChocoboImportPreview PreviewHome(GameState source, NativeChocoboWorldImport import, NativeChocoboWorldTransferTable table) => PreviewCore(source, import, table, false, true);
+
+    private static ChocoboImportPreview PreviewCore(GameState source, NativeChocoboWorldImport import, NativeChocoboWorldTransferTable table, bool reviewedAssociation, bool home)
     {
         ChocoboImportPreview Reject(ChocoboPresentationText message, bool review = false) => new(source, import, table, null, [], message.Fallback, review) { MessageText = message };
         table.Validate();
@@ -58,9 +65,13 @@ public static class ChocoboWorldTransfers
         {
             throw ChocoboText.Create("chocobo.error.state-incomplete").InvalidData();
         }
-        if (source.GameplayPreferences.ChocoboWorldMode != ChocoboWorldMode.NativeImport)
+        if (source.GameplayPreferences.ChocoboWorldMode != (home ? ChocoboWorldMode.Memoria : ChocoboWorldMode.NativeImport))
         {
             return Reject(ChocoboText.Create("chocobo.import.mode-required"));
+        }
+        if (!home && source.ChocoboWorldJourney is { IsAway: true })
+        {
+            return Reject(ChocoboText.Create("chocobo.import.source-changed"));
         }
         if (source.Battle is not null || source.PendingBattleEncounter is not null)
         {

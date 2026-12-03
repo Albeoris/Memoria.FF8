@@ -20,6 +20,8 @@ public sealed record GameplaySaveCollections
     public required byte? ShotAvailability { get; init; }
     [JsonRequired]
     public required GameplaySavePocketStation? PocketStation { get; init; }
+    public ChocoboWorldJourney? ChocoboWorldJourney { get; init; }
+    public bool ChocoboWorldAutoBattle { get; init; }
     [JsonRequired]
     public required ChocoboRewardLedger ChocoboRewards { get; init; }
     [JsonRequired]
@@ -37,6 +39,7 @@ public sealed record GameplaySaveCollections
         state.WeaponRecipes?.Validate();
         state.ShotAvailability?.Validate();
         state.PocketStation?.Validate();
+        state.ChocoboWorldJourney?.Validate();
         state.KnownMagic?.Validate();
         state.ScannedModels?.Validate();
         state.ChocoboRewards.Validate();
@@ -48,6 +51,8 @@ public sealed record GameplaySaveCollections
             Recipes = state.WeaponRecipes is { } recipes ? new(recipes.Bits, recipes.ObtainedWeaponsBits, recipes.MagazineRecipeBits) : null,
             ShotAvailability = state.ShotAvailability?.Flags770,
             PocketStation = state.PocketStation is { } pocket ? new(pocket.Raw, pocket.ChocoboName) : null,
+            ChocoboWorldJourney = state.ChocoboWorldJourney,
+            ChocoboWorldAutoBattle = state.ChocoboWorldAutoBattle,
             ChocoboRewards = state.ChocoboRewards,
             KnownMagic = state.KnownMagic?.Words,
             ScannedModels = state.ScannedModels?.Words,
@@ -61,6 +66,7 @@ public sealed record GameplaySaveCollections
         {
             throw new InvalidDataException("Gameplay collection components are malformed.");
         }
+        ChocoboWorldJourney?.Validate();
         Cards?.Validate();
         ChocoboRewards.Validate();
         if (Recipes is { } recipes && ((recipes.MagazineRecipes & ~recipes.Discovered) != 0 || (recipes.MagazineRecipes & 0xF0000000u) != 0 || (recipes.ObtainedWeapons & 0xF0000000u) != 0))
