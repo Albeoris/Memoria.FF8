@@ -25,6 +25,8 @@ internal sealed partial class AutoPlayRunState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTraining { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CastleArmoryTraining { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardTrainingComplete { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CastleWardLoadoutPrepared { get; set; }
@@ -263,6 +265,12 @@ internal sealed partial class AutoPlayController
     private bool PrepareCastleWardTraining(GameWorld world)
     {
         int field = world.Events.FieldId;
+        if (!run.CastleWardTraining && !run.CastleWardTrainingComplete && field == 560 && WantsCastleItemGuardian(world) &&
+            world.CanTrainStrategicArmoryMagic() && session.State.CharacterVitals?.GuardianForces[3].HasLearnedAbility(100) == false)
+        {
+            run.CastleWardTraining = true;
+            run.CastleArmoryTraining = true;
+        }
         if (run.CastleWardTraining && run.CastleWardTrainingComplete && session.State.Scene == SceneKind.Field &&
             field == 596 && world.Events.Scene.PreviousFieldWord84 is 598 or 969)
         {
@@ -270,6 +278,23 @@ internal sealed partial class AutoPlayController
         }
         if (run.CastleWardTrainingComplete)
         {
+            if (run.CastleArmoryTraining)
+            {
+                if (run.CastleWardTraining && session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null } &&
+                    world.TryRestoreStrategicArmoryParty())
+                {
+                    return true;
+                }
+                if (!run.CastleWardTraining && !run.CastleWardLoadoutPrepared && field == 596 && world.Events.CanOpenFieldMenu)
+                {
+                    if (world.TryPrepareStrategicArmoryMagic())
+                    {
+                        return true;
+                    }
+                    run.CastleWardLoadoutPrepared = true;
+                }
+                return false;
+            }
             if (run.CastleWardLoadoutPrepared && !run.CastleSphinxAttackPrepared && KeepsCastleWardLoadout && field == 570 &&
                 session.State.Scene == SceneKind.Field && world.Events.CanOpenFieldMenu && world.ReadAutoPlayFieldProgramHash(570) == AutoPlayTraversalPolicy.SphinxMagicProgram)
             {
@@ -295,7 +320,8 @@ internal sealed partial class AutoPlayController
         {
             return false;
         }
-        bool trained = CastleWardSkills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
+        (int Guardian, int Ability)[] skills = run.CastleArmoryTraining ? CastleArmorySkills : CastleWardSkills;
+        bool trained = skills.All(skill => vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability));
         if (trained)
         {
             run.CastleWardTrainingComplete = run.CastleWardTraining;
@@ -306,7 +332,7 @@ internal sealed partial class AutoPlayController
             if (field != 569 || run.CastleRecovery is not { ReturnedInside: true, FromFinalAntechamber: true } ||
                 session.InputConfiguration?.CommandSeals is not NativeCommandSeal seals || (seals & CastleFinalPreparationSeals) != CastleFinalPreparationSeals ||
                 world.ReadAutoPlayFieldProgramHash(570) != AutoPlayTraversalPolicy.SphinxMagicProgram ||
-                !CastleWardSkills.All(skill => (vitals.GuardianForces[skill.Guardian].Flags & 1) != 0 &&
+                !skills.All(skill => (vitals.GuardianForces[skill.Guardian].Flags & 1) != 0 &&
                     vitals.GuardianForceAbilities(skill.Guardian).Any(ability => ability.Ability == skill.Ability)))
             {
                 return false;
@@ -314,7 +340,7 @@ internal sealed partial class AutoPlayController
             run.CastleWardTraining = true;
         }
         if (session.State.Scene == SceneKind.WorldMap && world.WorldScene is { CurrentDialogue: null, State.DrawPoint: null } &&
-            CastleWardSkills.FirstOrDefault(skill => !vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) && vitals.GuardianForces[skill.Guardian].HitPoints == 0) is { Ability: > 0 } knockedOut &&
+            skills.FirstOrDefault(skill => !vitals.GuardianForces[skill.Guardian].HasLearnedAbility(skill.Ability) && vitals.GuardianForces[skill.Guardian].HitPoints == 0) is { Ability: > 0 } knockedOut &&
             world.TryRecoverStrategicTrainingGuardian(knockedOut.Guardian))
         {
             return true;
@@ -324,7 +350,7 @@ internal sealed partial class AutoPlayController
             return false;
         }
         byte[] party = vitals.GetBattlePartyRows(3);
-        foreach (var skill in CastleWardSkills)
+        foreach (var skill in skills)
         {
             NativeGuardianForceVital guardian = vitals.GuardianForces[skill.Guardian];
             if (guardian.HasLearnedAbility(skill.Ability))
@@ -355,6 +381,7 @@ internal sealed partial class AutoPlayController
     }
 
     private static readonly (int Guardian, int Ability)[] CastleWardSkills = [(3, 16), (6, 13)];
+    private static readonly (int Guardian, int Ability)[] CastleArmorySkills = [(3, 100)];
     private static readonly IReadOnlySet<int> CastleWardGuardians = CastleWardSkills.Select(skill => skill.Guardian).ToHashSet();
 
     private static string? CastleTrainingPortalPassage(GameWorld world, Func<string, bool> available)

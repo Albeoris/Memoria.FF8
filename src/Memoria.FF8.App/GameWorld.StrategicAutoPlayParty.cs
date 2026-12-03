@@ -335,11 +335,11 @@ internal sealed partial class GameWorld
         return false;
     }
 
-    private bool TryMakeRoomForStrategicMagic(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves)
+    private bool TryMakeRoomForStrategicMagic(NativeCharacterVitals vitals, int target, byte[] active, int[] reserves, IReadOnlySet<int>? protectedSpells = null)
     {
         HashSet<int> ordinaryDamage = BattleResources.NativeActions.Where(action => action is { Command: 2, KernelSection: 1, AttackType: 1 or 2, Power: > 0, Statuses0: 0, Statuses1: 0 })
             .Select(action => (int)action.ActionId).ToHashSet();
-        foreach (NativeMagicStock spare in vitals.GetMagicInventory(target).Where(stock => ordinaryDamage.Contains(stock.SpellId) &&
+        foreach (NativeMagicStock spare in vitals.GetMagicInventory(target).Where(stock => ordinaryDamage.Contains(stock.SpellId) && protectedSpells?.Contains(stock.SpellId) != true &&
             !NativeCharacterVitals.IsMagicJunctioned(vitals.Records[target], stock.SpellId) &&
             active.Any(row => row != target && vitals.GetMagicCount(row, stock.SpellId) > 0)).OrderBy(stock => stock.Count))
         {

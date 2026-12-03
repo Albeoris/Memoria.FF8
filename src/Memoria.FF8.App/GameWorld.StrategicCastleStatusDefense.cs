@@ -5,7 +5,7 @@ namespace Memoria.FF8;
 
 internal sealed partial class GameWorld
 {
-    internal bool TryPrepareStrategicChandelierGuardianLoadout()
+    internal bool TryPrepareStrategicChandelierGuardianLoadout(bool preferSpeed = false)
     {
         if (HasPendingBattle || session.State.CharacterVitals is not { } vitals || session.State.Economy is not { } economy ||
             !vitals.GetBattlePartyRows(EffectiveBattleAllyCount).Order().SequenceEqual((byte[])[0, 1, 2]))
@@ -41,6 +41,10 @@ internal sealed partial class GameWorld
         uint equipped = vitals.Records[zell].Junction.Abilities;
         int slots = vitals.JunctionAbilitySlots(zell);
         int free = Enumerable.Range(0, slots).FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == 0, -1);
+        if (preferSpeed && free < 0)
+        {
+            free = Enumerable.Range(0, slots).FirstOrDefault(slot => (byte)(equipped >> (slot * 8)) == strengthPassive, -1);
+        }
         if (free >= 0)
         {
             if ((vitals.Records[zell].Junction.GuardianForces & 1 << siren) != 0 && !vitals.GuardianForces[siren].HasLearnedAbility(speedPassive) &&
