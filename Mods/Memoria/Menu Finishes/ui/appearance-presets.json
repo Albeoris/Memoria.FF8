@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "presets": [
+    {
+      "id": "verdigris",
+      "displayName": "Verdigris",
+      "windowColor": "#204340",
+      "focusColor": "#F1C067",
+      "texture": "Brushed",
+      "borderThickness": 2,
+      "comfortableRows": true,
+      "navigationLeft": true
+    }
+  ]
+}

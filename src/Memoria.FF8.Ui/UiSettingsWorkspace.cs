@@ -31,6 +31,7 @@ public sealed class UiSettingsWorkspace : UiElement
     public UiElement Content { get => _content.Content; init => _content.Content = value; }
     public UiElement Inspector { get => _inspector.Content; init => _inspector.Content = value; }
     public UiElement Footer { get => _footer.Content; init => _footer.Content = value; }
+    public float InspectorFraction { get; init; } = 0.27f;
 
     /// <summary>The effective text scale, including the user-selected font size.</summary>
     public float TextScale
@@ -87,7 +88,8 @@ public sealed class UiSettingsWorkspace : UiElement
         UiRect body = new(left, bounds.Y + headerHeight + headerGap, width, bodyHeight - headerGap - footerGap);
 
         float navigationWidth = _navigation.Content.Visible && !CompactNavigation ? NavigationWidth * scale : 0;
-        float inspectorWidth = _inspector.Content.Visible && !CompactInspector ? Math.Max(InspectorWidth * scale, width * 0.27f) : 0;
+        float availableInspectorWidth = width - MinimumContentWidth * scale - Gap - (navigationWidth > 0 ? navigationWidth + Gap : 0);
+        float inspectorWidth = _inspector.Content.Visible && !CompactInspector ? Math.Clamp(width * InspectorFraction, InspectorWidth * scale, Math.Max(InspectorWidth * scale, availableInspectorWidth)) : 0;
         float contentLeft = body.X + (navigationWidth > 0 ? navigationWidth + Gap : 0);
         float contentRight = body.Right - (inspectorWidth > 0 ? inspectorWidth + Gap : 0);
         ArrangeSlot(_content, new UiRect(contentLeft, body.Y, Math.Max(0, contentRight - contentLeft), body.Height));

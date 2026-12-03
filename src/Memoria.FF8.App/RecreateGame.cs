@@ -178,6 +178,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
 
     protected override void Update(GameTime gameTime)
     {
+        SynchronizeAppearancePresets();
         diagnosticHostPhaseTiming.CaptureEnabled = performanceTrace.IsRecording || frameCosts is not null;
         BeginPresentationUpdate();
         using DiagnosticHostPhaseTiming.Scope updateTiming = diagnosticHostPhaseTiming.Measure(DiagnosticHostPhase.Update);
@@ -1711,7 +1712,7 @@ internal sealed partial class RecreateGame : GamePresentationHost
         }
         FieldCamera? sceneInspectionCamera = Scene3DInspectionCamera();
         FieldCamera? inspectionCamera = lightingEditor is { InspectionView: true } && world.Field is { } inspectionField ? lightingEditor.InspectionCamera(inspectionField.GetCamera(world.Events.Scene.CameraIndex)) : sceneInspectionCamera;
-        byte[] pixels = world.Render(lightingEditor is not null ? lightingFrozenTime : scene3DDraft is not null ? scene3DFrozenTime : elapsed, uiPreferences.RareCardMarkers, fieldGpu, worldInterpolation, fieldInterpolation, smoothField, uiPreferences.NativeFieldShadows, inspectionCamera, lightingEditor?.PreviewInspectionBackdrop == true || sceneInspectionCamera is not null);
+        byte[] pixels = world.Render(lightingEditor is not null ? lightingFrozenTime : scene3DDraft is not null ? scene3DFrozenTime : elapsed, uiPreferences.RareCardMarkers, fieldGpu, worldInterpolation, fieldInterpolation, smoothField, uiPreferences.NativeFieldShadows, inspectionCamera, lightingEditor?.PreviewInspectionBackdrop == true || sceneInspectionCamera is not null, events?.PendingTripleTriad is null ? null : uiTheme);
         double renderMilliseconds = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         started = Stopwatch.GetTimestamp();
         if (fieldGpu is null)

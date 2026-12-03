@@ -173,7 +173,7 @@ internal sealed partial class Ff7Scene
         }
         if (action.Kind == "config")
         {
-            if (!PlayerPreferenceKeys.Contains(action.SubjectId))
+            if (!PlayerPreferenceKeys.Contains(action.SubjectId) && !UiPreferences.IsAppearanceSetting(action.SubjectId))
             {
                 throw new NotSupportedException("This setting is unavailable in the FFVII menu.");
             }
@@ -347,6 +347,10 @@ internal sealed partial class Ff7Scene
             if (menu.UsesSettingsWorkspace && (sharedInput.UiTabRequested || sharedInput.UiReverseTabRequested))
             {
                 Navigate(sharedInput.UiReverseTabRequested ? MenuInput.ReverseTab : MenuInput.Tab);
+            }
+            if (menu.IsEditingName && sharedInput.UiTabRequested)
+            {
+                Navigate(MenuInput.Tab);
             }
             if (menu.UsesSettingsWorkspace && sharedInput.UiDetailRequested)
             {

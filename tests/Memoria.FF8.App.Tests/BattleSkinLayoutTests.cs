@@ -26,7 +26,7 @@ public sealed class BattleSkinLayoutTests
         LayoutCanvas canvas = new();
         view.Draw(canvas, theme);
 
-        UiRect caption = Assert.Single(canvas.TextDraws, draw => draw.Text == "COMMAND").Bounds;
+        UiRect caption = Assert.Single(canvas.TextDraws, draw => draw.Text == "<  COMMAND").Bounds;
         UiRect first = Assert.Single(canvas.TextDraws, draw => draw.Text == "Attack").Bounds;
         Assert.True(first.Y + 0.01f >= caption.Bottom, $"First command {first} overlaps caption {caption}.");
         foreach (string label in hud.ChoiceLabels)

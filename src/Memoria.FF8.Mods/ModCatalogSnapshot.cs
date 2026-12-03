@@ -36,6 +36,7 @@ public sealed class ModCatalogSnapshot
     internal PostActionHpCostMods? PreparedPostActionHpCostMods { get; set; }
     public bool Hardcore { get; init; }
     public long Generation { get; }
+    public IReadOnlyList<UiAppearancePreset> UiAppearancePresets { get; internal set; } = [];
     public ReadOnlyCollection<ModPackage> Packages { get; }
     public ReadOnlyCollection<ModFile> Files { get; }
     public ReadOnlyCollection<ModDiagnostic> Diagnostics { get; }

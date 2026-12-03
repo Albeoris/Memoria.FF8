@@ -34,7 +34,7 @@ internal sealed partial class Ff7Scene
     private UiTheme SharedTheme()
     {
         UiPreferences preferences = PresentationPreferences;
-        return dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector ? new VectorUiTheme { FontFamily = preferences.UiFontFamily } : new UiTheme { FontFamily = preferences.UiFontFamily });
+        return dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
     }
 
     private string DebugText(string key, string fallback) => SystemTextCatalog.Translate(localizeSystemText, key, fallback, systemTextLanguage?.Invoke());

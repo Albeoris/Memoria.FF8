@@ -13,7 +13,7 @@ internal enum AchievementNotificationMode
 }
 
 /// <summary>Local presentation preferences and battle settings applied to the running game.</summary>
-internal sealed record UiPreferences
+internal sealed partial record UiPreferences
 {
     public MenuPresentation MenuPresentation { get; init; } = MenuPresentation.Vector;
     public GraphicsPreferences Graphics { get; init; } = new();
@@ -203,9 +203,13 @@ internal sealed record UiPreferences
             return value switch
             {
                 "Vector" => this with { MenuPresentation = MenuPresentation.Vector },
-                "Classic" => this with { MenuPresentation = MenuPresentation.Classic },
-                _ => throw new ArgumentException("UI presentation requires Vector or Classic.")
+                "Classic" or "Custom" => this with { MenuPresentation = MenuPresentation.Classic },
+                _ => throw new ArgumentException("UI presentation requires Vector or Custom.")
             };
+        }
+        if (IsAppearanceSetting(key))
+        {
+            return WithAppearanceSetting(key, value);
         }
         if (key == "Graphics backend")
         {
@@ -610,6 +614,7 @@ internal sealed record UiPreferences
 
     private void Validate()
     {
+        ValidateAppearance();
         if (Graphics is null)
         {
             throw new InvalidDataException("Graphics preferences must be an object.");

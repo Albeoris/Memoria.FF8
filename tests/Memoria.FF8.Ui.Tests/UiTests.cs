@@ -10,11 +10,11 @@ public sealed class UiTests
         RecordingCanvas canvas = new();
         UiTheme theme = new() { PanelBackgroundAlpha = 127 };
         theme.Panel(canvas, new UiRect(0.25f, 0, 733.5f, 400));
-        Assert.Equal(128, canvas.Fills.Count);
-        Assert.All(canvas.Fills, fill => Assert.Equal(127, fill.Color.A));
-        for (int index = 1; index < canvas.Fills.Count; index++)
+        var bands = canvas.Fills.Where(fill => fill.Color.A == 127).ToArray();
+        Assert.Equal(32, bands.Length);
+        for (int index = 1; index < bands.Length; index++)
         {
-            Assert.Equal(canvas.Fills[index - 1].Bounds.Right, canvas.Fills[index].Bounds.X);
+            Assert.Equal(bands[index - 1].Bounds.Bottom, bands[index].Bounds.Y);
         }
         Assert.True(canvas.Lines > 0);
     }
@@ -336,7 +336,7 @@ public sealed class UiTests
     }
 
     [Fact]
-    public void Muted_rows_remain_selectable_and_pointer_is_independent_of_selection_fill()
+    public void Muted_rows_remain_selectable_with_the_custom_focus_treatment()
     {
         UiList list = new() { Items = ["Use", "Unavailable", "Sort"], EnabledItems = [true, false], HighlightSelection = false, RowHeight = 20 };
         List<int> confirmed = new();
@@ -351,7 +351,7 @@ public sealed class UiTests
 
         Assert.Equal(new[] { 1 }, confirmed);
         Assert.Equal(new[] { theme.Foreground, theme.Muted, theme.Foreground }, canvas.TextDetails.Select(text => text.Color));
-        Assert.Empty(canvas.Fills);
+        Assert.Contains(canvas.Fills, fill => fill.Color == theme.Highlight);
         Assert.Single(canvas.Pointers);
         view.Pointer(40, 25, true);
         Assert.Equal(new[] { 1, 1 }, confirmed);
@@ -373,8 +373,9 @@ public sealed class UiTests
         UiView view = new(button);
         view.Resize(120, 40);
         RecordingCanvas canvas = new();
-        view.Draw(canvas, new UiTheme());
-        Assert.Empty(canvas.Fills);
+        UiTheme theme = new();
+        view.Draw(canvas, theme);
+        Assert.Contains(canvas.Fills, fill => fill.Color == theme.Highlight);
         Assert.Equal(0, canvas.Lines);
         Assert.Single(canvas.Pointers);
         Assert.Equal(22, Assert.Single(canvas.TextDetails).FontSize);
@@ -383,7 +384,6 @@ public sealed class UiTests
         button.HighlightSelection = true;
         button.FontSize = 0;
         canvas = new RecordingCanvas();
-        UiTheme theme = new();
         view.Draw(canvas, theme);
         Assert.Contains(canvas.Fills, fill => fill.Color == theme.Highlight);
         Assert.True(canvas.Lines > 0);
@@ -569,7 +569,7 @@ public sealed class UiTests
     }
 
     [Fact]
-    public void RenderingBalancesIntersectingClipsAndProceduralThemeIsGrayscale()
+    public void RenderingBalancesIntersectingClipsAndUsesGraphiteMaterial()
     {
         UiPanel root = At(new UiPanel { Caption = "Menu" }, new UiRect(0, 0, 100, 100));
         root.Children.Add(At(new UiLabel { Text = "Clipped" }, new UiRect(80, 80, 100, 40)));
@@ -578,14 +578,10 @@ public sealed class UiTests
 
         Assert.Equal(0, canvas.ClipDepth);
         Assert.Contains(new UiRect(80, 80, 20, 20), canvas.Clips);
-        Assert.Equal(128, canvas.Fills.Count);
-        Assert.All(canvas.Fills, fill =>
-        {
-            Assert.Equal(fill.Color.R, fill.Color.G);
-            Assert.Equal(fill.Color.G, fill.Color.B);
-        });
-        Assert.True(canvas.Fills[0].Color.R > canvas.Fills[^1].Color.R);
-        Assert.Equal(8, canvas.Lines);
+        Assert.Equal(36, canvas.Fills.Count);
+        Assert.True(canvas.Fills[0].Color.B > canvas.Fills[0].Color.R);
+        Assert.True(canvas.Fills[0].Color.R > canvas.Fills[31].Color.R);
+        Assert.True(canvas.Lines > 0);
         Assert.Contains("Menu", canvas.Texts);
     }
 

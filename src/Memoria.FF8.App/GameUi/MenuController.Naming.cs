@@ -25,8 +25,8 @@ public sealed partial class MenuController
     private char? _nameHighSurrogate;
     private int _namePage;
     private bool _nameKeyboard;
-    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input";
-    public bool IsEditingName => IsOpen && ScreenId is "debug-name-input" or "name-input" && _nameTarget is not null;
+    public bool IsNamingScreen => ScreenId is "debug-names" or "debug-name-input" or "name-input" or AppearanceNameEditor;
+    public bool IsEditingName => IsOpen && (ScreenId == AppearanceNameEditor ? _nameOptions is not null : ScreenId is "debug-name-input" or "name-input" && _nameTarget is not null);
     public bool IsNamePrompt => IsEditingName && ScreenId == "name-input";
     internal bool NamingControllerConnected { get; set; }
     internal bool IsTypingName => IsEditingName && _nameKeyboard && SelectedIndex < NameCells;
@@ -51,15 +51,14 @@ public sealed partial class MenuController
         }
         Open("name-input");
         _acceptName = accept;
-        BeginName(new DebugNameTarget(subject, name, subject is >= 16 and <= 31 ? "Guardian Force" : "Character"));
-        _nameOptions = options;
+        BeginName(new DebugNameTarget(subject, name, subject is >= 16 and <= 31 ? "Guardian Force" : "Character"), options);
     }
 
-    private void BeginName(DebugNameTarget target)
+    private void BeginName(DebugNameTarget? target, NamePromptOptions? options = null)
     {
-        _nameOptions = null;
+        _nameOptions = options;
         _nameTarget = target;
-        _nameDraft = target.Name;
+        _nameDraft = target?.Name ?? "";
         _nameHighSurrogate = null;
         _namePage = 0;
         _nameKeyboard = !NamingControllerConnected;
@@ -95,15 +94,15 @@ public sealed partial class MenuController
             Entries = c => c._readNames?.Invoke().Select(target => new MenuEntry(target.Subject.ToString(CultureInfo.InvariantCulture), c.FormatSystemText("debug.names.target", "{0} · {1}", c.DebugNameCategory(target.Category), target.Name), SystemText("ui.registernamingscreens.entry.help.edit.this.name.in.the.current.game", "Edit this name in the current game."), Action: new MenuAction("name-edit", target.Subject.ToString(CultureInfo.InvariantCulture)))).ToArray() ?? [],
             Details = _ => [SystemText("ui.registernamingscreens.details.characters.and.guardian.forces", "Characters and Guardian Forces"), SystemText("ui.registernamingscreens.details.select.a.name.to.edit.it", "Select a name to edit it."), SystemText("ui.registernamingscreens.details.confirm.applies.to.the.current.game", "Confirm applies to the current game."), SystemText("ui.registernamingscreens.details.cancel.discards.the.draft", "Cancel discards the draft."), SystemText("ui.registernamingscreens.details.save.the.game.to.keep.your.changes", "Save the game to keep your changes.")]
         });
-        foreach (string id in new[] { "debug-name-input", "name-input" })
+        foreach (string id in new[] { "debug-name-input", "name-input", AppearanceNameEditor })
         {
             Register(new MenuScreenDefinition
             {
                 Id = id,
                 Title = SystemText("ui.registernamingscreens.title.name.input", "Name Input"),
-                TitleText = c => c.SystemText("ui.registernamingscreens.title.name.input", "Name Input"),
+                TitleText = c => id == AppearanceNameEditor ? c.AppearanceText("name", "Preset name") : c.SystemText("ui.registernamingscreens.title.name.input", "Name Input"),
                 Help = SystemText("ui.registernamingscreens.help.name.the.character", "Name the character."),
-                HelpText = c => c.SystemText("ui.registernamingscreens.help.name.the.character", "Name the character."),
+                HelpText = c => id == AppearanceNameEditor ? c.AppearanceText("name-help", "Choose a new name for this preset.") : c.SystemText("ui.registernamingscreens.help.name.the.character", "Name the character."),
                 Columns = NameColumns,
                 Entries = c => c.NameInputEntries(),
                 BuildContent = (c, panel) => panel.Children.Add(c.BuildNameInput())
@@ -186,7 +185,8 @@ public sealed partial class MenuController
     private UiElement BuildNameInput()
     {
         UiGrid page = Grid([0.65f, 2.4f, 4.6f, 0.65f], [1, 3.25f], 5);
-        UiPanel title = Panel(null, Label(SystemText("ui.buildnameinput.label.name.input", "Name Input"), 27));
+        bool presetName = ScreenId == AppearanceNameEditor;
+        UiPanel title = Panel(null, Label(presetName ? AppearanceText("name", "Preset name") : SystemText("ui.buildnameinput.label.name.input", "Name Input"), 27));
         title.HorizontalAlignment = UiAlignment.End;
         title.Width = 220;
         Place(page, title, 0, 1);
@@ -209,14 +209,19 @@ public sealed partial class MenuController
         {
             portrait.Source = suppliedPortrait;
         }
-        Place(page, portrait, 1, 0);
+        if (!presetName)
+        {
+            Place(page, portrait, 1, 0);
+        }
         UiGrid identity = Grid([1, 1.4f], [1], 3);
-        Place(identity, Panel(SystemText("ui.buildnameinput.panel.help", "HELP"), Label(_nameTarget?.Subject is >= 16 and <= 31 ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character"), 24)), 0);
+        string instruction = presetName ? AppearanceText("name-help", "Choose a new name for this preset.") : _nameTarget?.Subject is >= 16 and <= 31 ? SystemText("ui.buildnameinput.label.name.the.guardian.force", "Name the Guardian Force") : SystemText("ui.buildnameinput.label.name.the.character", "Name the character");
+        Place(identity, Panel(SystemText("ui.buildnameinput.panel.help", "HELP"), Label(instruction, 24)), 0);
         UiGrid name = Grid([1, 0.45f], [1], 0);
         Place(name, Label(_nameDraft + "_", 28), 0);
-        Place(name, Label($"{StringInfo.ParseCombiningCharacters(_nameDraft).Length}/{NameMaximumLength}", 15), 1);
+        int length = presetName ? _nameDraft.Length : StringInfo.ParseCombiningCharacters(_nameDraft).Length;
+        Place(name, Label($"{length}/{NameMaximumLength}", 15), 1);
         Place(identity, Panel(SystemText("ui.buildnameinput.panel.name", "NAME"), name), 1);
-        Place(page, identity, 1, 1);
+        Place(page, identity, 1, presetName ? 0 : 1, 1, presetName ? 2 : 1);
         UiGrid commands = new() { Columns = 1, Rows = 10, Gap = 1 };
         UiGrid keys = new() { Columns = NameColumns, Rows = NameRows, Gap = 0 };
         IReadOnlyList<MenuEntry> entries = Entries;
@@ -291,7 +296,7 @@ public sealed partial class MenuController
     {
         if (!IsNameDraftValid(text))
         {
-            throw new ArgumentException(SystemText("name.validation.character-limit", "Use at most 20 characters without control characters."), nameof(text));
+            throw new ArgumentException(ScreenId == AppearanceNameEditor ? AppearanceNameValidation() : SystemText("name.validation.character-limit", "Use at most 20 characters without control characters."), nameof(text));
         }
         _nameDraft = text;
         _nameHighSurrogate = null;
@@ -300,14 +305,29 @@ public sealed partial class MenuController
 
     private bool IsNameDraftValid(string text)
     {
+        if (ScreenId == AppearanceNameEditor)
+        {
+            ReadOnlySpan<char> remaining = text;
+            while (!remaining.IsEmpty)
+            {
+                if (Rune.DecodeFromUtf16(remaining, out Rune rune, out int consumed) != System.Buffers.OperationStatus.Done || Rune.IsControl(rune))
+                {
+                    return false;
+                }
+                remaining = remaining[consumed..];
+            }
+            return text.Length <= NameMaximumLength;
+        }
         return GameNames.IsValidDraft(text) && StringInfo.ParseCombiningCharacters(text).Length <= NameMaximumLength && (_nameOptions?.AcceptsDraft?.Invoke(text) ?? true);
     }
+
+    private string AppearanceNameValidation() => FormatSystemText("appearance.name-limit", "Enter a unique preset name of 1–{0} characters.", UiPreferences.MaximumAppearanceNameLength);
 
     private void AppendNameText(string text)
     {
         if (!IsNameDraftValid(_nameDraft + text))
         {
-            SetSystemMessage(() => _nameOptions is null ? SystemText("ui.appendnametext.message.names.can.contain.at.most.20.characters", "Names can contain at most 20 characters.") : $"Use at most {NameMaximumLength} supported characters.");
+            SetSystemMessage(() => ScreenId == AppearanceNameEditor ? AppearanceNameValidation() : _nameOptions is null ? SystemText("ui.appendnametext.message.names.can.contain.at.most.20.characters", "Names can contain at most 20 characters.") : $"Use at most {NameMaximumLength} supported characters.");
             return;
         }
         _nameDraft += text;
@@ -471,6 +491,21 @@ public sealed partial class MenuController
                 Message = "";
                 break;
             case "name-save":
+                if (ScreenId == AppearanceNameEditor)
+                {
+                    string presetName = _nameDraft.Trim();
+                    if (presetName.Length == 0 || !IsNameDraftValid(presetName) || FontPreferences.AvailableAppearancePresets.Any(preset => string.Equals(preset.Name, presetName, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        SetSystemMessage(AppearanceNameValidation);
+                        return true;
+                    }
+                    if (WriteAppearanceSetting("Appearance save as", presetName))
+                    {
+                        Back();
+                        SoundRequested?.Invoke(MenuSound.Confirm);
+                    }
+                    return true;
+                }
                 try
                 {
                     string name = GameNames.Normalize(_nameDraft);

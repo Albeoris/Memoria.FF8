@@ -32,7 +32,7 @@ internal sealed partial class Ff7Scene
 
     private void ApplyTitleConfigAction(MenuAction action)
     {
-        if (action.Kind != "config" || !TitlePreferenceKeys.Contains(action.SubjectId))
+        if (action.Kind != "config" || !TitlePreferenceKeys.Contains(action.SubjectId) && !UiPreferences.IsAppearanceSetting(action.SubjectId))
         {
             throw new NotSupportedException("This setting is unavailable in the FFVII title menu.");
         }

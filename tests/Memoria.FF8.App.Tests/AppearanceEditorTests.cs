@@ -1,0 +1,192 @@
+using Memoria.FF8.GameUi;
+using Memoria.FF8.Ui;
+
+namespace Memoria.FF8.App.Tests;
+
+public sealed class AppearanceEditorTests
+{
+    [Fact]
+    public void Interface_choices_open_custom_repeatedly_and_keep_edits_across_navigation()
+    {
+        UiPreferences preferences = new();
+        MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("appearance-editor", menu.ScreenId);
+        Assert.Equal(MenuPresentation.Classic, preferences.MenuPresentation);
+        Assert.Equal("Appearance preset", menu.BuildView().FocusedElement?.Id);
+
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("midnight", preferences.SelectedAppearancePresetId);
+        menu.SelectEntry(menu.ScreenId, "Appearance window color");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("appearance-color", menu.ScreenId);
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("#213A56", preferences.ActiveAppearanceStyle.WindowColor);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("Appearance window color", menu.BuildView().FocusedElement?.Id);
+        menu.SelectEntry(menu.ScreenId, "Appearance focus color");
+        menu.Navigate(MenuInput.Confirm);
+        menu.Navigate(MenuInput.Down);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal("#7EE2EC", preferences.ActiveAppearanceStyle.FocusColor);
+        menu.Navigate(MenuInput.Cancel);
+
+        menu.SelectEntry(menu.ScreenId, "Appearance texture");
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal("Fine grain", preferences.ActiveAppearanceStyle.Texture);
+        menu.SelectEntry(menu.ScreenId, "Appearance border");
+        menu.Navigate(MenuInput.Right);
+        Assert.Equal(2, preferences.ActiveAppearanceStyle.BorderThickness);
+        menu.SelectEntry(menu.ScreenId, "Appearance spacing");
+        menu.Navigate(MenuInput.Left);
+        Assert.False(preferences.ActiveAppearanceStyle.ComfortableRows);
+        menu.SelectEntry(menu.ScreenId, "Appearance navigation");
+        Assert.False(PreviewRailIsOnLeft(menu));
+        menu.Navigate(MenuInput.Left);
+        Assert.True(preferences.ActiveAppearanceStyle.NavigationLeft);
+        Assert.True(PreviewRailIsOnLeft(menu));
+        UiAppearanceStyle draft = preferences.ActiveAppearanceStyle;
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("UI presentation", menu.BuildView().FocusedElement?.Id);
+
+        UiSettingRow row = Assert.IsAssignableFrom<UiSettingRow>(menu.BuildView().FocusedElement);
+        row.Pointer(row.ValueBounds.Right - 1, row.ValueBounds.Y + row.ValueBounds.Height / 2);
+        Assert.Equal("appearance-editor", menu.ScreenId);
+        Assert.Equal(draft, preferences.AppearanceDraft);
+        menu.Navigate(MenuInput.Cancel);
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(MenuPresentation.Vector, preferences.MenuPresentation);
+        Assert.Equal("config-interface", menu.ScreenId);
+        Assert.Equal(draft, preferences.AppearanceDraft);
+    }
+
+    private static bool PreviewRailIsOnLeft(MenuController menu)
+    {
+        UiElement root = menu.BuildView().Root;
+        UiElement rail = Assert.Single(Find(root, "appearance-preview-commands"));
+        UiElement party = Assert.Single(Find(root, "appearance-preview-party"));
+        return rail.GridColumn < party.GridColumn;
+    }
+
+    private static IEnumerable<UiElement> Find(UiElement element, string id)
+    {
+        if (element.Id == id)
+        {
+            yield return element;
+        }
+        foreach (UiElement child in element.Children.SelectMany(child => Find(child, id)))
+        {
+            yield return child;
+        }
+    }
+
+    [Fact]
+    public void Save_as_new_preserves_named_and_builtin_presets_and_keeps_failed_name_entries_open()
+    {
+        UiPreferences preferences = new();
+        bool failWrite = false;
+        MenuController menu = CreateMenu(() => preferences, action =>
+        {
+            if (failWrite)
+            {
+                throw new IOException("Cannot write preferences.");
+            }
+            preferences = preferences.WithSetting(action.SubjectId, action.Value);
+        });
+        menu.Navigate(MenuInput.Confirm);
+        menu.SelectEntry(menu.ScreenId, "Appearance border");
+        menu.Navigate(MenuInput.Right);
+        menu.SelectEntry(menu.ScreenId, "appearance-save");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.True(menu.IsTypingName);
+        Assert.False(menu.IsNamePrompt);
+        Assert.True(menu.EnterNameCharacter('G'));
+        Assert.True(menu.EnterNameText("raphite"));
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Empty(preferences.SavedAppearancePresets);
+        Assert.Equal("appearance-name", menu.ScreenId);
+        Assert.Equal("Graphite", menu.NameDraft);
+        Assert.NotEmpty(menu.Message);
+        string name = new('X', UiPreferences.MaximumAppearanceNameLength);
+        menu.SetNameDraft(name);
+        failWrite = true;
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("Cannot write preferences.", menu.Message);
+        Assert.Equal(name, menu.NameDraft);
+        failWrite = false;
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("appearance-editor", menu.ScreenId);
+        UiAppearancePreset saved = Assert.Single(preferences.SavedAppearancePresets);
+        Assert.Equal(name, saved.Name);
+        Assert.Equal(3, saved.Style.BorderThickness);
+        Assert.Null(preferences.AppearanceDraft);
+        Assert.Equal(saved.Id, preferences.SelectedAppearancePresetId);
+        Assert.Equal("appearance-save", menu.BuildView().FocusedElement?.Id);
+
+        menu.SelectEntry(menu.ScreenId, "Appearance border");
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(3, saved.Style.BorderThickness);
+        menu.SelectEntry(menu.ScreenId, "Appearance preset");
+        menu.Navigate(MenuInput.Left);
+        Assert.Equal(saved.Id, preferences.SelectedAppearancePresetId);
+        Assert.Equal(3, preferences.ActiveAppearanceStyle.BorderThickness);
+        Assert.Null(preferences.AppearanceDraft);
+    }
+
+    [Fact]
+    public void Compact_preview_drawer_returns_to_the_focused_color_without_writing_preferences()
+    {
+        UiPreferences preferences = new() { TextScale = 150, UiFontSize = 48 };
+        MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menu.Navigate(MenuInput.Right);
+        menu.SelectEntry(menu.ScreenId, "Appearance focus color");
+        UiView view = menu.BuildView();
+        UiSettingsWorkspace workspace = Assert.IsType<UiSettingsWorkspace>(Assert.Single(Find(view.Root, "settings-workspace")));
+        Assert.True(workspace.CompactInspector);
+        UiPreferences before = preferences;
+        menu.Navigate(MenuInput.FocusRight);
+        Assert.True(workspace.InspectorOpen);
+        Assert.False(Assert.Single(Find(view.Root, "appearance-party-preview")).Bounds.IsEmpty);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.False(workspace.InspectorOpen);
+        Assert.Equal("Appearance focus color", view.FocusedElement?.Id);
+        Assert.Same(before, preferences);
+    }
+
+    [Fact]
+    public void Controller_grid_can_name_a_preset_and_cancel_a_second_copy()
+    {
+        UiPreferences preferences = new();
+        MenuController menu = CreateMenu(() => preferences, action => preferences = preferences.WithSetting(action.SubjectId, action.Value));
+        menu.NamingControllerConnected = true;
+        menu.Navigate(MenuInput.Right);
+        menu.SelectEntry(menu.ScreenId, "appearance-save");
+        menu.Navigate(MenuInput.Confirm);
+        Assert.False(menu.IsTypingName);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("A", menu.NameDraft);
+        menu.Navigate(MenuInput.Tab);
+        for (int index = 0; index < 5; index++)
+        {
+            menu.Navigate(MenuInput.Down);
+        }
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("A", Assert.Single(preferences.SavedAppearancePresets).Name);
+        menu.Navigate(MenuInput.Confirm);
+        Assert.Equal("appearance-name", menu.ScreenId);
+        menu.Navigate(MenuInput.Cancel);
+        Assert.Equal("appearance-editor", menu.ScreenId);
+        Assert.Single(preferences.SavedAppearancePresets);
+    }
+
+    private static MenuController CreateMenu(Func<UiPreferences> read, Action<MenuAction> write)
+    {
+        MenuData data = new();
+        data.SupportedActions.Add("config");
+        MenuController menu = new(() => data);
+        menu.ConnectPreferences(read, write);
+        menu.Open("config-interface");
+        menu.SelectEntry(menu.ScreenId, "UI presentation");
+        return menu;
+    }
+}

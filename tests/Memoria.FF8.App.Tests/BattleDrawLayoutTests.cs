@@ -126,6 +126,27 @@ public sealed class BattleDrawLayoutTests
         Assert.DoesNotContain(canvas.Images, image => image.Source.Kind == UiImageKind.Icon && image.Source.Id == 6);
     }
 
+    [Fact]
+    public void Grouped_draw_recolors_the_current_selection_when_the_active_draft_changes()
+    {
+        BattleHudController hud = Create(3, []);
+        hud.Choose(0);
+        UiView view = hud.BuildView();
+        view.Resize(960, 672);
+        MenuTheme themes = new();
+        UiPreferences preferences = new() { MenuPresentation = MenuPresentation.Classic };
+        BattleUiTests.TestCanvas original = new();
+        view.Draw(original, themes.Resolve(preferences));
+        UiColor accent = new(204, 80, 14);
+        Assert.DoesNotContain(original.Fills, fill => fill.Color == accent);
+        preferences = preferences with { AppearanceDraft = UiAppearanceStyle.Graphite with { FocusColor = "#CC500E" } };
+        BattleUiTests.TestCanvas edited = new();
+        view.Draw(edited, themes.Resolve(preferences));
+        var selected = Assert.Single(edited.Fills, fill => fill.Color == accent);
+        Assert.Equal(original.Pointers, edited.Pointers);
+        Assert.Contains(edited.Pointers, pointer => pointer.Y < selected.Bounds.Bottom && selected.Bounds.Y < pointer.Bottom);
+    }
+
     private static BattleHudController Create(int count, List<BattleInput> submitted)
     {
         BattleSession session = new(new BattleDefinition

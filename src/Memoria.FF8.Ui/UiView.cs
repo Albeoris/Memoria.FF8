@@ -161,6 +161,16 @@ public sealed class UiView
     private static bool BindThemeMetrics(UiElement element, UiTheme theme)
     {
         bool changed = false;
+        if (element is UiList list && list.ThemeRowSpacing != theme.RowSpacing)
+        {
+            list.ThemeRowSpacing = theme.RowSpacing;
+            changed = true;
+        }
+        if (element is UiSettingRow row && row.ThemeRowSpacing != theme.RowSpacing)
+        {
+            row.ThemeRowSpacing = theme.RowSpacing;
+            changed = true;
+        }
         if (element is UiPanel panel)
         {
             float required = panel.DrawBackground && !string.IsNullOrEmpty(panel.Caption) ? theme.CaptionContentHeight(panel.CaptionFontSize) : 0;

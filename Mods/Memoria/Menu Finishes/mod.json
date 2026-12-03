@@ -1,0 +1,8 @@
+{
+  "id": "memoria-menu-finishes",
+  "name": "Menu Finishes",
+  "package": "Memoria",
+  "description": {
+    "en": "Adds the Verdigris preset to the Custom menu appearance."
+  }
+}

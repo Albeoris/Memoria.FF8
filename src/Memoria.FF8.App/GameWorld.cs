@@ -5,6 +5,7 @@ using Memoria.FF8.Rendering;
 using Memoria.FF8.Runtime;
 using Memoria.FF8.Resources;
 using Memoria.FF8.Mods;
+using Memoria.FF8.Ui;
 
 namespace Memoria.FF8;
 
@@ -575,11 +576,11 @@ internal sealed partial class GameWorld : IDisposable
         return true;
     }
 
-    public byte[] Render(TimeSpan elapsed, bool rareCardMarkers = true, ITriangleRenderer? triangleRenderer = null, float worldInterpolation = 1, float fieldInterpolation = 1, bool smoothFieldAnimation = false, bool nativeFieldShadows = true, FieldCamera? inspectionCamera = null, bool previewInspectionBackdrop = false)
+    public byte[] Render(TimeSpan elapsed, bool rareCardMarkers = true, ITriangleRenderer? triangleRenderer = null, float worldInterpolation = 1, float fieldInterpolation = 1, bool smoothFieldAnimation = false, bool nativeFieldShadows = true, FieldCamera? inspectionCamera = null, bool previewInspectionBackdrop = false, UiTheme? menuTheme = null)
     {
         if (Events.PendingTripleTriad is not null)
         {
-            return RenderTripleTriad();
+            return RenderTripleTriad(menuTheme);
         }
         RequireSupportedMovieMaskRender();
         SceneLightingState? lighting = ReadSceneLighting();

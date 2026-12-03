@@ -1,21 +1,20 @@
 namespace Memoria.FF8.Mods;
 
+internal enum PresentationPackageKind
+{
+    None,
+    Texture,
+    Movie,
+    UiAppearance
+}
+
 internal static class TexturePackageCompatibility
 {
-    internal static bool IsTextureContentOnly(IEnumerable<string> contributions, bool hasLocalization)
-    {
-        return IsPresentationContentOnly(contributions, hasLocalization, allowMovies: false);
-    }
-
-    internal static bool IsMoviePresentationOnly(IEnumerable<string> contributions, bool hasLocalization)
-    {
-        return IsPresentationContentOnly(contributions, hasLocalization, allowMovies: true);
-    }
-
-    private static bool IsPresentationContentOnly(IEnumerable<string> contributions, bool hasLocalization, bool allowMovies)
+    internal static PresentationPackageKind Classify(IEnumerable<string> contributions, bool hasLocalization)
     {
         bool hasTexture = false;
         bool hasMovie = false;
+        bool hasAppearance = false;
         foreach (string source in contributions)
         {
             string path = ModCatalogSnapshot.NormalizePath(source);
@@ -44,9 +43,14 @@ internal static class TexturePackageCompatibility
             {
                 continue;
             }
-            if (allowMovies && (path.Equals(MoviePackagePaths.ComponentsDocument, StringComparison.OrdinalIgnoreCase) || MoviePackagePaths.IsSubtitleDocument(path) || MoviePackagePaths.IsNativeMovieVideo(path) || MoviePackagePaths.IsNativeMovieCamera(path)))
+            if (path.Equals(MoviePackagePaths.ComponentsDocument, StringComparison.OrdinalIgnoreCase) || MoviePackagePaths.IsSubtitleDocument(path) || MoviePackagePaths.IsNativeMovieVideo(path) || MoviePackagePaths.IsNativeMovieCamera(path))
             {
                 hasMovie = true;
+                continue;
+            }
+            if (path.Equals(UiAppearancePresetMods.DocumentPath, StringComparison.OrdinalIgnoreCase))
+            {
+                hasAppearance = true;
                 continue;
             }
             string name = Path.GetFileName(path);
@@ -56,8 +60,16 @@ internal static class TexturePackageCompatibility
             {
                 continue;
             }
-            return false;
+            return PresentationPackageKind.None;
         }
-        return allowMovies ? hasMovie : hasTexture;
+        if (hasAppearance)
+        {
+            return PresentationPackageKind.UiAppearance;
+        }
+        if (hasMovie)
+        {
+            return PresentationPackageKind.Movie;
+        }
+        return hasTexture ? PresentationPackageKind.Texture : PresentationPackageKind.None;
     }
 }

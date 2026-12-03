@@ -17,12 +17,12 @@ internal sealed partial class RecreateGame
     private int? previousMenuWheel;
     private MonoGameUiCanvas? uiCanvas;
     private UiTheme uiTheme => CreateUiTheme();
+    private MenuTheme? uiThemes;
 
     private UiTheme CreateUiTheme(float fontSize = 16, byte backgroundAlpha = 255)
     {
-        return uiPreferences.MenuPresentation == MenuPresentation.Vector
-            ? new VectorUiTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = uiPreferences.UiFontFamily, ListPageLabel = FormatListPageLabel }
-            : new UiTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = uiPreferences.UiFontFamily, ListPageLabel = FormatListPageLabel };
+        uiThemes ??= new MenuTheme(FormatListPageLabel);
+        return uiThemes.Resolve(uiPreferences, fontSize: fontSize, backgroundAlpha: backgroundAlpha);
     }
     private bool previousPresentationTogglePressed;
     private UiPreferences uiPreferences = new();
@@ -218,7 +218,7 @@ internal sealed partial class RecreateGame
         data.Settings["Effect volume"] = uiPreferences.SoundVolume + "%";
         data.Settings["Voice volume"] = uiPreferences.VoiceVolume + "%";
         data.SupportedActions.Add("config:Voice volume");
-        data.Settings["UI presentation"] = uiPreferences.MenuPresentation.ToString();
+        data.Settings["UI presentation"] = uiPreferences.MenuPresentation == MenuPresentation.Vector ? "Vector" : "Custom";
         data.SupportedActions.Add("config:UI presentation");
         data.Settings["Text scale"] = uiPreferences.TextScale + "%";
         data.Settings["UI font"] = uiPreferences.UiFontFamily;
@@ -387,7 +387,7 @@ internal sealed partial class RecreateGame
         {
             ApplyLiveMenuActionCore(action);
         }
-        catch (Exception exception) when (action.Kind == "config" && exception is not OperationCanceledException)
+        catch (Exception exception) when (action.Kind == "config" && !UiPreferences.IsAppearanceSetting(action.SubjectId) && exception is not OperationCanceledException)
         {
             reportBreadcrumbs.Add("settings", action.SubjectId);
             CaptureErrorIncident(exception, "game settings", force: true);
@@ -402,6 +402,11 @@ internal sealed partial class RecreateGame
 
     private void ApplyLiveMenuActionCore(MenuAction action)
     {
+        if (action.Kind == "config" && UiPreferences.IsAppearanceSetting(action.SubjectId))
+        {
+            ApplyAppearancePreferences(uiPreferences.WithSetting(action.SubjectId, action.Value));
+            return;
+        }
         if (newGamePlusDraft is not null && action.Kind == "config")
         {
             if (action.SubjectId is "Shared magic stock" or "Infinite magic" or "Chocobo World")
@@ -698,7 +703,14 @@ internal sealed partial class RecreateGame
     {
         if (newGamePlusDraft is not null)
         {
-            return newGamePlusDraft.Settings;
+            return newGamePlusDraft.Settings with
+            {
+                MenuPresentation = uiPreferences.MenuPresentation,
+                SelectedAppearancePresetId = uiPreferences.SelectedAppearancePresetId,
+                AppearanceLibrary = uiPreferences.AppearanceLibrary,
+                PackageAppearancePresets = uiPreferences.PackageAppearancePresets,
+                AppearanceDraft = uiPreferences.AppearanceDraft
+            };
         }
         if (session.State.Scene == SceneKind.Title)
         {
@@ -1164,11 +1176,7 @@ internal sealed partial class RecreateGame
         if (physicalInput.CanRead && !capturing && pressed && !previousPresentationTogglePressed)
         {
             MenuPresentation presentation = uiPreferences.MenuPresentation == MenuPresentation.Vector ? MenuPresentation.Classic : MenuPresentation.Vector;
-            uiPreferences = uiPreferences with { MenuPresentation = presentation };
-            text.FontFamily = uiPreferences.UiFontFamily;
-            uiPreferences.Save(UiPreferencesPath);
-            SynchronizeMenuPresentation();
-            gameMenus?.InvalidateLiveData();
+            ApplyAppearancePreferences(uiPreferences with { MenuPresentation = presentation });
         }
         previousPresentationTogglePressed = pressed;
     }
@@ -1179,6 +1187,40 @@ internal sealed partial class RecreateGame
         {
             gameMenus.Presentation = uiPreferences.MenuPresentation;
         }
+    }
+
+    private void ApplyAppearancePreferences(UiPreferences preferences)
+    {
+        preferences.Save(UiPreferencesPath);
+        uiPreferences = preferences;
+        text.FontFamily = preferences.UiFontFamily;
+        SynchronizeMenuPresentation();
+        gameMenus?.InvalidateLiveData();
+    }
+
+    private IReadOnlyList<Mods.UiAppearancePreset>? publishedAppearancePresets;
+
+    private void SynchronizeAppearancePresets()
+    {
+        IReadOnlyList<Mods.UiAppearancePreset>? published = resourceHost?.Mods.Catalog.UiAppearancePresets;
+        if (ReferenceEquals(publishedAppearancePresets, published))
+        {
+            return;
+        }
+        publishedAppearancePresets = published;
+        uiPreferences = uiPreferences with
+        {
+            PackageAppearancePresets = published?.Select(preset => new GameUi.UiAppearancePreset(preset.Id, preset.DisplayName, new UiAppearanceStyle
+            {
+                WindowColor = preset.WindowColor,
+                FocusColor = preset.FocusColor,
+                Texture = preset.Texture,
+                BorderThickness = preset.BorderThickness,
+                ComfortableRows = preset.ComfortableRows,
+                NavigationLeft = preset.NavigationLeft
+            })).ToArray() ?? []
+        };
+        gameMenus?.InvalidateLiveData();
     }
 
     private ItemOverride? FindInventoryItemOverride(int itemId) => resourceHost?.ItemOverrides.Find(itemId);

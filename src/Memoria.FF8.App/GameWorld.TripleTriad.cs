@@ -193,7 +193,7 @@ internal sealed partial class GameWorld
         };
     }
 
-    private byte[] RenderTripleTriad()
+    private byte[] RenderTripleTriad(UiTheme? menuTheme)
     {
         UiView view = EnsureTripleTriad()!.BuildView();
         tripleTriadArtwork ??= new MenuArtworkProvider(assets.GameDirectory, resources);
@@ -201,7 +201,7 @@ internal sealed partial class GameWorld
         using (BattlePreviewCanvas canvas = new(bitmap, assets.GameDirectory, resources, tripleTriadArtwork))
         {
             view.Resize(renderWidth, renderHeight);
-            view.Draw(canvas, new UiTheme());
+            view.Draw(canvas, menuTheme ?? new UiTheme());
         }
         return PortableRaster.Rgba(bitmap);
     }

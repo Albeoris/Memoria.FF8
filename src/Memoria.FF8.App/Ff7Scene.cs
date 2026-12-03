@@ -829,7 +829,7 @@ internal sealed partial class Ff7Scene : IDisposable
         if (!UseNativeDialogue && dialogueCanvas is not null && dialoguePreferences is not null)
         {
             UiPreferences preferences = dialoguePreferences();
-            UiTheme theme = dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector ? new VectorUiTheme { FontFamily = preferences.UiFontFamily } : new UiTheme { FontFamily = preferences.UiFontFamily });
+            UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
             theme.Panel(dialogueCanvas, area);
             return;
         }

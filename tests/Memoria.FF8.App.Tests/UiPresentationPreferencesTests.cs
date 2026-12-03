@@ -174,7 +174,7 @@ public sealed class UiPresentationPreferencesTests
     }
 
     [Fact]
-    public void Live_interface_setting_dispatches_to_host_without_reopening_the_screen()
+    public void Live_custom_interface_setting_dispatches_to_host_and_returns_to_the_same_settings_page()
     {
         MenuData data = new();
         data.Settings["UI presentation"] = "Vector";
@@ -185,7 +185,9 @@ public sealed class UiPresentationPreferencesTests
         MenuEntry entry = Assert.Single(menus.Entries, entry => entry.Id == "UI presentation");
         Assert.Equal("UI presentation", entry.Id);
         menus.Execute(entry.Action!);
-        Assert.Equal(new MenuAction("config", "UI presentation", Value: "Classic"), applied);
+        Assert.Equal(new MenuAction("config", "UI presentation", Value: "Custom"), applied);
+        Assert.Equal("appearance-editor", menus.ScreenId);
+        menus.Back();
         Assert.Equal("config-interface", menus.ScreenId);
         Assert.True(menus.IsOpen);
     }

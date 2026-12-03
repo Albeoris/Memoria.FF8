@@ -113,7 +113,7 @@ internal sealed partial class BattleHudElement
     private BattleTargetResistanceRow[] resistanceRows = [];
     private readonly List<UiRect> modelHintBounds = [];
 
-    private void DrawScanMarker(IUiCanvas canvas, BattleCombatant actor, UiRect bounds, float size, UiColor unknownColor)
+    private void DrawScanMarker(IUiCanvas canvas, UiTheme theme, BattleCombatant actor, UiRect bounds, float size, UiColor unknownColor)
     {
         if (!controller.Session.IsPartyScanKnown(actor))
         {
@@ -123,7 +123,7 @@ internal sealed partial class BattleHudElement
         }
 
         // The checkmark also needs to render with the original game font.
-        UiColor color = new(190, 200, 212);
+        UiColor color = theme.ReadableAccent(new(190, 200, 212));
         float x = bounds.X + bounds.Width / 2;
         float y = bounds.Y + bounds.Height / 2;
         float thickness = Math.Max(1, size * 0.12f);
@@ -186,7 +186,14 @@ internal sealed partial class BattleHudElement
             UiSize size = new(grid.Width * scale + 2 * padding, grid.Height * scale + 2 * padding);
             UiRect panel = PlaceModelHint(Bounds, model, size, 4 * scale, modelHintBounds);
             modelHintBounds.Add(panel);
-            canvas.Fill(panel, new UiColor(20, 22, 28, 210));
+            if (theme is VectorUiTheme)
+            {
+                canvas.Fill(panel, new UiColor(20, 22, 28, 210));
+            }
+            else
+            {
+                theme.Panel(canvas, panel);
+            }
             DrawResistanceBadges(canvas, theme, scale, grid, badges, panel.Inset(padding));
         }
     }

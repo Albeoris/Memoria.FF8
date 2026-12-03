@@ -168,7 +168,7 @@ This host advances through queue commands rather than a timed simulation loop. I
 | `--screen SCREEN_ID` | Default `debug-room`; examples include `main`, `party-selection`, `battle-debug`, `name-input`, `native-tutorial`, `triple-triad`. |
 | `--game-dir DIRECTORY` | Installed game directory, otherwise the configured environment value. |
 | `--state JSON` | Use a standalone snapshot where supported; otherwise preview data is a fixture. `native-tutorial` and `triple-triad` require a snapshot containing the corresponding active interface. |
-| `--ui vector\|classic` | Presentation; default `vector`. |
+| `--ui vector\|custom` | Menu presentation. The default is `vector`. The legacy spelling `classic` also selects Custom. |
 | `--resolution WIDTHxHEIGHT` | Default `960x540` for Vector, `960x672` for Classic; width `320..4096`, height `240..4096`. |
 | `--character MENU_ID` | Select a menu character. |
 | `--text-scale PERCENT` | Text scale for menu-controller, battle laboratory, player-save and party-selection screens. Use `100`, `125` or `150`. The default is `100`. |

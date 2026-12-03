@@ -30,9 +30,9 @@ internal static class BattleResistanceColors
     {
         return tone switch
         {
-            BattleResistanceTone.Favorable => new(125, 221, 245),
+            BattleResistanceTone.Favorable => theme.ReadableAccent(new(125, 221, 245)),
             BattleResistanceTone.Immune => theme.Muted,
-            BattleResistanceTone.Warning => new(255, 154, 142),
+            BattleResistanceTone.Warning => theme.ReadableAccent(new(255, 154, 142)),
             _ => theme.Foreground
         };
     }

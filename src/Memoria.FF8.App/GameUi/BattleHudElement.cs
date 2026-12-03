@@ -231,6 +231,7 @@ internal sealed partial class BattleHudElement : UiElement
                 float y = CommandContentY + row * BattleHudLayout.CommandRowHeight;
                 if (start + row == controller.ChoiceIndex)
                 {
+                    DrawBattleSelection(canvas, theme, Rect(BattleHudLayout.CommandX + 3, y, CommandWidth - 6, BattleHudLayout.CommandRowHeight));
                     Layout.DrawCommandPointer(canvas, theme, BattleHudLayout.CommandX, y);
                 }
                 bool unavailable = actions.Count > start + row && (!actions[start + row].Available || controller.SelectedCommand == BattleAbility.Magic && controller.SelectedActor is { } caster && !session.QuoteMagic(caster.Id, actions[start + row].Id).Allowed);
@@ -593,6 +594,7 @@ internal sealed partial class BattleHudElement : UiElement
             UiRect text = Rect(nameX, row.Y, textWidth, measured ? statusOffset : row.Height);
             if (group || selectedTargetId == actor.Id)
             {
+                DrawBattleSelection(canvas, theme, Rect(row.X + 2, row.Y, row.Width - 4, row.Height));
                 if (targetList.Expanded)
                 {
                     Layout.DrawCommandPointer(canvas, theme, row.X, row.Y);
@@ -604,7 +606,7 @@ internal sealed partial class BattleHudElement : UiElement
             }
             if (showScanStatus && !actor.IsPlayer)
             {
-                DrawScanMarker(canvas, actor, Rect(row.X + 30, row.Y, scanMarkerSize, Math.Min(statusOffset, 24 * controller.TextScale)), scanMarkerSize * Scale, unavailable ? theme.Muted : new UiColor(255, 200, 87));
+                DrawScanMarker(canvas, theme, actor, Rect(row.X + 30, row.Y, scanMarkerSize, Math.Min(statusOffset, 24 * controller.TextScale)), scanMarkerSize * Scale, unavailable ? theme.Muted : theme.ReadableAccent(new(255, 200, 87)));
             }
             canvas.PushClip(text);
             try
@@ -661,6 +663,14 @@ internal sealed partial class BattleHudElement : UiElement
         theme.Panel(canvas, targetHelpBounds);
         Text(canvas, theme, action, 68, helpY + 7, helpPanelWidth - 28, actionHeight, 20);
         Text(canvas, theme, help, 68, helpY + 7 + actionHeight + 4, helpPanelWidth - 28, helpHeight, 15, true);
+    }
+
+    private static void DrawBattleSelection(IUiCanvas canvas, UiTheme theme, UiRect bounds)
+    {
+        if (theme is not VectorUiTheme)
+        {
+            theme.Selection(canvas, bounds);
+        }
     }
 
     private void DrawTargetModelPointers(IUiCanvas canvas, UiTheme theme, IReadOnlyList<BattleCombatant> targets, bool group, string? selectedTargetId)

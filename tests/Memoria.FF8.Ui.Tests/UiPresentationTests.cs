@@ -55,7 +55,7 @@ public sealed class UiPresentationTests
     }
 
     [Fact]
-    public void Classic_primitives_keep_original_fill_colors_and_native_pointer()
+    public void Graphite_shows_the_focus_color_and_keeps_the_native_pointer()
     {
         RecordingCanvas canvas = new();
         UiTheme theme = new();
@@ -66,14 +66,33 @@ public sealed class UiPresentationTests
         theme.Pointer(canvas, 4, 6);
 
         Assert.Null(theme.FontFamily);
-        Assert.False(theme.AlwaysHighlightSelection);
-        Assert.Equal(4, canvas.Fills.Count);
+        Assert.True(theme.AlwaysHighlightSelection);
+        Assert.Equal(5, canvas.Fills.Count);
         Assert.Equal((bounds, theme.Highlight), canvas.Fills[0]);
-        Assert.Equal((bounds, theme.BorderDark), canvas.Fills[1]);
-        Assert.Equal(new UiColor(60, 60, 60), canvas.Fills[2].Color);
-        Assert.Equal(new UiRect(1, 1, 49, 18), canvas.Fills[3].Bounds);
+        Assert.Equal((new UiRect(0, 0, 2, 20), new UiColor(234, 211, 156)), canvas.Fills[1]);
+        Assert.Equal((bounds, theme.BorderDark), canvas.Fills[2]);
+        Assert.Equal(new UiRect(1, 1, 49, 18), canvas.Fills[4].Bounds);
         Assert.Equal(1, canvas.Pointers);
         Assert.Empty(canvas.Lines);
+    }
+
+    [Theory]
+    [InlineData("Smooth", 0)]
+    [InlineData("Fine grain", 8)]
+    [InlineData("Brushed", 17)]
+    public void Custom_material_tiles_inside_the_border_and_uses_readable_text(string texture, int strokes)
+    {
+        UiTheme theme = new(UiAppearanceStyle.Graphite with { WindowColor = "#FFFFD0", FocusColor = "#073456", Texture = texture, BorderThickness = 3, ComfortableRows = true });
+        RecordingCanvas canvas = new();
+        theme.Panel(canvas, new UiRect(0, 0, 100, 30));
+        Assert.Equal(strokes, canvas.Lines.Count);
+        Assert.Equal((new UiRect(0, 0, 100, 3), theme.BorderLight), canvas.Fills[^4]);
+        Assert.Equal(new UiColor(0, 0, 0), theme.Foreground);
+        Assert.True(theme.ReadableAccent(new UiColor(255, 215, 0)) is { R: < 160, G: > 0, B: 0 });
+        Assert.Equal(6, theme.RowSpacing);
+        theme.Selection(canvas, new UiRect(10, 4, 80, 20));
+        Assert.Equal(new UiColor(7, 52, 86), canvas.Fills[^1].Color);
+        Assert.Equal(0, new VectorUiTheme().RowSpacing);
     }
 
     [Fact]
@@ -169,7 +188,7 @@ public sealed class UiPresentationTests
     }
 
     [Fact]
-    public void Theme_selection_precedes_text_even_when_classic_row_highlight_is_disabled()
+    public void Theme_selection_precedes_text_in_both_presentations()
     {
         RecordingCanvas canvas = new();
         UiList list = new() { Items = ["Junction"], HighlightSelection = false, RowHeight = 30 };
@@ -180,7 +199,8 @@ public sealed class UiPresentationTests
         Assert.True(canvas.Fills.Count > 0);
         canvas = new RecordingCanvas();
         list.Draw(canvas, new UiTheme());
-        Assert.Empty(canvas.Fills);
+        Assert.NotEmpty(canvas.Fills);
+        Assert.True(canvas.Calls.IndexOf("fill") < canvas.Calls.IndexOf("text"));
     }
 
     [Fact]

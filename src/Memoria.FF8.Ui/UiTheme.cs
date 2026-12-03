@@ -1,15 +1,76 @@
 namespace Memoria.FF8.Ui;
 
-/// <summary>Grayscale panels with the original game's menu pointer supplied by the canvas.</summary>
+/// <summary>Customizable beveled windows with the menu pointer supplied by the canvas.</summary>
 public class UiTheme
 {
     public const float DefaultCaptionFontSize = 13;
 
-    public UiColor Foreground { get; init; } = new(244, 244, 244);
-    public UiColor Muted { get; init; } = new(155, 155, 155);
-    public UiColor Highlight { get; init; } = new(112, 112, 112);
-    public UiColor BorderLight { get; init; } = new(200, 200, 200);
-    public UiColor BorderDark { get; init; } = new(30, 30, 30);
+    private static readonly double[] ChannelLuminance = Enumerable.Range(0, 256).Select(value =>
+    {
+        double channel = value / 255.0;
+        return channel <= .04045 ? channel / 12.92 : Math.Pow((channel + .055) / 1.055, 2.4);
+    }).ToArray();
+    private readonly UiAppearanceStyle style;
+    private readonly UiColor focus;
+    private readonly UiColor windowTop;
+    private readonly UiColor windowBottom;
+    private readonly double maximumAccentLuminance;
+
+    public UiTheme() : this(UiAppearanceStyle.Graphite)
+    {
+    }
+
+    public UiTheme(UiAppearanceStyle style)
+    {
+        this.style = style;
+        UiColor window = UiAppearanceStyle.TryParseColor(style.WindowColor, out UiColor surface) ? surface : new UiColor(65, 67, 71);
+        focus = UiAppearanceStyle.TryParseColor(style.FocusColor, out UiColor accent) ? accent : new UiColor(234, 211, 156);
+        UiColor white = new(255, 255, 255);
+        UiColor black = new(0, 0, 0);
+        bool darkText = Luminance(window) > 0.179f;
+        // Keep both ends of the gradient and the selected surface on the readable side of mid-gray.
+        UiColor ink = darkText ? black : white;
+        UiColor awayFromInk = darkText ? white : black;
+        windowTop = Blend(window, awayFromInk, darkText ? .13f : .03f);
+        windowBottom = Blend(window, awayFromInk, darkText ? .03f : .17f);
+        Foreground = ink;
+        Muted = Blend(ink, window, .22f);
+        BorderLight = Blend(window, white, .49f);
+        BorderDark = Blend(window, black, .65f);
+        Highlight = Blend(window, focus, .19f);
+        if (darkText != (Luminance(Highlight) > .179f))
+        {
+            Highlight = Blend(window, awayFromInk, .15f);
+        }
+        maximumAccentLuminance = darkText ? (Math.Min(Luminance(windowBottom), Luminance(Highlight)) + .05) / 4.5 - .05 : 1;
+    }
+
+    private static double Luminance(UiColor color)
+    {
+        return .2126 * ChannelLuminance[color.R] + .7152 * ChannelLuminance[color.G] + .0722 * ChannelLuminance[color.B];
+    }
+
+    /// <summary>Keeps semantic accent text legible on a light window or its selected row.</summary>
+    public UiColor ReadableAccent(UiColor color)
+    {
+        if (maximumAccentLuminance >= 1)
+        {
+            return color;
+        }
+        UiColor ink = new(0, 0, 0);
+        UiColor result = color;
+        for (int step = 1; step <= 8 && Luminance(result) > maximumAccentLuminance; step++)
+        {
+            result = Blend(color, ink, step / 8f) with { A = color.A };
+        }
+        return result;
+    }
+
+    public UiColor Foreground { get; init; }
+    public UiColor Muted { get; init; }
+    public UiColor Highlight { get; init; }
+    public UiColor BorderLight { get; init; }
+    public UiColor BorderDark { get; init; }
     public UiColor SliderFill { get; init; } = new(144, 104, 224);
     public UiColor SliderLight { get; init; } = new(232, 216, 255);
     public UiColor SliderDark { get; init; } = new(40, 20, 104);
@@ -20,14 +81,26 @@ public class UiTheme
     public Func<int, int, string>? ListPageLabel { get; init; }
 
     public virtual string? FontFamily { get; init; }
-    public virtual bool AlwaysHighlightSelection => false;
+    public virtual bool AlwaysHighlightSelection => true;
+    public virtual float RowSpacing => style.ComfortableRows ? 6 : 0;
 
     /// <summary>Minimum interior space occupied by a caption and its divider, before panel content begins.</summary>
     public virtual float CaptionContentHeight(float captionFontSize) => 0;
 
     public virtual void Selection(IUiCanvas canvas, UiRect bounds, bool underline = false)
     {
+        if (bounds.IsEmpty)
+        {
+            return;
+        }
+        float edge = Math.Min(2, underline ? bounds.Height : bounds.Width);
+        if (underline)
+        {
+            canvas.Fill(new UiRect(bounds.X, bounds.Bottom - edge, bounds.Width, edge), focus);
+            return;
+        }
         canvas.Fill(bounds, Highlight);
+        canvas.Fill(new UiRect(bounds.X, bounds.Y, edge, bounds.Height), focus);
     }
 
     public virtual void RowSeparator(IUiCanvas canvas, UiRect bounds)
@@ -38,8 +111,8 @@ public class UiTheme
     {
         UiRect track = bounds.Inset(1);
         canvas.Fill(bounds, BorderDark);
-        canvas.Fill(track, new UiColor(60, 60, 60));
-        canvas.Fill(new UiRect(track.X, track.Y, track.Width * ratio, track.Height), enabled ? Highlight : Muted);
+        canvas.Fill(track, windowBottom);
+        canvas.Fill(new UiRect(track.X, track.Y, track.Width * ratio, track.Height), enabled ? focus : Muted);
     }
 
     public virtual void NumericSlider(IUiCanvas canvas, UiRect track, float ratio, bool enabled, float minimumRatio = 0)
@@ -96,34 +169,59 @@ public class UiTheme
         canvas.PushClip(bounds);
         try
         {
-            const int bands = 128;
+            const int bands = 32;
             for (int index = 0; index < bands; index++)
             {
-                byte shade = (byte)(112 - index * 40 / (bands - 1));
-                float left = bounds.X + bounds.Width * index / bands;
-                float rightEdge = bounds.X + bounds.Width * (index + 1) / bands;
-                canvas.Fill(new UiRect(left, bounds.Y, rightEdge - left, bounds.Height), new UiColor(shade, shade, shade, PanelBackgroundAlpha));
+                float top = bounds.Y + bounds.Height * index / bands;
+                float bottom = bounds.Y + bounds.Height * (index + 1) / bands;
+                UiColor color = Blend(windowTop, windowBottom, index / (float)(bands - 1));
+                canvas.Fill(new UiRect(bounds.X, top, bounds.Width, bottom - top), color with { A = PanelBackgroundAlpha });
             }
-
-            float right = bounds.Right - 1;
-            float bottomEdge = bounds.Bottom - 1;
-            canvas.Line(bounds.X, bounds.Y, right, bounds.Y, BorderLight, 1);
-            canvas.Line(bounds.X, bounds.Y, bounds.X, bottomEdge, BorderLight, 1);
-            canvas.Line(bounds.X, bottomEdge, right, bottomEdge, BorderDark, 1);
-            canvas.Line(right, bounds.Y, right, bottomEdge, BorderDark, 1);
-            if (bounds.Width >= 6 && bounds.Height >= 6)
+            float edge = Math.Min(Math.Clamp(style.BorderThickness, 1, 3), Math.Min(bounds.Width, bounds.Height) / 2);
+            UiRect interior = bounds.Inset(edge);
+            if (!interior.IsEmpty && PanelBackgroundAlpha > 0 && style.Texture is "Fine grain" or "Brushed")
             {
-                canvas.Line(bounds.X + 2, bounds.Y + 2, right - 2, bounds.Y + 2, BorderDark, 1);
-                canvas.Line(bounds.X + 2, bounds.Y + 2, bounds.X + 2, bottomEdge - 2, BorderDark, 1);
-                canvas.Line(bounds.X + 2, bottomEdge - 2, right - 2, bottomEdge - 2, Muted, 1);
-                canvas.Line(right - 2, bounds.Y + 2, right - 2, bottomEdge - 2, Muted, 1);
+                DrawTexture(canvas, interior);
             }
+            canvas.Fill(new UiRect(bounds.X, bounds.Y, bounds.Width, edge), BorderLight);
+            canvas.Fill(new UiRect(bounds.X, bounds.Y + edge, edge, bounds.Height - edge * 2), BorderLight);
+            canvas.Fill(new UiRect(bounds.X, bounds.Bottom - edge, bounds.Width, edge), BorderDark);
+            canvas.Fill(new UiRect(bounds.Right - edge, bounds.Y + edge, edge, bounds.Height - edge * 2), BorderDark);
         }
         finally
         {
             canvas.PopClip();
         }
         Caption(canvas, bounds, caption, captionFontSize);
+    }
+
+    private void DrawTexture(IUiCanvas canvas, UiRect interior)
+    {
+        canvas.PushClip(interior);
+        try
+        {
+            if (style.Texture == "Fine grain")
+            {
+                UiColor grain = new(0, 0, 0, (byte)(10 * PanelBackgroundAlpha / 255));
+                for (float y = interior.Y + 1; y < interior.Bottom; y += 3)
+                {
+                    canvas.Line(interior.X, y, interior.Right, y, grain, 1);
+                }
+            }
+            else
+            {
+                UiColor streak = new(255, 255, 255, (byte)(13 * PanelBackgroundAlpha / 255));
+                float drift = interior.Height * .2f;
+                for (float x = interior.X; x < interior.Right + drift; x += 6)
+                {
+                    canvas.Line(x, interior.Y, x - drift, interior.Bottom, streak, 1);
+                }
+            }
+        }
+        finally
+        {
+            canvas.PopClip();
+        }
     }
 
     public virtual void Caption(IUiCanvas canvas, UiRect bounds, string? caption, float captionFontSize = 0, UiColor? color = null)
@@ -137,7 +235,8 @@ public class UiTheme
         const float inset = 8;
         float height = size * 1.5f;
         UiRect textBounds = new(bounds.X + inset, bounds.Y - height / 2, Math.Max(0, bounds.Width - inset * 2), height);
-        canvas.OutlinedText(caption, size, textBounds, color ?? Foreground, new UiColor(0, 0, 0), 1);
+        UiColor text = color ?? Foreground;
+        canvas.OutlinedText(caption, size, textBounds, text, Luminance(text) > .179f ? new UiColor(0, 0, 0) : new UiColor(255, 255, 255), 1);
     }
 
     public virtual void Pointer(IUiCanvas canvas, float x, float y, float size = 10)

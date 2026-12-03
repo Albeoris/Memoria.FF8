@@ -8,6 +8,26 @@ namespace Memoria.FF8.App.Tests;
 public sealed class MenuPresentationTests
 {
     [Fact]
+    public void Custom_party_menu_moves_the_command_rail_and_keeps_the_selected_command()
+    {
+        UiPreferences preferences = new UiPreferences().WithSetting("UI presentation", "Custom");
+        MenuController menu = new(() => new MenuData()) { Presentation = preferences.MenuPresentation };
+        menu.ConnectPreferences(() => preferences);
+        menu.Open("main");
+        menu.SelectEntry("main", "magic");
+        foreach (bool left in new[] { false, true })
+        {
+            preferences = preferences.WithSetting("Appearance navigation", left ? "Left" : "Right");
+            menu.InvalidateLiveData();
+            UiView view = menu.BuildView();
+            view.Resize(1280, 720);
+            UiList commands = Assert.Single(Descendants(view.Root).OfType<UiList>(), list => list.Id == "commands");
+            Assert.Equal(left, commands.Bounds.X < view.Root.Bounds.Width / 2);
+            Assert.Equal("magic", menu.SelectedEntry?.Id);
+        }
+    }
+
+    [Fact]
     public void Default_is_vector_and_switching_preserves_navigation_and_selected_command()
     {
         MenuController menu = new();
@@ -155,8 +175,23 @@ public sealed class MenuPresentationTests
                 UiView view = menu.BuildView();
                 view.Resize(1280, 720);
                 Assert.Equal(entries.Select(entry => entry.Id), menu.Entries.Select(entry => entry.Id));
-                // Font configuration is skin-specific; gameplay commands retain their complete contracts.
-                Assert.Equal(entries.Where(entry => entry.Id != "UI font"), menu.Entries.Where(entry => entry.Id != "UI font"));
+                foreach ((MenuEntry original, MenuEntry current) in entries.Zip(menu.Entries))
+                {
+                    if (current.Id == "UI font")
+                    {
+                        Assert.Equal(original with { Help = current.Help }, current);
+                    }
+                    else if (current.Id is "Battle HP gauges" or "Highlight HP changes" && presentation == MenuPresentation.Classic)
+                    {
+                        Assert.False(current.Enabled);
+                        Assert.NotNull(current.DisabledReason);
+                        Assert.Equal(original with { Enabled = false, DisabledReason = current.DisabledReason, Help = current.Help }, current);
+                    }
+                    else
+                    {
+                        Assert.Equal(original, current);
+                    }
+                }
                 Assert.Equal(navigation, JsonSerializer.Serialize(menu.CaptureNavigation()));
                 Assert.Equal(expanded || presentation == MenuPresentation.Vector && screen != "magazine" ? UiViewportMode.Expand : UiViewportMode.Fit, view.ViewportMode);
                 if (presentation == MenuPresentation.Vector)

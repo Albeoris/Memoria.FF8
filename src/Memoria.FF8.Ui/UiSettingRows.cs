@@ -6,7 +6,8 @@ namespace Memoria.FF8.Ui;
 public abstract class UiSettingRow : UiElement
 {
     private const float MinimumMeasuredHeight = 44;
-    private const float VerticalPadding = 6;
+    internal float ThemeRowSpacing { get; set; }
+    private float VerticalPadding => 6 + ThemeRowSpacing / 2;
     private float _labelWidthRatio = 0.45f;
     private RowLayout _measuredLayout;
 
@@ -82,7 +83,7 @@ public abstract class UiSettingRow : UiElement
         }
 
         float size = FontSize > 0 ? FontSize : 16;
-        return ResolveDesiredSize(240, size * 1.5f, available);
+        return ResolveDesiredSize(240, size * 1.5f + ThemeRowSpacing, available);
     }
 
     public override void Arrange(UiRect bounds)

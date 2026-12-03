@@ -41,7 +41,7 @@ common.off	Off	Désactivé	Aus	Disattivo	No	オフ	Выкл.
 setting.window-mode.option.0	Windowed	Fenêtré	Fenster	In finestra	Ventana	ウィンドウ	В окне
 setting.window-mode.option.1	Borderless	Sans bordure	Randlos	Senza bordi	Sin bordes	ボーダーレス	Без рамки
 setting.interface-style.option.0	Vector	Vectoriel	Vektor	Vettoriale	Vectorial	ベクター	Векторный
-setting.interface-style.option.1	Classic	Classique	Klassisch	Classico	Clásico	クラシック	Классический
+setting.interface-style.option.1	Custom	Personnalisé	Eigenes Design	Personalizzato	Personalizado	カスタム	Свой стиль
 setting.difficulty.option.0	Normal	Normal	Normal	Normale	Normal	ノーマル	Обычная
 setting.difficulty.option.1	Hard	Difficile	Schwer	Difficile	Difícil	ハード	Высокая
 setting.difficulty.option.2	Hardcore	Hardcore	Hardcore	Hardcore	Extremo	ハードコア	Хардкор

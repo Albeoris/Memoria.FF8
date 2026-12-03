@@ -71,8 +71,8 @@ internal sealed partial class Ff7Scene
     private void SampleSharedInput(KeyboardState keys, GamePadState pad)
     {
         sharedInput.NativeButtonsOwnInput = false;
-        sharedInput.TextEntryEnabled = error is null && namingMenus?.IsTypingName == true;
-        sharedInput.NamingNavigationEnabled = error is null && namingMenus?.IsOpen == true;
+        sharedInput.TextEntryEnabled = error is null && (namingMenus?.IsTypingName == true || ActivePlayerMenu?.IsTypingName == true);
+        sharedInput.NamingNavigationEnabled = error is null && (namingMenus?.IsOpen == true || ActivePlayerMenu?.IsEditingName == true);
         semanticInput = sharedInput.Read(keys, pad, acceptsInput);
         if (sharedInput.PauseRequested && !ScriptedStartPrompt && ActivePlayerMenu?.IsCapturingControls != true)
         {

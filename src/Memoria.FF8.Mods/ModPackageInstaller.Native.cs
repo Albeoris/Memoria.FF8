@@ -237,6 +237,10 @@ public sealed partial class ModPackageInstaller
 
         ModPackage package = new(packageId, descriptor.Name, ModFormat.Memoria, null, true, ModEffectiveStatus.Active, payload) { Descriptor = descriptor };
         ModCatalogSnapshot catalog = new(0, [package], inventory.Select(FileFromInventory));
+        if (UiAppearancePresetMods.Prepare(catalog) is { Success: false, Diagnostics: [var appearanceError, ..] })
+        {
+            throw new InvalidDataException($"{appearanceError.RelativePath}: {appearanceError.Message}");
+        }
         // Startup preparation checks IDs against the selected game's actual item table.
         if (!ItemOverrideMods.TryPrepare(catalog, byte.MaxValue + 1, out _, out IReadOnlyList<ModDiagnostic> diagnostics))
         {

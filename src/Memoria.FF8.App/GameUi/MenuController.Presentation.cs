@@ -6,6 +6,7 @@ public sealed partial class MenuController
 {
     private MenuPresentation presentation;
     private IMenuPresentation presentationProvider = new VectorMenuPresentation();
+    private readonly MenuTheme menuTheme = new();
 
     public MenuPresentation Presentation
     {
@@ -37,15 +38,11 @@ public sealed partial class MenuController
 
     public UiTheme CreateTheme()
     {
-        UiTheme theme = PresentationProvider.CreateTheme(TextScale);
-        if (_readPreferences is null && !IsDemo || PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation))
+        if (PresentationProvider is not (ClassicMenuPresentation or VectorMenuPresentation) || _readPreferences is null && !IsFixtureContext && !IsDemo)
         {
-            return theme;
+            return PresentationProvider.CreateTheme(TextScale);
         }
-        string family = FontPreferences.GetUiFontFamily(Presentation);
-        return theme is VectorUiTheme
-            ? new VectorUiTheme { FontSize = theme.FontSize, PanelBackgroundAlpha = theme.PanelBackgroundAlpha, FontFamily = family }
-            : new UiTheme { FontSize = theme.FontSize, PanelBackgroundAlpha = theme.PanelBackgroundAlpha, FontFamily = family };
+        return menuTheme.Resolve(FontPreferences, Presentation, 16 * TextScale);
     }
     internal UiThickness ClassicRootPadding => new(ScreenId == "magazine" ? 0 : IsOriginalMenuPage ? 18 : 20);
 

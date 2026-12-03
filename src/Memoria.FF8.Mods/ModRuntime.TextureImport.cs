@@ -97,14 +97,13 @@ public sealed partial class ModRuntime
                 HashSet<string> replaced = transaction.FrozenFiles.Select(file => file.RelativePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 IEnumerable<string> preservedPaths = catalog.Files.Concat(fileEntries.Values.Select(entry => entry.File)).Where(file => file.PackageId.Equals(candidatePackage.Id, StringComparison.OrdinalIgnoreCase) && !replaced.Contains(file.RelativePath)).Select(file => file.RelativePath);
                 string[] contributions = preservedPaths.Concat(transaction.FrozenFiles.Select(file => file.RelativePath)).ToArray();
-                bool textureContentOnly = TexturePackageCompatibility.IsTextureContentOnly(contributions, candidatePackage.HasLocalization);
-                bool moviePresentationOnly = !textureContentOnly && TexturePackageCompatibility.IsMoviePresentationOnly(contributions, candidatePackage.HasLocalization);
-                if (!isCompatible(ModFormat.Memoria) && !textureContentOnly && !candidatePackage.LocalizationOnly && !moviePresentationOnly)
+                PresentationPackageKind presentation = TexturePackageCompatibility.Classify(contributions, candidatePackage.HasLocalization);
+                if (!isCompatible(ModFormat.Memoria) && presentation == PresentationPackageKind.None && !candidatePackage.LocalizationOnly)
                 {
                     diagnostics = Array.AsReadOnly(new[] { new ModDiagnostic("texture-import-incompatible", "This package contains gameplay or unsupported contributions for the selected edition. Choose a separate texture-only native package.", candidatePackage.Id) });
                     return TextureImportApplyResult.Failed;
                 }
-                candidatePackage = candidatePackage with { TextureContentOnly = textureContentOnly, MoviePresentationOnly = moviePresentationOnly, GuardianFormContentOnly = GuardianFormMods.IsGuardianFormContentOnly(contributions) };
+                candidatePackage = candidatePackage with { TextureContentOnly = presentation == PresentationPackageKind.Texture, MoviePresentationOnly = presentation == PresentationPackageKind.Movie, UiAppearanceOnly = presentation == PresentationPackageKind.UiAppearance, GuardianFormContentOnly = GuardianFormMods.IsGuardianFormContentOnly(contributions) };
                 List<ModPackage> packages = catalog.Packages.Where(package => !package.Id.Equals(candidatePackage.Id, StringComparison.OrdinalIgnoreCase)).Append(candidatePackage with { Status = ModEffectiveStatus.Active }).ToList();
                 List<ModFile> files = catalog.Files.Where(file => !file.PackageId.Equals(candidatePackage.Id, StringComparison.OrdinalIgnoreCase) || !replaced.Contains(file.RelativePath)).ToList();
                 foreach (TextureModOutput output in transaction.FrozenFiles)
@@ -119,6 +118,7 @@ public sealed partial class ModRuntime
                 {
                     Hardcore = catalog.Hardcore,
                     StatusPreferences = catalog.StatusPreferences,
+                    UiAppearancePresets = catalog.UiAppearancePresets,
                     PreparedStatusMods = catalog.PreparedStatusMods
                 };
                 explicitTextureImport = new(transaction, candidatePackage, initialCandidate, localizationChangeEpoch);
@@ -202,6 +202,7 @@ public sealed partial class ModRuntime
             {
                 Hardcore = candidate.Hardcore,
                 StatusPreferences = candidate.StatusPreferences,
+                UiAppearancePresets = candidate.UiAppearancePresets,
                 PreparedStatusMods = candidate.PreparedStatusMods,
                 PreparedGuardianForceRules = candidate.PreparedGuardianForceRules,
                 PreparedAngelWingMods = candidate.PreparedAngelWingMods,

@@ -19,7 +19,7 @@ public sealed partial class MenuController
 
     private string SettingsText(string key, string fallback) => SystemText("settings.workspace." + key, fallback);
 
-    private UiElement BuildSettingsWorkspace(UiElement navigation, UiElement content, UiElement inspector, UiElement? footer = null, string? breadcrumb = null)
+    private UiElement BuildSettingsWorkspace(UiElement navigation, UiElement content, UiElement inspector, UiElement? footer = null, string? breadcrumb = null, float inspectorFraction = 0.27f)
     {
         if (settingsPaneScreen != ScreenId)
         {
@@ -45,6 +45,7 @@ public sealed partial class MenuController
         {
             Id = "settings-workspace",
             TextScale = TextScale,
+            InspectorFraction = inspectorFraction,
             NavigationOpen = settingsPane == SettingsPane.Navigation,
             InspectorOpen = settingsPane == SettingsPane.Inspector,
             Header = header,
@@ -292,7 +293,7 @@ public sealed partial class MenuController
             }
             return true;
         }
-        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsDebugDrilldownScreen && ScreenId != "debug-gameplay-number") && NavigatePlayerSettingsContent(input, view, workspace);
+        return (IsPlayerWorkspaceScreen || IsPlayerSettingsReview || IsAppearanceEditor || IsDebugDrilldownScreen && ScreenId != "debug-gameplay-number") && NavigatePlayerSettingsContent(input, view, workspace);
     }
 
     private bool NavigatePlayerSettingsContent(MenuInput input, UiView view, UiSettingsWorkspace workspace)

@@ -84,7 +84,7 @@ public sealed class UiViewportTests
 
     private static UiButton EdgeButton(UiAlignment alignment)
     {
-        return new UiButton { Width = 20, Height = 20, HorizontalAlignment = alignment, VerticalAlignment = alignment, DrawBackground = false, HighlightSelection = false };
+        return new UiButton { Width = 20, Height = 20, HorizontalAlignment = alignment, VerticalAlignment = alignment, DrawBackground = false, SuppressSelection = true };
     }
 
     private static void Click(UiView view, float x, float y)

@@ -8,8 +8,10 @@ public sealed partial class MenuController
 
     private UiElement BuildMain()
     {
-        var page = Grid([1.05f, 6.55f, 1], [3, 1.1f], 6);
-        Place(page, Help(), 0);
+        bool navigationLeft = Presentation == MenuPresentation.Classic && FontPreferences.ActiveAppearanceStyle.NavigationLeft;
+        int partyColumn = navigationLeft ? 1 : 0;
+        var page = Grid([1.05f, 6.55f, 1], navigationLeft ? [1.1f, 3] : [3, 1.1f], 6);
+        Place(page, Help(), 0, partyColumn);
         MenuCharacter[] party = CharacterChoices.Where(character => character.InParty).ToArray();
         MenuCharacter[] reserveCharacters = CharacterChoices.Where(character => !character.InParty).ToArray();
         int activeCards = Math.Max(3, party.Length);
@@ -23,7 +25,7 @@ public sealed partial class MenuController
         }
         var partyArea = Grid(partyRows, Enumerable.Repeat(1f, activeColumns).ToArray(), 0);
         partyArea.Margin = new UiThickness(20, 0, 10, 0);
-        Place(page, partyArea, 1);
+        Place(page, partyArea, 1, partyColumn);
         for (int index = 0; index < activeCards; index++)
         {
             MenuCharacter? character = party.ElementAtOrDefault(index);
@@ -87,9 +89,9 @@ public sealed partial class MenuController
             Place(partyArea, Panel(null, reserves), activeRows, 0, 1, activeColumns);
         }
         var sidebar = Grid([6.3f, 0.3f, 1.4f], [1], 0);
-        Place(page, sidebar, 0, 1, 3);
+        Place(page, sidebar, 0, 1 - partyColumn, 3);
         Place(sidebar, Panel(null, Commands(40, 29)), 0);
-        Place(page, Panel(null, Label(Data.Location, 29)), 2);
+        Place(page, Panel(null, Label(Data.Location, 29)), 2, partyColumn);
         string time = Data.PlayTime.HasValue ? $"{(int)Data.PlayTime.Value.TotalHours:00}:{Data.PlayTime.Value.Minutes:00}" : "--:--";
         List<string> readouts = [FormatSystemText("ui.buildmain.details.play", "PLAY  {0}", time)];
         if (Data.ShowSeeDRank)

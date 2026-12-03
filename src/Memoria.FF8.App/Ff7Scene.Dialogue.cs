@@ -27,6 +27,7 @@ internal sealed partial class Ff7Scene
     private Action<UiPreferences>? setDialoguePreferences;
     private Func<UiPreferences>? dialoguePreferences;
     private Func<UiTheme>? dialogueTheme;
+    private readonly MenuTheme standaloneMenuTheme = new();
     private SystemTextRenderer? dialogueText;
     private MonoGameUiCanvas? dialogueCanvas;
 
@@ -161,9 +162,7 @@ internal sealed partial class Ff7Scene
         }
         if (window.Style == 0)
         {
-            UiTheme theme = dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector
-                ? new VectorUiTheme { FontFamily = preferences.UiFontFamily }
-                : new UiTheme { FontFamily = preferences.UiFontFamily });
+            UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
             theme.Panel(dialogueCanvas!, animated);
         }
         overlay?.Invoke(new(new(panel.X, panel.Y), new(scale), clip));

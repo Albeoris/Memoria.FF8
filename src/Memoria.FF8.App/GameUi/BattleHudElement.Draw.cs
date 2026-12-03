@@ -53,7 +53,7 @@ internal sealed partial class BattleHudElement
         {
             theme.Caption(canvas, panel, caption, captionSize, new UiColor(255, 255, 0));
         }
-        UiColor guardianColor = LearnedAbilityHighlight.Color(controller.BattlePresentationSeconds);
+        UiColor guardianColor = theme.ReadableAccent(LearnedAbilityHighlight.Color(controller.BattlePresentationSeconds));
         BattleCombatant? caster = magic ? controller.SelectedActor : null;
         int selectedIndex = controller.ChoiceIndex;
         for (int index = 0; index < actions.Count; index++)
@@ -63,6 +63,7 @@ internal sealed partial class BattleHudElement
             float y = CommandContentY + row * drawRowHeight;
             if (index == selectedIndex)
             {
+                DrawBattleSelection(canvas, theme, Rect(x + 2, y, drawColumnWidth - 4, drawRowHeight));
                 theme.Pointer(canvas, Left + (x + 8) * Scale, Top + (y + 5) * Scale, 10 * Scale);
             }
             bool unavailable = !draw && !actions[index].Available || magic && caster is not null && !controller.Session.QuoteMagic(caster.Id, actions[index].Id).Allowed;

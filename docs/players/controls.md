@@ -6,9 +6,11 @@ In Settings, select a row to read what it changes and where it is saved. Use the
 
 **Card / Actions** shows the available action for the selected row. If there is just one action, pressing Card performs it immediately. On **Anti-aliasing** and **Field character shadows**, use **Full-screen preview** to inspect Squall. Left and Right change the same setting as in the list. Choose **Close-up** for a closer look at the gunblade and character edges, or toggle field shadows to compare the ground under Squall’s feet. Back returns to the same row.
 
-Press **F7** to switch between **Vector** (default) and **Classic** presentation during play, including an open menu or paused game. **Settings → Interface & Language → Interface style** provides the same installation-wide choice. Switching preserves the open screen, selection and navigation history. F7 is a fixed host shortcut and is suspended while capturing a control binding.
+Press **F7** to switch between **Vector** (default) and **Custom** during play, including an open menu or paused game. Switching preserves your screen, selection and navigation history. Players who previously selected Classic start in Custom with the gray **Graphite** preset. F7 is suspended while capturing a control binding.
 
-Language, menu text scale and interface style are grouped under **Settings → Interface & Language**. **UI font** changes the current skin only: Vector defaults to Georgia and Classic to Arial; each remembers its own override when switching. Dialogue font remains a separate setting.
+Open **Settings → Interface & Language → Interface style → Custom** to choose a preset. Adjust the window and focus colors, texture, border thickness, row spacing or party-menu navigation side. Each edit takes effect immediately and the game remembers the working copy. Choose **Save as new preset…**, enter a name and confirm to keep a separate, selectable copy. Choosing a different preset replaces the current working copy. Choose Graphite to restore the default gray appearance.
+
+Language and text scale are also under **Interface & Language**. **UI font** changes the current style only. Vector defaults to Georgia and Custom to Arial. Both remember their own font choice. Dialogue font has a separate setting.
 
 ## Keyboard and controller
 

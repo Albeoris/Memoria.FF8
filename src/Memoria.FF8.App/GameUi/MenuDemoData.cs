@@ -269,7 +269,7 @@ public static class MenuSettings
         new("Music volume", "Music output volume, 0–100%. Shared across saves for this user.", ["100%", "75%", "50%", "25%", "0%"]),
         new("Voice volume", "Dialogue voice output volume, 0–100%. Shared across saves for this user.", ["100%", "75%", "50%", "25%", "0%"]),
         new("Effect volume", "Sound effects output volume, 0–100%. Shared across saves for this user.", ["100%", "75%", "50%", "25%", "0%"]),
-        new("UI presentation", "Vector or classic interface presentation. F7 switches immediately; shared by every save on this installation.", ["Vector", "Classic"]),
+        new("UI presentation", "Choose Vector or open Custom to edit your interface. F7 switches styles during play.", ["Vector", "Custom"]),
         new("Text fonts", "System fonts or the selected native bitmap font profile. Workbench controls retain their readable system font.", ["System", "Native"]),
         new("Text layout", "Native fonts support original line and page breaks or automatic layout.", ["Adaptive", "Original-compatible"]),
         new("Native font profile", "Auto uses the active translation's explicit Target assignment, otherwise the installed font. Profiles can map characters to several atlases.", ["Auto"]),

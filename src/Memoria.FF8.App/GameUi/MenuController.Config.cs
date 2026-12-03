@@ -146,6 +146,7 @@ public sealed partial class MenuController
             }
             MenuAction? action = id switch
             {
+                "UI presentation" => new("appearance-open"),
                 "Graphics backend" => null,
                 "Quick saves" when !newGame => new("quick-save-open"),
                 "UI font" or "Dialogue font" => new("font-picker-open", id),
@@ -166,6 +167,7 @@ public sealed partial class MenuController
 
     private string ConfigValue(string id) => id switch
     {
+        "UI presentation" => Presentation == MenuPresentation.Vector ? "Vector" : "Custom",
         "UI font" => FontPreferences.GetUiFontFamily(Presentation),
         "Text layout" when ConfigValue("Text fonts") == "System" => "Adaptive",
         _ => Data.Settings.GetValueOrDefault(id, MenuSettings.Definitions.Single(setting => setting.Id == id).Values[0])
@@ -252,6 +254,19 @@ public sealed partial class MenuController
 
     private UiElement BuildConfigRow(MenuEntry entry, int index)
     {
+        if (entry.Id == "UI presentation")
+        {
+            return new InterfaceStyleRow(LocalizeSettingValue(entry.Id, "Vector"), LocalizeSettingValue(entry.Id, "Custom"), Presentation == MenuPresentation.Vector, SelectInterfaceStyle)
+            {
+                Id = entry.Id,
+                Text = entry.Label,
+                ContentMeasured = true,
+                FontSize = 21 * TextScale,
+                PointerSize = 14 * TextScale,
+                TextInset = 25 * TextScale,
+                FocusChanged = focused => SelectConfigRow(focused, index)
+            };
+        }
         MenuSetting? definition = MenuSettings.Definitions.FirstOrDefault(candidate => candidate.Id == entry.Id);
         if (definition is null || entry.Id is "Quick saves" or "Graphics backend" or "UI font" or "Dialogue font")
         {

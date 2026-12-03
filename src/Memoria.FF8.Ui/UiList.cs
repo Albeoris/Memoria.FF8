@@ -31,9 +31,11 @@ public sealed class UiList : UiElement
         }
     }
 
+    internal float ThemeRowSpacing { get; set; }
+
     public float RowHeight
     {
-        get => _rowHeight;
+        get => _rowHeight + (Orientation == UiOrientation.Vertical ? ThemeRowSpacing : 0);
         set
         {
             if (!float.IsFinite(value) || value <= 0)

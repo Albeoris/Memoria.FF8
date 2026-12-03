@@ -1,0 +1,31 @@
+id	en	fr	de	it	es	ja	ru
+appearance.title	Custom interface	Interface personnalisée	Eigenes Oberflächendesign	Interfaccia personalizzata	Interfaz personalizada	カスタム表示	Свой стиль интерфейса
+appearance.preset	Preset	Préréglage	Vorlage	Preimpostazione	Preajuste	プリセット	Предустановка
+appearance.graphite-default	Graphite (default)	Graphite (par défaut)	Graphite (Standard)	Graphite (predefinita)	Graphite (predeterminado)	Graphite（既定）	Graphite (по умолчанию)
+appearance.unavailable	Unavailable preset · using Graphite	Préréglage indisponible · Graphite actif	Vorlage nicht verfügbar · Graphite aktiv	Preimpostazione non disponibile · Graphite attivo	Preajuste no disponible · Graphite activo	プリセットが見つからないため Graphite を使用中	Предустановка недоступна · используется Graphite
+appearance.party	Party	Équipe	Gruppe	Squadra	Grupo	パーティ	Отряд
+appearance.sample-party	Sample party	Équipe d’exemple	Beispielgruppe	Squadra di esempio	Grupo de ejemplo	パーティの例	Пример отряда
+appearance.party-preview	Party menu preview	Aperçu du menu d’équipe	Vorschau des Gruppenmenüs	Anteprima del menu squadra	Vista previa del menú de grupo	パーティメニューのプレビュー	Пример меню отряда
+appearance.window-color	Window color	Couleur des fenêtres	Fensterfarbe	Colore finestre	Color de las ventanas	ウィンドウの色	Цвет окон
+appearance.focus-color	Focus color	Couleur de sélection	Auswahlfarbe	Colore selezione	Color de selección	選択色	Цвет выделения
+appearance.texture	Window texture	Texture des fenêtres	Fenstertextur	Trama finestre	Textura de las ventanas	ウィンドウの質感	Текстура окон
+appearance.border	Border thickness	Épaisseur des bordures	Rahmenstärke	Spessore bordi	Grosor de los bordes	枠の太さ	Толщина рамки
+appearance.spacing	Row spacing	Espacement des lignes	Zeilenabstand	Spaziatura righe	Espaciado de filas	行間	Интервал строк
+appearance.navigation	Navigation side	Position du menu	Menüseite	Lato del menu	Lado del menú	メニューの位置	Положение меню
+appearance.save-as	Save as new preset…	Enregistrer comme nouveau préréglage…	Als neue Vorlage speichern…	Salva come nuova preimpostazione…	Guardar como nuevo preajuste…	新規プリセットとして保存…	Сохранить как новую предустановку…
+appearance.red	Red	Rouge	Rot	Rosso	Rojo	赤	Красный
+appearance.green	Green	Vert	Grün	Verde	Verde	緑	Зелёный
+appearance.blue	Blue	Bleu	Blau	Blu	Azul	青	Синий
+appearance.smooth	Smooth	Lisse	Glatt	Liscia	Lisa	なめらか	Гладкая
+appearance.fine-grain	Fine grain	Grain fin	Feinkörnig	Grana fine	Grano fino	細かな粒状	Мелкое зерно
+appearance.brushed	Brushed	Brossée	Gebürstet	Satinata	Cepillada	ヘアライン	Штрихи
+appearance.compact	Compact	Compact	Eng	Compatta	Compacto	狭い	Компактный
+appearance.comfortable	Comfortable	Aéré	Weit	Ampia	Amplio	広い	Свободный
+appearance.left	Left	À gauche	Links	Sinistra	Izquierda	左	Слева
+appearance.right	Right	À droite	Rechts	Destra	Derecha	右	Справа
+appearance.working-copy	Working copy	Copie de travail	Arbeitskopie	Copia di lavoro	Copia de trabajo	編集中	Рабочая копия
+appearance.edit-help	Edits apply immediately. Save a copy to add a named preset.	Les modifications s’appliquent immédiatement. Enregistrez une copie pour créer un préréglage nommé.	Änderungen werden sofort angewendet. Speichere eine Kopie als benannte Vorlage.	Le modifiche si applicano subito. Salva una copia per creare una preimpostazione con nome.	Los cambios se aplican al instante. Guarda una copia para crear un preajuste con nombre.	変更はすぐに反映されます。コピーに名前を付けてプリセットとして保存できます。	Изменения видны сразу. Сохраните копию под своим именем, чтобы добавить предустановку.
+appearance.draft-help	Working copy. Choosing a preset replaces these edits. Save a copy to keep them.	Copie de travail. Choisir un préréglage remplace ces modifications. Enregistrez une copie pour les conserver.	Arbeitskopie. Die Wahl einer Vorlage ersetzt diese Änderungen. Speichere eine Kopie, um sie zu behalten.	Copia di lavoro. Scegliendo una preimpostazione sostituirai le modifiche. Salva una copia per conservarle.	Copia de trabajo. Elegir un preajuste sustituye estos cambios. Guarda una copia para conservarlos.	編集中です。プリセットを選ぶと変更内容が置き換わります。残すにはコピーを保存してください。	Рабочая копия. Выбор предустановки заменит ваши изменения. Сохраните копию, чтобы их оставить.
+appearance.name	Preset name	Nom du préréglage	Name der Vorlage	Nome preimpostazione	Nombre del preajuste	プリセット名	Название предустановки
+appearance.name-help	Choose a new name for this preset.	Choisissez un nouveau nom pour ce préréglage.	Wähle einen neuen Namen für diese Vorlage.	Scegli un nuovo nome per questa preimpostazione.	Elige un nombre nuevo para este preajuste.	このプリセットに新しい名前を付けてください。	Введите новое название предустановки.
+appearance.name-limit	Enter a unique preset name of 1–{0} characters.	Saisissez un nom inédit de 1 à {0} caractères.	Gib einen eindeutigen Namen mit 1–{0} Zeichen ein.	Inserisci un nome univoco da 1 a {0} caratteri.	Introduce un nombre único de 1 a {0} caracteres.	1～{0}文字で、ほかと異なる名前を入力してください。	Введите уникальное название длиной от 1 до {0} символов.

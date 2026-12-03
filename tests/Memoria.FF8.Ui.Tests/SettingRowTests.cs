@@ -303,7 +303,7 @@ public sealed class SettingRowTests
         RecordingCanvas canvas = new();
         UiTheme theme = new();
         view.Draw(canvas, theme);
-        UiRect track = canvas.Fills[0].Bounds;
+        UiRect track = canvas.Fills.First(fill => fill.Color == theme.BorderDark).Bounds;
         view.Pointer(track.X + track.Width / 2, track.Y + track.Height / 2, true);
 
         Assert.Equal(50, slider.Value);
@@ -314,7 +314,7 @@ public sealed class SettingRowTests
         slider.Arrange(new UiRect(0, 0, 40, 12));
         canvas = new RecordingCanvas();
         slider.Draw(canvas, theme);
-        Assert.Empty(canvas.Fills);
+        Assert.DoesNotContain(canvas.Fills, fill => fill.Color == theme.BorderDark);
         Assert.All(canvas.Texts, text => Assert.True(text.Bounds.Right <= 40));
     }
 

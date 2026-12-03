@@ -152,7 +152,7 @@ public sealed partial class MenuController
             "Autosaves to keep" => preferences.AutoSaveCount.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "Autosave on location entry" => preferences.AutoSaveOnLocationEntry ? "On" : "Off",
             "Autosave interval" => preferences.AutoSaveIntervalMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "UI presentation" => preferences.MenuPresentation.ToString(),
+            "UI presentation" => preferences.MenuPresentation == MenuPresentation.Vector ? "Vector" : "Custom",
             "Text scale" => preferences.TextScale + "%",
             "World movement speed" => preferences.WorldMovementSpeedPercent + "%",
             "Field movement speed" => preferences.FieldMovementSpeedPercent + "%",

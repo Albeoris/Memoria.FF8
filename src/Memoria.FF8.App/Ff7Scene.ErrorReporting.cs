@@ -88,7 +88,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         UiPreferences preferences = dialoguePreferences?.Invoke() ?? new UiPreferences();
-        UiTheme theme = dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector ? new VectorUiTheme { FontFamily = preferences.UiFontFamily } : new UiTheme { FontFamily = preferences.UiFontFamily });
+        UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
         UiView view = errorReporter.View(error);
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(dialogueCanvas, theme);

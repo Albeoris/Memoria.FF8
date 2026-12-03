@@ -16,5 +16,6 @@
     <ProjectReference Include="../../tools/Memoria.FF8.Localization/Memoria.FF8.Localization.csproj" />
     <Content Include="../../Mods/Memoria/EdeaMirrors/gameplay/encounters/edea-disc1.json" Link="Fixtures/EncounterExample/payload.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Mods/Memoria/EdeaMirrors/mod.ini" Link="Fixtures/EncounterExample/mod.ini" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Mods/Memoria/Menu Finishes/**/*" Link="Fixtures/MenuFinishes/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

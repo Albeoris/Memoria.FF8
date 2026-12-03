@@ -8,6 +8,43 @@ public enum MenuPresentation
     Classic
 }
 
+internal sealed class MenuTheme(Func<int, int, string>? listPageLabel = null)
+{
+    private readonly Dictionary<(float FontSize, byte Alpha), UiTheme> sizes = [];
+    private MenuPresentation? activeMode;
+    private string? activeFont;
+    private UiAppearanceStyle? activeStyle;
+
+    public UiTheme Resolve(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255)
+    {
+        MenuPresentation mode = presentation ?? preferences.MenuPresentation;
+        string family = preferences.GetUiFontFamily(mode);
+        UiAppearanceStyle? style = mode == MenuPresentation.Vector ? null : preferences.ActiveAppearanceStyle;
+        if (mode != activeMode || activeFont != family || !ReferenceEquals(activeStyle, style))
+        {
+            sizes.Clear();
+            activeMode = mode;
+            activeFont = family;
+            activeStyle = style;
+        }
+        if (!sizes.TryGetValue((fontSize, backgroundAlpha), out UiTheme? theme))
+        {
+            theme = Create(preferences, mode, fontSize, backgroundAlpha, listPageLabel);
+            sizes[(fontSize, backgroundAlpha)] = theme;
+        }
+        return theme;
+    }
+
+    internal static UiTheme Create(UiPreferences preferences, MenuPresentation? presentation = null, float fontSize = 16, byte backgroundAlpha = 255, Func<int, int, string>? listPageLabel = null)
+    {
+        MenuPresentation mode = presentation ?? preferences.MenuPresentation;
+        string family = preferences.GetUiFontFamily(mode);
+        return mode == MenuPresentation.Vector
+            ? new VectorUiTheme { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel }
+            : new UiTheme(preferences.ActiveAppearanceStyle) { FontSize = fontSize, PanelBackgroundAlpha = backgroundAlpha, FontFamily = family, ListPageLabel = listPageLabel };
+    }
+}
+
 /// <summary>Owns screen composition and drawing style; the controller owns navigation and game actions.</summary>
 public interface IMenuPresentation
 {

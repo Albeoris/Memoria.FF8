@@ -39,6 +39,7 @@ public sealed partial class MenuController
         _liveAction = liveAction;
         MenuCatalog.Register(this);
         RegisterFontPickerScreen();
+        RegisterAppearanceEditor();
         RegisterQuickSaveRetentionScreen();
         RegisterGameplayTuningScreens();
         RegisterBattleLoadoutScreens();
@@ -210,6 +211,7 @@ public sealed partial class MenuController
         pendingGuardianForceTransfer = null;
         CancelControlsCapture();
         _nameTarget = null;
+        _nameOptions = null;
         _acceptName = null;
         _nameHighSurrogate = null;
         if (IsDemo != demo)
@@ -311,6 +313,7 @@ public sealed partial class MenuController
         CloseModPreview();
         catalogSearchEditing = false;
         _nameTarget = null;
+        _nameOptions = null;
         _acceptName = null;
         _nameHighSurrogate = null;
         _view = null;
@@ -951,7 +954,7 @@ public sealed partial class MenuController
     public void Execute(MenuAction action)
     {
         _view = null;
-        if (ExecuteLanguageAction(action) || ExecuteNewGamePlus(action))
+        if (ExecuteAppearanceAction(action) || ExecuteLanguageAction(action) || ExecuteNewGamePlus(action))
         {
             return;
         }

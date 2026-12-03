@@ -56,8 +56,8 @@ internal static partial class MenuPreview
                     presentation = value.ToLowerInvariant() switch
                     {
                         "vector" => MenuPresentation.Vector,
-                        "classic" => MenuPresentation.Classic,
-                        _ => throw new ArgumentException("Menu preview --ui requires vector or classic.")
+                        "custom" or "classic" => MenuPresentation.Classic,
+                        _ => throw new ArgumentException("Menu preview --ui requires vector or custom.")
                     };
                     break;
                 case "--text-scale":
@@ -112,10 +112,10 @@ internal static partial class MenuPreview
         {
             height = presentation == MenuPresentation.Vector ? 540 : 672;
         }
-        theme = presentation == MenuPresentation.Vector ? new VectorUiTheme() : new UiTheme();
+        theme = MenuTheme.Create(new UiPreferences { MenuPresentation = presentation });
         if (output is null || width is < 320 or > 4096 || height is < 240 or > 4096 || textScale is not (100 or 125 or 150) || fontSize is < 6 or > 48 || !double.IsFinite(previewTime) || previewTime is < 0 or > 86400)
         {
-            throw new ArgumentException("Menu preview requires --output <PNG>, optional --ui <vector|classic>, --screen <screen-id|battle-debug>, --state <standalone.json>, --character <menu-id>, --expanded, --resolution WxH, --text-scale <100|125|150>, --font-size <6..48>, --language <en|fr|de|it|es|ja|ru> and --time <0..86400 seconds>.");
+            throw new ArgumentException("Menu preview requires --output <PNG>, optional --ui <vector|custom>, --screen <screen-id|battle-debug>, --state <standalone.json>, --character <menu-id>, --expanded, --resolution WxH, --text-scale <100|125|150>, --font-size <6..48>, --language <en|fr|de|it|es|ja|ru> and --time <0..86400 seconds>.");
         }
         UiView view;
         ModelBrowserController? modelFixture = null;
@@ -427,7 +427,7 @@ internal static partial class MenuPreview
             {
                 menus.Execute(new MenuAction("gameplay-rule-open"));
             }
-            menus.Data.Settings["UI presentation"] = presentation.ToString();
+            menus.Data.Settings["UI presentation"] = presentation == MenuPresentation.Vector ? "Vector" : "Custom";
             menus.Data.Settings["UI font"] = preferences.UiFontFamily;
             menus.Data.Settings["UI font size"] = fontSize.ToString(System.Globalization.CultureInfo.InvariantCulture);
             menus.Data.Settings["Dialogue font"] = preferences.DialogueFontFamily;

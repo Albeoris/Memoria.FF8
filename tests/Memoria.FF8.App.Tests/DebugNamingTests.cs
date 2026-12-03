@@ -98,7 +98,7 @@ public sealed class DebugNamingTests
             PlayerAction next = OpeningAction(session, world);
             PlayerActionResult result = world.Apply(next);
             Assert.True(result.Accepted);
-            AdvanceClosingDialogue(world, next, result);
+            AdvancePendingDialogue(world, next, result);
         }
         DialogueState prompt = Assert.IsType<DialogueState>(world.Events.CurrentDialogue);
         Assert.True(prompt.IsNamePrompt);
@@ -132,7 +132,7 @@ public sealed class DebugNamingTests
             PlayerAction next = OpeningAction(session, world);
             PlayerActionResult result = world.Apply(next);
             Assert.True(result.Accepted);
-            AdvanceClosingDialogue(world, next, result);
+            AdvancePendingDialogue(world, next, result);
         }
         world.EnsureField();
         Assert.NotEqual(74, session.State.FieldId);
@@ -214,9 +214,9 @@ public sealed class DebugNamingTests
         }
     }
 
-    private static void AdvanceClosingDialogue(GameWorld world, PlayerAction action, PlayerActionResult result)
+    private static void AdvancePendingDialogue(GameWorld world, PlayerAction action, PlayerActionResult result)
     {
-        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { CanConfirm: false, IsNamePrompt: false })
+        if (action.Kind == PlayerActionKind.Wait && result.FramesAdvanced == 0 && world.Events.CurrentDialogue is { IsNamePrompt: false } dialogue && (!dialogue.CanConfirm || !world.Events.CanReceiveDialogueInput(dialogue)))
         {
             long frame = world.Events.Frame;
             world.AdvanceAutoPlayInputFrame();
@@ -227,8 +227,20 @@ public sealed class DebugNamingTests
 
     private static PlayerAction OpeningAction(GameSession session, GameWorld world)
     {
+        if (session.IsMoviePlaying)
+        {
+            return new(PlayerActionKind.SkipMovie);
+        }
         DialogueState? dialogue = world.Events.CurrentDialogue;
-        return session.IsMoviePlaying ? new(PlayerActionKind.SkipMovie) : dialogue?.IsNamePrompt == true ? new(PlayerActionKind.EnterName, Text: "Squall") : dialogue is { CanConfirm: true, FirstChoice: int choice } ? new(PlayerActionKind.Choose, choice) : world.Events.CanConfirmDialogue ? new(PlayerActionKind.Confirm) : new(PlayerActionKind.Wait);
+        if (dialogue?.IsNamePrompt == true)
+        {
+            return new(PlayerActionKind.EnterName, Text: "Squall");
+        }
+        if (dialogue is { CanConfirm: true } && world.Events.CanReceiveDialogueInput(dialogue))
+        {
+            return dialogue.FirstChoice is int choice ? new(PlayerActionKind.Choose, choice) : new(PlayerActionKind.Confirm);
+        }
+        return new(PlayerActionKind.Wait);
     }
 
     private static GameState SaveAndLoad(GameSession session)

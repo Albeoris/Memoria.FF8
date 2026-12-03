@@ -18,7 +18,15 @@ internal sealed partial class Ff7Scene
 
     public bool EnterText(char character)
     {
-        if (focusPaused || debugMenu || namingMenus is null)
+        if (focusPaused || debugMenu)
+        {
+            return false;
+        }
+        if (ActivePlayerMenu is { IsEditingName: true } menu)
+        {
+            return menu.EnterNameCharacter(character);
+        }
+        if (namingMenus is null)
         {
             return false;
         }
@@ -108,7 +116,7 @@ internal sealed partial class Ff7Scene
             return;
         }
         UiPreferences preferences = dialoguePreferences!();
-        UiTheme theme = dialogueTheme?.Invoke() ?? (preferences.MenuPresentation == MenuPresentation.Vector ? new VectorUiTheme { FontFamily = preferences.UiFontFamily } : new UiTheme { FontFamily = preferences.UiFontFamily });
+        UiTheme theme = dialogueTheme?.Invoke() ?? standaloneMenuTheme.Resolve(preferences);
         UiView view = namingMenus.BuildView();
         view.Resize(bounds.Width, bounds.Height);
         view.Draw(dialogueCanvas!, theme);

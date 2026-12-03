@@ -29,10 +29,10 @@ public sealed partial class MenuController
             UiPreferences preferences = FontPreferences;
             string font = preferences.GetUiFontFamily(Presentation);
             string[] items = [SystemText("settings.preview.item.potion", "Potion"), SystemText("settings.preview.item.hi-potion", "Hi-Potion"), SystemText("settings.preview.item.phoenix-down", "Phoenix Down")];
-            InventorySettingsSample CurrentSample() => new(items, font, preferences.UiFontSize * preferences.TextScale / 100f, Presentation) { Id = "ui-font-preview" };
+            InventorySettingsSample CurrentSample() => new(items, font, preferences.UiFontSize * preferences.TextScale / 100f) { Id = "ui-font-preview" };
             if (id == "Text scale" && preferences.TextScale != 100)
             {
-                return PreviewComparison(SystemText("settings.preview.default-menu-scale", "100% menu text"), new InventorySettingsSample(items, font, preferences.UiFontSize, Presentation),
+                return PreviewComparison(SystemText("settings.preview.default-menu-scale", "100% menu text"), new InventorySettingsSample(items, font, preferences.UiFontSize),
                     FormatSystemText("settings.preview.menu-scale", "{0}% menu text", preferences.TextScale), CurrentSample());
             }
             return PreviewCard(SystemText("settings.preview.inventory", "Inventory sample"), CurrentSample());
@@ -130,14 +130,13 @@ public sealed partial class MenuController
 
     private enum SettingDiagramKind { Stick, Board }
 
-    private sealed class InventorySettingsSample(string[] items, string font, float textSize, MenuPresentation style) : UiElement
+    private sealed class InventorySettingsSample(string[] items, string font, float textSize) : UiElement
     {
         public float TextSize => textSize;
 
         protected override void DrawSelf(IUiCanvas canvas, UiTheme theme)
         {
-            UiTheme sampleTheme = style == MenuPresentation.Vector ? new VectorUiTheme() : new UiTheme();
-            sampleTheme.Panel(canvas, Bounds);
+            theme.Panel(canvas, Bounds);
             float height = Bounds.Height / items.Length;
             for (int index = 0; index < items.Length; index++)
             {
@@ -147,10 +146,10 @@ public sealed partial class MenuController
                 var count = new UiRect(row.Right - digits, row.Y, digits, row.Height);
                 if (index == 0)
                 {
-                    sampleTheme.Selection(canvas, row);
+                    theme.Selection(canvas, row);
                 }
-                canvas.Text(items[index], textSize, label, sampleTheme.Foreground, font, UiAlignment.Center, UiTextFlow.Wrap);
-                canvas.Text((6 - index * 2).ToString(CultureInfo.InvariantCulture), textSize, count, sampleTheme.Foreground, font, UiAlignment.Center, UiTextFlow.SingleLine);
+                canvas.Text(items[index], textSize, label, theme.Foreground, font, UiAlignment.Center, UiTextFlow.Wrap);
+                canvas.Text((6 - index * 2).ToString(CultureInfo.InvariantCulture), textSize, count, theme.Foreground, font, UiAlignment.Center, UiTextFlow.SingleLine);
             }
         }
     }
